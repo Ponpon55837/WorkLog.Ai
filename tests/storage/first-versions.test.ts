@@ -179,6 +179,18 @@ describe("a Session finalized with another diagram in 1.7, its text the same", (
     },
   );
 
+  it("is listed where one computer had voided the diagram", () => {
+    const [a, b] = [false, true].map((voided) =>
+      upgraded((db) => {
+        finalizedWith("Valve")(db);
+        if (voided) db.exec("UPDATE session_diagrams SET voided_at = created_at, void_reason = 'R'");
+      }),
+    ) as [Computer, Computer];
+    expect(bring(b, a, "bundle").conflictDetails).toMatchObject([
+      { table: "sessions", id: firstId(a.db, "sessions"), category: "order_unknown" },
+    ]);
+  });
+
   it("has one count on both computers where the diagram is the same", () => {
     const [a, b] = [upgraded(finalizedWith("Valve")), upgraded(finalizedWith("Valve"))];
     expect(versionsOf(a.db)).toEqual(versionsOf(b.db));

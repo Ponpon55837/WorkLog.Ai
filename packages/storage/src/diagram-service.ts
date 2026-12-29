@@ -16,7 +16,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
-import { finalizeDiagramKeys } from "./finalize-drawings.js";
+import { finalizeDiagramKeys, holdDrawings } from "./finalize-drawings.js";
 import { type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
@@ -177,8 +177,7 @@ export class DiagramService {
    * was made under, whichever key this request names it by, so every computer's copy of one place has one key:
    *
    *   same content      the row stays as it is, a void included
-   *   other content     a new row takes the place of the old one, which was seen whole, a void or a restore included.
-   *                     So one change counted on a finalize diagram means that it was only drawn
+   *   other content     a new row takes the place of the old one, its void included
    *   no row            a new one
    *   a row past them   removed, by its exact key (a request holds five at most)
    */
@@ -243,6 +242,7 @@ export class DiagramService {
       }
       const now = nowIso();
       const changedAt = advancedAtSql("session_diagrams", "@now");
+      const countDrawings = holdDrawings(this.db, current.session_id);
       const updated = this.db
         .prepare(
           `UPDATE session_diagrams SET voided_at = CASE WHEN @voided THEN ${changedAt} END, void_reason = @reason,
@@ -250,6 +250,7 @@ export class DiagramService {
            WHERE id = @id RETURNING *`,
         )
         .get({ now, voided: input.voided ? 1 : 0, reason, id: current.id }) as unknown as DiagramRow;
+      countDrawings();
       this.dependencies.touchSession(updated.session_id, now);
       return { outcome: "diagram_void_updated", duplicate, diagram: toDiagram(updated) };
     });

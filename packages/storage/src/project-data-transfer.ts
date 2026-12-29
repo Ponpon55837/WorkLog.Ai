@@ -1604,6 +1604,8 @@ interface RowRules {
   masked: boolean;
   /** The drawings the Sessions were finalized with, which are part of what they say. */
   drawings: DiagramSets;
+  /** Whether the row comes with its Session, whatever its own counts say. */
+  taken: boolean;
   mergeRequest: RequestMerge;
 }
 
@@ -1672,24 +1674,6 @@ function planSameContent(
   addPlan(table, next, differs && strategy === "newer-wins" ? "update" : "skip");
 }
 
-/**
- * Whether a Session with the same text is no question itself. Where only the drawings differ the counts say which
- * Session is the later one; the same counts say nothing, and then the drawings are asked about one by one.
- */
-function settlesDrawings(
-  table: VersionedTable,
-  current: ProjectDataRow,
-  row: ProjectDataRow,
-  { drawings }: RowRules,
-): boolean {
-  if (table !== "sessions") return true;
-  const id = String(row.id);
-  const standing = standingOf(String(row.vv), String(current.vv));
-  if (standing !== "same" && !drawings.alike(id)) return false;
-  drawings.settle(id, standing === "newer");
-  return true;
-}
-
 /** A row that several computers change stands by its counts alone (`verdictOf`), whatever its times say. */
 function planVersionedRow(
   db: DatabaseSync,
@@ -1703,11 +1687,12 @@ function planVersionedRow(
     return;
   }
   const full = hydrateRow(row);
-  if (sameContent(table, current, full, rules.citations) && settlesDrawings(table, current, row, rules)) {
+  const drawnAlike = table !== "sessions" || rules.drawings.alike(String(row.id));
+  if (drawnAlike && sameContent(table, current, full, rules.citations)) {
     planSameContent(table, current, full, rules);
     return;
   }
-  const verdict = verdictOf(table, row, current, rules);
+  const verdict = rules.taken ? { take: true as const } : verdictOf(table, row, current, rules);
   if (verdict.take) planNewerRow(db, table, { current, row, full }, rules);
   else if (!verdict.category) rules.addPlan(table, row, "keep");
   else if (DECIDED_BY_PERSON.has(verdict.category) && belongsToAnotherOwner(table, current, row)) {
@@ -2288,10 +2273,6 @@ class ImportPlanner {
     for (const row of table === "knowledge" ? orderKnowledgeRows(fileRows) : fileRows) {
       this.planRow(this.entryOf(table, row));
     }
-    if (table !== "session_diagrams") return;
-    for (const row of this.diagramSets.askedHere) {
-      this.addPlan(table, row, "conflict", this.diagramSets.asked.get(String(row.id)), "both_changed");
-    }
   }
 
   /** The rows that stand for a list or set of their Session are placed together before any is planned by itself. */
@@ -2303,7 +2284,7 @@ class ImportPlanner {
       this.decisionSets = planDecisionSets(db, fileRows[table], rows.sessions, validated.rewritten.lists, issueOf);
       this.released = this.decisionSets.released;
     } else if (table === "session_diagrams") {
-      this.diagramSets = this.drawings.plan(rows.sessions, this.existingRowsById[table], issueOf);
+      this.diagramSets = this.drawings.plan(rows.sessions, issueOf);
       this.released = this.diagramSets.removed;
     } else if (table === "outstanding_items") {
       this.itemSets = planItemSets(db, fileRows[table], rows.sessions, validated.rewritten.lists, issueOf);
@@ -2365,11 +2346,6 @@ class ImportPlanner {
       plan(table, row, "keep");
       return;
     }
-    const asked = this.diagramSets.asked.get(String(row.id));
-    if (asked !== undefined) {
-      plan(table, row, "conflict", asked, "both_changed");
-      return;
-    }
     const leftOut = heldVerdict(table, row, current, writeOnce, this.held);
     if (leftOut) plan(table, row, ...leftOut);
     else if (dependencyError) {
@@ -2422,6 +2398,7 @@ class ImportPlanner {
       corrections: () => (this.fileCorrections ??= correctionsInFile(this.validated.input.bundle.tables.work_events)),
       masked: this.isMasked(table, row),
       drawings: this.drawings,
+      taken: this.diagramSets.taken.has(id),
       mergeRequest: this.mergeRequest,
     });
   }

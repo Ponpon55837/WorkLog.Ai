@@ -69,18 +69,13 @@ function sameContent(x, y) {
 }
 
 // ---------------------------------------------------------------- 收尾圖表組
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 const setOf = (rows) => [...rows.values()].filter((row) => row.t === "diagram").sort((x, y) => x.place - y.place);
-/** G(s)：每個位置畫的是什麼。作廢不算，留在圖自己的次數。 */
-const drawn = (rows) => setOf(rows).map((row) => [row.place, row.c.drawn]);
-const sameSet = (x, y) => JSON.stringify(drawn(x)) === JSON.stringify(drawn(y));
 /**
- * 拿掉一張圖的人看過它的全部：圖從畫下來就沒有再改過。畫是工作的一次改動，工作較新的一方因此知道；作廢與還原不是，沒有證據。
- * 重畫是換一張新的圖，所以次數 1 就是「只畫過」。第一個碼看不出改過幾次，要連時間也還是畫下來的那一刻。
+ * G(s)：每個位置畫的是什麼、有沒有作廢和原因。圖沒有自己的先後：動它的每一次都算工作的一次改動，工作贏了就整組換。
  */
-function seenWhole(d) {
-  const [[code, count], ...others] = Object.entries(d.vv);
-  return others.length === 0 && count === 1 && !d.c.voided && (!isFirstCode(code) || d.at === d.made);
-}
+const drawn = (rows) => setOf(rows).map((row) => [row.place, row.c.drawn, ...(wrong("a void is no part of the drawings") ? [] : [row.c.voided])]);
+const sameSet = (x, y) => same(drawn(x), drawn(y));
 
 /** 本機規則寫進去之前會改掉的字（遮蔽）。 */
 const rewritten = (m, c) => (m.redacts && c.title?.startsWith("s") ? { ...c, title: `x${c.title.slice(1)}` } : c);
@@ -270,51 +265,29 @@ function added(w, m, file) {
 
 const blocked = (m, row) => m.gone.has("P") || (SESSION_CHILDREN.has(row.t) && m.gone.has("S")) || m.gone.has(row.id);
 
-/**
- * 工作列的判定：文字相同而且圖表組相同才是同一份內容。向量一樣而圖不同，是有一張圖還在問，題目在那張圖上。
- */
+/** 工作列的判定：文字相同而且圖表組相同才是同一份內容。 */
 function sessionVerdict(w, m, file, local, fileRows) {
-  const order = orderOf(file.vv, local.vv);
   const alike = sameContent(file, local);
-  const setAlike = sameSet(fileRows, m.rows) || order === "equal" || wrong("Sessions alike in text are alike");
+  const setAlike = sameSet(fileRows, m.rows) || wrong("Sessions alike in text are alike");
   if (!alike || setAlike) return verdict(w, m, file, local, fileRows);
   const said = verdict(w, m, { ...file, c: { ...file.c, set: drawn(fileRows) } }, local, fileRows);
   return said.kind === "apply" ? { ...said, row: file } : said;
 }
 
-/** 圖跟著勝出的工作整組走；可能沒被看過的作廢或還原，保留那張圖並列出。`outcome` 是工作列的結果。 */
+/** 圖跟著工作整組走：檔案的工作寫進來就整組換；在問、留本機的都不動；兩邊相同時各留各的列，同一列合併次數。 */
 function planSet(w, m, fileRows, out, outcome) {
   const [files, locals] = [setOf(fileRows), setOf(m.rows)];
-  const session = fileRows.get("S");
-  const equal = m.rows.has("S") && session && orderOf(session.vv, m.rows.get("S").vv) === "equal";
-  const apart = equal && !sameSet(fileRows, m.rows);
-  const asks = outcome === "list" || outcome === "newer";
-  const seen = (d) => (seenWhole(d) && !apart) || wrong("a drawing that lost goes unasked");
-  const tell = (...ids) => out.questions.push({ reason: "drawing", ids });
-  // 同一個位置、同一張圖、同樣沒作廢或作廢，只是各自畫的：沒有東西要選，各留各的。
-  const twins = (x, y) => x && y && x.place === y.place && JSON.stringify(x.c) === JSON.stringify(y.c);
-  const twinIn = (rows, row) => rows.some((other) => other.id !== row.id && twins(other, row));
-  for (const local of locals.filter((row) => !fileRows.has(row.id) && !twinIn(files, row))) {
-    if (outcome !== "apply" && !apart) continue;
-    if (outcome === "apply" && seen(local)) out.removed.add(local.id);
-    else tell(local.id);
-  }
+  const comes = outcome === "add" || outcome === "apply";
+  if (comes && !wrong("the drawings here stay beside the file's"))
+    for (const { id } of locals) if (!fileRows.has(id)) out.removed.add(id);
   for (const file of files) {
     const local = m.rows.get(file.id);
-    if (local) {
-      if (asks && local.c.drawn !== file.c.drawn) out.questions.find(({ ids }) => ids[0] === "S")?.ids.push(file.id);
-      else planRow(w, m, file, local, verdict(w, m, file, local, fileRows), out);
-      continue;
+    if (comes) out.writes.set(file.id, local ? { ...file, vv: joined(file.vv, local.vv) } : added(w, m, file));
+    else if (outcome === "same" && local) {
+      const row = mergedSame(w, m, file, local, fileRows);
+      // 沒有向量的檔案說不出中間改過又改回，工作的真值不含它，圖的也不含。
+      out.writes.set(file.id, saysNoCounts.has(fileRows.get("S")) ? { ...row, h: local.h } : row);
     }
-    if (twinIn(locals, file)) continue;
-    const holder = locals.find(({ place }) => place === file.place);
-    const comes = outcome === "add" || outcome === "apply";
-    const open = !holder || out.removed.has(holder.id);
-    // 一個位置只問一次：本機那張已經在問了，檔案那張就是同一題的另一邊。
-    const place = holder && out.questions.find(({ ids }) => ids[0] === holder.id);
-    if (comes && open) out.writes.set(file.id, added(w, m, file));
-    else if (place) place.ids.push(file.id);
-    else if (!asks && !seen(file) && !wrong("a drawing taken out here is kept out unasked")) tell(file.id);
   }
 }
 
@@ -329,13 +302,10 @@ function planRow(w, m, file, local, said, out) {
 }
 
 /** 工作列的結果，給圖表組用。 */
-function outcomeOf(m, file, said, out) {
+function outcomeOf(said, out) {
   if (!said) return "add";
-  // 文字和圖都相同，檔案的次數較多：檔案那邊仍是較晚的一份，圖的列（和它的作廢）跟著它。
-  if (said.kind === "same" && m.rows.get("S").vv && orderOf(file.vv, m.rows.get("S").vv) === "file") return out.onlyNew ? "newer" : "apply";
   if (out.questions.some(({ ids }) => ids[0] === "S")) return "list";
-  if (out.newer.includes("S")) return "newer";
-  return said.kind;
+  return out.newer.includes("S") ? "newer" : said.kind;
 }
 
 function plan(w, m, fileRows, { onlyNew = false }) {
@@ -347,7 +317,7 @@ function plan(w, m, fileRows, { onlyNew = false }) {
     const said = local && (session ? sessionVerdict(w, m, file, local, fileRows) : verdict(w, m, file, local, fileRows));
     if (local) planRow(w, m, file, local, said, out);
     else out.writes.set(file.id, added(w, m, file));
-    if (session) planSet(w, m, fileRows, out, outcomeOf(m, file, said, out));
+    if (session) planSet(w, m, fileRows, out, outcomeOf(said, out));
   }
   if (!wrong("opposite verdicts are not looked for")) holdOpposed(m, fileRows, out);
   return out;
@@ -375,24 +345,25 @@ function holdOpposed(m, fileRows, out) {
 }
 
 /** 圖表組的回答：選檔案就整組換成檔案的，選本機就不動；工作都再加一次，因為現在的組合是這裡決定的。 */
-function answerSet(w, m, fileRows, question, choice, now) {
+function answerSet(w, m, fileRows, choice, now) {
+  const were = new Map(m.rows);
   const [file, local] = [fileRows.get("S"), m.rows.get("S")];
-  const h = [...setOf(fileRows), ...setOf(m.rows)].reduce((all, row) => all | row.h, file.h | local.h) | w.event();
-  if (choice === "file" && (question.reason === "drawing" || question.ids[0] === "S")) {
+  const said = w.event();
+  const h = [...setOf(fileRows), ...setOf(m.rows)].reduce((all, row) => all | row.h, file.h | local.h) | said;
+  if (choice === "file") {
     for (const row of setOf(m.rows)) if (!fileRows.has(row.id)) m.rows.delete(row.id);
-    for (const row of setOf(fileRows)) if (!m.rows.has(row.id)) m.rows.set(row.id, row);
+    for (const row of setOf(fileRows)) m.rows.set(row.id, row);
+  }
+  for (const row of setOf(m.rows)) {
+    const both = [fileRows, were].flatMap((rows) => rows.get(row.id) ?? []);
+    m.rows.set(row.id, { ...row, vv: both.map(({ vv }) => vv).reduce(joined), h: both.reduce((all, one) => all | one.h, said) });
   }
   m.rows.set("S", { ...m.rows.get("S"), at: newest(now, file, local), vv: plusOne(joined(file.vv, local.vv), m.author), h });
 }
 
 /** 回答寫題目的每一列：vv = 兩邊聯集再加本機一次。 */
 function answer(w, m, fileRows, question, choice, now) {
-  const [first] = question.ids;
-  const about = fileRows.get(first) ?? m.rows.get(first);
-  // 前一題的回答已經把整組換成檔案的，這一題問的圖不在了。
-  if (!about) return;
-  if (about.t === "diagram" || about.t === "session") answerSet(w, m, fileRows, question, choice, now);
-  if (question.reason === "drawing") return;
+  if (question.ids[0] === "S") answerSet(w, m, fileRows, choice, now);
   for (const id of question.ids) {
     const [file, local] = [fileRows.get(id), m.rows.get(id)];
     const chosen = choice === "file" ? file : local;
@@ -444,7 +415,7 @@ function importFile(w, m, file, how = {}) {
   for (const [id, row] of made.writes) m.rows.set(id, { ...row, c: withoutGone(m, row.c) });
   if (how.answers) 
     for (const question of made.questions)
-      answer(w, m, rows, question, (question.reason === "drawing" && how.drawing) || how.answers, now);
+      answer(w, m, rows, question, how.answers, now);
   for (const report of file.reports.values())
     if (!m.gone.has("P") && !m.gone.has(report.s) && m.rows.has(report.k)) putReport(m, report);
   for (const event of readEvents(file, how.path))
@@ -666,7 +637,7 @@ const finalizeWith = (names) => (w, m) => {
   for (const [place, name] of wanted.entries()) {
     const row = setOf(m.rows).find((one) => one.place === place);
     if (row?.c.drawn === name) continue;
-    // 同一個位置換一張新的圖，不改原來那一列：分得出「重畫」和「還原」。
+    // 同一個位置換一張新的圖，不改原來那一列。
     if (row) m.rows.delete(row.id);
     putDrawing(w, m, `D${w.seq}.${place}`, place, name);
     h |= (row?.h ?? 0n) | [...m.rows.values()].at(-1).h;
@@ -686,7 +657,10 @@ function countSet(w, m, was, h = m.rows.get("S").h) {
 const firstDrawing = (m) => setOf(m.rows)[0];
 const voidDrawing = (voided) => (w, m) => {
   const row = firstDrawing(m);
-  if (row && row.c.voided !== voided) writeLocal(w, m, row, { voided });
+  if (!row || row.c.voided === voided) return;
+  const was = new Map(m.rows);
+  writeLocal(w, m, row, { voided });
+  if (!wrong("a void is no change of the Session")) countSet(w, m, was, knows(m, "S").h | m.rows.get(row.id).h);
 };
 /** 遮蔽：改了字的列不留由舊內容算出的碼；圖改了，工作的碼也是由它算的。 */
 const isGuessed = (row) => row.guessed || Object.keys(row.vv ?? {}).some(isFirstCode);
@@ -776,9 +750,11 @@ const ACTIONS = {
   "reject J": reviewDecision("rejected"),
   "delete N1": deleteTarget("N1"),
   "redraw D": finalizeWith((w, m) => [`d${w.seq}`, ...setOf(m.rows).slice(1).map((row) => row.c.drawn)]),
+  "draw D alike": finalizeWith((w, m) => ["alike", ...setOf(m.rows).slice(1).map((row) => row.c.drawn)]),
   "draw one more": finalizeWith((w, m) => [...setOf(m.rows).map((row) => row.c.drawn), `d${w.seq}`].slice(0, 2)),
   "draw one less": finalizeWith((_w, m) => setOf(m.rows).slice(0, -1).map((row) => row.c.drawn)),
-  "void D": voidDrawing(true),
+  "void D": voidDrawing("r"),
+  "void D otherwise": voidDrawing("q"),
   "unvoid D": voidDrawing(false),
   "mask D": maskDrawing,
   "edit S": editSession,
@@ -890,33 +866,27 @@ function checkRow(before, file, after, asked, how, count, fileRows) {
   }
 }
 
-/** 收尾圖表組：拿掉的、沒進來的，都要是另一邊看過的，或列出來；工作列出來時整組不動。 */
+/** 收尾圖表組：拿掉的、沒進來的，都要是另一邊看過的，或工作列出來了；列出來時整組不動。 */
 function checkSet(before, file, m, asked, how, count) {
-  const [here, theirs] = [before.rows.get("S"), file.rows.get("S")];
-  if (!here || !theirs || !m.rows.has("S") || how.answers) return;
-  const places = new Set(setOf(file.rows).filter(({ id }) => asked.has(id)).map(({ place }) => place));
-  const told = (id) => asked.has(id) || asked.has("S") || places.has(before.rows.get(id)?.place);
+  const [here, theirs, after] = [before.rows.get("S"), file.rows.get("S"), m.rows.get("S")];
+  if (!here || !theirs || !after || how.answers) return;
+  const stays = sameSet(before.rows, m.rows);
+  if (asked.has("S")) {
+    if (!stays) fault("changed before an answer", "a drawing");
+    return;
+  }
+  // 工作的次數含檔案的，就是說看過了：檔案多出來的修改不能還有一張圖沒進來。
+  if (covers(after.vv, theirs.vv ?? {}) && !covers(here.vv, theirs.vv ?? {}) && !sameSet(m.rows, file.rows))
+    fault("counted as seen while a drawing is not", "S");
   // 已知限制：舊版的檔案說的是本機早就有過的那一份，看不出那台後來又確認過它。
-  const known = theirs.vv === undefined && covers(here.vv, firstVersion(m, theirs, file.rows));
-  const later = !within(theirs.h, here.h) && !asked.has("S");
-  if (later && known) count.missed += 1;
-  const taken = later && !known;
-  const drawnThere = (row) => setOf(file.rows).some((d) => d.place === row.place && sameTruth(d, row));
-  for (const row of setOf(before.rows)) {
-    if (m.rows.has(row.id)) {
-      if (drawnThere(row)) continue;
-      if (taken && !file.rows.has(row.id) && !told(row.id)) fault("a drawing taken out stayed unasked", row.id);
-    } else if (!within(row.h, theirs.h)) fault("silent loss", `${row.id}: a change of the drawing went with it`);
+  const known = changedBackBehind(here, theirs, file.rows);
+  if (!sameSet(m.rows, file.rows) && !within(theirs.h, here.h)) {
+    if (!known) fault("the set is not that of the Session that won", "S");
+    count.missed += 1;
   }
-  for (const row of setOf(file.rows)) {
-    if (before.rows.has(row.id) || m.rows.has(row.id) || told(row.id) || within(row.h, here.h)) continue;
-    const held = setOf(m.rows).find(({ place }) => place === row.place);
-    if (held?.c.drawn !== row.c.drawn || row.c.voided) fault("silent loss", `${row.id} did not come in`);
-  }
-  const askedAbout = [...asked.keys()].some((id) => m.rows.get(id)?.t === "diagram" || file.rows.get(id)?.t === "diagram");
-  // 遮蔽過的圖由圖自己的次數決定，不會變回沒遮蔽的。
-  const maskedHere = setOf(m.rows).some((row) => row.c.drawn === MASKED);
-  if (taken && !askedAbout && !maskedHere && !sameSet(m.rows, file.rows)) fault("the set is not that of the text that won", "S");
+  const drawnNow = drawn(m.rows);
+  for (const [i, row] of setOf(before.rows).entries())
+    if (!drawnNow.some((now) => same(now, drawn(before.rows)[i])) && !within(row.h, theirs.h)) fault("silent loss", `${row.id}: a change of the drawing went with it`);
 }
 
 /** 每一台都有人留著一個版本，匯入之後卻一個也不剩：要列出來。 */
@@ -953,16 +923,14 @@ function checkImport(w, index, file, how, count) {
   count.imports += 1;
   count.questions += made.questions.length;
   const asked = new Map(made.newer.map((id) => [id, "newer"]));
-  for (const { ids, reason } of made.questions) for (const id of ids) asked.set(id, id !== "S" && ids[0] === "S" ? "with its Session" : reason);
-  const withSession = (row) => (row.t === "diagram" && asked.has("S") ? "with its Session" : undefined);
+  for (const { ids, reason } of made.questions) for (const id of ids) asked.set(id, reason);
   for (const row of file.rows.values()) {
-    if (blocked(m, row)) continue;
+    // 圖是工作的一部分：由 `checkSet` 照工作的歷史判。
+    if (blocked(m, row) || row.t === "diagram") continue;
     const local = before.rows.get(row.id);
-    // 工作列出來時，圖自己的作廢次數仍可以證明檔案較晚；沒被點名的圖照自己的次數走。
-    const proven = !asked.has(row.id) && local && within(local.h, row.h) && m.rows.has(row.id) && sameTruth(row, m.rows.get(row.id));
-    const told = asked.get(row.id) ?? (proven ? undefined : withSession(row));
+    const told = asked.get(row.id);
     if (local && m.rows.has(row.id)) checkRow(local, row, m.rows.get(row.id), told, how, count, file.rows);
-    else if (!m.rows.has(row.id) && row.t !== "diagram") fault("silent loss", `${row.id} was not added`);
+    else if (!m.rows.has(row.id)) fault("silent loss", `${row.id} was not added`);
   }
   checkSet(before, file, m, asked, how, count);
   checkOneLeft(before, file, m, made, how);
@@ -973,8 +941,7 @@ function checkImport(w, index, file, how, count) {
   const again = w.clone();
   const repeat = importFile(again, again.machines[index], file, { onlyNew: how.onlyNew });
   if (visible(again.machines[index]) !== visible(m)) fault("the same file again changed something", m.name);
-  // 拿掉一張圖的人答過了，檔案沒有地方記住這個回答，所以同一份再匯會再問（留給提交 8）。
-  if (how.answers && repeat.questions.some(({ reason }) => reason !== "drawing"))
+  if (how.answers && repeat.questions.length > 0)
     fault("an answered question came back", m.name);
 }
 
@@ -993,9 +960,7 @@ function checkConverges(world, choice) {
     for (const to of here)
       for (const from of here)
         if (to !== from) {
-          // 兩個人都堅持自己的圖就會一直問下去（沒有地方記住回答），所以圖的題目兩台選同一邊。
-          const drawing = to < from === (choice === "local") ? "local" : "file";
-          importFile(w, w.machines[to], exported(w.machines[from]), { answers: choice, drawing });
+          importFile(w, w.machines[to], exported(w.machines[from]), { answers: choice });
         }
     return was !== here.map((i) => visible(w.machines[i])).join();
   };
@@ -1280,8 +1245,9 @@ const WRONG = {
   "a pick deleted here is compared as empty": ["picks", 4],
   "a drawing changed is no change of its Session": ["drawings", 4],
   "Sessions alike in text are alike": ["drawings", 4],
-  "a drawing that lost goes unasked": ["drawings", 4],
-  "a drawing taken out here is kept out unasked": ["drawings", 4],
+  "a void is no part of the drawings": ["drawings", 4],
+  "a void is no change of the Session": ["drawings", 4],
+  "the drawings here stay beside the file's": ["drawings", 4],
   "the first code leaves out the drawings": ["drawings", 4],
   "what masks a row keeps its first code": undefined,
   "the same content keeps both first codes": undefined,
@@ -1461,9 +1427,32 @@ const SCENES = {
       const count = tally();
       const w = walked([...names, "B: draw one less", "B<-A: import", "A<-B: import"], { count });
       expect("questions", [count.questions, setOf(ONE(w).rows).length], [2, 1]);
-      step(w, "A<-B: import", count);
-      expect("asked again", count.questions, 3);
+      step(w, "A<-B: import, answer local", count);
+      step(w, "B<-A: import", count);
+      expect("asked again once answered", [count.questions, setOf(TWO(w).rows).length], [3, 1]);
     }
+  },
+  "a drawing asked about is still asked about after another title": () => {
+    const w = walked(["A: redraw D", "B: void D", "B<-A: import", "B: edit S"]);
+    const [count, was] = [tally(), drawn(ONE(w).rows)];
+    step(w, "A<-B: import", count);
+    expect("kept or told", count.questions > 0 || same(drawn(ONE(w).rows), was), true);
+  },
+  "a drawing asked about is still asked about after it is drawn again": () => {
+    const w = walked(["A: void D", "B: redraw D", "A<-B: import", "A: redraw D"]);
+    const [count, was] = [tally(), drawn(TWO(w).rows)];
+    step(w, "B<-A: import", count);
+    expect("kept or told", count.questions > 0 || same(drawn(TWO(w).rows), was), true);
+  },
+  "a void of what both drew alike and exchanged is no question": () => {
+    const count = tally();
+    const w = walked(["A: draw D alike", "B: draw D alike", "A<-B: import", "B<-A: import", "B: void D", "A<-B: import"], { count });
+    expect("void", [count.questions, Boolean(firstDrawing(ONE(w)).c.voided)], [0, true]);
+  },
+  "a drawing voided and then taken out on one computer is no question": () => {
+    const count = tally();
+    const w = walked(["B: void D", "A<-B: import", "B: draw one less", "A<-B: import"], { count });
+    expect("drawings", [count.questions, setOf(ONE(w).rows).length], [0, 0]);
   },
   "drawings only one computer changed before the upgrade are listed": () => {
     const count = tally();
@@ -1478,7 +1467,7 @@ const SCENES = {
   "a masked drawing is no question of two changes": () => {
     const count = tally();
     const w = walked(["A: mask D", "B<-A: import", "A<-B: import"], { count });
-    expect("questions", [count.questions, drawn(TWO(w).rows)], [0, [[0, "x"]]]);
+    expect("questions", [count.questions, drawn(TWO(w).rows)], [0, [[0, "x", false]]]);
   },
   "alike under two first codes keeps the file's alone": () => {
     const [mine, theirs] = [{ "#a": 1, u0: 2 }, { "#b": 1 }].map((vv) => ({ t: "evidence", id: "E", c: {}, at: 0, h: 0n, vv }));

@@ -244,7 +244,8 @@ describe("void and restore ordering on import", () => {
         });
       }
       expect(toPeer.updates).toMatchObject({ evidence: 1, session_diagrams: 1 });
-      expect(toSource.keptLocal).toMatchObject({ evidence: 1, session_diagrams: 1 });
+      // The diagrams of one Session stay together, also the one nobody changed.
+      expect(toSource.keptLocal).toMatchObject({ evidence: 1, session_diagrams: 2 });
       expect(total(toSource.conflicts) + total(toPeer.conflicts)).toBe(0);
     });
 
@@ -264,11 +265,13 @@ describe("void and restore ordering on import", () => {
         [fixture.source, voided, false, "local"],
       ] as const) {
         const { conflictDetails, updates } = apply(store, fixture, read, file, "newer-wins");
-        expect(conflictDetails.map(({ table, id, category }) => [table, id, category]).sort()).toEqual([
-          ["evidence", fixture.evidenceId, "order_unknown"],
-          ["session_diagrams", fixture.diagramId, "order_unknown"],
-          ["sessions", fixture.controlId, "order_unknown"],
-        ]);
+        expect(conflictDetails.map(({ table, id, category }) => [table, id, category]).sort()).toEqual(
+          [
+            ["evidence", fixture.evidenceId, "order_unknown"],
+            ["sessions", fixture.controlId, "order_unknown"],
+            ["sessions", fixture.sessionId, "order_unknown"],
+          ].sort(),
+        );
         // The audit the file carries says when its evidence was last voided or restored.
         expect(conflictDetails.find(({ table }) => table === "evidence")).toMatchObject({ newer });
         expect(total(updates)).toBe(0);
@@ -301,7 +304,7 @@ describe("void and restore ordering on import", () => {
           diagram: { voided: true, changedAt: T3 },
         });
       }
-      expect(result.keptLocal).toMatchObject({ evidence: 1, session_diagrams: 1 });
+      expect(result.keptLocal).toMatchObject({ evidence: 1, session_diagrams: 2 });
     });
 
     it("does not let a later void of a sibling diagram change the decision of the first", () => {
@@ -380,7 +383,7 @@ describe("void and restore ordering on import", () => {
       expect(stateOf(follower, fixture).diagram).toEqual({ voided: true, changedAt: T1 });
 
       const peer = peerOf();
-      const listed = { table: "session_diagrams", id: fixture.diagramId, category: "order_unknown" };
+      const listed = { table: "sessions", id: fixture.sessionId, category: "order_unknown" };
       const { conflictDetails } = apply(peer, fixture, read, legacyShape(voided), "newer-wins");
       expect(conflictDetails).toMatchObject([listed]);
       expect(stateOf(peer, fixture).diagram).toEqual({ voided: false, changedAt: null });
@@ -399,7 +402,7 @@ describe("void and restore ordering on import", () => {
       peer.importProjectData({ bundle: voided });
       const result = peer.importProjectData(read(restored, "merge", fixture.root));
 
-      expect(result.conflicts).toMatchObject({ evidence: 1, session_diagrams: 1 });
+      expect(result.conflicts).toMatchObject({ evidence: 1, sessions: 2, session_diagrams: 0 });
       expect(result.conflictDetails).toContainEqual(
         expect.objectContaining({ table: "evidence", category: "newer_content" }),
       );
@@ -408,7 +411,7 @@ describe("void and restore ordering on import", () => {
       expect(stateOf(peer, fixture)).toMatchObject({ evidence: { voided: true }, diagram: { voided: true } });
 
       const older = fixture.source.importProjectData(read(voided, "merge", fixture.root));
-      expect(older.keptLocal).toMatchObject({ evidence: 1, session_diagrams: 1 });
+      expect(older.keptLocal).toMatchObject({ evidence: 1, session_diagrams: 2 });
       expect(total(older.conflicts)).toBe(0);
     });
   });
