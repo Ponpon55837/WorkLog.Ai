@@ -102,12 +102,9 @@ describe("importing between two independent databases after a page was deleted o
       const { preview, applied } = previewAndApply(a, exportFile(b, projectId, strategy, "from-b"));
 
       expect(preview.additions.knowledge_pages ?? 0).toBe(0);
-      expect(preview.conflicts).toMatchObject({ knowledge_pages: 1, knowledge_page_versions: 1 });
-      expect(preview.conflictGroups).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ table: "knowledge_pages", category: "deleted", count: 1, sampleIds: [pageId] }),
-        ]),
-      );
+      expect(preview.deletedAlone).toEqual({ knowledge_pages: 1, knowledge_page_versions: 1 });
+      expect(preview.conflictGroups).toEqual([]);
+      expect(applied.deletedAlone).toEqual(preview.deletedAlone);
       expect(applied.additions).toEqual(preview.additions);
       expect(applied.conflicts).toEqual(preview.conflicts);
       expect(applied.conflictGroups).toEqual(preview.conflictGroups);
@@ -124,9 +121,7 @@ describe("importing between two independent databases after a page was deleted o
 
     expect(preview.additions.knowledge_pages ?? 0).toBe(0);
     expect(preview.additions.knowledge_page_versions ?? 0).toBe(0);
-    expect(preview.conflictGroups).toEqual(
-      expect.arrayContaining([expect.objectContaining({ table: "knowledge_pages", category: "deleted" })]),
-    );
+    expect(preview.deletedAlone).toMatchObject({ knowledge_pages: 1 });
     expect(applied.additions).toEqual(preview.additions);
     expect(applied.conflicts).toEqual(preview.conflicts);
     expect(pages(a)).toEqual([]);
@@ -142,7 +137,7 @@ describe("importing between two independent databases after a page was deleted o
     const { preview, applied } = previewAndApply(a, exportFile(b, projectId, "merge", "from-b"));
 
     expect(preview.additions).toMatchObject({ knowledge_pages: 1, knowledge_page_versions: 1 });
-    expect(preview.conflictGroups.filter((group) => group.category === "deleted")).toEqual([]);
+    expect(preview.deletedAlone).toEqual({});
     expect(applied.additions).toEqual(preview.additions);
     expect(applied.conflicts).toEqual(preview.conflicts);
     expect(pages(a)).toEqual([{ id: recreatedId, slug: PAGE.slug }]);

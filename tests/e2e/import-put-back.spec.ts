@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
-import { tt } from "./helpers/i18n.js";
+import { tt, ttPattern } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
 // Deleting projects leaves audits other specs do not expect, so it runs its own API server and database.
@@ -76,6 +76,10 @@ async function choose(page: Page, file: string): Promise<Locator> {
   return backups;
 }
 
+/** How many records stay out, with that many Sessions among them. */
+const leftOut = (sessions: number) =>
+  ttPattern("importPutBack.recordsOfKinds", { kinds: `${tt("labels.dataTable.sessions")} ${sessions}` });
+
 const box = (page: Page, name: string) => page.getByRole("checkbox", { name: tt("importPutBack.putBack", { name }) });
 
 test("puts back the ticked project alone, and only once the import is confirmed", async ({ page }) => {
@@ -85,14 +89,19 @@ test("puts back the ticked project alone, and only once the import is confirmed"
   await expect(putBack).toBeFocused();
   await expect(putBack.getByRole("checkbox")).toHaveCount(3);
   await expect(putBack.getByRole("checkbox", { checked: true })).toHaveCount(0);
-  await expect(putBack.getByText(tt("importPutBack.staysOut"))).toHaveCount(3);
+  for (const name of ["Hive", "Orchard", "Meadow"]) {
+    await expect(box(page, name)).toHaveAccessibleDescription(leftOut(name === "Hive" ? 1 : 2));
+  }
+  await expect(putBack.getByTestId("import-deleted-alone")).toHaveText(leftOut(1));
+  await expect(backups.getByTestId("project-import-conflicts")).toContainText("0");
+  await expect(backups.getByTestId("project-import-conflict-groups")).toHaveCount(0);
   await expect(backups.getByRole("button", { name: tt("projects.confirmAndImport") })).toHaveCount(0);
   await expect(backups.getByTestId("project-import-nothing")).toBeVisible();
 
   await box(page, "Hive").check();
   await expect(box(page, "Hive")).toHaveAccessibleDescription(tt("importPutBack.willReturn"));
-  await expect(box(page, "Orchard")).toHaveAccessibleDescription(tt("importPutBack.staysOut"));
-  await expect(putBack.getByTestId("import-deleted-alone")).toHaveText(tt("importPutBack.aloneUncounted"));
+  await expect(box(page, "Orchard")).toHaveAccessibleDescription(leftOut(2));
+  await expect(putBack.getByTestId("import-deleted-alone")).toHaveText(leftOut(1));
   expect(projectNames()).toEqual([]);
 
   await backups.getByRole("button", { name: tt("projects.confirmAndImport") }).click();
@@ -103,22 +112,20 @@ test("puts back the ticked project alone, and only once the import is confirmed"
   const result = backups.getByTestId("import-put-back-result");
   await expect(result).toContainText(tt("importPutBack.resultReturned", { names: "Hive" }));
   await expect(result).toContainText(/Orchard/);
-  await expect(result).toContainText(tt("importPutBack.aloneUncounted"));
+  await expect(result).toContainText(leftOut(1));
   expect(projectNames()).toEqual(["Hive"]);
   expect(read((store) => store.listSessions().map(({ title }) => title))).toEqual(["Hive: stays"]);
 });
 
-test("counts the Sessions deleted by themselves once every project is ticked", async ({ page }) => {
+test("counts the Sessions deleted by themselves the same with every project ticked", async ({ page }) => {
   const backups = await choose(page, exportThenDelete(["Hive"], ["Hive"]));
   await box(page, "Hive").check();
-  const kinds = `${tt("labels.dataTable.sessions")} 1`;
-  await expect(backups.getByTestId("import-deleted-alone")).toHaveText(tt("importPutBack.aloneCounted", { kinds }));
+  await expect(backups.getByTestId("import-deleted-alone")).toHaveText(leftOut(1));
 });
 
 test("offers no choice for Sessions deleted by themselves, and says how many stay out", async ({ page }) => {
   const backups = await choose(page, exportThenDelete(["Hive"], []));
-  const kinds = `${tt("labels.dataTable.sessions")} 1`;
-  await expect(backups.getByTestId("import-deleted-alone")).toHaveText(tt("importPutBack.aloneCounted", { kinds }));
+  await expect(backups.getByTestId("import-deleted-alone")).toHaveText(leftOut(1));
   await expect(backups.getByRole("checkbox")).toHaveCount(0);
 });
 

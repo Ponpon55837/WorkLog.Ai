@@ -3,8 +3,8 @@ import { computed, useId } from "vue";
 import { storeToRefs } from "pinia";
 import type { ProjectDataImportPreview } from "@work-intelligence/core";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
-import { deletedAlone } from "../../utils/project-data-import";
-import { deletedAloneText } from "../../utils/labels";
+import { totalCount } from "../../utils/project-data-import";
+import { leftOutText } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiSpinner from "../ui/UiSpinner.vue";
@@ -26,12 +26,15 @@ const { choosePutBack, previewProjectDataImport } = transferStore;
 const rowId = useId();
 
 const chosen = computed(() => new Set(importTakeBack.value));
-const alone = computed(() => (importPreview.value ? deletedAloneText(deletedAlone(importPreview.value)) : ""));
+const alone = computed(() => {
+  const counts = importPreview.value?.deletedAlone ?? {};
+  return totalCount(counts) > 0 ? t("importPutBack.aloneOut", { records: leftOutText(counts) }) : "";
+});
 
 function outcomeOf(project: ProjectDataImportPreview["selectedProjects"][number]): string {
   if (!importPreview.value) return t("importPutBack.waiting");
   if (!chosen.value.has(project.id)) {
-    return project.resolution === "conflict" ? t("importPutBack.staysOut") : t("importPutBack.recordsStayOut");
+    return t("importPutBack.staysOut", { records: leftOutText(project.deletedHere ?? {}) });
   }
   if (project.resolution === "existing") return t("importPutBack.willJoin", { path: project.rootPath });
   return project.resolution === "new" ? t("importPutBack.willReturn") : t("importPutBack.cannotReturn");

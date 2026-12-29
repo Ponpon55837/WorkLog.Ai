@@ -58,7 +58,6 @@ import { ImportParents, parentIssue } from "./project-data-import-parents.js";
 import { UNAVAILABLE_KNOWLEDGE_REASON } from "./project-data-references.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import {
-  projectsDeletedHere,
   returnReferences,
   storableRows,
   takeBackProject,
@@ -324,15 +323,6 @@ const OPPOSED_REASON =
   "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。 The two computers decided opposite things about this group of rules, so it was not imported. Archive or restore one of them on either computer, then import again.";
 const MISSING_PROJECT_REASON = "所屬專案不在匯入檔中。";
 const MISSING_SESSION_REASON = "所屬 Session 不在匯入檔中。";
-const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
-const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
-/** Why a row of the file is not imported, by the deleted row it is or belonged to. */
-const DELETED_REASONS: Partial<Record<ProjectDataTable, string>> = {
-  projects: "專案已在本機永久刪除，匯入不會把它加回。",
-  sessions: DELETED_SESSION_REASON,
-  knowledge_pages: DELETED_PAGE_REASON,
-};
-const DELETED_REASON = "資料已在本機刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
 const CORRECTION_NOT_TAKEN_NOTE = "歷程說已更正，這台的證據仍是作廢。";
 const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
@@ -523,6 +513,7 @@ interface TransferPlan {
   projectIds: Map<string, string>;
   /** Projects deleted here that the import puts back; their records go before the rows are written. */
   takenBack: ReadonlySet<string>;
+  deletedAlone: ProjectDataCounts;
   selectedProjects: ProjectDataImportPreview["selectedProjects"];
   remappedPaths: ProjectDataImportPreview["remappedPaths"];
   autoRemaps: ProjectDataAutoRemap[];
@@ -1780,8 +1771,7 @@ function makePlan(
     ).map(({ item, emptied }) => [String(item.id), emptied]),
   );
   const fileProjects = fileRows.projects;
-  const { blocked, takenBack } = takeBlockedRows(db, fileRows, input.takeBack);
-  const deletedHere = projectsDeletedHere(blocked);
+  const { blocked, takenBack, withProject, alone } = takeBlockedRows(db, fileRows, input.takeBack);
   dropDeletedConfirmations(fileRows, blocked);
   // After the citations of deleted and foreign Sessions are gone, so no report is made from one.
   convertFileReports(fileRows, hydrateRow);
@@ -1870,10 +1860,6 @@ function makePlan(
   const selectedProjects: ProjectDataImportPreview["selectedProjects"] = [];
   const autoRemaps: ProjectDataAutoRemap[] = [];
 
-  const deletedProjects = new Set(blocked.flatMap(({ table, row }) => (table === "projects" ? [String(row.id)] : [])));
-  for (const { table, row, by } of blocked) {
-    addPlan(table, row, "conflict", DELETED_REASONS[by.tbl] ?? DELETED_REASON, "deleted");
-  }
   for (const original of fileProjects) {
     const row = { ...original };
     const sourceId = String(row.id);
@@ -1883,15 +1869,16 @@ function makePlan(
     const byId = existingProjectsById.get(sourceId);
     const byRoot = existingProjectsByRoot.get(rootKey);
     const plannedByRoot = plannedProjectsByRoot.get(rootKey);
+    const deletedHere = withProject.get(sourceId);
     const selected = {
       id: sourceId,
       name: String(row.name),
       sourceRootPath,
       rootPath,
-      ...(deletedHere.has(sourceId) ? { deletedHere: true as const } : {}),
+      ...(deletedHere ? { deletedHere } : {}),
     };
 
-    if (deletedProjects.has(sourceId)) {
+    if (deletedHere?.projects) {
       selectedProjects.push({ ...selected, resolution: "conflict" });
       continue;
     }
@@ -2256,6 +2243,7 @@ function makePlan(
     extra: {
       projectIds: [...projectIds].sort(),
       selectedProjects,
+      deletedAlone: alone,
       autoRemaps,
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
@@ -2292,6 +2280,7 @@ function makePlan(
     rows,
     projectIds,
     takenBack,
+    deletedAlone: alone,
     selectedProjects,
     remappedPaths,
     autoRemaps,
@@ -2528,6 +2517,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     replacedLocal: plan.replacedLocal,
     writesData: planWritesData(plan),
     selectedProjects: plan.selectedProjects,
+    deletedAlone: plan.deletedAlone,
     remappedPaths: plan.remappedPaths,
     autoRemaps: plan.autoRemaps,
     conflictDetails: plan.conflicts,

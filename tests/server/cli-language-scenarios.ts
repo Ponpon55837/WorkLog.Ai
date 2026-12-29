@@ -199,7 +199,13 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
   await run(["import", "all.json"], { confirmPortableImport: async () => true });
 
   const counts = { projects: 1, sessions: 2, knowledge: 3 };
-  const project = { id: "p1", name: "Gone", sourceRootPath: "/gone", rootPath: "/gone" };
+  const project = {
+    id: "p1",
+    name: "Gone",
+    sourceRootPath: "/gone",
+    rootPath: "/gone",
+    deletedHere: { sessions: 2, knowledge: 1 },
+  };
   const richPreview = {
     selectedProjects: [project, { id: "p2", name: "Here", sourceRootPath: projectRoot, rootPath: projectRoot }],
     additions: counts,
@@ -210,14 +216,15 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
     renumbered: counts,
     replacedLocal: counts,
     strategy: "newer-wins",
+    deletedAlone: { sessions: 1, work_events: 3 },
     notCarried: { report_summaries: 2 },
     conventionsWithdrawn: 1,
     knowledgeForks: 1,
     knowledgeSessionCleared: 1,
     autoRemaps: [{ from: "/a", to: "/b", snapshots: 1 }],
-    conflictGroups: (
-      ["path", "newer_content", "content", "unique", "dependency", "missing_parent", "deleted"] as const
-    ).map((category) => ({ category, table: "sessions", count: 1, reason: "reason", sampleIds: ["x", "y"] })),
+    conflictGroups: (["path", "newer_content", "content", "unique", "dependency", "missing_parent"] as const).map(
+      (category) => ({ category, table: "sessions", count: 1, reason: "reason", sampleIds: ["x", "y"] }),
+    ),
   };
   const imported = (changed: boolean) => ({
     additions: counts,

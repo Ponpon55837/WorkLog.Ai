@@ -6,6 +6,7 @@ import type {
   KnowledgeAuditAction,
   KnowledgeCandidateOverlap,
   OutstandingItemStatus,
+  ProjectDataCounts,
   ProjectDataTable,
   ProjectDeletionCounts,
   ReportEvidence,
@@ -14,7 +15,7 @@ import type {
   WorkReportPeriod,
   WorkSummarySections,
 } from "@work-intelligence/core";
-import type { deletedAlone } from "./project-data-import";
+import { countedTables, totalCount } from "./project-data-import";
 import {
   knowledgeKindVisual,
   knowledgeStatusVisual,
@@ -86,15 +87,18 @@ export const projectDataTableLabels: Record<ProjectDataTable, string> = translat
   agent_review_request_items: "labels.dataTable.agentReviewRequestItems",
 });
 
+const NAMED_TABLES: ReadonlySet<ProjectDataTable> = new Set(["sessions", "knowledge", "knowledge_pages"]);
+
 /** How many rows of each record type, by name: "Session 2、知識頁 1". */
 export function tableCountsText(counts: ReadonlyArray<{ table: ProjectDataTable; count: number }>): string {
   return counts.map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`).join(t("common.listSeparator"));
 }
 
-/** What the page says about the answer of `deletedAlone`; empty when nothing was left out. */
-export function deletedAloneText(alone: ReturnType<typeof deletedAlone>): string {
-  if (alone === null) return t("importPutBack.aloneUncounted");
-  return alone.length > 0 ? t("importPutBack.aloneCounted", { kinds: tableCountsText(alone) }) : "";
+/** The records an import leaves out, naming those a person knows by name: "9 筆（Session 3、知識頁 1）". */
+export function leftOutText(counts: ProjectDataCounts): string {
+  const count = totalCount(counts);
+  const kinds = tableCountsText(countedTables(counts).filter(({ table }) => NAMED_TABLES.has(table)));
+  return kinds ? t("importPutBack.recordsOfKinds", { count, kinds }) : t("importPutBack.records", { count });
 }
 
 export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, string> = translatedRecord({

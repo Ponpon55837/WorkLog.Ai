@@ -1340,7 +1340,6 @@
     "conflictCategoryUnique": "唯一識別值",
     "conflictCategoryDependency": "依賴連帶",
     "conflictCategoryMissingParent": "匯入檔缺少上層資料",
-    "conflictCategoryDeleted": "已在本機刪除",
     "restoreInDesktopApp": "整台電腦損壞、要整份還原時，請在桌面 App 的「資料」分頁還原備份，也可以選擇其他位置的備份檔。App 會先自動備份目前的資料，不必自己輸入任何東西。換電腦或合併兩台電腦的記錄，請改用「匯出專案資料」與「匯入專案資料」。",
     "pagesConfirmedUnrelatedOnImport": "{count} 筆本機工作紀錄和換進來的頁面內容沒有共用檔案或關聯，匯入時沒有列出。",
     "pagesPartialEvidenceOnImport": "{count} 筆無法判斷是否相關（頁面有來源沒有檔案清單），匯入時沒有列出。需要時用搜尋找。",
@@ -2713,20 +2712,19 @@
     "intro": "這些專案預設不會匯入。勾選要放回的專案；按下「確認並匯入」才會真的放回。",
     "list": "可以放回的專案",
     "putBack": "放回「{name}」",
-    "staysOut": "沒有勾選，這次不會匯入。",
-    "recordsStayOut": "沒有勾選，在這台刪除過的紀錄這次不會匯入。",
+    "staysOut": "沒有勾選，這次有 {records}不會匯入。",
     "willReturn": "這次匯入會放回整個專案。",
     "willJoin": "這次匯入會放回到這台現有的專案，位置：{path}",
     "cannotReturn": "這個專案有衝突，這次放不回來。原因列在下方的衝突裡。",
     "waiting": "還沒有算好的預覽。",
     "loading": "正在重新計算預覽，算好之前不能匯入。",
     "failed": "預覽沒有算成功，現在不能匯入。資料沒有變更。",
-    "aloneCounted": "單獨永久刪除的紀錄不會回來，也不能在這裡放回：{kinds}。",
-    "aloneUncounted": "先前單獨永久刪除的 Session 和知識頁（如果有）不會一起回來。還有專案沒放回時，算不出各有幾筆。",
-    "conflictsInclude": "含在這台刪除過、沒有匯入的紀錄",
     "notImported": "在這台永久刪除過，不會匯入",
     "resultReturned": "已放回：{names}。",
     "resultStayedOut": "沒有匯入，因為在這台永久刪除過：{names}。",
-    "resultConflictsInclude": "衝突的筆數含在這台刪除過、沒有匯入的紀錄。"
+    "aloneOut": "單獨永久刪除的紀錄不會回來，也不能在這裡放回：{records}。",
+    "records": "{count} 筆",
+    "recordsOfKinds": "{count} 筆（{kinds}）",
+    "projectRecords": "{name}（{count} 筆）"
   }
 }

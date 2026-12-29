@@ -2,34 +2,33 @@
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
-import { deletedAloneText } from "../../utils/labels";
-import { deletedAlone, hasDeletedRows } from "../../utils/project-data-import";
+import { leftOutText } from "../../utils/labels";
+import { totalCount } from "../../utils/project-data-import";
 import { t } from "../../i18n";
 
 const { importResult, importResultTakeBack } = storeToRefs(useProjectDataTransferStore());
 
+const listed = (names: readonly string[]) => names.join(t("common.listSeparator"));
+
 const lines = computed(() => {
   const result = importResult.value;
   if (!result) return [];
-  const projects = result.selectedProjects;
-  const returned = namesOf(projects.filter(({ id }) => importResultTakeBack.value.includes(id)));
-  const stayedOut = namesOf(projects.filter(({ deletedHere }) => deletedHere));
+  const returned = result.selectedProjects.filter(({ id }) => importResultTakeBack.value.includes(id));
+  const stayedOut = result.selectedProjects.flatMap(({ name, deletedHere }) =>
+    deletedHere ? [t("importPutBack.projectRecords", { name, count: totalCount(deletedHere) })] : [],
+  );
+  const alone = result.deletedAlone;
   return [
-    returned && t("importPutBack.resultReturned", { names: returned }),
-    stayedOut && t("importPutBack.resultStayedOut", { names: stayedOut }),
-    deletedAloneText(deletedAlone(result)),
-    hasDeletedRows(result) && t("importPutBack.resultConflictsInclude"),
-  ].filter(Boolean);
+    returned.length > 0 && t("importPutBack.resultReturned", { names: listed(returned.map(({ name }) => name)) }),
+    stayedOut.length > 0 && t("importPutBack.resultStayedOut", { names: listed(stayedOut) }),
+    totalCount(alone) > 0 && t("importPutBack.aloneOut", { records: leftOutText(alone) }),
+  ].filter((line) => line !== false);
 });
-
-function namesOf(projects: ReadonlyArray<{ name: string }>): string {
-  return projects.map(({ name }) => name).join(t("common.listSeparator"));
-}
 </script>
 
 <template>
   <ul v-if="lines.length > 0" class="import-put-back-result" data-testid="import-put-back-result">
-    <li v-for="line in lines" :key="String(line)">{{ line }}</li>
+    <li v-for="line in lines" :key="line">{{ line }}</li>
   </ul>
 </template>
 

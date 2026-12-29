@@ -9,14 +9,7 @@ import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
 import { databaseBackupKindLabels, projectDataTableLabels, tableCountsText } from "../../utils/labels";
-import {
-  countedTables,
-  hasDeletedRows,
-  importBreakdown,
-  importCountKinds,
-  onlyDeletedStaysOut,
-  totalCount,
-} from "../../utils/project-data-import";
+import { countedTables, importBreakdown, importCountKinds, totalCount } from "../../utils/project-data-import";
 import type { ImportBreakdownRow, ImportCountKind } from "../../utils/project-data-import";
 import ManagePage from "../layout/ManagePage.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -133,10 +126,7 @@ const previewSummary = computed(() => {
 });
 const conflictCategories = computed(() => new Set(importPreview.value?.conflictGroups.map((group) => group.category)));
 const blockedByConflicts = computed(
-  () =>
-    importPreview.value?.writesData === false &&
-    (previewSummary.value?.conflicts ?? 0) > 0 &&
-    !onlyDeletedStaysOut(importPreview.value),
+  () => importPreview.value?.writesData === false && (previewSummary.value?.conflicts ?? 0) > 0,
 );
 const canUseNewerWins = computed(
   () => importPreview.value?.strategy === "merge" && conflictCategories.value.has("newer_content"),
@@ -184,7 +174,6 @@ const importConflictCategoryLabels: Record<ProjectDataImportConflictCategory, st
   unique: t("projects.conflictCategoryUnique"),
   dependency: t("projects.conflictCategoryDependency"),
   missing_parent: t("projects.conflictCategoryMissingParent"),
-  deleted: t("projects.conflictCategoryDeleted"),
 };
 const importFolderStatusLabels = {
   found: t("projects.folderFound"),
@@ -573,7 +562,7 @@ onBeforeUnmount(() => {
             data-testid="project-import-conflicts"
             :label="t('projects.conflicts')"
             :value="previewSummary.conflicts"
-            :foot="hasDeletedRows(importPreview) ? t('importPutBack.conflictsInclude') : t('projects.conflictsMeaning')"
+            :foot="t('projects.conflictsMeaning')"
           />
         </UiStatGrid>
         <UiDisclosure

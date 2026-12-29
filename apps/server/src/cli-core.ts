@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   DatabaseBackup,
   ProjectDataImportInput,
+  ProjectDataCounts,
   ProjectDataImportPreview,
   ProjectDataImportStrategy,
   ProjectPathRemap,
@@ -336,6 +337,8 @@ function importOptions(
   };
 }
 
+const tableCounts = (counts: ProjectDataCounts) => Object.entries(counts).map(([table, count]) => `${table} ${count}`);
+
 function logReplacedLocal(
   counts: ProjectDataImportPreview["replacedLocal"],
   log: (message: string) => void,
@@ -356,17 +359,20 @@ function printImportPreview(
       ? CLI_TEXT.folderFound[language]()
       : CLI_TEXT.folderNotFound[language]();
     log(CLI_TEXT.projectLocation[language](project.name, project.sourceRootPath, project.rootPath, status));
-    if (project.deletedHere) log(CLI_TEXT.projectDeletedHere[language](project.name, project.id));
+    const { name, id, deletedHere } = project;
+    if (deletedHere) log(CLI_TEXT.projectDeletedHere[language](name, id, totalCounts(deletedHere)));
   }
-  const { additions, skipped, conflicts, updates, keptLocal, renumbered } = preview;
+  const { additions, skipped, conflicts, updates, keptLocal, renumbered, deletedAlone } = preview;
+  if (totalCounts(deletedAlone) > 0) {
+    log(CLI_TEXT.deletedAlone[language](totalCounts(deletedAlone), tableCounts(deletedAlone)));
+  }
   log(CLI_TEXT.importCounts[language](totalCounts(additions), totalCounts(skipped), totalCounts(conflicts)));
   log(CLI_TEXT.importDetails[language](additions.projects ?? 0, additions.sessions ?? 0, additions.knowledge ?? 0));
   log(CLI_TEXT.strategy[language](preview.strategy === "newer-wins"));
   log(CLI_TEXT.importChanges[language](totalCounts(updates), totalCounts(keptLocal), totalCounts(renumbered)));
   logReplacedLocal(preview.replacedLocal, log, language);
   if (preview.notCarried) {
-    const kinds = Object.entries(preview.notCarried).map(([table, count]) => `${table} ${count}`);
-    log(CLI_TEXT.notCarried[language](totalCounts(preview.notCarried), kinds));
+    log(CLI_TEXT.notCarried[language](totalCounts(preview.notCarried), tableCounts(preview.notCarried)));
   }
   if (preview.conventionsWithdrawn) log(CLI_TEXT.conventionsWithdrawn[language](preview.conventionsWithdrawn));
   if (preview.knowledgeForks) log(CLI_TEXT.knowledgeForks[language](preview.knowledgeForks));

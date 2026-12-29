@@ -5635,7 +5635,7 @@ export interface ProjectDataImportInput {
 export type ProjectDataCounts = Partial<Record<ProjectDataTable, number>>;
 
 export type ProjectDataImportConflictCategory =
-  "path" | "newer_content" | "content" | "unique" | "dependency" | "missing_parent" | "deleted";
+  "path" | "newer_content" | "content" | "unique" | "dependency" | "missing_parent";
 
 export interface ProjectDataImportConflict {
   table: ProjectDataTable;
@@ -5685,10 +5685,15 @@ export interface ProjectDataImportPreview {
     sourceRootPath: string;
     rootPath: string;
     resolution: "existing" | "new" | "conflict";
-    /** Permanently deleted here: the project, or what it had, stays out unless `takeBack` names it. */
-    deletedHere?: true;
+    /**
+     * Permanently deleted here: the rows of the file that went with the project, by table. They stay out unless
+     * `takeBack` names the project, and are not in `conflicts`.
+     */
+    deletedHere?: ProjectDataCounts;
     folderStatus?: ProjectFolderStatus;
   }>;
+  /** The rows of the file deleted here by themselves, by table: no `takeBack` returns them. Not in `conflicts`. */
+  deletedAlone: ProjectDataCounts;
   remappedPaths: ProjectDataPathRemapCount[];
   autoRemaps: ProjectDataAutoRemap[];
   conflictDetails: ProjectDataImportConflict[];

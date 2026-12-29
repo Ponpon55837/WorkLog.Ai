@@ -39,8 +39,11 @@ function planned(takeBack: readonly string[]): ProjectDataImportPreview {
       name,
       sourceRootPath: `/work/${id}`,
       rootPath: `/work/${id}`,
-      ...(takeBack.includes(id) ? { resolution: "new" } : { resolution: "conflict", deletedHere: true }),
+      ...(takeBack.includes(id)
+        ? { resolution: "new" }
+        : { resolution: "conflict", deletedHere: { projects: 1, sessions: 10 } }),
     })),
+    deletedAlone: {},
     remappedPaths: [],
     autoRemaps: [],
     conflictDetails: [],
