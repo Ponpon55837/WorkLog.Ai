@@ -1461,6 +1461,7 @@ export function createWorkIntelligenceMcpServer(
           excerpt: compactExcerpt.text,
           ...(compactExcerpt.truncated ? { truncated: true } : {}),
           verificationStatus: session.verificationStatus,
+          ...(session.partiallyVerified ? { partiallyVerified: true } : {}),
         };
       });
       return {

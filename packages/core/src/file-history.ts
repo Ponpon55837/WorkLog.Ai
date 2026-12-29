@@ -1,5 +1,5 @@
 import type { AnswerId, AnswerLabel } from "./agent-answer.js";
-import type { ReportVerificationStatus } from "./index.js";
+import type { RecordedVerification, ReportVerificationStatus } from "./index.js";
 import type { Completeness, Page } from "./query-contract.js";
 
 export interface FileHistoryQuery {
@@ -28,10 +28,9 @@ export type FileRenameHint = { previousPaths: string[]; uncertain: boolean; curs
 /** The path asked for and, when the answer is about another one, that path; one cut to its width is marked. */
 type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
 
-export interface FileHistorySessionDigest extends AnswerId<"id"> {
+export interface FileHistorySessionDigest extends AnswerId<"id">, RecordedVerification {
   completedAt: string;
   title: string;
-  verificationStatus: ReportVerificationStatus;
   decisions?: string[];
   decisionsOmitted?: number;
   pendingItems?: Array<AnswerId<"id"> & { text: string }>;

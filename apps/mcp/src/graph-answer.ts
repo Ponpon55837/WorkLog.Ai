@@ -5,12 +5,15 @@ import type {
   GraphQueryResult,
   GraphResult,
   ReportVerificationStatus,
-  SessionVerificationFilter,
 } from "@work-intelligence/core";
+import { recordedState } from "@work-intelligence/storage";
 
-/** An Agent reads the status a Session was recorded with; `partial` is a screen's name for a pass with gaps. */
+/** An Agent reads the status a Session was recorded with, marked where a screen says `partial`: a pass with gaps. */
 type AgentGraphNode = Omit<GraphNode, "metadata"> & {
-  metadata: Omit<GraphNode["metadata"], "verification"> & { verification?: ReportVerificationStatus };
+  metadata: Omit<GraphNode["metadata"], "verification"> & {
+    verification?: ReportVerificationStatus;
+    partiallyVerified?: true;
+  };
 };
 type AgentGraphStep = Omit<GraphPathStep, "from" | "to"> & { from: AgentGraphNode; to: AgentGraphNode };
 export type AgentGraph =
@@ -19,13 +22,11 @@ export type AgentGraphPath =
   | Exclude<GraphPathResult, { outcome: "graph_path" }>
   | (Omit<Extract<GraphPathResult, { outcome: "graph_path" }>, "steps"> & { steps: AgentGraphStep[] });
 
-function recordedStatus(shown: SessionVerificationFilter): ReportVerificationStatus {
-  return shown === "partial" ? "passed" : shown;
-}
-
 function agentNode(node: GraphNode): AgentGraphNode {
   const { verification, ...metadata } = node.metadata;
-  return { ...node, metadata: verification ? { ...metadata, verification: recordedStatus(verification) } : metadata };
+  if (!verification) return { ...node, metadata };
+  const { verificationStatus, ...mark } = recordedState(verification);
+  return { ...node, metadata: { ...metadata, verification: verificationStatus, ...mark } };
 }
 
 export function agentGraph(result: GraphQueryResult): AgentGraph {

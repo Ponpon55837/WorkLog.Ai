@@ -118,6 +118,13 @@ export const SESSION_VERIFICATION_FILTERS = [
   "not_supplied",
 ] as const;
 export type SessionVerificationFilter = (typeof SESSION_VERIFICATION_FILTERS)[number];
+
+/** The verification of a listed Session: the status it was recorded with, marked when it is a pass with gaps. */
+export interface RecordedVerification {
+  verificationStatus: ReportVerificationStatus;
+  /** Passed with at least one verification gap. */
+  partiallyVerified?: true;
+}
 export const CHANGED_FILE_SOURCES = ["agent", "handoff", "git", "worktree"] as const;
 export type ChangedFileSource = (typeof CHANGED_FILE_SOURCES)[number];
 export const CHANGED_FILES_MODES = ["replace", "merge"] as const;
@@ -2212,12 +2219,11 @@ export interface ReportSynthesisContextHandoff {
 }
 
 /** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
-export interface ReportSourcePreview {
+export interface ReportSourcePreview extends RecordedVerification {
   id: string;
   title: string;
   summary: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
   truncatedFields: string[];
   /** In a synthesis context, the same number for the Sessions that continuation links join; absent for the others. */
   continuation?: number;
@@ -3328,7 +3334,7 @@ export type UpdateSessionWorkSummaryResult =
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
-export interface SessionDigest {
+export interface SessionDigest extends RecordedVerification {
   id: string;
   projectId: string;
   projectName?: string;
@@ -3340,7 +3346,6 @@ export interface SessionDigest {
   updatedAt: string;
   gitBranch?: string;
   checkout?: SessionCheckout;
-  verificationStatus: ReportVerificationStatus;
   changedFilesCount: number;
   openItems: string[];
 }
@@ -4478,7 +4483,7 @@ export interface OutstandingCleanupItem {
   stale: boolean;
 }
 
-export interface OutstandingCleanupSession {
+export interface OutstandingCleanupSession extends RecordedVerification {
   id: string;
   title: string;
   titleTruncated?: boolean;
@@ -4488,7 +4493,6 @@ export interface OutstandingCleanupSession {
   outcomes: string[];
   outcomesOmitted: number;
   outcomesTruncated: boolean;
-  verificationStatus: VerificationStatus | "not_supplied";
   branch?: string;
   branchTruncated?: boolean;
   commitSha?: string;
@@ -5104,15 +5108,12 @@ export interface TimelineQuery extends DateRange {
   cursor?: string;
 }
 
-export interface TimelineSession {
+export interface TimelineSession extends RecordedVerification {
   id: string;
   projectId: string;
   title: string;
   startedAt?: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
-  /** Passed with at least one verification gap. */
-  partiallyVerified?: true;
 }
 
 export const TIMELINE_KNOWLEDGE_EVENTS = ["created", "confirmed", "contradicted", "superseded"] as const;

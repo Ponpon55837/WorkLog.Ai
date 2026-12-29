@@ -624,7 +624,8 @@ describe("work_void_session", () => {
     const [text] = textResult(toSessionVoidReceipt(result, AROUND)).content;
     const idOmitted = `,"idOmitted":"too_wide"`.length;
     const structured = JSON.stringify(textResult(toSessionVoidReceipt(result, AROUND)).structuredContent).length;
-    expect(bound - structured).toBe(idOmitted + 2 * ("in_progress".length - "not_run".length));
+    const partial = `,"partiallyVerified":true`.length;
+    expect(bound - structured).toBe(idOmitted + partial + 2 * ("in_progress".length - "not_run".length));
     expect(text!.text.length).toBeLessThan(structured);
   });
 

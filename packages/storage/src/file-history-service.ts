@@ -39,6 +39,7 @@ import {
 import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
@@ -54,6 +55,7 @@ import {
   rowsOfSpelling,
   spellingTag,
 } from "./session-path-rows.js";
+import { markedVerification } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 
@@ -106,6 +108,8 @@ interface SessionTextRow {
   completed_at: string;
   title: string;
   work_summary_json: string | null;
+  /** Its verification is a pass with gaps. */
+  gaps: number;
   /** The rename list is above `HINT_BYTES` and was not loaded. */
   changes_over: number;
   /** NULL when the list is above the bound or holds nothing ("[]"). */
@@ -664,7 +668,7 @@ export class FileHistoryService {
       ...answerRecordId("id", text.id),
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
-      verificationStatus: STATUS_NAMES[row.status]!,
+      ...markedVerification(STATUS_NAMES[row.status]!, text.gaps > 0),
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),
@@ -749,6 +753,7 @@ export class FileHistoryService {
     const texts = this.db
       .prepare(
         `SELECT s.id, s.completed_at, s.title, s.work_summary_json,
+           ${SESSION_VERIFICATION_SQL("s")} = 'partial' AS gaps,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
              THEN s.changed_file_changes_json END AS changes

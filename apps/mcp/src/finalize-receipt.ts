@@ -16,7 +16,7 @@ import {
   RECORD_KEY_PREFIX,
   type FinalizeRejectionField,
 } from "@work-intelligence/core";
-import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { isCommitSha, recordedVerification, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import {
   EXECUTION_STATUSES,
   REVISION,
@@ -270,6 +270,7 @@ const FINALIZED = {
       }),
     ),
     verificationStatus: oneOf(...VERIFICATION_STATUSES),
+    partiallyVerified: TRUE,
     changedFilesCount: COUNT,
     changedFilesDiffer: TRUE,
     checkout: oneOf(...CHECKOUT_KINDS),
@@ -558,6 +559,7 @@ function finalizedReceipt(
     receipt.put("session.startedAtSource", result.startedAtSource);
   }
   receipt.put("session.verificationStatus", session.verification?.status);
+  receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
   // changedFilesCount = |persisted|; changedFilesDiffer ⟺ ¬Equal(submitted, persisted), in order, O(k).
   receipt.put("session.changedFilesCount", count(session.changedFiles.length));
   if (input.changedFiles && !sameList(input.changedFiles, session.changedFiles)) {
