@@ -309,9 +309,10 @@ describe("a write whose record another process changes just before it takes the 
     const w = world();
     const write = WRITES.find(([name]) => name === "saveReportSummary")![1](w);
     const [{ id }] = w.user.databaseHandle.prepare("SELECT id FROM sessions").all() as [{ id: string }];
-    expect(() =>
-      w.beforeLock(() => void w.user.setSessionVoid({ sessionId: id, voided: true, reason: "Wrong." }), write),
-    ).toThrow("nonvoided Sessions");
+    const voidIt = () => void w.user.setSessionVoid({ sessionId: id, voided: true, reason: "Wrong." });
+    const { answer: saved } = w.beforeLock(voidIt, write);
+    expect(saved).toMatchObject({ outcome: "report_summary_blocks_invalid" });
+    expect(JSON.stringify(saved)).toContain(id);
     expect(w.user.databaseHandle.prepare("SELECT 1 FROM report_summaries").all()).toEqual([]);
   });
 });

@@ -915,12 +915,13 @@ export class AgentReviewService {
     const columns = PROJECT_DATA_EXPORT_COLUMNS.agent_review_request_items.map((column) => `i.${column}`).join(", ");
     return this.db
       .prepare(
-        `SELECT ${columns} FROM ${ITEM_TABLES[itemKind]} reviewed CROSS JOIN agent_review_request_items i
+        `SELECT ${columns} FROM ${ITEM_TABLES[itemKind]} reviewed
+         CROSS JOIN ${throughIndex("sqlite_autoindex_agent_review_request_items_2", "i")}
+           ON i.request_id = reviewed.review_request_id AND i.item_kind = ? AND i.item_id = reviewed.id
          WHERE reviewed.id = ? AND reviewed.project_id = ? AND reviewed.reviewed_by = 'agent'
-           AND i.request_id = reviewed.review_request_id AND i.item_kind = ? AND i.item_id = reviewed.id
            AND i.outcome = 'applied' AND i.overturned_at IS NULL`,
       )
-      .get(itemId, projectId, itemKind) as ItemRow | undefined;
+      .get(itemKind, itemId, projectId) as ItemRow | undefined;
   }
 
   private itemExists(projectId: string, itemKind: AgentReviewItemKind, itemId: string): boolean {
