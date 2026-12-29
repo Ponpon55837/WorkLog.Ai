@@ -614,6 +614,27 @@ interface StampedTable {
   readonly content?: ColumnClasses;
 }
 
+/** The triggers that keep a business write from seeing or changing a stamp (`stampedTableSql`, step 3). */
+function stampGuardsSql(table: string, stamps: readonly StampColumn[], columns: readonly string[]): string {
+  const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
+  return `CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
+    WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
+    SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
+  END;
+  CREATE TRIGGER trg_stamp_${table}_alone BEFORE UPDATE OF ${stamps.join(", ")} ON ${table}
+    WHEN (${changed}) AND (${stamps.includes("walk_seq") ? "(OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq) OR " : ""}NOT (${columns.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ")})) BEGIN
+    SELECT RAISE(ABORT, 'a stamp is written alone, and walk_seq is assigned once');
+  END;${WRITE_STAMPS.filter((column) => stamps.includes(column))
+    .map(
+      (column) => `
+  CREATE TRIGGER trg_${column}_${table}_fixed BEFORE UPDATE OF ${column} ON ${table}
+    WHEN NEW.${column} IS NOT OLD.${column} AND NEW.${column} IS NOT ${CURRENT_REVISION_SQL} BEGIN
+    SELECT RAISE(ABORT, '${column} is assigned by the database');
+  END;`,
+    )
+    .join("")}`;
+}
+
 /**
  * Makes a table stamped, generated from the table as it is (`db`), its stamp columns and its other columns:
  *
@@ -668,7 +689,6 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
           /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
       )
     : [];
-  const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
   const written = stamps.map((column) => `${column} = ${CURRENT_REVISION_SQL}`).join(", ");
   const contentWrite = stamps.includes("content_seq")
     ? `, content_seq = CASE WHEN ${contentChangedSql(columns, content)} THEN ${CURRENT_REVISION_SQL} ELSE content_seq END`
@@ -687,24 +707,7 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
     ${body.join("\n    ")}
   END;`;
   };
-  const guards = stamps.length
-    ? `CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
-    WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
-    SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
-  END;
-  CREATE TRIGGER trg_stamp_${table}_alone BEFORE UPDATE OF ${stamps.join(", ")} ON ${table}
-    WHEN (${changed}) AND (${stamps.includes("walk_seq") ? "(OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq) OR " : ""}NOT (${columns.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ")})) BEGIN
-    SELECT RAISE(ABORT, 'a stamp is written alone, and walk_seq is assigned once');
-  END;${WRITE_STAMPS.filter((column) => stamps.includes(column))
-    .map(
-      (column) => `
-  CREATE TRIGGER trg_${column}_${table}_fixed BEFORE UPDATE OF ${column} ON ${table}
-    WHEN NEW.${column} IS NOT OLD.${column} AND NEW.${column} IS NOT ${CURRENT_REVISION_SQL} BEGIN
-    SELECT RAISE(ABORT, '${column} is assigned by the database');
-  END;`,
-    )
-    .join("")}`
-    : "";
+  const guards = stamps.length ? stampGuardsSql(table, stamps, columns) : "";
   return `
   ${stamps
     .filter((column) => !previous.includes(column))

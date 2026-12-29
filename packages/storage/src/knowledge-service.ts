@@ -183,6 +183,18 @@ export interface ChainRow {
 
 const CHAIN_COLUMNS = "k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId";
 
+/** The rows by the item each replaces. */
+function successorsAmong(rows: Iterable<ChainRow>): Map<string, ChainRow[]> {
+  const successors = new Map<string, ChainRow[]>();
+  for (const row of rows) {
+    if (row.supersedesId === null) continue;
+    const list = successors.get(row.supersedesId);
+    if (list) list.push(row);
+    else successors.set(row.supersedesId, [row]);
+  }
+  return successors;
+}
+
 /**
  * The one supersede rule, for a write as planned or as stored: every active item that an active item outside any cycle
  * reaches along `supersedes_id` is superseded, so one version of a rule stays active. `planned` is laid over the stored
@@ -205,13 +217,7 @@ export function supersededKnowledge(
     if (missing.length === 0) return;
     for (const row of byId.all(JSON.stringify(missing)) as unknown as ChainRow[]) chain.set(row.id, row);
   };
-  const plannedSuccessors = new Map<string, ChainRow[]>();
-  for (const row of planned.values()) {
-    if (row.supersedesId === null) continue;
-    const list = plannedSuccessors.get(row.supersedesId);
-    if (list) list.push(row);
-    else plannedSuccessors.set(row.supersedesId, [row]);
-  }
+  const plannedSuccessors = successorsAmong(planned.values());
   const previous = (id: string): string | undefined => {
     const row = chain.get(id)!;
     const earlier = row.supersedesId === null ? undefined : chain.get(row.supersedesId);

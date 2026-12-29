@@ -1,6 +1,6 @@
 # 第四階段主幹：會寫到內容欄的地方
 
-基準 a000a3ac。這輪沒有改產品。「有版本的表」是 `VERSION_TIME_FIELDS` 的 17 張，扣掉五張請求表和跟著它們合併的三張明細（`agent_review_request_items`、`outstanding_cleanup_proposals`，以及沒有時間欄的 `outstanding_cleanup_request_items`），再扣掉已不隨檔案走的 `report_summaries`，剩九張：`sessions`、`evidence`、`knowledge`、`session_decisions`、`knowledge_pages`、`session_diagrams`、`knowledge_candidates`、`outstanding_items`、`session_links`。
+基準 a000a3ac；動手前在 5f933cdf 上重跑過搜尋，多出的兩處在文末「換基準之後」。「有版本的表」是 `VERSION_TIME_FIELDS` 的 17 張，扣掉五張請求表和跟著它們合併的三張明細（`agent_review_request_items`、`outstanding_cleanup_proposals`，以及沒有時間欄的 `outstanding_cleanup_request_items`），再扣掉已不隨檔案走的 `report_summaries`，剩九張：`sessions`、`evidence`、`knowledge`、`session_decisions`、`knowledge_pages`、`session_diagrams`、`knowledge_candidates`、`outstanding_items`、`session_links`。
 
 `knowledge_candidates` 的上層是請求，但人會單獨裁決它，現在也不走 `request-merge.ts`（`MERGED_CHILDREN` 沒有它），所以歸到用向量的一邊。這是我對「跟著它的明細」的讀法，要確認。
 
@@ -75,7 +75,7 @@ P4_TRACE_FILE=<檔> pnpm exec vitest run --root . --config docs/experiments/p4-c
 
 | 入口 | 判斷用什麼（現在 → 之後） | 存下什麼 | 加一 | 換作者 |
 | --- | --- | --- | --- | --- |
-| `project-data-transfer.ts:2661` `insertRow` | 本機沒有這個 ID | 檔案的列 | 否：照抄檔案的向量；舊檔沒有就存空的 | 否 |
+| `project-data-transfer.ts:2661` `insertRow` | 本機沒有這個 ID | 檔案的列 | 否：照抄檔案的向量；舊檔沒有向量就由 trigger 記成 {這台:1} | 否 |
 | `project-data-transfer.ts:2671` `updateRow` | `versionStanding`（時間）→ 向量 | 檔案的列 | 否：存算好的向量（取檔案＝檔案的；回答＝聯集再加本機一次；內容相同＝聯集） | 否 |
 | `project-data-transfer.ts:1357` `compareVoidState` | `state_changed_at` → 刪掉，改用向量 | 證據與架構圖的作廢 | 同上 | 否 |
 | `project-data-transfer.ts:1154` 頁面的標題與問題 | `updated_at` 較晚 → 向量；正文仍由歷史版本決定 | `title`、`question` | 同上 | 否 |
@@ -145,3 +145,12 @@ P4_TRACE_FILE=<檔> pnpm exec vitest run --root . --config docs/experiments/p4-c
 | CHANGE_REVISIONS | 29 → 39 | `backup` 2 與 `transfer` 1 搬到 `change-revisions.ts` 3；新增 `file-rewrite` 5、`source-landing` 1、`projector` 3、`report-synthesis` 1、升級 2；`CURRENT_REVISION_SQL` 從升級搬到 `table-triggers` | 要：作者代號放在這張表的新欄。只改 stamp 不動 `data_revision`，所以合併向量不會讓快取失效 |
 | DATABASE_ID | 68 → 72 | `backup` 6 搬到 `change-revisions.ts` 6；新增 `pre-write-backup` 1、`restore-keys` 3；`agent-decision-order`、`agent-review-service`、`data-revision-cache` 是換寫法 | 不拿它當作者：放回專案要換作者，但資料庫還是同一個 |
 | EXPORT_QUERIES | 11 → 19 | 新增：`knowledge-feedback` 2、`project-data-fields` 2、`json-shapes` 3、`session-content-time` 2；`project-data-export` 兩句合成一句 | 要：`vv` 進匯出欄後，這些清單會多一欄。`session-content-time` 的內容欄清單要排除它，否則每次加一都被當成內容改變 |
+
+## 換基準之後
+
+在 5f933cdf 上重跑同一組搜尋：`UPDATE` 81 處、多 1（同一條在 a000a3ac 重數是 80，上面寫的 79 少算一處）；`DELETE` 12 處、多 1；`INTO` 11 處、表名是變數的 27 處、`apps` 與 `scripts` 的 0 處都沒變。上面表格裡的行號仍是 a000a3ac 的。多出的兩處：
+
+| 入口 | 比較 | 寫到的欄 | 要不要加一 | 人的決定 |
+| --- | --- | --- | --- | --- |
+| `schema-migrations.ts` `addressImportedSessions`（升級 93） | 匯入進來、沒有請求指紋的 Session | `idempotency_key`、`first_idempotency_key` | 否：在加向量的升級之前，而且關掉 trigger | 否 |
+| `project-data-diagram-sets.ts` `applyDiagramSets` 的 `DELETE` | 這個 Session 的圖表整組換成檔案的 | 整列消失 | 否：列不在了，沒有向量可寫 | 否 |

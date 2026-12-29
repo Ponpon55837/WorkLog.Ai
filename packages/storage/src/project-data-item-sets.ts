@@ -213,6 +213,89 @@ function createdItem(session: ProjectDataRow, id: string, position: number, text
   };
 }
 
+/** The Sessions whose items are placed, and what the file says of each. */
+interface PlacedSessions {
+  /** The Session's row in the file when the import writes it, or null when the local one stays. */
+  sources: Map<string, ProjectDataRow | null>;
+  fileSessions: Map<string, ProjectDataRow>;
+  /** Sessions one side holds in a newer version: its list won and the other's lost. */
+  decided: Set<string>;
+  localSessions: ReadonlyMap<string, { id: string; work_summary_json: string | null }>;
+}
+
+function placedSessions(
+  db: DatabaseSync,
+  sessions: readonly PlannedSession[],
+  itemSessions: readonly string[],
+  plan: ItemSetPlan,
+): PlacedSessions {
+  const sources = new Map<string, ProjectDataRow | null>();
+  const fileSessions = new Map<string, ProjectDataRow>();
+  const decided = new Set<string>();
+  for (const { row, disposition, category } of sessions) {
+    const id = String(row.id);
+    fileSessions.set(id, row);
+    const written = disposition === "add" || disposition === "update";
+    if (written || disposition === "keep") decided.add(id);
+    if (written) sources.set(id, row);
+    else if (disposition === "skip" || disposition === "keep" || NON_BLOCKING.has(category ?? ""))
+      sources.set(id, null);
+    else plan.unplanned.add(id);
+  }
+  const localSessions = new Map(
+    (
+      db
+        .prepare("SELECT id, work_summary_json FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(itemSessions)) as Array<{ id: string; work_summary_json: string | null }>
+    ).map((session) => [session.id, session]),
+  );
+  // Rows of a Session the file does not carry and this database has: the local Session stays.
+  for (const id of itemSessions) {
+    if (!fileSessions.has(id) && localSessions.has(id)) {
+      sources.set(id, null);
+      plan.unfiled.add(id);
+    }
+  }
+  return { sources, fileSessions, decided, localSessions };
+}
+
+/** The local items of the Sessions, and the Session of each item here that the file names. */
+function localItemsOf(
+  db: DatabaseSync,
+  sessionIds: Iterable<string>,
+  importedRows: readonly ProjectDataRow[],
+): { bySession: Map<string, LocalItem[]>; owners: Map<string, string> } {
+  const items = db
+    .prepare(
+      `SELECT id, source_session_id AS sessionId, position, text, status, retired_at AS retiredAt,
+              updated_at AS updatedAt, created_at AS createdAt FROM outstanding_items
+       WHERE source_session_id IN (SELECT value FROM json_each(?)) ORDER BY source_session_id, position, id`,
+    )
+    .all(JSON.stringify([...new Set(sessionIds)])) as unknown as LocalItem[];
+  const owners = db
+    .prepare("SELECT id, source_session_id FROM outstanding_items WHERE id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify(importedRows.map((row) => String(row.id)))) as Array<{
+    id: string;
+    source_session_id: string;
+  }>;
+  return {
+    bySession: grouped(items, (row) => row.sessionId),
+    owners: new Map(owners.map((row) => [row.id, row.source_session_id])),
+  };
+}
+
+/** Adds the placed rows of one Session to the plan, and counts the local ones it changes. */
+function addPlaces(plan: ItemSetPlan, place: ReadonlyMap<string, Placement>, local: LocalItem[]): void {
+  for (const [id, placement] of place) plan.place.set(id, placement);
+  plan.local.push(local);
+  for (const row of local) {
+    const next = place.get(row.id)!;
+    if (next.position === row.position && next.retiredAt === row.retiredAt && next.text === row.text) continue;
+    plan.writes += 1;
+    if (row.retiredAt === null && next.retiredAt !== null) plan.retired += 1;
+  }
+}
+
 /**
  * Plans the items of every Session the import writes, and of every Session that stays local while the file holds rows of
  * it. The file's rows lose to the local ones when the Session stays, and win when it is added or updated.
@@ -225,62 +308,19 @@ export function planItemSets(
   issueOf: (row: ProjectDataRow) => string | undefined,
 ): ItemSetPlan {
   const plan = emptyItemSets();
-  /** The Session's row in the file when the import writes it, or null when the local one stays. */
-  const sources = new Map<string, ProjectDataRow | null>();
-  const fileSessions = new Map<string, ProjectDataRow>();
-  /** Sessions one side holds in a newer version: its list won and the other's lost. */
-  const decided = new Set<string>();
-  for (const { row, disposition, category } of sessions) {
-    const id = String(row.id);
-    fileSessions.set(id, row);
-    if (disposition === "add" || disposition === "update" || disposition === "keep") decided.add(id);
-    if (disposition === "add" || disposition === "update") sources.set(id, row);
-    else if (disposition === "skip" || disposition === "keep" || NON_BLOCKING.has(category ?? ""))
-      sources.set(id, null);
-    else plan.unplanned.add(id);
-  }
   const importedBySession = grouped(importedRows, (row) => String(row.source_session_id));
+  const itemSessions = [...importedBySession.keys()];
+  const { sources, fileSessions, decided, localSessions } = placedSessions(db, sessions, itemSessions, plan);
   // A Session that stays and has no row in the file is not planned below, so nothing of it is read.
   const written = [...sources].flatMap(([id, row]) => (row ? [id] : []));
-  const localSessions = new Map(
-    (
-      db
-        .prepare("SELECT id, work_summary_json FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
-        .all(JSON.stringify([...importedBySession.keys()])) as Array<{ id: string; work_summary_json: string | null }>
-    ).map((session) => [session.id, session]),
-  );
-  // Rows of a Session the file does not carry and this database has: the local Session stays.
-  for (const id of importedBySession.keys()) {
-    if (!fileSessions.has(id) && localSessions.has(id)) {
-      sources.set(id, null);
-      plan.unfiled.add(id);
-    }
-  }
-  const localItems = db
-    .prepare(
-      `SELECT id, source_session_id AS sessionId, position, text, status, retired_at AS retiredAt,
-              updated_at AS updatedAt, created_at AS createdAt FROM outstanding_items
-       WHERE source_session_id IN (SELECT value FROM json_each(?)) ORDER BY source_session_id, position, id`,
-    )
-    .all(JSON.stringify([...new Set([...written, ...importedBySession.keys()])])) as unknown as LocalItem[];
-  const localBySession = grouped(localItems, (row) => row.sessionId);
-  const localOwners = new Map(
-    (
-      db
-        .prepare("SELECT id, source_session_id FROM outstanding_items WHERE id IN (SELECT value FROM json_each(?))")
-        .all(JSON.stringify(importedRows.map((row) => String(row.id)))) as Array<{
-        id: string;
-        source_session_id: string;
-      }>
-    ).map((row) => [row.id, row.source_session_id]),
-  );
+  const { bySession: localBySession, owners } = localItemsOf(db, [...written, ...itemSessions], importedRows);
   /** IDs an added row cannot take, read once when the first one is needed. */
   let used: Set<string> | undefined;
 
   for (const [sessionId, source] of sources) {
     // A row the import refuses takes no place, so it leaves no hole.
     const file = (importedBySession.get(sessionId) ?? []).filter((row) => {
-      const owner = localOwners.get(String(row.id));
+      const owner = owners.get(String(row.id));
       return (owner === undefined || owner === sessionId) && issueOf({ ...row }) === undefined;
     });
     if (!source && file.length === 0) continue;
@@ -304,14 +344,7 @@ export function planItemSets(
       zip: zipImported,
     });
     settleShared(plan, place, local, theirs, source !== null, decided.has(sessionId));
-    for (const [id, placement] of place) plan.place.set(id, placement);
-    plan.local.push(local);
-    for (const row of local) {
-      const next = place.get(row.id)!;
-      if (next.position === row.position && next.retiredAt === row.retiredAt && next.text === row.text) continue;
-      plan.writes += 1;
-      if (row.retiredAt === null && next.retiredAt !== null) plan.retired += 1;
-    }
+    addPlaces(plan, place, local);
     if (!source) continue;
     const session = hydrateRow(source);
     for (const { position, text } of create) {

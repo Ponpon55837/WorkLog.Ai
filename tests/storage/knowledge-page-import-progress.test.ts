@@ -284,6 +284,27 @@ describe("a Knowledge page's progress through a file", () => {
     expect(left.drain()).toContain(x);
   });
 
+  it("takes the progress of the version that stays current where both sides saved one text at one moment", () => {
+    const env = setup();
+    const { left, a, b } = env.written();
+    const right = env.machine(left.dump());
+    const reviewed = right.finalize(["src/a.ts"], at(13));
+    right.drain();
+    for (const side of [left, right]) {
+      vi.setSystemTime(Date.parse(at(14)));
+      side.save({ reviewToken: side.read().reviewToken, sections: [section("A", [a]), section("B", [b])] });
+    }
+    expect(left.row()).toMatchObject({ version: right.row().version, s: right.row().s });
+    expect([left.row().i, right.row().i]).toEqual([b, reviewed]);
+    // Of two versions made at one moment the larger ID is the later.
+    const file = right.dump();
+    const theirs = file.tables.knowledge_page_versions!.find(({ version }) => version === right.row().version)!;
+    theirs.id = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
+    left.load(file);
+    expect(left.row()).toMatchObject({ s: right.row().s, i: reviewed });
+  });
+
   it("the export stops before the first pending Session, returned ones included", () => {
     const env = setup();
     const { left, a, b } = env.written();

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { supersededKnowledge } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 
@@ -145,4 +146,13 @@ describe.each(IMPORT_PATHS)("an import leaves one active version of a chain (%s 
     importInto(a, b, path);
     expect(statuses(a, ids)).toEqual(["archived", "archived", "active"]);
   });
+});
+
+it("follows every planned successor of an item, not the first alone", () => {
+  const m = machine("planned");
+  const first = record(m, "First").knowledge.id;
+  const successor = (id: string, status: "active" | "archived") =>
+    [id, { id, projectId: m.projectId, status, supersedesId: first }] as const;
+  const planned = new Map([successor("one", "archived"), successor("other", "active")]);
+  expect(supersededKnowledge(m.db, [first], planned)).toEqual([first]);
 });
