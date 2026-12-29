@@ -360,6 +360,47 @@ describe("deletion record", () => {
     expect(has(b, "sessions", later)).toBe(true);
   });
 
+  it.each(["the other file project", "the project whose id was here"])(
+    "puts back one of two file projects that were one here, and still keeps out %s",
+    (stillOut) => {
+      const a = machine();
+      const b = machine();
+      const hive = project(a, "hive");
+      const inHive = session(a, hive.root, "hive");
+      take(b, all(a));
+      const orchard = project(a, "orchard");
+      const inOrchard = session(a, orchard.root, "orchard");
+      const note = knowledge(a, orchard.root, inOrchard);
+      const file = all(a);
+      const here = String(cell(b, "projects", "root_path", hive.id));
+      b.store.importProjectData({
+        bundle: structuredClone(file),
+        strategy: "newer-wins",
+        remap: [{ from: orchard.root, to: here }],
+      });
+      expect(cell(b, "sessions", "project_id", inOrchard)).toBe(hive.id);
+      b.store.deleteProject(hive.id, "hive");
+
+      const [back, out] = stillOut === "the other file project" ? [hive, orchard] : [orchard, hive];
+      const wanted = back === hive ? [inHive] : [inOrchard];
+      const unwanted = back === hive ? [inOrchard, note] : [inHive];
+      take(b, file, back.id);
+      const held = () => [inHive, inOrchard, note].filter((id) => has(b, "sessions", id) || has(b, "knowledge", id));
+      expect(held()).toEqual(back === hive ? wanted : [...wanted, note]);
+
+      // The same file again, and the file of the other project by itself: neither brings back what was not chosen.
+      const again = take(b, file);
+      expect(again.changed).toBe(false);
+      expect(again.selectedProjects.find(({ id }) => id === out.id)?.deletedHere?.sessions).toBe(1);
+      expect(take(b, a.store.exportProjectData({ projectIds: [out.id] })).changed).toBe(false);
+      expect(held().filter((id) => unwanted.includes(id))).toEqual([]);
+
+      take(b, file, out.id);
+      expect(held()).toEqual([inHive, inOrchard, note]);
+      expect(b.db.prepare("SELECT tbl, id FROM deletion_record").all()).toEqual([]);
+    },
+  );
+
   it("applies only the choice that was previewed", () => {
     const a = machine();
     const b = machine();

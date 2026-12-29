@@ -84,15 +84,24 @@ export interface BlockedRow {
   row: ProjectDataRow;
 }
 
+/** What an import puts back, for `takeBackProjects`. */
+export interface TakenBack {
+  /** The deleted projects, by the id they had here. */
+  projects: ReadonlySet<string>;
+  /** `recordKey` of the file's rows that stay out all the same: of a file project that was one with these here. */
+  stillOut: readonly string[];
+}
+
 export interface FileDeletions {
   blocked: readonly BlockedRow[];
-  /** The deleted projects the import puts back, for `takeBackProject`. */
-  takenBack: ReadonlySet<string>;
+  takenBack: TakenBack;
   /** Per project of the file, by the file's id: the rows that stay out because they went with it. */
   withProject: ReadonlyMap<string, ProjectDataCounts>;
   /** The rows that stay out whichever project of the file is put back. */
   alone: ProjectDataCounts;
 }
+
+const recordKey = (table: ProjectDataTable, id: unknown) => `${table} ${String(id)}`;
 
 /** Per table, the rows that stay out, each with the deleted project it went with; null for none. */
 type Gone = ReadonlyMap<ProjectDataTable, Map<unknown, string | null>>;
@@ -178,7 +187,7 @@ function takeOut(gone: Gone, tables: Record<ProjectDataTable, ProjectDataRow[]>)
 
 /**
  * Takes the blocked rows out of the file's `tables` and returns them. Ids are the file's own, so it runs before a
- * project is mapped to a local one. The projects in `takeBack` are judged as after `takeBackProject`.
+ * project is mapped to a local one. The projects in `takeBack` are judged as after `takeBackProjects`.
  *
  * The record is read once and spreads down the parent columns until no row is added, so nothing is built per row. What
  * no choice puts back spreads first: its count is then the same whatever is chosen.
@@ -191,12 +200,12 @@ export function takeBlockedRows(
   const recorded = db
     .prepare("SELECT tbl, id, with_project FROM deletion_record")
     .all() as unknown as RecordedDeletion[];
-  if (recorded.length === 0) return { blocked: [], takenBack: new Set(), withProject: new Map(), alone: {} };
+  if (recorded.length === 0) {
+    return { blocked: [], takenBack: { projects: new Set(), stillOut: [] }, withProject: new Map(), alone: {} };
+  }
   const chosen = new Set(takeBack);
   const projects = fileProjectsOf(recorded, tables);
-  const takenBack = new Set(
-    [...projects].flatMap(([id, inFile]) => ([...inFile].some((p) => chosen.has(p)) ? [id] : [])),
-  );
+  const back = new Set([...projects].flatMap(([id, inFile]) => ([...inFile].some((p) => chosen.has(p)) ? [id] : [])));
   for (const id of deletedUnderAnotherId(db, projects)) {
     if (!chosen.has(id)) recorded.push({ tbl: "projects", id, with_project: null });
   }
@@ -205,7 +214,10 @@ export function takeBlockedRows(
 
   const gone: Gone = new Map((Object.keys(tables) as ProjectDataTable[]).map((table) => [table, new Map()]));
   spread(gone, returnable.get(false) ?? [], tables, () => null);
-  const staysOut = (returnable.get(true) ?? []).filter((record) => !takenBack.has(deletedProject(record)!));
+  // Of several file projects that were one here, each comes back by its own choice.
+  const staysOut = (returnable.get(true) ?? []).filter(({ tbl, id, with_project }) =>
+    tbl === "projects" ? !chosen.has(id) : !back.has(with_project!),
+  );
   spread(gone, staysOut, tables, deletedProject);
 
   const blocked = takeOut(gone, tables);
@@ -216,7 +228,8 @@ export function takeBlockedRows(
   const alone = countRows(byProject.get(undefined) ?? []);
   byProject.delete(undefined);
   const withProject = new Map([...byProject].map(([id, rows]) => [id!, countRows(rows)]));
-  return { blocked, takenBack, withProject, alone };
+  const stillOut = back.size > 0 ? blocked.map(({ table, row }) => recordKey(table, row.id)) : [];
+  return { blocked, takenBack: { projects: back, stillOut }, withProject, alone };
 }
 
 function countRows(rows: readonly BlockedRow[]): ProjectDataCounts {
@@ -231,13 +244,19 @@ export function recordDeletionsWith(db: DatabaseSync, projectId: string | null):
 }
 
 /**
- * Lets a permanently deleted project be imported again, with every row that went with it; what was deleted by itself
- * stays out. The rows' records go too: left behind, they would count again at the project's next deletion, and keep out
- * rows that were not here then. The rows come back as the file has them, so what is written here from now on counts
- * under a new author.
+ * Lets permanently deleted projects be imported again, with every row that went with them; what was deleted by itself
+ * stays out, and so does what the file has in a project that was not chosen. The rows' records go too: left behind,
+ * they would count again at the project's next deletion, and keep out rows that were not here then. The rows come back
+ * as the file has them, so what is written here from now on counts under a new author.
  */
-export function takeBackProject(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM deletion_record WHERE (tbl = 'projects' AND id = ?1) OR with_project = ?1").run(projectId);
+export function takeBackProjects(db: DatabaseSync, { projects, stillOut }: TakenBack): void {
+  if (projects.size === 0) return;
+  db.prepare(
+    `DELETE FROM deletion_record
+     WHERE ((tbl = 'projects' AND id IN (SELECT value FROM json_each(?1)))
+         OR with_project IN (SELECT value FROM json_each(?1)))
+       AND tbl || ' ' || id NOT IN (SELECT value FROM json_each(?2))`,
+  ).run(JSON.stringify([...projects]), JSON.stringify(stillOut));
   renewVersionAuthor(db);
 }
 

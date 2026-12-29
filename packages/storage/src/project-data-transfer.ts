@@ -90,7 +90,8 @@ import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import {
   returnReferences,
   storableRows,
-  takeBackProject,
+  type TakenBack,
+  takeBackProjects,
   takeBlockedRows,
   withClearedReferences,
   writeOnceColumns,
@@ -579,7 +580,7 @@ interface TransferPlan {
   rows: Record<ProjectDataTable, PlannedRow[]>;
   projectIds: Map<string, string>;
   /** Projects deleted here that the import puts back; their records go before the rows are written. */
-  takenBack: ReadonlySet<string>;
+  takenBack: TakenBack;
   deletedAlone: ProjectDataCounts;
   selectedProjects: ProjectDataImportPreview["selectedProjects"];
   remappedPaths: ProjectDataImportPreview["remappedPaths"];
@@ -1909,7 +1910,7 @@ interface FileContents {
   sourceRootPaths: ReadonlyMap<string, string>;
   missingParents: readonly MissingParentRow[];
   /** What the deletions here keep out of the import, per project of the file and by themselves. */
-  takenBack: ReadonlySet<string>;
+  takenBack: TakenBack;
   withProject: ReadonlyMap<string, ProjectDataCounts>;
   alone: ProjectDataCounts;
   /** Per Knowledge item, the columns whose citation the rule for foreign Sessions removed. */
@@ -3191,7 +3192,7 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
       );
-      for (const projectId of plan.takenBack) takeBackProject(this.db, projectId);
+      takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets);
       applyDiagramSets(this.db, plan.diagramSets);
