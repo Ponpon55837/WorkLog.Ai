@@ -2659,6 +2659,7 @@ export interface FinalizeKeyCandidate {
   inProgress: boolean;
   /** Made under this key on this computer, not brought in by an import. */
   madeHere: boolean;
+  checkout: SessionSource;
 }
 
 /**

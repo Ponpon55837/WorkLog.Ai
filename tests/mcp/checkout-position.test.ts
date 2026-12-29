@@ -11,6 +11,7 @@ import {
   type Answered,
   type EntryComputer,
 } from "../helpers/entry-computer.js";
+import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { git } from "../helpers/monorepo.js";
 
 const PATH = "ladder/count.ts";
@@ -404,5 +405,68 @@ describe("every Session listed to an Agent says where it was made (#706)", () =>
     const context = await c.person("GET", `/context?${c.project}`);
     expect(context).not.toHaveProperty("position");
     expect(JSON.stringify(context)).not.toContain('"unknown"');
+  });
+});
+
+describe("two computers' records under one key, in a project that follows two worktrees", () => {
+  it("the question tells them apart, and an answer lost on the way is asked again from the other worktree", async () => {
+    const KEY = "issue-42";
+    const inProgress = { title: WORK, verification: { status: "in_progress" } };
+    git(c.root, "init", "-q", "-b", "main");
+    commit(c.root);
+    const [picker, ladder] = [await addWorktree("picker"), await addWorktree("ladder")];
+    const own = (await finalize(ladder, KEY, inProgress)).session.id;
+    const there = await entryComputer();
+    const theirs = await there.finalize(KEY, inProgress);
+    const untouched = await there.finalize("another", { title: WORK });
+    await carry(there, c);
+    const stored = () => fingerprintConnection(c.store.databaseHandle);
+    // Without the project, whose times the other record's completion moves.
+    const ownRecord = async () => ({ ...(await c.agent("work_get_session", { sessionId: own })), project: undefined });
+
+    const ownBefore = await ownRecord();
+    const before = stored();
+    const done = { title: WORK, summary: "The comb is mended." };
+    const question = await finalize(picker, KEY, done);
+    expect(question).toMatchObject({ outcome: "idempotency_conflict", cause: "which_record" });
+    expect(
+      question.candidates.items.map((item: Answered) => [
+        item.idempotencyKey,
+        item.title,
+        item.madeHere,
+        item.checkout,
+      ]),
+    ).toEqual([
+      [`record:${own}`, WORK, true, "linked"],
+      [`record:${theirs}`, WORK, undefined, "unknown"],
+    ]);
+    expect(stored()).toEqual(before);
+
+    tick();
+    const address = `record:${theirs}`;
+    expect(await finalize(picker, address, done)).toMatchObject({
+      duplicate: false,
+      position: "linked",
+      session: { id: theirs, checkout: "linked" },
+    });
+    const completed = stored();
+    tick();
+    const again = await finalize(ladder, address, done);
+    expect(again).toMatchObject({
+      outcome: "finalized",
+      duplicate: true,
+      position: "linked",
+      session: { id: theirs, checkout: "linked", elsewhere: true },
+    });
+    expect(stored()).toEqual(completed);
+    expect(await ownRecord()).toEqual(ownBefore);
+
+    expect((await start(ladder)).position).toMatchObject({ checkout: "linked:ladder", checkoutRoot: ladder });
+    const { items } = await c.agent("work_list_sessions", { projectRoot: ladder });
+    expect(Object.fromEntries(items.map((row: Answered) => [row.id, row.checkout]))).toEqual({
+      [own]: "linked:ladder",
+      [theirs]: "linked:picker",
+      [untouched]: "unknown",
+    });
   });
 });

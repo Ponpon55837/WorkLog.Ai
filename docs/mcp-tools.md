@@ -538,7 +538,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
   2. 用過這把鍵的紀錄裡，有一筆就是這次呼叫寫的：回那一筆（`duplicate: true`），不問。
   3. 沒有任何紀錄用過：新建。
   4. 只有這台自己記的一筆用過：和以前一樣，補完開工記錄，或回報已存在、內容不同。
-  5. 其他情形都不寫入，回 `cause: "which_record"` 與 `candidates`：每筆有 `idempotencyKey`、`title`、`summary`、`completedAt`、`inProgress`、`madeHere`，`omitted` 是沒列出的筆數；只列這個專案的紀錄。用過這把鍵而已永久刪除的紀錄只有筆數，在 `deleted`。同一件工作就用那一筆的 `idempotencyKey` 重送，都不是就換一把新鍵。
+  5. 其他情形都不寫入，回 `cause: "which_record"` 與 `candidates`：每筆有 `idempotencyKey`、`title`、`summary`、`completedAt`、`inProgress`、`madeHere`、`checkout`（紀錄當時在哪種檢出：`main`、`linked`、`unknown`），`omitted` 是沒列出的筆數；只列這個專案的紀錄。用過這把鍵而已永久刪除的紀錄只有筆數，在 `deleted`。同一件工作就用那一筆的 `idempotencyKey` 重送，都不是就換一把新鍵。
   - 只有永久刪除的紀錄用過這把鍵時回 `record_deleted`：同一件工作不要再記，別的工作換一把新鍵。
   - `record:` 開頭的鍵不能自己取；除了 `work_finalize_session` 以外的寫入都會拒絕。
 
