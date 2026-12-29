@@ -7,7 +7,7 @@
  */
 import console from "node:console";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { isMainModule } from "../../../../scripts/main-module.mjs";
 import { DatabaseSync } from "node:sqlite";
 
 const IMPORTING = "(SELECT importing FROM change_revisions WHERE singleton = 1)";
@@ -61,4 +61,4 @@ export function applyDraftTriggers(path) {
   return { tables: tables.length, rewritten };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(applyDraftTriggers(process.argv[2]));
+if (isMainModule(import.meta)) console.log(applyDraftTriggers(process.argv[2]));
