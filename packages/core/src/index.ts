@@ -5476,7 +5476,7 @@ export type AgentContextQueryResult = AgentContextResult | Exclude<ContextQueryR
 
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
-/** The other checkouts of a folder's repository, and the registered projects at them. */
+/** The other checkouts of a folder's repository, also by the names they are registered under, and the projects there. */
 export interface RepositoryCheckouts {
   checkouts: readonly string[];
   projects: GrantedProject[];

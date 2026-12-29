@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput, PolicyDecision, ProjectStatus } from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { repositoryOf } from "../../packages/storage/src/checkout-location.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -31,8 +32,11 @@ type Private = {
   checkProjectRoot: (projectRoot: string) => PolicyDecision;
 };
 
-/** A main checkout with a project that follows its worktrees, and one linked worktree. */
-function world() {
+/**
+ * A main checkout with a project that follows its worktrees, and one linked worktree. `renamed`: the project is
+ * registered by another name of the folder (`alias` is a link to `base`), as a Windows 8.3 name (`RUNNER~1`) is one.
+ */
+function world({ renamed = false } = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-membership-")));
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const main = join(base, "main");
@@ -50,7 +54,9 @@ function world() {
     if (follow) inner.db.prepare("UPDATE projects SET follow_worktrees = 1 WHERE id = ?").run(id);
     return id;
   };
-  const project = add("Main", main, true);
+  const alias = join(base, "alias");
+  symlinkSync(base, alias, "junction");
+  const project = add("Main", renamed ? join(alias, "main") : main, true);
   const decide = (folder: string) => inner.checkProjectRoot(folder);
   /** A folder that is no checkout of the repository but whose `.git` is a link to the `.git` of one that is. */
   const forged = (name: string, target: string): string => {
@@ -61,7 +67,7 @@ function world() {
   };
   const count = (table: string): number =>
     Number((inner.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
-  return { base, main, worktree, store, inner, add, project, decide, forged, count };
+  return { base, alias, main, worktree, store, inner, add, project, decide, forged, count };
 }
 
 type World = ReturnType<typeof world>;
@@ -149,6 +155,50 @@ describe("a member folder is a checkout the repository itself names", () => {
     const own = add("Copy", folder, false);
     expect(decide(folder)).toMatchObject({ allowed: true, project: { id: own } });
     expect(decide(folder).member).toBeUndefined();
+  });
+});
+
+describe("a project registered by another name of its folder is the project of its repository", () => {
+  it("takes the worktree in, and a write from it", () => {
+    const made = world({ renamed: true });
+    const { main, worktree, project, decide, store, count } = made;
+    expect(store.getProjectById(project)!.rootPath).not.toBe(canonicalizeProjectRoot(main));
+    expect(decide(worktree)).toMatchObject({ allowed: true, project: { id: project } });
+    expect(store.finalizeSession(request(worktree))).toMatchObject({ outcome: "finalized" });
+    expect(count("sessions")).toBe(1);
+  });
+
+  it("writes nothing when the project stops following between the decision and the write", () => {
+    const made = world({ renamed: true });
+    const { inner, project, store, worktree, count } = made;
+    afterDecision(made, () => inner.db.prepare("UPDATE projects SET follow_worktrees = 0 WHERE id = ?").run(project));
+    expect(store.finalizeSession(request(worktree))).toMatchObject({ outcome: "skipped" });
+    expect(count("sessions")).toBe(0);
+  });
+
+  it("counts beside one registered as the disk names it: two that follow are refused", () => {
+    const { base, main, worktree, add, decide } = world({ renamed: true });
+    const second = join(base, "second");
+    git(main, "worktree", "add", "-q", second);
+    add("Second", second, true);
+    expect(decide(worktree)).toMatchObject({ allowed: false, cause: "ambiguous_checkout" });
+  });
+
+  it("says that the project does not follow, and names it", () => {
+    const { worktree, project, inner, store, decide } = world({ renamed: true });
+    inner.db.prepare("UPDATE projects SET follow_worktrees = 0 WHERE id = ?").run(project);
+    expect(decide(worktree)).toMatchObject({ allowed: false, cause: "worktree_not_followed" });
+    expect(store.matchingProjects(worktree).map(({ name }) => name)).toEqual(["Main"]);
+  });
+
+  it("is not taken for one whose folder is gone, or is another repository", () => {
+    const { base, alias, main, worktree, project, add, decide } = world();
+    add("Gone", join(alias, "gone"), true);
+    mkdirSync(join(base, "other"));
+    git(join(base, "other"), "init", "-q", "-b", "main");
+    add("Other", join(alias, "other"), true);
+    expect(decide(worktree)).toMatchObject({ allowed: true, project: { id: project } });
+    expect(decide(worktree).member).toEqual([canonicalizeProjectRoot(main)]);
   });
 });
 

@@ -75,8 +75,8 @@ function readRow(
  * at them and the follow grants), and registering the folder itself or a second follower changes the answer without
  * touching p's row. So a write for a member folder takes the gate's own decision again inside its transaction, over the
  * database as it is then and the checkouts the first decision verified: no Git and no file is read, and the cost is one
- * read by the folder and one indexed batch of at most 256 paths. A registered folder is what the request says, so
- * only its row is read (`atWrite`).
+ * read by the folder and one indexed batch of at most 256 paths and the other names projects are registered under.
+ * A registered folder is what the request says, so only its row is read (`atWrite`).
  */
 
 /** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
