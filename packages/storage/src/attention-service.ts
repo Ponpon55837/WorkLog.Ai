@@ -124,10 +124,9 @@ export class AttentionService {
     if (!row) throw new AttentionPreferenceError(sources.pending(kind) ? "conflict" : "not_found");
     const items = new AttentionItems(this.db, { doubt, sources, pages: pages(undefined, () => sources.keptPages()) });
     const id = attentionItemId(row);
-    const facts = items.facts([row]).get(id);
-    if (!facts) throw new AttentionPreferenceError("not_found");
     if (sourceRevisionOf(id, items.states([row]).get(id) ?? null) !== sourceRevision)
       throw new AttentionPreferenceError("conflict");
-    return facts;
+    // A reminder that is listed has its facts in the same snapshot.
+    return items.facts([row]).get(id)!;
   }
 }

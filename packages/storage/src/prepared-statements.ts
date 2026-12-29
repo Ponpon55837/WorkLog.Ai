@@ -8,6 +8,16 @@ import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
 /** `db.prepare`, once for each text. */
 export type PrepareOnce = (sql: string) => StatementSync;
 
+/**
+ * A parameter (`?`, or its name) in a statement that one call runs once per row, project or page, written `+?`. SQLite
+ * reads the value of a bare one while it plans (a LIMIT, a term of the ORDER BY, the condition of a partial index) and
+ * compiles the statement again when a run gives it another value; Node 24 does so for many more statements than Node 26,
+ * and one compile can take longer than the read (#659). The value of `+?` is known only to the run: same index, same rows.
+ */
+export function rebound(parameter = "?"): string {
+  return `+${parameter}`;
+}
+
 interface KeptStatements {
   readonly prepare: DatabaseSync["prepare"];
   readonly free: Map<string, StatementSync>;

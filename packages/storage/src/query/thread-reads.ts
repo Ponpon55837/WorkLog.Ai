@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionVerificationFilter } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { rebound } from "../prepared-statements.js";
 import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
 
@@ -57,7 +58,7 @@ export function walkThreadSessions(
   return db
     .prepare(
       `SELECT ${SESSION_ROW_SQL} FROM ${throughIndex("idx_sessions_project_completed_walk", "s")}
-       WHERE s.project_id = ? ${bounds.sql}
+       WHERE s.project_id = ${rebound()} ${bounds.sql}
        ORDER BY s.completed_at DESC, s.walk_seq DESC`,
     )
     .iterate(projectId, ...bounds.parameters) as Iterator<ThreadSessionRow>;

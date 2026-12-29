@@ -8,6 +8,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
 import { NOT_IN_PROGRESS, sessionFiles, type PagePoint, type SessionFileColumns } from "../knowledge-page-progress.js";
+import { rebound } from "../prepared-statements.js";
 import { byIdList, idListJson } from "../query/single-candidate.js";
 import { currentDataRevision } from "../session-receipt.js";
 import { compareSqlText } from "../sql-text-order.js";
@@ -66,7 +67,7 @@ export class ReadableSessions {
     this.sessions = db
       .prepare(
         `SELECT id, completed_at, receipt_revision FROM ${throughIndex("idx_sessions_readable", "sessions")}
-         WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS} ORDER BY completed_at, id`,
+         WHERE project_id = ${rebound()} AND voided_at IS NULL AND ${NOT_IN_PROGRESS} ORDER BY completed_at, id`,
       )
       .all(projectId) as unknown as ReadableSession[];
     this.revisions = revisionTree(this.sessions);

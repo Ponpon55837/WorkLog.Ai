@@ -21,6 +21,7 @@ import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import { rebound } from "./prepared-statements.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { forkMarks } from "./knowledge-forks.js";
@@ -189,8 +190,8 @@ const GRAPH_WALK: KeysetSpec<GraphPosition> = {
 /** One project's live Sessions after `(completed_at, walk_seq)`, newest first. Parameters: project, at, seq, limit. */
 const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-  WHERE s.project_id = ? AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
-  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`;
+  WHERE s.project_id = ${rebound()} AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
+  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ${rebound()}`;
 const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.completed_at = ? AND s.voided_at IS NULL`;
@@ -224,13 +225,13 @@ const SESSION_EVIDENCE_SQL = `SELECT a.pos AS anchor, e.id, e.session_id, e.proj
 const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
   FROM ${throughIndex("idx_knowledge_project_unattached", "k")}
-  WHERE k.project_id = ? AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
-  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`;
+  WHERE k.project_id = ${rebound()} AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
+  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ${rebound()}`;
 /** One project's voided Sessions before `walk_seq`, newest first. Parameters: project, walk_seq, limit. */
 const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("idx_sessions_project_voided_walk", "s")}
-  WHERE s.project_id = ? AND s.voided_at IS NOT NULL AND s.walk_seq < ?
-  ORDER BY s.walk_seq DESC LIMIT ?`;
+  WHERE s.project_id = ${rebound()} AND s.voided_at IS NOT NULL AND s.walk_seq < ?
+  ORDER BY s.walk_seq DESC LIMIT ${rebound()}`;
 const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;

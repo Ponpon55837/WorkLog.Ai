@@ -7,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 
 // The direct and area counts are labels: the flag is the same whatever they say.
 const stores: WorkIntelligenceStore[] = [];
@@ -26,7 +27,7 @@ function setup() {
   tempDirs.push(root);
   const project = store.addProject("Meadow", root);
   store.updateProject(project.id, { status: "tracked" });
-  vi.useFakeTimers({ toFake: ["Date"] });
+  holdClock();
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
   const record = (key: string, appliesTo: string[], body = `${key} note.`) => {

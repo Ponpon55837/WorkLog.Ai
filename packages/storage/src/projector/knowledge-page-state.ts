@@ -23,7 +23,7 @@ import {
   type ReviewBasis,
 } from "../knowledge-page-progress.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
-import { prepared, type PrepareOnce } from "../prepared-statements.js";
+import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { parseStoredSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
@@ -159,7 +159,7 @@ function citedSessions(db: DatabaseSync, page: PageFacts, cited: readonly string
   const rows = db
     .prepare(
       `SELECT s.id, s.content_seq FROM ${byIdList("idx_sessions_id_project", "s")}
-       ON s.id = ids.value AND s.project_id = ?`,
+       ON s.id = ids.value AND s.project_id = ${rebound()}`,
     )
     .all(idListJson(cited), page.project_id) as Array<{ id: string; content_seq: number }>;
   return new Map(rows.map((row) => [row.id, row.content_seq]));
@@ -254,7 +254,9 @@ function enumerate(db: DatabaseSync, after: string | null, limit: number): Owner
   const kind = after?.[0] ?? "a";
   const from = after?.slice(1) ?? "";
   const [table, type] = kind === "a" ? ["projects", "page_project"] : ["knowledge_pages", "knowledge_page"];
-  const ids = db.prepare(`SELECT id FROM ${table} WHERE id > ? ORDER BY id LIMIT ?`).all(from, limit) as Array<{
+  const ids = db
+    .prepare(`SELECT id FROM ${table} WHERE id > ? ORDER BY id LIMIT ${rebound()}`)
+    .all(from, limit) as Array<{
     id: string;
   }>;
   const next = ids.length === limit ? `${kind}${ids.at(-1)!.id}` : kind === "a" ? "b" : null;
@@ -268,15 +270,15 @@ function expand(db: DatabaseSync, { type, id }: EntityRef, after: string | null,
     type === "page_source"
       ? [
           `SELECT k.page_id AS id, k.page_id AS position FROM ${throughIndex("idx_knowledge_page_sources_session", "k")}
-           WHERE k.session_id = ? AND k.page_id > ?`,
+           WHERE k.session_id = ${rebound()} AND k.page_id > ?`,
           after ?? "",
         ]
       : [
           `SELECT k.id, k.walk_seq AS position FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
-           WHERE k.project_id = ? AND k.walk_seq > ?`,
+           WHERE k.project_id = ${rebound()} AND k.walk_seq > ?`,
           Number(after ?? 0),
         ];
-  const ids = db.prepare(`${from} ORDER BY position LIMIT ?`).all(id, start, limit) as Array<{
+  const ids = db.prepare(`${from} ORDER BY position LIMIT ${rebound()}`).all(id, start, limit) as Array<{
     id: string;
     position: string | number;
   }>;

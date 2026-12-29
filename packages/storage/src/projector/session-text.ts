@@ -21,6 +21,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { parseInstant } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
+import { rebound } from "../prepared-statements.js";
 import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import {
@@ -80,11 +81,11 @@ function enumerate(db: DatabaseSync, after: string | null, limit: number): Owner
   const read = (where: string) =>
     `SELECT id, project_id, completed_at, walk_seq FROM (SELECT s.id, s.project_id, s.completed_at, s.walk_seq
        FROM ${throughIndex("idx_sessions_project_completed_walk", "s")} WHERE ${where}
-       ORDER BY s.project_id DESC, s.completed_at, s.walk_seq LIMIT ?)`;
+       ORDER BY s.project_id DESC, s.completed_at, s.walk_seq LIMIT ${rebound()})`;
   const rows = db
     .prepare(
-      `${read("s.project_id = ? AND (s.completed_at, s.walk_seq) > (?, ?)")}
-       UNION ALL ${read("s.project_id < ?")} LIMIT ?`,
+      `${read(`s.project_id = ${rebound()} AND (s.completed_at, s.walk_seq) > (?, ?)`)}
+       UNION ALL ${read("s.project_id < ?")} LIMIT ${rebound()}`,
     )
     .all(projectId!, completedAt!, Number(walkSeq), limit, projectId!, limit, limit) as Array<{
     id: string;

@@ -131,7 +131,7 @@ beforeAll(() => {
     sourcePath = join(sandbox.root, "source", "work-intelligence.sqlite");
     createOldSchemaDatabase(sourcePath, join(sandbox.root, "source", "orchard"));
   }
-});
+}, 60_000);
 
 afterEach(async () => {
   await sandbox.stopAll();

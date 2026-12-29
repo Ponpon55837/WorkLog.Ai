@@ -16,6 +16,7 @@ import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tab
 import { buildProjections } from "./build-projections.js";
 import { fingerprintConnection, type DatabaseFingerprint } from "./database-fingerprint.js";
 import { RetryBase, SHAPES, type Shape } from "./finalize-retry-world.js";
+import { holdClock } from "./held-clock.js";
 import { expectProjectionsMatchFacts } from "./projection-truth.js";
 import { sequentialIds } from "./sequential-ids.js";
 import { FAULTS, watchWrites, type Fault } from "./write-faults.js";
@@ -153,9 +154,7 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
   });
   afterAll(() => base.remove());
   beforeEach(() => {
-    // A finalize catches its projections up for a limited time and says so when that runs out, so on a real clock a slow
-    // machine gives two equal calls two answers.
-    vi.useFakeTimers({ toFake: ["Date", "performance"] });
+    holdClock();
   });
   afterEach(async () => {
     vi.useRealTimers();

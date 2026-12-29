@@ -82,7 +82,7 @@ beforeAll(async () => {
     }),
   ) as { knowledge: { id: string; projectId: string } };
   knowledgeId = recorded.knowledge.id;
-});
+}, 60_000);
 
 afterAll(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();

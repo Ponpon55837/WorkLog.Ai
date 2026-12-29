@@ -9,7 +9,7 @@
 import { pathExact, pathKey } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { ofPathRowId, rowsOfSpelling } from "../session-path-rows.js";
-import type { PrepareOnce } from "../prepared-statements.js";
+import { rebound, type PrepareOnce } from "../prepared-statements.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
 
@@ -73,7 +73,7 @@ function countedAsKey(prepare: PrepareOnce, file: CountedFile, enough: number): 
 }
 
 /** The rows of a file's project and spelling but for Session `besides`, whose values follow the names of the file. */
-const ROWS_OF_FILE = `sp.key_hash = ? AND ${rowsOfSpelling("?", "?")} AND sp.project = ? AND sp.session_walk_seq <> ?`;
+const ROWS_OF_FILE = `sp.key_hash = ${rebound()} AND ${rowsOfSpelling(rebound(), rebound())} AND sp.project = ${rebound()} AND sp.session_walk_seq <> ?`;
 
 function rowsSought(file: CountedFile, besides: number) {
   return [file.keyHash, file.tag, pathExact(file.name)!, file.project, besides] as const;

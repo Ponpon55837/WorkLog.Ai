@@ -358,6 +358,22 @@ describe("attention aggregate", () => {
     expect(result.groups).toContainEqual({ kind: "knowledge", state: "failed" });
     expect(JSON.stringify(result)).not.toContain("secret");
   });
+
+  it.each([
+    ["synthesis", "report_synthesis_requests"],
+    ["backfill", "metadata_backfill_requests"],
+  ] as const)("lists the others when the %s requests cannot be read", (kind, table) => {
+    const { store, project, finalize } = setup();
+    finalize("source", { decisions: 1 });
+    store.databaseHandle.exec(`ALTER TABLE ${table} RENAME TO unreadable_requests`);
+
+    const result = attentionPage(store, { projectId: project.id });
+
+    expect(result.items.map((item) => item.kind)).toEqual(["decision"]);
+    expect(result.total).toBe(1);
+    expect(result.groups.filter(({ state }) => state !== "complete")).toEqual([{ kind, state: "failed" }]);
+    expect(JSON.stringify(result)).not.toContain(table);
+  });
 });
 
 describe("a kind whose comparison read fails", () => {

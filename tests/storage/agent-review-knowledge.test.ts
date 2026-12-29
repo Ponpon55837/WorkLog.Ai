@@ -22,6 +22,7 @@ import { spawnBounded } from "../helpers/bounded-process.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -46,7 +47,7 @@ function setup(database = ":memory:") {
   tempDirs.push(root);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
-  vi.useFakeTimers({ toFake: ["Date"] });
+  holdClock();
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
 

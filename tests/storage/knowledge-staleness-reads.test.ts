@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
@@ -14,6 +14,7 @@ import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { ReadScope } from "../../packages/storage/src/read-scope.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 import { factsFingerprint } from "../helpers/facts-fingerprint.js";
 import { withInterleavedCommits } from "../helpers/interleaved-commits.js";
 import { WaitingHistory, waitingTruths } from "../helpers/knowledge-waiting-world.js";
@@ -66,6 +67,8 @@ function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: 
   seen.contradicted += waiting.filter(({ reason }) => reason === 1).length;
 }
 
+beforeEach(() => holdClock(["performance"]));
+
 describe("what the readers tell of later work", () => {
   it("equals the truth found Session by Session, in random histories", { timeout: 600_000 }, () => {
     const seen = { stale: 0, contradicted: 0 };
@@ -87,6 +90,7 @@ describe("what the readers tell of later work", () => {
 const opened: Opened[] = [];
 const others: Array<{ close: () => void }> = [];
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   for (const other of others.splice(0)) other.close();
   opened.splice(0).forEach(closeStore);
