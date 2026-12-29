@@ -359,6 +359,7 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
         completedAt: new Date(Date.UTC(2030, 5, 1) + index * 1000).toISOString(),
       })),
     );
+    buildProjections(context.store);
 
     const stale = context.read(knowledge.id).possiblyStale!;
     const breadth = { share: 1, sessions: 200, windowLimit: 200 };
