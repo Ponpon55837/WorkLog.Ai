@@ -113,7 +113,6 @@
     "workKnowledge": "Work knowledge",
     "yes": "Yes",
     "yesterday": "Yesterday",
-    "searchSkippedRecords": "{count} record is too large to search and was skipped, so results may be incomplete; narrow the search.|{count} records are too large to search and were skipped, so results may be incomplete; narrow the search.",
     "handoffSayToAgent": "Say this to your Agent in Claude Code or Codex",
     "undo": "Undo",
     "partiallyVerified": "Partially verified",
@@ -1083,7 +1082,6 @@
     "searchingKnowledgePages": "Searching Knowledge pages…",
     "knowledgePagesPartial": "Too many Knowledge pages to check them all. A less common word checks more of them.",
     "sourceFailed": "The {source} search failed. Other results are not affected. Change the words to try again.",
-    "sourceNotice": "{source}: {notice}",
     "select": "select ·"
   },
   "projects": {

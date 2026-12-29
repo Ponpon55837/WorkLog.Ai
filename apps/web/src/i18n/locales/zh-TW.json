@@ -113,7 +113,6 @@
     "workKnowledge": "工作知識",
     "yes": "是",
     "yesterday": "昨天",
-    "searchSkippedRecords": "有 {count} 筆記錄超過單筆搜尋上限而未搜尋，結果可能不完整；請縮小搜尋範圍。",
     "handoffSayToAgent": "在 Claude Code 或 Codex 對你的 Agent 說",
     "undo": "復原",
     "partiallyVerified": "部分驗證",
@@ -1083,7 +1082,6 @@
     "searchingKnowledgePages": "正在搜尋知識頁…",
     "knowledgePagesPartial": "知識頁太多，這次沒有全部查完。換一個較少見的詞可以查得更多。",
     "sourceFailed": "{source} 搜尋失敗，其他結果不受影響。可以改幾個字再試一次。",
-    "sourceNotice": "{source}：{notice}",
     "select": "選擇 ·"
   },
   "projects": {

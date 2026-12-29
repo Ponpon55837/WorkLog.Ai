@@ -300,10 +300,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
   const knowledgeLoading = computed(() => listQuery.isLoading.value);
   const knowledgeLoaded = computed(() => listQuery.data.value !== undefined);
-  const knowledgeSkippedRecords = computed(() => {
-    const data = listQuery.data.value;
-    return data?.outcome === "knowledge" ? (data.searchSkippedRecords ?? 0) : 0;
-  });
   const knowledgePending = computed<PendingReason | undefined>(() => {
     const data = listQuery.data.value;
     return data?.outcome === "knowledge" ? data.completeness?.reason : undefined;
@@ -575,7 +571,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeTotals,
     knowledgeLoading,
     knowledgeLoaded,
-    knowledgeSkippedRecords,
     knowledgePending,
     knowledgeError,
     setKnowledgeListActive,

@@ -137,8 +137,8 @@ describe("Knowledge list search", () => {
     for (let index = 0; index < 12; index += 1) recordKnowledge(store, root, `k${index}`);
     db.prepare("UPDATE knowledge SET body = ?, applies_to_json = ?").run("a".repeat(20_000), MAX_APPLIES_TO);
     const scans = probe();
-    const result = store.searchKnowledge({ projectRoot: root, q: NEAR_MISS_QUERY });
-    expect(result).toMatchObject({ outcome: "knowledge", pageInfo: { total: 12 } });
+    const result = store.searchKnowledgeForAgent({ projectRoot: root, q: NEAR_MISS_QUERY, limit: 20 });
+    expect(result).toMatchObject({ outcome: "knowledge", items: Array.from({ length: 12 }, () => ({})) });
     expect(result.outcome === "knowledge" && result.warnings).toBeFalsy();
     const { bytes, rows } = knowledgeBytes(db);
     expect(scans.scans).toHaveLength(1);
@@ -151,24 +151,26 @@ describe("Knowledge list search", () => {
     expect(scan!.charged).toBe((bytes + rows) * MAX_LIST_SEARCH_TERMS);
     expect(bytes / rows).toBeLessThan(KNOWLEDGE_SEARCH_ROW_BYTES);
     const missing = probe();
-    store.searchKnowledge({ projectRoot: root, q: `zzz ${NEAR_MISS_QUERY}` });
+    store.searchKnowledgeForAgent({ projectRoot: root, q: `zzz ${NEAR_MISS_QUERY}` });
     expect(missing.scans[0]).toMatchObject({ rowsCharged: rows, charged: bytes + rows });
   });
 
-  it("never reads a row above the per-row cap, counts it, and says the result may be incomplete", () => {
+  it("leaves a row above the per-row cap out of an Agent's search, and says so, and reads it for the App", () => {
     const { store, root, db } = trackedStore();
     const ids = Array.from({ length: 6 }, (_, index) => recordKnowledge(store, root, `k${index}`));
     db.prepare("UPDATE knowledge SET body = ?").run("needle in a short body");
     db.prepare("UPDATE knowledge SET body = ? WHERE id IN (?, ?)").run(`${"a".repeat(5_000)} needle`, ids[0]!, ids[1]!);
     const scans = probe(2_000);
-    const result = store.searchKnowledge({ projectRoot: root, q: "needle" });
+    const result = store.searchKnowledgeForAgent({ projectRoot: root, q: "needle" });
     if (result.outcome !== "knowledge") throw new Error("Expected a Knowledge result.");
     expect(scans.scans[0]).toMatchObject({ overBound: 2, rowsCharged: 4 });
     expect(result.items.map((item) => item.id).sort()).toEqual(ids.slice(2).sort());
     expect(result.warnings).toEqual([expect.stringContaining("2 records are longer than")]);
-    probe();
-    expect(store.searchKnowledge({ projectRoot: root, q: "needle" })).toMatchObject({ pageInfo: { total: 6 } });
-    expect(store.searchKnowledge({ projectRoot: root, q: "needle" })).not.toHaveProperty("warnings");
+
+    const listed = store.searchKnowledge({ projectRoot: root, q: "needle", page: 2, pageSize: 4 });
+    expect(listed).toMatchObject({ items: [{}, {}], pageInfo: { total: 6, totalPages: 2 } });
+    expect(listed).not.toHaveProperty("warnings");
+    expect(scans.scans).toHaveLength(1);
   });
 
   it("matches a cut word by its prefix and reports the cut to the Agent search too", () => {

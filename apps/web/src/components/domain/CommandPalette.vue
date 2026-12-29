@@ -33,7 +33,6 @@ const {
   sessions,
   sessionsFailed,
   knowledge,
-  knowledgeSkipped,
   knowledgeFailed,
   knowledgePages,
   knowledgePagesPartial,
@@ -68,14 +67,6 @@ const notices = computed(() => {
   return [
     ...(sessionsFailed.value ? [failed("Session")] : []),
     ...(knowledgeFailed.value ? [failed("Knowledge")] : []),
-    ...(knowledgeSkipped.value
-      ? [
-          t("palette.sourceNotice", {
-            source: "Knowledge",
-            notice: t("common.searchSkippedRecords", { count: knowledgeSkipped.value }),
-          }),
-        ]
-      : []),
     ...(knowledgePagesFailed.value ? [failed(t("common.knowledgePages"))] : []),
     ...(knowledgePagesPartial.value ? [t("palette.knowledgePagesPartial")] : []),
   ];

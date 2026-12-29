@@ -1447,7 +1447,6 @@ export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
   items: Item[];
   pageInfo: PageInfo;
   warnings?: string[];
-  searchSkippedRecords?: number;
   /** Present only while the answer lacks something: `possiblyStale` could not be told of every record. */
   completeness?: PendingCompleteness;
 }

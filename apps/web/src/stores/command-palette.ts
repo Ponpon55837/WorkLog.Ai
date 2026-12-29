@@ -40,8 +40,6 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
   });
   const sessions = computed(() => sessionResult.value?.items ?? []);
   const knowledge = computed(() => knowledgeResult.value?.items ?? []);
-  /** Records too large to search, so one not listed may still match. */
-  const knowledgeSkipped = computed(() => knowledgeResult.value?.searchSkippedRecords ?? 0);
   const sessionsFailed = computed(() => enabled.value && Boolean(sessionQuery.error.value));
   const knowledgeFailed = computed(() => enabled.value && Boolean(knowledgeQuery.error.value));
   /** The term `sessions` and `knowledge` answer; the input can be ahead of it. */
@@ -67,7 +65,6 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
     sessions,
     sessionsFailed,
     knowledge,
-    knowledgeSkipped,
     knowledgeFailed,
     knowledgePages,
     knowledgePagesPartial,
