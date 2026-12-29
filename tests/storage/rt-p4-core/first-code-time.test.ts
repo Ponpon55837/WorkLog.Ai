@@ -1,5 +1,4 @@
 // Red team of the rules decided in df4423d34: every first code has the time in it, and no time is compared.
-// `it.fails` holds a finding: it passes while the product is wrong, and goes red when it is fixed.
 import { afterAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
@@ -26,11 +25,24 @@ describe("the decided rules in every short history", () => {
     if (computers === 2) expect(before!.lost.count).toBeGreaterThan(0);
   });
 
-  it("ask again and again where a person hid words and no answer may bring a first code back", () => {
-    const { lost, again, needlessSynced } = walkFirstCodeTimes({ ...DECIDED, hides: true }, 2, 5);
-    expect(lost.count).toBe(0);
-    expect(again.shortest).toBe("A 升級，A 隱藏文字，B→A");
-    expect(needlessSynced.shortest).toBe("A 升級，A 隱藏文字，B 升級，A→B");
+  // Decided: a code made from words a person hid never stays, an answer brings none back, and the price is this.
+  it("ask of hidden words again only by a file that still has them", () => {
+    for (const [computers, steps] of [
+      [2, 7],
+      [3, 5],
+    ] as const) {
+      const { lost, again, againHidden } = walkFirstCodeTimes({ ...DECIDED, hides: true }, computers, steps);
+      expect([lost.count, againHidden.count]).toEqual([0, 0]);
+      expect(again.count).toBeGreaterThan(0);
+      if (computers === 2) expect(again.shortest).toBe("A 升級，A 隱藏文字，B→A");
+    }
+  });
+
+  it("ask once where the other computer first takes the hidden words", () => {
+    const { needlessHidden, needlessBothHidden } = walkFirstCodeTimes({ ...DECIDED, hides: true }, 2, 6);
+    expect(needlessHidden.shortest).toBe("A 升級，A 隱藏文字，B 升級，A→B");
+    // Not of the hiding: an answer that takes the file's words counts as a change here, as every answer does.
+    expect(needlessBothHidden.shortest).toBe("A 升級，A 隱藏文字，B 升級，A→B，A 修改，A→B");
   });
 });
 
@@ -57,7 +69,7 @@ describe("a file whose row is masked here", () => {
 });
 
 describe("a row the upgrade itself changes", () => {
-  it.fails("M: superseded Knowledge that 1.7 left active is one row in the file and after the upgrade", () => {
+  it("M: superseded Knowledge that 1.7 left active is one row in the file and after the upgrade", () => {
     const a = first("A");
     const old = String(row(a, "knowledge").id);
     a.store.recordKnowledge({

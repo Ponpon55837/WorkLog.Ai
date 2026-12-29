@@ -40,11 +40,14 @@ export type PairState = readonly ModelLink[] | "gone";
 
 export interface Rule {
   readonly write: (rows: readonly ModelLink[], write: Write, now: number) => readonly ModelLink[];
-  readonly import: (rows: readonly ModelLink[], file: readonly ModelLink[]) => readonly ModelLink[];
+  /** What computer `on` keeps of its rows and those of a file. */
+  readonly import: (rows: readonly ModelLink[], file: readonly ModelLink[], on: Machine) => readonly ModelLink[];
   /** Whether an import tells of the pair instead of settling it. */
   readonly lists?: (rows: readonly ModelLink[], file: readonly ModelLink[]) => boolean;
 }
 
+const countedOn = ([first, second]: Counts, on: Machine): Counts =>
+  on === 0 ? [first + 1, second] : [first, second + 1];
 const facts = (rows: PairState) => JSON.stringify(rows);
 const NONE: Counts = [0, 0];
 const joinedCounts = (left: Counts, right: Counts): Counts => [
@@ -113,9 +116,13 @@ function keyedByPair(order: Order, { advance = true, automaticAdvances = true } 
   };
 }
 
+/** Also who decided: an automatic link that says what a person's does is another link. */
+const alike = (left: ModelLink, right: ModelLink) => sameLink(left, right) && left.decided === right.decided;
+
 /**
  * By the counts first: the copy made knowing the other stands, and two decisions of which neither knew the other are
- * told, each computer keeping its own. Only what is left is settled by `order`, and both copies then count as seen.
+ * told, each computer keeping its own. Only what is left is settled by `order`: both copies then count as seen, and
+ * choosing between two that differ is a change made here.
  */
 function countedFirst(order: Order): Rule {
   const byOrder = keyedByPair(order);
@@ -127,14 +134,20 @@ function countedFirst(order: Order): Rule {
   return {
     write: byOrder.write,
     lists,
-    import: (rows, file) => {
+    import: (rows, file, on) => {
       const [stored, row] = [rows[0], file[0]];
       if (!stored || !row) return stored ? rows : file;
-      const same = sameLink(stored, row);
-      if (lists(rows, file) || (!same && follows(stored, row))) return rows;
-      const [taken] = !same && follows(row, stored) ? [row] : byOrder.import(rows, file);
-      const counts = joinedCounts(stored.counts, row.counts);
-      return taken === stored && facts([{ ...stored, counts }]) === facts(rows) ? rows : [{ ...taken!, counts }];
+      if (lists(rows, file)) return rows;
+      const joined = joinedCounts(stored.counts, row.counts);
+      if (!alike(stored, row)) {
+        if (follows(stored, row)) return rows;
+        if (follows(row, stored)) return file;
+        return [{ ...byOrder.import(rows, file, on)[0]!, counts: countedOn(joined, on) }];
+      }
+      const [taken] = byOrder.import(rows, file, on);
+      return taken === stored && facts([{ ...stored, counts: joined }]) === facts(rows)
+        ? rows
+        : [{ ...taken!, counts: joined }];
     },
   };
 }
@@ -205,8 +218,7 @@ function counted(had: readonly ModelLink[], rows: readonly ModelLink[], on: Mach
   const says = (row: ModelLink | undefined) => row && JSON.stringify({ ...row, at: 0, counts: NONE });
   return rows.map((row, index) => {
     if (had.includes(row) || says(row) === says(had[index])) return row;
-    const [first, second] = row.counts;
-    return { ...row, counts: on === 0 ? [first + 1, second] : [first, second + 1] };
+    return { ...row, counts: countedOn(row.counts, on) };
   });
 }
 
@@ -217,7 +229,7 @@ export function runStep(rule: Rule, world: World, step: Step, now: number): Worl
   const next = ((): PairState => {
     if (step.kind === "delete") return "gone";
     if (step.kind !== "import") return counted(own, rule.write(own, step, now), step.on);
-    return step.partial || other === "gone" ? own : rule.import(own, other);
+    return step.partial || other === "gone" ? own : rule.import(own, other, step.on);
   })();
   if (next === own) return world;
   return step.on === 0 ? [next, other] : [other, next];
@@ -254,21 +266,25 @@ function violation(rule: Rule, before: World, step: Step, after: World): string 
   return undefined;
 }
 
-/** Both orders of exchanging files leave the same, and one state on both computers unless the pair is told of. */
+/**
+ * Exchanging files leaves one state on both computers unless the pair is told of. Either order leaves the same link;
+ * the counts tell which computer chose it.
+ */
 function exchangeViolation(rule: Rule, world: World): string | undefined {
   const [a, b] = world;
   if (a === "gone" || b === "gone") return undefined;
-  const aFirst = rule.import(a, b);
-  const bSecond = rule.import(b, aFirst);
-  const bFirst = rule.import(b, a);
-  const aSecond = rule.import(a, bFirst);
+  const aFirst = rule.import(a, b, 0);
+  const bSecond = rule.import(b, aFirst, 1);
+  const bFirst = rule.import(b, a, 1);
+  const aSecond = rule.import(a, bFirst, 0);
   if (rule.lists?.(a, b)) {
     return [aFirst, aSecond].every((row) => row === a) && [bFirst, bSecond].every((row) => row === b)
       ? undefined
       : "a pair told of was changed";
   }
-  const states = new Set([aFirst, bSecond, bFirst, aSecond].map(facts));
-  return states.size > 1 ? "the order of imports matters" : undefined;
+  if (facts(aFirst) !== facts(bSecond) || facts(bFirst) !== facts(aSecond)) return "the two computers differ";
+  const uncounted = (rows: readonly ModelLink[]) => facts(rows.map((row) => ({ ...row, counts: NONE })));
+  return uncounted(aFirst) === uncounted(bFirst) ? undefined : "the order of imports matters";
 }
 
 export interface Walk {

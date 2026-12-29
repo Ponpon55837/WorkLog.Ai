@@ -22,7 +22,7 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { finishDeletion } from "./projector/maintenance.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
-import { finalizeDrawings, holdEveryDrawing } from "./finalize-drawings.js";
+import { holdEveryDrawing } from "./finalize-drawings.js";
 import { dropFirstCodes } from "./row-versions.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
@@ -431,7 +431,6 @@ export function hideSessionCopies(
     ...new Set(literals.map((literal) => /^(?:<private>|\[REDACTED:[a-z_]+\])/i.exec(literal)?.[0] ?? literal)),
   ];
   const live = liveTexts(ownFieldsOf(database, sessionId));
-  const drawn = finalizeDrawings(database, sessionId);
   const copied = copiedBlocksOf(literals, live);
   const hide = (read: SessionCopyRead, rowid: number, field: string, value: string): void => {
     let statement = read.update.get(field);
@@ -481,7 +480,8 @@ export function hideSessionCopies(
       changed.rows += 1;
     }
   }
-  if (finalizeDrawings(database, sessionId) !== drawn) dropFirstCodes(database, "sessions", { id: sessionId });
+  // Also where only its own columns held the words: a file with what was hidden is then asked about, never known.
+  dropFirstCodes(database, "sessions", { id: sessionId });
   return changed;
 }
 

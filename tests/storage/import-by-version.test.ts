@@ -318,17 +318,14 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     }
   });
 
-  it("counts a new row it masks as changed here, once", () => {
+  it("keeps the counts of a new row it masks: a mask is nobody's change", () => {
     const a = first();
     const b = machine(a.projectId);
     const bundle = fileOf(a);
     bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
     const version = (m: Machine) => JSON.parse(String(m.db.prepare("SELECT vv FROM knowledge").get()!.vv)) as object;
     bring(b, a, path, { bundle });
-    expect(version(b)).toEqual({
-      ...version(a),
-      [String(b.db.prepare("SELECT author FROM change_revisions").get()!.author)]: 1,
-    });
+    expect(version(b)).toEqual(version(a));
     const stored = version(b);
     expect(bring(b, a, path, { bundle }).changed).toBe(false);
     expect(version(b)).toEqual(stored);

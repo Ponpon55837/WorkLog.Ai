@@ -1,4 +1,4 @@
-// What the red team found in the drawings of a finalize, each as its shortest history. `it.fails` says what should hold.
+// What the red team found in the drawings of a finalize, each as its shortest history. All hold now.
 import { afterAll, describe, expect, it } from "vitest";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
 import { bring, cleanup, conflicts, DIAGRAM, fileOf, finalize, first, openPc, row, twin, type Pc } from "./world.js";
@@ -39,7 +39,7 @@ const upgraded = (pc: Pc): Pc => {
 };
 
 describe("a drawing that was asked about is still asked about", () => {
-  it.fails("after the other computer only wrote another title", () => {
+  it("after the other computer only wrote another title", () => {
     const [a, b] = pair("one");
     draw(a, "two");
     setVoid(b, true);
@@ -48,7 +48,7 @@ describe("a drawing that was asked about is still asked about", () => {
     const second = send(b, a);
     expect([shown(a), second]).not.toEqual([["one (void)"], []]);
   });
-  it.fails("after the other computer drew it again", () => {
+  it("after the other computer drew it again", () => {
     const [a, b] = pair("one");
     setVoid(a, true);
     draw(b, "two");
@@ -60,14 +60,14 @@ describe("a drawing that was asked about is still asked about", () => {
 });
 
 describe("a void or a restore made knowing the other computer's drawing is no question", () => {
-  it.fails("where both had drawn the same and exchanged it", () => {
+  it("where both had drawn the same and exchanged it", () => {
     const [a, b] = pair("one");
     for (const pc of [a, b]) draw(pc, "two");
     expect([send(a, b), send(b, a)]).toEqual([[], []]);
     setVoid(b, true);
     expect([send(b, a), shown(a)]).toEqual([[], ["two (void)"]]);
   });
-  it.fails("where who voided it then took it out", () => {
+  it("where who voided it then took it out", () => {
     const [a, b] = pair("one");
     setVoid(b, true);
     send(b, a);
@@ -114,5 +114,25 @@ describe("a drawing voided before the upgrade", () => {
     [a, b] = [upgraded(a), upgraded(b)];
     draw(b);
     expect([send(b, a).length, shown(a)]).toEqual([1, ["one (void)"]]);
+  });
+});
+
+/** No export makes such a file: a drawing is refused, for the project or the Session it names, and its Session is not. */
+describe("a Session of which a drawing is refused", () => {
+  it.each([
+    ["the other project of the file", "project_id", (b: Pc) => b.store.addProject("Two", `${b.root}-two`).id],
+    ["a project that is not in the file", "project_id", () => "none"],
+    ["a Session that is not in the file", "session_id", () => "none"],
+  ])("M: is not counted as seen, where it names %s", (_name, column, named) => {
+    const [a, b] = pair("one");
+    draw(b, "two");
+    const value = named(b);
+    const projects = b.db.prepare("SELECT id FROM projects").all();
+    const file = b.store.exportProjectData({ projectIds: projects.map(({ id }) => String(id)) });
+    for (const drawing of file.tables.session_diagrams) drawing[column] = value;
+    expect(conflicts(bring(a, file)).length).toBeGreaterThan(0);
+    rename(a, "By A");
+    const told = send(a, b);
+    expect(told.length > 0 || shown(b).join() === "two").toBe(true);
   });
 });

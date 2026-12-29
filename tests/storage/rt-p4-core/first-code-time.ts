@@ -13,7 +13,10 @@ export interface TimeRules {
    * have, as decided. `any code`: a counted author that both have too.
    */
   settledBy: "none" | "a first code" | "any code";
-  /** A person hides words of the row at 1.8: its first codes go, and an answer brings none back. */
+  /**
+   * A person hides words of the row at 1.8: its first codes go, and no copy that says the hidden text takes one in, by
+   * an answer either.
+   */
   hides: boolean;
 }
 export interface Found {
@@ -31,6 +34,12 @@ export interface TimeTally {
   needlessSynced: Found;
   /** The same file once more asks, or writes. */
   again: Found;
+  /** `again`, though the file has the words hidden. */
+  againHidden: Found;
+  /** `needless`, where the words are hidden in the file: the one question that hiding them costs, or more. */
+  needlessHidden: Found;
+  /** `needless`, where they are hidden in both copies. */
+  needlessBothHidden: Found;
 }
 interface Row {
   text: number;
@@ -65,6 +74,9 @@ export function walkFirstCodeTimes(rules: TimeRules, computers: number, depth: n
     needless: none(),
     needlessSynced: none(),
     again: none(),
+    againHidden: none(),
+    needlessHidden: none(),
+    needlessBothHidden: none(),
   };
   const lengths = new Map<Found, number>();
   const note = (found: Found) => {
@@ -98,18 +110,24 @@ export function walkFirstCodeTimes(rules: TimeRules, computers: number, depth: n
     const codes = [...new Set([...codesOf(here), ...codesOf(file)])].sort();
     return {
       ...here,
-      codes: here.hidden ? [] : codes,
+      codes,
       counts: here.counts.map((count, at) => Math.max(count, file.counts[at]!)),
       knows: here.knows | file.knows,
       at: Math.max(here.at, file.at),
     };
   }
+  const said = (row: Row, text: number, hidden: boolean): Row => ({
+    ...row,
+    text,
+    hidden,
+    codes: hidden ? [] : row.codes,
+  });
   const uncounted = (row: Row) => row.counts.every((count) => count === 0);
 
   type Outcome = { rows: Row[]; asked: boolean; kept: boolean };
   function merge(here: Row, file: Row, to: number): Outcome {
     if (here.text === file.text) {
-      const joined = join(here, file);
+      const joined = said(join(here, file), here.text, here.hidden);
       // 64963b115: a first code of this side alone goes where the file tells of a change unknown here.
       const theirs = codesOf(file);
       const drops = rules.code === "content" && !covers(here, file);
@@ -122,8 +140,8 @@ export function walkFirstCodeTimes(rules: TimeRules, computers: number, depth: n
     const [newer, older] = [covers(file, here), covers(here, file)];
     const back = rules.code === "content" && older && uncounted(file) && codesOf(here).length > 1 && file.at > here.at;
     if (older && !newer && !back) return { rows: [here], asked: false, kept: true };
-    const joined = join(here, file);
-    const theirs = { ...joined, text: file.text };
+    const joined = said(join(here, file), here.text, here.hidden);
+    const theirs = said(join(here, file), file.text, file.hidden);
     if (newer && !older) return { rows: [{ ...theirs, at: file.at }], asked: false, kept: false };
     const counts = joined.counts.map((count, at) => (at === to ? count + 1 : count));
     // 64963b115 left each copy its own time.
@@ -146,12 +164,17 @@ export function walkFirstCodeTimes(rules: TimeRules, computers: number, depth: n
       if (!unseen(file, here) || !unseen(here, file)) {
         note(tally.needless);
         if (synced) note(tally.needlessSynced);
+        if (file.hidden) note(tally.needlessHidden);
+        if (file.hidden && here.hidden) note(tally.needlessBothHidden);
       }
     } else if (here.text !== file.text && (kept ? unseen(file, here) : unseen(here, file))) note(tally.lost);
     for (const row of rows) {
       const more = merge(row, file, to);
       const same = JSON.stringify([more.rows[0]!.codes, more.rows[0]!.counts, more.rows[0]!.text]);
-      if (more.asked || same !== JSON.stringify([row.codes, row.counts, row.text])) note(tally.again);
+      if (more.asked || same !== JSON.stringify([row.codes, row.counts, row.text])) {
+        note(tally.again);
+        if (file.hidden) note(tally.againHidden);
+      }
     }
     return rows;
   }

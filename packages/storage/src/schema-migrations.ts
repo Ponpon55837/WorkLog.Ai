@@ -6,6 +6,7 @@ import {
   TIME_COLUMN_LIST,
   TIME_JSON_FIELDS,
   VERSIONED_TABLES,
+  type ProjectDataRow,
   type VersionedTable,
 } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
@@ -35,6 +36,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { leftActive } from "./knowledge-forks.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { writeFirstVersions } from "./first-versions.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
@@ -43,6 +45,7 @@ import { allowElsewhereStatus } from "./request-status-migration.js";
 import { FIRST_VERSION_SQL, NEXT_VERSION_SQL, renewVersionAuthor, versionChangedSql } from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
+import { rankSuccessor } from "./version-rank.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -1073,38 +1076,14 @@ function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   };
 }
 
-/**
- * Archives every active item of a project that an active item not on a cycle replaces, directly or through earlier
- * versions: what `supersession` answers for all of them at once, as one recursive query. `ends` are the items
- * whose chain stops, so only those behind them (`looping`) are walked to tell a cycle from what leads into one. Each is
- * dated 1 ms after its own row: two machines that upgrade the same rows date them alike.
- */
+/** Two machines that upgrade the same rows archive the same items and date them alike (`leftActive`). */
 function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationContext): void {
-  const rows = db
-    .prepare(
-      `WITH RECURSIVE
-        link(id, prev) AS MATERIALIZED (
-          SELECT k.id, p.id FROM knowledge k JOIN knowledge p ON p.id = k.supersedes_id AND p.project_id = k.project_id),
-        ends(id) AS (
-          SELECT k.id FROM knowledge k WHERE NOT EXISTS (SELECT 1 FROM link l WHERE l.id = k.id)
-          UNION SELECT l.id FROM ends e JOIN link l ON l.prev = e.id),
-        looping(id, prev) AS MATERIALIZED (SELECT id, prev FROM link WHERE id NOT IN (SELECT id FROM ends)),
-        walk(start, id) AS (
-          SELECT id, prev FROM looping
-          UNION SELECT w.start, l.prev FROM walk w JOIN looping l ON l.id = w.id),
-        behind(id) AS (
-          SELECT l.prev FROM link l JOIN knowledge k ON k.id = l.id
-          WHERE k.status = 'active' AND NOT EXISTS (SELECT 1 FROM walk w WHERE w.start = l.id AND w.id = l.id)
-          UNION SELECT l.prev FROM behind b JOIN link l ON l.id = b.id)
-      SELECT id, created_at, updated_at FROM knowledge
-      WHERE status = 'active' AND id IN (SELECT id FROM behind) ORDER BY id`,
-    )
-    .all() as Array<{ id: string; created_at: string; updated_at: string }>;
+  const read = db.prepare("SELECT id, project_id, supersedes_id, status, created_at, updated_at FROM knowledge");
+  const rows = leftActive(read.all() as ProjectDataRow[]);
   if (rows.length === 0) return;
   if (!context.archiveKnowledge) throw new Error("Superseded Knowledge is left active and nothing can archive it.");
-  for (const { id, created_at, updated_at } of rows) {
-    const latest = Math.max(...[created_at, updated_at].map((at) => Date.parse(at)).filter(Number.isFinite));
-    context.archiveKnowledge(db, [id], new Date(latest + 1).toISOString());
+  for (const row of rows.sort((left, right) => (String(left.id) < String(right.id) ? -1 : 1))) {
+    context.archiveKnowledge(db, [String(row.id)], rankSuccessor("knowledge", row));
   }
 }
 

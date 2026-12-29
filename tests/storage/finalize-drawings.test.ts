@@ -228,6 +228,29 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
   });
 });
 
+// No export makes such a file: a drawing names another project or Session than the Session it was finalized with.
+describe.each(IMPORT_PATHS)("a Session of which a drawing is refused (%s)", (path) => {
+  it.each([
+    ["another project of the file", "project_id", (b: Computer) => b.f.store.addProject("Two", `${b.root}-two`).id],
+    ["a project the file does not have", "project_id", () => "none"],
+    ["a Session the file does not have", "session_id", () => "none"],
+  ])("stays as it is here and is told, and its file is not counted as seen, where it names %s", (_, column, named) => {
+    const [a, b, id] = pair("one");
+    draw(b, "two");
+    const value = named(b);
+    const projects = b.f.db.prepare("SELECT id FROM projects").all();
+    const file = b.f.store.exportProjectData({ projectIds: projects.map((row) => String(row.id)) });
+    for (const row of file.tables.session_diagrams!) row[column] = value;
+    const version = () => a.f.db.prepare("SELECT vv FROM sessions WHERE id = ?").get(id);
+    const before = version();
+    expect(askedOf(bring(path, a, file))).toContain("sessions: dependency");
+    expect([shown(a), version()]).toEqual([["one"], before]);
+    // The whole file still comes as if the refused one had never been read.
+    expect(askedOf(bring(path, a, exportOf(b)))).toEqual([]);
+    expect(shown(a)).toEqual(["two"]);
+  });
+});
+
 describe("a change of the drawings", () => {
   it("counts once on its Session, with the text of the same call or without", () => {
     const [a, , id] = pair("one");

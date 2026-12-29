@@ -50,18 +50,6 @@ export function joinVersions(left: string, right: string): string {
   return JSON.stringify(Object.fromEntries([...joined].sort(([one], [other]) => (one < other ? -1 : 1))));
 }
 
-/**
- * What a row counts that says the same in the file. Where the file tells of a change unknown here, a first code of this
- * side alone goes: it stands for the content both have, and kept it would make the two copies differ for ever.
- */
-export function joinAlikeVersions(here: string, file: string): string {
-  const joined = joinVersions(here, file);
-  const theirs = parseVersionVector(file);
-  if (joined === here || !theirs) return joined;
-  const counts = Object.entries(JSON.parse(joined) as Record<string, number>);
-  return JSON.stringify(Object.fromEntries(counts.filter(([code]) => !isFirstCode(code) || theirs.has(code))));
-}
-
 /** `version` without the codes made from content, as a masked row counts: none of what it said is left. */
 export function withoutFirstCodes(version: string): string | undefined {
   const own = [...(parseVersionVector(version) ?? [])].filter(([code]) => !isFirstCode(code));
@@ -80,12 +68,19 @@ export function countedVersion(version: string, author: string): string {
  */
 export type VersionStanding = "same" | "newer" | "older" | "diverged" | "unknown";
 
-/** Where a file's copy of a row stands against the one here. Nothing but the counts says it, no time does. */
+/**
+ * Where a file's copy of a row stands against the one here. Nothing but the counts says it, no time does.
+ *
+ * Two copies with a first code in common are not told apart by their other ones. Copies that say the same join their
+ * codes; joining two that do not counts one more change. So several first codes in one vector stand for one content, or
+ * for what was chosen between them, and that choice is a count which is compared.
+ */
 export function standingOf(file: string, here: string): VersionStanding {
   const [theirs, ours] = [parseVersionVector(file), parseVersionVector(here)];
   if (!theirs || !ours) return "unknown";
+  const settled = [...theirs.keys()].some((code) => isFirstCode(code) && ours.has(code));
   const exceeds = (left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>) =>
-    [...left].some(([author, count]) => count > (right.get(author) ?? 0));
+    [...left].some(([code, count]) => count > (right.get(code) ?? 0) && !(settled && isFirstCode(code)));
   const [fileSaysMore, hereSaysMore] = [exceeds(theirs, ours), exceeds(ours, theirs)];
   if (fileSaysMore && hereSaysMore) return [...theirs.keys()].some((code) => ours.has(code)) ? "diverged" : "unknown";
   if (fileSaysMore) return "newer";
