@@ -114,7 +114,7 @@ const LEDGER: Record<string, Classification[]> = {
   // The second is the insert trigger's: every stamp of a new row, its first count included.
   "schema-migrations.ts ${table} $": [UPGRADE, COUNTED],
   "schema-migrations.ts ${table} vv": [COUNTED],
-  "row-versions.ts ${table} vv": [UPGRADE],
+  "first-versions.ts ${table} vv": [UPGRADE],
   "project-data-transfer.ts ${table} vv": [IMPORT],
   "schema-migrations.ts sessions change_seq": [UPGRADE],
   "schema-migrations.ts sessions first_idempotency_key": [LOCAL],

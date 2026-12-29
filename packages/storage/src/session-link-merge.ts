@@ -204,6 +204,10 @@ export function linkRowOf(row: ProjectDataRow): LinkRow {
   };
 }
 
+/** Whether two rows of a pair show one link: from the same Session, of the same kind, and both live or both removed. */
+const saysTheSame = (left: LinkRow, right: LinkRow): boolean =>
+  left.session_id === right.session_id && left.relation === right.relation && isLiveLink(left) === isLiveLink(right);
+
 /**
  * What an import does with the file's link of a pair that has a row here. A copy made knowing the other follows it.
  * Where nothing proves that and a person or an Agent decided both, neither is taken; otherwise max(stored, file) stands,
@@ -216,15 +220,14 @@ export function linkDisposition(
   standing: VersionStanding,
   strategy: ProjectDataImportStrategy,
 ): "skip" | "keep" | "update" | "newer" | "both_changed" | "order_unknown" {
-  const alike = (["session_id", "relation"] as const).every((column) => stored[column] === file[column]);
-  const same = alike && isLiveLink(stored) === isLiveLink(file);
-  if (!same && standing === "older") return "keep";
-  if (!same && standing !== "newer" && isDecidedLink(stored) && isDecidedLink(file)) {
-    return standing === "unknown" ? "order_unknown" : "both_changed";
-  }
-  if ((same || standing !== "newer") && mergeLink(stored, file) === stored) return same ? "skip" : "keep";
   // An automatic link that a finalize said more of keeps its time, and is newer content all the same.
   const oneTime = rankOf(stored) === rankOf(file) && (standing !== "newer" || isDecidedLink(file));
-  if (strategy === "newer-wins" || oneTime) return "update";
-  return same ? "skip" : "newer";
+  const taken = strategy === "newer-wins" || oneTime;
+  if (saysTheSame(stored, file)) return taken && mergeLink(stored, file) !== stored ? "update" : "skip";
+  if (standing === "older") return "keep";
+  if (standing !== "newer") {
+    if (isDecidedLink(stored) && isDecidedLink(file)) return standing === "unknown" ? "order_unknown" : "both_changed";
+    if (mergeLink(stored, file) === stored) return "keep";
+  }
+  return taken ? "update" : "newer";
 }

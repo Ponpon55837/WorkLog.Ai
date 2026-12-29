@@ -89,10 +89,11 @@ import {
   UNPROVED_REASONS,
   NEWER_CONTENT_REASON,
   NON_BLOCKING_CONFLICTS,
+  sameChoices,
   sameStates,
   uncomparedColumns,
   verdictOf,
-  withLaterTimes,
+  joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
 import {
@@ -102,6 +103,7 @@ import {
   planItemSets,
   type ItemSetPlan,
 } from "./project-data-item-sets.js";
+import { firstVersion } from "./first-versions.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
@@ -337,7 +339,7 @@ const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
 ]);
 const plannerColumnCache = new Map<ProjectDataTable, ReadonlySet<string>>();
 const PAGE_VERSION_OFFSET = 1_000_000;
-const NO_VERSION = "{}";
+const VERSIONS_PER_WRITE = 1_000;
 const NO_IDS: ReadonlySet<string> = new Set();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
 /** Added to what a conflict says of an item that more than one other replaces once the file is in. */
@@ -581,8 +583,8 @@ interface TransferPlan {
   knowledgeSessionCleared: number;
   notCarried: ProjectDataCounts;
   pages: PagePlan;
-  /** The vectors of rows both sides have alike, where the file's counts say more: the ID and the joined one. */
-  joinedVersions: Record<VersionedTable, Array<[string, string]>>;
+  /** By ID, the joined vectors of rows both sides have alike, where the file's counts say more. */
+  joinedVersions: Record<VersionedTable, Map<string, string>>;
   digest: string;
 }
 
@@ -1634,7 +1636,10 @@ const sameContent = (
   current: ProjectDataRow,
   full: ProjectDataRow,
   citations: readonly string[],
-) => sameStates(table, current, full) && equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
+) =>
+  sameStates(table, current, full) &&
+  sameChoices(table, current, full) &&
+  equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
 /** Reads one copy of an item with the status of the other. */
 function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
@@ -1648,7 +1653,7 @@ function planSameContent(
   row: ProjectDataRow,
   { strategy, followsSession, citations, addPlan }: RowRules,
 ): void {
-  const next = withLaterTimes(table, current, row);
+  const next = joinedAlike(table, current, row);
   // An item closed by leaving its list says so by both of its times, which therefore come from one copy.
   if (table === "outstanding_items" && laterTimestamp(current.updated_at, row.updated_at)) takeStatus(row, next);
   for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])]) next[column] = row[column] ?? null;
@@ -1672,7 +1677,7 @@ function planVersionedRow(
   }
   const full = hydrateRow(row);
   if (sameContent(table, current, full, rules.citations)) {
-    planSameContent(table, current, { ...full, vv: row.vv ?? NO_VERSION }, rules);
+    planSameContent(table, current, full, rules);
     return;
   }
   const verdict = verdictOf(row, current, rules);
@@ -1850,9 +1855,8 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
   };
 }
 
-/** Whether a row's changes were counted: not in a file of a version before the counts, nor in a table without them. */
-const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } =>
-  typeof row.vv === "string" && row.vv !== NO_VERSION;
+/** Whether a row is of a table whose changes are counted. */
+const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } => typeof row.vv === "string";
 
 const hasMark = (row: ProjectDataRow | undefined): boolean =>
   typeof row?.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
@@ -1939,7 +1943,15 @@ function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): 
   for (const table of ["evidence", "session_diagrams", "session_decisions", "knowledge_candidates"] as const) {
     for (const row of rows[table]) fillDerived(table, row);
   }
-  rows.session_links = settleLinks(rows.session_links.map((row) => ({ ...linkRowOf(row), vv: row.vv ?? NO_VERSION })));
+  rows.session_links = settleLinks(
+    rows.session_links.map((row) => ({ ...linkRowOf(row), ...(hasVersion(row) ? { vv: row.vv } : {}) })),
+  );
+  // Last, when each row is as its computer has it after the upgrade.
+  for (const table of VERSIONED_TABLES) {
+    rows[table] = rows[table].map((row) =>
+      hasVersion(row) ? row : { ...row, vv: firstVersion(table, hydrateRow(row)) },
+    );
+  }
   return {
     rows,
     projects,
@@ -2008,7 +2020,7 @@ class ImportPlanner {
   private readonly conventionsWithdrawn: string[] = [];
   private readonly pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
 
-  private readonly joinedVersions = perTable((): Array<[string, string]> => []);
+  private readonly joinedVersions = perTable(() => new Map<string, string>());
 
   private decisionSets = emptyDecisionSets();
   private diagramSets = NO_DIAGRAM_SETS;
@@ -2103,7 +2115,7 @@ class ImportPlanner {
     // A link kept by its rule rather than by the counts has answered the file's copy too.
     const settled = disposition === "skip" || (disposition === "keep" && table === "session_links");
     if (settled && here && !masked && joined !== here.vv) {
-      this.joinedVersions[table].push([String(here.id), joined]);
+      this.joinedVersions[table].set(String(here.id), joined);
     }
   }
 
@@ -2755,7 +2767,7 @@ function planWritesData(plan: TransferPlan): boolean {
     plan.diagramSets.removed.size > 0 ||
     plan.itemSets.writes > 0 ||
     // The counts of rows both sides hold alike. Without them the next change of one computer would look like two.
-    Object.values(plan.joinedVersions).some((joined) => joined.length > 0) ||
+    Object.values(plan.joinedVersions).some((joined) => joined.size > 0) ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
     )
@@ -2952,14 +2964,24 @@ function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
  */
 function writeVersions(db: DatabaseSync, { rows, joinedVersions }: TransferPlan): void {
   for (const table of VERSIONED_TABLES) {
-    const written = rows[table].flatMap(({ row, disposition }) =>
-      (disposition === "add" || disposition === "update") && hasVersion(row) ? [[row.id, row.vv]] : [],
+    const write = db.prepare(
+      `UPDATE ${table} SET vv = given.value FROM json_each(?) AS given WHERE ${table}.id = given.key`,
     );
-    const versions = [...written, ...joinedVersions[table]];
-    if (versions.length === 0) continue;
-    db.prepare(
-      `UPDATE ${table} SET vv = said.value ->> 1 FROM json_each(?) said WHERE ${table}.id = said.value ->> 0`,
-    ).run(JSON.stringify(versions));
+    let batch: Array<readonly [string, string]> = [];
+    const flush = () => {
+      if (batch.length > 0) write.run(JSON.stringify(Object.fromEntries(batch)));
+      batch = [];
+    };
+    const add = (id: string, version: string) => {
+      if (batch.push([id, version]) === VERSIONS_PER_WRITE) flush();
+    };
+    for (const { row, disposition } of rows[table]) {
+      if ((disposition === "add" || disposition === "update") && hasVersion(row)) {
+        add(String(row.id), row.vv);
+      }
+    }
+    for (const [id, version] of joinedVersions[table]) add(id, version);
+    flush();
   }
 }
 

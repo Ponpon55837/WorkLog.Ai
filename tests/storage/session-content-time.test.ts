@@ -156,7 +156,7 @@ describe("a content time written before the upgrade", () => {
       b.importProjectData({ bundle: fromA, strategy: "newer-wins" }),
     ];
 
-    const asked = ["local", "file"].map((newer) => [{ table: "sessions", id, category: "both_changed", newer }]);
+    const asked = ["local", "file"].map((newer) => [{ table: "sessions", id, category: "order_unknown", newer }]);
     expect(results.map(({ conflictDetails }) => conflictDetails)).toMatchObject(asked);
     expect([said(a, id), said(b, id)]).toEqual(kept);
   });

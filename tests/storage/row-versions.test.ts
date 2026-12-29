@@ -17,7 +17,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
-import { sameStates, uncomparedColumns } from "../../packages/storage/src/project-data-row-verdict.js";
+import { sameChoices, sameStates, uncomparedColumns } from "../../packages/storage/src/project-data-row-verdict.js";
 import { versionChangedSql } from "../../packages/storage/src/row-versions.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -84,14 +84,17 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
       if (["id", "vv", "walk_seq", "change_seq", "content_seq", "status_overridden"].includes(column)) continue;
       const write = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = 'row'`);
       write.run("first");
-      count += Number(["content", "parent", "state"].includes(kind));
+      count += Number(["content", "parent", "state", "choice"].includes(kind));
       expect(versionOf(db, table, "row"), `${column} written`).toEqual({ [author]: count });
       write.run("first");
       expect(versionOf(db, table, "row"), `${column} written again`).toEqual({ [author]: count });
       write.run("second");
       // A state is only whether it is there.
-      count += Number(["content", "parent"].includes(kind));
+      count += Number(["content", "parent", "choice"].includes(kind));
       expect(versionOf(db, table, "row"), `${column} changed`).toEqual({ [author]: count });
+      if (kind !== "choice") continue;
+      write.run(null);
+      expect(versionOf(db, table, "row"), `${column} emptied`).toEqual({ [author]: count });
     }
     expect(count).toBeGreaterThan(1);
   });
@@ -101,7 +104,11 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
     const counted = (column: string) => versionChangedSql(table, [column]) !== "";
     const compared = (column: string) => {
       const [without, present] = [{ [column]: null }, { [column]: "2030-01-01T00:00:00.000Z" }];
-      return !uncomparedColumns(table).includes(column) || !sameStates(table, without, present);
+      return (
+        !uncomparedColumns(table).includes(column) ||
+        !sameStates(table, without, present) ||
+        !sameChoices(table, { [column]: "one" }, { [column]: "two" })
+      );
     };
     expect(columns.filter(compared)).toEqual(columns.filter(counted));
   });
@@ -132,14 +139,13 @@ describe("what counts as a change", () => {
         /\bvv\s*=(?!=)|["'`]vv["'`]|\bvv\b[^"'`\n]*\) VALUES/.test(readFileSync(join(STORAGE, file), "utf8")),
       )
       .sort();
-    expect(writers).toEqual(["project-data-transfer.ts", "row-versions.ts", "schema-migrations.ts"]);
+    expect(writers).toEqual(["first-versions.ts", "project-data-transfer.ts", "schema-migrations.ts"]);
   });
 });
 
 describe("a vector's text", () => {
   it("is read when a database wrote it, and refused otherwise", () => {
     const [one, other] = ["AbCdEfGhIjk", "constructor"];
-    expect(parseVersionVector("{}")).toEqual(new Map());
     expect(parseVersionVector(`{"${one}":1,"${other}":20}`)).toEqual(
       new Map([
         [one, 1],
@@ -152,7 +158,7 @@ describe("a vector's text", () => {
       "",
       "[]",
       "null",
-      "{ }",
+      "{}",
       `{"${one}":0}`,
       `{"${one}":-1}`,
       `{"${one}":1.5}`,
@@ -340,7 +346,7 @@ describe.each(IMPORT_PATHS)("the counts through a file (%s)", (path) => {
     expect(link(a)).toEqual(link(b));
   });
 
-  it("start here for the rows of a file that has none", () => {
+  it("start from what the rows say in a file that has none", () => {
     const a = filled();
     const b = machine(a.projectId);
     const bundle = fileOf(a);
@@ -348,7 +354,8 @@ describe.each(IMPORT_PATHS)("the counts through a file (%s)", (path) => {
     bring(b, a, path, bundle);
     const started = Object.values(versionsOf(b.db)).flat() as Array<{ vv: string }>;
     expect(started.length).toBeGreaterThan(5);
-    expect(new Set(started.map(({ vv }) => vv))).toEqual(new Set([`{"${authorOf(b.db)}":1}`]));
+    for (const { vv } of started)
+      expect([...parseVersionVector(vv)!]).toEqual([[expect.not.stringMatching(authorOf(b.db)), 1]]);
   });
 
   it("are refused when no database wrote them", () => {
@@ -417,7 +424,7 @@ describe("migration 96", () => {
   }
   const upgrade = (db: DatabaseSync) => applySchemaMigrations(db, { timeHashes: null });
 
-  it("counts every row as changed once, here, moves no other stamp and gives each database an author of its own", () => {
+  it("counts every row as changed once, moves no other stamp and gives each database an author of its own", () => {
     const db = before();
     const read = () => ({
       queued: db.prepare("SELECT * FROM record_changes ORDER BY entity_type, entity_id").all(),
@@ -431,9 +438,10 @@ describe("migration 96", () => {
     expect(read()).toEqual(held);
     const rows = Object.values(versionsOf(db)).flat() as Array<{ vv: string }>;
     expect(rows.length).toBeGreaterThan(5);
-    expect(new Set(rows.map(({ vv }) => vv))).toEqual(new Set([`{"${authorOf(db)}":1}`]));
+    for (const { vv } of rows) expect([...parseVersionVector(vv)!.values()]).toEqual([1]);
     const other = before();
     upgrade(other);
+    expect(versionsOf(other)).toEqual(versionsOf(db));
     expect(authorOf(other)).not.toBe(authorOf(db));
   });
 
@@ -448,7 +456,6 @@ describe("migration 96", () => {
     expect(schema(interrupted)).toEqual(found);
     for (const db of [interrupted, straight]) upgrade(db);
     expect(schema(interrupted)).toEqual(schema(straight));
-    const rows = Object.values(versionsOf(interrupted)).flat() as Array<{ vv: string }>;
-    expect(new Set(rows.map(({ vv }) => vv))).toEqual(new Set([`{"${authorOf(interrupted)}":1}`]));
+    expect(versionsOf(interrupted)).toEqual(versionsOf(straight));
   });
 });

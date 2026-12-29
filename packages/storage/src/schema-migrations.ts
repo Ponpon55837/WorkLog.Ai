@@ -36,16 +36,11 @@ import {
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
+import { writeFirstVersions } from "./first-versions.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
 import { allowElsewhereStatus } from "./request-status-migration.js";
-import {
-  FIRST_VERSION_SQL,
-  firstVersionsSql,
-  NEXT_VERSION_SQL,
-  renewVersionAuthor,
-  versionChangedSql,
-} from "./row-versions.js";
+import { FIRST_VERSION_SQL, NEXT_VERSION_SQL, renewVersionAuthor, versionChangedSql } from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 
@@ -740,8 +735,6 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
     ? `, content_seq = CASE WHEN ${contentChangedSql(columns, content)} THEN ${CURRENT_REVISION_SQL} ELSE content_seq END`
     : "";
   const backfill = !previous.includes("walk_seq") && stamps.includes("walk_seq") ? order : undefined;
-  const firstVersions =
-    isVersionedTable(table) && versioned && !previous.includes("vv") ? firstVersionsSql(db, table) : "";
   const counted = (operation: "INSERT" | "UPDATE" | "DELETE", stampWrite: string[]) => {
     const name = `trg_${changes ? "queue" : "stamp"}_${table}_${operation.toLowerCase()}`;
     const when = operation === "UPDATE" && stamps.length ? ` WHEN ${businessWriteSql(stamps)}` : "";
@@ -764,7 +757,7 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
   ${[...replacedTriggers(stamped), ...businessTriggers.map(({ name }) => name)]
     .map((name) => `DROP TRIGGER ${name};`)
     .join("\n  ")}
-  ${backfill ? walkSeqBackfillSql(table, backfill) : ""}${firstVersions}
+  ${backfill ? walkSeqBackfillSql(table, backfill) : ""}
   ${guards}
   ${counted("INSERT", stamps.length ? [`UPDATE ${table} SET ${written} WHERE rowid = NEW.rowid;`] : [])}
   ${counted("UPDATE", updateStampsSql(table, stamps, contentWrite, versioned))}
@@ -3476,12 +3469,15 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 96,
     name: "row-versions",
-    // Every row starts as changed once, here: which of two computers changed it before is not recorded.
+    // Which of two computers changed a row before is not recorded: every row starts with a count made from what it says.
     before: (db) => {
       db.exec("ALTER TABLE change_revisions ADD COLUMN author TEXT NOT NULL DEFAULT ''");
       renewVersionAuthor(db);
     },
     sql: (db) => VERSIONED_TABLES.map((table) => versionedTableSql(db, table)).join("\n"),
+    after: (db) => {
+      for (const table of VERSIONED_TABLES) withoutTableTriggers(db, table, () => writeFirstVersions(db, table));
+    },
   },
 ];
 
