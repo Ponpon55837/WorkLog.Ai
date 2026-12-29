@@ -68,17 +68,23 @@ export function countedVersion(version: string, author: string): string {
  */
 export type VersionStanding = "same" | "newer" | "older" | "diverged" | "unknown";
 
+function hasOwnFirstCode(left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>): boolean {
+  return [...left.keys()].some((code) => isFirstCode(code) && !right.has(code));
+}
+
 /**
  * Where a file's copy of a row stands against the one here. Nothing but the counts says it, no time does.
  *
- * Two copies with a first code in common are not told apart by their other ones. Copies that say the same join their
- * codes; joining two that do not counts one more change. So several first codes in one vector stand for one content, or
- * for what was chosen between them, and that choice is a count which is compared.
+ * Two copies with a first code in common are not told apart by the other ones that only one of them has: such a code
+ * stands for the same content as the common one, or for a choice made since, and that choice is a count which is
+ * compared. Where each has one that the other lacks, each was changed by itself, and every code is compared.
  */
 export function standingOf(file: string, here: string): VersionStanding {
   const [theirs, ours] = [parseVersionVector(file), parseVersionVector(here)];
   if (!theirs || !ours) return "unknown";
-  const settled = [...theirs.keys()].some((code) => isFirstCode(code) && ours.has(code));
+  const settled =
+    [...theirs.keys()].some((code) => isFirstCode(code) && ours.has(code)) &&
+    !(hasOwnFirstCode(theirs, ours) && hasOwnFirstCode(ours, theirs));
   const exceeds = (left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>) =>
     [...left].some(([code, count]) => count > (right.get(code) ?? 0) && !(settled && isFirstCode(code)));
   const [fileSaysMore, hereSaysMore] = [exceeds(theirs, ours), exceeds(ours, theirs)];
