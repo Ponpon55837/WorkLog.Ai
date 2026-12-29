@@ -31,7 +31,7 @@ export class SessionDeletionError extends Error {
   }
 }
 
-type SessionStateRow = { id: string; project_id: string; idempotency_key: string; voided_at: string | null };
+type SessionStateRow = { id: string; project_id: string; first_key: string; voided_at: string | null };
 type CountRow = { count: number };
 /** Closes an open request of a kind once its remaining items leave nothing to wait for. */
 type SettleRequest = (requestId: string, at: string) => void;
@@ -137,7 +137,7 @@ export class SessionDeletionService {
         shrinkReviewBases(this.db, session.project_id, sessionId);
         // Everything else cascades with the Session row.
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
-        recordSessionKey(this.db, sessionId, session.project_id, session.idempotency_key);
+        recordSessionKey(this.db, sessionId, session.project_id, session.first_key);
         forgetSeenSession(this.db, session.project_id, sessionId);
 
         const deletedAt = nowIso();
@@ -175,7 +175,10 @@ export class SessionDeletionService {
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */
   private assertDeletable(sessionId: string): SessionStateRow {
     const session = this.db
-      .prepare("SELECT id, project_id, idempotency_key, voided_at FROM sessions WHERE id = ?")
+      .prepare(
+        `SELECT id, project_id, ifnull(first_idempotency_key, idempotency_key) AS first_key, voided_at
+           FROM sessions WHERE id = ?`,
+      )
       .get(sessionId) as SessionStateRow | undefined;
     if (!session) {
       throw new SessionDeletionError("session_not_found");

@@ -22,6 +22,7 @@ import {
   METADATA_BACKFILL_REQUEST_STATUSES,
   METADATA_BACKFILL_SCOPE_TYPES,
   PROJECT_STATUSES,
+  RECORD_KEY_PREFIX,
   REPORT_EXPORT_FORMATS,
   REPORT_EVIDENCE_KINDS,
   CALENDAR_RANGE_RULES,
@@ -473,6 +474,17 @@ export const privateSelectionSchema = z.object({
   blocks: privateBlockListSchema,
 });
 
+/** The key a caller chooses for a new row: any but the address of an existing record, which only a finalize takes. */
+const chosenKeySchema = (longest: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(longest)
+    .refine((key) => !key.startsWith(RECORD_KEY_PREFIX), {
+      message: `A key that begins with ${RECORD_KEY_PREFIX} names an existing Session (work_finalize_session only). Choose another key.`,
+    });
+
 export const finalizeSessionInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
   idempotencyKey: z.string().trim().min(1).max(300),
@@ -541,7 +553,7 @@ export const mcpFinalizeSessionInputSchema = finalizeSessionInputSchema.extend({
 
 export const updateSessionSummaryInputSchema = z.object({
   sessionId: z.string().trim().min(1).max(200),
-  idempotencyKey: z.string().trim().min(1).max(300),
+  idempotencyKey: chosenKeySchema(300),
   mode: sessionSummaryUpdateModeSchema.default("replace"),
   summary: z.string().trim().min(1).max(20_000),
   privateSelection: privateSelectionSchema.optional(),
@@ -553,7 +565,7 @@ const workSummaryPatchSchema = workSummaryInputSectionsSchema
 
 export const updateSessionWorkSummaryInputSchemaBase = z.object({
   sessionId: z.string().trim().min(1).max(200),
-  idempotencyKey: z.string().trim().min(1).max(300),
+  idempotencyKey: chosenKeySchema(300),
   mode: workSummaryUpdateModeSchema.default("replace"),
   workSummary: z.union([workSummaryInputSectionsSchema, workSummaryPatchSchema]),
   privateSelection: privateSelectionSchema.optional(),
@@ -1039,7 +1051,7 @@ export const createReportSynthesisRequestInputObjectSchema = z.object({
   to: calendarDateSchema.optional(),
   timeZone: timeZoneSchema.optional(),
   projectId: z.string().trim().min(1).max(200).optional(),
-  idempotencyKey: z.string().trim().min(1).max(300).optional(),
+  idempotencyKey: chosenKeySchema(300).optional(),
 });
 
 function checkCreateReportSynthesisRange(
@@ -1250,7 +1262,7 @@ function requireReasonWhenVoiding(value: { voided: boolean; reason?: string }, c
 export const saveSessionEditsInputSchema = z
   .object({
     sessionId: z.string().trim().min(1).max(200),
-    idempotencyKey: z.string().trim().min(1).max(300),
+    idempotencyKey: chosenKeySchema(300),
     title: z.string().trim().min(1).max(300).optional(),
     summary: z.string().trim().min(1).max(20_000).optional(),
     workSummary: workSummaryPatchSchema.optional(),
@@ -1297,7 +1309,7 @@ export const setEvidenceVoidInputSchema = setEvidenceVoidInputSchemaBase.superRe
 
 export const attachDiagramInputSchemaBase = diagramContentInputSchemaBase.extend({
   sessionId: z.string().trim().min(1).max(200),
-  idempotencyKey: z.string().trim().min(1).max(300),
+  idempotencyKey: chosenKeySchema(300),
 });
 export const attachDiagramInputSchema = attachDiagramInputSchemaBase.superRefine(validateDiagramContent);
 
@@ -1354,7 +1366,7 @@ const knowledgeVerdictInputSchema = z
 export const recordKnowledgeInputSchema = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
-    idempotencyKey: z.string().trim().min(1).max(300),
+    idempotencyKey: chosenKeySchema(300),
     kind: knowledgeKindSchema,
     title: z.string().trim().min(1).max(300),
     body: z.string().trim().min(1).max(20_000),
@@ -1575,7 +1587,7 @@ export const saveKnowledgePageInputSchemaBase = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
     slug: knowledgePageSlugSchema,
-    idempotencyKey: z.string().trim().min(1).max(300),
+    idempotencyKey: chosenKeySchema(300),
     sections: knowledgePageSectionsSchemaFor(agentKnowledgePageSectionSchema).optional(),
     upsertSections: z
       .array(agentKnowledgePageSectionSchema)
@@ -1678,11 +1690,7 @@ export const requestKnowledgeCandidatesInputSchema = z.object({
 });
 
 export const mcpRequestKnowledgeCandidatesInputSchema = requestKnowledgeCandidatesInputSchema.extend({
-  idempotencyKey: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
+  idempotencyKey: chosenKeySchema(200)
     .optional()
     .describe("Optional and not stored: the request is idempotent because an open request is returned."),
 });
@@ -1925,7 +1933,7 @@ export const metadataBackfillScopeTypeSchema = z.enum(METADATA_BACKFILL_SCOPE_TY
 
 export const createMetadataBackfillRequestInputSchema = z.object({
   projectId: z.string().trim().min(1).max(200).optional(),
-  idempotencyKey: z.string().trim().min(1).max(300).optional(),
+  idempotencyKey: chosenKeySchema(300).optional(),
 });
 
 export const mcpCreateMetadataBackfillRequestInputSchema = createMetadataBackfillRequestInputSchema.extend({
@@ -2084,11 +2092,11 @@ const cleanupPageSchema = z.number().int().min(1).max(1_000_000).optional();
 
 export const createOutstandingCleanupRequestInputSchema = z.object({
   projectId: cleanupIdSchema,
-  idempotencyKey: cleanupIdSchema,
+  idempotencyKey: chosenKeySchema(200),
 });
 export const requestOutstandingCleanupInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: cleanupIdSchema
+  idempotencyKey: chosenKeySchema(200)
     .optional()
     .describe("Optional; the server generates one. An open request is returned either way."),
 });
@@ -2119,13 +2127,13 @@ const agentReviewReasonSchema = z.string().trim().min(1).max(2_000);
 
 export const requestAgentReviewInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: agentReviewIdSchema
+  idempotencyKey: chosenKeySchema(200)
     .optional()
     .describe("Optional; the server generates one. An open request is returned either way."),
 });
 export const createAgentReviewRequestInputSchema = z.object({
   projectId: agentReviewIdSchema,
-  idempotencyKey: agentReviewIdSchema,
+  idempotencyKey: chosenKeySchema(200),
 });
 export const agentReviewRequestQuerySchema = z.object({
   projectId: agentReviewIdSchema.optional(),
@@ -2228,7 +2236,7 @@ const agentReviewKnowledgeVerdictSchema = z
 export const submitAgentReviewVerdictsInputSchemaBase = z
   .object({
     requestId: agentReviewIdSchema,
-    idempotencyKey: agentReviewIdSchema,
+    idempotencyKey: chosenKeySchema(200),
     verdicts: z
       .array(
         z.discriminatedUnion("itemKind", [
@@ -2308,7 +2316,7 @@ export const outstandingCleanupContextQuerySchema = outstandingCleanupContextQue
 );
 export const submitOutstandingCleanupProposalsInputSchema = z.object({
   requestId: cleanupIdSchema,
-  idempotencyKey: cleanupIdSchema,
+  idempotencyKey: chosenKeySchema(200),
   examinedItemIds: z.array(cleanupIdSchema).min(1).max(100),
   proposals: z
     .array(

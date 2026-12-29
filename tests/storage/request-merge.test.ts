@@ -586,7 +586,7 @@ describe.each(IMPORT_PATHS)("the key a request was made under, in a %s import", 
     expect(made.map(({ idempotency_key }) => idempotency_key)).toEqual([key, key]);
     const sent = file(a);
     bring(b, a, path, sent, "newer-wins");
-    expect(rows(b, KEYS)).toEqual(made.map(({ id }) => ({ id, idempotency_key: id })));
+    expect(rows(b, KEYS)).toEqual(made.map(({ id }) => ({ id, idempotency_key: `record:${id}` })));
     for (const back of [sent, file(b)]) {
       const from = back === sent ? a : b;
       expect(bring(a, from, path, back, "newer-wins").changed).toBe(false);
@@ -607,15 +607,16 @@ describe.each(IMPORT_PATHS)("the key a request was made under, in a %s import", 
     });
   });
 
-  it("a key that is the id of the file's request is one conflict, and nothing is lost in silence", () => {
+  it("a key that is the id of the file's request keeps nothing out", () => {
     const { a, b, ask } = asked("review-1", "cleanup-1");
     const { one } = ask(a);
     record(b, ["Fictional choice."]);
-    b.store.requestAgentReview({ projectRoot: b.root, idempotencyKey: one });
-    const { conflictDetails } = bring(b, a, path, file(a), "newer-wins");
-    expect(conflictDetails.filter(({ table }) => table === "agent_review_requests")).toMatchObject([
-      { id: one, category: "unique" },
-    ]);
+    const own = b.store.requestAgentReview({ projectRoot: b.root, idempotencyKey: one });
+    if (own.outcome !== "agent_review_request") throw new Error(own.outcome);
+    expect(bring(b, a, path, file(a), "newer-wins").conflictDetails).toEqual([]);
+    expect(rows(b, "SELECT id FROM agent_review_requests ORDER BY id").map(({ id }) => id)).toEqual(
+      [one, own.request.id].sort(),
+    );
   });
 
   it("a project deleted and brought back from its own file takes the old key for a new request", () => {

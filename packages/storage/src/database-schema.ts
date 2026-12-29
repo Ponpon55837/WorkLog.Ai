@@ -211,6 +211,16 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: "CREATE INDEX idx_sessions_walk_place ON sessions(walk_seq, voided_at, project_id, completed_at, id)",
   },
+  // Partial: a comparison with a bound key implies its condition.
+  idx_sessions_first_key: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_first_key ON sessions(project_id, first_idempotency_key)
+        WHERE first_idempotency_key IS NOT NULL`,
+  },
+  idx_deletion_record_key: {
+    table: "deletion_record",
+    sql: "CREATE INDEX idx_deletion_record_key ON deletion_record(key_hash) WHERE key_hash IS NOT NULL",
+  },
   idx_session_paths_key: {
     table: "session_paths",
     sql: "CREATE INDEX idx_session_paths_key ON session_paths(key_hash, counted, completed_at)",

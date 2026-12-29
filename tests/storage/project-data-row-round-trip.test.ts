@@ -23,7 +23,8 @@ const LATER = "2090-01-01T00:00:00.000Z";
 const SECRET = ["ghp", "Ab1".repeat(12)].join("_");
 const COUNTER = "this computer's own count of its writes";
 const PLACE = "where the project is on this computer";
-const KEY = "it answers a retry on the computer the request was made on; here it is the request's own id";
+const KEY = "it answers a retry on the computer the request was made on; here it is the address of the request";
+const SESSION_KEY = "here a call names it by its address; the key it was made under is kept beside it, and exported";
 
 /** `table.column`: why the stored row does not say what the source says. */
 const EXCEPTIONS: Record<string, string> = {
@@ -32,6 +33,8 @@ const EXCEPTIONS: Record<string, string> = {
   "projects.git_checkout_root": PLACE,
   "projects.follow_worktrees": PLACE,
   "projects.walk_seq": COUNTER,
+  "sessions.idempotency_key": SESSION_KEY,
+  "sessions.first_idempotency_key": SESSION_KEY,
   "sessions.redaction_count": "it adds what the export masked",
   "sessions.request_fingerprint": "the answer to a retry of a call made on the other computer",
   "sessions.checkout": PLACE,

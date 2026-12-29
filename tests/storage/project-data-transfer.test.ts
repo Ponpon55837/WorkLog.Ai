@@ -1241,15 +1241,11 @@ describe("portable project data transfer", () => {
 
     const preview = destination.previewProjectDataImport({ bundle });
     expect(preview.conflictDetails.map(({ id }) => id)).not.toContain(openRequest.id);
-    // A key is what the computer that made the request calls it, so two of the file that share one are two requests.
+    // A key is what the computer that made the row calls it, so two rows of the file that share one are two rows.
     expect(preview.conflictDetails.map(({ id }) => id)).not.toContain(duplicateRequestKey.id);
+    expect(preview.conflictDetails.map(({ id }) => id)).not.toContain(duplicateSubmission.id);
     expect(preview.conflictDetails).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          table: "outstanding_cleanup_submissions",
-          id: duplicateSubmission.id,
-          reason: "匯入檔內有重複的唯一識別值。",
-        }),
         expect.objectContaining({
           table: "outstanding_cleanup_request_items",
           id: duplicateRequestItem.id,
@@ -1615,7 +1611,7 @@ describe("portable project data transfer", () => {
     expect(destination.getSessionById(source.sessionIds[0])?.projectId).toBe(existingProject.id);
   });
 
-  it("reports ID and idempotency-key conflicts without overwriting existing rows", () => {
+  it("reports a row whose content differs as a conflict, and takes one whose key is taken in under its address", () => {
     const source = createSource();
     const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const targetRoot = join(source.root, "conflict.sqlite");
@@ -1644,12 +1640,25 @@ describe("portable project data transfer", () => {
     }
 
     const preview = destination.previewProjectDataImport({ bundle });
-    expect(preview.conflicts.sessions).toBe(2);
+    const { id: arriving, idempotency_key: taken } = bundle.tables.sessions[1]!;
+    expect(preview.conflicts.sessions).toBe(1);
+    expect(preview.additions.sessions).toBe(1);
     expect(preview.conflictDetails.map((item) => item.reason)).toContain("相同 ID 的既有資料內容不同。");
-    expect(preview.conflictDetails.map((item) => item.reason)).toContain("唯一識別值已被另一筆資料使用。");
     destination.importProjectData({ bundle });
     expect(destination.getSessionById(String(bundle.tables.sessions[0]?.id ?? ""))?.summary).toBe(
       "不同內容的既有 Session",
+    );
+    expect(
+      destination.databaseHandle
+        .prepare(
+          "SELECT id, idempotency_key AS key, first_idempotency_key AS first FROM sessions WHERE id <> ? ORDER BY 1",
+        )
+        .all(String(bundle.tables.sessions[0]!.id)),
+    ).toEqual(
+      [
+        { id: "other-session-id", key: taken, first: null },
+        { id: arriving, key: `record:${arriving}`, first: taken },
+      ].sort((left, right) => (String(left.id) < String(right.id) ? -1 : 1)),
     );
   });
 
@@ -2169,21 +2178,21 @@ describe("two-machine portable sync", () => {
     ]);
   });
 
-  it("refuses a newer-wins update that would take another row's unique key", () => {
+  it("keeps the key of a row that is here, whatever key the file has for it", () => {
     const { machineA, machineB, secondSessionId } = createTwoMachines();
     const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
     const session = exportB.tables.sessions.find((item) => item.id === secondSessionId);
     if (!session) throw new Error("Expected the second Session.");
     session.idempotency_key = "machine-a-only";
+    const key = () => readRows(machineA.store, "SELECT idempotency_key FROM sessions WHERE id = ?", secondSessionId);
+    const before = key();
+    expect(before).toHaveLength(1);
 
-    const preview = machineA.store.previewProjectDataImport({ bundle: exportB, strategy: "newer-wins" });
-    expect(preview.conflictDetails).toContainEqual({
-      table: "sessions",
-      id: secondSessionId,
-      reason: "唯一識別值已被另一筆資料使用。",
-      category: "unique",
-    });
-    expect(preview.updates.sessions ?? 0).toBe(0);
+    const request = { bundle: exportB, strategy: "newer-wins" } as const;
+    expect(machineA.store.previewProjectDataImport(request).conflictDetails).toEqual([]);
+    machineA.store.importProjectData(request);
+
+    expect(key()).toEqual(before);
   });
 
   it("never overwrites append-only history or the local project row, even with newer-wins", () => {

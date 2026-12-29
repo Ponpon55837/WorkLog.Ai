@@ -168,7 +168,7 @@ describe("static bounds", () => {
       metadata_backfill_request_not_ready: 361,
       skipped: 253,
     });
-    expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_966, skipped: 253 });
+    expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_986, skipped: 253 });
   });
 
   it("the limits are what the input schemas accept, and no more", () => {
@@ -1300,6 +1300,7 @@ describe(HANDOFF_IMPORT, () => {
       "not_regular_file",
       "pending",
       "planning_only",
+      "record_deleted",
       "unreadable",
     ]);
   });

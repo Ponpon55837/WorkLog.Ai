@@ -147,7 +147,7 @@ function stored(store: WorkIntelligenceStore, kind: Kind) {
   return {
     state: ["elsewhere", "cancelled", "completed"].includes(status) ? status : "open",
     completedAt: status === "completed" ? row.completed_at : null,
-    key: row.idempotency_key === ids[kind] ? "id" : (row.idempotency_key ?? "id"),
+    key: row.idempotency_key === `record:${ids[kind]}` ? "id" : (row.idempotency_key ?? "id"),
     items: storedItems(db, kind),
   };
 }

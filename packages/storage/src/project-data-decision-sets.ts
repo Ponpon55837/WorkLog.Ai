@@ -57,7 +57,7 @@ interface LocalDecision extends PlacedRow {
   verdict: number;
 }
 
-interface PlannedSession {
+export interface PlannedSession {
   row: ProjectDataRow;
   disposition: string;
   category?: string;

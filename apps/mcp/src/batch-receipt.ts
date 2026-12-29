@@ -830,6 +830,7 @@ const HANDOFF_REASONS = {
   invalid_date: "skipped",
   already_imported: "skipped",
   changed_since_import: "skipped",
+  record_deleted: "skipped",
   unreadable: "skipped",
   not_regular_file: "skipped",
   // The preview names no such file: run it again.

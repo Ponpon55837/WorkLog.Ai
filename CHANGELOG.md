@@ -183,6 +183,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Two computers that used one `idempotencyKey` for different work both keep their record after an import, whichever file comes first (#659). A finalize whose key does not say which record it means is asked about with a list of candidates and writes nothing; the same call sent again is still answered with its record, and work deleted for good does not come back through a resend. A key that begins with `record:` cannot be chosen for new work.
+  兩台電腦各自用同一把 `idempotencyKey` 記了不同的工作，匯入後兩筆都在，不論哪個檔案先到（#659）。存檔用的鍵指不出是哪一筆時，會回候選清單、不寫入；同一個呼叫重送仍回原本那一筆，永久刪除的工作不會因為重送而回來。新工作不能取 `record:` 開頭的鍵。
 - Rewriting a next step to name another pull request or issue no longer keeps the old item's ID, so a late “done” for the old number cannot close the new one; the old item becomes not needed and a new item is added (#607). / 把未結項改成另一個 PR 或 Issue 編號時，不再沿用舊項目的 ID，晚到的舊編號結案不會關掉新項目；舊項目標為「不再需要」，另建新項目（#607）。
 - Importing the projects of one file one after another now gives the same result as importing them together, in any order: links between two projects come with the later one. Before, some were lost depending on the order. A link removed here stays removed, unless one of its projects was deleted here in between.
   同一個檔案的專案分次匯入，現在和一次匯入的結果相同，順序不影響：兩個專案之間的關聯會隨後匯入的那個補上。以前會依順序少掉一些。在這台移除過的關聯不會恢復，除非其中一個專案在這之間被刪除過。

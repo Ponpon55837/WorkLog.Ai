@@ -339,8 +339,17 @@ export function assertEveryRow(db: DatabaseSync, source: ExportRowSource, read: 
   if (read !== expected) throw new Error(`The export read ${read} of the ${expected} rows of ${source.table}.`);
 }
 
-function* exportRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
-  const rows = db.prepare(sourceSql(source, PROJECT_DATA_EXPORT_COLUMNS[source.table].join(", ")));
+/** The columns a file has from another expression: a Session goes out under the key it was made under. */
+const FILE_COLUMN_SQL: Partial<Record<ProjectDataTable, Readonly<Record<string, string>>>> = {
+  sessions: { idempotency_key: "COALESCE(first_idempotency_key, idempotency_key) AS idempotency_key" },
+};
+
+const storedColumnsSql = (table: ProjectDataTable): string => PROJECT_DATA_EXPORT_COLUMNS[table].join(", ");
+const fileColumnsSql = (table: ProjectDataTable): string =>
+  PROJECT_DATA_EXPORT_COLUMNS[table].map((column) => FILE_COLUMN_SQL[table]?.[column] ?? column).join(", ");
+
+function* exportRows(db: DatabaseSync, source: ExportRowSource, columnsSql: string): Generator<ProjectDataRow> {
+  const rows = db.prepare(sourceSql(source, columnsSql));
   if (inCollatorOrder(db, source)) {
     yield* rows.iterate(...source.values) as IterableIterator<ProjectDataRow>;
   } else {
@@ -360,22 +369,24 @@ function inCollatorOrder(db: DatabaseSync, source: ExportRowSource): boolean {
   return true;
 }
 
+/** Rows as they are stored. */
 export function rowsByIds(
   db: DatabaseSync,
   table: ProjectDataTable,
   column: string,
   ids: readonly string[],
 ): ProjectDataRow[] {
-  return [...exportRows(db, { table, where: `${column} IN ${JSON_IDS}`, values: [JSON.stringify(ids)] })];
+  const source = { table, where: `${column} IN ${JSON_IDS}`, values: [JSON.stringify(ids)] };
+  return [...exportRows(db, source, storedColumnsSql(table))];
 }
 
 /**
  * The rows of one table as a file carries them: emptied references with the value they had, a Knowledge page with its
- * position stopped (`exportedPageRow`), a stalled request as failed.
+ * position stopped (`exportedPageRow`), a stalled request as failed, a Session's key as `FILE_COLUMN_SQL` has it.
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
   const asMarked = rowsAsMarked(db, source.table);
-  for (const row of withClearedReferences(db, source.table, exportRows(db, source)))
+  for (const row of withClearedReferences(db, source.table, exportRows(db, source, fileColumnsSql(source.table))))
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
     else yield asMarked(row);
 }

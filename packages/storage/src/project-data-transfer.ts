@@ -55,6 +55,12 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import {
+  applyDiagramSets,
+  NO_DIAGRAM_SETS,
+  planDiagramSets,
+  type DiagramSetPlan,
+} from "./project-data-diagram-sets.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
 import { UNAVAILABLE_KNOWLEDGE_REASON } from "./project-data-references.js";
@@ -96,6 +102,7 @@ import {
   settleLinks,
   writeLink,
 } from "./session-link-merge.js";
+import { keepKeyHere, giveKey } from "./import-keys.js";
 import { importForks } from "./knowledge-forks.js";
 import {
   convertFileReports,
@@ -114,7 +121,7 @@ import {
   KNOWLEDGE_CITATION_RULE_COLUMNS,
 } from "./knowledge-own-session.js";
 import { archiveKnowledge, withdrawConventionsInDoubt, supersededKnowledge } from "./knowledge-service.js";
-import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
+import { SESSION_COLUMN_CLASSES } from "./schema-migrations.js";
 import { sameDecisions } from "./session-content-time.js";
 import {
   SESSION_UNCOMPARED_COLUMNS,
@@ -537,6 +544,7 @@ interface TransferPlan {
   requestEffects: RequestEffect[];
   renumbered: ProjectDataCounts;
   decisionSets: DecisionSetPlan;
+  diagramSets: DiagramSetPlan;
   itemSets: ItemSetPlan;
   replacedLocal: ProjectDataCounts;
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
@@ -862,7 +870,7 @@ function sameComparableColumns(
 
 /** Exported Session columns that say what a page is written from (the classes `content_seq` is generated from). */
 const PAGE_SOURCE_COLUMNS = projectDataExportTableColumns.sessions.filter(
-  (column) => MIGRATION_77_SESSION_CLASSES[column as keyof typeof MIGRATION_77_SESSION_CLASSES] === "value",
+  (column) => SESSION_COLUMN_CLASSES[column as keyof typeof SESSION_COLUMN_CLASSES] === "value",
 );
 
 /**
@@ -948,6 +956,18 @@ function existingUniqueRow(
     }
   }
   return undefined;
+}
+
+/** Why a new row's unique values are taken, by a row here or by one the import writes; undefined when they are free. */
+function takenValueReason(
+  db: DatabaseSync,
+  table: ProjectDataTable,
+  row: ProjectDataRow,
+  planned: ReadonlySet<string>,
+  releasedIds: ReadonlySet<string>,
+): string | undefined {
+  if (existingUniqueRow(db, table, row, undefined, releasedIds)) return UNIQUE_TAKEN_REASON;
+  return plannedUniqueKeysForRow(table, row).some((key) => planned.has(key)) ? DUPLICATE_IN_FILE_REASON : undefined;
 }
 
 function countPlan(plan: TransferPlan): Record<PlannedRow["disposition"], ProjectDataCounts> {
@@ -1069,7 +1089,7 @@ function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
 function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly ProjectDataRow[]): PageHistory {
   const stored = db
     .prepare(
-      `SELECT id, version, created_at, author, idempotency_key, title, question, sections_json
+      `SELECT id, version, created_at, author, title, question, sections_json
        FROM knowledge_page_versions WHERE page_id = ?`,
     )
     .all(pageId) as Array<{
@@ -1077,22 +1097,11 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
     version: number;
     created_at: string;
     author: string;
-    idempotency_key: string | null;
     title: string;
     question: string;
     sections_json: string;
   }>;
   const takenIds = new Set(stored.map((version) => version.id));
-  const takenKeys = new Set(
-    stored.flatMap((version) => (version.idempotency_key === null ? [] : [version.idempotency_key])),
-  );
-  const added: PageVersionEntry[] = [];
-  for (const row of importedRows) {
-    const key = typeof row.idempotency_key === "string" ? row.idempotency_key : undefined;
-    if (takenIds.has(String(row.id)) || (key !== undefined && takenKeys.has(key))) continue;
-    if (key !== undefined) takenKeys.add(key);
-    added.push(importedVersionEntry(row));
-  }
   return {
     local: stored.map((version) => ({
       id: version.id,
@@ -1101,7 +1110,7 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
       author: () => version.author,
       content: () => JSON.stringify([version.title, version.question, sectionsText(version.sections_json)]),
     })),
-    added,
+    added: importedRows.filter((row) => !takenIds.has(String(row.id))).map(importedVersionEntry),
   };
 }
 
@@ -1774,6 +1783,26 @@ function heldVerdict(
   return [equalRows(table, current, row, columns) ? "skip" : "keep"];
 }
 
+/** The verdict on a row that the set of its Session settles, before its versions are compared; undefined for the rest. */
+function setVerdict(
+  table: ProjectDataTable,
+  row: ProjectDataRow,
+  current: ProjectDataRow | undefined,
+  moved: boolean,
+  columns: readonly string[],
+  { decisions, diagrams }: { decisions: DecisionSetPlan; diagrams: DiagramSetPlan },
+): PlannedRow["disposition"] | undefined {
+  const id = String(row.id);
+  if (table === "session_diagrams") return diagrams.verdicts.get(id);
+  if (table !== "session_decisions") return undefined;
+  if (decisions.keepIds.has(id)) return "keep";
+  if (!current || !decisions.followKeepIds.has(id) || versionRank(table, current) !== versionRank(table, row)) {
+    return undefined;
+  }
+  if (!equalRows(table, current, row, columns)) return "keep";
+  return moved ? "update" : "skip";
+}
+
 /** `held` are the items of the groups this plan leaves as they are here, with their history (`importForks`). */
 function makePlan(
   db: DatabaseSync,
@@ -2015,6 +2044,9 @@ function makePlan(
   }
   let fileDecisions: Map<string, ProjectDataRow[]> | undefined;
   let decisionSets = emptyDecisionSets();
+  let diagramSets = NO_DIAGRAM_SETS;
+  /** Local rows of the table being planned that give their place up. */
+  let released = NO_IDS;
   let itemSets = emptyItemSets();
   // The Session as the import leaves it: the file's row where it is written, else the one stored here.
   let writtenSessions: Map<string, ProjectDataRow> | undefined;
@@ -2046,6 +2078,13 @@ function makePlan(
       decisionSets = planDecisionSets(db, fileRows.session_decisions, rows.sessions, validated.lists, (row) =>
         issueOf(table, row),
       );
+      released = decisionSets.released;
+    }
+    if (table === "session_diagrams") {
+      diagramSets = planDiagramSets(db, fileRows[table], rows.sessions, existingRowsById[table], (row) =>
+        issueOf(table, row),
+      );
+      released = diagramSets.removed;
     }
     if (table === "outstanding_items") {
       itemSets = planItemSets(db, fileRows.outstanding_items, rows.sessions, validated.lists, (row) =>
@@ -2068,6 +2107,7 @@ function makePlan(
       const dependencyError = issueOf(table, row);
       const id = String(row.id);
       const stored = existingRowsById[table].get(id);
+      keepKeyHere(row, stored);
       // Both sides of an item take its place; each copy that left keeps the time it left (`settleShared`).
       const current = stored && placement ? placedRow(stored, placement) : stored;
       // A local decision that stays listed and moves is written even where the two copies now agree.
@@ -2099,17 +2139,12 @@ function makePlan(
         else plan(table, row, "conflict", dependencyError ?? "所屬的工作紀錄沒有匯入。", "dependency");
         continue;
       }
-      if (table === "session_decisions" && decisionSets.keepIds.has(id)) {
-        plan(table, row, "keep");
-        continue;
-      }
-      if (
-        table === "session_decisions" &&
-        current &&
-        decisionSets.followKeepIds.has(id) &&
-        versionRank(table, current) === versionRank(table, row)
-      ) {
-        plan(table, row, !equalRows(table, current, row, columns) ? "keep" : moved ? "update" : "skip");
+      const settled = setVerdict(table, row, current, moved, columns, {
+        decisions: decisionSets,
+        diagrams: diagramSets,
+      });
+      if (settled) {
+        plan(table, row, settled);
         continue;
       }
       const leftOut = heldVerdict(table, row, current, columns, held);
@@ -2168,7 +2203,7 @@ function makePlan(
             const taken = conventionCounts.get(projectId) ?? 0;
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
-          decisionSets.released,
+          released,
           table === "session_decisions" && decisionSets.followUpdateIds.has(id),
           importedPageVersions,
           pages,
@@ -2191,13 +2226,11 @@ function makePlan(
         continue;
       }
 
-      const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);
-      if (unique) {
-        addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
-        continue;
-      }
-      if (plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))) {
-        addPlan(table, row, "conflict", DUPLICATE_IN_FILE_REASON, "unique");
+      const taken = giveKey(table, row, (keyed) =>
+        takenValueReason(db, table, keyed, plannedUniqueKeys[table], released),
+      );
+      if (taken) {
+        addPlan(table, row, "conflict", taken, "unique");
         continue;
       }
       existingIds[table].add(id);
@@ -2272,6 +2305,7 @@ function makePlan(
     for (const { row, reason } of entries) {
       const current = localRows.get(String(row.id));
       const comparable = { ...row };
+      keepKeyHere(comparable, current);
       fillStateChangedAt(table, comparable, importedVoidEvents);
       fillOverturnedTime(table, comparable, overturns);
       fillDecidedAt(table, comparable);
@@ -2300,6 +2334,7 @@ function makePlan(
       autoRemaps,
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
+      removedDiagrams: [...diagramSets.removed].sort(),
       decisionPlacements: itemSetsDigest(decisionSets),
       knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
       // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
@@ -2341,11 +2376,12 @@ function makePlan(
     requestEffects,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
     decisionSets,
+    diagramSets,
     itemSets,
     supersededKnowledge: tail.superseded,
     doubtedConventions: tail.doubted,
     knowledgeForks: forks.size,
-    replacedLocal: replacedLocalCounts(decisionSets, itemSets),
+    replacedLocal: replacedLocalCounts(decisionSets, itemSets, diagramSets),
     conventionsWithdrawn: conventionsWithdrawn.length,
     instantsRewritten: validated.instantsRewritten,
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
@@ -2512,12 +2548,17 @@ function planDigestEntries(
   );
 }
 
-/** Local rows that stop being part of their Session's summary. */
-function replacedLocalCounts(decisionSets: DecisionSetPlan, itemSets: ItemSetPlan): ProjectDataCounts {
+/** Local rows that stop being part of what their Session was finalized with. */
+function replacedLocalCounts(
+  decisionSets: DecisionSetPlan,
+  itemSets: ItemSetPlan,
+  { removed }: DiagramSetPlan,
+): ProjectDataCounts {
   const decisions = decisionSets.removeIds.length + decisionSets.retiredIds.length;
   return {
     ...(decisions > 0 ? { session_decisions: decisions } : {}),
     ...(itemSets.retired > 0 ? { outstanding_items: itemSets.retired } : {}),
+    ...(removed.size > 0 ? { session_diagrams: removed.size } : {}),
   };
 }
 
@@ -2530,6 +2571,7 @@ function planWritesData(plan: TransferPlan): boolean {
     plan.pageVersionRenumbers.length > 0 ||
     plan.requestEffects.length > 0 ||
     plan.decisionSets.writes > 0 ||
+    plan.diagramSets.removed.size > 0 ||
     plan.itemSets.writes > 0 ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
@@ -2592,8 +2634,14 @@ function rowValues(table: ProjectDataTable, row: ProjectDataRow, columns: readon
   });
 }
 
+/** The columns an added row is given: those of a file, and the ones the planner makes for this computer. */
+function insertedColumns(table: ProjectDataTable): readonly string[] {
+  const columns = projectDataExportTableColumns[table];
+  return table === "sessions" ? [...columns, "first_idempotency_key"] : columns;
+}
+
 function insertRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {
-  statement.run(...rowValues(table, hydrateRow(row), projectDataExportTableColumns[table]));
+  statement.run(...rowValues(table, hydrateRow(row), insertedColumns(table)));
 }
 
 function updatableColumns(table: ProjectDataTable): string[] {
@@ -2695,7 +2743,7 @@ function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: Transfe
 }
 
 function insertStatement(db: DatabaseSync, table: ProjectDataTable): InsertStatement {
-  const columns = projectDataExportTableColumns[table];
+  const columns = insertedColumns(table);
   const placeholders = columns.map(() => "?");
   const local = LOCAL_RECEIPT_COLUMNS[table];
   return db.prepare(
@@ -2792,6 +2840,7 @@ export class ProjectDataTransferService {
       for (const projectId of plan.takenBack) takeBackProject(this.db, projectId);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets);
+      applyDiagramSets(this.db, plan.diagramSets);
       applyItemSets(this.db, plan.itemSets);
       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);
       const written = (table: ProjectDataTable) =>

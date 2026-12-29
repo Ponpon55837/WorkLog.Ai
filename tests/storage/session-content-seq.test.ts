@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { MIGRATION_77_SESSION_CLASSES } from "../../packages/storage/src/schema-migrations.js";
+import { SESSION_COLUMN_CLASSES } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { World, type Step } from "../helpers/two-computer-world.js";
@@ -137,7 +137,7 @@ describe("the content sequence of a Session", () => {
       name: string;
     }>;
     store.close();
-    expect(Object.keys(MIGRATION_77_SESSION_CLASSES).sort()).toEqual(columns.map(({ name }) => name).sort());
+    expect(Object.keys(SESSION_COLUMN_CLASSES).sort()).toEqual(columns.map(({ name }) => name).sort());
   });
 
   it.each(OPERATIONS)("$name: moves=$moves", ({ before = [], step, moves, empty }) => {

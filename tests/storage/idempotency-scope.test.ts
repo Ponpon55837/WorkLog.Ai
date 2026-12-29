@@ -134,30 +134,29 @@ describe("idempotency keys belong to one owner (#660)", () => {
     expect(JSON.stringify(crossed)).not.toContain(first.id);
   });
 
-  it("imports a Session whose key another project's Session holds as a conflict that merges and overwrites nothing", () => {
+  it("imports a Session whose key another project's Session holds under its address, and leaves the other as it was", () => {
     const from = fixture();
     const source = from.project("source");
     const exported = from.store.finalizeSession(input(source.root, "shared", "Imported summary."));
     if (exported.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    const { id } = exported.session;
     const bundle = from.store.exportProjectData({ projectIds: [source.id] });
 
     const into = fixture();
     const holder = into.project("holder");
     const held = into.store.finalizeSession(input(holder.root, "shared", "Holder summary."));
     if (held.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-    const before = into.db.prepare("SELECT * FROM sessions WHERE id = ?").get(held.session.id);
+    const row = into.db.prepare("SELECT * FROM sessions WHERE id = ?");
+    const before = row.get(held.session.id);
 
-    const preview = into.store.previewProjectDataImport({ bundle });
-    expect(preview.conflictDetails).toContainEqual(
-      expect.objectContaining({ table: "sessions", id: exported.session.id, category: "unique" }),
-    );
+    expect(into.store.previewProjectDataImport({ bundle }).conflictDetails).toEqual([]);
     into.store.importProjectData({ bundle });
-    expect(into.db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE id = ?").get(exported.session.id)).toMatchObject({
-      n: 0,
+    expect(row.get(id)).toMatchObject({
+      project_id: source.id,
+      idempotency_key: `record:${id}`,
+      first_idempotency_key: "shared",
+      summary: "Imported summary.",
     });
-    expect(into.db.prepare("SELECT * FROM sessions WHERE id = ?").get(held.session.id)).toEqual(before);
-    expect(into.db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE idempotency_key = 'shared'").get()).toMatchObject({
-      n: 1,
-    });
+    expect(row.get(held.session.id)).toEqual(before);
   });
 });

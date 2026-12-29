@@ -61,7 +61,9 @@ function schema67(): DatabaseSync {
     -- Migration 91 puts triggers on tables and columns an older schema has not.
     (91, 'deletion-record', 'fixture'),
     -- Migration 92 adds indexes, which an older schema has not.
-    (92, 'answer-row-indexes', 'fixture')`);
+    (92, 'answer-row-indexes', 'fixture'),
+    -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
+    (93, 'first-idempotency-key', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
@@ -277,7 +279,13 @@ describe("undoing migration 68", () => {
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited', commit_sha = 'abc1234', git_branch = 'main' WHERE id = 's2'");
     const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
-      ({ checkout, request_fingerprint: _fingerprint, content_seq: _content, ...row }) => {
+      ({
+        checkout,
+        request_fingerprint: _fingerprint,
+        content_seq: _content,
+        first_idempotency_key: _first,
+        ...row
+      }) => {
         expect(checkout).toBeNull();
         return row;
       },

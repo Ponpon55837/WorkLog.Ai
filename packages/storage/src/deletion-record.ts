@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
 import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
 
 /**
@@ -184,13 +186,30 @@ export function takeBackProject(db: DatabaseSync, projectId: string): void {
   db.prepare("DELETE FROM deletion_record WHERE (tbl = 'projects' AND id = ?1) OR with_project = ?1").run(projectId);
 }
 
+const keyHash = (projectId: string, key: string) => createHash("sha256").update(`${projectId}\n${key}`).digest("hex");
+
 /**
- * Adds to a permanently deleted Session's record a hash of its project and its save key. Nothing reads it: an import
- * goes by the id alone.
+ * Adds to a permanently deleted Session's record a hash of its project and the key it was made under, so that a call
+ * sent again does not make it anew. Its address needs none: that is its id. An import goes by the id alone.
  */
 export function recordSessionKey(db: DatabaseSync, sessionId: string, projectId: string, key: string): void {
-  const hash = createHash("sha256").update(`${projectId}\n${key}`).digest("hex");
-  db.prepare("UPDATE deletion_record SET key_hash = ? WHERE tbl = 'sessions' AND id = ?").run(hash, sessionId);
+  db.prepare("UPDATE deletion_record SET key_hash = ? WHERE tbl = 'sessions' AND id = ?").run(
+    keyHash(projectId, key),
+    sessionId,
+  );
+}
+
+/** How many Sessions made under a key were permanently deleted from a project here. */
+export function deletionsUnderKey(db: DatabaseSync, projectId: string, key: string): number {
+  const { count } = prepared(
+    db,
+    `SELECT COUNT(*) AS count FROM ${throughIndex("idx_deletion_record_key", "d")} WHERE d.key_hash = ?`,
+  ).get(keyHash(projectId, key)) as { count: number };
+  return count;
+}
+
+export function isDeletedSession(db: DatabaseSync, sessionId: string): boolean {
+  return prepared(db, "SELECT 1 FROM deletion_record WHERE tbl = 'sessions' AND id = ?").get(sessionId) !== undefined;
 }
 
 /** The rows of a table with the values their emptied references had. */

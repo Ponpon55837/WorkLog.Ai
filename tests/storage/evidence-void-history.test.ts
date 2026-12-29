@@ -62,13 +62,17 @@ interface Read {
 
 const diagramSource = (text: string) => JSON.stringify({ version: 1, nodes: [{ id: "hive", label: text }] });
 
+/** The diagram a computer's own calls mean: one the other attached on its own stands beside it, under its address. */
+const DIAGRAM_HERE = `SELECT * FROM session_diagrams WHERE idempotency_key = '${REQUEST_KEY}'`;
+
 function stored(side: Side, kind: Kind) {
   const detail = side.m.store.getSessionDetail(side.sessionId)!;
   if (kind === "evidence") {
     const row = detail.evidence[0];
     return row && { id: row.id, text: row.summary ?? "", voidedAt: row.voided?.at };
   }
-  const row = detail.diagrams[0];
+  const here = side.m.db.prepare(DIAGRAM_HERE).get() as { id: string } | undefined;
+  const row = detail.diagrams.find(({ id }) => id === here?.id);
   return (
     row && {
       id: row.id,
@@ -96,9 +100,8 @@ type Stored = Record<string, string | null>;
 /** The times a local write moves, read before and after it. */
 function times(side: Side, kind: Kind) {
   const all = (sql: string) => side.m.db.prepare(sql).all() as Stored[];
-  const table = kind === "evidence" ? "evidence" : "session_diagrams";
   return {
-    item: all(`SELECT * FROM ${table}`)[0],
+    item: all(kind === "evidence" ? "SELECT * FROM evidence" : DIAGRAM_HERE)[0],
     session: all("SELECT updated_at, content_updated_at FROM sessions")[0]!,
     project: all("SELECT updated_at FROM projects")[0]!.updated_at,
     audits: all("SELECT id, action, occurred_at FROM void_audit"),
@@ -324,7 +327,7 @@ function history(seed: number, unheard: boolean) {
         to[kind] = file;
         continue;
       }
-      // Each computer attached its own before hearing of the other: the reference is taken.
+      // Each computer attached its own before hearing of the other: its own calls still mean its own.
       if (mine.id !== file.id) continue;
       const fileHasAll = [...mine.seen].every((seen) => file.seen.has(seen));
       const mineHasAll = [...file.seen].every((seen) => mine.seen.has(seen));
