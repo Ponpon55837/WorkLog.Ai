@@ -146,22 +146,21 @@ const time = (specs: readonly Spec[], left: Spec, right: Spec) =>
 function truthThreads(specs: readonly Spec[], links: readonly Link[]): TruthThread[] {
   const byId = new Map(specs.map((spec) => [spec.id, spec]));
   const tracked = (spec: Spec) => spec.project !== "paused";
-  const upstream = (spec: Spec) =>
-    links.find(
-      (link) =>
-        link.from === spec.id &&
-        !link.removed &&
-        (link.relation ?? "continues") === "continues" &&
-        tracked(byId.get(link.to)!),
-    )?.to;
+  const upstream = new Map<string, string>();
+  for (const { from, to, relation = "continues", removed } of links)
+    if (!removed && relation === "continues" && tracked(byId.get(to)!) && !upstream.has(from)) upstream.set(from, to);
   const startOf = (spec: Spec) => {
-    const path = [spec];
-    for (;;) {
-      const next = upstream(path[path.length - 1]!);
-      if (next === undefined) return path[path.length - 1]!.id;
-      const place = path.findIndex((passed) => passed.id === next);
-      if (place >= 0) return path.slice(place).sort((a, b) => time(specs, a, b))[0]!.id;
-      path.push(byId.get(next)!);
+    const passed = new Set([spec.id]);
+    for (let at = spec.id; ;) {
+      const next = upstream.get(at);
+      if (next === undefined) return at;
+      if (passed.has(next)) {
+        const path = [...passed];
+        const cycle = path.slice(path.indexOf(next)).map((id) => byId.get(id)!);
+        return cycle.sort((a, b) => time(specs, a, b))[0]!.id;
+      }
+      passed.add(next);
+      at = next;
     }
   };
   const groups = new Map<string, Spec[]>();

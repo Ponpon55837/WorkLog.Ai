@@ -66,8 +66,6 @@ class Walk {
     } catch (error) {
       (error as Error).message = `${(error as Error).message}\n${this.log.join("\n")}`;
       throw error;
-    } finally {
-      for (const computer of this.computers) computer.dispose();
     }
   }
 

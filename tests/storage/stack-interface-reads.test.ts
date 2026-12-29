@@ -54,7 +54,6 @@ function world() {
         )
         .run(id, page.id, on.projectId);
     }
-    on.db.exec("ANALYZE");
   };
   const summaryId = on.reports[0]!.summaryId;
   const actions: Record<string, () => unknown> = {

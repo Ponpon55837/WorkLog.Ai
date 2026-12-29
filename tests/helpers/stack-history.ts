@@ -16,7 +16,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "./build-projections.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
 import { withExportColumnsOf } from "./older-schema-export.js";
-import { newDirectory } from "./page-request-world.js";
+import { closeAfterTest, newDirectory } from "./page-request-world.js";
 import { expectProjectionsMatchFacts } from "./projection-truth.js";
 import { undoMigrationsAfter } from "./schema-migration-fixture.js";
 
@@ -79,6 +79,7 @@ export class StackComputer {
     directory: string,
   ) {
     this.root = `${directory}/orchard`;
+    closeAfterTest(this);
   }
 
   public static first(): StackComputer {
@@ -234,10 +235,6 @@ export class StackComputer {
     });
     if (saved.outcome !== "report_summary_saved") throw new Error(JSON.stringify(saved));
     this.reports.push({ summaryId: saved.summary.id, sources, cited });
-  }
-
-  public dispose(): void {
-    this.store.close();
   }
 }
 
