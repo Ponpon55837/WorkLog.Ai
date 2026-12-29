@@ -114,23 +114,25 @@ describe("write bounds: an old value kept in a new row", () => {
     roundTrip(f);
   });
 
-  it.each([
+  const LONG_RECORDS: ReadonlyArray<readonly [string, Record<string, string>]> = [
     ["quotes", { body: '"'.repeat(1_900_000) }],
     ["many tags", { tags_json: JSON.stringify(Array.from({ length: 60_000 }, (_, i) => `"${textOf("g", 20)}${i}`)) }],
-  ])("edits, confirms and withdraws an imported Knowledge record of %s", (_, columns) => {
-    const source = fixture();
-    const { root } = source.project("knowledge");
-    source.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "rule",
-      kind: "gotcha",
-      title: "Rule",
-      body: "Body.",
-      appliesTo: ["src/a.ts"],
-    });
-    const bundle = source.store.exportProjectData(everyProject(source.store));
-    Object.assign(bundle.tables.knowledge[0]!, columns);
-    for (const path of IMPORT_PATHS) {
+  ];
+  it.each(LONG_RECORDS.flatMap(([name, columns]) => IMPORT_PATHS.map((path) => ({ name, columns, path }))))(
+    "edits, confirms and withdraws a Knowledge record of $name imported by $path",
+    ({ columns, path }) => {
+      const source = fixture();
+      const { root } = source.project("knowledge");
+      source.store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: "rule",
+        kind: "gotcha",
+        title: "Rule",
+        body: "Body.",
+        appliesTo: ["src/a.ts"],
+      });
+      const bundle = source.store.exportProjectData(everyProject(source.store));
+      Object.assign(bundle.tables.knowledge[0]!, columns);
       const store = new WorkIntelligenceStore(":memory:");
       const f = { store, db: (store as unknown as { db: Fixture["db"] }).db } as Fixture;
       try {
@@ -155,6 +157,8 @@ describe("write bounds: an old value kept in a new row", () => {
       } finally {
         store.close();
       }
-    }
-  });
+    },
+    // About 11 s alone and 33 s on half of a core: this only catches a hang.
+    90_000,
+  );
 });

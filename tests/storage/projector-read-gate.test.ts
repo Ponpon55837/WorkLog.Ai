@@ -224,7 +224,8 @@ describe("catchUpForRead", () => {
     other.exec("BEGIN IMMEDIATE");
     const started = performance.now();
     catchUp(db, [F]);
-    expect(performance.now() - started).toBeLessThan(100);
+    // Half of the wait it would take if it asked for the lock with the connection's own timeout.
+    expect(performance.now() - started).toBeLessThan(2_500);
     other.exec("ROLLBACK");
     expect(state(db, [F]).completeness).toEqual(pending("f", "behind"));
     expect(db.prepare("PRAGMA busy_timeout").get()).toMatchObject({ timeout: 5000 });
@@ -420,5 +421,5 @@ describe("a random history", () => {
     for (const kind of ["complete", "behind", "skipped", "rebuilding", "newer_version"]) {
       expect(seen[kind] ?? 0, `${kind} ${JSON.stringify(seen)}`).toBeGreaterThan(100);
     }
-  }, 10_000);
+  });
 });
