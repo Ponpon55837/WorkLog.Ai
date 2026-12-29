@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import type { ImportSide, ProjectDataRow } from "@work-intelligence/core";
 import { DRAWN_COLUMNS, drawnByPlace, finalizeDiagramKeys } from "./finalize-drawings.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
+import { hydrateRow } from "./project-data-spill.js";
 import { sessionParts } from "./session-content.js";
 
 /**
@@ -23,6 +24,14 @@ export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), taken: new 
 type Drawings = ReadonlyMap<string, ProjectDataRow>;
 const NONE: Drawings = new Map();
 const idsOf = (drawings: Drawings) => [...drawings.values()].map(({ id }) => String(id));
+
+/** Its title, after a tab that it is voided, and why on a line of its own. */
+const drawingLine = ({ title, voided_at: voidedAt, void_reason: reason }: ProjectDataRow): string =>
+  `${String(title)}${voidedAt ? "\tvoided" : ""}${reason ? `\n${String(reason)}` : ""}`;
+
+/** One drawing of a side, with its source where nothing else tells the two apart. */
+const drawingText = (row: ProjectDataRow | undefined, withSource: boolean | undefined): string | undefined =>
+  row && [drawingLine(row), ...(withSource ? [String(row.source)] : [])].join("\n");
 
 /** What the Sessions of a file say beside their columns, here and there, and the finalize drawings of both by key. */
 export class DiagramSets {
@@ -80,6 +89,24 @@ export class DiagramSets {
       this.answers.set(sessionId, answer);
     }
     return answer;
+  }
+
+  /** The drawings at the places where the two sides differ, as a person is shown them; undefined where none does. */
+  public differing(sessionId: string): Record<ImportSide, string | null> | undefined {
+    const madeUnder = String(this.sessions.get(sessionId)!.idempotency_key);
+    const theirs = this.file.get(sessionId) ?? NONE;
+    const ours = new Map(this.storedDrawings(sessionId).map((row) => [String(row.idempotency_key), row]));
+    const says = (row: ProjectDataRow | undefined) => drawnByPlace(madeUnder, row ? [row] : []);
+    const places = finalizeDiagramKeys(madeUnder).flatMap((key) => {
+      const [local, inFile] = [ours.get(key), theirs.get(key)];
+      const file = inFile && hydrateRow(inFile);
+      if ([local, local && this.rules.asImported(local)].some((row) => says(row) === says(file))) return [];
+      const alike = local && file && drawingLine(local) === drawingLine(file);
+      return [{ local: drawingText(local, alike), file: drawingText(file, alike) }];
+    });
+    if (places.length === 0) return undefined;
+    const lines = (side: ImportSide) => places.flatMap((place) => place[side] ?? []).join("\n") || null;
+    return { local: lines("local"), file: lines("file") };
   }
 
   /** What a preview depends on beside the rows it lists: the local drawings where the two sides differ. */

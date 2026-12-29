@@ -25,7 +25,14 @@ export interface ImportDifference extends Omit<ImportDifferenceGroup, "count"> {
   local: ProjectDataRow;
   file: ProjectDataRow;
   side: RowSide;
+  /** What the two copies of a Session say beside their columns, where that differs (`sessionParts`). */
+  beside?: () => CopiesText<"drawings" | "makers">;
 }
+
+/** The text of both copies, by what it tells. */
+export type CopiesText<Told extends string = string> = Partial<
+  Record<Told, Readonly<Record<ImportSide, string | null>>>
+>;
 
 export const differenceKey = (table: ProjectDataTable, id: string): string => `${table} ${id}`;
 

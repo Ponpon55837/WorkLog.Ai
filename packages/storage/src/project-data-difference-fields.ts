@@ -87,6 +87,9 @@ const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
     text("summary", "summary"),
     summaryPart("outcomes", "outcomes"),
     summaryPart("decisions", "decisions"),
+    // The two that a Session says beside its columns (`ImportDifference.beside`).
+    text("decisions", "makers"),
+    text("diagrams", "drawings"),
     summaryPart("open_items", "nextSteps"),
     text("status", "execution_status"),
     VERIFICATION,

@@ -2600,6 +2600,9 @@ class ImportPlanner {
       local,
       file: row,
       side,
+      ...(table === "sessions" && {
+        beside: () => ({ drawings: this.drawings.differing(id), makers: this.origins.differing(id) }),
+      }),
     });
     return side;
   }

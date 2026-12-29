@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { standingOf, type ProjectDataRow } from "@work-intelligence/core";
+import { standingOf, type ImportSide, type ProjectDataRow } from "@work-intelligence/core";
 import type { DecisionSetPlan } from "./project-data-decision-sets.js";
 import { rowsBy } from "./project-data-file-versions.js";
-import { listedDecisions, listedOrigins } from "./session-content.js";
+import { listedDecisions, listedOrigins, listedTexts } from "./session-content.js";
 
 const same = (left: readonly unknown[], right: readonly unknown[]) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -63,6 +63,24 @@ export class DecisionOrigins {
       if (!row || row.origin === origin) return [];
       return ["newer", "older"].includes(standingOf(String(row.vv), String(vv))) ? [] : [String(id)];
     });
+  }
+
+  /**
+   * Each decision with who made it, where a Session lists the same ones on both sides and the makers are part of what
+   * differs: a decision a side has no row of has no maker there. Undefined otherwise.
+   */
+  public differing(sessionId: string): Record<ImportSide, string | null> | undefined {
+    const [ours, theirs] = [this.listedHere(sessionId), [...this.listedInFile(sessionId).values()]];
+    const texts = listedTexts(this.stored.get(sessionId)!);
+    const origins = theirs.map(({ origin }) => origin);
+    if (same(this.merged(sessionId), origins) || !same(texts, listedTexts(this.sessions.get(sessionId)!))) return;
+    const lines = (rows: readonly ProjectDataRow[]) => {
+      const makers = new Map(rows.map(({ position, origin }) => [Number(position), String(origin)]));
+      return texts
+        .map((text, place) => [text, ...(makers.has(place) ? [makers.get(place)] : [])].join("\t"))
+        .join("\n");
+    };
+    return { local: lines(ours), file: lines(theirs) };
   }
 
   /** Whether the import leaves `session` with other makers than it has where it comes from: the file, or here. */

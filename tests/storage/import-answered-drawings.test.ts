@@ -17,7 +17,7 @@ import { choicesOf, importChoosing, previewWithDifferences } from "../helpers/im
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
-const DECISION = "Keep the valve dry.";
+const DECISIONS = ["Keep the valve dry.", "Keep the valve cold."];
 const undo: Array<() => void> = [];
 const emptyDirectory = mkdtempSync(join(tmpdir(), "wi-answered-empty-"));
 const EMPTY = join(emptyDirectory, "work.sqlite");
@@ -77,7 +77,7 @@ class Computer {
       startedAt: new Date(START).toISOString(),
       completedAt: new Date(START).toISOString(),
       verification: { status: "in_progress" },
-      workSummary: { outcomes: [], scope: [], decisions: [DECISION], verification: [], nextSteps: [] },
+      workSummary: { outcomes: [], scope: [], decisions: DECISIONS, verification: [], nextSteps: [] },
       diagrams: titles.map((title) => ({
         kind: "architecture",
         formatVersion: 1,
@@ -99,13 +99,14 @@ class Computer {
     this.store.updateSessionTitle({ sessionId: String(this.sessions()[0]!.id), title });
   }
 
-  public correctOrigin(origin: WorkSummaryDecisionOrigin): void {
+  /** Names who made each decision, which changes nothing else of the Session. */
+  public correctOrigins(origin: WorkSummaryDecisionOrigin): void {
     tick();
     const result = this.store.updateSessionWorkSummary({
       sessionId: String(this.sessions()[0]!.id),
       idempotencyKey: `origin-${Date.now()}`,
       mode: "patch",
-      workSummary: { decisions: [{ text: DECISION, origin }] },
+      workSummary: { decisions: DECISIONS.map((text) => ({ text, origin })) },
     });
     expect(result.outcome).toBe("work_summary_updated");
   }
@@ -116,9 +117,9 @@ class Computer {
     return (choices?: ImportChoices) => importInputThrough(path, bundle, { ...options, ...(choices && { choices }) });
   }
 
-  public take(input: ReturnType<ReturnType<Computer["file"]>>, take?: ImportTake) {
+  public take(input: ReturnType<ReturnType<Computer["file"]>>, take?: ImportTake, picks?: ImportChoices["picks"]) {
     tick();
-    const result = importChoosing(this.store, input, take);
+    const result = importChoosing(this.store, input, take, picks);
     this.projectId = String(this.store.databaseHandle.prepare("SELECT id FROM projects").get()!.id);
     this.track();
     return result;
@@ -143,9 +144,18 @@ class Computer {
 
   public origins(): unknown[] {
     return this.store.databaseHandle
-      .prepare("SELECT origin FROM session_decisions WHERE retired_at IS NULL")
+      .prepare("SELECT origin FROM session_decisions WHERE retired_at IS NULL ORDER BY position")
       .all()
       .map(({ origin }) => origin);
+  }
+
+  /** How often each computer changed the Session, by its code. */
+  public counts(): Record<string, number> {
+    return JSON.parse(String(this.store.databaseHandle.prepare("SELECT vv FROM sessions").get()!.vv));
+  }
+
+  public author(): string {
+    return String(this.store.databaseHandle.prepare("SELECT author FROM change_revisions").get()!.author);
   }
 
   private open(): WorkIntelligenceStore {
@@ -167,6 +177,7 @@ const redrawOtherwise: Change = (on) => on.draw("Drawn otherwise");
 const takeOut: Change = (on) => on.draw();
 const voidIt: Change = (on) => on.setVoid(true);
 const restore: Change = (on) => on.setVoid(false);
+const untouched: Change = () => undefined;
 
 /** What each computer does to the one drawing, what it then shows, and whether the drawing starts voided. */
 const HISTORIES: Array<{ name: string; voided?: true; changes: [Change, Change]; shown: [string[], string[]] }> = [
@@ -179,12 +190,16 @@ const HISTORIES: Array<{ name: string; voided?: true; changes: [Change, Change];
     changes: [redraw, redrawOtherwise],
     shown: [["Drawn anew"], ["Drawn otherwise"]],
   },
-  { name: "voided / untouched", changes: [voidIt, () => undefined], shown: [["First (void)"], ["First"]] },
+  { name: "voided / untouched", changes: [voidIt, untouched], shown: [["First (void)"], ["First"]] },
   { name: "taken out / drawn anew", changes: [takeOut, redraw], shown: [[], ["Drawn anew"]] },
 ];
 
-/** Three computers with one Session and its drawing; two of them then changed both. */
-function apart({ voided, changes }: (typeof HISTORIES)[number], path: ImportPath): [Computer, Computer, Computer] {
+/** Three computers with one Session and its drawing; two of them then changed the drawing, and its title if `renamed`. */
+function apart(
+  { voided, changes }: (typeof HISTORIES)[number],
+  path: ImportPath,
+  renamed = true,
+): [Computer, Computer, Computer] {
   vi.useFakeTimers({ now: START, toFake: ["Date"] });
   const [a, b, c] = [new Computer(), new Computer(), new Computer()];
   a.start(["First"]);
@@ -195,7 +210,7 @@ function apart({ voided, changes }: (typeof HISTORIES)[number], path: ImportPath
     [b, changes[1], "Title of b"],
   ] as const) {
     change(on);
-    on.rename(title);
+    if (renamed) on.rename(title);
   }
   return [a, b, c];
 }
@@ -213,24 +228,45 @@ function expectNothingWritten(result: ReturnType<Computer["take"]>): void {
   }).toEqual({ asked: [], changed: false, additions: 0, updates: 0, conflicts: 0 });
 }
 
+const SIDES = ["local", "file"] as const;
+/** Where one computer changed nothing, its copy is the earlier one and nobody is asked. */
+const bothChanged = ({ changes }: (typeof HISTORIES)[number]) => !changes.includes(untouched);
 const CASES = IMPORT_PATHS.flatMap((path) =>
-  HISTORIES.flatMap((history) =>
-    (["local", "file"] as const).flatMap((side) =>
-      (["to b", "to a"] as const).map((direction) => ({ ...history, path, side, direction, history })),
+  [true, false].flatMap((renamed) =>
+    HISTORIES.filter((history) => renamed || bothChanged(history)).flatMap((history) =>
+      SIDES.flatMap((side) =>
+        (["to b", "to a"] as const).map((direction) => ({
+          what: `${history.name}, ${renamed ? "the title too" : "nothing else"}`,
+          history,
+          renamed,
+          path,
+          side,
+          direction,
+        })),
+      ),
     ),
   ),
 );
 
 describe("a Session and its drawings changed on two computers", () => {
-  it.each(CASES)("$name: $side, $direction ($path)", ({ history, path, side, direction }) => {
-    const [a, b, c] = apart(history, path);
-    const says = { a: ["Title of a", ...history.shown[0]], b: ["Title of b", ...history.shown[1]] };
+  it.each(CASES)("$what: $side, $direction ($path)", ({ history, renamed, path, side, direction }) => {
+    const [a, b, c] = apart(history, path, renamed);
+    const [titleOfA, titleOfB] = renamed ? ["Title of a", "Title of b"] : ["Valve", "Valve"];
+    const says = { a: [titleOfA, ...history.shown[0]], b: [titleOfB, ...history.shown[1]] };
     expect([a.shown(), b.shown()]).toEqual([says.a, says.b]);
     const [here, there] = direction === "to b" ? [b, a] : [a, b];
     const [ofHere, ofThere] = direction === "to b" ? [says.b, says.a] : [says.a, says.b];
     const file = there.file(here, path);
 
-    expect(here.take(file(), side).asked.map(({ table }) => table)).toContain("sessions");
+    const { asked } = here.take(file(), side);
+    // One question for the Session and its drawings, which shows what differs.
+    expect(asked.map(({ table }) => table)).toEqual(["sessions"]);
+    const told = (shown: string[]) =>
+      shown.length === 1 ? null : shown[1]!.replace(" (void)", "\tvoided\nA fictional reason.");
+    expect(asked[0]!.fields).toEqual([
+      ...(renamed ? [{ field: "title", local: ofHere[0], file: ofThere[0] }] : []),
+      { field: "diagrams", local: told(ofHere), file: told(ofThere) },
+    ]);
     const chosen = side === "local" ? ofHere : ofThere;
     expect(here.shown()).toEqual(chosen);
     expectNothingWritten(here.take(file(), "undecided"));
@@ -242,8 +278,8 @@ describe("a Session and its drawings changed on two computers", () => {
       expectNothingWritten(other.take(answered()));
       // Its first file may bring a history record nobody else had; the answer stays, and sent again it adds nothing.
       const back = other.file(here, path);
-      const { asked, updates } = here.take(back());
-      expect([asked, total(updates), here.shown()]).toEqual([[], 0, chosen]);
+      const { asked: again, updates } = here.take(back());
+      expect([again, total(updates), here.shown()]).toEqual([[], 0, chosen]);
       expectNothingWritten(here.take(back()));
     }
   });
@@ -293,16 +329,16 @@ describe("a decision of which only the origin was corrected", () => {
     const [a, b] = [new Computer(), new Computer()];
     a.start([]);
     b.take(a.file(b, path)());
-    expect(b.origins()).toEqual(["unspecified"]);
+    expect(b.origins()).toEqual(["unspecified", "unspecified"]);
     return [a, b];
   }
 
   it.each(IMPORT_PATHS)("reaches the other computer, once (%s)", (path) => {
     const [a, b] = two(path);
-    a.correctOrigin("user_requested");
+    a.correctOrigins("user_requested");
     const file = a.file(b, path);
     expect(b.take(file()).asked).toEqual([]);
-    expect(b.origins()).toEqual(["user_requested"]);
+    expect(b.origins()).toEqual(["user_requested", "user_requested"]);
     expectNothingWritten(b.take(file()));
   });
 
@@ -310,15 +346,77 @@ describe("a decision of which only the origin was corrected", () => {
     "is shown with both origins and answered: $side ($path)",
     ({ path, side }: { path: ImportPath; side: ImportSide }) => {
       const [a, b] = two(path);
-      a.correctOrigin("user_requested");
-      b.correctOrigin("agent_autonomous");
+      a.correctOrigins("user_requested");
+      b.correctOrigins("agent_autonomous");
       const { asked } = b.take(a.file(b, path)(), side);
       const decision = asked.find(({ table }) => table === "session_decisions");
       expect(decision?.fields).toContainEqual({ field: "kind", local: "agent_autonomous", file: "user_requested" });
-      expect(b.origins()).toEqual([side === "file" ? "user_requested" : "agent_autonomous"]);
+      const chosen = side === "file" ? "user_requested" : "agent_autonomous";
+      expect(b.origins()).toEqual([chosen, chosen]);
       expect(a.take(b.file(a, path)()).asked).toEqual([]);
       expect(a.origins()).toEqual(b.origins());
       expectNothingWritten(b.take(a.file(b, path)()));
+    },
+  );
+
+  /** The larger count of each computer, and one more of `on`, which chose. */
+  const answeredOn = (on: Computer, ...copies: Array<Record<string, number>>) => {
+    const joined: Record<string, number> = {};
+    for (const [author, count] of copies.flatMap((copy) => Object.entries(copy)))
+      joined[author] = Math.max(joined[author] ?? 0, count);
+    return { ...joined, [on.author()]: joined[on.author()]! + 1 };
+  };
+
+  it.each(IMPORT_PATHS.flatMap((path) => SIDES.flatMap((one) => SIDES.map((two) => ({ path, one, two })))))(
+    "counts one change of the Session once both decisions are answered: $one, then $two ($path)",
+    ({ path, one, two: other }) => {
+      const [a, b] = two(path);
+      a.correctOrigins("user_requested");
+      b.correctOrigins("agent_autonomous");
+      const file = a.file(b, path);
+      const [ofA, before] = [a.counts(), b.counts()];
+      const { rows } = previewWithDifferences(b.store, file());
+      expect(rows.map(({ table }) => table)).toEqual(["session_decisions", "session_decisions"]);
+
+      b.take(file(), "undecided", [{ table: "session_decisions", id: rows[0]!.id, side: one }]);
+      // One is still asked, so the Session counts nothing yet.
+      expect(b.counts()).toEqual(before);
+      expect(b.take(file(), other).asked.map(({ id }) => id)).toEqual([rows[1]!.id]);
+      expect(b.counts()).toEqual(answeredOn(b, ofA, before));
+      const makers = [one, other].map((side) => (side === "file" ? "user_requested" : "agent_autonomous"));
+      expect(b.origins().sort()).toEqual(makers.sort());
+      expectNothingWritten(b.take(file()));
+
+      expect(a.take(b.file(a, path)()).asked).toEqual([]);
+      expect([a.origins(), a.counts()]).toEqual([b.origins(), b.counts()]);
+      expectNothingWritten(b.take(a.file(b, path)()));
+    },
+  );
+
+  it.each(IMPORT_PATHS.flatMap((path) => SIDES.map((side) => ({ path, side }))))(
+    "counts it once where the Session was chosen before its decisions: $side ($path)",
+    ({ path, side }) => {
+      const [a, b] = two(path);
+      for (const [on, origin, title] of [
+        [a, "user_requested", "Title of a"],
+        [b, "agent_autonomous", "Title of b"],
+      ] as const) {
+        on.correctOrigins(origin);
+        on.rename(title);
+      }
+      const file = a.file(b, path);
+      const [ofA, before] = [a.counts(), b.counts()];
+      const { rows } = previewWithDifferences(b.store, file());
+      const session = rows.find(({ table }) => table === "sessions")!;
+      b.take(file(), "undecided", [{ table: "sessions", id: session.id, side }]);
+      const chosen = answeredOn(b, ofA, before);
+      expect(b.counts()).toEqual(chosen);
+
+      expect(b.take(file(), side).asked.map(({ table }) => table)).toEqual(["session_decisions", "session_decisions"]);
+      expect(b.counts()).toEqual(answeredOn(b, chosen));
+      expectNothingWritten(b.take(file()));
+      expect(a.take(b.file(a, path)()).asked).toEqual([]);
+      expect([a.shown(), a.origins(), a.counts()]).toEqual([b.shown(), b.origins(), b.counts()]);
     },
   );
 });

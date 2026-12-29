@@ -125,6 +125,7 @@ export const importDifferenceFieldLabels: Record<ImportDifferenceField, string> 
   outcomes: "importDifferences.field.outcomes",
   decisions: "importDifferences.field.decisions",
   open_items: "importDifferences.field.openItems",
+  diagrams: "importDifferences.field.diagrams",
   body: "importDifferences.field.body",
   sections: "importDifferences.field.sections",
   tags: "importDifferences.field.tags",
@@ -299,7 +300,8 @@ const attachedKinds: Readonly<Record<string, string>> = translatedRecord({
 /** The kind an Agent gave attached evidence; one the page has no words for reads as it was given. */
 export const attachedKindLabel = (kind: string): string => ownEntry(attachedKinds, kind, kind);
 
-const decisionOrigins: Readonly<Record<string, string>> = translatedRecord({
+export const decisionOrigins: Readonly<Record<string, string>> = translatedRecord({
+  unspecified: "session.sourceNotMarked",
   user_requested: "session.requestedByYou",
   agent_autonomous: "session.agentSOwnChoice",
 });

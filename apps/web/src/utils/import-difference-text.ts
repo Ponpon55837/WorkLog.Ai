@@ -4,6 +4,7 @@ import { formatDate } from "./format";
 import {
   attachedKindLabel,
   decisionOriginLabel,
+  decisionOrigins,
   knowledgeKindLabels,
   knowledgeStatusLabels,
   outstandingItemStatusLabels,
@@ -47,6 +48,15 @@ const leading =
       .map((line, index) => readers[index]?.(line) ?? line)
       .join("\n");
 
+/** The API writes a code after a tab, behind the line it is about. */
+const trailing =
+  (words: Words): Reader =>
+  (value) =>
+    value.replace(/\t([a-z_]+)$/gm, (written, code: string) => {
+      const word = ownEntry(words, code, "");
+      return word === "" ? written : ` · ${word}`;
+    });
+
 const verificationText: Reader = (code) => verificationVisual(code).label;
 
 const FIELD_READERS: Partial<Record<ImportDifferenceField, Reader>> = {
@@ -57,7 +67,11 @@ const FIELD_READERS: Partial<Record<ImportDifferenceField, Reader>> = {
 };
 
 const TABLE_READERS: Partial<Record<ImportDifferenceRow["table"], Partial<Record<ImportDifferenceField, Reader>>>> = {
-  sessions: { status: () => executionStatusVisual.label },
+  sessions: {
+    status: () => executionStatusVisual.label,
+    decisions: trailing(decisionOrigins),
+    diagrams: trailing(goneLabels),
+  },
   evidence: { kind: attachedKindLabel },
   session_links: { kind: inWords(linkKindLabels) },
   knowledge: { kind: inWords(knowledgeKindLabels), status: inWords(knowledgeStatusLabels) },

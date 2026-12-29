@@ -6015,6 +6015,7 @@ export type ImportDifferenceField =
   | "outcomes"
   | "decisions"
   | "open_items"
+  | "diagrams"
   | "body"
   | "sections"
   | "tags"

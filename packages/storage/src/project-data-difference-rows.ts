@@ -7,11 +7,12 @@ import {
   type ImportDifferenceRow,
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
+  type ImportSide,
   type ProjectDataRow,
   type VersionedTable,
 } from "@work-intelligence/core";
 import { differenceName, differingFields } from "./project-data-difference-fields.js";
-import { changedAt, type ImportDifference } from "./project-data-differences.js";
+import { changedAt, type CopiesText, type ImportDifference } from "./project-data-differences.js";
 import { rowsByIds } from "./project-data-export.js";
 import { hydrateRow } from "./project-data-spill.js";
 
@@ -28,6 +29,7 @@ interface StoredDifference extends Omit<ImportDifferenceRow, "name" | "fields"> 
   table: VersionedTable;
   localId: string;
   file: ProjectDataRow;
+  beside?: CopiesText;
 }
 
 /** The name says which plan and which state of the database it was made on, so a file that is there is still right. */
@@ -57,7 +59,7 @@ export function writeDifferenceRows(path: string, differences: readonly ImportDi
       CREATE TABLE differences (position INTEGER PRIMARY KEY, project_id TEXT, tbl TEXT, row TEXT) STRICT;
     `);
     const insert = db.prepare("INSERT INTO differences (position, project_id, tbl, row) VALUES (?, ?, ?, ?)");
-    for (const [position, { side: _side, local, file, ...difference }] of differences.entries()) {
+    for (const [position, { side: _side, local, file, beside, ...difference }] of differences.entries()) {
       const { projectId, table } = difference;
       const stored: StoredDifference = {
         ...difference,
@@ -65,6 +67,7 @@ export function writeDifferenceRows(path: string, differences: readonly ImportDi
         localChangedAt: changedAt(table, local),
         fileChangedAt: changedAt(table, file),
         file: hydrateRow(file),
+        ...(beside && { beside: beside() }),
       };
       insert.run(position, projectId, table, JSON.stringify(stored));
     }
@@ -116,6 +119,9 @@ function sessionTitles(db: DatabaseSync, links: readonly ProjectDataRow[]): Map<
   );
 }
 
+const textBeside = (beside: CopiesText | undefined, side: ImportSide): ProjectDataRow =>
+  Object.fromEntries(Object.entries(beside ?? {}).map(([told, copies]) => [told, copies?.[side] ?? null]));
+
 /** One page after `cursor`; undefined when there is no file for this preview. `db` is the database it was made on. */
 export function readDifferenceRows(
   db: DatabaseSync,
@@ -138,9 +144,9 @@ export function readDifferenceRows(
     return { ...row, ends: `${from} → ${to}` };
   };
   return {
-    items: stored.map(({ localId, file, ...row }) => {
-      const copies = [here.get(row.table)!.get(localId)!, file].map((copy) => shown(row.table, copy));
-      const [local, theirs] = copies as [ProjectDataRow, ProjectDataRow];
+    items: stored.map(({ localId, file: ofFile, beside, ...row }) => {
+      const local = { ...shown(row.table, here.get(row.table)!.get(localId)!), ...textBeside(beside, "local") };
+      const theirs = { ...shown(row.table, ofFile), ...textBeside(beside, "file") };
       return { ...row, name: differenceName(row.table, local), fields: differingFields(row.table, local, theirs) };
     }),
     completeness: next ? { state: "partial", reason: "page_limit", nextCursor: String(next.position) } : COMPLETE,
