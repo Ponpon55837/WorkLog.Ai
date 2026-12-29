@@ -751,7 +751,7 @@ describe("each reader reads from its own side (the poisoned parent)", () => {
     }
     gitSpawn.reset();
     await finalize(plain, "plain", { changedFiles: ["Assistant/a.txt"] });
-    expect(folder).toEqual(["diff", "ls-files", "rev-parse", "witness", "witness"]);
+    expect(folder).toEqual(["diff", "ls-files", "witness", "witness"]);
     expect(gitSpawn.calls.map(subcommandOf).sort()).toEqual(folder);
   });
 });

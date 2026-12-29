@@ -32,8 +32,8 @@ import { assertNoWriteTransaction } from "./sqlite-transaction.js";
  * The types of a fact have one constructor each, in this file, and `tests/storage/git-source-boundary.test.ts` holds the
  * syntax sets that keep it so: the one place a Git process starts (two, one asynchronous and one synchronous), the only
  * places an argv is made (`discoverArguments`, `pin`), the exports, the casts, the files that read `.git`.
- * Cost: a HEAD observation is two processes, a prefix two, a fingerprint two, changed files three (four with a base);
- * the first is always the witness and the others start after it, because a pinned process is not stopped by Git's owner
+ * Cost: a HEAD observation is one process (three when HEAD moves while it is read), a prefix two, a fingerprint two,
+ * changed files three (four with a base); the first is always the witness and the others start after it, because a pinned process is not stopped by Git's owner
  * check and runs the repository's configured filters, so P0 must have passed first.
  * What is pinned is the path of the git dir, not the directory. If the git dir is moved away and another repository is
  * put at that path after the witness, the processes that follow read the other one, and Git does not check its owner
@@ -232,8 +232,8 @@ function admit<S extends GitScope>(scope: S, stdout: string): { repository: Witn
 
 /**
  * The witness, synchronously: the process that discovers the repository, with `extra` arguments after the four. Its
- * `rest` are the lines after the witness. A failed process keeps the lines it printed (`rev-parse --verify -q` prints
- * the four lines and exits 1 for a repository with no commit); `ok` says whether it succeeded.
+ * `rest` are the lines after the witness. A failed process keeps the lines it printed (`rev-parse HEAD^{commit}` prints
+ * the four lines and exits 128 for a repository with no commit); `ok` says whether it succeeded.
  */
 export function witnessGitSync<S extends GitScope>(
   scope: S,
@@ -274,46 +274,76 @@ export async function pinnedGit(
 
 const BRANCH_PREFIX = "refs/heads/";
 
+/** What the witness of a HEAD prints after its four lines: the commit, the name, then both twice more. */
+const HEAD_ARGUMENTS = ["HEAD^{commit}", "--symbolic-full-name", "HEAD", "HEAD...HEAD"] as const;
+
+/** What HEAD said at one moment: the full name of its ref, `HEAD` or nothing, and the commit when it names one. */
+type HeadLines = { ref: string | undefined; id: string | undefined };
+
+/** <n> of `refs/heads/<n>` when Git takes <n> for a branch name. */
+function branchOf(ref: string | undefined): string | undefined {
+  const name = ref?.startsWith(BRANCH_PREFIX) ? ref.slice(BRANCH_PREFIX.length) : undefined;
+  return name !== undefined && isValidBranchName(name) ? name : undefined;
+}
+
+/** The lines of `HEAD_ARGUMENTS` as one HEAD, or undefined when they do not all say the same. */
+function headOfOneProcess(ok: boolean, [id, ...again]: readonly string[]): HeadLines | undefined {
+  // `rev-parse` prints an argument that names no object as it was given, and fails.
+  if (!ok) return id === HEAD_ARGUMENTS[0] ? { ref: undefined, id: undefined } : undefined;
+  const mergeBase = again.pop();
+  const [ref] = again;
+  const named = again.length === 0 || (again.length === 3 && again.every((line) => line === ref));
+  return id !== undefined && mergeBase === `^${id}` && named ? { ref, id } : undefined;
+}
+
+/** HEAD from two more processes: its name, then the commit of the ref it named. Undefined when Git prints more than it is asked. */
+function headOfTwoProcesses(repository: Witnessed, limits: Limits): HeadLines | undefined {
+  const named = linesOf(pinnedGitSync(repository, ["rev-parse", "--symbolic-full-name", "HEAD"], limits).stdout);
+  if (named.length > 1) return undefined;
+  const [ref] = named;
+  const target = branchOf(ref) === undefined ? "HEAD" : ref;
+  const resolved = pinnedGitSync(repository, ["rev-parse", "--verify", "-q", `${target}^{commit}`], limits);
+  const output = linesOf(resolved.stdout);
+  return output.length > 1 ? undefined : { ref, id: resolved.ok ? output[0] : undefined };
+}
+
 /**
- * What HEAD shows in a confirmed checkout, from two processes (the witness, then one pinned to it), or undefined when
- * the witness fails:
+ * What HEAD shows in a confirmed checkout, or undefined when the witness fails. One process, the witness itself:
  *
- *   P1  rev-parse W --symbolic-full-name HEAD       R = `refs/heads/<n>` on a branch, `HEAD` when detached or no commit yet,
- *                                                   nothing when a branch is named HEAD
- *   X   = R when R is `refs/heads/<n>` and <n> is a branch name Git takes, else HEAD
- *   P2  pin(W) ++ rev-parse --verify -q X^{commit}  the complete id, or nothing (exit 1) when X names no commit
- *   branch = <n> only when X = R and P2 gave a commit; commit = P2's line, a complete id of the repository's length
+ *   rev-parse W HEAD^{commit} --symbolic-full-name HEAD HEAD...HEAD      prints  W  c  n1  n2 n3  ^m
  *
- * The commit is resolved from the branch's full ref, not from HEAD, so a branch and a commit are always one pair (a
- * switch between the two processes cannot mix them), and a tag named like the branch cannot stand for it. A repository
- * with no commit has a checkout and no commit and no branch (`symbolic-ref` prints no witness, so the name is not a
- * fact); a `.git` that Git accepts and whose HEAD names nothing is the same.
+ *   c        the complete id; `HEAD^{commit}` as it was given, and exit 128, when HEAD names no commit
+ *   n1..n3   `refs/heads/<n>` on a branch, `HEAD` when detached, no line when a branch is named HEAD
+ *   m        the merge base of the two commits `HEAD...HEAD` resolves, which is that commit when they are one
+ *   counts   ⟺  c = m ∧ n1 = n2 = n3
+ *
+ * Git resolves each argument by reading HEAD again, in the order c, n1, the two commits, n2, n3, so a HEAD that moves
+ * meanwhile could give a branch and another's commit. Names and commits alternate, so one switch always shows, and so
+ * does a switch there and back. A wrong pair needs three switches between those reads, which one process does in about a
+ * millisecond, or one with a rewrite of the branch it moved to; it is then a branch and a commit HEAD had meanwhile.
+ * Lines that do not agree, or a process that was stopped, are read again by two processes, which resolve the commit
+ * from the branch's full ref: the pair is of one ref whatever HEAD does.
+ *
+ * A tag named like the branch cannot stand for it, since every name is a full one. A repository with no commit has a
+ * checkout and no commit and no branch; a `.git` that Git accepts and whose HEAD names nothing is the same.
  */
 export function observeHead(scope: ConfirmedScope, timeoutMs = DEFAULT_TIMEOUT_MS): HeadObservation | undefined {
-  const named = witnessGitSync(scope, ["--symbolic-full-name", "HEAD"], { timeoutMs });
-  if (named === undefined || named.rest.length > 1) return undefined;
-  const ref = named.rest[0];
-  const name = ref?.startsWith(BRANCH_PREFIX) ? ref.slice(BRANCH_PREFIX.length) : undefined;
-  const onBranch = name !== undefined && isValidBranchName(name);
-  const resolved = pinnedGitSync(
-    named.repository,
-    ["rev-parse", "--verify", "-q", `${onBranch ? ref : "HEAD"}^{commit}`],
-    {
-      timeoutMs,
-    },
-  );
-  const output = linesOf(resolved.stdout);
-  if (output.length > 1) return undefined;
-  const id = resolved.ok ? output[0]?.trim() : undefined;
+  const limits = { timeoutMs };
+  const witness = witnessGitSync(scope, HEAD_ARGUMENTS, limits);
+  if (witness === undefined) return undefined;
+  const head = headOfOneProcess(witness.ok, witness.rest) ?? headOfTwoProcesses(witness.repository, limits);
+  if (head === undefined) return undefined;
+  const id = head.id?.trim();
   const commit =
     id !== undefined && isFullOid(id) && (scope.objectIdLength === undefined || id.length === scope.objectIdLength)
       ? id.toLowerCase()
       : undefined;
   const seen = { checkout: scope.label, ...(scope.stamp === undefined ? {} : { stamp: scope.stamp }) };
   if (commit === undefined) return seen as HeadObservation;
+  const branch = branchOf(head.ref);
   return {
     ...seen,
     commitSha: commit as ObservedCommit,
-    ...(onBranch ? { branch: name } : {}),
+    ...(branch === undefined ? {} : { branch }),
   } as HeadObservation;
 }

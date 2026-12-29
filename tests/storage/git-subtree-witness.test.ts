@@ -10,6 +10,7 @@ import {
   confirmedScope,
   gitScope,
   observeHead,
+  pinnedGitSync,
   witnessGitSync,
   type ConfirmedScope,
 } from "../../packages/storage/src/git-witness.js";
@@ -81,13 +82,14 @@ describe("ω inside the checkout: the witness says where Git stands, and the pin
     expect(scope).toMatchObject({ start: sub, stand: sub, top, ceiling: join(top, "..") });
   });
 
-  it("HEAD: the witness is started in ω and prints the prefix, and the one pinned process stands in ω with C as the work tree", () => {
+  it("HEAD: the witness is started in ω, prints the prefix and is the only process; a pinned one stands in ω with C as the work tree", () => {
     const { top, sub } = monorepo();
     const head = git(top, "rev-parse", "HEAD");
     gitSpawn.reset();
     expect(observeHead(scopeIn(top, sub))).toEqual({ checkout: "main", commitSha: head, branch: "main" });
-    expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "rev-parse"]);
-    const [witness, pinned] = gitSpawn.calls;
+    expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness"]);
+    pinnedGitSync(witnessGitSync(scopeIn(top, sub))!.repository, ["rev-parse", "HEAD"]);
+    const [witness, , pinned] = gitSpawn.calls;
     expect(isWitnessCall(witness!)).toBe(true);
     expect(witness!.args.slice(0, 12)).toEqual([
       ...BASE,
