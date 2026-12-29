@@ -3320,16 +3320,27 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(reader.locator(".architecture__node")).toHaveCount(200);
     const samples = await reader.evaluate(async (element) => {
       const buttons = [...element.querySelectorAll<HTMLButtonElement>(".architecture__node")];
-      const results: number[] = [];
+      let changes = 0;
+      const observer = new MutationObserver((records) => void (changes += records.length));
+      observer.observe(document, { attributes: true, characterData: true, childList: true, subtree: true });
+      const results: Array<{ ms: number; changes: number }> = [];
       for (const index of [0, 50, 100, 150, 199]) {
+        changes = 0;
         const start = performance.now();
         buttons[index]!.click();
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        results.push(performance.now() - start);
+        results.push({ ms: performance.now() - start, changes });
       }
+      observer.disconnect();
       return results;
     });
-    const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    const [first, ...later] = samples;
+    // The first selection dims each of the 199 connections once. A later one changes the two selected nodes, their
+    // connections and the panel beside them, not the rest of the diagram.
+    expect(first!.changes).toBeLessThan(200 + 199);
+    for (const { changes } of later) expect(changes).toBeLessThan(100);
+    const median = samples.map(({ ms }) => ms).sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    // Only a page that stops answering: a selection takes 30 to 100 ms.
     expect(median).toBeLessThan(2_000);
     await test.info().attach("architecture-selection-cost", {
       body: JSON.stringify({

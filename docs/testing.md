@@ -455,6 +455,8 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 | 搜尋投影追平 | 1,500 ms | 語句數、VM steps 與寫入列數（含 FTS5 內部）對 N 與 4N 線性（`search-sync-work.test.ts`），寫入列數在基準裡完全相同 |
 | 查詢計畫測試 | 各測試自訂 | `expectBoundedPlan`；資料庫沒有規劃器統計（`no-planner-statistics.test.ts`） |
 | vitest 內的毫秒斷言 | 匯入 20 s、報告版本 100 ms、啟動復原 250 ms、內建 runtime 250 ms、星號模式 200 ms、ACL 預熱 30～80 ms 窗口 | 匯入改語句數與 VM steps 每列上限；報告版本先改倍增比，#678 再改成步數等式 `2 × (節點數 + 邊數)` 與 head 讀取的探針斷言；星號模式改預算單位閉式；ACL 預熱改假時鐘；其餘兩個刪除（行為斷言已涵蓋工作） |
+| 還剩的速度斷言（#680） | 每次 hook 讀設定與建立租約各 5 ms、JSON 深度掃描 2 s、開寫入鎖的連線 100 ms、選取 200 個節點的架構圖 2 s | hook 兩項改成檔案操作逐項相同，且中位數小於同一輪只做這些操作的 5 倍；深度掃描改倍增比，太深時只讀到上限加一個字元；開連線改成小於鎖等待時間的一半；選取改數頁面變動次數（第一次少於節點數加連線數，之後每次少於 100），2 s 只留作頁面卡住 |
+| Windows PowerShell 的引號往返 | 30 s 內要跑完（冷啟動量到過 65.8 s） | 引號規則由窮舉 22,621 個字串的解碼器證明，在每個系統都跑；真的 PowerShell 只比輸出，132 s（最長冷啟動的兩倍）是 `execFileSync` 自己的卡住上限 |
 
 ## 每一句查詢都有情境
 

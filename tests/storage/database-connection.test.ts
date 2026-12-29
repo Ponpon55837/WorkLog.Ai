@@ -262,10 +262,12 @@ describe("openWriteLock", () => {
     const path = join(freshDirectory(), "held.sqlite");
     rollbackJournalDatabase(path);
     const releaseHolder = await holdExclusive(path);
+    const waitMs = 2_000;
     const started = performance.now();
-    const lock = openWriteLock(path, 150);
+    const lock = openWriteLock(path, waitMs);
     try {
-      expect(performance.now() - started).toBeLessThan(100);
+      // An open that waited on the lock would take the whole wait.
+      expect(performance.now() - started).toBeLessThan(waitMs / 2);
       expect(lock.acquire()).toBe(false);
       releaseHolder();
       while (!lock.acquire()) await new Promise<void>((resolve) => setImmediate(resolve));
