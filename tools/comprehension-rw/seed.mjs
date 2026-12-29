@@ -1,4 +1,4 @@
-// Seeds one synthetic database per scenario with a tree's build: `seed.mjs <tree> <outDir> [scenarios.mjs]`. The first finalize goes
+// Seeds one synthetic database per scenario with a tree's build: `seed.mjs <tree> <outDir> [scenarios.mjs] [names]`. The first finalize goes
 // through the built MCP server with the arguments the subject is later told to send again, so the repeat matches it.
 import console from "node:console";
 import process from "node:process";
@@ -12,9 +12,10 @@ import { storageOf } from "./store.mjs";
 import { requestOf } from "./worlds.mjs";
 
 const [tree, out, scenarios = join(import.meta.dirname, "worlds.mjs")] = process.argv
-  .slice(2)
+  .slice(2, 5)
   .map((path) => resolve(path));
 const { SCENARIOS } = await import(pathToFileURL(scenarios));
+const names = process.argv[5]?.split(",") ?? Object.keys(SCENARIOS);
 const { withStore, buildIndexes } = await storageOf(tree);
 const GIT = ["-c", "user.name=seed", "-c", "user.email=seed@example.invalid"];
 
@@ -41,7 +42,8 @@ function expect(result, outcome) {
   return result;
 }
 
-for (const [name, scenario] of Object.entries(SCENARIOS)) {
+for (const name of names) {
+  const scenario = SCENARIOS[name];
   const dir = join(out, scenarioFolder(name));
   rmSync(dir, { recursive: true, force: true });
   const root = join(dir, "cedar-shop");

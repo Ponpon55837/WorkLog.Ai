@@ -17,10 +17,10 @@ export const OPEN_ITEMS = {
 export const FAR = { word: "燈塔", title: "門市頁加上燈塔分店的營業時間" };
 export const TWO_FILES = ["web/checkout/total.ts", "web/member/points.ts"];
 
-const at = (hoursFromNow) => new Date(STARTED + hoursFromNow * HOUR_MS).toISOString();
+export const at = (hoursFromNow) => new Date(STARTED + hoursFromNow * HOUR_MS).toISOString();
 
 /** A Session that ended `hoursAgo`, or ends as it is written where none is given. */
-const session = (store, world, title, hoursAgo, extra) =>
+export const session = (store, world, title, hoursAgo, extra) =>
   earlier(store, world, {
     idempotencyKey: `seed-${title}`,
     title,
@@ -29,9 +29,16 @@ const session = (store, world, title, hoursAgo, extra) =>
     ...extra,
   });
 
-const summaryOf = (extra) => ({ outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [], ...extra });
+export const summaryOf = (extra) => ({
+  outcomes: [],
+  scope: [],
+  decisions: [],
+  verification: [],
+  nextSteps: [],
+  ...extra,
+});
 
-const record = (store, world, title, extra) =>
+export const record = (store, world, title, extra) =>
   world.expect(
     store.recordKnowledge({
       projectRoot: world.root,
@@ -45,7 +52,7 @@ const record = (store, world, title, extra) =>
   ).knowledge.id;
 
 /** Work that says nothing of what is asked, newer than all of it: the start-of-work context shows only this. */
-function bury(store, world) {
+export function bury(store, world) {
   for (let index = 1; index <= 12; index += 1) session(store, world, `商品圖片批次整理 ${index}`);
 }
 
@@ -77,7 +84,7 @@ function continued(store, world) {
   return { parent, child };
 }
 
-function savePage(store, world, page, sections) {
+export function savePage(store, world, page, sections) {
   world.expect(
     store.requestKnowledgePageUpdate({ projectRoot: world.root, ...page }),
     "knowledge_page_update_requested",
@@ -93,7 +100,7 @@ function savePage(store, world, page, sections) {
   world.expect(store.saveKnowledgePage(asked), "knowledge_page_saved");
 }
 
-function savedPage(store, world) {
+export function savedPage(store, world) {
   const coupon = session(store, world, "折價券規則整理", 40);
   const rates = session(store, world, "匯率更新時間調整", 39);
   savePage(store, world, { slug: PAGE }, [

@@ -65,8 +65,9 @@ export function transcript(stdout) {
   };
 }
 
-/** `server` is the command line after `node` that starts the MCP server over stdio. */
-function runSubject({ scenario, server, prompt, model, id, raw }) {
+/** `server` is the command line after `node` that starts the MCP server over stdio; `folder` is where the subject
+ * starts, the project's own unless given. */
+function runSubject({ scenario, folder = join(scenario, "cedar-shop"), server, prompt, model, id, raw }) {
   const scratch = join(raw, scenarioFolder(id));
   mkdirSync(scratch, { recursive: true });
   cpSync(join(scenario, "seed.sqlite"), join(scratch, "db.sqlite"));
@@ -91,7 +92,7 @@ function runSubject({ scenario, server, prompt, model, id, raw }) {
       ["--allowedTools", `mcp__work-intelligence,${TOOLS}`, "--max-budget-usd", "3"],
       ["--output-format", "stream-json", "--verbose"],
     ),
-    { cwd: join(scenario, "cedar-shop"), env: subjectEnv(), timeout: 600_000 },
+    { cwd: folder, env: subjectEnv(), timeout: 600_000 },
   );
   child.stdin.end(prompt);
   let stdout = "";
