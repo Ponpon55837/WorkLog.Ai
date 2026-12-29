@@ -7,8 +7,8 @@ import { NEXT_VERSION_SQL } from "./row-versions.js";
 /** `finalizeSessionInputSchema.diagrams` allows no more. */
 const MAX_FINALIZE_DIAGRAMS = 5;
 
-/** What a drawing says. Whether it is void is a change of the diagram alone. */
-const DRAWN_COLUMNS = ["title", "kind", "format_version", "source"] as const;
+/** What a drawing says; of its void, whether there is one. */
+export const DRAWN_COLUMNS = ["title", "kind", "format_version", "source", "void_reason", "voided_at"] as const;
 
 /** The keys of the diagrams a Session made under `madeUnder` can be finalized with, by their place in the request. */
 export const finalizeDiagramKeys = (madeUnder: string): string[] =>
@@ -16,7 +16,9 @@ export const finalizeDiagramKeys = (madeUnder: string): string[] =>
 
 /** One text per drawing: two rows with one text are drawn alike. */
 export const drawnText = (row: ProjectDataRow): string =>
-  JSON.stringify(DRAWN_COLUMNS.map((column) => row[column] ?? null));
+  JSON.stringify(
+    DRAWN_COLUMNS.map((column) => (column === "voided_at" ? Boolean(row[column]) : (row[column] ?? null))),
+  );
 
 /**
  * G(s) of a Session made under `madeUnder`: each place that has a drawing, and what it says. One text for one G, in a
@@ -48,11 +50,23 @@ export function finalizeDrawings(db: DatabaseSync, sessionId: string): string {
 }
 
 /**
- * Counts one change of a Session whose drawings alone changed. `before` is its vector at the start of the transaction:
- * where the text changed too, the triggers have counted it already.
+ * Counts one change of a Session whose drawings or decisions alone changed. `before` is its vector at the start of the
+ * transaction: where the text changed too, the triggers have counted it already.
  */
-export function countDrawingsChanged(db: DatabaseSync, sessionId: string, before: string): void {
+export function countContentChanged(db: DatabaseSync, sessionId: string, before: string): void {
   prepared(db, `UPDATE sessions SET vv = ${NEXT_VERSION_SQL} WHERE id = ? AND vv = ?`).run(sessionId, before);
+}
+
+/**
+ * For a write to the drawings of one Session that moves no time of its content: call it before, and what it returns
+ * after.
+ */
+export function holdDrawings(db: DatabaseSync, sessionId: string): () => void {
+  const drawn = finalizeDrawings(db, sessionId);
+  const { vv } = db.prepare("SELECT vv FROM sessions WHERE id = ?").get(sessionId) as { vv: string };
+  return () => {
+    if (finalizeDrawings(db, sessionId) !== drawn) countContentChanged(db, sessionId, vv);
+  };
 }
 
 /**
@@ -69,7 +83,7 @@ export function holdEveryDrawing(db: DatabaseSync): () => string[] {
   ).map(({ id, vv }) => ({ id, vv, drawn: digestOf(id) }));
   return () => {
     const changed = held.filter(({ id, drawn }) => digestOf(id) !== drawn);
-    for (const { id, vv } of changed) countDrawingsChanged(db, id, vv);
+    for (const { id, vv } of changed) countContentChanged(db, id, vv);
     return changed.map(({ id }) => id);
   };
 }

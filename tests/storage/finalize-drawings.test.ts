@@ -1,5 +1,5 @@
 // The diagrams a Session was finalized with are part of what it says: a change of them is a change of the Session, and
-// an import takes them with the Session that wins, unless somebody's void or restore of one would go unseen (#659).
+// an import takes them, void or not, with the Session that wins (#659).
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -131,7 +131,7 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
     const [a, b] = pair("one");
     draw(a, "one, again");
     act(b);
-    expect(exchange(path, a, b)).toEqual(Array(4).fill(["session_diagrams: both_changed"]));
+    expect(exchange(path, a, b)).toEqual(Array(4).fill(["sessions: both_changed"]));
     expect([shown(a), shown(b)]).toEqual([["one, again"], [there]]);
   });
 
@@ -146,18 +146,51 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
     }
     setVoid(b, voided);
     draw(a);
-    expect(exchange(path, a, b)).toEqual(Array(4).fill(["session_diagrams: both_changed"]));
+    expect(exchange(path, a, b)).toEqual(Array(4).fill(["sessions: both_changed"]));
     expect([shown(a), shown(b)]).toEqual([[], [there]]);
   });
 
-  it("are asked about where a void one was taken out, even by who had voided it", () => {
+  it("go without a question where who had voided one took it out", () => {
     const [a, b] = pair("one");
     setVoid(b, true);
     bring(path, a, exportOf(b));
     draw(b);
-    // The file holds no row of it, so nothing in there says that B had seen this void.
-    expect(askedOf(bring(path, a, exportOf(b)))).toEqual(["session_diagrams: both_changed"]);
-    expect(shown(a)).toEqual(["one (void)"]);
+    expect(askedOf(bring(path, a, exportOf(b)))).toEqual([]);
+    expect(shown(a)).toEqual([]);
+  });
+
+  it("take a void and a restore of the other computer, of one that each drew by itself too", () => {
+    const [a, b] = pair("one");
+    for (const on of [a, b]) draw(on, "two");
+    expect(exchange(path, a, b)).toEqual([[], [], [], []]);
+    for (const [voided, title] of [
+      [true, "two (void)"],
+      [false, "two"],
+    ] as const) {
+      setVoid(b, voided);
+      expect(askedOf(bring(path, a, exportOf(b)))).toEqual([]);
+      expect(shown(a)).toEqual([title]);
+    }
+  });
+
+  it("are asked about where each computer voided one for another reason", () => {
+    const [a, b] = pair("one");
+    setVoid(a, true);
+    b.f.store.setDiagramVoid({ diagramId: drawnOn(b)[0]!.id, voided: true, reason: "Another." });
+    expect(exchange(path, a, b)).toEqual(Array(4).fill(["sessions: both_changed"]));
+  });
+
+  // The Session said it had seen the file while a drawing of it was still asked about, so the next file took that one.
+  it("are asked about until somebody answers, whatever changes in between", () => {
+    const [a, b, id] = pair("one");
+    draw(a, "two");
+    setVoid(b, true);
+    bring(path, b, exportOf(a));
+    b.f.store.updateSessionTitle({ sessionId: id, title: "Title of B" });
+    expect(askedOf(bring(path, a, exportOf(b)))).toEqual(["sessions: both_changed"]);
+    draw(a, "three");
+    expect(askedOf(bring(path, b, exportOf(a)))).toEqual(["sessions: both_changed"]);
+    expect([shown(a), shown(b)]).toEqual([["three"], ["one (void)"]]);
   });
 
   it.each([
@@ -215,12 +248,23 @@ describe("a change of the drawings", () => {
     expect(counts()).toBe(start + 2);
   });
 
-  it("is none where one is voided, restored or attached by itself", () => {
+  it("counts a void and a restore, and moves no time of the content", () => {
     const [a, , id] = pair("one");
     const start = changesOf(a, id);
+    const time = () => a.f.db.prepare("SELECT content_updated_at AS at FROM sessions WHERE id = ?").get(id)!.at;
+    const was = time();
     setVoid(a, true);
+    setVoid(a, true);
+    expect([changesOf(a, id), time()]).toEqual([start + 1, was]);
     setVoid(a, false);
+    expect([changesOf(a, id), time()]).toEqual([start + 2, was]);
+  });
+
+  it("is none where one is attached by itself, or that one is voided", () => {
+    const [a, , id] = pair();
+    const start = changesOf(a, id);
     a.f.store.attachDiagram({ sessionId: id, idempotencyKey: "later", ...drawing("attached") });
+    setVoid(a, true);
     expect(changesOf(a, id)).toBe(start);
   });
 
@@ -250,12 +294,12 @@ describe("a change of the drawings", () => {
 
 /**
  * Whether each write that can reach `session_diagrams` may change G(s), and who counts it. A new writer has no answer
- * here and fails: decide, then count it (`holdSessionContent`, `holdEveryDrawing`) or say why it need not.
+ * here and fails: decide, then count it (`holdSessionContent`, `holdDrawings`, `holdEveryDrawing`) or say why it need not.
  */
 const WRITERS: Record<string, string> = {
   "diagram-service.ts: DELETE": "may: replaceWithFinalize, inside holdSessionContent of the finalize",
   "diagram-service.ts: INSERT": "may: attach holds the content itself, replaceWithFinalize as above",
-  "diagram-service.ts: UPDATE": "never: void columns only",
+  "diagram-service.ts: UPDATE": "may: setVoid, inside holdDrawings",
   "project-data-diagram-sets.ts: DELETE": "import: the Session takes the counts of the file",
   "project-deletion-service.ts: DELETE": "permanent deletion: the Session goes too",
   // Writers that build the table's name.
