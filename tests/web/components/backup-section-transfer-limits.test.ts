@@ -39,6 +39,36 @@ async function renderAfter(
   return renderToString(app);
 }
 
+/** The page after it staged a file whose preview is the empty one with `parts`. */
+function renderPreview(parts: Record<string, unknown>): Promise<string> {
+  return renderAfter(
+    (store) => store.loadImportFile(new File(["{}"], "export.json")),
+    () =>
+      Response.json({
+        outcome: "project_data_import_staged",
+        stagingId: "staged-1",
+        header: { scope: { projectIds: [] }, projects: [] },
+        preview: {
+          selectedProjects: [],
+          additions: {},
+          skipped: {},
+          conflicts: {},
+          updates: {},
+          keptLocal: {},
+          renumbered: {},
+          replacedLocal: {},
+          conflictGroups: [],
+          autoRemaps: [],
+          remappedPaths: [],
+          strategy: "newer-wins",
+          writesData: true,
+          planDigest: "a".repeat(64),
+          ...parts,
+        },
+      }),
+  );
+}
+
 describe("a file with kinds an import leaves out", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -48,33 +78,7 @@ describe("a file with kinds an import leaves out", () => {
     [{ report_summaries: 3, attention_preferences: 1 }, true],
     [undefined, false],
   ])("says how many of each there are: %o", async (notCarried, shown) => {
-    const counts = { sessions: 2 };
-    const html = await renderAfter(
-      (store) => store.loadImportFile(new File(["{}"], "export.json")),
-      () =>
-        Response.json({
-          outcome: "project_data_import_staged",
-          stagingId: "staged-1",
-          header: { scope: { projectIds: [] }, projects: [] },
-          preview: {
-            selectedProjects: [],
-            additions: counts,
-            skipped: {},
-            conflicts: {},
-            updates: {},
-            keptLocal: {},
-            renumbered: {},
-            replacedLocal: {},
-            conflictGroups: [],
-            autoRemaps: [],
-            remappedPaths: [],
-            strategy: "newer-wins",
-            writesData: true,
-            planDigest: "a".repeat(64),
-            ...(notCarried ? { notCarried } : {}),
-          },
-        }),
-    );
+    const html = await renderPreview({ additions: { sessions: 2 }, ...(notCarried ? { notCarried } : {}) });
     const line = t("projects.notCarriedOnImport", {
       count: 4,
       kinds: [`${projectDataTableLabels.report_summaries} 3`, `${projectDataTableLabels.attention_preferences} 1`].join(
@@ -82,6 +86,45 @@ describe("a file with kinds an import leaves out", () => {
       ),
     });
     expect(html.includes(line)).toBe(shown);
+  });
+});
+
+describe("a file with records deleted on this computer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const deleted = (count: number) => ({
+    category: "deleted",
+    table: "sessions",
+    reason: "Fictional reason.",
+    count,
+    sampleIds: ["fictional-1"],
+  });
+
+  it("says how many are left out when nothing else would be written", async () => {
+    const html = await renderPreview({
+      writesData: false,
+      conflicts: { sessions: 3 },
+      conflictGroups: [deleted(3)],
+    });
+    expect(html).toContain(t("projects.deletedHereNote", { count: 3 }));
+  });
+
+  it("says how many are left out beside what is written", async () => {
+    const html = await renderPreview({
+      additions: { sessions: 2 },
+      conflicts: { sessions: 3 },
+      conflictGroups: [deleted(3)],
+    });
+    expect(html).toContain(
+      t("projects.conflictGroupMeta", {
+        category: t("projects.conflictCategoryDeleted"),
+        table: projectDataTableLabels.sessions,
+        count: 3,
+        samples: "fictional-1",
+      }),
+    );
   });
 });
 
