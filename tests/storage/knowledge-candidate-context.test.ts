@@ -250,7 +250,7 @@ describe("the candidate context in one answer", () => {
       expect(answer.sessions.every(({ truncated, sections }) => truncated && sections.outcomes === 20)).toBe(true);
       expect(answer.request).toMatchObject({ projectNameTruncated: true });
       const shown = answer.existingKnowledge.active?.gotcha?.length ?? 0;
-      expect(shown + (answer.existingKnowledgeOmitted ?? 0)).toBe(40);
+      expect(shown + (answer.existingKnowledgeOmitted?.active ?? 0)).toBe(40);
       return serializedLength(answer.existingKnowledge);
     });
     // The titles have their 12,000 characters while every Session keeps its own; then they give way.

@@ -191,7 +191,7 @@ const WRITTEN_KNOWLEDGE = {
     forked: TRUE,
   },
   warnings: subsetOf(...KNOWLEDGE_WARNING_CODES),
-  appliesToBreadth: { share: SHARE, sessions: COUNT, truncated: BOOL, broad: BOOL },
+  appliesToBreadth: { share: SHARE, sessions: COUNT, windowLimit: COUNT, broad: BOOL },
   redactions: REDACTIONS,
   server: SERVER,
 } as const satisfies Shape;
@@ -268,7 +268,7 @@ function putWrittenKnowledge(
   if (breadth) {
     receipt.put("appliesToBreadth.share", breadth.share);
     receipt.put("appliesToBreadth.sessions", count(breadth.sessions));
-    receipt.put("appliesToBreadth.truncated", breadth.truncated);
+    receipt.put("appliesToBreadth.windowLimit", count(breadth.windowLimit));
     receipt.put("appliesToBreadth.broad", breadth.broad);
   }
   putRedactions(receipt, result.redactions);

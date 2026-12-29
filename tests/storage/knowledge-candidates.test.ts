@@ -342,7 +342,7 @@ describe("Knowledge candidates", () => {
     expect(Object.keys(context.existingKnowledge)).toEqual(["active", "archived", "rejected", "proposed"]);
     const kept = context.existingKnowledge.active?.gotcha ?? [];
     expect(kept.length).toBeLessThan(200);
-    expect(kept.length + (context.existingKnowledgeOmitted ?? 0)).toBe(200);
+    expect(context.existingKnowledgeOmitted).toEqual({ active: 200 - kept.length });
   });
 
   it("dedupes on the full title and never splits a surrogate pair when shortening", () => {
@@ -712,8 +712,7 @@ describe("Knowledge candidate continuation", () => {
     const kept = context.existingKnowledge.active?.gotcha ?? [];
     expect(JSON.stringify(context.existingKnowledge).length).toBeLessThanOrEqual(12_000);
     expect(JSON.stringify(context.existingKnowledge).length + 100).toBeGreaterThan(12_000);
-    expect(kept.length + (context.existingKnowledgeOmitted ?? 0)).toBe(200);
-    expect(context.existingKnowledgeOmitted).toBeGreaterThan(0);
+    expect(context.existingKnowledgeOmitted).toEqual({ active: 200 - kept.length });
     expect(kept.every((title) => title.length <= 120)).toBe(true);
   });
 

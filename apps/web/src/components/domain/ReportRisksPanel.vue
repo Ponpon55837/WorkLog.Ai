@@ -36,11 +36,16 @@ const unverified = computed(() =>
     ),
 );
 
-/** The other risks: a verification one that only repeats the list above is left out. */
+/** The other risks: a verification one whose Sessions are all in the list above is left out. */
 const reminders = computed(() => {
   const listed = new Set(unverified.value.map(({ session }) => session.id));
   return report.risks
-    .filter((risk) => risk.kind !== "verification" || risk.sourceSessionIds.some((id) => !listed.has(id)))
+    .filter(
+      ({ kind, sourceSessionCount, sourceSessionIds }) =>
+        kind !== "verification" ||
+        sourceSessionCount > sourceSessionIds.length ||
+        sourceSessionIds.some((id) => !listed.has(id)),
+    )
     .map((risk) => reportReminder(risk, sessionsById.value));
 });
 
@@ -191,7 +196,7 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
       <div role="list" :aria-label="t('reports.reportRisksList')">
         <div v-for="reminder in reminders" :key="reminder.key" role="listitem">
           <UiBoxRow
-            clickable
+            :clickable="reminder.sessionIds.length > 0"
             :title="reminder.title"
             :meta="reminder.detail || undefined"
             @select="emit('open-report-session', reminder.sessionIds[0])"

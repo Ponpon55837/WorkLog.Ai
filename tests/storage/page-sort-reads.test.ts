@@ -21,7 +21,7 @@ describe("page reads in index order", () => {
     const context = read();
     if (context.outcome !== "knowledge_candidate_context") throw new Error("Expected a context.");
     // 401 active titles, 300 read; the character cap may leave out more of those read.
-    expect(context.existingKnowledgeOmitted).toBeGreaterThanOrEqual(101);
+    expect(context.existingKnowledgeOmitted?.active).toBeGreaterThanOrEqual(101);
     expect(context.existingKnowledge.active?.gotcha?.slice(0, 2)).toEqual(["Template rule", "Window rule 399"]);
     const list = () => f.store.searchKnowledge({ projectId: owner.id, page: 1, pageSize: 20 });
     expect(sortedRowsOf(f, list)).toBe(0);

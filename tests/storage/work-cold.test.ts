@@ -178,7 +178,7 @@ const CACHES = [
 /** What of a held value is read from the data: a window also holds what was worked out of it, more with every read. */
 function readOf(value: unknown): unknown {
   const { window } = (value ?? {}) as Partial<KeptWindow>;
-  return window ? [window.sessions, window.truncated, window.lists.map((list) => list.files())] : value;
+  return window ? [window.sessions, window.lists.map((list) => list.files())] : value;
 }
 
 const shown = (value: unknown): string => inspect(value, { depth: null, sorted: true });

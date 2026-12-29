@@ -43,7 +43,6 @@ interface MarkdownParams {
   timeZone: { value: string };
   coverageHeading: void;
   currentCut: void;
-  previousCut: void;
   listed: { shown: number; total: number };
   coverageRule: void;
   summaryHeading: void;
@@ -89,7 +88,6 @@ interface MarkdownParams {
   projectsHeading: void;
   noProjects: void;
   project: void;
-  sourceSessions: void;
   evidenceHeading: void;
   noEvidence: void;
   sourceIds: { ids: readonly string[] };
@@ -144,7 +142,7 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
   },
 };
 
-/** A data risk is a code and the Sessions it names; `count` is their number. */
+/** `count`: every Session of the period the risk holds for. */
 export const REPORT_RISK_TEXT: Record<ReportRiskCode, { kind: ReportInsightKind; wording: Worded<{ count: number }> }> =
   {
     not_supplied: {
@@ -335,12 +333,8 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () => "Data coverage",
   },
   currentCut: {
-    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，部分資料未納入報告。",
-    "en-US": () => "More than 200 Sessions match this period, so the report leaves some data out.",
-  },
-  previousCut: {
-    "zh-TW": () => "比較期間符合條件的 Session 超過 200 筆，部分資料未納入比較。",
-    "en-US": () => "More than 200 Sessions match the previous period, so the comparison leaves some data out.",
+    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，Session 清單只列出最新 200 筆。",
+    "en-US": () => "More than 200 Sessions match this period, so the Session list holds the newest 200 only.",
   },
   listed: {
     "zh-TW": ({ shown, total }) => `Session 明細：顯示 ${shown}／共 ${total}。`,
@@ -348,9 +342,9 @@ export const REPORT_MARKDOWN_TEXT: {
   },
   coverageRule: {
     "zh-TW": () =>
-      "期間摘要、上一期比較、專案分布、verification 統計、趨勢與時段涵蓋整個期間；完成事項、風險、決策與來源證據只依列出的 Session 計算。",
+      "期間摘要、上一期比較、專案分布、verification 統計、風險、趨勢與時段涵蓋整個期間；完成事項、決策與來源證據只依列出的 Session 計算。",
     "en-US": () =>
-      "The period summary, comparison, project distribution, verification counts, trend and time slots cover the whole period; completed work, risks, decisions and source evidence come from the listed Sessions only.",
+      "The period summary, comparison, project distribution, verification counts, risks, trend and time slots cover the whole period; completed work, decisions and source evidence come from the listed Sessions only.",
   },
   summaryHeading: {
     "zh-TW": () => "期間摘要",
@@ -526,10 +520,6 @@ export const REPORT_MARKDOWN_TEXT: {
   project: {
     "zh-TW": () => "專案",
     "en-US": () => "Project",
-  },
-  sourceSessions: {
-    "zh-TW": () => "Source sessions",
-    "en-US": () => "Source sessions",
   },
   evidenceHeading: {
     "zh-TW": () => "來源證據",

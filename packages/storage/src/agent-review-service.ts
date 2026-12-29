@@ -6,7 +6,6 @@ import {
   AGENT_ANSWER_CHARACTERS,
   SERVER_STATUS_RESERVE,
   KEYSET_CURSOR_SHAPES,
-  WIDEST_INTEGER,
   addedLength,
   answerFrameLength,
   clipToJsonWidth,
@@ -41,10 +40,12 @@ import type {
   AgentReviewVerdictResult,
   AgentReviewedKnowledge,
   AgentReviewedKnowledgeListResult,
+  ExistingKnowledgeOmitted,
   AgentReviewedKnowledgeQuery,
   CancelAgentReviewRequestResult,
   CreateAgentReviewRequestInput,
   CreateAgentReviewRequestResult,
+  KnowledgeCandidateOverlap,
   KnowledgeRecord,
   KnowledgeStatus,
   AgentReviewFailure,
@@ -67,6 +68,7 @@ import {
   CANDIDATE_SELECT,
   capExistingKnowledge,
   loadExistingKnowledge,
+  WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
   sourceBlocksAcceptance,
@@ -279,6 +281,15 @@ interface BuiltItem {
   cut?: true;
 }
 
+/** What each decision of a request overlaps, by position, and how far the comparison got. */
+interface DecisionOverlaps {
+  hints: ReadonlyMap<number, KnowledgeCandidateOverlap[]>;
+  scan: ScanCompleteness;
+}
+
+/** Made for the first decision of a page that asks, and shared by the page's batches. */
+type DecisionOverlapsOnce = () => DecisionOverlaps;
+
 const ITEM_TABLES: Record<AgentReviewItemKind, string> = {
   knowledge: "knowledge",
   decision: "session_decisions",
@@ -325,6 +336,11 @@ const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
   " laterSessions 的工作記錄，不可只因檔案改過就封存。理由要具體，證據不足的項目不提交，留給使用者。" +
   "已有結果、stale 或已被審查的項目不需處理。verdict 直接生效，使用者之後可以推翻。";
+
+function omittedTitles(omitted: ExistingKnowledgeOmitted = {}): number {
+  return Object.values(omitted).reduce((sum, count) => sum + count, 0);
+}
+
 /**
  * The requests `from` reads (alias `r`), with their project's name by its key. Joined to `projects` without names, the
  * statistics chose which side drove.
@@ -1167,6 +1183,8 @@ export class AgentReviewService {
         ),
       }) satisfies ContextResult;
     const staleness = stalenessOnce(this.db, [request.projectId]);
+    let compared: DecisionOverlaps | undefined;
+    const decisionOverlaps: DecisionOverlapsOnce = () => (compared ??= this.decisionOverlaps(request));
     const built = new Map<number, BuiltItem>();
     const sessions = new Map<string, AgentReviewSessionContext>();
     const shown = new Set<string>();
@@ -1174,7 +1192,7 @@ export class AgentReviewService {
     // R, the same on every page: what a row (an item and the excerpt it cites) has beside a frame without titles.
     const room =
       answer.capacity -
-      frameWidth(framed({ existingKnowledgeOmitted: WIDEST_INTEGER })) -
+      frameWidth(framed({ existingKnowledgeOmitted: WIDEST_KNOWLEDGE_OMITTED })) -
       addedLength({ existingKnowledge: {} }) -
       1;
     const excerptWidth = ({ sessionIds }: BuiltItem) =>
@@ -1187,7 +1205,7 @@ export class AgentReviewService {
         )
         .all(request.id, position, batch) as ItemRow[];
       batch *= 2;
-      this.buildItems(request, rows, staleness, built, sessions);
+      this.buildItems(request, rows, { staleness, decisionOverlaps }, built, sessions);
       for (const row of answer.fit ? rows : []) {
         const entry = built.get(row.position)!;
         const item = answer.fit!(entry.item, room - excerptWidth(entry));
@@ -1203,9 +1221,10 @@ export class AgentReviewService {
       const [first] = built.values();
       if (first) titles = Math.min(titles, room - serializedLength(first.item) - excerptWidth(first));
     }
-    const capped = existing && capExistingKnowledge(existing.entries, existing.omitted, titles);
-    const known = capped ? { existingKnowledge: capped.existingKnowledge } : undefined;
-    const omitted = capped && capped.omitted > 0 ? { existingKnowledgeOmitted: capped.omitted } : {};
+    const { existingKnowledge, ...omitted }: Partial<ReturnType<typeof capExistingKnowledge>> = existing
+      ? capExistingKnowledge(existing, titles)
+      : {};
+    const known = existingKnowledge && { existingKnowledge };
     const frame = framed({ ...known, ...omitted });
     const weigh = (row: Pick<ItemRow, "position">): number => {
       if (!built.has(row.position)) build(row.position);
@@ -1243,7 +1262,7 @@ export class AgentReviewService {
       items,
       sessions: pageSessions,
       truncated:
-        (capped !== undefined && capped.omitted > existing!.omitted) ||
+        omittedTitles(omitted.existingKnowledgeOmitted) > omittedTitles(existing?.omitted) ||
         taken.some((entry) => entry.cut) ||
         items.some(
           (item) => item.textTruncated || item.titleTruncated || item.bodyTruncated || item.rationaleTruncated,
@@ -1270,7 +1289,7 @@ export class AgentReviewService {
   private buildItems(
     request: AgentReviewRequest,
     itemRows: readonly ItemRow[],
-    staleness: StalenessOnce,
+    { staleness, decisionOverlaps }: { staleness: StalenessOnce; decisionOverlaps: DecisionOverlapsOnce },
     built: Map<number, BuiltItem>,
     sessionContexts: Map<string, AgentReviewSessionContext>,
   ): void {
@@ -1296,12 +1315,6 @@ export class AgentReviewService {
       if (context) sessionContexts.set(id, context);
     }
 
-    const openDecisions = openIndexes.filter((index) => itemRows[index]!.item_kind === "decision");
-    const { overlaps: decisionHints, scan: decisionScan } = findKnowledgeCandidateOverlaps(
-      this.db,
-      { projectId: request.projectId, requestId: request.id, createdAtOrBefore: nowIso() },
-      openDecisions.map((index) => ({ title: rows.decisions.get(itemRows[index]!.item_id)!.text, body: "" })),
-    );
     const openCandidates = openIndexes.filter((index) => itemRows[index]!.item_kind === "candidate");
     const candidateHints = resolveStoredOverlaps(
       this.db,
@@ -1320,7 +1333,6 @@ export class AgentReviewService {
     const scopeScans = new Map(
       overlapScansOf(this.db, candidateScopes).map((scan, index) => [[...new Set(scopeKeys)][index]!, scan]),
     );
-    const decisionHintByIndex = new Map(openDecisions.map((index, position) => [index, decisionHints[position] ?? []]));
     const candidateByIndex = new Map(
       openCandidates.map((index, position) => [
         index,
@@ -1352,14 +1364,15 @@ export class AgentReviewService {
         const sourceSessionId =
           item.source_session_id && sessionContexts.has(item.source_session_id) ? item.source_session_id : undefined;
         if (item.item_kind === "decision") {
+          const { hints, scan } = decisionOverlaps();
           result = entry(
             {
               ...base,
               ...(sourceSessionId ? { sourceSessionId } : {}),
               text: rows.decisions.get(item.item_id)!.text,
-              overlaps: decisionHintByIndex.get(index) ?? [],
+              overlaps: hints.get(item.position) ?? [],
             },
-            [decisionScan],
+            [scan],
           );
         } else {
           const candidate = rows.candidates.get(item.item_id)!;
@@ -1385,6 +1398,26 @@ export class AgentReviewService {
       }
       built.set(item.position, result);
     });
+  }
+
+  /**
+   * What the request's decisions overlap. All of them at once (at most `MAX_SNAPSHOT_ITEMS`), as a
+   * comparison reads every record in scope however few decisions ask.
+   */
+  private decisionOverlaps(request: AgentReviewRequest): DecisionOverlaps {
+    const decisions = this.db
+      .prepare(
+        `SELECT i.position, d.text FROM ${SNAPSHOT_ITEMS}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_session_decisions_1", "d")} ON d.id = i.item_id
+         WHERE i.request_id = ? AND i.item_kind = 'decision'`,
+      )
+      .all(request.id) as Array<{ position: number; text: string }>;
+    const { overlaps, scan } = findKnowledgeCandidateOverlaps(
+      this.db,
+      { projectId: request.projectId, requestId: request.id, createdAtOrBefore: nowIso() },
+      decisions.map(({ text }) => ({ title: text, body: "" })),
+    );
+    return { hints: new Map(decisions.map(({ position }, index) => [position, overlaps[index]!])), scan };
   }
 
   private knowledgeContext(

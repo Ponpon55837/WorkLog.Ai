@@ -40,7 +40,7 @@ function respond({ url, method }: StoreRequest): unknown {
         outcome: "report",
         period: "week",
         range: { from: "2031-01-06", to: "2031-01-12" },
-        sessionTruncation: { currentPeriod: false, previousPeriod: false },
+        sessionTruncation: { currentPeriod: false },
         evidence: [],
       };
     }

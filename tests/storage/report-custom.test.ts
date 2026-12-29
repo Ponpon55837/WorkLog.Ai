@@ -115,7 +115,7 @@ describe("custom-range reports", () => {
     expect(exported.outcome === "report_export" ? exported.content : "").toContain("報告類型：自訂期間");
   });
 
-  it("marks current and comparison periods when they exceed the 200-session report limit", () => {
+  it("marks the period, not the comparison period, when it exceeds the 200-session report limit", () => {
     const { store, finalize } = setup();
     for (let index = 0; index < 200; index += 1) {
       finalize(`previous-${index}`, "2030-01-01T12:00:00.000Z");
@@ -129,7 +129,7 @@ describe("custom-range reports", () => {
       throw new Error("Expected a current-period report");
     }
     expect(currentReport.sessions).toHaveLength(200);
-    expect(currentReport.sessionTruncation).toEqual({ currentPeriod: true, previousPeriod: false });
+    expect(currentReport.sessionTruncation).toEqual({ currentPeriod: true });
     expect(currentReport.completeness).toEqual({
       state: "partial",
       reason: "scan_window",
@@ -170,12 +170,12 @@ describe("custom-range reports", () => {
       to: "2030-01-02",
       format: "markdown",
     });
-    expect(markdown.outcome === "report_export" ? markdown.content : "").toContain("部分資料未納入報告");
+    expect(markdown.outcome === "report_export" ? markdown.content : "").toContain("Session 清單只列出最新 200 筆");
 
     const followingReport = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-03", to: "2030-01-03" });
     expect(followingReport).toMatchObject({
       outcome: "report",
-      sessionTruncation: { currentPeriod: false, previousPeriod: true },
+      sessionTruncation: { currentPeriod: false },
       completeness: { state: "complete" },
       comparison: { sessions: { current: 0, previous: 201 } },
     });

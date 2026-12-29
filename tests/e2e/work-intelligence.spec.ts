@@ -4374,9 +4374,9 @@ test.describe("Work Intelligence browser regression", () => {
       const reportResponse = await request.get(`/api/reports?from=${from}&to=${to}`);
       expect(reportResponse.ok()).toBeTruthy();
       const report = (await reportResponse.json()) as {
-        sessionTruncation: { currentPeriod: boolean; previousPeriod: boolean };
+        sessionTruncation: { currentPeriod: boolean };
       };
-      expect(report.sessionTruncation).toEqual({ currentPeriod: true, previousPeriod: false });
+      expect(report.sessionTruncation).toEqual({ currentPeriod: true });
 
       await page.goto(`/reports?period=custom&from=${from}&to=${to}`);
       const notice = page.getByTestId("report-session-truncation");

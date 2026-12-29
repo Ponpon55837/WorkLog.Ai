@@ -1177,12 +1177,13 @@ export type KnowledgeStalenessReason = (typeof KNOWLEDGE_STALENESS_REASONS)[numb
 export interface KnowledgeAppliesToBreadth {
   /** Touching Sessions divided by `sessions`, rounded to 3 decimals. */
   share: number;
-  /** The Sessions compared: the project's newest (up to 200) with 1-20 changed files, not only later ones. */
+  /** The Sessions compared: the project's newest (up to `windowLimit`) with 1-20 changed files, not only later ones. */
   sessions: number;
+  /** How many of the newest the share is of by definition: more in the project do not make it a cut answer. */
+  windowLimit: number;
 }
 
 export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
-  truncated: boolean;
   broad: boolean;
 }
 
@@ -1813,6 +1814,7 @@ export interface ReportProjectSummary {
   projectName: string;
   sessionCount: number;
   eventCount: number;
+  /** The project's Sessions among the listed ones; `sessionCount` counts all of the period's. */
   sourceSessionIds: string[];
 }
 
@@ -1848,6 +1850,8 @@ export interface ReportInsight {
   kind: ReportInsightKind;
   label: string;
   detail: string;
+  /** Every Session of the period the insight counts; `sourceSessionIds` names those among the listed ones. */
+  sourceSessionCount: number;
   sourceSessionIds: string[];
 }
 
@@ -1920,10 +1924,9 @@ export interface WorkReport {
   periodSummary: string;
   sourceSessionIds: string[];
   sessions: WorkSessionRecord[];
-  /** Legacy for the Web: `currentPeriod` is derived from `completeness`; `previousPeriod` compares the count only. */
+  /** Legacy for the Web, derived from `completeness`. */
   sessionTruncation: {
     currentPeriod: boolean;
-    previousPeriod: boolean;
   };
   /** Partial (window report.sessions) when the period has more Sessions than the listed newest 200. */
   completeness: ScanCompleteness;
@@ -3432,6 +3435,9 @@ export type ExistingKnowledge = Partial<
   Record<"active" | "forked" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
 >;
 
+/** How many titles `existingKnowledge` leaves out, by status, only where some are; those on a fork count as active. */
+export type ExistingKnowledgeOmitted = Partial<Record<Exclude<keyof ExistingKnowledge, "forked">, number>>;
+
 /** A candidate request as its context gives it: sources counted, an id too wide for an answer marked, names cut. */
 export type KnowledgeCandidateContextRequest = Omit<
   CountedSources<KnowledgeCandidateRequest>,
@@ -3459,7 +3465,7 @@ export interface KnowledgeCandidateContext {
   omittedWorkSummarySections: Array<"scope" | "verification">;
   sessionReadWith: "work_get_session";
   existingKnowledge: ExistingKnowledge;
-  existingKnowledgeOmitted?: number;
+  existingKnowledgeOmitted?: ExistingKnowledgeOmitted;
 }
 
 export interface KnowledgeCandidateOverlap {
@@ -3517,7 +3523,7 @@ export type SubmitKnowledgeCandidatesResult =
       candidates: KnowledgeCandidate[];
       /** Sent candidates not stored because their source Session was void, or no longer in the project, at the write. */
       skippedCandidates?: SkippedKnowledgeCandidate[];
-      /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551, window `candidates.overlap`); `overlaps` is then not exhaustive. */
+      /** Partial when the overlap check stopped at its work budget (window `candidates.overlap`); `overlaps` is then not exhaustive. */
       completeness: Completeness;
       redactions?: RedactionSummary;
       next?: { requestId: string; sourceSessions: number; remaining: KnowledgeCandidateBacklogCounts };
@@ -3617,8 +3623,14 @@ export interface KnowledgePageRecord {
   readFrom?: "start" | "unknown" | { completedAt: string; sessionId: string };
 }
 
-/** Sessions a read left out on purpose; a count appears only when there are any. */
+/** Sessions a read left out; a count appears only when there are any, and each is exact. */
 export interface KnowledgePageNotListed {
+  /** New and late Sessions that did not fit. They stay new, so the read after a save or a mark lists them. */
+  waiting?: number;
+  /** Cited sources that need a check and did not fit. */
+  changedSources?: number;
+  /** Older than those the read for a requested rewrite of a written page shows. */
+  older?: number;
   /** Passed by the review progress and left out: no file or link with a source, and every section has sources to judge by. */
   confirmedUnrelated?: number;
   /** The same, where a cited Session has no file list, so whether they relate is not established. */
@@ -3782,7 +3794,7 @@ export interface KnowledgePageContext {
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
   omittedSessionFields: Array<"summary" | "workSummary.scope" | "workSummary.verification">;
   sessionReadWith: "work_get_session";
-  truncated: boolean;
+  completeness: Completeness;
   reviewToken: string;
   size?: KnowledgePageSize;
   splitSuggestion?: KnowledgePageSplitSuggestion;
@@ -3832,7 +3844,7 @@ export interface KnowledgePageReviewContext {
   checkedThroughCandidate?: string;
   omittedSessionFields: KnowledgePageContext["omittedSessionFields"];
   sessionReadWith: "work_get_session";
-  truncated: boolean;
+  completeness: Completeness;
   reviewToken: string;
   readFullWith: string;
   emptyPageHint?: string;
@@ -4742,12 +4754,12 @@ export interface AgentReviewContext {
   sessions: AgentReviewSessionContext[];
   /** On the first page only (a read without a cursor). */
   existingKnowledge?: ExistingKnowledge;
-  existingKnowledgeOmitted?: number;
+  existingKnowledgeOmitted?: ExistingKnowledgeOmitted;
   truncated: boolean;
   hint: string;
   /**
    * Partial with `nextCursor` while the snapshot goes on past this page; `unresumable` when an overlap comparison of this
-   * page (live for decisions, at submission for candidates) left records unread (#551, window `candidates.overlap`).
+   * page (live for decisions, at submission for candidates) stopped at its work budget (window `candidates.overlap`).
    */
   completeness: Completeness;
 }

@@ -81,13 +81,13 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_record_knowledge: {
-        knowledge_recorded: 979,
+        knowledge_recorded: 983,
         idempotency_conflict: 176,
         not_found: 233,
         rejected: 684,
         skipped: 253,
       },
-      work_update_knowledge: { knowledge_updated: 960, rejected: 797, not_found: 233, skipped: 253 },
+      work_update_knowledge: { knowledge_updated: 964, rejected: 797, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
       expect(Math.max(...Object.values(outcomes))).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
@@ -273,7 +273,7 @@ describe("Knowledge", () => {
     knowledge,
     warnings: WARNINGS.map(() => IMPORTED),
     warningCodes: [...WARNINGS],
-    appliesToBreadth: { share: 0.123, sessions: MOST, truncated: false, broad: false },
+    appliesToBreadth: { share: 0.123, sessions: MOST, windowLimit: MOST, broad: false },
     redactions: EVERY_KIND,
   };
   const receiptOf = {

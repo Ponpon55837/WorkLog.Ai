@@ -108,7 +108,7 @@ function openBucket(index: number): void {
       </div>
       <div v-if="report.sessions.length > dayLimit">
         <UiButton variant="invisible" size="sm" @click="emit('showAll')">
-          {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+          {{ t("reports.seeAllSessionsInRaw", { length: report.totals.sessions }) }}
         </UiButton>
       </div>
     </ReportSection>

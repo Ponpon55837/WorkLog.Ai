@@ -80,7 +80,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `appliesTo` 比對（寬鬆搜尋、檔案歷史、`knowledgeToReview` 第一階段） | 20 路徑 × 1,000 字元 | 只讀與查詢路徑有共同鍵的 Knowledge（`knowledge_applies`，見下），不限筆數；讀入的項目不論筆數、長度、萬用字元數都比對 | 每個字元操作計費，20M 單位加上每一列一般成本的 3 倍；JSON 解析 4 單位／字元；`completeness`（`session_paths` 未追平為 `pending`，預算用完為 `knowledge.appliesTo.match`）／`knowledgeToReviewTruncated` |
 | `knowledgeToReview` 第二階段（讓它開始可能過時的那次 Session） | 本次 changed files | 只讀 `knowledge_waiting` 裡最近改動正是這次 Session、而且之前沒有其他改動的 Knowledge（以索引取得） | 每筆只與本次 changed files 比對；完全相符的滿 3 筆就停止讀取。比對共用一份 20M 單位的預算；預算用完或路徑投影未追平時回 `knowledgeToReviewTruncated` |
 | 過時判斷（寫入時存好最近一次改動） | —（儲存資料對儲存資料） | 同上 | 路徑投影的 `knowledge_waiting` 每筆 Knowledge 一列。Session 進來時只比對與其路徑有共同鍵的 Knowledge；Session 離開、`appliesTo`、專案名稱或位置改變時，同一毫秒的改動以寫進這個資料庫的先後（`walk_seq`）決定誰是最近一次；`walk_seq` 不匯出，匯入檔依 id 排列，所以匯出再匯入後，同一毫秒的幾次改動裡顯示的可能換成另一個 Session，原因、時間與基準都不變。失去最近改動的 Knowledge 留到批次結尾（投影的 `finish`），每個專案一起在一次由新到舊的走訪裡重找，最多走完專案的不同路徑。編譯樣式只在有共同鍵時才做。清單與提示只讀這一列；單獨打開一筆才逐一讀取之後的 Session |
-| 送出 Knowledge 候選時的重疊提示（`work_submit_knowledge_candidates`、REST 候選送出） | 本次送出的候選 | 同專案最新 1,000 筆 Knowledge 與 1,000 筆候選，內文各取前 4,000 字元 | 每筆既有記錄只斷詞一次；筆數與每筆長度都有上限，不另設預算；只寫提示，不改其他資料 |
+| 送出 Knowledge 候選時的重疊提示（`work_submit_knowledge_candidates`、REST 候選送出） | 本次送出的候選 | 同專案範圍內的全部 Knowledge 與候選，內文各取前 4,000 字元 | 在寫入鎖之外比對；每筆既有記錄只讀取並斷詞一次，由所有候選共用，記憶體是一筆的大小；成本隨筆數成長，以比對的位元組總數（134,217,728）為上限，超過回 `work_budget`；只寫提示，不改其他資料 |
 | finalize／context 的相關未結項（`relatedPending`） | 24 詞、20 路徑 | 範圍內全部 pending 項目，`total` 是實際數字；來源 Session 的標題、摘要前 2,000 字與 changed files 每個 Session 只讀、只算一次 | 每筆項目成本固定（文字一次掃描，與詞數無關），總量隨筆數線性；changed files 大於讀入上限（約 1.2 MB）的 Session 不比對路徑，`completeness`（`outstanding.changedFiles`） |
 | FTS `MATCH`（recall、search、寬鬆搜尋） | 32 個 token | 索引驅動 | 與符合文件數成正比，不隨儲存文字長度重試 |
 | 回傳記錄的 JSON 欄位解析、metadata backfill 預覽、圖譜、時間軸、熱點 | 分頁或日期範圍 | 與合法歷史筆數成正比 | 未另設預算；見 1.6.27 發行說明「未納入」 |
@@ -102,18 +102,19 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 唯一不讀的是大於讀入上限 `MAX_STORED_APPLIES_TO_JSON_BYTES` 的列：匯入把每一列遮蔽、緊湊化，重複到遮蔽不再改變（不動點，實測最多三輪才穩定，上限 8 輪，沒有穩定的列整份拒絕），再對這個要存下的值檢查：每個值不超過 2,000,000 字元、報告排版設定（`report_presentations.state_json`）通過它的格式檢查、appliesTo 的結構上限（100 項、每項 4,096 字元；在這個上限內的緊湊清單一定低於讀入上限），所以匯入存下的每一列匯出後都能再匯入，也都讀得進來（遮蔽讓值變長，所以這些檢查放在遮蔽之後；檔案原值上的 2,000,000 字元檢查仍保留，它是遮蔽輸入的資源界線）；寫入的清單最多 30 項 × 1,000 字元，遮蔽後超過 4,096 字元的一項只存它的第一個遮蔽標記（`storableAppliesTo`），所以也在讀入上限內；只有手改的資料庫或舊版匯入的列會超過。匯入的拒絕界線必須不小於任何版本、任何寫入路徑能存下的最大值（2,000,000 字元、100 層巢狀與一列 32 MiB 由寫入套用同一組界線（#735）；200,000 列在匯出時拒絕，改用整份備份。1.8.0 之前的版本存下、超過界線的內容，匯出會一次列出）：Session 的變更檔清單沒有存放上限（metadata 的 merge 累加沒有總數），所以匯入只把它緊湊化、不另設上限；過時判定、相關未結項與 finalize 提示對大於讀入上限的清單不讀，分別以 unchecked、partial、未決表示，其他讀取仍整欄讀入（階段 2 的 `session_paths` 處理）。1.8.0 之前的寫入可能存下遮蔽後超過 4,096 字元的項目，這種列匯出後不能再匯入，編輯 `appliesTo` 後即可；大於讀入上限的列記在 `projection_skips`（`oversized`），讀取路徑的回應因此是 `pending`（`skipped`），finalize 的 `knowledgeToReview` 標為截斷。過時判定與 Web 列表不經過讀入上限，仍會讀這種列。Agent 審查的 `unchecked` 因此只剩比對預算用完一種原因。
 
 <!-- window-registry:start -->
+
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
 | `attention.list` | `attention-walk.ts` `ATTENTION_EXAMINE_LIMIT` | 5,000 | 精確 | 是 | 保留 |
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
-| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 4 |
+| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 精確 | 是 | 保留 |
 | `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |
 | `outstanding.changedFiles` | `applies-to-match.ts` `MAX_STORED_CHANGED_FILES_JSON_BYTES` | 1,200,602 | completeness | 否 | 保留 |
-| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 4，階段 1 加標記 |
+| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_BYTE_BUDGET` | 134,217,728 | completeness | 否 | 保留 |
 | `sessions.list.tests` | `session-repository.ts` `SESSION_EXAMINE_LIMIT` | 2,000 | 精確 | 是 | 保留 |
 | `thread.walk` | `query/link-candidates.ts` `LINK_CANDIDATE_METER` | 2,000 | completeness | 否 | 保留 |
 | `voidImpact.reports` | `void-impact.ts` `VOID_IMPACT_ROW_BYTES_BUDGET` | 104,857,600 / 40,000 | completeness | 否 | 保留 |
-| `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
+| `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 精確 | 否 | 保留 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
@@ -121,20 +122,21 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `context.supplementLinks` | `context-recall-service.ts` `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE` | 2 | completeness | 否 | 保留 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
-| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 4，階段 1 加標記 |
-| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 4 |
+| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 保留 |
+| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | completeness | 是 | 保留 |
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
+
 <!-- window-registry:end -->
 
 欄位說明：
 
 - **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
-- **可續讀**：呼叫端能否從視窗之後繼續讀。目前只有改用游標的圖譜與知識頁的「之後的 Session」可以。
+- **可續讀**：呼叫端能否從視窗之後繼續讀。「是」表示從停下的地方接著讀，每一筆只出現一次。
 - **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
-- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`candidates.existingTitleLists`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
 
 沒有列入登錄表的上限有三類：
 

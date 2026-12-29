@@ -809,7 +809,7 @@ describe("the breadth of what an answer flags", () => {
     const windows = new BreadthWindows(w.db);
     const asked = [...w.rules, saved.knowledge.id];
     const apart = newestChanges(w.db, asked);
-    expect(apart.get(saved.knowledge.id)!.appliesToBreadth).toEqual({ share: 1, sessions: 1 });
+    expect(apart.get(saved.knowledge.id)!.appliesToBreadth).toEqual({ share: 1, sessions: 1, windowLimit: 200 });
     expect([newestChanges(w.db, asked, windows), newestChanges(w.db, asked, windows)]).toEqual([apart, apart]);
     expect(windowReads(w.db, () => newestChanges(w.db, asked, windows))).toBe(0);
   });
@@ -827,7 +827,7 @@ describe("the breadth of what an answer flags", () => {
       appliesTo: ["elsewhere.ts"],
     });
     expect(saved).toMatchObject({
-      warnings: [expect.stringContaining("70% of this project's recent Sessions (43 with")],
+      warnings: [expect.stringContaining("70% of this project's newest Sessions (43 compared")],
     });
     buildProjections(w.store);
     if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");

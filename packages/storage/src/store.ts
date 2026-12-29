@@ -1804,6 +1804,7 @@ export class WorkIntelligenceStore {
           failed: hotspot.failedCount,
           notRun: hotspot.notRunCount,
         }),
+        sourceSessionCount: hotspot.sessionCount,
         sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
       }));
     return {

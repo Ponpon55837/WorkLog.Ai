@@ -170,10 +170,14 @@ function withRecordIds<T extends object, K extends keyof T & string>(
   return withShown(item, Object.fromEntries(ids)) as WithRecordIds<T, K>;
 }
 
-/** The source ids that an operation takes, at most `limit` of them, with the count of the others. */
-function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T, limit: number): BoundedSourceIds<T> {
+/** The source ids that an operation takes, at most `limit` of them, with how many of the item's `total` they leave out. */
+function boundSourceIds<T extends { sourceSessionIds: string[] }>(
+  item: T,
+  total: number,
+  limit: number,
+): BoundedSourceIds<T> {
   const taken = item.sourceSessionIds.filter((id) => !("idOmitted" in answerRecordId("id", id))).slice(0, limit);
-  const omitted = item.sourceSessionIds.length - taken.length;
+  const omitted = total - taken.length;
   return omitted === 0 ? item : { ...item, sourceSessionIds: taken, sourceSessionIdsOmittedCount: omitted };
 }
 
@@ -353,8 +357,10 @@ function shownBlock({ project, ...block }: ReportBlock, sourceIdLimit = Infinity
     ...block,
     ...(project ? { project: withRecordIds(project, "id") } : {}),
     decisions: block.decisions.map((item) => withRecordIds(item, "sessionId")),
-    risks: block.risks.map((item) => boundSourceIds(item, sourceIdLimit)),
-    projects: block.projects.map((item) => boundSourceIds(withRecordIds(item, "projectId"), sourceIdLimit)),
+    risks: block.risks.map((item) => boundSourceIds(item, item.sourceSessionCount, sourceIdLimit)),
+    projects: block.projects.map((item) =>
+      boundSourceIds(withRecordIds(item, "projectId"), item.sessionCount, sourceIdLimit),
+    ),
     trends: [...block.trends],
     agentAutonomousDecisions: {
       ...block.agentAutonomousDecisions,
