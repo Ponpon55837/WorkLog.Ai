@@ -126,7 +126,7 @@ test("counts the Sessions deleted by themselves the same with every project tick
 test("offers no choice for Sessions deleted by themselves, and says how many stay out", async ({ page }) => {
   const backups = await choose(page, exportThenDelete(["Hive"], []));
   await expect(backups.getByTestId("import-deleted-alone")).toHaveText(leftOut(1));
-  await expect(backups.getByRole("checkbox")).toHaveCount(0);
+  await expect(backups.getByTestId("import-put-back")).toHaveCount(0);
 });
 
 test("names the project already here that the records go to", async ({ page }) => {
