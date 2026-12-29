@@ -34,13 +34,13 @@ function readAsAgent(on: StackComputer, maxCharacters: number) {
       limit: 100,
       budget: {
         capacity: maxCharacters,
-        frame: (frame) => agentReportFrameLength(frame, maxCharacters),
+        frame: (frame) => agentReportFrameLength(frame, maxCharacters, on.store.sessionSources()),
         weigh: agentSourceWeight,
       },
       ...(cursor ? { cursor } : {}),
     });
     if (read.outcome !== "report_sources") throw new Error(read.outcome);
-    const page = toAgentReport(read, maxCharacters);
+    const page = toAgentReport(read, maxCharacters, on.store.sessionSources());
     pages.push(page);
     cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
   } while (cursor);

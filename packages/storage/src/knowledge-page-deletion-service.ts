@@ -57,6 +57,10 @@ export class KnowledgePageDeletionService {
         knowledgePageVersions: this.count("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", [
           page.id,
         ]),
+        knowledgePageUpdateRequests: this.count(
+          "SELECT COUNT(*) AS count FROM knowledge_page_update_requests WHERE page_id = ?",
+          [page.id],
+        ),
         attentionPreferences: this.count(
           "SELECT COUNT(*) AS count FROM attention_preferences WHERE project_id = ? AND kind = 'knowledge_page' AND source_id = ?",
           [page.project_id, page.id],

@@ -49,6 +49,7 @@ const deletionCounts: ProjectDeletionCounts = {
   agentReviewSubmissions: 0,
   knowledgePages: 0,
   knowledgePageVersions: 0,
+  knowledgePageUpdateRequests: 0,
   knowledgeFeedback: 0,
   sessionDiagrams: 0,
   searchChunks: 0,

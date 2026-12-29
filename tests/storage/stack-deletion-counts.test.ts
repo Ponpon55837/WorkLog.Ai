@@ -1,5 +1,5 @@
 // What a permanent deletion says it removed, against the rows it removed. The update requests of a page became rows of
-// their own (migration 94) and neither count names them. Remove `.fails` once they do.
+// their own (migration 94), and both counts name them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { holdClock } from "../helpers/page-request-world.js";
 import { StackComputer } from "../helpers/stack-history.js";
@@ -16,14 +16,14 @@ function twiceAsked(): { on: StackComputer; pageId: string } {
 }
 
 describe("the update requests a deletion takes along", () => {
-  it.fails("are counted when their page is deleted", () => {
+  it("are counted when their page is deleted", () => {
     const { on, pageId } = twiceAsked();
     const deleted = on.store.deleteKnowledgePage(pageId);
     expect(on.requests()).toEqual([]);
     expect("deletedCounts" in deleted && Object.values(deleted.deletedCounts)).toContain(2);
   });
 
-  it.fails("are counted when their project is deleted", () => {
+  it("are counted when their project is deleted", () => {
     const { on } = twiceAsked();
     const { deletedCounts } = on.store.deleteProject(on.projectId, "Orchard");
     expect(on.requests()).toEqual([]);
