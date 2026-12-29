@@ -95,6 +95,50 @@ describe("the diagrams of one record written on two computers", () => {
     expect(bringIn(a, exportOf(b)).writesData).toBe(false);
   });
 
+  it("are the ones drawn later where the record says the same", () => {
+    const a = firstComputer();
+    const b = nextComputer(a);
+    const drawn = (name: string) => {
+      const drawing = { ...diagram("Drawing"), source: source(name) };
+      const result = a.f.store.finalizeSession({
+        projectRoot: a.root,
+        idempotencyKey: KEY,
+        title: "Title",
+        summary: "Summary.",
+        completedAt: "2026-03-02T09:00:00.000Z",
+        verification: { status: "in_progress" },
+        diagrams: [drawing],
+      });
+      return finalizedId(result);
+    };
+    const sourceOn = (on: Computer) => String(on.f.db.prepare("SELECT source FROM session_diagrams").get()!.source);
+    drawn("first");
+    bringIn(b, exportOf(a));
+    drawn("second");
+    expect(sourceOn(a)).toContain(`"second"`);
+    expect(bringIn(b, exportOf(a)).conflictGroups).toEqual([]);
+    expect(sourceOn(b)).toBe(sourceOn(a));
+    expect(bringIn(b, exportOf(a)).writesData).toBe(false);
+  });
+
+  it("are asked about where both computers drew another one for a record that says the same", () => {
+    const a = firstComputer();
+    const b = nextComputer(a);
+    const id = finalizeWith(a, "alike", ["s"]);
+    bringIn(b, exportOf(a));
+    for (const [on, name] of [[a, "on A"] as const, [b, "on B"] as const]) {
+      on.f.db.prepare("UPDATE session_diagrams SET source = ? WHERE session_id = ?").run(source(name), id);
+    }
+    const sourceOn = (on: Computer) => on.f.db.prepare("SELECT source FROM session_diagrams").all();
+    for (const [to, from, here] of [[b, a, "on B"] as const, [a, b, "on A"] as const]) {
+      const { conflictGroups } = bringIn(to, exportOf(from));
+      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([
+        ["session_diagrams", "both_changed"],
+      ]);
+      expect(sourceOn(to)).toEqual([{ source: source(here) }]);
+    }
+  });
+
   it("stay with each computer's text where both completed the record without knowing it", () => {
     const [a, b, id] = started(["s"]);
     finalizeWith(a, "on A", ["a1", "a2"]);

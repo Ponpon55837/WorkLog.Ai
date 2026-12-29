@@ -48,9 +48,11 @@ function localSets(db: DatabaseSync, sessionIds: readonly string[]): Map<string,
  *
  *   the file's Session won     it replaces the local copy; every local row of the set without a copy in the file goes
  *   the two are the same       a row missing here comes in, unless another row holds its place
- *   the local Session stays    the local set stays
+ *   the local Session stays    the local set stays: no row of the file comes in
  *
- * A copy that is here is left to the counts of its own changes, where the file's Session won or it says the same. A row the import refuses replaces none. O(m) for m rows.
+ * A row that both sides hold stands by the counts of its own changes. Only where the Session is listed for a person does
+ * the local copy stay unasked: its drawings are part of that question. A row the import refuses replaces none. O(m) for
+ * m rows.
  */
 export function planDiagramSets(
   db: DatabaseSync,
@@ -78,7 +80,7 @@ export function planDiagramSets(
     }
     if (stored) {
       const file = hydrateRow(row);
-      if (outcome !== "update" && CONTENT.some((column) => file[column] !== stored[column])) keepIds.add(id);
+      if (outcome === "conflict" && CONTENT.some((column) => file[column] !== stored[column])) keepIds.add(id);
     } else if (outcome !== "update" && (outcome !== "skip" || set.ids.has(row.idempotency_key))) {
       keepIds.add(id);
     }

@@ -186,6 +186,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A diagram drawn again by the same finalize reaches the other computer, or is listed, where the Session itself says the same on both; an import kept the older drawing without a word (#659). / 同一次收尾換了圖表而工作紀錄的內容沒有變時，新的圖表會傳到另一台，分不出先後時列出來；以前匯入會無聲留下舊的圖表（#659）。
 - When two computers archived opposite versions of one Knowledge item that both had replaced, an import now sees it in either order and leaves the whole family alone until you decide (#659). An item that only a newer version hid used to count as someone's decision against the other computer. / 兩台電腦各自封存了同一筆知識的不同取代版本時，現在不論誰先匯入都看得出來，整組先不動，等你決定（#659）。以前，只是被較新版本蓋住的項目，也會被當成有人反對另一台的決定。
 - Saving a Knowledge item in the app sends its status only when it was changed there (#659). Editing the text of an item that a newer version hides no longer archives it for good. / 在 App 儲存知識時，只有改過狀態才會送出狀態（#659）：修改被較新版本蓋住的項目，不會再把它真的封存。
 - Two computers that used one `idempotencyKey` for different work both keep their record after an import, whichever file comes first (#659). A finalize whose key does not say which record it means is asked about with a list of candidates and writes nothing; the same call sent again is still answered with its record, and work deleted for good does not come back through a resend. A key that begins with `record:` cannot be chosen for new work.
