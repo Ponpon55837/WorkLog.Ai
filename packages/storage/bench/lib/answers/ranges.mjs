@@ -157,6 +157,39 @@ const dayAfterCount = (db, end, projectId) =>
   );
 
 /**
+ * The last row of the index the totals of each day are sought in: a project's live Sessions from new to old (`at`), then
+ * its voided ones (no `at`). A day before it, or of a project after it, is sought past the end.
+ * @param {DatabaseSync} db
+ */
+const endOfIndex = (db) =>
+  /** @type {{ project: string, at: string | null }} */ (
+    db
+      .prepare(
+        `SELECT project_id AS project, CASE WHEN voided_at IS NULL THEN completed_at END AS at FROM sessions
+         ORDER BY project_id DESC, voided_at DESC, completed_at LIMIT 1`,
+      )
+      .get()
+  );
+
+/**
+ * How many days of the projects of a range are sought before the end of that index.
+ * @param {DatabaseSync} db
+ * @param {{ start: string, days: number, projectId?: string }} range
+ */
+function foundDayCount(db, { start, days, projectId }) {
+  const last = endOfIndex(db);
+  const inScope = (/** @type {string} */ compared) =>
+    countOf(
+      db,
+      `SELECT COUNT(*) FROM projects WHERE id ${compared} ?1 AND id ${projectId === undefined ? `IN ${TRACKED}` : "= ?2"}`,
+      last.project,
+      ...(projectId === undefined ? [] : [projectId]),
+    );
+  const before = last.at === null ? 0 : Math.max(0, Math.floor((Date.parse(last.at) - Date.parse(start)) / DAY_MS));
+  return inScope("<") * days + inScope("=") * Math.max(0, days - before);
+}
+
+/**
  * What the first page of a timeline and the totals of its range are made of.
  * @param {DatabaseSync} db
  * @param {TimelineQuestion} question
@@ -179,6 +212,7 @@ function timelineFacts(db, question) {
     namedProjects: question.projectId === undefined ? projects : 0,
     days,
     projectDays: projects * days,
+    foundDays: foundDayCount(db, { start, days, projectId: question.projectId }),
     sessions: inRange.length,
     dataDays: new Set(inRange.map(({ at }) => at.slice(0, 10))).size,
     dayAfter: dayAfterCount(db, end, question.projectId),
@@ -389,7 +423,7 @@ export function rangeStoreReads(store) {
  * @param {AnswerControls} controls
  * @returns {Record<string, AnswerShape[]>}
  */
-export function rangeShapes(store, refs, { days, judged }) {
+export function rangeShapes(store, refs, { days, empty, judged }) {
   const [, second, , , , , , , small] = refs.projects;
   const march = { from: "2026-03-01", to: "2026-03-31" };
   const timelines = [
@@ -405,6 +439,7 @@ export function rangeShapes(store, refs, { days, judged }) {
     { shape: "a month of feedback", ...timeline(store, { from: "2022-12-01", to: "2022-12-31", projectId: small.id }) },
     { shape: "the control Sessions", ...timeline(store, { from: days.broad, to: days.passed }) },
     { shape: "no Session", ...timeline(store, { from: "2030-01-01", to: "2030-01-31" }) },
+    { shape: "a project without Sessions", ...timeline(store, { ...march, projectId: empty.id }) },
     { shape: "one project", ...timeline(store, { ...march, projectId: refs.projects[0].id }) },
     { shape: "judged records", ...timeline(store, { from: days.broad, to: days.passed, projectId: judged.id }) },
     { shape: "a small page", ...timeline(store, { ...march, limit: 50 }) },
