@@ -23,10 +23,12 @@ const shares = (x, y) => Object.keys(y).some((author) => author in x);
 
 /**
  * 沒有計過次的列（升級前的、舊檔的）的第一個版本碼：由列的 ID、內容和版本時間算出，次數 1。同一份在哪台算都一樣。
+ * 工作的內容時間在 1.7 不可信（多了關聯、證據也會動），所以不放進去。
+ * 代價：在 1.7 改了又改回原樣的工作，看起來就是沒改過（見情境「已知限制」）。
  */
 function firstVersion(m, row) {
   if (wrong("an upgrade counts under this computer")) return { [m.author]: 1 };
-  const at = wrong("the first code leaves out the time") ? "" : row.at;
+  const at = row.t === "session" || wrong("the first code leaves out the time") ? "" : row.at;
   const said = row.t === "link" ? [row.c, row.src] : row.c;
   return { [`#${row.id} ${JSON.stringify(said)} ${at}`]: 1 };
 }
@@ -414,7 +416,7 @@ export class World {
   }
   /** 沒有計過次的一份：同一列、同樣內容、同一個時間寫的是同一次修改，不管在哪台、哪個檔案看到。 */
   uncounted(row) {
-    const key = JSON.stringify([row.id, row.c, row.src, row.at]);
+    const key = JSON.stringify([row.id, row.c, row.src, row.t === "session" ? null : row.at]);
     if (!this.first.has(key)) this.first.set(key, this.event());
     return this.first.get(key);
   }
@@ -526,6 +528,10 @@ const editSession = (w, m) => {
   const row = knows(m, "S");
   if (row) writeLocal(w, m, row, { title: `t${w.seq}` });
 };
+const titleSession = (title) => (w, m) => {
+  const row = knows(m, "S");
+  if (row && row.c.title !== title) writeLocal(w, m, row, { title });
+};
 const cleanUp = (w, m) => {
   const row = knows(m, "I");
   if (!row || row.c.status === "done") return;
@@ -593,6 +599,8 @@ const ACTIONS = {
   "delete N1": deleteTarget("N1"),
   "redraw D": redraw,
   "edit S": editSession,
+  "title S anew": titleSession("new"),
+  "title S back": titleSession("t"),
   "delete S": deleteSession,
   "delete project": deleteProject,
 };
@@ -844,6 +852,7 @@ const ALPHABETS = {
   },
   drawings: { depth: 5, starts: PLAIN, actions: ["redraw D", "edit S"], imports: BOTH },
   "old files": { depth: 6, starts: PLAIN, actions: ["void E", "unvoid E"], imports: ["import", "import, answer file", "import old format"] },
+  "old Sessions": { depth: 6, starts: PLAIN, actions: ["title S anew", "title S back"], imports: ["import", "import, answer file", "import old format"] },
   restores: { depth: 7, starts: [{}], actions: ["edit K1", "restore"], imports: ["import"] },
   deletion: { depth: 5, starts: PLAIN, actions: ["edit K1", "void E", "delete S", "delete project"], imports: [...BOTH, "import, take back"] },
   "taking back": {
@@ -1111,6 +1120,12 @@ const SCENES = {
     const names = ["A: void E", "B<-A: import old format, answer file", "A: unvoid E", "B<-A: import old format"];
     walked(names, { count, upgraded: true });
     expect("questions", count.questions, 2);
+  },
+  "known limit: a Session an older version changed and changed back counts as not changed": () => {
+    const count = tally();
+    const names = ["A: title S anew", "B<-A: import old format, answer file", "A: title S back", "B<-A: import old format"];
+    const w = walked(names, { count, upgraded: true });
+    expect("questions", [count.questions, TWO(w).rows.get("S").c.title], [1, "new"]);
   },
   "a person's supersede of a held row archives it for good": () => {
     const w = walked(["A: supersede K1", "B: edit K1", "B<-A: import"]);
