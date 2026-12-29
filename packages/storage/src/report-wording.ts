@@ -1,4 +1,10 @@
-import type { ReportEvidence, ReportInsight, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import {
+  VERIFICATION_STATUSES,
+  type ReportEvidence,
+  type ReportInsight,
+  type WorkReport,
+  type WorkSessionRecord,
+} from "@work-intelligence/core";
 
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT, type ReportRiskCode } from "./report-summary-text.js";
@@ -22,13 +28,19 @@ function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, lang
   return item;
 }
 
-/** The data risks of a period by its counts, in the order the report gives them, naming the Sessions it lists. */
+/**
+ * The data risks of a period by its counts, in the order the report gives them, naming the Sessions it lists. Each test
+ * holds for the stored values its count does, damaged ones too (`SESSION_VERIFICATION_SQL`, `NO_FILES_SQL`).
+ */
 export function reportRiskFacts(
   counts: Readonly<Record<ReportRiskCode, number>>,
   sessions: readonly WorkSessionRecord[],
   hasSnapshot: (sessionId: string) => boolean,
 ): ReportRiskFact[] {
-  const status = (session: WorkSessionRecord) => session.verification?.status ?? "not_supplied";
+  const status = (session: WorkSessionRecord) =>
+    VERIFICATION_STATUSES.find((known) => known === session.verification?.status) ?? "not_supplied";
+  const listsGaps = ({ verification }: WorkSessionRecord) =>
+    Array.isArray(verification?.gaps) && verification.gaps.length > 0;
   const of = (code: ReportRiskCode, holds: (session: WorkSessionRecord) => boolean): ReportRiskFact => ({
     code,
     count: counts[code],
@@ -38,7 +50,7 @@ export function reportRiskFacts(
     of("not_supplied", (session) => status(session) === "not_supplied"),
     of("not_run", (session) => status(session) === "not_run"),
     of("failed", (session) => status(session) === "failed"),
-    of("gaps", (session) => status(session) === "passed" && Boolean(session.verification?.gaps?.length)),
+    of("gaps", (session) => status(session) === "passed" && listsGaps(session)),
     of("no_handoff", (session) => !hasSnapshot(session.id)),
     of("no_files", (session) => session.changedFiles.length === 0),
   ].filter((risk) => risk.count > 0);

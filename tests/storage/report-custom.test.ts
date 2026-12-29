@@ -170,7 +170,7 @@ describe("custom-range reports", () => {
       to: "2030-01-02",
       format: "markdown",
     });
-    expect(markdown.outcome === "report_export" ? markdown.content : "").toContain("部分資料未納入報告");
+    expect(markdown.outcome === "report_export" ? markdown.content : "").toContain("Session 清單只列出最新 200 筆");
 
     const followingReport = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-03", to: "2030-01-03" });
     expect(followingReport).toMatchObject({

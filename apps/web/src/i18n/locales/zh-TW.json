@@ -1552,7 +1552,7 @@
     "theAiReportSynthesisDid": "AI 報告整理沒有完成，可以重試。",
     "theDaySTotalEvents": "上方仍會顯示當日 Events 總數。",
     "thePreviousSynthesisIsKept": "上一版整理仍保留，新的整理完成後才會替換。",
-    "theReportCoversOnlyPart": "報告只涵蓋部分資料",
+    "theSessionListIsPartial": "Session 清單只列出一部分",
     "theReportRequestWasCreated": "報告請求已建立。",
     "theme": "主題",
     "thisCleanupDidNotFinish": "這次整理沒有完成，可以重試建立一次安全的整理請求。",

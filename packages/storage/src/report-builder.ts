@@ -201,12 +201,11 @@ export class ReportBuilder {
     } else {
       lines.push(
         ...markdownTable(
-          [t("project"), t("sessions"), t("events"), t("sourceSessions")],
+          [t("project"), t("sessions"), t("events")],
           report.projects.map((project) => [
             markdownInline(project.projectName),
             project.sessionCount,
             project.eventCount,
-            project.sessionCount,
           ]),
         ),
         "",

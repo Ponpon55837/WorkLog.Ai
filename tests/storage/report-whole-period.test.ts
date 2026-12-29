@@ -106,7 +106,7 @@ describe("a report of more Sessions than it lists", () => {
     const exported = f.store.exportReport({ ...DAY, format: "markdown" });
     if (exported.outcome !== "report_export") throw new Error(exported.outcome);
     expect(exported.content).toContain("201 個 Session 沒有可追溯的 raw handoff snapshot。（來源 Session：201）");
-    expect(exported.content).toMatch(/\| Repro first \| 160 \| \d+ \| 160 \|/);
+    expect(exported.content).toMatch(/\| Repro first \| 160 \| \d+ \|\n/);
     expect(exported.content).toContain("Session 明細：顯示 200／共 201。");
   });
 
@@ -142,6 +142,45 @@ describe("a report of more Sessions than it lists", () => {
           .map(({ id }) => id)
           .reverse(),
       );
+    }
+  });
+
+  it("counts damaged stored values as the readers of the listed Sessions see them, listed or not", () => {
+    const files = [
+      "[1,null]",
+      '[1,"a.ts",null]',
+      '["a.ts"]',
+      "[]",
+      '{"a":"b"}',
+      "null",
+      '"a.ts"',
+      "{bad",
+      '[["a.ts"]]',
+    ];
+    const verifications = [
+      ...[null, "false", "0", '""', "{bad", "[]", '{"status":"odd"}', '{"status":1}', '{"status":"in_progres"}'],
+      ...['"gap"', '{"a":1}', "[]", '["gap"]', "null", "1"].map((gaps) => `{"status":"passed","gaps":${gaps}}`),
+    ];
+    for (const total of [files.length * verifications.length, 200 + files.length * verifications.length]) {
+      const f = fixture();
+      seed(f, total, () => ({ status: "passed", handoff: true, files: 1, startedEarlier: false }));
+      // The oldest are the damaged ones, so the longer period lists none of them.
+      const damage = f.db.prepare("UPDATE sessions SET changed_files_json = ?, verification_json = ? WHERE id = ?");
+      for (const [row, file] of files.entries())
+        for (const [column, verification] of verifications.entries())
+          damage.run(file, verification, `s-${row * verifications.length + column}`);
+      const counts = Object.fromEntries(
+        reportOf(f)
+          .risks.filter(({ kind }) => kind !== "hotspot")
+          .map((risk) => [risk.label, [risk.sourceSessionCount, risk.sourceSessionIds.length]]),
+      );
+      const listed = (count: number) => (total > 200 ? 0 : count);
+      const [noFiles, notSupplied, gaps] = [7 * verifications.length, 9 * files.length, files.length];
+      expect(counts, `${total} Sessions`).toEqual({
+        [RISK_LABELS.no_files!]: [noFiles, listed(noFiles)],
+        [RISK_LABELS.not_supplied!]: [notSupplied, listed(notSupplied)],
+        [RISK_LABELS.gaps!]: [gaps, listed(gaps)],
+      });
     }
   });
 

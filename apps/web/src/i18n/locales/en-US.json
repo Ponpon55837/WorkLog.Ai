@@ -1552,7 +1552,7 @@
     "theAiReportSynthesisDid": "The AI report synthesis did not finish. You can retry it.",
     "theDaySTotalEvents": "The day's total Events still show above.",
     "thePreviousSynthesisIsKept": "The previous synthesis is kept until the new one finishes.",
-    "theReportCoversOnlyPart": "The report covers only part of the data",
+    "theSessionListIsPartial": "The Session list shows only some Sessions",
     "theReportRequestWasCreated": "The report request was created.",
     "theme": "Theme",
     "thisCleanupDidNotFinish": "This cleanup did not finish. You can retry and create a safe request again.",

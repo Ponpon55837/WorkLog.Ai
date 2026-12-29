@@ -82,7 +82,6 @@ interface MarkdownParams {
   projectsHeading: void;
   noProjects: void;
   project: void;
-  sourceSessions: void;
   evidenceHeading: void;
   noEvidence: void;
   sourceIds: { ids: readonly string[] };
@@ -328,8 +327,8 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () => "Data coverage",
   },
   currentCut: {
-    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，部分資料未納入報告。",
-    "en-US": () => "More than 200 Sessions match this period, so the report leaves some data out.",
+    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，Session 清單只列出最新 200 筆。",
+    "en-US": () => "More than 200 Sessions match this period, so the Session list holds the newest 200 only.",
   },
   listed: {
     "zh-TW": ({ shown, total }) => `Session 明細：顯示 ${shown}／共 ${total}。`,
@@ -515,10 +514,6 @@ export const REPORT_MARKDOWN_TEXT: {
   project: {
     "zh-TW": () => "專案",
     "en-US": () => "Project",
-  },
-  sourceSessions: {
-    "zh-TW": () => "Source sessions",
-    "en-US": () => "Source sessions",
   },
   evidenceHeading: {
     "zh-TW": () => "來源證據",

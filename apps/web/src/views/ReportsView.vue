@@ -123,7 +123,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
     <UiFlash
       v-if="report.sessionTruncation?.currentPeriod"
       tone="attention"
-      :title="t('reports.theReportCoversOnlyPart')"
+      :title="t('reports.theSessionListIsPartial')"
       data-testid="report-session-truncation"
     >
       <span>{{ t("reports.thisPeriodExceedsTheReport") }}</span>

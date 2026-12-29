@@ -348,6 +348,26 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
     expect(writeTimeBreadth(context, ["src/**"]).breadth).toMatchObject({ share: 0.11, sessions: BREADTH_SCAN_LIMIT });
   });
 
+  it("counts all 201 later Sessions beside a share of the newest 200, and says 200 on read and write alike", () => {
+    const context = setup();
+    const knowledge = context.record("later-201", ["src/**"]).knowledge;
+    const later = BREADTH_SCAN_LIMIT + 1;
+    context.insertRaw(
+      Array.from({ length: later }, (_, index) => ({
+        id: `later-${index}`,
+        changedFilesJson: JSON.stringify(["src/a.ts"]),
+        completedAt: new Date(Date.UTC(2030, 5, 1) + index * 1000).toISOString(),
+      })),
+    );
+
+    const stale = context.read(knowledge.id).possiblyStale!;
+    const breadth = { share: 1, sessions: 200, windowLimit: 200 };
+    expect(stale.appliesToBreadth).toEqual(breadth);
+    expect(stale.sessionCount).toBe(201);
+    expect(stale.directSessions! + stale.areaSessions!).toBe(201);
+    expect(context.record("written-after", ["src/**"]).appliesToBreadth).toEqual({ ...breadth, broad: true });
+  });
+
   it("does not load older broad Sessions: they do not change the result", () => {
     const withoutBroad = setup();
     const withBroad = setup();

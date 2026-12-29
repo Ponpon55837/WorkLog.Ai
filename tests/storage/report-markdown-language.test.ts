@@ -169,9 +169,9 @@ describe("the basic report's Markdown follows the language", () => {
 
       ## 專案分布
 
-      | 專案 | Sessions | Events | Source sessions |
-      | --- | ---: | ---: | ---: |
-      | Fictional 果園 | 4 | 6 | 4 |
+      | 專案 | Sessions | Events |
+      | --- | ---: | ---: |
+      | Fictional 果園 | 4 | 6 |
 
       ## 來源證據
 
@@ -239,7 +239,7 @@ describe("the basic report's Markdown follows the language", () => {
     [
       "zh-TW",
       [
-        "本期符合條件的 Session 超過 200 筆，部分資料未納入報告。",
+        "本期符合條件的 Session 超過 200 筆，Session 清單只列出最新 200 筆。",
         "Session 明細：顯示 4／共 4。",
         "- 另有 1 筆未列出",
         "來源 Session IDs：無",
@@ -248,7 +248,7 @@ describe("the basic report's Markdown follows the language", () => {
     [
       "en-US",
       [
-        "More than 200 Sessions match this period, so the report leaves some data out.",
+        "More than 200 Sessions match this period, so the Session list holds the newest 200 only.",
         "Session details: 4 of 4 shown.",
         "- 1 more not listed",
         "Source Session IDs: none",

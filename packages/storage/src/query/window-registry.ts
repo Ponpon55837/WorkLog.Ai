@@ -135,7 +135,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason:
-      "The definition of a rule, not a cut: how wide an appliesTo is, is its share of the project's newest 200 Sessions with 1-20 changed files, so old work does not hide what is wide now. `appliesToBreadth.windowLimit` says the 200 wherever the share is given.",
+      "The definition of a rule, not a cut: how wide an appliesTo is, is its share of the project's newest 200 Sessions with 1-20 changed files, so old work does not hide what is wide now. `appliesToBreadth.windowLimit` says the 200 wherever the share is given; `sessionCount`, `directSessions` and `areaSessions` beside it count every later Session.",
   },
   {
     id: "agentReview.snapshot",

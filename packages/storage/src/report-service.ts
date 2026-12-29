@@ -175,8 +175,16 @@ type ReportProjectMetricsRow = {
 
 /** 1 for a Session `s` without a raw handoff snapshot. */
 const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
+/**
+ * 1 for a Session `s` whose `changed_files_json` names no file, as `parseChangedFiles` reads it: only the text entries of
+ * an array are files. A first entry of text, the usual one, answers without the walk of the others.
+ */
+const NO_FILES_SQL = `CASE WHEN NOT json_valid(s.changed_files_json) THEN 1
+                  WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 0
+                  ELSE json_type(s.changed_files_json) <> 'array'
+                    OR NOT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
 /** What a period's read adds up only with `detail`, and what stands for it without. */
-const PERIOD_DETAIL_SQL = `SUM(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
+const PERIOD_DETAIL_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events)) AS timeline`;
 const NO_PERIOD_DETAIL_SQL = "0 AS no_files, 0 AS no_handoff, '[]' AS timeline";
 const REPORT_SESSION_LIMIT = 200;
@@ -550,7 +558,7 @@ export class ReportReadService {
                     AS events,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
-                  ${read.detail ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${SESSION_VERIFICATION_SQL("s")} AS status
+                  ${read.detail ? `${NO_FILES_SQL} AS no_files, ${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${SESSION_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period
