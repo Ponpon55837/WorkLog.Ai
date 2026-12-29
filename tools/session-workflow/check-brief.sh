@@ -192,6 +192,10 @@ case "$(basename "$f")" in prompt-impl-*) S0=$(cd "$(dirname "$0")" && pwd); b=$
   if [ -n "$b" ] && git -C "$S0/w-ci" cat-file -e "$b" 2>/dev/null; then
     for p in $(grep -oE '`(packages|apps)/[A-Za-z0-9_./-]+\.(ts|mjs|vue|json)`' "$f" | tr -d '`' | sort -u); do
       git -C "$S0/w-ci" cat-file -e "$b:$p" 2>/dev/null || { echo "擋（檔案不在基準）：$p"; fail=1; }; done; fi ;; esac
+# v24（12-29）：page-requests 撞到 12-26 同名的舊分支，新會話推不上去。第 1 輪的任務書，分支名在遠端必須還沒有。
+case "$(basename "$f")" in prompt-impl-*) if grep -qE '^輪次：.*第 1 輪' "$f"; then
+  nb=$(grep -oE '分支：claude/[A-Za-z0-9._-]+' "$f" | head -1 | sed 's/分支：//')
+  if [ -n "$nb" ] && [ -n "$(git -C "$(dirname "$0")/full-clone" ls-remote origin "refs/heads/$nb" 2>/dev/null)" ]; then echo "擋（分支撞名）：$nb 在遠端已經有了，第 1 輪要換一個名字"; fail=1; fi; fi;; esac
 # v20（12-25 使用者：「UI也做錯太多次了吧」）：改頁面的介面任務書要以使用者核准的畫面為準，不能只寫換版面；並要求去處對照表與並排截圖
 case "$(basename "$f")" in prompt-impl-ui-*) if ! grep -q '^畫面改動：無（' "$f"; then
   grep -qE '以(定案|核准)畫面為準' "$f" && grep -qE '內容順序' "$f" && grep -qE '標題' "$f" || { echo "擋（介面）：要寫「版面、內容順序、標題與文字都以定案畫面為準」（真的不動畫面才寫「畫面改動：無（理由）」）"; fail=1; }
