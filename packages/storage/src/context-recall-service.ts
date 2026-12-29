@@ -2,6 +2,7 @@ import type { BesideRead } from "./projector/read-gate.js";
 import type { HintAnswer } from "./hotspot-repository.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  AgentContextQueryResult,
   ContextOmission,
   ContextOutstandingItem,
   ContextQueryResult,
@@ -39,6 +40,7 @@ import type {
   SearchQueryResult,
   SearchResult,
   SkippedResult,
+  WorkPosition,
   WorkSessionRecord,
   Completeness,
   PendingCompleteness,
@@ -82,6 +84,7 @@ import {
 import { windowHit } from "./query/scan-window.js";
 import { GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import { newestTested } from "./query/session-order.js";
+import { agentContext } from "./context-agent-form.js";
 import { listedItemIds, openItemsShownUnder, PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
@@ -90,6 +93,7 @@ import type { KnowledgePageText } from "./knowledge-context-pages.js";
 import { limitKnowledgePageReviewSections, type KnowledgePageDigests } from "./knowledge-page-digest.js";
 import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
+import { SessionSources } from "./session-source.js";
 
 const RECENT_DECISION_LIMIT = 12;
 const RECENT_KNOWLEDGE_LIMIT = 12;
@@ -643,13 +647,19 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
   };
 }
 
+/** A context in either form: the lists the fit takes whole items from are the same objects in both. */
+type FittedContext = Pick<ContextResult, (typeof WHOLE_ITEM_LISTS)[number]>;
+
+/** The length of what a context's reader is sent, which is what the fit holds to the budget. */
+type Measure = (context: ContextResult) => number;
+
 /**
- * `JSON.stringify(context).length`, the length of the longest form any caller receives: REST sends this object as compact
- * JSON, and the Agent form MCP sends only leaves out complete completeness fields, so it is never longer. Every field is
- * counted, including ones whose length depends on the machine (the project root, the zone name).
+ * `JSON.stringify(context).length`: REST sends the context as compact JSON, and the MCP server only leaves complete
+ * completeness fields out of the Agent's form, so neither sends more than was measured. Every field is counted,
+ * including ones whose length depends on the machine (the project root, the zone name).
  * @internal test-only outside this module.
  */
-export function servedLength(context: ContextResult): number {
+export function servedLength(context: FittedContext): number {
   let length = JSON.stringify({ ...context, knowledgePages: [], recentDecisions: [] }).length;
   for (const list of WHOLE_ITEM_LISTS) {
     for (const item of context[list]) {
@@ -687,13 +697,29 @@ export class ContextRecallService {
   ) {}
 
   public getContext(projectRoot?: string, focus: ContextFocus = {}): ContextQueryResult {
-    const result = this.store.withSharedReads(() => this.readContext(projectRoot, focus));
+    return this.fittedContext(projectRoot, focus, servedLength);
+  }
+
+  /** The context as the Agent is sent it, fitted in that form (`agentContext`). */
+  public getContextForAgent(
+    projectRoot: string | undefined,
+    focus: ContextFocus,
+    position: WorkPosition | undefined,
+  ): AgentContextQueryResult {
+    const sources = new SessionSources(this.db);
+    const form = (context: ContextResult) => agentContext(context, position, sources);
+    const result = this.fittedContext(projectRoot, focus, (context) => servedLength(form(context)));
+    return result.outcome === "context" ? form(result) : result;
+  }
+
+  private fittedContext(projectRoot: string | undefined, focus: ContextFocus, measure: Measure): ContextQueryResult {
+    const result = this.store.withSharedReads(() => this.readContext(projectRoot, focus, measure));
     // The matches are only for fitting this answer, which does not keep them.
     if (result.outcome === "context" && result.relevant) matchedByRelevant.delete(result.relevant);
     return result;
   }
 
-  private readContext(projectRoot: string | undefined, focus: ContextFocus): ContextQueryResult {
+  private readContext(projectRoot: string | undefined, focus: ContextFocus, measure: Measure): ContextQueryResult {
     if (projectRoot) {
       const decision = this.store.checkProjectRoot(projectRoot);
       if (!decision.allowed || !decision.project) {
@@ -701,7 +727,7 @@ export class ContextRecallService {
         return { ...skipped, tracked: false, reason };
       }
 
-      return this.buildContext(decision.project, focus, decision);
+      return this.buildContext(decision.project, focus, measure, decision);
     }
 
     const projects = this.store.listTrackedProjects();
@@ -732,7 +758,7 @@ export class ContextRecallService {
     };
     context.recentKnowledge = this.getRecentKnowledge(context);
     pending.show(context);
-    return this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus);
+    return this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus, measure);
   }
 
   public recall(input: RecallInput): RecallQueryResult {
@@ -913,7 +939,12 @@ export class ContextRecallService {
     return omitted.length > 0 ? { omitted } : {};
   }
 
-  private buildContext(project: ProjectRecord, focus: ContextFocus, decision?: PolicyDecision): ContextResult {
+  private buildContext(
+    project: ProjectRecord,
+    focus: ContextFocus,
+    measure: Measure,
+    decision?: PolicyDecision,
+  ): ContextResult {
     const { relevant, pendingFocus, completeness } = this.getRelevantContext(focus, project.id);
     const conventions = this.getConventions(project.id);
     const recentSessions = this.store.listSessions({ projectId: project.id, limit: 12, trackedOnly: true });
@@ -951,7 +982,13 @@ export class ContextRecallService {
     for (const page of pages.leftOut) omitKnowledgePage(context, page, PAGE_BUDGET_REASON);
     context.recentKnowledge = this.getRecentKnowledge(context, project.id);
     pending.show(context);
-    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus, conventions?.items);
+    const fitted = this.fitContextBudget(
+      this.deduplicateContext(context, focus),
+      pending,
+      focus,
+      measure,
+      conventions?.items,
+    );
     if (conventions) {
       attachConventions(fitted, conventions);
       countMatched(fitted);
@@ -1074,6 +1111,7 @@ export class ContextRecallService {
     context: ContextResult,
     pending: PendingColumn,
     focus: ContextFocus,
+    measure: Measure,
     conventions: ReadonlyArray<{ id: string }> = [],
   ): ContextResult {
     // Recomputed on every check: trimming a decision also gives back the header characters it saved.
@@ -1087,7 +1125,7 @@ export class ContextRecallService {
     const responseLength = () => {
       pending.show(context);
       countMatched(context);
-      return servedLength(context);
+      return measure(context);
     };
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
     let remainingSourceIds = CONTEXT_SOURCE_SESSION_LIMIT;
@@ -1431,11 +1469,11 @@ export class ContextRecallService {
     // The unmodified main response is fitted first; optional indicators never change its selection.
     const supplements = supplementRead ? this.contextSupplementsFor(context, supplementRead) : [];
     if (supplements.length > 0 && length <= limit()) {
-      this.fitSupplements(context, supplements, limit());
+      this.fitSupplements(context, supplements, limit(), measure);
       length = responseLength();
     }
 
-    if (length <= limit()) this.nameMatched(context, limit(), conventions);
+    if (length <= limit()) this.nameMatched(context, limit(), measure, conventions);
     else {
       addOmission(
         context,
@@ -1602,7 +1640,12 @@ export class ContextRecallService {
   }
 
   /** Never changes first-round content (relevant.*); when nothing fits, the response stays exactly as it was. */
-  private fitSupplements(context: ContextResult, supplements: ContextSupplementIndicator[], limit: number): void {
+  private fitSupplements(
+    context: ContextResult,
+    supplements: ContextSupplementIndicator[],
+    limit: number,
+    measure: Measure,
+  ): void {
     const relevant = context.relevant!;
     const baseOmitted = context.omitted;
     const baseRecent = context.recentKnowledge;
@@ -1652,7 +1695,7 @@ export class ContextRecallService {
     };
     const fits = (selectedCount: number, shortenCount: number, popCount: number): boolean => {
       apply(selectedCount, shortenCount, popCount);
-      return servedLength(context) <= limit;
+      return measure(context) <= limit;
     };
 
     for (let selectedCount = supplements.length; selectedCount >= 0; selectedCount -= 1) {
@@ -1668,7 +1711,7 @@ export class ContextRecallService {
       return;
     }
     apply(0, 0, 0, false);
-    if (servedLength(context) <= limit) return;
+    if (measure(context) <= limit) return;
     // Keeps the baseline response byte-for-byte intact.
     delete relevant.supplements;
     context.recentKnowledge = baseRecent;
@@ -1680,7 +1723,12 @@ export class ContextRecallService {
    * In the room that is left, gives each of the two lists the title of its best match not shown. The conventions are
    * shown too, though their block is attached after the fit.
    */
-  private nameMatched(context: ContextResult, limit: number, conventions: ReadonlyArray<{ id: string }>): void {
+  private nameMatched(
+    context: ContextResult,
+    limit: number,
+    measure: Measure,
+    conventions: ReadonlyArray<{ id: string }>,
+  ): void {
     const matched = context.relevant && matchedByRelevant.get(context.relevant);
     if (!matched) return;
     for (const { type, section } of MATCHED_LISTS) {
@@ -1701,7 +1749,7 @@ export class ContextRecallService {
       const fitsWith = (entry: ContextOmissionEntry): boolean => {
         omission.entries = [...(before ?? []), entry];
         countMatched(context);
-        return servedLength(context) <= limit;
+        return measure(context) <= limit;
       };
       const takeBack = (): void => {
         if (before) omission.entries = before;

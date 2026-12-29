@@ -193,11 +193,11 @@ describe("a report of more Sessions than it lists", () => {
       requestId: requested.request.id,
       budget: {
         capacity: 24_000,
-        frame: (frame) => agentContextFrameLength(frame, 24_000),
+        frame: (frame) => agentContextFrameLength(frame, 24_000, f.store.sessionSources()),
         weigh: agentSourceWeight,
       },
     });
-    const answer = toAgentReportContext(context, 24_000);
+    const answer = toAgentReportContext(context, 24_000, f.store.sessionSources());
     if (answer.outcome !== "report_context") throw new Error(answer.outcome);
     for (const { sourceSessionIds, sourceSessionIdsOmittedCount, sourceSessionCount } of answer.report!.risks)
       expect(sourceSessionIds.length + sourceSessionIdsOmittedCount!).toBe(sourceSessionCount);

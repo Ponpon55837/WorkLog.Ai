@@ -78,7 +78,7 @@ describe("two Agents on one project, in its folder and in a linked worktree (#70
     expect(inMain).toMatchObject({ gitOmitted: "multiple_worktrees", session: { checkout: "unknown" } });
     expect(inMain.session.commitSha).toBeUndefined();
     expect(inWorktree.session).toMatchObject({ checkout: "linked", commitSha: head(worktree) });
-    expect(await source(c, inMain.session.id)).toEqual({});
+    expect(await source(c, inMain.session.id)).toEqual({ checkout: "unknown" });
     expect(await source(c, inWorktree.session.id)).toEqual({
       checkout: "linked:picker",
       gitBranch: "picker",
@@ -97,14 +97,18 @@ describe("two Agents on one project, in its folder and in a linked worktree (#70
     const { session } = await receipt(worktree, "one");
     const other = await entryComputer({ tracked: false });
     await carry(c, other);
-    expect(await source(other, session.id)).toEqual({ gitBranch: "picker", commitSha: head(worktree) });
+    expect(await source(other, session.id)).toEqual({
+      checkout: "unknown",
+      gitBranch: "picker",
+      commitSha: head(worktree),
+    });
   });
 
   it("a folder without Git is told as none, not as main", async () => {
     c = await entryComputer();
     const answer = await receipt(c.root, "one");
     expect(answer.position).toBe("none");
-    expect(await source(c, answer.session.id)).toEqual({});
+    expect(await source(c, answer.session.id)).toEqual({ checkout: "unknown" });
   });
 
   it("a record not indexed yet is told as pending from either folder, not as nothing found", async () => {

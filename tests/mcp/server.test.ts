@@ -3357,7 +3357,7 @@ describe("Work Intelligence MCP server", () => {
       review: "sections",
       sections: [{ heading: "Build", reasons: ["new_session_shared_files"], newSessionIds: [later.session.id] }],
       otherSections: [{ heading: "Deploy", chars: 4 }, { heading: "Release" }, { heading: "Testing" }],
-      sessions: [{ id: later.session.id, reasons: ["new"] }],
+      sessions: [{ id: later.session.id, checkout: "unknown" }],
       checkedThroughCandidate: later.session.id,
     });
     expect(
@@ -3459,7 +3459,7 @@ describe("Work Intelligence MCP server", () => {
 
     expect(first.sessions).toMatchObject([{ id: fresh.session.id, workSummary: expect.anything() }]);
     expect(second.sessions).toEqual([
-      { id: fresh.session.id, title: expect.any(String), reasons: ["new"], previewSeen: true },
+      { id: fresh.session.id, title: expect.any(String), checkout: "unknown", previewSeen: true },
     ]);
     expect(second.warnings).toBeUndefined();
     expect(ignored.sessions[0]).not.toHaveProperty("previewSeen");

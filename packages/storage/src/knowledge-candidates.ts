@@ -83,6 +83,7 @@ import {
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
@@ -167,6 +168,7 @@ type SourceSessionRow = {
   title: string;
   summary: string;
   completed_at: string;
+  checkout: string | null;
   work_summary_json: string | null;
 };
 
@@ -401,6 +403,7 @@ function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeC
     id: row.id,
     title: title.text,
     completedAt: row.completed_at,
+    checkout: storedSource(row.checkout),
     sections,
     hasHandoff,
     ...(summary ? { summary: summary.text } : { workSummary }),
@@ -1194,7 +1197,7 @@ export class KnowledgeCandidateService {
   /** The first ten live sources whose id fits an answer, in the request's order, and how many of the others are live. */
   private sourceSessions(ids: readonly string[]): ClaimedRequest["sources"] {
     const read = this.db.prepare(
-      `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
+      `SELECT id, title, summary, completed_at, checkout, work_summary_json FROM sessions
        WHERE id = ? AND voided_at IS NULL`,
     );
     const live = this.db.prepare("SELECT 1 FROM sessions WHERE id = ? AND voided_at IS NULL");

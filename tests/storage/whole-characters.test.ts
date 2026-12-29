@@ -61,7 +61,7 @@ describe("the other bounds on text a reader sees", () => {
 
       const sources = store.getReportSources({ language: "zh-TW", period: "day", date: "2026-07-01" });
       if (sources.outcome !== "report_sources") throw new Error(sources.outcome);
-      const page = JSON.stringify(toAgentReport(sources, 24_000));
+      const page = JSON.stringify(toAgentReport(sources, 24_000, store.sessionSources()));
       expect(page).toContain('"truncatedFields":["title","summary"]');
       expect(page).not.toMatch(/\\ud[89ab]/i);
     } finally {

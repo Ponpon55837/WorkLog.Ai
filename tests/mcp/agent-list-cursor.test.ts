@@ -121,7 +121,8 @@ function scopedFrame(outcome: string, shape: KeysetCursorShape, project: Record<
 describe("work_list_sessions and work_search_knowledge read by cursor only", () => {
   it("derive limit's bound from the lightest item each answer can carry", () => {
     const digest = { ...LIGHTEST_SESSION_DIGEST, projectId: "", projectName: "" };
-    expect(itemWeight(agentSessionDigest(digest, true))).toBe(itemWeight(LIGHTEST_SESSION_DIGEST));
+    const source = { checkout: "unknown" };
+    expect(itemWeight(agentSessionDigest(digest, true))).toBe(itemWeight({ ...LIGHTEST_SESSION_DIGEST, ...source }));
     expect(SESSION_DIGESTS_PAGE_LIMIT).toBe(
       Math.floor(
         (AGENT_ANSWER_CHARACTERS - listFrameLength("sessions", KEYSET_CURSOR_SHAPES.sessionsList)) /

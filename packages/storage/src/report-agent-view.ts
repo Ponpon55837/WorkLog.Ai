@@ -36,6 +36,8 @@ import {
   widestCompleteness,
 } from "@work-intelligence/core";
 import { truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
+import { withoutRepeatedUpdate } from "./digest.js";
+import { sessionSource, withSource, type Sourced, type SessionSources } from "./session-source.js";
 
 /*
  * The Agent's report reads (`work_get_report` with view agent, `work_get_report_context`). A read is a keyset walk over
@@ -75,7 +77,7 @@ export type AgentReportEvidence = WithRecordIds<
   "sessionId" | "evidenceId"
 >;
 
-type AgentSourcePreview = WithRecordIds<ReportSourcePreview, "id">;
+type AgentSourcePreview = Sourced<WithRecordIds<ReportSourcePreview, "id">>;
 
 /** The period's block with the record ids of its entries as an answer gives them. */
 type ShownBlock = Omit<
@@ -87,12 +89,17 @@ type ShownBlock = Omit<
   risks: Array<BoundedSourceIds<ReportInsight>>;
   projects: Array<BoundedSourceIds<WithRecordIds<ReportProjectSummary, "projectId">>>;
   agentAutonomousDecisions: Omit<ReportBlock["agentAutonomousDecisions"], "pendingItems"> & {
-    pendingItems: Array<WithRecordIds<SessionDecisionRecord, "id" | "sessionId" | "projectId" | "knowledgeId">>;
+    pendingItems: Array<
+      WithRecordIds<
+        Omit<SessionDecisionRecord, "origin" | "reviewStatus">,
+        "id" | "sessionId" | "projectId" | "knowledgeId"
+      >
+    >;
   };
   spanning: Record<keyof ReportBlock["spanning"], SpanningSession[]>;
   inProgress: { total: number; sessions: SpanningSession[] };
 };
-type SpanningSession = WithRecordIds<ReportSpanningSession, "id">;
+type SpanningSession = Sourced<Omit<WithRecordIds<ReportSpanningSession, "id">, "updatedAt">> & { updatedAt?: string };
 
 /** A page's sources as the Agent reads them: previews, and their evidence Session by Session. */
 interface AgentSources {
@@ -104,6 +111,17 @@ interface AgentSources {
 
 /** The first page of `work_get_report`: the period's block, then the first sources. */
 export type AgentReport = Omit<ShownBlock, "completeness"> & AgentSources;
+
+/** `work_get_report` with view full: the report, its Sessions with where each was made. */
+type FullReport = Omit<
+  WorkReport,
+  "sessionTruncation" | "evidencePageInfo" | "sessions" | "completedWork" | "spanning" | "inProgress"
+> & {
+  sessions: Array<Sourced<WorkSessionRecord>>;
+  completedWork: Array<Sourced<WorkSessionRecord>>;
+  spanning: Record<keyof ReportBlock["spanning"], Array<Sourced<ReportSpanningSession>>>;
+  inProgress: { total: number; sessions: Array<Sourced<ReportSpanningSession>> };
+};
 
 /** A cursor page of `work_get_report`: its sources only. */
 export type AgentReportPage = { outcome: "report_page" } & AgentSources;
@@ -187,6 +205,7 @@ function preview(session: WorkSessionRecord & Pick<ReportSourcePreview, "continu
     title: sliceWholeCharacters(session.title, 0, 120),
     summary: sliceWholeCharacters(session.summary, 0, 240),
     completedAt: session.completedAt,
+    checkout: sessionSource(session.checkout),
     verificationStatus: session.verification?.status ?? "not_supplied",
     truncatedFields: [session.title.length > 120 ? "title" : "", session.summary.length > 240 ? "summary" : ""].filter(
       Boolean,
@@ -351,8 +370,9 @@ function blockOf(report: WorkReport): ReportBlock {
 }
 
 /** The block as an answer gives it, in lists of its own that `boundFrame` may shorten. */
-function shownBlock({ project, ...block }: ReportBlock, sourceIdLimit = Infinity): ShownBlock {
-  const sessions = (list: readonly ReportSpanningSession[]) => list.map((item) => withRecordIds(item, "id"));
+function shownBlock({ project, ...block }: ReportBlock, sources: SessionSources, sourceIdLimit = Infinity): ShownBlock {
+  const sessions = (list: readonly ReportSpanningSession[]): SpanningSession[] =>
+    sources.mark(list, ({ id }) => id).map((item) => withRecordIds(withoutRepeatedUpdate(item), "id"));
   return {
     ...block,
     ...(project ? { project: withRecordIds(project, "id") } : {}),
@@ -364,8 +384,10 @@ function shownBlock({ project, ...block }: ReportBlock, sourceIdLimit = Infinity
     trends: [...block.trends],
     agentAutonomousDecisions: {
       ...block.agentAutonomousDecisions,
-      pendingItems: block.agentAutonomousDecisions.pendingItems.map((item) =>
-        withRecordIds(item, "id", "sessionId", "projectId", "knowledgeId"),
+      // The list's name says both: every item is an Agent's own decision that waits for review.
+      pendingItems: block.agentAutonomousDecisions.pendingItems.map(
+        ({ origin: _origin, reviewStatus: _reviewStatus, ...item }) =>
+          withRecordIds(item, "id", "sessionId", "projectId", "knowledgeId"),
       ),
     },
     spanning: {
@@ -382,8 +404,9 @@ function reportFrame(
   report: WorkReport,
   query: ReportQueryArguments,
   maxCharacters: number,
+  sources: SessionSources,
 ): Omit<AgentReport, "completeness"> & { completeness: Completeness } {
-  const { completeness: window, ...block } = shownBlock(blockOf(report));
+  const { completeness: window, ...block } = shownBlock(blockOf(report), sources);
   const frame = {
     ...block,
     sessions: [],
@@ -405,10 +428,14 @@ function cursorPageFrame(query: ReportQueryArguments, maxCharacters: number) {
 }
 
 /** F of a `work_get_report` page: the first page's bounded block, or a cursor page's envelope. */
-export function agentReportFrameLength({ report, query }: ReportPageFrame, maxCharacters: number): number {
+export function agentReportFrameLength(
+  { report, query }: ReportPageFrame,
+  maxCharacters: number,
+  sources: SessionSources,
+): number {
   return frameLength(
     report
-      ? reportFrame(report, query, maxCharacters)
+      ? reportFrame(report, query, maxCharacters, sources)
       : { outcome: "report_page", ...cursorPageFrame(query, maxCharacters) },
   );
 }
@@ -420,7 +447,11 @@ function pageSources(sources: readonly ReportSource[]): Pick<AgentSources, "sess
   };
 }
 
-export function toAgentReport(input: ReportSourcesResult, maxCharacters: number): AgentReport | AgentReportPage {
+export function toAgentReport(
+  input: ReportSourcesResult,
+  maxCharacters: number,
+  sources: SessionSources,
+): AgentReport | AgentReportPage {
   const page = pageSources(input.sources);
   if (!input.report) {
     return fitAnswer(
@@ -433,7 +464,7 @@ export function toAgentReport(input: ReportSourcesResult, maxCharacters: number)
       [],
     );
   }
-  const frame = reportFrame(input.report, input.query, maxCharacters);
+  const frame = reportFrame(input.report, input.query, maxCharacters, sources);
   // The block's window (its lists cover the newest Sessions only) rides along with the sources' own cursor.
   const completeness = combineCompleteness(input.completeness, [input.report.completeness]);
   const answer = { ...frame, ...page, completeness };
@@ -446,10 +477,23 @@ export function toAgentReport(input: ReportSourcesResult, maxCharacters: number)
  */
 export function toFullReport(
   input: ReportQueryResult,
-): Omit<WorkReport, "sessionTruncation" | "evidencePageInfo"> | Exclude<ReportQueryResult, WorkReport> {
+  sources: SessionSources,
+): FullReport | Exclude<ReportQueryResult, WorkReport> {
   if (input.outcome !== "report") return input;
   const { sessionTruncation: _legacy, evidencePageInfo: _page, ...report } = input;
-  return report;
+  const { spanning, inProgress } = report;
+  const marked = (list: readonly ReportSpanningSession[]) => sources.mark(list, ({ id }) => id);
+  return {
+    ...report,
+    sessions: report.sessions.map(withSource),
+    completedWork: report.completedWork.map(withSource),
+    spanning: {
+      startedEarlier: marked(spanning.startedEarlier),
+      continuedLater: marked(spanning.continuedLater),
+      updatedInPeriod: marked(spanning.updatedInPeriod),
+    },
+    inProgress: { ...inProgress, sessions: marked(inProgress.sessions) },
+  };
 }
 
 function agentRequest(request: ReportSynthesisRequest): AgentRequest {
@@ -468,9 +512,9 @@ function agentRequest(request: ReportSynthesisRequest): AgentRequest {
   }) as AgentRequest;
 }
 
-function contextBlock(report: ReportBlock): AgentReportBlock {
+function contextBlock(report: ReportBlock, sources: SessionSources): AgentReportBlock {
   const { project } = report;
-  return withShown(shownBlock(report, BLOCK_SOURCE_ID_LIMIT), {
+  return withShown(shownBlock(report, sources, BLOCK_SOURCE_ID_LIMIT), {
     ...(project
       ? {
           project: {
@@ -494,9 +538,10 @@ const CONTEXT_OMITTED = ["request.sourceSessionIds", "report.completedWork", "se
 function contextFrame(
   { request, report, coverage }: ReportSynthesisContextFrame,
   maxCharacters: number,
+  sources: SessionSources,
   extra: object,
 ): Omit<AgentReportContext, "completeness"> & { completeness: Completeness } {
-  const block = report && contextBlock(report);
+  const block = report && contextBlock(report, sources);
   const result = {
     ...extra,
     outcome: "report_context" as const,
@@ -516,14 +561,16 @@ function contextFrame(
 export function agentContextFrameLength(
   frame: ReportSynthesisContextFrame,
   maxCharacters: number,
+  sources: SessionSources,
   extra: object = {},
 ): number {
-  return frameLength(contextFrame(frame, maxCharacters, extra));
+  return frameLength(contextFrame(frame, maxCharacters, sources, extra));
 }
 
 export function toAgentReportContext(
   input: ReportSynthesisContextQueryResult,
   maxCharacters: number,
+  sources: SessionSources,
   extra: object = {},
 ):
   | AgentReportContext
@@ -545,7 +592,7 @@ export function toAgentReportContext(
   if (input.outcome !== "report_context") return { ...extra, ...input };
   const { report, completeness } = input;
   const answer = {
-    ...contextFrame(input, maxCharacters, extra),
+    ...contextFrame(input, maxCharacters, sources, extra),
     sessions: input.sessions.map(contextPreview),
     evidence: input.evidence.map(agentEvidence),
     completeness: report ? combineCompleteness(completeness, [report.completeness]) : completeness,

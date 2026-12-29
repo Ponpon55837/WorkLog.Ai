@@ -39,8 +39,14 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** A key no answer may hold, and the parent folder's path where it is not the path of a project in it. */
-const LEAK = new RegExp(`git_?checkout_?root|"checkoutRoot|${PARENT_FOLDER}(?![\\\\/]+[A-Za-z])`, "i");
+/**
+ * A key no answer may hold, and the parent folder's path where it is not the path of a project in it. A start names the
+ * checkout of a project that is one (`own`): its own folder.
+ */
+const LEAK = new RegExp(
+  `git_?checkout_?root|"checkoutRoot(?!\\\\":\\\\"[^"]*own\\\\")|${PARENT_FOLDER}(?![\\\\/]+[A-Za-z])`,
+  "i",
+);
 
 async function world(databasePath = ":memory:") {
   const mono: Monorepo = createMonorepo();

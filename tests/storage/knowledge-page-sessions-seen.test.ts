@@ -169,7 +169,13 @@ describe("sessionsSeenIn on plain reads", () => {
 
     expect(second.mode).toBe("review");
     expect(second.sessions).toEqual(
-      ids.map((id, index) => ({ id, title: `Session n${index + 1}`, reasons: ["new"], previewSeen: true })),
+      ids.map((id, index) => ({
+        id,
+        title: `Session n${index + 1}`,
+        checkout: "unknown",
+        reasons: ["new"],
+        previewSeen: true,
+      })),
     );
     expect(second.warnings).toBeUndefined();
   });

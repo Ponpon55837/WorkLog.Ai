@@ -1345,11 +1345,12 @@ try {
         ...(cursor ? { cursor } : {}),
         budget: {
           capacity: 24_000,
-          frame: (frame) => agentContextFrameLength(frame, 24_000),
+          frame: (frame) => agentContextFrameLength(frame, 24_000, benchStore.sessionSources()),
           weigh: agentSourceWeight,
         },
       }),
       24_000,
+      benchStore.sessionSources(),
     );
   const nextCursorOf = (result) => {
     if (result.completeness?.state !== "partial" || !result.completeness.nextCursor)
