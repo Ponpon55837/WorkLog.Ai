@@ -28,6 +28,21 @@ function windowsScript(): string {
   return Buffer.from(command?.args[4] ?? "", "base64").toString("utf16le");
 }
 
+describe("the prompt of the folder dialog", () => {
+  it.each(["win32", "darwin", "linux"] as const)("is in the language asked for on %s, else in zh-TW", (platform) => {
+    const shown = (language?: "zh-TW" | "en-US") =>
+      folderDialogCommands(platform, WINDOWS_ENV, language)
+        .map(({ args }) =>
+          platform === "win32" ? Buffer.from(args[4]!, "base64").toString("utf16le") : args.join(" "),
+        )
+        .join("\n");
+    expect(shown("en-US")).toContain("Choose a Work Intelligence project folder");
+    expect(shown("en-US")).not.toMatch(/\p{Script=Han}/u);
+    expect(shown()).toContain("選擇 Work Intelligence 專案資料夾");
+    expect(shown("zh-TW")).toBe(shown());
+  });
+});
+
 describe("Windows folder dialog script", () => {
   it("runs powershell.exe in STA mode with the script as one -EncodedCommand argument", () => {
     const commands = folderDialogCommands("win32", WINDOWS_ENV);

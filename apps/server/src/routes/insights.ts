@@ -43,7 +43,7 @@ export const insightRoutes: Route[] = [
         to: url.searchParams.get("to") ?? "",
         includeDerived: url.searchParams.get("includeDerived") === "true" || undefined,
       }),
-      ({ store }, data) => store.getGraphPath(data),
+      ({ store, language }, data) => store.getGraphPath({ ...data, language }),
     ),
   },
   {

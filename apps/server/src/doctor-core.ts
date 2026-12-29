@@ -911,7 +911,7 @@ export async function collectDoctorFindings(
       mcpRuntime.activeProcesses > 0 &&
       !mcpRuntime.restartRequired &&
       !mcpRuntime.updateAvailable;
-    // Worded from the state, not from mcpRuntime.message: that sentence is the zh-TW one MCP and the Web show.
+    // Worded from the state, not from mcpRuntime.message: that sentence is the zh-TW one MCP answers with.
     const mcpRuntimeDetail =
       mcpRuntime.updateAvailable && !mcpRuntime.restartRequired
         ? DOCTOR_TEXT.mcpUpdatable[language](mcpRuntime.updateAvailableProcesses)

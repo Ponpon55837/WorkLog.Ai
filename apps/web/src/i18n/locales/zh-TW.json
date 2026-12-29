@@ -561,6 +561,7 @@
     "theSourceSessionIsVoided": "來源 Session 已作廢或不存在",
     "theSourceSessionNoLonger": "來源 Session 已不存在。",
     "theseSourceSessionsDoNot": "這些來源 Session 不存在、已作廢或屬於其他專案：{value}",
+    "sourceNotAccessible": "來源無法存取",
     "theseSourcesChangedAfterThe": "這些來源在頁面儲存後有變動",
     "thisCandidateHasAlreadyBeen": "這筆候選已經處理過了。",
     "candidateSourceVoided": "來源 Session 已作廢，這筆候選沒有寫入，仍待審核。取消作廢後可以再接受。",
@@ -2079,7 +2080,7 @@
     "backupSessionsKnowledge": "備份 {backupFileName} · {indexedSessions} 筆工作 · {indexedKnowledge} 筆知識",
     "backupsLabel": "備份",
     "cannotConfirmTheMcpBuild": "無法確認連線程式的版本狀態",
-    "cannotConfirmTheMcpBuildOnDisk": "無法確認磁碟上連線程式的版本。",
+    "cannotConfirmTheMcpBuildOnDisk": "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。",
     "cannotTell": "無法判定",
     "changePortInDesktopApp": "在桌面 App 變更連接埠",
     "changesInterfaceTextOnlySessions": "只改介面文字，工作與報告維持原本的語言。",
@@ -2136,12 +2137,14 @@
     "storageRiskNetwork": "資料庫位於網路磁碟",
     "storageRiskRemovable": "資料庫位於可移除磁碟",
     "storageRiskUnknown": "無法確認資料庫所在磁碟的類型",
-    "theWorkIntelligenceMcpBuild": "Work Intelligence 的連線程式已更新，請重新連線 Agent。",
+    "theWorkIntelligenceMcpBuild": "磁碟上的 Work Intelligence MCP 建置已更新，請重新連線 MCP。",
     "thisDatabaseDoesNotSupport": "目前資料庫不支援備份清單",
     "unavailableValue": "無法取得",
     "unknown": "未知",
     "updateAvailableProcessCount": "{updateAvailableProcesses} 個",
-    "usesTheMcpHeartbeatTo": "以 Agent 最近一次回報判斷目前是否需要重新連線。"
+    "mcpBuildsAreCurrent": "所有可監測的 MCP 連線都是目前建置。",
+    "mcpUpdateCanWait": "Work Intelligence MCP 有新版可用；目前契約相容，讀寫可照常進行，收尾時提醒重新連線一次即可。",
+    "noMcpConnectionsYet": "尚無可監測的 MCP 連線。"
   },
   "ui": {
     "actualCountsPerPeriod": "每期實際數量",

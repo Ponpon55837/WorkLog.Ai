@@ -58,6 +58,7 @@ import {
   type StalenessState,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 import { runAfterImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import {
   readAuditPage,
@@ -897,7 +898,7 @@ export class KnowledgeService {
     if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
       return {
         outcome: "idempotency_conflict",
-        reason: "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+        reason: REASON_TEXT.knowledgeKeyTaken["zh-TW"],
       };
     }
     return this.trustedOnceCommitted({

@@ -90,6 +90,14 @@ export function mcpRuntimeStatusVisual(status: SystemStatus["mcp"]): StatusVisua
   return visual("success", PhCheckCircle, "status.currentVersion");
 }
 
+/** The sentence for the connections as a whole; the server's own is the one Agents read, in zh-TW. */
+export function mcpRuntimeNote(status: SystemStatus["mcp"]): string {
+  if (!status.monitoringAvailable) return t("systemStatus.cannotConfirmTheMcpBuildOnDisk");
+  if (status.restartRequired) return t("systemStatus.theWorkIntelligenceMcpBuild");
+  if (status.updateAvailable) return t("systemStatus.mcpUpdateCanWait");
+  return t(status.activeProcesses > 0 ? "systemStatus.mcpBuildsAreCurrent" : "systemStatus.noMcpConnectionsYet");
+}
+
 const LEASE_CAUSE_NOTE_KEYS = {
   lease_unreported: "systemStatus.agentSeenLeaseUnreported",
   directory_unwritable: "systemStatus.agentSeenLeaseDirectoryUnwritable",

@@ -561,6 +561,7 @@
     "theSourceSessionIsVoided": "The source Session is voided or missing",
     "theSourceSessionNoLonger": "The source Session no longer exists.",
     "theseSourceSessionsDoNot": "These source Sessions do not exist, are voided or belong to another project: {value}",
+    "sourceNotAccessible": "Source not accessible",
     "theseSourcesChangedAfterThe": "These sources changed after the page was saved",
     "thisCandidateHasAlreadyBeen": "This candidate has already been handled.",
     "candidateSourceVoided": "The source Session is voided, so nothing was written and this candidate is still pending. Restore the Session to accept it.",
@@ -2079,7 +2080,7 @@
     "backupSessionsKnowledge": "Backup {backupFileName} · {indexedSessions} {indexedSessions:Session|Sessions} · {indexedKnowledge} Knowledge",
     "backupsLabel": "Backups",
     "cannotConfirmTheMcpBuild": "Cannot confirm the MCP build status",
-    "cannotConfirmTheMcpBuildOnDisk": "Cannot confirm the MCP build on disk.",
+    "cannotConfirmTheMcpBuildOnDisk": "Cannot confirm the MCP build on disk. Reconnect MCP before you continue.",
     "cannotTell": "Cannot tell",
     "changePortInDesktopApp": "Change the port in the desktop app",
     "changesInterfaceTextOnlySessions": "Changes interface text only; Sessions and reports keep the language they were written in.",
@@ -2136,12 +2137,14 @@
     "storageRiskNetwork": "The database is on a network drive",
     "storageRiskRemovable": "The database is on a removable drive",
     "storageRiskUnknown": "Could not confirm what kind of disk the database is on",
-    "theWorkIntelligenceMcpBuild": "The Work Intelligence MCP build was updated. Reconnect MCP.",
+    "theWorkIntelligenceMcpBuild": "The Work Intelligence MCP build on disk was updated. Reconnect MCP.",
     "thisDatabaseDoesNotSupport": "This database does not support the backup list",
     "unavailableValue": "Unavailable",
     "unknown": "Unknown",
     "updateAvailableProcessCount": "{updateAvailableProcesses}",
-    "usesTheMcpHeartbeatTo": "Uses the MCP heartbeat to tell whether a reconnect is needed."
+    "mcpBuildsAreCurrent": "Every MCP connection that can be monitored runs the current build.",
+    "mcpUpdateCanWait": "A newer Work Intelligence MCP is available. It is compatible, so reading and writing go on as usual; reconnecting once when the work is done is enough.",
+    "noMcpConnectionsYet": "There is no MCP connection to monitor yet."
   },
   "ui": {
     "actualCountsPerPeriod": "Actual counts per period",

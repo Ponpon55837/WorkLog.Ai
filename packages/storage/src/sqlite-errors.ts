@@ -1,3 +1,5 @@
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+
 export type DatabaseUnavailableReason = "busy" | "read_only" | "disk_full";
 
 type SqliteError = {
@@ -14,13 +16,33 @@ type ErrorClassifier = {
   text: RegExp;
 };
 
-export const DATABASE_BUSY_MESSAGE = "資料庫暫時忙碌，請稍後再試";
-const LONG_WRITE_MESSAGE =
-  "另一個 Work Intelligence 程序正在升級、刪除或整理這個資料庫，還沒有完成；資料越多，需要的時間越長。這次沒有保存任何內容。請等它完成後再試；用同一個鍵（idempotencyKey）重送只會保存一筆。";
-export const DATABASE_READ_ONLY_MESSAGE =
-  "資料庫目前是唯讀狀態，這次寫入沒有保存；讀取仍可使用。請確認資料庫檔案與所在資料夾可以寫入（未設為唯讀、不在唯讀磁碟上）後再試。";
-export const DATABASE_DISK_FULL_MESSAGE =
-  "磁碟空間不足，這次寫入沒有保存；已保存的資料沒有變更。請釋放資料庫所在磁碟的空間後再試。";
+/** `long_write` is a busy database whose holder said what it is doing. */
+const UNAVAILABLE_TEXT: Record<DatabaseUnavailableReason | "long_write", Record<DisplayLanguage, string>> = {
+  busy: {
+    "zh-TW": "資料庫暫時忙碌，請稍後再試",
+    "en-US": "The database is busy. Try again later.",
+  },
+  long_write: {
+    "zh-TW":
+      "另一個 Work Intelligence 程序正在升級、刪除或整理這個資料庫，還沒有完成；資料越多，需要的時間越長。這次沒有保存任何內容。請等它完成後再試；用同一個鍵（idempotencyKey）重送只會保存一筆。",
+    "en-US":
+      "Another Work Intelligence process is still upgrading, deleting from or tidying this database; the more data, the longer it takes. Nothing was saved. Wait for it to finish, then try again; sending again with the same key (idempotencyKey) saves only one record.",
+  },
+  read_only: {
+    "zh-TW":
+      "資料庫目前是唯讀狀態，這次寫入沒有保存；讀取仍可使用。請確認資料庫檔案與所在資料夾可以寫入（未設為唯讀、不在唯讀磁碟上）後再試。",
+    "en-US":
+      "The database is read-only right now, so this write was not saved; reading still works. Make sure the database file and its folder can be written (not set to read-only, not on a read-only disk), then try again.",
+  },
+  disk_full: {
+    "zh-TW": "磁碟空間不足，這次寫入沒有保存；已保存的資料沒有變更。請釋放資料庫所在磁碟的空間後再試。",
+    "en-US":
+      "The disk is full, so this write was not saved; data already saved is unchanged. Free up space on the disk that holds the database, then try again.",
+  },
+};
+export const DATABASE_BUSY_MESSAGE = UNAVAILABLE_TEXT.busy["zh-TW"];
+export const DATABASE_READ_ONLY_MESSAGE = UNAVAILABLE_TEXT.read_only["zh-TW"];
+export const DATABASE_DISK_FULL_MESSAGE = UNAVAILABLE_TEXT.disk_full["zh-TW"];
 
 const LONG_WRITE_CODE = "DATABASE_LONG_WRITE";
 const SQLITE_BUSY = 5;
@@ -69,7 +91,7 @@ export class LongWriteInProgressError extends Error {
   public readonly code = LONG_WRITE_CODE;
 
   public constructor(options?: ErrorOptions) {
-    super(LONG_WRITE_MESSAGE, options);
+    super(UNAVAILABLE_TEXT.long_write["zh-TW"], options);
     this.name = "LongWriteInProgressError";
   }
 }
@@ -160,13 +182,11 @@ function isLongWriteInProgress(error: unknown): boolean {
 }
 
 /** What the user is told; `error`, when given, tells a wait for a long write from any other busy database. */
-export function databaseUnavailableMessage(reason: DatabaseUnavailableReason, error?: unknown): string {
-  switch (reason) {
-    case "busy":
-      return isLongWriteInProgress(error) ? LONG_WRITE_MESSAGE : DATABASE_BUSY_MESSAGE;
-    case "read_only":
-      return DATABASE_READ_ONLY_MESSAGE;
-    case "disk_full":
-      return DATABASE_DISK_FULL_MESSAGE;
-  }
+export function databaseUnavailableMessage(
+  reason: DatabaseUnavailableReason,
+  error?: unknown,
+  language: DisplayLanguage = "zh-TW",
+): string {
+  const cause = reason === "busy" && isLongWriteInProgress(error) ? "long_write" : reason;
+  return UNAVAILABLE_TEXT[cause][language];
 }
