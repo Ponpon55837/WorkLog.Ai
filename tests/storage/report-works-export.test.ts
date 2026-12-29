@@ -6,7 +6,8 @@ import {
   type ReportSummaryBlock,
 } from "../../packages/core/src/index.js";
 import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
-import { laterListed, presentationOf, reportWorksWorld, summaryOf } from "../helpers/report-works-fixture.js";
+import { presentationOf, summaryOf } from "../helpers/report-summary-fixture.js";
+import { laterListed, reportWorksWorld } from "../helpers/report-works-fixture.js";
 
 const worlds: Array<ReturnType<typeof reportWorksWorld>> = [];
 function world() {
