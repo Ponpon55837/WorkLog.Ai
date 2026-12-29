@@ -3638,7 +3638,12 @@ export interface KnowledgePageRecord {
   lastAuthor?: KnowledgePageAuthor;
   /** When the page was last written (its content reflects Sessions up to this time). */
   sourcedThrough?: string;
+  /** The time of the newest request nothing has answered. */
   updateRequestedAt?: string;
+  /** The oldest 10 requests nothing has answered, oldest first; absent when there is none. A write answers those it names. */
+  updateRequests?: KnowledgePageUpdateRequest[];
+  /** There are more: they are shown once these are answered. */
+  moreUpdateRequests?: true;
   createdAt: string;
   updatedAt: string;
   /**
@@ -3783,12 +3788,33 @@ export type MarkKnowledgePageCheckedResult =
   | KnowledgePageTokenRefusal
   | KnowledgePageSkippedResult;
 
+export interface KnowledgePageUpdateRequest {
+  id: string;
+  requestedAt: string;
+}
+
 export interface UpdateKnowledgePageInput {
   pageId: string;
   title?: string;
   sections: KnowledgePageSection[];
   baseVersion?: number;
+  /** The ids of `updateRequests` the editor showed. The save answers these and no other. */
+  seenRequestIds?: string[];
 }
+
+/** `checked`: the page still holds; `cancelled`: the request is withdrawn. Neither writes a version. */
+export const KNOWLEDGE_PAGE_REQUEST_ANSWERS = ["checked", "cancelled"] as const;
+
+export interface AnswerKnowledgePageRequestsInput {
+  pageId: string;
+  answer: (typeof KNOWLEDGE_PAGE_REQUEST_ANSWERS)[number];
+  requestIds: string[];
+}
+
+export type AnswerKnowledgePageRequestsResult =
+  | { outcome: "knowledge_page_requests_answered"; page: KnowledgePageRecord; answered: number }
+  | { outcome: "not_found"; pageId: string; reason: string }
+  | KnowledgePageSkippedResult;
 
 export interface KnowledgePageContextSession {
   id: string;
@@ -5648,6 +5674,7 @@ export const PROJECT_DATA_TABLES = [
   "session_decisions",
   "knowledge_pages",
   "knowledge_page_versions",
+  "knowledge_page_update_requests",
   "session_diagrams",
   "knowledge_audit",
   "knowledge_feedback",

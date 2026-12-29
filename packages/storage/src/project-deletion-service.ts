@@ -519,6 +519,7 @@ export class ProjectDeletionService {
         this.db.prepare("DELETE FROM agent_review_request_items WHERE project_id = ?").run(projectId);
         this.db.prepare("DELETE FROM agent_review_submissions WHERE project_id = ?").run(projectId);
         this.db.prepare("DELETE FROM agent_review_requests WHERE project_id = ?").run(projectId);
+        this.db.prepare("DELETE FROM knowledge_page_update_requests WHERE project_id = ?").run(projectId);
         this.db.prepare("DELETE FROM knowledge_page_versions WHERE project_id = ?").run(projectId);
         this.db.prepare("DELETE FROM knowledge_pages WHERE project_id = ?").run(projectId);
 

@@ -31,6 +31,7 @@ import {
   projectDataImportOptionsSchema,
   projectDataColumnValue,
   projectDataExportTableColumns,
+  PROJECT_DATA_LEGACY_COLUMNS,
   validationIssueMessage,
 } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
@@ -131,6 +132,7 @@ import {
   versionColumns,
   versionRank,
 } from "./version-rank.js";
+import { convertFilePageRequests } from "./page-request-import.js";
 import {
   applyRequestEffects,
   CARRIED_REQUESTS,
@@ -179,6 +181,7 @@ export const TABLE_ORDER: readonly ProjectDataCarriedTable[] = [
   "agent_review_request_items",
   "knowledge_pages",
   "knowledge_page_versions",
+  "knowledge_page_update_requests",
   "session_diagrams",
 ];
 
@@ -266,6 +269,7 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
   outstanding_cleanup_proposals: ["request_id", "request_item_id"],
   agent_review_submissions: ["request_id"],
   agent_review_request_items: ["request_id", "item_kind", "item_id"],
+  knowledge_page_update_requests: ["page_id"],
 };
 const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set(["content", "newer_content"]);
 const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw_snapshots: ["source_path"] };
@@ -275,10 +279,11 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   // Read by `completeFileRequests`: an item's conclusion and the time a cleanup submission concluded it.
   agent_review_request_items: ["outcome"],
   outstanding_cleanup_submissions: ["created_at"],
-  // The last two are read by `normalizePagePositions`.
-  knowledge_pages: ["update_requested_at", "sourced_through", "covered_through_completed_at"],
+  // Read by `normalizePagePositions`.
+  knowledge_pages: ["sourced_through", "covered_through_completed_at"],
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
+  knowledge_page_update_requests: ["requested_at", "answered_by"],
   session_decisions: ["origin", "retired_at", "reviewed_at"],
   knowledge_candidates: ["decided_at"],
   outstanding_items: ["retired_at"],
@@ -384,9 +389,11 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
       ...(PATH_COLUMNS[table] ?? []),
       ...(EXTRA_PLANNER_COLUMNS[table] ?? []),
       ...(LOCAL_DERIVED_FIELDS[table] ?? []),
+      ...(PROJECT_DATA_LEGACY_COLUMNS[table] ?? []),
     ];
+    // A retired column is read when the file is converted, before anything is planned.
     columns = new Set(
-      projectDataExportTableColumns[table].filter(
+      [...projectDataExportTableColumns[table], ...(PROJECT_DATA_LEGACY_COLUMNS[table] ?? [])].filter(
         (column) =>
           column === "id" || column.endsWith("_id") || PLANNER_VALUE_COLUMNS.has(column) || listed.includes(column),
       ),
@@ -684,6 +691,7 @@ function bundleForScope(
     session_decisions: byProject("session_decisions"),
     knowledge_pages: byProject("knowledge_pages"),
     knowledge_page_versions: byProject("knowledge_page_versions"),
+    knowledge_page_update_requests: byProject("knowledge_page_update_requests"),
     knowledge_audit: byProject("knowledge_audit"),
     knowledge_feedback: byProject("knowledge_feedback"),
     session_diagrams: byProject("session_diagrams"),
@@ -1038,7 +1046,6 @@ interface PageVersionEntry {
   id: string;
   version: number;
   createdAt: string;
-  author: () => string | undefined;
   content: () => string;
   row?: ProjectDataRow;
 }
@@ -1077,7 +1084,6 @@ function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
     id: String(row.id),
     version: Number(row.version),
     createdAt: String(row.created_at),
-    author: () => String(hydrateRow(row).author),
     content: () => {
       const full = hydrateRow(row);
       return JSON.stringify([full.title, full.question, sectionsText(String(full.sections_json))]);
@@ -1089,14 +1095,13 @@ function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
 function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly ProjectDataRow[]): PageHistory {
   const stored = db
     .prepare(
-      `SELECT id, version, created_at, author, title, question, sections_json
+      `SELECT id, version, created_at, title, question, sections_json
        FROM knowledge_page_versions WHERE page_id = ?`,
     )
     .all(pageId) as Array<{
     id: string;
     version: number;
     created_at: string;
-    author: string;
     title: string;
     question: string;
     sections_json: string;
@@ -1107,7 +1112,6 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
       id: version.id,
       version: version.version,
       createdAt: version.created_at,
-      author: () => version.author,
       content: () => JSON.stringify([version.title, version.question, sectionsText(version.sections_json)]),
     })),
     added: importedRows.filter((row) => !takenIds.has(String(row.id))).map(importedVersionEntry),
@@ -1145,21 +1149,6 @@ function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDa
   return typeof imported === "string" && (typeof local !== "string" || versionTime(imported) > versionTime(local));
 }
 
-/** The later pending request survives, unless a web save made after it answered it. */
-function mergedUpdateRequest(
-  current: ProjectDataRow,
-  imported: ProjectDataRow,
-  newest: OrderedPageVersion | undefined,
-): ProjectDataValue {
-  const requests = [current.update_requested_at, imported.update_requested_at].filter(
-    (value): value is string => typeof value === "string" && value !== "",
-  );
-  if (requests.length === 0) return null;
-  const latest = requests.reduce((best, value) => (versionTime(value) > versionTime(best) ? value : best));
-  const answered = newest?.author() === "web" && versionTime(newest.createdAt) >= versionTime(latest);
-  return answered ? null : latest;
-}
-
 const PAGE_UNPROVABLE_ORDER_REASON = "無法判斷兩台電腦的版本先後，保留本機正文。";
 
 /** A page row without the check time of each section. */
@@ -1183,9 +1172,9 @@ function sharesCurrentVersion(
 }
 
 /**
- * The body (sections, sources, version number) follows the newest history version and the pending update request merges
- * on its own, so a later request never makes an older body win. The review progress never takes the further of two
- * positions: what it does is decided by `PageImport` and written after the planned rows.
+ * The body (sections, sources, version number) follows the newest history version, whatever the page's times say. The
+ * review progress never takes the further of two positions: what it does is decided by `PageImport` and written after
+ * the planned rows.
  */
 function planKnowledgePage(
   db: DatabaseSync,
@@ -1204,11 +1193,10 @@ function planKnowledgePage(
   const identical = equalRows("knowledge_pages", current, row);
   let sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
   let importedBody = false;
-  let newest: OrderedPageVersion | undefined;
   if (!sameBody) {
     const history = pageHistoryOf(db, String(current.id), importedVersions);
     if (history.added.length > 0) {
-      newest = newestPageVersion(history);
+      const newest = newestPageVersion(history);
       if (!newest) {
         addPlan("knowledge_pages", row, "conflict", PAGE_UNPROVABLE_ORDER_REASON, "content");
         return true;
@@ -1266,8 +1254,6 @@ function planKnowledgePage(
           : local;
     } else if (column === "title" || column === "question" || column === "updated_at") {
       merged[column] = importedRowIsNewer ? (imported[column] ?? null) : local;
-    } else if (column === "update_requested_at") {
-      merged[column] = mergedUpdateRequest(current, imported, newest);
     } else if (column === "checked_through_session_id") {
       // The label names a Session somebody listed: the file's, when it names the position. A position moved to a Session
       // that was only confirmed unrelated has none.
@@ -1713,7 +1699,6 @@ function planPageVersionNumbers(
       id: local.id,
       version: local.version,
       createdAt: local.created_at,
-      author: () => undefined,
       content: () => "",
     };
     const list = localByPage.get(local.page_id);
@@ -1825,6 +1810,8 @@ function makePlan(
   // After the completions: an open request whose items are all concluded is a finished one, not work elsewhere.
   projectFileRequests(fileRows);
   fileRows.knowledge_pages = normalizePagePositions(fileRows.knowledge_pages);
+  // Before the blocked rows: the requests of a page deleted here go with it.
+  convertFilePageRequests(input.bundle.schemaVersion, fileRows);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
   // A file with the deletion record's version keeps the Session an item came from after its deletion, on purpose; a

@@ -1181,8 +1181,10 @@ describe("synthetic retrieval quality regression", () => {
       });
       expect(requestedAfterCheck).toMatchObject({
         outcome: "knowledge_page_checked",
-        page: { version: 1, status: "fresh", updateRequestedAt: expect.any(String) },
+        page: { version: 1, status: "fresh" },
       });
+      // The read showed the request, so saying that the page still holds answers it.
+      expect(requestedAfterCheck).not.toHaveProperty("page.updateRequestedAt");
 
       vi.setSystemTime(Date.now() + 60_000);
       createSession("c2-session-after-check", root, {

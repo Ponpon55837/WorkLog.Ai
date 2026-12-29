@@ -229,6 +229,8 @@ import type {
   RequestKnowledgePageUpdateResult,
   SaveKnowledgePageInput,
   SaveKnowledgePageResult,
+  AnswerKnowledgePageRequestsInput,
+  AnswerKnowledgePageRequestsResult,
   UpdateKnowledgePageInput,
   UpdateKnowledgePageResult,
   SkippedResult,
@@ -2372,6 +2374,10 @@ export class WorkIntelligenceStore {
 
   public markKnowledgePageChecked(input: MarkKnowledgePageCheckedInput): MarkKnowledgePageCheckedResult {
     return this.knowledgePages.markChecked(input);
+  }
+
+  public answerKnowledgePageRequests(input: AnswerKnowledgePageRequestsInput): AnswerKnowledgePageRequestsResult {
+    return this.knowledgePages.answerRequests(input);
   }
 
   public updateKnowledgePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {

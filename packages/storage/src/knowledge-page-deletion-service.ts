@@ -65,6 +65,7 @@ export class KnowledgePageDeletionService {
       if (versionCount !== undefined && versionCount !== deletedCounts.knowledgePageVersions) {
         throw new KnowledgePageDeletionError("knowledge_page_changed");
       }
+      this.db.prepare("DELETE FROM knowledge_page_update_requests WHERE page_id = ?").run(page.id);
       this.db.prepare("DELETE FROM knowledge_page_versions WHERE page_id = ?").run(page.id);
       this.db.prepare("DELETE FROM knowledge_pages WHERE id = ?").run(page.id);
       const deletedAt = nowIso();

@@ -911,6 +911,7 @@
       "sessionDecisions": "Session decisions",
       "knowledgePages": "Knowledge pages",
       "knowledgePageVersions": "Knowledge page versions",
+      "knowledgePageUpdateRequests": "Knowledge page update requests",
       "sessionDiagrams": "Session diagrams",
       "knowledgeAudit": "Knowledge audit",
       "knowledgeFeedback": "Knowledge feedback",

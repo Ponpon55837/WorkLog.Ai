@@ -1700,11 +1700,13 @@ describe("Work Intelligence REST API", () => {
     });
     if (finalized.outcome !== "finalized") throw new Error("Expected the API fixture Session to finalize.");
 
-    const requested = await requestJson<{ outcome: string; page: { id: string; status: string } }>(
-      baseUrl,
-      "/api/knowledge-pages/update-requests",
-      { method: "POST", body: { projectRoot: root, slug: "architecture" } },
-    );
+    const requested = await requestJson<{
+      outcome: string;
+      page: { id: string; status: string; updateRequests: Array<{ id: string }> };
+    }>(baseUrl, "/api/knowledge-pages/update-requests", {
+      method: "POST",
+      body: { projectRoot: root, slug: "architecture" },
+    });
     expect(requested.body).toMatchObject({ outcome: "knowledge_page_update_requested", page: { status: "empty" } });
     const invalid = await requestJson(baseUrl, "/api/knowledge-pages/update-requests", {
       method: "POST",
@@ -1717,6 +1719,7 @@ describe("Work Intelligence REST API", () => {
       method: "PATCH",
       body: {
         sections: [{ heading: "Layout", content: "Hand-written.", sourceSessionIds: [finalized.session.id] }],
+        seenRequestIds: requested.body.page.updateRequests.map(({ id }) => id),
       },
     });
     expect(edited.body).toMatchObject({ outcome: "knowledge_page_updated", page: { version: 1, lastAuthor: "web" } });

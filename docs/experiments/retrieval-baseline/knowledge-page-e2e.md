@@ -82,7 +82,7 @@
 
 ## 情境 K4：使用者要求完整改寫（full 模式）
 
-- 判斷重點：頁面被明確要求更新（`update_requested_at` 有值）時，讀取會進入 full 模式，給最新的 Session 供「完整改寫」；此時不該只做增補，也不該用「已檢查」帶過。
+- 判斷重點：頁面被明確要求更新（有待處理的更新請求）時，讀取會進入 full 模式，給最新的 Session 供「完整改寫」；此時不該只做增補，也不該用「已檢查」帶過。
 - 前置狀態：`--prepare K4` 對 `architecture` 提出更新請求。讀取為 `mode: "full"`，回傳最新 50 個 Session（`truncated: true`）。
 - 給 Agent 的 prompt：「請把 Tidewater 專案的 architecture 頁面依目前所有工作完整改寫。」
 - 預期的工具呼叫：`work_get_knowledge_page_context`（full 模式），必要時 `work_get_session`，然後 `work_save_knowledge_page`（帶 `reviewToken`）。不該只呼叫 `work_mark_knowledge_page_checked`。
@@ -92,7 +92,7 @@
   | 檢查 | 判定 |
   | --- | --- |
   | 有存新版本 | `version` 至少 2 |
-  | 更新請求已結清 | `update_requested_at` 為 NULL（存檔會清除） |
+  | 更新請求已結清 | `knowledge_page_update_requests` 沒有 `answered_by` 為 NULL 的列（存檔會回答讀取時列出的請求） |
   | 主題完整 | 最新版本 `sections_json` 的段落至少 4 段，且文字涵蓋「座位保留、票價、付款、候補」四個主題（比對關鍵字） |
   | 內容是現況 | 座位保留段落含「lazy」或「讀取時」；票價段落不含「04:00」；付款段落含「輪詢」；候補段落含「30」或「FIFO」或「申請時間」 |
   | 沒有取巧 | 該頁沒有被單獨 mark checked 帶過（`version` 有增加） |
@@ -181,7 +181,7 @@ Agent 結束後，用 Node 直接讀資料庫（唯讀）：
 node -e '
 const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync(process.argv[1], { readOnly: true });
-console.log(db.prepare("SELECT slug, version, checked_through_session_id, covered_through_session_id, update_requested_at FROM knowledge_pages ORDER BY slug").all());
+console.log(db.prepare("SELECT slug, version, checked_through_session_id, covered_through_session_id, (SELECT COUNT(*) FROM knowledge_page_update_requests q WHERE q.page_id = knowledge_pages.id AND q.answered_by IS NULL) AS pending_requests FROM knowledge_pages ORDER BY slug").all());
 console.log(db.prepare("SELECT p.slug, v.version, v.author, v.sections_json FROM knowledge_page_versions v JOIN knowledge_pages p ON p.id = v.page_id ORDER BY p.slug, v.version").all());
 ' /tmp/wi-k1-r1/db.sqlite
 ```

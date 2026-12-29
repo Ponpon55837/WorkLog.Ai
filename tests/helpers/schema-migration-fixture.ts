@@ -12,6 +12,36 @@ import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 94) {
+    // The page holds the time of its newest waiting request again; the triggers that name its columns are made again.
+    const present = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_knowledge_pages_%'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of present) db.exec(`DROP TRIGGER ${name}`);
+    db.exec(`DROP TRIGGER trg_stamp_knowledge_pages_alone;
+    ALTER TABLE knowledge_pages ADD COLUMN update_requested_at TEXT;
+    UPDATE knowledge_pages SET update_requested_at = asked.at FROM (
+      SELECT page_id, MAX(requested_at) AS at FROM knowledge_page_update_requests WHERE answered_by IS NULL GROUP BY page_id
+    ) asked WHERE asked.page_id = knowledge_pages.id;
+    DROP TABLE knowledge_page_update_requests;
+    CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
+      WHERE update_requested_at IS NOT NULL;`);
+    db.exec(
+      stampedTableSql(db, {
+        table: "knowledge_pages",
+        stamps: ["walk_seq"],
+        previous: ["walk_seq"],
+        changes: MIGRATION_85_CHANGES.knowledge_pages,
+      }),
+    );
+    for (const [trigger] of schemaMigrationSql(57, db)!.matchAll(
+      /CREATE TRIGGER trg_instant_knowledge_pages_[\s\S]*?END;/g,
+    )) {
+      if (present.length > 0) db.exec(trigger);
+    }
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 93) {
     // As for 71: the guard names every business column, so it goes before the column does.
     db.exec(`DROP TRIGGER trg_stamp_sessions_alone;
@@ -448,6 +478,10 @@ function earlierDefinitionSql(db: DatabaseSync, version: number, kind: "TRIGGER"
   if (base) return base;
   throw new RangeError(`No earlier definition of ${kind.toLowerCase()} ${name}.`);
 }
+
+/** The text of `knowledge_pages` with the cell undoing 94 adds where that can put it, last; a release had it earlier. */
+export const requestCellLast = (sql: string): string =>
+  sql.replace(/^(CREATE TABLE knowledge_pages .*) update_requested_at TEXT,(.*)\)$/, "$1$2, update_requested_at TEXT)");
 
 export function undoMigrationsAfter(db: DatabaseSync, version: number): void {
   const applied = db

@@ -71,8 +71,11 @@ const REWRITTEN_COLUMNS = [
   // Migration 81 clears a content time before `updated_at`; only samples from schema 42 on hold the column.
   "sessions.content_updated_at",
 ];
-/** Columns a later migration dropped (56: `is_current`, read into replacement records). */
-const DROPPED_COLUMNS = ["report_summaries.is_current"];
+/**
+ * Columns a later migration dropped (56: `is_current`, read into replacement records; 94: `update_requested_at`, read
+ * into request rows and compared apart).
+ */
+const DROPPED_COLUMNS = ["report_summaries.is_current", "knowledge_pages.update_requested_at"];
 /** Tables a later migration dropped (79: what related work kept; it reads the paths projection). */
 const DROPPED_TABLES = ["related_work_dirty", "related_work_paths"];
 const TOKEN = "zebrafixturetoken";
@@ -384,6 +387,23 @@ describe("upgrading committed samples", () => {
         expect(positions.length).toBeGreaterThan(0);
         for (const page of positions) expect([page.sourced_through, ""]).toContain(page.position);
       });
+
+      // Migration 94 (#609): each stored request time is one waiting row, and there is no other.
+      expect(
+        withDatabase(location.databasePath, (db) =>
+          db.prepare("SELECT * FROM knowledge_page_update_requests ORDER BY id").all(),
+        ),
+      ).toEqual(
+        withDatabase(join(location.backupDirectory, backups[0]!), (db) =>
+          db
+            .prepare(
+              `SELECT 'page:' || id || ':' || update_requested_at AS id, id AS page_id, project_id,
+                      update_requested_at AS requested_at, NULL AS answered_by
+               FROM knowledge_pages WHERE update_requested_at IS NOT NULL ORDER BY 1`,
+            )
+            .all(),
+        ),
+      );
 
       // Migration 68 (#706), on the data of a release that never had it: no Session has a source, no project follows
       // worktrees, and every older commit is still the claim it was. Migration 70: no project was granted a checkout, and

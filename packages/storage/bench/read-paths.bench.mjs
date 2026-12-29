@@ -10,7 +10,7 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
+import { backdateKnowledgeCreation, copier, pageReadAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { historyProblem } from "./lib/ledger-history.mjs";
 import { workClock } from "./lib/work-gates.mjs";
 import { observeCallSites } from "./lib/call-site-observer.mjs";
@@ -475,7 +475,7 @@ function seedKnowledgePages(targetStore, project) {
   const database = new DatabaseSync(databasePath);
   try {
     for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
-      sectionsCheckedAtSave(databasePath, String(id));
+      pageReadAtSave(databasePath, String(id));
     }
     // Every section cites this Session, so naming it in each section's marks leaves every section to check, without
     // writing a row of the shared seed.
@@ -517,7 +517,7 @@ function seedRecentCoveragePage(targetStore, project, projectRoot) {
     throw new Error(`Could not seed the beta pitfalls page: ${saved.outcome}`);
   const database = new DatabaseSync(databasePath);
   try {
-    sectionsCheckedAtSave(databasePath, saved.page.id);
+    pageReadAtSave(databasePath, saved.page.id);
     const cursor = database
       .prepare(
         `SELECT id, completed_at FROM sessions WHERE project_id = ? AND voided_at IS NULL

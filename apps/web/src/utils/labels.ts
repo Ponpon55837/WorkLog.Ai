@@ -60,6 +60,7 @@ export const projectDataTableLabels: Record<ProjectDataTable, string> = translat
   session_decisions: "labels.dataTable.sessionDecisions",
   knowledge_pages: "labels.dataTable.knowledgePages",
   knowledge_page_versions: "labels.dataTable.knowledgePageVersions",
+  knowledge_page_update_requests: "labels.dataTable.knowledgePageUpdateRequests",
   session_diagrams: "labels.dataTable.sessionDiagrams",
   knowledge_audit: "labels.dataTable.knowledgeAudit",
   knowledge_feedback: "labels.dataTable.knowledgeFeedback",

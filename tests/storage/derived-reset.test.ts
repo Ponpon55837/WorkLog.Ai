@@ -193,9 +193,11 @@ describe("lifecycle entries and what is derived", () => {
     // 87 only adds indexes; 88 adds a column to `change_revisions` and changes no fact; 89 deletes the second link of a
     // pair with the triggers on, and without them only dates links (`changed_at`), which no derived row reads;
     // 90 changes the text of three CHECKs; 91 makes empty tables, fills one from the deletion audits, and adds triggers that write only to them;
-    // 92 only adds indexes; 93 changes the keys of imported Sessions without the triggers, which no derived row reads.
+    // 92 only adds indexes; 93 changes the keys of imported Sessions without the triggers, which no derived row reads; 94
+    // moves each update request from its page to a row before the new table has triggers, and the page's derived state
+    // reads the same time from it.
     expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([
-      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93,
+      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94,
     ]);
   });
 
@@ -205,7 +207,7 @@ describe("lifecycle entries and what is derived", () => {
       "database-initialization.ts": 1, // acquireMaintenanceLock itself
       "database-maintenance.ts": 3, // db:maintain (VACUUM and search) and repair-instants (the open's upgrade)
       "database-redaction.ts": 3, // db:redact --apply, which clears
-      "schema-migrations.ts": 25, // up to 76, the search triggers of 77, the related-work ones of 79 (both only derived) and the respelling
+      "schema-migrations.ts": 28, // up to 76, the search triggers of 77, the related-work ones of 79 (both only derived), the page ones 94 makes again and the respelling
       "stored-times.ts": 1, // TEMP triggers of the respelling
       // Rolled back with its savepoint (`stored-time-hashes.ts`), or put back after migration 81 wrote local columns
       // alone: no fact changes.

@@ -75,6 +75,8 @@ const saving = ref(false);
 const error = ref("");
 /** The version the draft started from; a background refresh of the page must not move it. */
 const baseVersion = ref(0);
+/** The requests shown when the dialog opened: one that arrives while the user writes is not answered by the save. */
+let seenRequestIds: string[] = [];
 /** Deep copy taken when the dialog opens or a merge lands; `props.page` changes under a version conflict. */
 const base = ref<KnowledgePageMergeSnapshot>({ title: "", sections: [] });
 const conflictVersion = ref<number | null>(null);
@@ -340,6 +342,7 @@ async function save(): Promise<void> {
       title: title.value.trim() || undefined,
       sections: payload,
       baseVersion: baseVersion.value,
+      seenRequestIds,
     });
     if (result.outcome === "version_conflict") {
       mergeNotice.value = null;
@@ -375,6 +378,7 @@ watch(
     editSession += 1;
     loadingLatest.value = false;
     baseVersion.value = props.page.version;
+    seenRequestIds = (props.page.updateRequests ?? []).map(({ id }) => id);
     base.value = snapshotOf(props.page);
     title.value = props.page.title;
     sections.value = props.page.sections.map((section, index) => ({

@@ -74,6 +74,9 @@ import {
   readStoredJsonTimes,
   storedTimeGroupLine,
   StoredTimeFindings,
+  KNOWLEDGE_PAGE_REQUEST_ANSWERS,
+  RETIRED_TIME_COLUMN_LIST,
+  RETIRED_TIME_COLUMNS,
   TIME_COLUMN_LIST,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
@@ -1676,12 +1679,22 @@ export const saveKnowledgePageInputSchema = saveKnowledgePageInputSchemaBase.sup
     removed.add(key);
   });
 });
+const knowledgePageRequestIdsSchema = z.array(z.string().min(1).max(300)).max(1_000);
 export const updateKnowledgePageInputSchema = z
   .object({
     pageId: z.string().trim().min(1).max(200),
     title: z.string().trim().min(1).max(80).optional(),
     sections: knowledgePageSectionsSchema,
     baseVersion: z.number().int().min(0).optional(),
+    seenRequestIds: knowledgePageRequestIdsSchema.optional(),
+  })
+  .strict();
+
+export const answerKnowledgePageRequestsInputSchema = z
+  .object({
+    pageId: z.string().trim().min(1).max(200),
+    answer: z.enum(KNOWLEDGE_PAGE_REQUEST_ANSWERS),
+    requestIds: knowledgePageRequestIdsSchema.min(1),
   })
   .strict();
 
@@ -2397,6 +2410,8 @@ const projectDataTablesShape = {
   agent_review_requests: projectDataRows.default([]),
   agent_review_submissions: projectDataRows.default([]),
   agent_review_request_items: projectDataRows.default([]),
+  // A file from before the rows has none; the cell its pages carry is read into rows on import.
+  knowledge_page_update_requests: projectDataRows.default([]),
   // Only files of 1.7.x and before hold the kinds below; no import takes them (`PROJECT_DATA_TABLES_NOT_CARRIED`).
   report_synthesis_requests: projectDataRows.default([]),
   report_summaries: projectDataRows.default([]),
@@ -2506,6 +2521,7 @@ const projectDataRequiredColumns: Record<ProjectDataCarriedTable, readonly strin
   ],
   session_decisions: ["id", "session_id", "project_id", "position", "text", "origin", "review_status"],
   knowledge_pages: ["id", "project_id", "slug", "title", "question", "sections_json", "created_at", "updated_at"],
+  knowledge_page_update_requests: ["id", "page_id", "project_id", "requested_at"],
   knowledge_page_versions: [
     "id",
     "page_id",
@@ -2685,6 +2701,7 @@ export const projectDataColumnDefaults: Partial<
   agent_review_submissions: omittedColumns("agent_review_submissions"),
   // A format-1 decision has no sequence; 0 orders it after the numbered decisions of its millisecond, then by ID.
   agent_review_request_items: { ...omittedColumns("agent_review_request_items"), decision_sequence: 0 },
+  knowledge_page_update_requests: omittedColumns("knowledge_page_update_requests"),
   knowledge_page_versions: { read_from_completed_at: null, read_from_session_id: null },
   knowledge_pages: {
     checked_through_session_id: null,
@@ -2738,16 +2755,18 @@ export type ProjectDataRowChecker = (
 ) => void;
 
 /** Columns an older file may carry that are no longer stored. */
-export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<ProjectDataCarriedTable, readonly string[]>> = {
+export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // 1.8 files before the source became this machine's own (#706 A3 r4): read, never stored.
   sessions: ["checkout"],
+  // The one update request a page held before requests were rows.
+  knowledge_pages: ["update_requested_at"],
 };
 
 // The stored-time columns in the order of the lists that declare them; a group's place is its column's place, so the
 // whole-file import (tables in `PROJECT_DATA_TABLES` order) and the streaming import (tables in the file's order) word
 // one file alike.
 const TIME_GROUP_POSITION = new Map(
-  [...TIME_COLUMN_LIST, ...TIME_JSON_FIELDS.map(timeJsonFieldColumn)].map(
+  [...TIME_COLUMN_LIST, ...RETIRED_TIME_COLUMN_LIST, ...TIME_JSON_FIELDS.map(timeJsonFieldColumn)].map(
     (column, position) => [`${column.table}.${column.column}`, position] as const,
   ),
 );
@@ -2828,11 +2847,19 @@ export function createProjectDataRowChecker(
   const required = new Set(projectDataRequiredColumns[table]);
   const numeric = new Set(projectDataNumericColumns[table] ?? []);
   const timeColumns = new Map(
-    Object.entries(TIME_COLUMNS[table] ?? {}).map(([column, entry]) => [column, { table, column, ...entry }] as const),
+    Object.entries({ ...TIME_COLUMNS[table], ...RETIRED_TIME_COLUMNS[table] }).map(
+      ([column, entry]) => [column, { table, column, ...entry }] as const,
+    ),
   );
   const timeJsonFields = new Map(
     TIME_JSON_FIELDS.filter((field) => field.table === table).map((field) => [field.column, field] as const),
   );
+  const retired = Object.keys(RETIRED_TIME_COLUMNS[table] ?? {});
+  /** The columns a row must have, and the retired times it still has. */
+  const checkedColumns = (row: Readonly<Record<string, unknown>>): readonly string[] =>
+    retired.length === 0
+      ? projectDataExportTableColumns[table]
+      : [...projectDataExportTableColumns[table], ...retired.filter((column) => Object.hasOwn(row, column))];
   const ids = new Set<string>();
   return (row, index, addIssue) => {
     // Before any JSON.parse below: a hostile deeply nested value must be rejected by a linear scan, not parsed.
@@ -2884,7 +2911,7 @@ export function createProjectDataRowChecker(
     } else {
       ids.add(row.id);
     }
-    for (const column of projectDataExportTableColumns[table]) {
+    for (const column of checkedColumns(row)) {
       const value = projectDataColumnValue(table, row, column);
       if (numeric.has(column)) {
         if (

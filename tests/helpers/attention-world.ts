@@ -13,6 +13,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { pagesTruth } from "./knowledge-page-truth.js";
 import { waitingTruth } from "./knowledge-waiting-world.js";
 import { settle } from "./session-paths-world.js";
+import { answerPage, askPage } from "./page-request-rows.js";
 
 export type Row = Record<string, string | number | null>;
 export const instant = (minute: number): string => new Date(Date.UTC(2026, 0, 1) + minute * 60_000).toISOString();
@@ -528,9 +529,9 @@ export class AttentionWorld {
       question: "q",
       created_at: at,
       updated_at: at,
-      update_requested_at: this.chance(0.3) ? this.time() : null,
       ...this.pageText(projectId),
     });
+    if (this.chance(0.3)) askPage(this.db, id, this.time());
   }
 
   private pageText(projectId: unknown): Row {
@@ -614,9 +615,10 @@ export class AttentionWorld {
       on("knowledge_feedback", (row) => this.set("knowledge_feedback", row.id, { reversed_at: row.occurred_at! })),
       () => this.page(project),
       on("knowledge_pages", (row) => this.set("knowledge_pages", row.id, this.pageText(row.project_id))),
-      on("knowledge_pages", (row) =>
-        this.set("knowledge_pages", row.id, { update_requested_at: this.pick([null, this.time()]) }),
-      ),
+      on("knowledge_pages", (row) => {
+        if (this.chance(0.5)) askPage(this.db, String(row.id), this.time());
+        else answerPage(this.db, String(row.id));
+      }),
       on("sessions", (row) => this.set("sessions", row.id, { voided_at: row.voided_at === null ? instant(9) : null })),
       on("sessions", (row) => this.set("sessions", row.id, { completed_at: this.time() })),
       on("sessions", (row) => {

@@ -177,7 +177,6 @@ export const PROJECT_DATA_FIELDS = {
     slug: "local",
     created_at: "time",
     updated_at: "time",
-    update_requested_at: "time",
   },
   knowledge_page_versions: {
     id: "id",
@@ -192,6 +191,13 @@ export const PROJECT_DATA_FIELDS = {
     version: "local",
     created_at: "time",
     read_from_completed_at: "time",
+  },
+  knowledge_page_update_requests: {
+    id: "id",
+    page_id: { kind: "parent", target: "knowledge_pages" },
+    project_id: "project",
+    requested_at: "time",
+    answered_by: "state",
   },
   session_diagrams: {
     id: "id",

@@ -7,6 +7,7 @@ import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgeP
 import {
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
+  pageColumnsSql,
   parseStoredSections,
   publicSection,
   type PageBodyRow,
@@ -38,8 +39,7 @@ const TEXT_COLUMNS = [
   "source_marks_json",
 ] as const satisfies ReadonlyArray<keyof PageRow>;
 
-const columnsSql = (columns: ReadonlyArray<keyof PageRow>) => columns.map((column) => `k.${column}`).join(", ");
-const PAGE_BODY_COLUMNS_SQL = columnsSql(PAGE_BODY_COLUMNS);
+const PAGE_BODY_COLUMNS_SQL = pageColumnsSql(PAGE_BODY_COLUMNS);
 const defaultPlace = (slug: string) => DEFAULT_ORDER.get(slug) ?? DEFAULT_ORDER.size;
 
 /** What a context searches of a page, and whether it has a source to check. */
@@ -66,7 +66,7 @@ export function readPagesInOrder<Column extends keyof PageRow>(
 ): Array<Pick<PageRow, Column | "project_id" | "slug">> {
   const rows = prepared(
     db,
-    `SELECT ${columnsSql(columns)} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
+    `SELECT ${pageColumnsSql(columns)} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
        ORDER BY k.project_id, k.created_at ASC, k.slug ASC`,
   ).all(idListJson(projectIds)) as Array<Pick<PageRow, Column | "project_id" | "slug">>;
   return rows.sort(
@@ -78,7 +78,7 @@ export function readPagesInOrder<Column extends keyof PageRow>(
 export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow[] {
   return db
     .prepare(
-      `SELECT ${columnsSql(PAGE_COLUMNS)} FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value`,
+      `SELECT ${pageColumnsSql(PAGE_COLUMNS)} FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value`,
     )
     .all(idListJson(ids)) as PageRow[];
 }

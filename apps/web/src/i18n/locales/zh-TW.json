@@ -911,6 +911,7 @@
       "sessionDecisions": "Session 決策",
       "knowledgePages": "知識頁",
       "knowledgePageVersions": "知識頁版本",
+      "knowledgePageUpdateRequests": "知識頁更新請求",
       "sessionDiagrams": "Session 架構圖",
       "knowledgeAudit": "Knowledge 稽核",
       "knowledgeFeedback": "Knowledge 回饋",

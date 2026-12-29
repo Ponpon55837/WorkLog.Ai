@@ -9,7 +9,7 @@ import {
   schemaMigrationSql,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { requestCellLast, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
 
 // Migration 68 adds `sessions.checkout` (with the half of rule I_src a CHECK can hold) and `projects.follow_worktrees`
@@ -63,7 +63,9 @@ function schema67(): DatabaseSync {
     -- Migration 92 adds indexes, which an older schema has not.
     (92, 'answer-row-indexes', 'fixture'),
     -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
-    (93, 'first-idempotency-key', 'fixture')`);
+    (93, 'first-idempotency-key', 'fixture'),
+    -- Migration 94 makes a table of the update requests an older schema keeps in knowledge_pages.
+    (94, 'knowledge-page-update-requests', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
@@ -94,7 +96,9 @@ function schemaOf(db: DatabaseSync): Map<string, string> {
     db,
     "SELECT type, name, sql FROM sqlite_master WHERE name <> 'schema_migrations' AND sql IS NOT NULL",
   ) as Array<{ type: string; name: string; sql: string }>;
-  return new Map(rows.map(({ type, name, sql }) => [`${type} ${name}`, sql.replace(/\s+/g, " ").trim()]));
+  return new Map(
+    rows.map(({ type, name, sql }) => [`${type} ${name}`, requestCellLast(sql.replace(/\s+/g, " ").trim())]),
+  );
 }
 
 describe("migration 68 on a database with rows", () => {

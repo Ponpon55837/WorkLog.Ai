@@ -18,6 +18,7 @@ import {
 } from "./knowledge-page-progress.js";
 import { parseStoredSections, sessionCoverage, type PageRow } from "./knowledge-page-row.js";
 import { parseMarks } from "./knowledge-page-source-marks.js";
+import { pendingRequestIds } from "./knowledge-page-requests.js";
 import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowledge-page-waiting.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { currentDataRevision } from "./session-receipt.js";
@@ -101,6 +102,7 @@ function sectionChecks(row: PageRow): Map<string, number[]> {
 function pageReminderFacts(
   page: KnowledgePageRecord,
   waiting: PageWaiting | undefined,
+  requests: readonly string[],
   occurrences: ReadonlyMap<string, SourceOccurrence>,
   checkedTo: ReadonlyMap<string, readonly number[]>,
 ): ReminderFacts {
@@ -108,8 +110,7 @@ function pageReminderFacts(
     ...(waiting?.undetermined ? { undetermined: waiting.undetermined } : {}),
     own: [page.title, page.question, page.sections.map(({ heading, content }) => [heading, content])],
     related: [
-      // A save is what answers a request, so the version it was made against tells one request from the next.
-      ...(page.updateRequestedAt ? [`requested:${page.version}@${page.updateRequestedAt}`] : []),
+      ...requests.map((id) => `requested:${id}`),
       ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
       ...(page.reviewSections ?? []).flatMap(({ heading, sources }) =>
         sources.flatMap(({ sourceSessionId, reasons }) =>
@@ -164,12 +165,19 @@ export class KnowledgePageReminders {
       factsOf: (pageIds) => {
         const { rows: askedRows, asked } = take(pageIds);
         const waiting = this.waitingOf(askedRows, basis, revision ?? currentDataRevision(this.db));
+        const requests = pendingRequestIds(this.db, pageIds);
         const occurrences = this.sourceOccurrences(asked.flatMap(flaggedSources));
         const marks = new Map(askedRows.map((row) => [row.id, sectionChecks(row)]));
         return new Map(
           asked.map((page) => [
             page.id,
-            pageReminderFacts(page, waiting.get(page.id), occurrences, marks.get(page.id)!),
+            pageReminderFacts(
+              page,
+              waiting.get(page.id),
+              requests.get(page.id) ?? [],
+              occurrences,
+              marks.get(page.id)!,
+            ),
           ]),
         );
       },
@@ -178,6 +186,7 @@ export class KnowledgePageReminders {
         const after = this.sessionsAfterPositions(askedRows);
         const named = new Map(asked.map((page) => [page.id, [...(late.get(page.id) ?? []), ...flaggedSources(page)]]));
         const changes = this.changesOf(new Set([...named.values()].flat()));
+        const requests = pendingRequestIds(this.db, pageIds);
         return new Map(
           asked.map((page) => {
             const written = named.get(page.id)!.flatMap((id) => changes.get(id) ?? []);
@@ -187,7 +196,7 @@ export class KnowledgePageReminders {
               [
                 page.version,
                 page.updatedAt,
-                page.updateRequestedAt,
+                requests.get(page.id) ?? [],
                 page.reviewSections,
                 basis.get(page.id)?.basis,
                 after.get(page.id),

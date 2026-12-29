@@ -22,6 +22,7 @@ import {
   type RequestTable,
 } from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
+import { mergePageRequest } from "./page-request-import.js";
 import { importedForm } from "./project-data-stored-lists.js";
 import { recordKeyOf } from "./record-key.js";
 import { versionRank } from "./version-rank.js";
@@ -105,6 +106,7 @@ export function requestMerge(
     return inFile.get(requests)!.get(id);
   };
   return (table, current, theirs) => {
+    if (table === "knowledge_page_update_requests") return mergePageRequest(current, theirs);
     if (!isRequestTable(table) && !isMergedChild(table)) return undefined;
     const local = importedForm(table, current).row;
     if (isRequestTable(table)) return largerCopy(requestKey(table, local), requestKey(table, theirs));

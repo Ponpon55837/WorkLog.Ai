@@ -34,6 +34,8 @@ export function createOldSchemaDatabase(
         verification: { status: "passed" },
       });
     }
+    // The time of a waiting request, which migration 94 turns into a row.
+    store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
   } finally {
     store.close();
   }
