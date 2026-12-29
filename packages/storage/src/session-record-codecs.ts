@@ -34,7 +34,13 @@ import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
 import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
-import { parseChangedFiles, parseJson, parseStoredObject, parseVerification } from "./stored-json.js";
+import {
+  parseChangedFiles,
+  parseJson,
+  parseStoredObject,
+  parseVerification,
+  parseWorkSummarySections,
+} from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 import { KNOWLEDGE_ANSWERS_SQL, lastConfirmationOf, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
@@ -226,34 +232,6 @@ export function mergeWorkSummary(
     verification: patch.verification ?? current?.verification ?? [],
     nextSteps: patch.nextSteps ?? current?.nextSteps ?? [],
   };
-}
-
-export function parseWorkSummarySections(value: string | null): WorkSummarySections | undefined {
-  const parsed = parseJson<Partial<WorkSummarySections>>(value, {});
-  if (!parsed || typeof parsed !== "object") {
-    return undefined;
-  }
-
-  const sections: WorkSummarySections = {
-    outcomes: Array.isArray(parsed.outcomes)
-      ? parsed.outcomes.filter((item): item is string => typeof item === "string")
-      : [],
-    scope: Array.isArray(parsed.scope) ? parsed.scope.filter((item): item is string => typeof item === "string") : [],
-    decisions: Array.isArray(parsed.decisions)
-      ? parsed.decisions.filter((item): item is string => typeof item === "string")
-      : [],
-    verification: Array.isArray(parsed.verification)
-      ? parsed.verification.filter((item): item is string => typeof item === "string")
-      : [],
-    nextSteps: Array.isArray(parsed.nextSteps)
-      ? parsed.nextSteps.filter((item): item is string => typeof item === "string")
-      : [],
-  };
-
-  const hasStructuredSections = ["outcomes", "scope", "decisions", "verification", "nextSteps"].some((key) =>
-    Array.isArray(parsed[key as keyof WorkSummarySections]),
-  );
-  return hasStructuredSections ? sections : undefined;
 }
 
 export function changedFileIdentity(value: string): string {
@@ -913,4 +891,4 @@ export function getWorkSummaryFollowUp(session: WorkSessionRecord): WorkSummaryF
   };
 }
 
-export { parseChangedFiles, parseJson, parseVerification };
+export { parseChangedFiles, parseJson, parseVerification, parseWorkSummarySections };

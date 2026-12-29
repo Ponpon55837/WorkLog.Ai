@@ -4,7 +4,7 @@ import { drawnByPlace, finalizeDrawings } from "./finalize-drawings.js";
 import { listItems } from "./outstanding-item-membership.js";
 import { prepared } from "./prepared-statements.js";
 import { hydrateRow } from "./project-data-spill.js";
-import { parseWorkSummarySections } from "./session-record-codecs.js";
+import { parseWorkSummarySections } from "./stored-json.js";
 
 /**
  * What a Session says beside its own columns: the drawings it was finalized with, and who made each decision it lists
