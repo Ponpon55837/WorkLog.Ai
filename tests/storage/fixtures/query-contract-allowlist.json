@@ -40,6 +40,13 @@
       "reason": "Web page-number list (class B): one walk of the page's index, or one per project merged; the third match is the page's offset, 0 for a page by cursor"
     }
   },
+  "packages/storage/src/query/thread-starts.ts": {
+    "windows": {
+      "constants": ["LIMIT 2"],
+      "reason": "Not a window anyone is shown: whether two visible Sessions are linked to a voided one stops at the second, whatever the number of its links",
+      "displayCaps": ["LIMIT 2"]
+    }
+  },
   "packages/storage/src/session-repository.ts": {
     "offset": {
       "count": 1,

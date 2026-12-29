@@ -60,7 +60,7 @@ const SHOWS_TWO_SQL = (() => {
       })
       .join(" UNION ALL ");
   const further = (other: string) => ` AND EXISTS (${next(other, "far")})`;
-  return `(voided.id NOT IN forked AND ((SELECT COUNT(*) FROM (${next("voided.id", "near")})) > 1
+  return `(voided.id NOT IN forked AND ((SELECT COUNT(*) FROM (${next("voided.id", "near")} LIMIT 2)) = 2
     OR EXISTS (${next("voided.id", "near", further)})))`;
 })();
 

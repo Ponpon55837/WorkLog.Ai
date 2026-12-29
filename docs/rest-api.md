@@ -223,7 +223,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 ## 列表搜尋上限
 
-`GET /api/sessions` 帶 `cursor` 或 `limit`（1–100，預設 50）時改用游標讀取：同樣的篩選與排序，不帶 `page`／`pageSize`（帶了回 400），回應是 `{ outcome: "sessions", items, completeness }` 而沒有 `pageInfo`（不計總數，成本不隨深度成長）。`completeness.state` 為 `partial` 時，用 `completeness.nextCursor` 讀下一頁，直到 `complete`；游標綁定篩選，換篩選或亂寫的游標回傳 `{ outcome: "invalid_cursor", reason }`（200）。游標依顯示順序（完成時間新到舊）前進：讀取途中被再次完成的 Session 會換位置，可能在後面的頁重複出現或不再出現。要逐筆走完全部 Session 而不能漏的程式，用依建立時間排序的 walk（`store.walkSessionIds`），不要用完成時間排序的游標。帶 `q` 時若有 Session 因超過每筆文字上限被略過（`searchSkippedRecords`），`completeness` 也是 `partial`，並在 `unresumable` 標出 `sessions.searchRowBytes`。Web 列表仍用頁碼與 OFFSET。
+`GET /api/sessions` 帶 `cursor` 或 `limit`（1–100，預設 50）時改用游標讀取：同樣的篩選與排序，不帶 `page`／`pageSize`（帶了回 400），回應是 `{ outcome: "sessions", items, completeness }` 而沒有 `pageInfo`（不計總數，成本不隨深度成長）。`completeness.state` 為 `partial` 時，用 `completeness.nextCursor` 讀下一頁，直到 `complete`；游標綁定篩選，換篩選或亂寫的游標回傳 `{ outcome: "invalid_cursor", reason }`（200）。游標依顯示順序（完成時間新到舊）前進：讀取途中被再次完成的 Session 會換位置，可能在後面的頁重複出現或不再出現。要逐筆走完全部 Session 而不能漏的程式，用依建立時間排序的 walk（`store.walkSessionIds`），不要用完成時間排序的游標。帶 `q` 時走完各頁得到的 Session 和頁碼清單相同，不論單筆大小。Web 列表仍用頁碼與 OFFSET。
 
 `GET /api/sessions/:sessionId/adjacent`（唯讀）接受與清單相同的篩選：`q`、`projectId`、`agent`、`voided`、`verification`、`from`、`to`、`timeZone`（`page`／`pageSize` 不適用，會被忽略）。清單順序是 `(completedAt, 寫入序號)` 由新到舊，與分頁無關。回應 `{ outcome: "adjacent", previousId, nextId, position, total }`：`previousId` 是清單中排在它前面的一筆、`nextId` 是後面一筆（頭尾為 `null`），`position` 從 1 起算，所在頁是 `⌊(position − 1) / pageSize⌋ + 1`。Session 不存在或不在這組篩選內回 `{ outcome: "not_found" }`，專案不在記錄中回 `outcome: "skipped"`（兩者都是 HTTP 200）。有 `q` 時與分頁清單一樣比對每一筆，不受單筆搜尋上限限制，所以 `position`、`total` 一律是實際數字。
 
@@ -231,7 +231,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 `GET /api/sessions`（頁碼與游標兩種模式）與 `/api/sessions/:sessionId/adjacent` 的 `verification` 與畫面上的驗證標籤一一對應，每筆 Session 恰好屬於一個值：`passed` 是通過且沒有列出未驗證範圍（`verification.gaps`）、`partial`（部分驗證）是通過但列出了未驗證範圍、`failed`、`in_progress`、`not_run`（回報未執行）、`not_supplied`（沒有回報或內容讀不出來）。清單、`total`、游標與上一筆／下一筆用同一個條件；游標綁定這個值，換值回 `invalid_cursor`。其他值回 400；空字串視為沒有條件。
 
-`GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每筆記錄被搜尋的欄位超過單筆上限（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列）時不讀取、視為不符合（1.6.28 起 Session 的事件摘要只在詞沒有出現在 Session 本身的欄位、需要讀事件時才加總並檢查，所以一筆欄位在上限內、加上事件才超過的 Session，仍能以出現在欄位中的詞找到）；沒有總量上限，成本隨筆數線性成長。截短的詞與被略過的詞寫在回應的 `warnings: string[]`；略過超大記錄時另帶 `searchSkippedRecords: number`，HTTP 狀態仍是 200。`GET /api/knowledge`、Session 的分頁清單（`page`／`pageSize`）與 `adjacent` 例外：它們帶總數，所以超過單筆上限的記錄也讀來比對，不帶 `searchSkippedRecords`；Session 帶 `cursor` 或 `limit` 的讀取與 Agent 的搜尋仍受上限限制。一般查詢不會出現這些欄位，結果與 1.6.26 相同。
+`GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每筆記錄被搜尋的欄位超過單筆上限（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列）時不讀取、視為不符合（1.6.28 起 Session 的事件摘要只在詞沒有出現在 Session 本身的欄位、需要讀事件時才加總並檢查，所以一筆欄位在上限內、加上事件才超過的 Session，仍能以出現在欄位中的詞找到）；沒有總量上限，成本隨筆數線性成長。截短的詞與被略過的詞寫在回應的 `warnings: string[]`；略過超大記錄時另帶 `searchSkippedRecords: number`，HTTP 狀態仍是 200。`GET /api/knowledge`、`GET /api/sessions`（頁碼與游標）與 `adjacent` 例外：超過單筆上限的記錄也讀來比對，不帶 `searchSkippedRecords`；只有 Agent 的搜尋仍受上限限制，並在回應說明略過幾筆。一般查詢不會出現這些欄位，結果與 1.6.26 相同。
 
 ## 敏感資料遮蔽
 
