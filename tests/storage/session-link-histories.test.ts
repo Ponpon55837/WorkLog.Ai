@@ -117,7 +117,9 @@ function act(f: Fixture, { P, S }: Pair, step: Exclude<Step, { kind: "import" }>
   }
   const [from, to] = step.kind === "remove" || step.direction === "PS" ? [P, S] : [S, P];
   if (step.kind === "finalize") {
-    save(f, from, step.relation === "continues" ? { parentSessionId: to.id } : { relatedSessionIds: [to.id] });
+    // The computer that took the record from a file has it under its address.
+    const at = { ...from, key: f.store.getSessionById(from.id)!.idempotencyKey };
+    save(f, at, step.relation === "continues" ? { parentSessionId: to.id } : { relatedSessionIds: [to.id] });
     return;
   }
   const link = { sessionId: from.id, relatedSessionId: to.id };
