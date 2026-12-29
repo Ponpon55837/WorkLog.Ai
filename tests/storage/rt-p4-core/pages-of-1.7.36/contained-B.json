@@ -1,0 +1,147 @@
+{
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-02T14:00:00.000Z",
+  "scope": { "type": "project", "projectId": "9dbc9b06-710a-4799-9775-585b656d8bc4" },
+  "tables": {
+    "projects": [
+      {
+        "id": "9dbc9b06-710a-4799-9775-585b656d8bc4",
+        "name": "Fictional",
+        "root_path": "/fictional/root",
+        "status": "tracked",
+        "created_at": "2026-01-02T06:00:00.000Z",
+        "updated_at": "2026-01-02T14:00:00.000Z",
+        "last_ingested_at": "2026-01-02T06:00:00.000Z",
+        "repository_url": null
+      }
+    ],
+    "sessions": [
+      {
+        "id": "c4cae5c5-29d9-4374-aa1b-de297c57786f",
+        "project_id": "9dbc9b06-710a-4799-9775-585b656d8bc4",
+        "external_session_id": null,
+        "idempotency_key": "one",
+        "title": "T",
+        "summary": "S.",
+        "work_summary_json": "{}",
+        "status": "finalized",
+        "execution_status": "completed",
+        "completed_at": "2026-01-02T06:00:00.000Z",
+        "created_at": "2026-01-02T06:00:00.000Z",
+        "commit_sha": null,
+        "git_branch": null,
+        "changed_files_json": "[]",
+        "changed_files_provenance_json": "[]",
+        "changed_file_changes_json": "[]",
+        "changed_files_confirmed": 0,
+        "redaction_count": 0,
+        "verification_json": "{\"status\":\"passed\"}",
+        "voided_at": null,
+        "void_reason": null,
+        "started_at": null,
+        "updated_at": "2026-01-02T06:00:00.000Z",
+        "content_updated_at": "2026-01-02T06:00:00.000Z",
+        "agent_client": null,
+        "agent_model": null
+      }
+    ],
+    "work_events": [
+      {
+        "id": "8a17b462-f3e0-45e9-a476-9da37a8658ed",
+        "session_id": "c4cae5c5-29d9-4374-aa1b-de297c57786f",
+        "type": "finalized",
+        "summary": "Session finalized after closing handoff.",
+        "details_json": null,
+        "occurred_at": "2026-01-02T06:00:00.000Z"
+      }
+    ],
+    "raw_snapshots": [],
+    "evidence": [],
+    "void_audit": [],
+    "session_verification_updates": [],
+    "session_links": [],
+    "knowledge": [],
+    "session_decisions": [],
+    "knowledge_pages": [
+      {
+        "id": "ad215041-3f05-44a2-a6d0-835ec02db406",
+        "project_id": "9dbc9b06-710a-4799-9775-585b656d8bc4",
+        "slug": "valves",
+        "title": "Page",
+        "question": "How?",
+        "sections_json": "[{\"heading\":\"Rule\",\"content\":\"U\",\"sourceSessionIds\":[\"c4cae5c5-29d9-4374-aa1b-de297c57786f\"]}]",
+        "version": 3,
+        "sourced_through": "2026-01-02T12:00:00.000Z",
+        "update_requested_at": null,
+        "last_author": "web",
+        "checked_through_session_id": null,
+        "created_at": "2026-01-02T06:00:00.000Z",
+        "updated_at": "2026-01-02T12:00:00.000Z",
+        "covered_through_completed_at": null,
+        "covered_through_session_id": null
+      }
+    ],
+    "knowledge_page_versions": [
+      {
+        "id": "3731a5fb-bb2e-4e12-80c3-6725e0d5015f",
+        "page_id": "ad215041-3f05-44a2-a6d0-835ec02db406",
+        "project_id": "9dbc9b06-710a-4799-9775-585b656d8bc4",
+        "version": 3,
+        "title": "Page",
+        "question": "How?",
+        "sections_json": "[{\"heading\":\"Rule\",\"content\":\"U\",\"sourceSessionIds\":[\"c4cae5c5-29d9-4374-aa1b-de297c57786f\"]}]",
+        "author": "web",
+        "idempotency_key": null,
+        "created_at": "2026-01-02T12:00:00.000Z"
+      },
+      {
+        "id": "3f679d1a-9ae6-449d-8685-44f82f675bac",
+        "page_id": "ad215041-3f05-44a2-a6d0-835ec02db406",
+        "project_id": "9dbc9b06-710a-4799-9775-585b656d8bc4",
+        "version": 1,
+        "title": "Page",
+        "question": "How?",
+        "sections_json": "[{\"heading\":\"Rule\",\"content\":\"V\",\"sourceSessionIds\":[\"c4cae5c5-29d9-4374-aa1b-de297c57786f\"]}]",
+        "author": "web",
+        "idempotency_key": null,
+        "created_at": "2026-01-02T08:00:00.000Z"
+      },
+      {
+        "id": "97430bcb-9c00-4687-a843-2170646d0fc0",
+        "page_id": "ad215041-3f05-44a2-a6d0-835ec02db406",
+        "project_id": "9dbc9b06-710a-4799-9775-585b656d8bc4",
+        "version": 2,
+        "title": "Page",
+        "question": "How?",
+        "sections_json": "[{\"heading\":\"Rule\",\"content\":\"W\",\"sourceSessionIds\":[\"c4cae5c5-29d9-4374-aa1b-de297c57786f\"]}]",
+        "author": "web",
+        "idempotency_key": null,
+        "created_at": "2026-01-02T09:00:00.000Z"
+      }
+    ],
+    "session_diagrams": [],
+    "knowledge_audit": [],
+    "knowledge_feedback": [],
+    "knowledge_candidate_requests": [],
+    "knowledge_candidates": [],
+    "report_synthesis_requests": [],
+    "report_summaries": [],
+    "report_presentations": [],
+    "attention_preferences": [],
+    "metadata_backfill_requests": [],
+    "session_summary_updates": [],
+    "session_work_summary_updates": [],
+    "outstanding_items": [],
+    "outstanding_item_events": [],
+    "outstanding_cleanup_requests": [],
+    "outstanding_cleanup_submissions": [],
+    "outstanding_cleanup_request_items": [],
+    "outstanding_cleanup_proposals": [],
+    "outstanding_cleanup_proposal_evidence": [],
+    "agent_review_requests": [],
+    "agent_review_submissions": [],
+    "agent_review_request_items": []
+  }
+}
