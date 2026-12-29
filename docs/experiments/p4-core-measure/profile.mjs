@@ -39,4 +39,6 @@ const names = new Set(sides.flatMap((side) => [...side.keys()]));
 const rows = [...names].map((name) => [name, ...sides.map((side) => Math.round(side.get(name) ?? 0))]);
 rows.sort((a, b) => Math.abs(b.at(-1) - b[1]) - Math.abs(a.at(-1) - a[1]));
 console.log(["function", ...process.argv.slice(2).map((directory) => basename(directory))].join("\t"));
-for (const row of rows.slice(0, 30)) console.log(row.join("\t"));
+// ONLY=<regexp> shows the functions it names, however small.
+const only = process.env.ONLY && new RegExp(process.env.ONLY, "i");
+for (const row of only ? rows.filter(([name]) => only.test(name)) : rows.slice(0, 30)) console.log(row.join("\t"));
