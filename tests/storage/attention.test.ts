@@ -8,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
 import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
+import { holdClock } from "../helpers/held-clock.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { attentionPage, everyReminder, nextAttentionCursor, shownReminders } from "../helpers/attention-pages.js";
@@ -15,7 +16,7 @@ import { attentionPage, everyReminder, nextAttentionCursor, shownReminders } fro
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
 function setup() {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  holdClock();
   vi.setSystemTime(Date.UTC(2026, 8, 7, 12));
   const root = mkdtempSync(join(tmpdir(), "wi-attention-"));
   const projectRoot = join(root, "orchard");

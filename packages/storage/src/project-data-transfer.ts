@@ -2399,9 +2399,11 @@ function planKnowledgeTail(
 ) {
   const writtenRows = (table: ProjectDataTable) =>
     rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row);
-  const hydrated = (table: ProjectDataTable) =>
-    new Map(writtenRows(table).map((row) => [String(row.id), hydrateRow(row)]));
-  const written = hydrated("knowledge");
+  // The rules read only columns the plan keeps (`plannerColumns`): a whole row back in memory for each written one is
+  // the file's text a second time. Only a report is judged by a column that is not kept.
+  const byId = (table: ProjectDataTable, read = (row: ProjectDataRow) => row) =>
+    new Map(writtenRows(table).map((row) => [String(row.id), read(row)]));
+  const written = byId("knowledge");
   const chainRow = (row: ProjectDataRow) => ({
     id: String(row.id),
     projectId: String(row.project_id),
@@ -2410,7 +2412,7 @@ function planKnowledgeTail(
   });
   const planned = new Map([...written].map(([id, row]) => [id, chainRow(row)]));
   const superseded = supersededKnowledge(db, [...written.keys()], planned);
-  const doubts = plannedDoubts(db, written, hydrated("knowledge_feedback"), hydrated("sessions"));
+  const doubts = plannedDoubts(db, written, byId("knowledge_feedback", hydrateRow), byId("sessions"));
   const { held, opened: forks } = importForks(
     db,
     {
@@ -2424,7 +2426,7 @@ function planKnowledgeTail(
       ),
       storedStatus: (id) => storedKnowledge.get(id)?.status as string | undefined,
       history: rows.knowledge_audit.map(({ row }) => row),
-      added: new Set(hydrated("knowledge_audit").keys()),
+      added: new Set(byId("knowledge_audit").keys()),
     },
     judge,
   );

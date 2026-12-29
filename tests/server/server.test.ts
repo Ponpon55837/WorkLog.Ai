@@ -2695,7 +2695,8 @@ describe("Work Intelligence REST API", () => {
     const largeRequest = join(root, "large-request.json");
     writeImportRequest(bundleFile, largeRequest);
     const store = new WorkIntelligenceStore(":memory:");
-    const backgroundStore = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { heapMb: 32 });
+    // The worker itself needs about 30 MB; the large file does not fit in 64 either.
+    const backgroundStore = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { heapMb: 48 });
     const { server, baseUrl } = await startApi(store, { backgroundStore, transferRoot: join(root, "tmp") });
     resources.push({ server, store, root });
     const state = backgroundStore as unknown as { lifetime?: { child: { pid?: number } } };
