@@ -8,13 +8,13 @@ const REASON = "摘要誤抄。";
 /** Which of the two texts the Session, the report and the graph take for valid evidence. */
 async function shown(c: EntryComputer, sessionId: string) {
   const { evidence } = await c.person("GET", `/sessions/${sessionId}`);
-  const report = await c.person("GET", "/reports?period=day&date=2030-01-01");
+  const report = await c.person("GET", "/reports/lists/evidence?period=day&date=2030-01-01");
   const graph = await c.person("GET", `/graph?projectId=${await c.projectId()}`);
   const texts = [WRONG, RIGHT];
   const said = (value: unknown) => texts.filter((text) => JSON.stringify(value).includes(text));
   return {
     session: (evidence as Answered[]).filter((item) => !item.voided).map((item) => item.summary as string),
-    report: said(report.evidence),
+    report: said((report.items as Answered[]).map((source) => source.evidence)),
     graph: said(graph.nodes),
   };
 }
