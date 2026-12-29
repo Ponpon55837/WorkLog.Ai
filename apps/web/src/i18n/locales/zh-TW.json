@@ -950,7 +950,7 @@
     "hintBack": "返回",
     "hintSearch": "搜尋",
     "hintFull": "整頁",
-    "knowledgeCounted": "知識：{count} 件等你決定（Agent 決策與知識候選，不含可能過時）"
+    "knowledgeCounted": "知識：{count} 件等你決定（Agent 決策、知識候選與可能過時的知識）"
   },
   "nav": {
     "today": "今天",

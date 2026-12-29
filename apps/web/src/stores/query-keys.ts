@@ -42,6 +42,7 @@ export const queryKeys = {
     history: ["knowledge", "history"] as const,
     conventions: ["knowledge", "conventions"] as const,
     candidates: ["knowledge", "candidates"] as const,
+    stalePendingTotal: ["knowledge", "list", "may-be-stale", "pending-total"] as const,
     candidatesPendingTotal: ["knowledge", "candidates", "pending-total"] as const,
     pages: ["knowledge", "pages"] as const,
     pagesCycle: ["knowledge", "pages", "cycle"] as const,

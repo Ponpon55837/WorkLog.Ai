@@ -77,7 +77,7 @@ const props = defineProps<{
   /** The decision the address names (`?decision=`). */
   highlightId?: string;
   /** Everything waiting for a decision, counted as the tab counts it: rows not loaded yet are included. */
-  total: number;
+  total: number | undefined;
 }>();
 const projectId = defineModel<string>("projectId", { required: true });
 

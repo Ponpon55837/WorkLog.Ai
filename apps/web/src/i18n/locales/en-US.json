@@ -950,7 +950,7 @@
     "hintBack": "Back",
     "hintSearch": "Search",
     "hintFull": "Full page",
-    "knowledgeCounted": "Knowledge: {count} waiting for you (Agent decisions and knowledge candidates, not records that may be out of date)"
+    "knowledgeCounted": "Knowledge: {count} waiting for you (Agent decisions, knowledge candidates and knowledge that may be out of date)"
   },
   "nav": {
     "today": "Today",

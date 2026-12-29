@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { useWorkKnowledgePendingStore } from "../../../apps/web/src/stores/work-knowledge-pending.js";
+import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
+import { waitingKnowledge } from "../../../apps/web/src/utils/waiting-knowledge.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
@@ -94,8 +96,16 @@ describe("session decisions store batch review", () => {
 });
 
 describe("work knowledge pending store", () => {
-  it("adds pending decisions and proposed candidates across all projects", async () => {
+  /** Knowledge that may be out of date: `total` of it, whatever the page asks for. */
+  const stale = (total: number) => ({ outcome: "knowledge", projects: [], items: [], pageInfo: { total } });
+
+  it("adds pending decisions, proposed candidates and Knowledge that may be out of date, across all projects", async () => {
     harness.setResponder(({ url }) => {
+      if (url.pathname === "/api/knowledge") {
+        expect(Object.fromEntries(url.searchParams)).toMatchObject({ status: "active", possiblyStale: "true" });
+        expect(url.searchParams.get("pageSize")).toBe("1");
+        return stale(4);
+      }
       if (url.pathname === "/api/session-decisions")
         return { outcome: "session_decisions", items: [], pendingCount: 7 };
       // The count is the list's total, not the length of the one row asked for.
@@ -114,15 +124,51 @@ describe("work knowledge pending store", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    expect(store.pendingTotal).toBe(9);
+    expect(store.pendingTotal).toBe(13);
     const read = harness.calls.find((call) => call.url.pathname === "/api/session-decisions");
     expect(read?.url.searchParams.get("status")).toBe("pending");
     expect(read?.url.searchParams.has("projectRoot")).toBe(false);
   });
 
+  it("is the number the tab counts from its own lists when no project is chosen", async () => {
+    harness.setResponder(({ url }) => {
+      if (url.pathname === "/api/knowledge") return stale(60);
+      if (url.pathname === "/api/session-decisions")
+        return { outcome: "session_decisions", items: [], pendingCount: 201 };
+      return { outcome: "knowledge_candidates", items: [], completeness: { state: "complete" }, total: 51 };
+    });
+    const decisions = useSessionDecisionsStore();
+    const knowledge = useKnowledgeStore();
+    decisions.setListActive(true);
+    knowledge.setStaleKnowledgeActive(true, "");
+    void knowledge.loadCandidates();
+    const tab = () =>
+      waitingKnowledge({
+        decisions: decisions.decisionsAnswer,
+        candidates: knowledge.candidatesAnswer,
+        stale: knowledge.staleAnswer,
+      });
+    await vi.waitFor(() => expect(tab()).toBe(312));
+    await vi.waitFor(() => expect(useWorkKnowledgePendingStore().pendingTotal).toBe(tab()));
+  });
+
+  it("shows no number while one of the three cannot be read", async () => {
+    harness.setResponder(({ url }) => {
+      if (url.pathname === "/api/knowledge") return jsonResponse({ error: "boom" }, 500);
+      if (url.pathname === "/api/session-decisions")
+        return { outcome: "session_decisions", items: [], pendingCount: 7 };
+      return { outcome: "knowledge_candidates", items: [], completeness: { state: "complete" }, total: 2 };
+    });
+    const store = useWorkKnowledgePendingStore();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(harness.count("/api/knowledge")).toBeGreaterThan(0);
+    expect(store.pendingTotal).toBeUndefined();
+  });
+
   it("counts a skipped answer as nothing waiting", async () => {
-    harness.setResponder(({ url }) =>
-      url.pathname === "/api/session-decisions"
+    harness.setResponder(({ url }) => {
+      if (url.pathname === "/api/knowledge") return stale(0);
+      return url.pathname === "/api/session-decisions"
         ? { outcome: "skipped", projectRoot: "", projectStatus: "unknown", reason: "off" }
         : {
             outcome: "knowledge_candidates",
@@ -131,8 +177,8 @@ describe("work knowledge pending store", () => {
             total: 1,
             openRequests: [],
             backlog: [],
-          },
-    );
+          };
+    });
     const store = useWorkKnowledgePendingStore();
 
     await new Promise((resolve) => setTimeout(resolve, 30));

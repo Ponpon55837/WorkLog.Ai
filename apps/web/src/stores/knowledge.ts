@@ -371,10 +371,9 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   /** The history could not be read, which says nothing about whether the record exists. */
   const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
   const candidates = candidatePages.items;
-  /** Every pending candidate the list holds, beyond the pages loaded so far. */
-  const candidateTotal = computed(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.total ?? 0) : 0,
-  );
+  /** The lists as the server answered them, for the count of everything that waits (`waitingKnowledge`). */
+  const candidatesAnswer = computed(() => candidatesQuery.data.value);
+  const staleAnswer = computed(() => staleQuery.data.value);
   const candidatesHasMore = computed(() => candidatePages.hasMore.value);
   const candidatesLoadingMore = computed(() => candidatePages.loading.value);
   const candidatesMoreError = computed(() => candidatePages.error.value);
@@ -608,7 +607,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,
-    candidateTotal,
+    candidatesAnswer,
+    staleAnswer,
     candidatesHasMore,
     candidatesLoadingMore,
     candidatesMoreError,

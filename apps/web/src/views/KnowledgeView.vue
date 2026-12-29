@@ -19,6 +19,7 @@ import { useKnowledgeKindCountsStore } from "../stores/knowledge-kind-counts";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { knowledgeKindLabels, listPageSizeOptions } from "../utils/labels";
+import { waitingKnowledge } from "../utils/waiting-knowledge";
 import { t } from "../i18n";
 
 type KnowledgeTab = "list" | "pages" | "candidates" | "decisions";
@@ -73,8 +74,8 @@ const agentReviewStore = useAgentReviewStore();
 const { filter: reviewFilter } = storeToRefs(agentReviewStore);
 useRouteQuery("review", reviewFilter, enumQuery(["pending", "agent"] as const, "pending"));
 const decisionStore = useSessionDecisionsStore();
-const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
-const { candidateTotal, candidatesLoaded, staleKnowledgeTotal, staleKnowledgeSettled } = storeToRefs(knowledgeStore);
+const { pendingCount, decisionsAnswer, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
+const { candidatesAnswer, staleAnswer } = storeToRefs(knowledgeStore);
 const projectsStore = useProjectsStore();
 const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
@@ -111,9 +112,10 @@ const headTab = computed<KnowledgeTab>({
 });
 const tabPending = computed(() => routeTab.value === null && entryTab.value === null);
 
-/** Decisions, Knowledge that may be out of date and candidates: the number the tab and the reader both show. */
-const waitingTotal = computed(() => pendingCount.value + staleKnowledgeTotal.value + candidateTotal.value);
-const waitingCounted = computed(() => decisionsLoaded.value && candidatesLoaded.value && staleKnowledgeSettled.value);
+/** The number the tab and the reader both show, from the lists themselves: what the navigation counts, in this scope. */
+const waitingTotal = computed(() =>
+  waitingKnowledge({ decisions: decisionsAnswer.value, candidates: candidatesAnswer.value, stale: staleAnswer.value }),
+);
 
 // Only what waits for an answer has a number, once it is counted: "0" before then would read as "nothing here".
 const tabs = computed(() => [
@@ -122,7 +124,7 @@ const tabs = computed(() => [
   {
     value: "decisions" as const,
     label: t("knowledge.pendingTab"),
-    count: waitingCounted.value ? waitingTotal.value : undefined,
+    count: waitingTotal.value,
   },
 ]);
 // A bare /knowledge opens the decisions tab while something waits for review, once the counts are known; a failed

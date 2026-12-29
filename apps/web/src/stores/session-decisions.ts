@@ -85,6 +85,8 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
   const decisions = computed(() =>
     listQuery.data.value?.outcome === "session_decisions" ? listQuery.data.value.items : [],
   );
+  /** The list as the server answered it, for the count of everything that waits (`waitingKnowledge`). */
+  const decisionsAnswer = computed(() => listQuery.data.value);
   const pendingCount = computed(() =>
     listQuery.data.value?.outcome === "session_decisions" ? listQuery.data.value.pendingCount : 0,
   );
@@ -143,6 +145,7 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
 
   return {
     decisions,
+    decisionsAnswer,
     pendingCount,
     decisionsPartial,
     decisionsLoading,

@@ -14,7 +14,6 @@ import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 const decisions = ref<SessionDecisionRecord[]>([]);
 const decisionsLoaded = ref(true);
 const candidates = ref<KnowledgeCandidate[]>([]);
-const candidateTotal = ref(0);
 const candidatesHasMore = ref(false);
 const reviewedKnowledge = ref<AgentReviewedKnowledge[]>([]);
 const staleKnowledge = ref<KnowledgeRecord[]>([]);
@@ -47,7 +46,6 @@ vi.mock("../../../apps/web/src/stores/knowledge", () => ({
       candidates,
       candidatesLoaded: ref(true),
       candidatesError: ref(""),
-      candidateTotal,
       candidatesHasMore,
       candidatesLoadingMore: ref(false),
       candidatesMoreError: ref(""),
@@ -204,7 +202,6 @@ beforeEach(() => {
   decisions.value = [decision("d1", "Use the registry"), decision("d2", "Keep SQLite")];
   decisionsLoaded.value = true;
   candidates.value = [candidate(1)];
-  candidateTotal.value = 1;
   candidatesHasMore.value = false;
   reviewedKnowledge.value = [];
   staleKnowledge.value = [];

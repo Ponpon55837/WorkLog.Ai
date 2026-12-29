@@ -1,11 +1,16 @@
 import { defineStore } from "pinia";
 import { computed } from "vue";
-import type { KnowledgeCandidateListResult, SessionDecisionListQueryResult } from "@work-intelligence/core";
+import type {
+  KnowledgeCandidateListResult,
+  KnowledgeSearchResult,
+  SessionDecisionListQueryResult,
+} from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
+import { waitingKnowledge } from "../utils/waiting-knowledge";
 import { queryKeys } from "./query-keys";
 
-/** What waits for review in 工作知識 across all projects: pending Agent decisions plus proposed candidates. */
+/** How many records wait for an answer in 工作知識 across all projects: what its 待確認 tab counts for all of them. */
 export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending", () => {
   const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
     key: () => [...queryKeys.sessionDecisions.pendingTotal],
@@ -17,15 +22,19 @@ export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending"
     query: ({ signal }) => useApi().client.listKnowledgeCandidates(undefined, signal, undefined, { limit: 1 }),
   });
 
-  const pendingTotal = computed(() => {
-    const decisions = decisionsQuery.data.value;
-    const candidates = candidatesQuery.data.value;
-    if (decisions === undefined || candidates === undefined) return undefined;
-    return (
-      (decisions.outcome === "session_decisions" ? decisions.pendingCount : 0) +
-      (candidates.outcome === "knowledge_candidates" ? (candidates.total ?? 0) : 0)
-    );
+  const staleQuery = useQuery<KnowledgeSearchResult>({
+    key: () => queryKeys.knowledge.stalePendingTotal,
+    query: ({ signal }) =>
+      useApi().client.searchKnowledge({ status: "active", possiblyStale: true, page: 1, pageSize: 1 }, signal),
   });
+
+  const pendingTotal = computed(() =>
+    waitingKnowledge({
+      decisions: decisionsQuery.data.value,
+      candidates: candidatesQuery.data.value,
+      stale: staleQuery.data.value,
+    }),
+  );
 
   return { pendingTotal };
 });
