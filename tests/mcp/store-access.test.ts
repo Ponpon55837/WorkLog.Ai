@@ -7,6 +7,7 @@ import {
   DATABASE_BUSY_MESSAGE,
   DatabaseInitializationError,
   LongWriteInProgressError,
+  SAVE_WAIT_MS,
   type WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
@@ -15,8 +16,10 @@ import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
 const directory = mkdtempSync(join(tmpdir(), "store-access-"));
 /** No database is here: what `open` answers stands in for it, and nobody announced a long write on it. */
 const databasePath = join(directory, "none.sqlite");
-/** What a call opens with: without a wait, then once with a connection's own. */
-const AT_CALL = [{ lockTimeoutMs: 0 }, { lockTimeoutMs: 5_000 }];
+/** What a call opens with, each time it tries. */
+const AT_CALL = { lockTimeoutMs: 0 };
+/** The deadline of a call that has `ms` left to wait for a lock nobody announced. */
+const due = (ms: number) => performance.now() + SAVE_WAIT_MS - 5_000 + ms;
 
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -148,36 +151,42 @@ describe("MCP store access", () => {
     expect(open).toHaveBeenCalledTimes(2);
   });
 
-  it("bounds retries to one wait per call and per retry interval, and names the wait of every open", async () => {
+  it("bounds retries to one wait per call and per retry interval, and opens without waiting", async () => {
     const clock = manualClock();
     const open = vi.fn<(opening: object) => WorkIntelligenceStore>(failing("DATABASE_BUSY"));
     const access = new McpStoreAccess(databasePath, open, { now: clock.now, retryIntervalMs: 1000 });
 
     for (let call = 0; call < 5; call += 1) {
-      expect(await access.resolve()).toEqual({ failure: { code: "DATABASE_BUSY", message: "DATABASE_BUSY message" } });
+      expect(await access.resolve(due(0))).toEqual({
+        failure: { code: "DATABASE_BUSY", message: "DATABASE_BUSY message" },
+      });
     }
-    expect(open.mock.calls).toEqual(AT_CALL.map((opening) => [opening]));
+    expect(open.mock.calls).toEqual([[AT_CALL]]);
 
     for (let call = 0; call < 3; call += 1) {
       clock.advance(1000);
-      await access.resolve();
+      await access.resolve(due(0));
     }
-    expect(open).toHaveBeenCalledTimes(4 * AT_CALL.length);
+    expect(open).toHaveBeenCalledTimes(4);
   });
 
-  it("waits once for all the calls a lock holds up, and answers them all with that failure", async () => {
+  it("lets the calls a lock holds up wait side by side, and answers the next one with their failure", async () => {
     const clock = manualClock();
-    const open = vi.fn(({ lockTimeoutMs = 0 }: { lockTimeoutMs?: number }): never => {
-      clock.advance(lockTimeoutMs);
-      return failing("DATABASE_BUSY")();
-    });
+    const open = vi.fn<(opening: object) => WorkIntelligenceStore>(failing("DATABASE_BUSY"));
     const access = new McpStoreAccess(databasePath, open, { now: clock.now, retryIntervalMs: 1000 });
-    const started = clock.now();
-    const answers = await Promise.all(Array.from({ length: 4 }, () => access.resolve()));
-    expect(clock.now() - started).toBe(5_000);
+    const started = performance.now();
+    const answers = await Promise.all(Array.from({ length: 4 }, () => access.resolve(due(600))));
+    expect(performance.now() - started).toBeGreaterThan(500);
+    expect(performance.now() - started).toBeLessThan(1_200);
     expect(answers.map((answer) => "failure" in answer && answer.failure.code)).toEqual(
       Array.from({ length: 4 }, () => "DATABASE_BUSY"),
     );
+    expect(new Set(open.mock.calls.map(([opening]) => JSON.stringify(opening)))).toEqual(
+      new Set([JSON.stringify(AT_CALL)]),
+    );
+    const tried = open.mock.calls.length;
+    await access.resolve();
+    expect(open).toHaveBeenCalledTimes(tried);
   });
 
   it("opens again, without waiting inside an open, while a long write is announced, until the caller's deadline", async () => {
@@ -195,7 +204,7 @@ describe("MCP store access", () => {
       expect(performance.now() - started).toBeLessThan(2_000);
       expect(open.mock.calls.length).toBeGreaterThan(3);
       expect(new Set(open.mock.calls.map(([opening]) => JSON.stringify(opening)))).toEqual(
-        new Set([JSON.stringify(AT_CALL[0])]),
+        new Set([JSON.stringify(AT_CALL)]),
       );
       // Two calls wait together, and the store that one of them opens is the other's too.
       const both = Promise.all([access.resolve(), access.resolve()]);
@@ -232,13 +241,10 @@ describe("MCP store access", () => {
       .fn<() => WorkIntelligenceStore>(() => store)
       .mockImplementationOnce(() => {
         throw error();
-      })
-      .mockImplementationOnce(() => {
-        throw error();
       });
     const clock = manualClock();
     const access = new McpStoreAccess(databasePath, open, { now: clock.now });
-    expect(await access.resolve()).toEqual({ failure: { code: "DATABASE_BUSY", message } });
+    expect(await access.resolve(due(0))).toEqual({ failure: { code: "DATABASE_BUSY", message } });
     clock.advance(1000);
     expect(await access.resolve()).toEqual({ store });
   });

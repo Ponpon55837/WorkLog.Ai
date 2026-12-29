@@ -53,8 +53,8 @@ function classifyStartupFailure(error: unknown): McpStartupFailure {
 }
 
 /**
- * Opens the database at the first call that needs it, so connecting never waits on an upgrade. A call waits out an
- * announced long write as a save does, or once for the 5 s of any other lock. After a failed open the next attempt waits
+ * Opens the database at the first call that needs it, so connecting never waits on an upgrade. A call waits for a lock
+ * as a save does, on a timer (`outwaitLongWrite`). After a failed open the next attempt waits
  * from its end as long as it held the process, at least one retry interval: failing opens hold it at most half the time,
  * and queued calls do not each run one. Calls in between answer that failure at once.
  */
@@ -74,12 +74,12 @@ export class McpStoreAccess {
     this.now = options.now ?? (() => performance.now());
   }
 
-  /** The store, opened by `deadline` (`performance.now()`), and one wait of a connection after it, at the latest. */
+  /** The store, opened by `deadline` (`performance.now()`) at the latest. */
   public async resolve(deadline = performance.now() + SAVE_WAIT_MS): Promise<StoreResolution> {
     if (this.store) return { store: this.store };
     if (this.failed && this.now() < this.retryAt) return { failure: this.failed.failure };
     try {
-      await outwaitLongWrite(this.databasePath, deadline, (waitMs) => this.openOnce(waitMs));
+      await outwaitLongWrite(this.databasePath, deadline, () => this.openOnce());
     } catch (error) {
       if (error !== this.failed?.error) this.fail(error, 0);
     }
@@ -92,15 +92,15 @@ export class McpStoreAccess {
   }
 
   /** Another call may have opened it, or failed to, while this one waited. */
-  private openOnce(lockTimeoutMs: number): void {
+  private openOnce(): void {
     if (this.store) return;
     if (this.failed && this.now() < this.retryAt) throw this.failed.error;
     const startedAt = this.now();
     try {
-      this.store = this.open({ lockTimeoutMs });
+      this.store = this.open({ lockTimeoutMs: 0 });
     } catch (error) {
-      // Busy without a wait is no failure yet: this call still waits for the writer.
-      if (lockTimeoutMs > 0 || !isDatabaseBusyError(error)) this.fail(error, this.now() - startedAt);
+      // Busy is no failure yet: this call still waits for the writer.
+      if (!isDatabaseBusyError(error)) this.fail(error, this.now() - startedAt);
       throw error;
     }
   }

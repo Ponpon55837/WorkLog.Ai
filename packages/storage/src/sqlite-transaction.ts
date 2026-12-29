@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
-import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
+import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
 /**
@@ -16,8 +16,8 @@ interface AfterCommit {
 const afterCommitOperations = new WeakMap<DatabaseSync, AfterCommit[]>();
 const writeGates = new WeakMap<DatabaseSync, () => void>();
 
-/** The request that runs has waited for another process's long write as long as it may. */
-const waitedOut = new AsyncLocalStorage<true>();
+/** The request that runs has waited for another process as long as it may, and ended with `error`. */
+const waitedOut = new AsyncLocalStorage<{ readonly error: unknown }>();
 
 /** Write transactions open in this process, on any connection. */
 let openWrites = 0;
@@ -115,21 +115,22 @@ function abandon(operations: readonly AfterCommit[]): void {
   }
 }
 
-/** Runs a request whose wait is over: a write lock it cannot take at once is `LongWriteInProgressError`. */
-export function runWaitedOut<T>(operation: () => T): T {
-  return waitedOut.run(true, operation);
+/** Runs a request whose wait ended with `error`: a write lock it cannot take at once is refused as that wait was. */
+export function runWaitedOut<T>(operation: () => T, error: unknown): T {
+  return waitedOut.run({ error }, operation);
 }
 
 export function hasWaitedOut(): boolean {
-  return waitedOut.getStore() === true;
+  return waitedOut.getStore() !== undefined;
 }
 
 function takeWriteLock(db: DatabaseSync): void {
-  if (!hasWaitedOut()) return void db.exec("BEGIN IMMEDIATE");
+  const waited = waitedOut.getStore();
+  if (!waited) return void db.exec("BEGIN IMMEDIATE");
   try {
     withoutBusyWait(db, () => db.exec("BEGIN IMMEDIATE"));
   } catch (error) {
-    throw isDatabaseBusyError(error) ? new LongWriteInProgressError({ cause: error }) : error;
+    throw isDatabaseBusyError(error) ? waited.error : error;
   }
 }
 
