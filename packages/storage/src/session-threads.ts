@@ -12,21 +12,29 @@ import type {
   ThreadSummary,
   ThreadWorkspace,
 } from "@work-intelligence/core";
+import type { DataRevisionCache } from "./data-revision-cache.js";
 import type { CursorValue } from "./query/cursor-codec.js";
-import { runKeysetRows, type KeysetFilter } from "./query/keyset.js";
+import { runKeysetRows, type KeysetFilter, type KeysetPlan } from "./query/keyset.js";
 import {
   THREAD_OWED_BY_MEMBER,
   THREAD_SEGMENT_BY_COMPLETED,
   THREADS_BY_LATEST,
+  type SessionKeyRow,
   type ThreadKeyRow,
 } from "./query/keyset-specs.js";
-import { continuationReader, readContinuations, type LinkCandidate } from "./query/link-candidates.js";
+import {
+  continuationReader,
+  readContinuationsOf,
+  type ContinuationRow,
+  type LinkCandidate,
+} from "./query/link-candidates.js";
 import {
   readThreadMemberFacts,
   readThreadSessions,
   type ThreadMemberFacts,
   type ThreadSessionRow,
 } from "./query/thread-reads.js";
+import { linkedSessionsByCompleted, linkedSessions, readThreadStarts } from "./query/thread-starts.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** A thread of at most 2k-1 members is shown whole; a longer one shows k-2 besides its first and latest. */
@@ -109,33 +117,52 @@ function linksAsAsked(db: DatabaseSync): Continuations {
   return { parents: reader("parents"), children: reader("children") };
 }
 
-/** Every link of the history, read in two statements, and the Sessions at their ends. */
-function everyLink(db: DatabaseSync): { links: Continuations; nodes: Iterable<Node> } {
-  const continuations = readContinuations(db);
-  const nodes = new Map<string, Node>();
-  for (const row of readThreadSessions(
-    db,
-    continuations.flatMap((link) => [link.session_id, link.related_session_id]),
-  ))
-    if (row.project_status === "tracked") nodes.set(row.id, nodeOfRow(row));
+/** The live links around some Sessions, however far they lead on. */
+interface Around extends Continuations {
+  /** The Session received a link and made none, whatever the Sessions at the other ends are. */
+  isStart(id: string): boolean;
+}
+
+/** Read in three statements a step. */
+function linksAround(db: DatabaseSync, given: readonly Node[]): Around {
+  const nodes = new Map(given.map((node) => [node.id, node]));
+  const rows = new Map<number, ContinuationRow>();
+  const met = new Set(nodes.keys());
+  for (let step = [...nodes.keys()]; step.length > 0;) {
+    const next: string[] = [];
+    for (const row of readContinuationsOf(db, step)) {
+      rows.set(row.walk_seq, row);
+      for (const id of [row.session_id, row.related_session_id]) {
+        if (met.has(id)) continue;
+        met.add(id);
+        next.push(id);
+      }
+    }
+    const read = trackedNodes(db, next);
+    for (const node of read) nodes.set(node.id, node);
+    step = read.map(({ id }) => id);
+  }
   const parents = new Map<string, Node[]>();
   const children = new Map<string, Node[]>();
-  const add = (side: Map<string, Node[]>, id: string, node: Node) => {
-    const known = side.get(id);
-    if (known) known.push(node);
-    else side.set(id, [node]);
+  const add = (side: Map<string, Node[]>, id: string, node: Node | undefined) => {
+    const known = side.get(id) ?? [];
+    side.set(id, known);
+    if (node) known.push(node);
   };
-  for (const link of continuations) {
-    const child = nodes.get(link.session_id);
-    const parent = nodes.get(link.related_session_id);
-    if (!child || !parent) continue;
-    add(parents, child.id, parent);
-    add(children, parent.id, child);
+  for (const link of [...rows.values()].sort((a, b) => a.walk_seq - b.walk_seq)) {
+    add(parents, link.session_id, nodes.get(link.related_session_id));
+    add(children, link.related_session_id, nodes.get(link.session_id));
   }
   return {
-    links: { parents: (id) => parents.get(id) ?? [], children: (id) => children.get(id) ?? [] },
-    nodes: nodes.values(),
+    parents: (id) => parents.get(id) ?? [],
+    children: (id) => children.get(id) ?? [],
+    isStart: (id) => children.has(id) && !parents.has(id),
   };
+}
+
+function trackedNodes(db: DatabaseSync, ids: readonly string[]): Node[] {
+  if (ids.length === 0) return [];
+  return [...readThreadSessions(db, ids)].filter((row) => row.project_status === "tracked").map(nodeOfRow);
 }
 
 /**
@@ -466,56 +493,112 @@ export function readThreadSegment(
   });
 }
 
-/** Every thread of the history. Following upstream leads each Session to one start, so the threads share no member. */
-function everyThread(db: DatabaseSync): OpenThread[] {
-  const { links, nodes } = everyLink(db);
+/** What a list of threads is asked for. */
+interface ThreadQuery {
+  projectId?: string;
+  q?: string;
+}
+
+/** The threads `nodes` are in, each once: following upstream leads a Session to one start. */
+function threadsOf(links: Continuations, nodes: readonly Node[]): OpenThread[] {
   const seen = new Set<string>();
   const threads: OpenThread[] = [];
   for (const node of nodes) {
     if (seen.has(node.id)) continue;
     const explored = explore(links, node);
-    for (const id of explored.members.keys()) seen.add(id);
-    const visible = visibleMembers(explored);
-    if (visible.length >= 2) threads.push({ links, explored, visible });
+    for (const member of explored.members.keys()) seen.add(member);
+    threads.push({ links, explored, visible: visibleMembers(explored) });
   }
   return threads;
 }
 
-/** Of the project its latest member is in; `q` is found in the title of its first or latest member. */
-function isListed({ visible }: OpenThread, { projectId, q }: { projectId?: string; q?: string }): boolean {
+/** Two visible members or more; of the project its latest is in; `q` is found in the title of its first or latest. */
+function isListed({ visible }: OpenThread, { projectId, q }: ThreadQuery): boolean {
+  if (visible.length < 2) return false;
   const ends = [visible[0]!, visible.at(-1)!];
   if (projectId !== undefined && ends[1]!.projectId !== projectId) return false;
   const words = q?.toLowerCase();
   return !words || ends.some(({ title }) => title.toLowerCase().includes(words));
 }
 
+/** The links tell a thread by its start; the threads they can tell wrong are walked, and counted as they are. */
+function countThreads(db: DatabaseSync, projectId: string | undefined): number {
+  const { count, doubted } = readThreadStarts(db, projectId);
+  const nodes = trackedNodes(db, doubted);
+  const links = linksAround(db, nodes);
+  return threadsOf(links, nodes).reduce((total, thread) => {
+    const starts = [...thread.explored.members.values()].filter(
+      (member) => links.isStart(member.id) && (projectId === undefined || member.projectId === projectId),
+    );
+    return total - starts.length + Number(isListed(thread, { projectId }));
+  }, count);
+}
+
+type ListedThread = OpenThread & SessionKeyRow;
+
+function placed(thread: OpenThread): ListedThread {
+  const latest = thread.visible.at(-1)!;
+  return { ...thread, completed_at: latest.completedAt, walk_seq: latest.walkSeq };
+}
+
+/** The threads after the plan's place, newest latest member first: each is told at that member, and passed at any other. */
+function* threadsByLatest(
+  db: DatabaseSync,
+  plan: KeysetPlan,
+  projectId: string | undefined,
+): Generator<ListedThread, void, undefined> {
+  const links = linksAsAsked(db);
+  const passed = new Set<string>();
+  for (const { id } of linkedSessionsByCompleted(db, plan, projectId)) {
+    if (passed.has(id)) continue;
+    const explored = explore(links, trackedNodes(db, [id])[0]!);
+    for (const member of explored.members.keys()) passed.add(member);
+    const visible = visibleMembers(explored);
+    if (visible.length >= 2 && visible.at(-1)!.id === id) yield placed({ links, explored, visible });
+  }
+}
+
+/** The threads whose first or latest title holds `q`, newest first: the titles are in no index, so each is read. */
+function threadsNamed(db: DatabaseSync, query: ThreadQuery & { q: string }): ListedThread[] {
+  const words = query.q.toLowerCase();
+  const named: Node[] = [];
+  for (const row of linkedSessions(db))
+    if (row.project_status === "tracked" && row.voided_at === null && row.title.toLowerCase().includes(words))
+      named.push(nodeOfRow(row));
+  return threadsOf(linksAround(db, named), named)
+    .filter((thread) => isListed(thread, query))
+    .map(placed)
+    .sort((a, b) => byTime(b.visible.at(-1)!, a.visible.at(-1)!));
+}
+
 /**
- * The threads, newest latest member first, and how many there are, in one snapshot. The total needs every thread, so
- * each page finds all of them, in time and rows proportional to the live links and the Sessions they join; what a thread
- * owes is read for the page's threads only.
+ * The threads, newest latest member first, and how many there are, in one snapshot. `totals` keeps the count, which
+ * passes over every live link, for the other pages of the same data.
  */
 export function readThreads(
   db: DatabaseSync,
-  request: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
+  totals: DataRevisionCache<number>,
+  request: ThreadQuery & { cursor?: string; limit?: number } = {},
 ): ThreadListResult {
   return runReadTransaction(db, () => {
     const { projectId, q, ...paging } = request;
     const filter: KeysetFilter = { ...(projectId === undefined ? {} : { projectId }), ...(q ? { q } : {}) };
-    const threads = everyThread(db)
-      .filter((thread) => isListed(thread, request))
-      .map((thread) => {
-        const latest = thread.visible.at(-1)!;
-        return { ...thread, latest, completed_at: latest.completedAt, walk_seq: latest.walkSeq };
-      })
-      .sort((a, b) => byTime(b.latest, a.latest));
-    const page = runKeysetRows(db, THREADS_BY_LATEST, { ...paging, filter }, (plan) =>
-      after(threads, plan.from, THREADS_BY_LATEST.columns, (row) => [row.completed_at, row.walk_seq]),
+    const named = q ? threadsNamed(db, { projectId, q }) : undefined;
+    const page = runKeysetRows<SessionKeyRow>(db, THREADS_BY_LATEST, { ...paging, filter }, (plan) =>
+      named
+        ? after(named, plan.from, THREADS_BY_LATEST.columns, (row) => [row.completed_at, row.walk_seq])
+        : threadsByLatest(db, plan, projectId),
     );
     if ("outcome" in page) return page;
-    const items = (page.items as typeof threads).map(({ explored, visible, latest }) => {
-      const facts = factsOf(db, visible, latest.id);
+    const items = (page.items as ListedThread[]).map(({ explored, visible }) => {
+      const facts = factsOf(db, visible, visible.at(-1)!.id);
       return summaryOf(explored, visible, facts, owedOfThread(visible, facts).length);
     });
-    return { outcome: "threads_page", total: threads.length, items, completeness: page.completeness };
+    return {
+      outcome: "threads_page",
+      total: named?.length ?? totals.get(projectId ?? "", () => countThreads(db, projectId)),
+      items,
+      completeness: page.completeness,
+    };
   });
 }

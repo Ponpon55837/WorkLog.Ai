@@ -28,7 +28,8 @@ export interface ThreadMemberFacts {
   knowledge: Map<string, number>;
 }
 
-const SESSION_ROW_SQL = `s.id, s.walk_seq, s.title, s.completed_at, s.voided_at, s.project_id,
+/** The columns of a `ThreadSessionRow`, of the Session `s`. */
+export const THREAD_SESSION_SQL = `s.id, s.walk_seq, s.title, s.completed_at, s.voided_at, s.project_id,
   ${PROJECT_COLUMN_SQL("s", "name")} AS project_name, ${PROJECT_COLUMN_SQL("s", "status")} AS project_status`;
 
 export function readThreadSessions(
@@ -36,7 +37,7 @@ export function readThreadSessions(
   sessionIds: readonly string[],
 ): IterableIterator<ThreadSessionRow> {
   return db
-    .prepare(`SELECT ${SESSION_ROW_SQL} FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
+    .prepare(`SELECT ${THREAD_SESSION_SQL} FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
     .iterate(idListJson(sessionIds)) as IterableIterator<ThreadSessionRow>;
 }
 

@@ -520,7 +520,7 @@ import {
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
-import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
@@ -874,6 +874,7 @@ export class WorkIntelligenceStore {
   private readonly projectGitSources: ProjectGitSourceService;
   private readonly knowledgeCandidates: KnowledgeCandidateService;
   private readonly agentReviews: AgentReviewService;
+  private readonly threadTotals: DataRevisionCache<number>;
   private readonly policyGate: ProjectPolicyGate;
   public readonly insightProvider: InsightProvider;
   private readonly readOnly: boolean;
@@ -1096,6 +1097,7 @@ export class WorkIntelligenceStore {
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
     });
+    this.threadTotals = new DataRevisionCache(this.db);
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
@@ -2128,7 +2130,7 @@ export class WorkIntelligenceStore {
   public listThreads(
     input: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
   ): ThreadListResult {
-    return readThreads(this.db, input);
+    return readThreads(this.db, this.threadTotals, input);
   }
 
   public getThread(sessionId: string): ThreadResult {
@@ -2343,16 +2345,12 @@ export class WorkIntelligenceStore {
   }
 
   public getSessionVoidImpact(sessionId: string): SessionVoidImpactResult {
-    const reports = new ReportPresentationService(this.db, (id, current) =>
-      this.reportSynthesis.getReportSummaryById(id, current),
-    );
     return readSessionVoidImpact(
       this.db,
       {
         writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
-        reportBase: (id, current) => reports.base(id, current),
       },
       sessionId,
     );

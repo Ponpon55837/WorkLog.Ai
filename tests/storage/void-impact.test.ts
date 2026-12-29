@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionVoidImpactResult } from "../../packages/core/src/index.js";
+import {
+  ReportPresentationError,
+  ReportPresentationService,
+} from "../../packages/storage/src/report-presentation-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { observeReads } from "../helpers/observe-reads.js";
@@ -172,6 +176,67 @@ describe("the preview before a Session is voided", () => {
     setSources(numbers, `[1,"${x}"]`);
 
     expect(reportIds(impact())).toEqual([escaped]);
+  });
+
+  it("lists the citing reports the presentation shows, each under the title it shows", () => {
+    const other = addProject("meadow");
+    const foreign = finalize("foreign", other.root);
+    const block = (ids: unknown) => ({ title: "T", detail: "D", sourceSessionIds: ids });
+    const sources: unknown[] = [
+      [x],
+      [x, y],
+      [x, "no-such-session"],
+      [x, foreign],
+      [x, 1],
+      { 0: x },
+      [x, ...Array.from({ length: 10_000 }, (_, index) => `gone-${index}`)],
+      [x, ...Array.from({ length: 9_999 }, (_, index) => `gone-${index}`)],
+    ];
+    const sections = [
+      [],
+      [block([x])],
+      [block([x, y])],
+      [block("x")],
+      [{ title: "T", sourceSessionIds: [x] }],
+      {},
+      null,
+      "not json",
+    ];
+    const ids: string[] = [];
+    for (const [place, list] of sources.entries())
+      for (const [index, section] of sections.entries()) {
+        const all = index % 3 === 2;
+        const id = report(`Range ${place}${index}`, [x], { days: ids.length + 1, all });
+        setSources(id, JSON.stringify(list));
+        store.databaseHandle
+          .prepare(
+            `UPDATE report_summaries SET ${index % 2 ? "risks_json" : "next_steps_json"} = ?, title = ? WHERE id = ?`,
+          )
+          .run(section === "not json" ? "[" : JSON.stringify(section), `password=fictional${place}${index}`, id);
+        ids.push(id);
+      }
+    const list = store.listReportSummaries({ limit: 100 });
+    const listed = "summaries" in list ? list.summaries : [];
+    expect(listed).toHaveLength(ids.length);
+    const presentations = new ReportPresentationService(store.databaseHandle, (id) =>
+      listed.find((summary) => summary.id === id),
+    );
+    const shown = new Map(
+      ids.flatMap((id) => {
+        try {
+          return [[id, presentations.base(id).summary.title] as const];
+        } catch (error) {
+          expect(error).toBeInstanceOf(ReportPresentationError);
+          return [];
+        }
+      }),
+    );
+    expect(shown.size).toBeGreaterThan(10);
+    expect(shown.size).toBeLessThan(ids.length / 2 + 1);
+
+    const { items, count } = impact().reports;
+    expect(count).toBe(shown.size);
+    expect(new Map(items.map((item) => [item.id, item.title]))).toEqual(shown);
   });
 
   it("counts every citing report, whatever the sources of the others add up to", () => {

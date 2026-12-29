@@ -651,19 +651,52 @@ describe("session threads", () => {
     expect(f.store.listThreads({ limit: 1, cursor })).toMatchObject({ total: 2, items: [{ latestSessionId: "s-3" }] });
   });
 
-  it("reads a page in the same statements however many threads there are", () => {
+  it("reads a page in the same statements and rows however many threads there are", () => {
     const read = (pairs: number) => {
       const specs = Array.from({ length: 2 * pairs }, (_, i): Spec => ({ id: `s-${i}`, project: "a", time: i }));
       const links = Array.from({ length: pairs }, (_, i): Link => ({ from: `s-${2 * i + 1}`, to: `s-${2 * i}` }));
       const { f } = world(specs, links);
       const { totals } = withReadProbe(f.db, () => f.store.listThreads({ limit: 10 }));
-      const calls = [...totals.bySql].map(([, each]) => each.executions).reduce((sum, n) => sum + n, 0);
-      const rows = [...totals.bySql].filter(([sql]) => sql.includes("session_links")).map(([, each]) => each.rows);
-      return { calls, rows };
+      const each = [...totals.bySql].map(([, statement]) => statement);
+      return {
+        calls: each.reduce((sum, { executions }) => sum + executions, 0),
+        rows: each.reduce((sum, { rows }) => sum + rows, 0),
+      };
     };
-    expect(read(20)).toEqual({ calls: read(700).calls, rows: [20] });
-    expect(read(700).rows).toEqual([700]);
+    for (const pairs of [1, 2, 9, 10]) expect(read(pairs)).toEqual({ calls: 9 * pairs + 5, rows: 7 * pairs + 4 });
+    // The thread after the page tells that there is more.
+    for (const pairs of [11, 20, 700]) expect(read(pairs)).toEqual({ calls: 9 * 10 + 10, rows: 7 * 10 + 8 });
   }, 60_000);
+
+  it("lists and counts the same threads where the links are too many to sort", () => {
+    const pairs = 8_300;
+    const specs = Array.from({ length: 2 * pairs }, (_, i): Spec => {
+      const pair = Math.floor(i / 2);
+      const project = pair % 7 === 3 ? "paused" : pair % 3 === 0 ? "b" : "a";
+      return { id: `s-${i}`, project, time: i, voided: pair % 10 === 1 && i % 2 === 1 };
+    });
+    const { f, projects } = world(
+      specs,
+      Array.from({ length: pairs }, (_, i): Link => ({ from: `s-${2 * i + 1}`, to: `s-${2 * i}` })),
+    );
+    const latest = specs.filter((spec, i) => i % 2 === 1 && !spec.voided && spec.project !== "paused").reverse();
+    for (const projectId of [undefined, projects.b]) {
+      const wanted = latest.filter((spec) => projectId === undefined || spec.project === "b").map((spec) => spec.id);
+      const items = pagesOf(f, { limit: 100, ...(projectId ? { projectId } : {}) }).flatMap((page) => {
+        expect(page.total).toBe(wanted.length);
+        return page.items;
+      });
+      expect(items.map((item) => item.latestSessionId)).toEqual(wanted);
+    }
+  }, 60_000);
+
+  it("counts again after a project is paused", () => {
+    const { specs, links } = chain(2);
+    const { f, projects } = world(specs, links);
+    expect(f.store.listThreads()).toMatchObject({ total: 1 });
+    f.store.updateProject(projects.a, { status: "paused" });
+    expect(f.store.listThreads()).toMatchObject({ total: 0, items: [] });
+  });
 
   it("reads the continuations of a record through one index range", () => {
     const { specs, links } = chain(3);

@@ -1,22 +1,26 @@
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  SessionVoidImpactResult,
-  VoidImpactPage,
-  VoidImpactReport,
-  WorkSessionRecord,
+import {
+  REPORT_SECTION_KEYS,
+  REPORT_SOURCE_SESSION_LIMIT,
+  type SessionVoidImpactResult,
+  type VoidImpactPage,
+  type VoidImpactReport,
+  type WorkSessionRecord,
 } from "@work-intelligence/core";
+import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
-import { ReportPresentationError, type ReportPresentationService } from "./report-presentation-service.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
+import { redactText } from "./secret-redaction.js";
 import type { SessionAdmission } from "./session-record-service.js";
+import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
+import { parseJson } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface VoidImpactDependencies {
   writeAdmission: (sessionId: string) => SessionAdmission;
   getSessionById: (sessionId: string) => WorkSessionRecord | undefined;
   pagesCitingSessions: (projectId: string, sessionIds: ReadonlySet<string>) => VoidImpactPage[];
-  /** The check the report presentation makes before it shows a report. */
-  reportBase: ReportPresentationService["base"];
 }
 
 type ReportRow = ReportGroup & {
@@ -25,13 +29,14 @@ type ReportRow = ReportGroup & {
   range_from: string;
   range_to: string;
   created_at: string;
+  title: string;
   cites: number;
 };
 
 const VOID_IMPACT_LIST_LIMIT = 50;
 
 // NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
-const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at,
+const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at, r.title,
     ${citesSessionsSql("r.source_session_ids_json")} AS cites
   FROM report_summaries r NOT INDEXED
   WHERE r.project_id = ? OR r.project_id IS NULL`;
@@ -53,7 +58,7 @@ export function readSessionVoidImpact(
     }
     const projectId = admission.found.project.id;
     const pages = dependencies.pagesCitingSessions(projectId, new Set([sessionId]));
-    const reports = citingReports(db, dependencies.reportBase, projectId, sessionId);
+    const reports = citingReports(db, projectId, sessionId);
     return {
       outcome: "session_void_impact",
       sessionId,
@@ -63,14 +68,14 @@ export function readSessionVoidImpact(
   });
 }
 
+/** The current reports that cite the Session and that a reader can open, newest first. */
 function citingReports(
   db: DatabaseSync,
-  reportBase: VoidImpactDependencies["reportBase"],
   projectId: string,
   sessionId: string,
 ): { items: VoidImpactReport[]; count: number } {
   const heads = new Map<string, string | undefined>();
-  const found: Array<VoidImpactReport & { createdAt: string }> = [];
+  const citing = new Map<string, ReportRow>();
   const rows = db
     .prepare(PROJECT_REPORTS_SQL)
     .iterate(JSON.stringify([sessionId]), projectId) as IterableIterator<ReportRow>;
@@ -78,32 +83,78 @@ function citingReports(
     if (!row.cites) continue;
     const key = JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column]));
     if (!heads.has(key)) heads.set(key, reportGroupUnreplaced(db, row)[0]);
-    if (heads.get(key) !== row.id) continue;
-    const title = visibleTitle(reportBase, row.id);
-    if (title === undefined) continue;
-    found.push({
+    if (heads.get(key) === row.id) citing.set(row.id, row);
+  }
+  const found = [...readableReports(db, [...citing.keys()])]
+    .map((id) => citing.get(id)!)
+    .sort((left, right) => right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id));
+  return {
+    items: found.slice(0, VOID_IMPACT_LIST_LIMIT).map((row) => ({
       id: row.id,
       ...(row.project_id === null ? {} : { projectId: row.project_id }),
-      title,
+      title: redactText(row.title).value,
       period: row.period,
       rangeFrom: row.range_from,
       rangeTo: row.range_to,
-      createdAt: row.created_at,
-    });
-  }
-  found.sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
-  return {
-    items: found.slice(0, VOID_IMPACT_LIST_LIMIT).map(({ createdAt: _createdAt, ...report }) => report),
+    })),
     count: found.length,
   };
 }
 
-/** `headId`: the current version of its group. */
-function visibleTitle(reportBase: VoidImpactDependencies["reportBase"], headId: string): string | undefined {
-  try {
-    return reportBase(headId, new Set([headId])).summary.title;
-  } catch (error) {
-    if (error instanceof ReportPresentationError) return undefined;
-    throw error;
+/**
+ * The reports `ReportPresentationService.base` would show, in one pass: a list of at most the limit's names, none of a
+ * Session of another project, and sections that cite only those. Each cited Session is looked up once, however many
+ * reports cite it. Their project is tracked already, as the Session's own is.
+ */
+function* readableReports(db: DatabaseSync, reportIds: readonly string[]): Generator<string, void, undefined> {
+  const projects = new Map<string, string | undefined>();
+  const lookUp = db.prepare(
+    `SELECT s.id, s.project_id FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value`,
+  );
+  const learn = (ids: readonly string[]) => {
+    const unknown = ids.filter((id) => !projects.has(id));
+    if (unknown.length === 0) return;
+    for (const id of unknown) projects.set(id, undefined);
+    for (const row of lookUp.all(idListJson(unknown)) as Array<{ id: string; project_id: string }>)
+      projects.set(row.id, row.project_id);
+  };
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.project_id, r.source_session_ids_json AS sources,
+         json_array(${REPORT_SECTION_KEYS.map((key) => `r.${REPORT_BLOCK_COLUMNS[key]}`).join(", ")}) AS sections
+       FROM ${byIdList("sqlite_autoindex_report_summaries_1", "r")} ON r.id = ids.value`,
+    )
+    .iterate(idListJson(reportIds)) as IterableIterator<StoredReport>;
+  for (const row of rows) {
+    const sources = storedIds(row.sources);
+    if (!sources) continue;
+    if (row.project_id !== null) {
+      learn(sources);
+      if (sources.some((id) => (projects.get(id) ?? row.project_id) !== row.project_id)) continue;
+    }
+    const cited = new Set(sources);
+    const sections = JSON.parse(row.sections) as Array<string | null>;
+    if (sections.every((section) => citesOnly(section, cited))) yield row.id;
   }
+}
+
+interface StoredReport {
+  id: string;
+  project_id: string | null;
+  sources: string;
+  /** The stored text of each section, as a JSON array. */
+  sections: string;
+}
+
+function storedIds(json: string): string[] | undefined {
+  const ids = parseJson<unknown>(json, undefined);
+  const readable =
+    Array.isArray(ids) && ids.length <= REPORT_SOURCE_SESSION_LIMIT && ids.every((id) => typeof id === "string");
+  return readable ? ids : undefined;
+}
+
+/** A section that is not JSON is shown as an empty one. */
+function citesOnly(section: string | null, sources: ReadonlySet<string>): boolean {
+  const blocks = importedReportBlocksSchema.safeParse(parseJson<unknown>(section, [])).data;
+  return blocks?.every((block) => block.sourceSessionIds.every((id) => sources.has(id))) ?? false;
 }

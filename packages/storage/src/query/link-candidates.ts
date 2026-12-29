@@ -5,7 +5,7 @@ import { prepared, rebound, rowsOf } from "../prepared-statements.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
 import { LIVE_LINK_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
-import { byIdList, LIVE_SESSION_SQL } from "./single-candidate.js";
+import { byIdList, idListJson, LIVE_SESSION_SQL } from "./single-candidate.js";
 
 /**
  * One live link of a Session as the index hands it over, with the other Session and its project as they are now.
@@ -192,17 +192,24 @@ export function continuationReader(
   return (read, endpoint) => [...(statements[read].iterate(endpoint, 0) as IterableIterator<LinkCandidate>)];
 }
 
-/**
- * Every live `continues` link, in `walk_seq` order. NOT INDEXED on purpose: the whole table is wanted, and an index
- * would add a lookup of the row for each link.
- */
-export function readContinuations(db: DatabaseSync): Array<{ session_id: string; related_session_id: string }> {
-  return db
-    .prepare(
-      `SELECT l.session_id, l.related_session_id FROM session_links l NOT INDEXED
-       WHERE l.relation = 'continues' AND ${LIVE_LINK_SQL("l")} ORDER BY l.walk_seq`,
-    )
-    .all() as Array<{ session_id: string; related_session_id: string }>;
+export interface ContinuationRow {
+  walk_seq: number;
+  session_id: string;
+  related_session_id: string;
+}
+
+/** The live `continues` links the Sessions of a list made and received, each side in a statement of its own. */
+export function readContinuationsOf(db: DatabaseSync, sessionIds: readonly string[]): ContinuationRow[] {
+  const list = idListJson(sessionIds);
+  return SIDES.flatMap(
+    ({ side, index }) =>
+      db
+        .prepare(
+          `SELECT l.walk_seq, l.session_id, l.related_session_id FROM ${byIdList(index, "l")} ON l.${side} = ids.value
+           WHERE l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}`,
+        )
+        .all(list) as unknown as ContinuationRow[],
+  );
 }
 
 /**
