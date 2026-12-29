@@ -4,11 +4,18 @@ import { storeToRefs } from "pinia";
 import { PhArchive, PhArrowsClockwise, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectDataImportConflictCategory, ProjectDataImportPreview } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
+import { useImportDifferencesStore } from "../../stores/import-differences";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
-import { databaseBackupKindLabels, projectDataTableLabels, tableCountsText } from "../../utils/labels";
+import {
+  databaseBackupKindLabels,
+  differencesResultText,
+  differencesText,
+  projectDataTableLabels,
+  tableCountsText,
+} from "../../utils/labels";
 import { countedTables, importBreakdown, importCountKinds, totalCount } from "../../utils/project-data-import";
 import type { ImportBreakdownRow, ImportCountKind } from "../../utils/project-data-import";
 import ManagePage from "../layout/ManagePage.vue";
@@ -26,6 +33,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
+import ImportDifferences from "./ImportDifferences.vue";
 import ImportHistoryDisclosure from "./ImportHistoryDisclosure.vue";
 import ImportPutBack from "./ImportPutBack.vue";
 import ImportPutBackResult from "./ImportPutBackResult.vue";
@@ -61,6 +69,8 @@ const {
   importStrategy,
   importLoading,
   importPreview,
+  importWrites,
+  importReady,
   importError,
   importNotice,
   importResult,
@@ -74,6 +84,7 @@ const {
   applyProjectDataImport,
   exportProjectData,
 } = projectDataTransferStore;
+const { taken: differencesTaken } = storeToRefs(useImportDifferencesStore());
 useDiscardImportOnLeave();
 
 const scrollAfter = 6;
@@ -85,6 +96,7 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const dropzone = ref<HTMLElement | null>(null);
 const chooseButton = ref<InstanceType<typeof UiButton> | null>(null);
 const putBackPanel = ref<InstanceType<typeof ImportPutBack> | null>(null);
+const differencesPanel = ref<InstanceType<typeof ImportDifferences> | null>(null);
 const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
@@ -209,8 +221,8 @@ function chooseImportFile(): void {
 async function importFile(file: File): Promise<void> {
   await loadImportFile(file);
   await nextTick();
-  const putBack = putBackPanel.value?.$el;
-  const panel = putBack instanceof HTMLElement ? putBack : previewPanel.value;
+  const choices = [putBackPanel.value?.$el, differencesPanel.value?.$el];
+  const panel = choices.find((element) => element instanceof HTMLElement) ?? previewPanel.value;
   if (!panel) return;
   panel.scrollIntoView({ behavior: reduceMotion.value ? "auto" : "smooth", block: "start" });
   panel.focus({ preventScroll: true });
@@ -486,9 +498,13 @@ onBeforeUnmount(() => {
             }}</UiButton>
           </template>
         </UiFlash>
+        <p v-if="importResult.taken" class="backup-section__hint" data-testid="import-differences-result">
+          {{ differencesResultText(importResult.taken) }}
+        </p>
         <ImportPutBackResult />
       </div>
       <ImportPutBack ref="putBackPanel" />
+      <ImportDifferences ref="differencesPanel" />
       <div
         v-if="importPreview && previewSummary"
         ref="previewPanel"
@@ -642,11 +658,13 @@ onBeforeUnmount(() => {
             importPreview.strategy === "newer-wins" ? t("projects.importNewerWinsHint") : t("projects.importMergeHint")
           }}
         </p>
+        <p v-if="differencesTaken" data-testid="import-differences-taken">{{ differencesText(differencesTaken) }}</p>
         <UiButton
-          v-if="importPreview.writesData"
+          v-if="importWrites"
           class="transfer-preview__action"
           variant="primary"
           :loading="importLoading"
+          :disabled="!importReady"
           @click="applyProjectDataImport"
           >{{ t("projects.confirmAndImport") }}</UiButton
         >

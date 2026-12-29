@@ -5630,6 +5630,8 @@ export interface ProjectDataImportInput {
   takeBack?: string[];
   /** The `planDigest` of the preview the user confirmed; an import whose plan differs is refused with `import_plan_changed`. */
   expectedPlanDigest?: string;
+  /** Required by an import whose preview has `differences`. */
+  choices?: ImportChoices;
 }
 
 export type ProjectDataCounts = Partial<Record<ProjectDataTable, number>>;
@@ -5651,6 +5653,87 @@ export interface ProjectDataImportConflictGroup {
   count: number;
   sampleIds: string[];
 }
+
+/** `both_changed`: each copy was edited after the version they share. `order_unknown`: nothing recorded says which follows. */
+export type ImportDifferenceOrigin = "both_changed" | "order_unknown";
+export type ImportSide = "local" | "file";
+/** What a row takes: a side, the side whose time is later (none when unknown), or nothing yet, which keeps the local copy. */
+export type ImportTake = "newer" | "undecided" | ImportSide;
+
+export type ImportDifferenceField =
+  | "title"
+  | "question"
+  | "summary"
+  | "outcomes"
+  | "decisions"
+  | "open_items"
+  | "body"
+  | "sections"
+  | "tags"
+  | "applies_to"
+  | "references"
+  | "changed_files"
+  | "verification"
+  | "commit"
+  | "branch"
+  | "started_at"
+  | "completed_at"
+  | "kind"
+  | "status"
+  | "void_state"
+  | "review"
+  | "other";
+
+/** Rows alike in all of these; the groups of a preview are disjoint and together hold every such row. */
+export interface ImportDifferenceGroup {
+  /** The project's id in the file. */
+  projectId: string;
+  table: ProjectDataTable;
+  origin: ImportDifferenceOrigin;
+  /** `null`: the times are missing or say nothing. */
+  newer: ImportSide | null;
+  count: number;
+}
+
+/** The rows on both sides with different content where neither copy can be shown to follow the other. */
+export interface ImportDifferences {
+  /** Identifies the rows and both copies of each; a choice holds only for the digest it was made on. */
+  digest: string;
+  /** What every row takes before the user chooses. */
+  preselected: ImportTake;
+  groups: ImportDifferenceGroup[];
+}
+
+export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"> {
+  id: string;
+  name: string;
+  localChangedAt: string | null;
+  fileChangedAt: string | null;
+  /** Whole values as text, a list as one item per line; `null` when that copy has none. */
+  fields: Array<{ field: ImportDifferenceField; local: string | null; file: string | null }>;
+}
+
+export interface ImportDifferencesQuery {
+  /** The choices and the `planDigest` of the preview the rows belong to; another plan is refused with `import_plan_changed`. */
+  options: ProjectDataStagedImportOptions;
+  projectId?: string;
+  table?: ProjectDataTable;
+  cursor?: string;
+}
+
+export type ImportDifferencesPage = Page<ImportDifferenceRow>;
+
+/** A row takes its pick, or else the rule of its project and table. */
+export interface ImportChoices {
+  /** The `digest` of the differences these were made on; an import with another one is refused. */
+  digest: string;
+  /** One for every project and table among the groups. */
+  rules: Array<{ projectId: string; table: ProjectDataTable; take: ImportTake }>;
+  picks: Array<{ table: ProjectDataTable; id: string; side: ImportSide }>;
+}
+
+/** How many rows took each side; `undecided` rows kept the local copy and are listed again by the next import. */
+export type ImportTakenCounts = Record<ImportSide | "undecided", number>;
 
 export interface ProjectDataAutoRemap {
   projectId: string;
@@ -5694,6 +5777,8 @@ export interface ProjectDataImportPreview {
   }>;
   /** The rows of the file deleted here by themselves, by table: no `takeBack` returns them. Not in `conflicts`. */
   deletedAlone: ProjectDataCounts;
+  /** Absent when there are none. These rows are in none of the counts above. */
+  differences?: ImportDifferences;
   remappedPaths: ProjectDataPathRemapCount[];
   autoRemaps: ProjectDataAutoRemap[];
   conflictDetails: ProjectDataImportConflict[];
@@ -5743,6 +5828,8 @@ export interface ProjectDataImportResult extends Omit<ProjectDataImportPreview, 
   outcome: "project_data_imported";
   importedAt: string;
   changed: boolean;
+  /** Present when the plan had `differences`. */
+  taken?: ImportTakenCounts;
   redactions?: RedactionSummary;
   backupFileName?: string;
   /** This machine's records a page's new content shares no file or link with, passed without being listed. */

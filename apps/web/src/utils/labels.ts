@@ -3,6 +3,8 @@ import type {
   ChangedFileSource,
   DatabaseBackupKind,
   GraphNode,
+  ImportDifferenceField,
+  ImportTakenCounts,
   KnowledgeAuditAction,
   KnowledgeCandidateOverlap,
   OutstandingItemStatus,
@@ -15,6 +17,7 @@ import type {
   WorkReportPeriod,
   WorkSummarySections,
 } from "@work-intelligence/core";
+import { formatCount } from "./format";
 import { countedTables, totalCount } from "./project-data-import";
 import {
   knowledgeKindVisual,
@@ -100,6 +103,43 @@ export function leftOutText(counts: ProjectDataCounts): string {
   const kinds = tableCountsText(countedTables(counts).filter(({ table }) => NAMED_TABLES.has(table)));
   return kinds ? t("importPutBack.recordsOfKinds", { count, kinds }) : t("importPutBack.records", { count });
 }
+
+/** What an import will do with the differences: "換成檔案的 3 筆、保留本機 2 筆", and the rows not chosen if any. */
+export function differencesText({ file, local, undecided }: ImportTakenCounts): string {
+  const counts = { file: formatCount(file), local: formatCount(local), undecided: formatCount(undecided) };
+  return undecided > 0 ? t("importDifferences.willTakeSome", counts) : t("importDifferences.willTake", counts);
+}
+
+/** The same once the import is done. */
+export function differencesResultText({ file, local, undecided }: ImportTakenCounts): string {
+  const counts = { file: formatCount(file), local: formatCount(local), undecided: formatCount(undecided) };
+  return undecided > 0 ? t("importDifferences.tookSome", counts) : t("importDifferences.took", counts);
+}
+
+export const importDifferenceFieldLabels: Record<ImportDifferenceField, string> = translatedRecord({
+  title: "importDifferences.field.title",
+  question: "importDifferences.field.question",
+  summary: "importDifferences.field.summary",
+  outcomes: "importDifferences.field.outcomes",
+  decisions: "importDifferences.field.decisions",
+  open_items: "importDifferences.field.openItems",
+  body: "importDifferences.field.body",
+  sections: "importDifferences.field.sections",
+  tags: "importDifferences.field.tags",
+  applies_to: "importDifferences.field.appliesTo",
+  references: "importDifferences.field.references",
+  changed_files: "importDifferences.field.changedFiles",
+  verification: "importDifferences.field.verification",
+  commit: "importDifferences.field.commit",
+  branch: "importDifferences.field.branch",
+  started_at: "importDifferences.field.startedAt",
+  completed_at: "importDifferences.field.completedAt",
+  kind: "importDifferences.field.kind",
+  status: "importDifferences.field.status",
+  void_state: "importDifferences.field.voidState",
+  review: "importDifferences.field.review",
+  other: "importDifferences.field.other",
+});
 
 export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, string> = translatedRecord({
   projects: "common.project",

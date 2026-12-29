@@ -17,6 +17,8 @@ import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { totalCount } from "../utils/project-data-import";
+import { differencesText } from "../utils/labels";
+import { useImportDifferencesStore } from "./import-differences";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
 import { t } from "../i18n";
@@ -41,6 +43,7 @@ function stagedImportErrorMessage(error: unknown, fallback: string): string {
 
 export const useProjectDataTransferStore = defineStore("project-data-transfer", () => {
   const queryCache = useQueryCache();
+  const importDifferences = useImportDifferencesStore();
   const importStagingId = ref("");
   const importHeader = ref<ProjectDataImportStagedHeader | null>(null);
   const importFileName = ref("");
@@ -98,6 +101,13 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
         )
       : [],
   );
+  /** Whether importing now writes something: what the plan writes by itself, or a side chosen for a difference. */
+  const importWrites = computed(() => {
+    const taken = importDifferences.taken;
+    return importPreview.value?.writesData === true || (taken !== null && taken.file + taken.local > 0);
+  });
+  /** Nothing is imported over differences whose list could not be shown. */
+  const importReady = computed(() => importDifferences.differences === null || importDifferences.listed);
   const importLoading = computed(() => importPreviewLoading.value || importApplying.value || importUploading.value);
 
   function setImportHistoryActive(active: boolean): void {
@@ -144,6 +154,19 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importTakeBack.value = chosen ? [...others, projectId] : others;
   }
 
+  function showDifferences(preview: ProjectDataImportPreview): void {
+    const { differences, planDigest } = preview;
+    importDifferences.show(
+      differences
+        ? {
+            stagingId: importStagingId.value,
+            options: { ...currentOptions(), expectedPlanDigest: planDigest },
+            differences,
+          }
+        : null,
+    );
+  }
+
   /** Cancels the staged file on the API; a failure only means it expires on its own. */
   function discardStaging(stagingId: string, keepalive = false): void {
     if (!stagingId) return;
@@ -157,6 +180,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     uploadAbort?.abort();
     uploadAbort = null;
     cancelImportPreview();
+    importDifferences.forget();
     if (discard) discardStaging(importStagingId.value, keepalive);
     importStagingId.value = "";
     importHeader.value = null;
@@ -223,6 +247,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       if (first && others.length === 0) importProjectId.value = first.id;
       previewedChoices = JSON.stringify([importProjectId.value, strategy, [], []]);
       queryCache.setQueryData(queryKeys.projects.projectDataImportPreview, staged.preview);
+      showDifferences(staged.preview);
       importPreviewVisible.value = true;
       importUploading.value = false;
       // The user may have changed the strategy while the file uploaded.
@@ -265,6 +290,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       if (result.status !== "success") {
         throw result.error ?? new Error(t("projects.couldNotPreviewTheImport"));
       }
+      showDifferences(result.data);
       importPreviewVisible.value = true;
     } catch (error) {
       if (requestId === importPreviewRequestId.value && !useApi().isAbortError(error)) {
@@ -311,8 +337,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
 
   async function applyProjectDataImport(): Promise<void> {
     const preview = importPreview.value;
-    if (!preview) return;
+    if (!preview || !importReady.value) return;
     const stagingId = importStagingId.value;
+    const choices = importDifferences.choicesToSend();
+    const taken = importDifferences.taken;
     const additions = totalCount(preview.additions);
     const updates = totalCount(preview.updates);
     const keptLocal = totalCount(preview.keptLocal);
@@ -320,7 +348,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     const conflicts = totalCount(preview.conflicts);
     const confirmed = await confirmAction({
       title: t("projects.confirmProjectDataImport"),
-      message: t("projects.recordsWillBeAddedAnd", { additions, updates, keptLocal, skipped, conflicts }),
+      message: [
+        t("projects.recordsWillBeAddedAnd", { additions, updates, keptLocal, skipped, conflicts }),
+        ...(taken ? [differencesText(taken)] : []),
+      ].join("\n"),
       confirmLabel: t("projects.import"),
     });
     // The page was left while the dialog was open: the staged file is gone, so there is nothing to import.
@@ -330,7 +361,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importError.value = "";
     importNotice.value = "";
     try {
-      const options = { ...currentOptions(), expectedPlanDigest: preview.planDigest };
+      const options = { ...currentOptions(), expectedPlanDigest: preview.planDigest, ...(choices ? { choices } : {}) };
       const result = await importProjectDataMutation.mutateAsync({ stagingId, options });
       // The API removes the staged file after a successful import, so nothing is left to discard.
       resetImportFile(false);
@@ -461,6 +492,8 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importStrategy,
     importTakeBack,
     importProjectsDeletedHere,
+    importWrites,
+    importReady,
     importLoading,
     importPreviewLoading,
     importApplying,
