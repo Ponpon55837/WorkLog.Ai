@@ -122,6 +122,24 @@ describe("putting deleted projects back", () => {
     expect(store.importPreview?.planDigest).toBe("plan:orchard");
   });
 
+  it("keeps the preview asked for when the data here changes meanwhile", async () => {
+    const store = await staged();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    harness.setResponder(async (request) => {
+      await held;
+      request.signal?.throwIfAborted();
+      return respond(request);
+    });
+    store.choosePutBack("hive", true);
+    await vi.waitFor(() => expect(sent(PREVIEW)).toEqual([["hive"]]));
+    await harness.invalidateAll();
+    answer();
+    await settled(store);
+    expect(store.importPreview?.planDigest).toBe("plan:hive");
+    expect(store.importError).toBe("");
+  });
+
   it("imports the choice that was previewed and says which projects it put back", async () => {
     const store = await staged();
     store.choosePutBack("orchard", true);

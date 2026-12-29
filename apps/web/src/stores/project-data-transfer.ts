@@ -1,6 +1,6 @@
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import type {
   ProjectDataExportScope,
   ProjectDataImportPreview,
@@ -53,9 +53,12 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   // Importing between two computers that both keep working is the common case, so newer copies win by default.
   const importStrategy = ref<ProjectDataImportStrategy>("newer-wins");
   const importTakeBack = ref<string[]>([]);
-  const importPreviewInput = ref<{ stagingId: string; options: ProjectDataStagedImportOptions } | null>(null);
+  /**
+   * The last answer. Not a query: a change of the data ends every request of the query cache and asks only what a page
+   * observes again, so the preview someone asked for would never come.
+   */
+  const previewAnswer = shallowRef<ProjectDataImportPreview | null>(null);
   const importPreviewVisible = ref(false);
-  const importPreviewRequestId = ref(0);
   const importPreviewLoading = ref(false);
   const importUploading = ref(false);
   const importApplying = ref(false);
@@ -69,17 +72,8 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   const importHistoryActive = ref(false);
   let uploadRequestId = 0;
   let uploadAbort: AbortController | null = null;
+  let previewAbort: AbortController | null = null;
   let previewedChoices = "";
-
-  const importPreviewQuery = useQuery({
-    key: queryKeys.projects.projectDataImportPreview,
-    enabled: false,
-    query: ({ signal }) => {
-      const input = importPreviewInput.value;
-      if (!input) throw new Error(t("projects.chooseAWorkIntelligenceExport"));
-      return useApi().client.previewStagedProjectDataImport(input.stagingId, input.options, signal);
-    },
-  });
 
   const importHistoryQuery = useQuery({
     key: queryKeys.projects.importHistory,
@@ -93,11 +87,11 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     return error ? errorMessage(error, t("projects.couldNotLoadImportHistory")) : "";
   });
   const importProjects = computed(() => importHeader.value?.projects ?? []);
-  const importPreview = computed(() => (importPreviewVisible.value ? (importPreviewQuery.data.value ?? null) : null));
+  const importPreview = computed(() => (importPreviewVisible.value ? previewAnswer.value : null));
   /** From the last answer, so the choice stays on the page while its next preview is computed or has failed. */
   const importProjectsDeletedHere = computed(() =>
     importStagingId.value
-      ? (importPreviewQuery.data.value?.selectedProjects ?? []).filter(
+      ? (previewAnswer.value?.selectedProjects ?? []).filter(
           ({ id, deletedHere }) => deletedHere || importTakeBack.value.includes(id),
         )
       : [],
@@ -120,10 +114,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   }
 
   function cancelImportPreview(): void {
-    importPreviewRequestId.value += 1;
+    previewAbort?.abort();
+    previewAbort = null;
     importPreviewVisible.value = false;
     importPreviewLoading.value = false;
-    void queryCache.cancelQueries({ key: queryKeys.projects.projectDataImportPreview, exact: true });
   }
 
   function choicesKey(): string {
@@ -247,7 +241,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       const [first, ...others] = staged.header.projects;
       if (first && others.length === 0) importProjectId.value = first.id;
       previewedChoices = JSON.stringify([importProjectId.value, strategy, [], []]);
-      queryCache.setQueryData(queryKeys.projects.projectDataImportPreview, staged.preview);
+      previewAnswer.value = staged.preview;
       showDifferences(staged.preview);
       importPreviewVisible.value = true;
       importUploading.value = false;
@@ -275,30 +269,27 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
 
   async function previewProjectDataImport(): Promise<void> {
     importError.value = "";
-    importPreviewVisible.value = false;
+    cancelImportPreview();
     const stagingId = importStagingId.value;
     if (!stagingId) return;
-    let requestId = importPreviewRequestId.value;
+    const controller = new AbortController();
+    previewAbort = controller;
+    previewedChoices = choicesKey();
+    importPreviewLoading.value = true;
     try {
-      requestId = ++importPreviewRequestId.value;
-      importPreviewInput.value = { stagingId, options: currentOptions() };
-      previewedChoices = choicesKey();
-      importPreviewLoading.value = true;
-      await queryCache.cancelQueries({ key: queryKeys.projects.projectDataImportPreview, exact: true });
-      await nextTick();
-      const result = await importPreviewQuery.refetch(true);
-      if (requestId !== importPreviewRequestId.value) return;
-      if (result.status !== "success") {
-        throw result.error ?? new Error(t("projects.couldNotPreviewTheImport"));
-      }
-      showDifferences(result.data);
+      const preview = await useApi().client.previewStagedProjectDataImport(
+        stagingId,
+        currentOptions(),
+        controller.signal,
+      );
+      if (controller !== previewAbort) return;
+      previewAnswer.value = preview;
+      showDifferences(preview);
       importPreviewVisible.value = true;
     } catch (error) {
-      if (requestId === importPreviewRequestId.value && !useApi().isAbortError(error)) {
-        handleStagedImportError(error, t("projects.couldNotPreviewTheImport"));
-      }
+      if (controller === previewAbort) handleStagedImportError(error, t("projects.couldNotPreviewTheImport"));
     } finally {
-      if (requestId === importPreviewRequestId.value) importPreviewLoading.value = false;
+      if (controller === previewAbort) importPreviewLoading.value = false;
     }
   }
 
@@ -310,7 +301,6 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillPreview, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.projectDataImportPreview, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.dataExport }),
       queryCache.invalidateQueries({ key: queryKeys.projects.importHistory, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
