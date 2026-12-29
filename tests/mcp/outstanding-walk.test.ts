@@ -96,8 +96,11 @@ describe("work_list_outstanding_items (keyset walk, pages cut by the answer budg
       sourceSessionTitle: session.title,
       sourceSessionCompletedAt: session.completedAt,
       status: "pending" as const,
+      updatedAt: LIGHTEST_OUTSTANDING_ITEM.createdAt,
     };
     expect(itemWeight(agentOutstandingItem(lightest))).toBe(itemWeight(LIGHTEST_OUTSTANDING_ITEM));
+    // The time is left out only where it repeats the other one.
+    expect(agentOutstandingItem({ ...lightest, updatedAt: "2030-01-02" })).toHaveProperty("updatedAt", "2030-01-02");
     const frame =
       listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds) +
       addedLength({ status: "pending" }) +

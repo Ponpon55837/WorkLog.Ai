@@ -319,12 +319,12 @@ describe("a report's search of a Session's events", () => {
       ...filter,
       budget: {
         capacity: maxCharacters,
-        frame: (frame) => agentReportFrameLength(frame, maxCharacters),
+        frame: (frame) => agentReportFrameLength(frame, maxCharacters, store.sessionSources()),
         weigh: agentSourceWeight,
       },
     });
     if (sources.outcome !== "report_sources") throw new Error(sources.outcome);
-    const answer = toAgentReport(sources, maxCharacters);
+    const answer = toAgentReport(sources, maxCharacters, store.sessionSources());
     expect(JSON.stringify(answer).length).toBeLessThanOrEqual(maxCharacters);
     expect(answer.evidence.length).toBeGreaterThan(1);
     expect(answer.projection.budgetOmitted.evidence).toBe(1_000 - answer.evidence.length);
@@ -375,7 +375,7 @@ describe("a report's source evidence without a query", () => {
         all: report({}).evidence,
         events: report({ evidenceKind: "event" }).evidence,
         markdown: markdown.content.split("## 來源證據\n\n")[1]!.split("\n\n")[0]!.split("\n"),
-        agent: toAgentReport(sources, 24_000).evidence,
+        agent: toAgentReport(sources, 24_000, store.sessionSources()).evidence,
       };
       expect(JSON.stringify(answers, null, 2)).toBe(JSON.stringify(EXPECTED, null, 2));
     } finally {

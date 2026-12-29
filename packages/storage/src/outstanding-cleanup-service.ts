@@ -64,6 +64,7 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
+import { storedSource, withSource, type Sourced } from "./session-source.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
 import { admission, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
@@ -73,6 +74,20 @@ interface CleanupDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   checkProjectRoot(projectRoot: string): PolicyDecision;
 }
+
+type CleanupContext = Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }>;
+type CleanupContextRefused = Exclude<OutstandingCleanupContextResult, CleanupContext>;
+type AfterRequestSession = OutstandingCleanupCompletedAfterRequest["sessions"][number];
+
+/** How a reader is given the Sessions of a context; what it is given is what the answer's budget weighs. */
+interface CleanupSessionForm<Later, After> {
+  later: (session: OutstandingCleanupSession) => Later;
+  after: (session: AfterRequestSession, checkout: string | null) => After;
+}
+type CleanupContextOf<Later, After> = Omit<CleanupContext, "sessions" | "completedAfterRequest"> & {
+  sessions: Later[];
+  completedAfterRequest?: Omit<OutstandingCleanupCompletedAfterRequest, "sessions"> & { sessions: After[] };
+};
 
 type SnapshotRow = {
   id: string;
@@ -118,6 +133,15 @@ const REQUEST_CLOSED_HINT =
   "請求已完成、已取消，或正在另一台電腦進行中（elsewhere），這裡不接受提交，不要重試。仍 pending 的項目請用 work_request_outstanding_cleanup 開新請求（會再次納入）。";
 const MAX_SNAPSHOT_ITEMS = 10_000;
 const COMPLETED_AFTER_REQUEST_LIMIT = 10;
+/** REST and the Web are given what is stored; an Agent, where each Session was made as well. */
+export const STORED_SESSIONS: CleanupSessionForm<OutstandingCleanupSession, AfterRequestSession> = {
+  later: (session) => session,
+  after: (session) => session,
+};
+export const SOURCED_SESSIONS: CleanupSessionForm<Sourced<OutstandingCleanupSession>, Sourced<AfterRequestSession>> = {
+  later: withSource,
+  after: (session, checkout) => ({ ...session, checkout: storedSource(checkout) }),
+};
 const CONTEXT_HINT =
   "把 completeness.nextCursor 當作 cursor 讀到 complete：先是固定項目，接著是之後完成的來源 Session（sessions）。截短摘要只是指標，請讀完整 Session 核對成果與 PR。明確完成或已被取代才提交附證據 ID 的 verdict；範圍排除或已知限制、沒有後續動作的項目用 acknowledged（只需理由）。completedAfterRequest（僅第 1 頁）列出請求開立後才完成的 Session 指標（id、標題、完成時間與總數）：它們也可作為證據，先用 work_get_session 讀完整內容再引用，不在 sessions 清單內。證據不足只回報已檢查、不提交 verdict（請求未完成前，之後讀到證據可再提交該項目的 verdict；全部項目都檢視過後請求即完成，需用 work_request_outstanding_cleanup 開新請求）。stale 項目不提交；verdict 會立即變更項目狀態，使用者可在 Web 重新開啟。";
 /**
@@ -453,7 +477,10 @@ export class OutstandingCleanupService {
    * Cost per page: O(log N + k) rows, plus one pass over the snapshot's source times on a page that reads Sessions (their
    * lower end); the whole context O(N + pages).
    */
-  public context(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {
+  public context<Later, After extends AfterRequestSession>(
+    input: OutstandingCleanupContextQuery,
+    form: CleanupSessionForm<Later, After>,
+  ): CleanupContextOf<Later, After> | CleanupContextRefused {
     const request = this.openContext(input);
     if ("outcome" in request) return request;
     const scope = { databaseId: readConnectionDatabaseId(this.db) };
@@ -467,8 +494,10 @@ export class OutstandingCleanupService {
       else return { outcome: "invalid_cursor", reason: items.reason };
     }
     const completedAfterRequest =
-      input.cursor === undefined ? this.completedAfterRequest(request.project_id, request.requested_at) : undefined;
-    const frame: Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }> = {
+      input.cursor === undefined
+        ? this.completedAfterRequest(request.project_id, request.requested_at, form)
+        : undefined;
+    const frame: CleanupContextOf<Later, After> = {
       outcome: "outstanding_cleanup_context",
       request: toRequest(request),
       items: [],
@@ -483,17 +512,17 @@ export class OutstandingCleanupService {
     const capacity = AGENT_ANSWER_CHARACTERS - answerFrameLength(frame);
     const answer = (
       items: OutstandingCleanupItem[],
-      sessions: OutstandingCleanupSession[],
+      later: OutstandingCleanupSession[],
       completeness: Completeness,
-    ): OutstandingCleanupContextResult => ({
+    ): CleanupContextOf<Later, After> => ({
       ...frame,
       items,
-      sessions,
+      sessions: later.map(form.later),
       truncated:
         request.project_name.length > 160 ||
         items.some((item) => item.textTruncated || item.sourceSessionTitleTruncated) ||
         Boolean(completedAfterRequest?.sessions.some((session) => session.titleTruncated)) ||
-        sessions.some(
+        later.some(
           (session) =>
             session.titleTruncated ||
             session.summaryTruncated ||
@@ -507,7 +536,7 @@ export class OutstandingCleanupService {
     });
 
     if (sessionsCursor !== undefined) {
-      const sessions = this.laterSessionPage(request, sessionsCursor, capacity, false, scope);
+      const sessions = this.laterSessionPage(request, sessionsCursor, capacity, false, scope, form);
       if ("outcome" in sessions) return { outcome: "invalid_cursor", reason: sessions.reason };
       return answer([], sessions.items, sessions.completeness);
     }
@@ -537,7 +566,7 @@ export class OutstandingCleanupService {
     const items = itemPage.items.map((row) => built.get(row.position)!);
     if (itemPage.completeness.state !== "complete") return answer(items, [], itemPage.completeness);
     const room = capacity - items.reduce((sum, item) => sum + itemWeight(item), 0);
-    const sessions = this.laterSessionPage(request, undefined, room, items.length > 0, scope);
+    const sessions = this.laterSessionPage(request, undefined, room, items.length > 0, scope, form);
     if ("outcome" in sessions) return { outcome: "invalid_cursor", reason: sessions.reason };
     const last = itemPage.items[itemPage.items.length - 1];
     if (sessions.overflow && last) {
@@ -564,6 +593,7 @@ export class OutstandingCleanupService {
     capacity: number,
     afterItems: boolean,
     scope: { databaseId: string },
+    form: CleanupSessionForm<unknown, unknown>,
   ): { items: OutstandingCleanupSession[]; completeness: Completeness; overflow: boolean } | KeysetRefusal {
     const { floor } = this.db
       .prepare(`SELECT MIN(ci.source_completed_at) AS floor FROM ${REQUEST_PAGE} WHERE ci.request_id = ?`)
@@ -582,7 +612,7 @@ export class OutstandingCleanupService {
           weigh: (row: SessionRow & { walk_seq: number }) => {
             const session = this.laterSession(row);
             built.set(row.walk_seq, session);
-            const weight = serializedLength(session) + (afterItems && weights.length === 0 ? 0 : 1);
+            const weight = serializedLength(form.later(session)) + (afterItems && weights.length === 0 ? 0 : 1);
             weights.push(weight);
             return weight;
           },
@@ -970,7 +1000,7 @@ export class OutstandingCleanupService {
     return policy.allowed && policy.project ? undefined : skippedProject(projectId, policy);
   }
 
-  private resolveContextRequest(input: OutstandingCleanupContextQuery): RequestRow | OutstandingCleanupContextResult {
+  private resolveContextRequest(input: OutstandingCleanupContextQuery): RequestRow | CleanupContextRefused {
     if (input.requestId) {
       return this.request(input.requestId) ?? { outcome: "not_found", requestId: input.requestId };
     }
@@ -997,7 +1027,7 @@ export class OutstandingCleanupService {
   }
 
   /** The request a context read may page through, or what the read answers instead. */
-  private openContext(input: OutstandingCleanupContextQuery): RequestRow | OutstandingCleanupContextResult {
+  private openContext(input: OutstandingCleanupContextQuery): RequestRow | CleanupContextRefused {
     const resolved = this.resolveContextRequest(input);
     if ("outcome" in resolved) return resolved;
     const denied = this.denied(resolved.project_id);
@@ -1020,7 +1050,11 @@ export class OutstandingCleanupService {
     return new Map(rows.map((row) => [row.id, row]));
   }
 
-  private completedAfterRequest(projectId: string, requestedAt: string): OutstandingCleanupCompletedAfterRequest {
+  private completedAfterRequest<After extends AfterRequestSession>(
+    projectId: string,
+    requestedAt: string,
+    form: CleanupSessionForm<unknown, After>,
+  ): NonNullable<CleanupContextOf<never, After>["completedAfterRequest"]> {
     const where =
       "project_id = ? AND voided_at IS NULL AND status = 'finalized' AND execution_status = 'completed' AND completed_at > ? AND completed_at <= ?";
     const parameters = [projectId, requestedAt, nowIso()];
@@ -1031,19 +1065,20 @@ export class OutstandingCleanupService {
     };
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at FROM ${PROJECT_LIVE_SESSIONS} WHERE ${where} ORDER BY completed_at DESC, walk_seq DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
+        `SELECT id, title, completed_at, checkout FROM ${PROJECT_LIVE_SESSIONS} WHERE ${where} ORDER BY completed_at DESC, walk_seq DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
       )
-      .all(...parameters) as Array<{ id: string; title: string; completed_at: string }>;
+      .all(...parameters) as Array<{ id: string; title: string; completed_at: string; checkout: string | null }>;
     return {
       total: count,
-      sessions: rows.map((row) => {
+      sessions: rows.map(({ checkout, ...row }) => {
         const title = bounded(row.title, 160);
-        return {
+        const session = {
           id: row.id,
           title: title.text,
           ...(title.truncated ? { titleTruncated: true } : {}),
           completedAt: row.completed_at,
         };
+        return form.after(session, checkout);
       }),
     };
   }

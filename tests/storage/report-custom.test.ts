@@ -141,12 +141,12 @@ describe("custom-range reports", () => {
       to: "2030-01-02",
       budget: {
         capacity: 24_000,
-        frame: (frame) => agentReportFrameLength(frame, 24_000),
+        frame: (frame) => agentReportFrameLength(frame, 24_000, store.sessionSources()),
         weigh: agentSourceWeight,
       },
     });
     if (sources.outcome !== "report_sources") throw new Error("Expected report sources");
-    const agent = toAgentReport(sources, 24_000);
+    const agent = toAgentReport(sources, 24_000, store.sessionSources());
     expect(agent.completeness).toMatchObject({
       state: "partial",
       unresumable:

@@ -26,7 +26,8 @@ import {
   type KnowledgeListFrame,
   type KnowledgeRecord,
   type ListFrame,
-  type MetadataBackfillItem,
+  type AgentMetadataBackfillItem,
+  type SessionSource,
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type OutstandingItem,
@@ -145,13 +146,19 @@ import {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
+  toFullReport,
   StoredValueTooLargeError,
   WIDEST_LATER_CHANGE_PENDING,
+  agentPageContext,
+  sessionSource,
+  withSource,
+  withoutRepeatedUpdate,
   type AgentStore,
   type GitObservedChanges,
   type SeenHead,
+  type Sourced,
 } from "@work-intelligence/storage";
-import { BACKFILL_ROW, KNOWLEDGE_ROW, REVIEW_ROW, TEXT_ROW } from "./answer-rows.js";
+import { BACKFILL_ROW, KNOWLEDGE_ROW, REVIEW_ROW, TEXT_ROW, type BackfillRowItem } from "./answer-rows.js";
 import { agentForm } from "./agent-form.js";
 import {
   registerAgentResources,
@@ -253,6 +260,8 @@ interface StoreToolBase<S extends z.ZodType, O extends object> {
    * tool whose store write would otherwise ask Git inside it; it returns an object, so `run` never observes again.
    */
   observe?: (input: z.infer<S>) => O;
+  /** The HEAD `observe` read, for the segment this call may open: a read that observed asks Git once. */
+  seenHead?: (observed: O) => SeenHead | undefined;
   run: (
     input: z.infer<S>,
     context: {
@@ -377,26 +386,40 @@ export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingIte
     sourceSessionCompletedAt: _completedAt,
     projectId: _projectId,
     projectName: _projectName,
+    updatedAt,
     ...rest
   } = item;
   const boundedText = truncateAtCodeUnitLimit(rest.text, OUTSTANDING_ITEM_TEXT_LENGTH);
-  return { ...rest, text: boundedText.text, ...(boundedText.truncated ? { textTruncated: true as const } : {}) };
+  return {
+    ...rest,
+    ...(updatedAt === rest.createdAt ? {} : { updatedAt }),
+    text: boundedText.text,
+    ...(boundedText.truncated ? { textTruncated: true as const } : {}),
+  };
 }
 
+function isSessionHit(hit: { type: string }): boolean {
+  return hit.type === "session";
+}
+
+/** No source is wider: Git names a worktree by one directory's name, at most 255 characters that JSON writes as they are. */
+const WIDEST_SOURCE: SessionSource = `linked:${"x".repeat(255)}`;
+
 /** What every item of one source Session shares, said once a page under the Session's id. */
-function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean) {
+function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean, checkout: SessionSource) {
   return {
     title: item.sourceSessionTitle,
     completedAt: item.sourceSessionCompletedAt,
+    checkout,
     ...(projectAtTop ? {} : { projectId: item.projectId, projectName: item.projectName }),
   };
 }
 
 /** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
 type SessionDigestForAgent = Omit<SessionDigest, "updatedAt"> & { updatedAt?: string };
-type AgentSessionDigest = (SessionDigestForAgent | Omit<SessionDigestForAgent, "projectId" | "projectName">) & {
-  textTruncated?: true;
-};
+type AgentSessionDigest = (
+  Sourced<SessionDigestForAgent> | Omit<Sourced<SessionDigestForAgent>, "projectId" | "projectName">
+) & { textTruncated?: true };
 
 /**
  * A Session digest as the Agent reads it: without the project fields when the read names its project once at the top,
@@ -405,8 +428,7 @@ type AgentSessionDigest = (SessionDigestForAgent | Omit<SessionDigestForAgent, "
  * @internal test-only: exported for the test that holds it to the lightest digest `limit` is derived from.
  */
 export function agentSessionDigest(digest: SessionDigestForAgent, projectAtTop: boolean): AgentSessionDigest {
-  const { updatedAt, ...rest } = digest;
-  const form = updatedAt !== undefined && updatedAt !== digest.completedAt ? { ...rest, updatedAt } : rest;
+  const form = withSource(withoutRepeatedUpdate(digest));
   return projectAtTop ? withoutProjectFields(form) : form;
 }
 
@@ -491,11 +513,16 @@ function requestsAnswer<Item>(page: { outcome: string; items: Item[]; completene
   return { outcome: page.outcome, items: page.items, completeness: page.completeness };
 }
 
+/** A Session with gaps as the Agent reads it: `projectRoot` names its project, so the project's id is not repeated. */
+function backfillRow({ projectId: _projectId, ...item }: AgentMetadataBackfillItem): BackfillRowItem {
+  return item;
+}
+
 /** The answer of `work_preview_metadata_backfill`, and with no items its frame F. */
 function backfillPreviewAnswer(page: {
   outcome: "backfill_preview";
   project?: { id: string; name: string };
-  items: MetadataBackfillItem[];
+  items: BackfillRowItem[];
   completeness: Completeness;
 }) {
   return {
@@ -513,7 +540,7 @@ function backfillPreviewAnswer(page: {
 function backfillContextAnswer<Request>(page: {
   outcome: "metadata_backfill_context";
   request: Request;
-  items: MetadataBackfillItem[];
+  items: BackfillRowItem[];
   completeness: Completeness;
 }) {
   const { outcome, request, items, completeness } = page;
@@ -531,7 +558,7 @@ function contextAnswer<Context extends { truncated: boolean }>(
 }
 
 type CleanupContext = Extract<
-  ReturnType<AgentStore["getOutstandingCleanupContext"]>,
+  ReturnType<AgentStore["getOutstandingCleanupContextForAgent"]>,
   { outcome: "outstanding_cleanup_context" }
 >;
 
@@ -887,10 +914,6 @@ export function createWorkIntelligenceMcpServer(
           const segmentStart = isFinalize && observedRoot ? segmentObserver.peek(observedRoot) : undefined;
           const observedStartedAt =
             segmentStart && !finalizeInput.startedAt && !finalizeInput.completedAt ? segmentStart : undefined;
-          if (observedRoot && !isFinalize && opensSegment(name)) {
-            const root = observedRoot;
-            segmentObserver.record(root, name, () => store.observeHeadAt(root));
-          }
           // The Sessions this call says have just finished: one metadata update, or the updates of a backfill batch (the
           // store writes the first update of each Session and fails the later ones). Each folder is the record's own,
           // read before the write can change what it says of its checkout.
@@ -931,6 +954,11 @@ export function createWorkIntelligenceMcpServer(
           };
           // A tool with no `observe` ignores the argument.
           const observed = definition.observe?.(parsed.data) as O;
+          if (observedRoot && !isFinalize && opensSegment(name)) {
+            const root = observedRoot;
+            const { seenHead } = definition;
+            segmentObserver.record(root, name, () => (seenHead ? seenHead(observed) : store.observeHeadAt(root)));
+          }
           const stored = readOnly
             ? (skipped ?? (await definition.run(parsed.data, context, observed)))
             : await save(deadline, () => definition.run(parsed.data, context, observed));
@@ -1147,7 +1175,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding cleanup context query.",
     run: (input) => {
-      const result = store.getOutstandingCleanupContext(input);
+      const result = store.getOutstandingCleanupContextForAgent(input);
       if (result.outcome === "outstanding_cleanup_context") {
         return contextAnswer(markWideIds(result), ["items", "sessions"]);
       }
@@ -1317,27 +1345,33 @@ export function createWorkIntelligenceMcpServer(
         frame,
         // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
         rowFrame: ({ project }) => frame({ project, total: WIDEST_INTEGER }),
-        row: (item: OutstandingItem) => ({
+        row: ({ item, checkout }: { item: OutstandingItem; checkout: SessionSource }) => ({
           ...agentOutstandingItem(item),
-          session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop) },
+          session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop, checkout) },
         }),
         form: TEXT_ROW,
       });
-      const parts = (stored: OutstandingItem) => {
-        const { session, ...item } = row(stored);
+      const parts = (stored: OutstandingItem, checkout: SessionSource) => {
+        const { session, ...item } = row({ item: stored, checkout });
         const { id, ...entry } = session;
         return { item, dictionary: { [id]: entry } };
+      };
+      const sources = store.sessionSources();
+      // Every row of a page with its Session's source, which the page reads once.
+      const partsOf = (page: readonly OutstandingItem[]) => {
+        const checkouts = sources.of(page.map((stored) => stored.sourceSessionId));
+        return page.map((stored) => ({ stored, ...parts(stored, checkouts.get(stored.sourceSessionId)!) }));
       };
       const result = store.walkOutstandingItems({
         ...input,
         budget: {
           ...budget,
-          // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings.
-          weigh: (stored) => itemWeight(parts(stored).item),
+          // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings, and
+          // cut as beside the widest source, which is known only once the page is read.
+          weigh: (stored) => itemWeight(parts(stored, WIDEST_SOURCE).item),
           exact: (items) => {
             const seen = new Set<string>();
-            return items.map((stored) => {
-              const { item, dictionary } = parts(stored);
+            return partsOf(items).map(({ stored, item, dictionary }) => {
               const entry = seen.has(stored.sourceSessionId) ? 0 : addedLength(dictionary);
               seen.add(stored.sourceSessionId);
               return itemWeight(item) + entry;
@@ -1349,8 +1383,7 @@ export function createWorkIntelligenceMcpServer(
       const { outcome, project, items, completeness, total } = result;
       // The first item of each Session gives the page's entry, as `exact` counted it.
       const entries = new Map<string, ReturnType<typeof parts>["dictionary"]>();
-      const shown = items.map((stored) => {
-        const { item, dictionary } = parts(stored);
+      const shown = partsOf(items).map(({ stored, item, dictionary }) => {
         if (!entries.has(stored.sourceSessionId)) entries.set(stored.sourceSessionId, dictionary);
         return item;
       });
@@ -1400,10 +1433,12 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const result = store.recall(input);
       if (result.outcome !== "recall") return result;
+      const sources = store.sessionSources().of(result.hits.filter(isSessionHit).map((hit) => hit.id));
       const hits = result.hits.map((hit) => ({
         ...hit,
         matchedIn: hit.matchedIn.slice(0, RECALL_MATCHED_IN_LIMIT),
         ...(hit.section ? { section: truncateText(hit.section, 24) } : {}),
+        ...(isSessionHit(hit) ? { checkout: sources.get(hit.id)! } : {}),
       }));
       if (!input.projectRoot || !result.project) return { ...result, hits };
       return {
@@ -1453,6 +1488,7 @@ export function createWorkIntelligenceMcpServer(
           excerpt: compactExcerpt.text,
           ...(compactExcerpt.truncated ? { truncated: true } : {}),
           verificationStatus: session.verificationStatus,
+          checkout: sessionSource(session.checkout),
         };
       });
       return {
@@ -1470,19 +1506,17 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_context", {
     title: "Get work context",
     description:
-      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, server clock and MCP build status. pendingRequests.knowledgePages lists at most 10 pages to update, morePagesWaiting: the rest; knowledgePagesCompleteness present means still being organised, not none. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, title, completion time, text capped at 500 characters) with total/omitted/truncation counts; work_list_outstanding_items walks the complete list by cursor, completed and not_needed too. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more become known: Knowledge scoped to files (appliesTo) is matched by paths; without paths, only Knowledge covering files similar Sessions changed is offered as inferred supplements (not evidence). conventions (at most 5: id, title) are user-confirmed: read them with work_get_knowledge_history (view current) before planning. relevant.outstandingItems holds at most 5 ranked pointers (id, sourceSessionId, text up to 240 characters) with total/omitted counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low" or "high" by how well results match query or paths; when "none", relevant.knowledge and relevant.sessions are empty and no evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The answer is size-capped: check omitted, whose readWith names the read tool (work_recall types, work_get_session, work_search_knowledge, or work_get_knowledge_page_context; reading-records guide). With projectRoot this is the tracking check: a tracked project returns tracked: true and context; any other root only outcome "skipped", tracked: false, reason and server, no project data (an unregistered root may add matchingProjects).',
+      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, server clock and MCP build status. pendingRequests.knowledgePages lists at most 10 pages to update, morePagesWaiting: the rest; knowledgePagesCompleteness: still being organised, not none. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, text capped at 500 characters) with counts; work_list_outstanding_items walks the complete list by cursor. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more become known: Knowledge scoped to files (appliesTo) is matched by paths; without paths, only Knowledge covering files similar Sessions changed is offered as inferred supplements (not evidence). conventions (at most 5: id, title) are user-confirmed: read them with work_get_knowledge_history (view current) before planning. relevant.outstandingItems holds at most 5 ranked pointers (text up to 240 characters) with counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low" or "high" by how well results match query or paths; when "none", relevant.knowledge and relevant.sessions are empty and no evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The answer is size-capped: check omitted, whose readWith names the read tool (as work_get_session; reading-records guide). position: the checkout projectRoot is in now (main, linked:<name>, none; unconfirmed, why in gitOmitted, is not main), its branch and head. A Session checkout: where it was made, not where you are; unknown: not observed. With projectRoot this is the tracking check: a tracked project returns tracked: true; any other root only outcome "skipped", tracked: false and reason (an unregistered root may add matchingProjects).',
     inputShape: contextQuerySchema.shape,
     schema: contextQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid context query.",
     includeServerStatus: true,
     skippedExtra: { tracked: false },
-    run: (input) =>
-      store.getContext(input.projectRoot, {
-        task: input.task,
-        paths: input.paths,
-        linkedSessionIds: input.linkedSessionIds,
-      }),
+    observe: ({ projectRoot }) => ({ start: projectRoot === undefined ? undefined : store.observeStart(projectRoot) }),
+    seenHead: ({ start }) => start?.head,
+    run: ({ projectRoot, task, paths, linkedSessionIds }, _context, { start }) =>
+      store.getContextForAgent(projectRoot, { task, paths, linkedSessionIds }, start),
   });
 
   registerStoreTool("work_get_file_history", {
@@ -1792,12 +1826,12 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_page_context", {
     title: "Get Knowledge page context",
     description:
-      "To answer one topic, pass query (up to 200 characters) and/or headings (up to 12, from relevant.knowledgePages or a previous otherSections): the response is a focused read with only the matching sections in full (heading, content, sourceSessionIds) and page slug, title, version, status, newSessionCount, updatedAt and needsReview flags, plus otherSections (heading and chars of the rest, in page order; needsReview: true on one whose sources need a check) and no Sessions or reviewSections (sessionsOmitted: true). match is \"none\" when nothing matched; choose a heading from otherSections and call again. A focused read also returns reviewToken, which keeps the page's coverage, for a section update. To maintain a written page with section updates, pass reviewOnly: true (not with query or headings: that is rejected as invalid input): review is \"sections\", \"new_sessions\", \"none\" (nothing to review; the response stays small), \"full_rewrite\" (empty or requested page) or \"use_full_read\" (more than half the sections or over 4,000 characters of them need review, or the answer would not be smaller): for these two the response is the plain read without reviewOnly (mode, page, Sessions, reviewToken, same budgets) with reviewOnly and review added, so do not read again; sections holds only the sections whose cited sources changed or to which a new Session maps (each new Session maps to at most its 3 strongest sections: it continues or relates to a cited Session, or changed a file one did; a link or file shared by more than 3 sections does not count), each in full with reasons (source reason codes, new_session_linked, new_session_shared_files), changedSources, newSessionIds and lateSessionIds; otherSections and size (sectionCount, maxSections, contentChars, maxContentChars) give the layout and room left; sessions previews the Sessions behind them, each once with reasons; unmappedSessions lists new and late Sessions that map to no section (id, title, completedAt); checkedThroughCandidate is the newest new Session accounted for, every earlier one included, for work_mark_knowledge_page_checked once they are handled; a partial completeness means read again after that. Its reviewToken keeps the page's coverage. Every read of a page near its limits (11 sections or 7,200 characters) adds size and splitSuggestion (near: sections and/or content; headings: the largest sections; splitWith); nothing is added below them. Remove what no longer answers the page question first; only then offer the user a custom page for those headings. sessionsSeenIn: the first page read's reviewToken; the new Sessions it showed return as previewSeen stubs. Read the whole page, without query, headings and reviewOnly, only to rewrite it. Without them, return one Knowledge page (question, current sections and their sources) plus the Sessions to write it from within a 12,000-character Session budget. Each Session is a preview: id, title, completedAt and the first two workSummary outcomes, decisions and nextSteps, each at most 100 characters (shortened text ends with …, and truncated: true marks a shortened Session); omittedSessionFields names what is left out, which work_get_session with view handoff returns. mode 'full' (an empty page or an explicit update request) gives up to 60 newest non-voided Sessions (in-progress ones excluded) for a complete rewrite; mode 'review' (a written page) gives only Sessions finished after the page's coverage (reasons ['new'], oldest first), late Sessions that reached this machine after the page's last review although they completed before its coverage point (reasons ['late'], listed first, the new ones only once every late one fits, completedAt unchanged; also ones a cited source's later files or links made relevant) and cited sources that changed since it was saved (reasons ['source_changed']); a Session that is both is listed once, among the new ones, with both reasons. Pass the returned reviewToken unchanged to work_save_knowledge_page. page.updateRequests are the update requests waiting for an answer (id, requestedAt; the 10 oldest, with moreUpdateRequests when there are more): a full save or work_mark_knowledge_page_checked with this reviewToken answers exactly these, and one made after this read keeps waiting. A focused read, or a reviewOnly one that returns sections, answers none. The page can include needsReview and reviewSections with affected headings, cited Session ids/titles, and reason codes (source_updated_after_save, source_voided_after_save, source_restored_after_save, source_missing, or source_state_unknown). A restored Session still needs review; saving a new page version clears the warning only after the page has been rechecked. notListed counts the Sessions a read left out: waiting, changedSources and unreadHistory did not fit (completeness is partial; its notes say how to read on), older ones a rewrite does not show, confirmedUnrelated and partialEvidence; readFrom says where the first read started. While a page has never been written and notListed.unreadHistory is present, call again with cursor: that read's reviewToken (also completeness.nextCursor) for the next older Sessions, after any that finished or changed since the first read, in the same form; unreadHistory is then how many are still left, and the page is saved with the last reviewToken. invalid_cursor (reason) reads nothing. Read-only. A missed lookup returns not_found with reasonCode (page_id_as_slug, slug_looks_like_id, slug_near_match, page_not_requested, or page_unknown), the project's existingSlugs (at most 20), and suggestedSlug when the value is a page id or within two edits of a slug; retry with that slug, and request a new page only for page_not_requested or when the user asks for one. The whole answer has no upper bound; a focused read (query or headings) is smaller.",
+      "To answer one topic, pass query (up to 200 characters) and/or headings (up to 12, from relevant.knowledgePages or a previous otherSections): the response is a focused read with only the matching sections in full (heading, content, sourceSessionIds) and page slug, title, version, status, newSessionCount, updatedAt and needsReview flags, plus otherSections (heading and chars of the rest, in page order; needsReview: true on one whose sources need a check) and no Sessions or reviewSections (sessionsOmitted: true). match is \"none\" when nothing matched; choose a heading from otherSections and call again. A focused read also returns reviewToken, which keeps the page's coverage, for a section update. To maintain a written page with section updates, pass reviewOnly: true (not with query or headings: that is rejected as invalid input): review is \"sections\", \"new_sessions\", \"none\" (nothing to review; the response stays small), \"full_rewrite\" (empty or requested page) or \"use_full_read\" (more than half the sections or over 4,000 characters of them need review, or the answer would not be smaller): for these two the response is the plain read without reviewOnly (mode, page, Sessions, reviewToken, same budgets) with reviewOnly and review added, so do not read again; sections holds only the sections whose cited sources changed or to which a new Session maps (each new Session maps to at most its 3 strongest sections: it continues or relates to a cited Session, or changed a file one did; a link or file shared by more than 3 sections does not count), each in full with reasons (source reason codes, new_session_linked, new_session_shared_files), changedSources, newSessionIds and lateSessionIds; otherSections and size (sectionCount, maxSections, contentChars, maxContentChars) give the layout and room left; sessions previews the Sessions behind them, each once with its reasons (none: it is new); unmappedSessions lists new and late Sessions that map to no section; checkedThroughCandidate is the newest new Session accounted for, every earlier one included, for work_mark_knowledge_page_checked once they are handled; a partial completeness means read again after that. Its reviewToken keeps the page's coverage. Every read of a page near its limits (11 sections or 7,200 characters) adds size and splitSuggestion (near: sections and/or content; headings: the largest sections; splitWith); nothing is added below them. Remove what no longer answers the page question first; only then offer the user a custom page for those headings. sessionsSeenIn: the first page read's reviewToken; the new Sessions it showed return as previewSeen stubs. Read the whole page, without query, headings and reviewOnly, only to rewrite it. Without them, return one Knowledge page (question, current sections and their sources) plus the Sessions to write it from within a 12,000-character Session budget. Each Session is a preview: id, title, completedAt and the first two workSummary outcomes, decisions and nextSteps, each at most 100 characters (shortened text ends with …, and truncated: true marks a shortened Session); omittedSessionFields names what is left out, which work_get_session with view handoff returns. mode 'full' (an empty page or an explicit update request) gives up to 60 newest non-voided Sessions (in-progress ones excluded) for a complete rewrite; mode 'review' (a written page) gives only Sessions finished after the page's coverage (no reasons, oldest first), late Sessions that reached this machine after the page's last review although they completed before its coverage point (reasons ['late'], listed first, the new ones only once every late one fits, completedAt unchanged; also ones a cited source's later files or links made relevant) and cited sources that changed since it was saved (reasons ['source_changed']); a Session that is both is listed once, among the new ones, with both reasons. Pass the returned reviewToken unchanged to work_save_knowledge_page. page.updateRequests are the update requests waiting for an answer (id, requestedAt; the 10 oldest, with moreUpdateRequests when there are more): a full save or work_mark_knowledge_page_checked with this reviewToken answers exactly these, and one made after this read keeps waiting. A focused read, or a reviewOnly one that returns sections, answers none. The page can include needsReview and reviewSections with affected headings, cited Session ids/titles, and reason codes (source_updated_after_save, source_voided_after_save, source_restored_after_save, source_missing, or source_state_unknown). A restored Session still needs review; saving a new page version clears the warning only after the page has been rechecked. notListed counts the Sessions a read left out: waiting, changedSources and unreadHistory did not fit (completeness is partial; its notes say how to read on), older ones a rewrite does not show, confirmedUnrelated and partialEvidence; readFrom says where the first read started. While a page has never been written and notListed.unreadHistory is present, call again with cursor: that read's reviewToken (also completeness.nextCursor) for the next older Sessions, after any that finished or changed since the first read, in the same form; unreadHistory is then how many are still left, and the page is saved with the last reviewToken. invalid_cursor (reason) reads nothing. Read-only. A missed lookup returns not_found with reasonCode (page_id_as_slug, slug_looks_like_id, slug_near_match, page_not_requested, or page_unknown), the project's existingSlugs (at most 20), and suggestedSlug when the value is a page id or within two edits of a slug; retry with that slug, and request a new page only for page_not_requested or when the user asks for one. The whole answer has no upper bound; a focused read (query or headings) is smaller.",
     inputShape: knowledgePageContextQuerySchemaBase.shape,
     schema: knowledgePageContextQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid knowledge page context query.",
-    run: (input) => store.getKnowledgePageContext(input),
+    run: (input) => agentPageContext(store.getKnowledgePageContext(input)),
   });
 
   registerStoreTool("work_save_knowledge_page", {
@@ -1839,7 +1873,7 @@ export function createWorkIntelligenceMcpServer(
     schema: graphQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph query.",
-    run: (input): AgentGraph => agentGraph(store.getGraph(input)),
+    run: (input): AgentGraph => agentGraph(store.getGraph(input), store.sessionSources()),
   });
 
   registerStoreTool("work_get_graph_path", {
@@ -1850,7 +1884,7 @@ export function createWorkIntelligenceMcpServer(
     schema: graphPathQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph path query.",
-    run: (input): AgentGraphPath => agentGraphPath(store.getGraphPath(input)),
+    run: (input): AgentGraphPath => agentGraphPath(store.getGraphPath(input), store.sessionSources()),
   });
 
   registerStoreTool("work_get_report", {
@@ -1868,8 +1902,9 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       // Text an Agent reads stays in one language, whatever the screen shows.
       const language = "zh-TW";
+      const sources = store.sessionSources();
       if (input.view === "full") {
-        return store.getReport({ ...input, language });
+        return toFullReport(store.getReport({ ...input, language }), sources);
       }
       const result = store.getReportSources({
         ...input,
@@ -1877,11 +1912,11 @@ export function createWorkIntelligenceMcpServer(
         limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
         budget: {
           capacity: input.maxCharacters,
-          frame: (frame) => agentReportFrameLength(frame, input.maxCharacters),
+          frame: (frame) => agentReportFrameLength(frame, input.maxCharacters, sources),
           weigh: agentSourceWeight,
         },
       });
-      return result.outcome === "report_sources" ? toAgentReport(result, input.maxCharacters) : result;
+      return result.outcome === "report_sources" ? toAgentReport(result, input.maxCharacters, sources) : result;
     },
   });
 
@@ -1957,16 +1992,17 @@ export function createWorkIntelligenceMcpServer(
     run: (input, caller) => {
       // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
       const server = caller.serverStatus;
+      const sources = store.sessionSources();
       const context = store.getReportSynthesisContext({
         ...input,
         limit: input.limit ?? REPORT_SOURCES_PAGE_LIMIT,
         budget: {
           capacity: input.maxCharacters,
-          frame: (frame) => agentContextFrameLength(frame, input.maxCharacters, { server }),
+          frame: (frame) => agentContextFrameLength(frame, input.maxCharacters, sources, { server }),
           weigh: agentSourceWeight,
         },
       });
-      return toAgentReportContext(context, input.maxCharacters, { server });
+      return toAgentReportContext(context, input.maxCharacters, sources, { server });
     },
   });
 
@@ -2036,7 +2072,7 @@ export function createWorkIntelligenceMcpServer(
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillPreview),
             }),
           ),
-        row: (item: MetadataBackfillItem) => item,
+        row: backfillRow,
         form: BACKFILL_ROW,
       });
       const result = store.previewMetadataBackfillByCursor({
@@ -2111,10 +2147,10 @@ export function createWorkIntelligenceMcpServer(
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
             }),
           ) + addedLength({ server }),
-        row: (item: MetadataBackfillItem) => item,
+        row: backfillRow,
         form: BACKFILL_ROW,
       });
-      const result = store.getMetadataBackfillContext({
+      const result = store.getMetadataBackfillContextForAgent({
         ...input,
         limit: input.limit ?? BACKFILL_CONTEXT_PAGE_LIMIT,
         budget,

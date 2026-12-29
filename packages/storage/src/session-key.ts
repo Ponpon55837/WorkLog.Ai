@@ -12,6 +12,7 @@ import { SESSION_BY_KEY } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { recordKeyOf, recordNamedBy } from "./record-key.js";
 import { REASON_ZH } from "./result-reason-text.js";
+import { storedSource } from "./session-source.js";
 
 /** How many records a question offers, and how much of each summary: the answer names the exact total. */
 const OFFERED_RECORDS = 5;
@@ -43,7 +44,7 @@ const KEYED_SESSIONS_SQL = `
 
 /** Parameter: the id. */
 const OFFERED_SQL = `
-  SELECT s.title, substr(s.summary, 1, ${OFFERED_SUMMARY_LENGTH}) AS summary, s.completed_at,
+  SELECT s.title, substr(s.summary, 1, ${OFFERED_SUMMARY_LENGTH}) AS summary, s.completed_at, s.checkout,
       ${SESSION_VERIFICATION_SQL("s")} = 'in_progress' AS in_progress
     FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`;
 
@@ -55,10 +56,11 @@ export function sessionsUnderKey(db: DatabaseSync, projectId: string, key: strin
 function offered(db: DatabaseSync, sessions: readonly KeyedSession[]): FinalizeKeyCandidate[] {
   const read = prepared(db, OFFERED_SQL);
   return sessions.slice(0, OFFERED_RECORDS).map(({ id, made_here }) => {
-    const { title, summary, completed_at, in_progress } = read.get(id) as {
+    const { title, summary, completed_at, checkout, in_progress } = read.get(id) as {
       title: string;
       summary: string;
       completed_at: string;
+      checkout: string | null;
       in_progress: 0 | 1;
     };
     return {
@@ -69,6 +71,7 @@ function offered(db: DatabaseSync, sessions: readonly KeyedSession[]): FinalizeK
       completedAt: completed_at,
       inProgress: in_progress === 1,
       madeHere: made_here === 1,
+      checkout: storedSource(checkout),
     };
   });
 }

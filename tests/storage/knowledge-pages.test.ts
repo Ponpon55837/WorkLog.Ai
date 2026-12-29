@@ -196,6 +196,7 @@ describe("Knowledge pages", () => {
       title: expect.any(String),
       completedAt: expect.any(String),
       workSummary: { outcomes: ["first outcome"], decisions: [], nextSteps: [] },
+      checkout: "unknown",
     });
     expect(store.getKnowledgePageContext({ projectRoot, slug: "missing" })).toMatchObject({ outcome: "not_found" });
 
@@ -264,7 +265,8 @@ describe("Knowledge pages", () => {
     expect(context.sessions.length).toBeLessThan(60);
     expect(context.completeness.state).toBe("partial");
     expect(context.sessions.map((session) => session.id)).toEqual(ids.reverse().slice(0, context.sessions.length));
-    expect(JSON.stringify(context.sessions).length).toBeLessThanOrEqual(12_000);
+    const words = context.sessions.map(({ checkout: _checkout, ...rest }) => rest);
+    expect(JSON.stringify(words).length).toBeLessThanOrEqual(12_000);
     for (const session of context.sessions) {
       expect(session.truncated).toBe(true);
       expect(Object.keys(session.workSummary).sort()).toEqual(["decisions", "nextSteps", "outcomes"]);

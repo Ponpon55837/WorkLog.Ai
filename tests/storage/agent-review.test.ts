@@ -277,7 +277,14 @@ describe("Agent review context", () => {
     expect(context.items[0]).toMatchObject({ text: "Use the shared crate cache", sourceSessionId: sessionId });
     expect(context.items[0]).not.toHaveProperty("sourceSession");
     expect(context.sessions).toEqual([
-      { id: sessionId, title: "Session a", completedAt: BASE_TIME, outcomes: ["Outcome of a"], otherDecisions: [] },
+      {
+        id: sessionId,
+        title: "Session a",
+        completedAt: BASE_TIME,
+        checkout: "unknown",
+        outcomes: ["Outcome of a"],
+        otherDecisions: [],
+      },
     ]);
     expect(context.items[2]).toMatchObject({ title: "Cache keys include the lockfile", kind: "gotcha" });
     expect(context.existingKnowledge).toEqual({});
@@ -299,7 +306,7 @@ describe("Agent review context", () => {
       const [context] = contextPages(fixture, { projectRoot: fixture.root });
       return { session: context!.sessions[0]!, truncated: context!.truncated };
     };
-    const empty = { outcomes: [], otherDecisions: [] };
+    const empty = { checkout: "unknown", outcomes: [], otherDecisions: [] };
     for (const sections of [{ scope: ["Scope."] }, { verification: ["Checked."] }, { nextSteps: ["Next."] }, {}]) {
       store(sections, "All in here.");
       const { session, truncated } = read();
