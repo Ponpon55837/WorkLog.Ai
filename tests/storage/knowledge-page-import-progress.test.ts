@@ -144,8 +144,30 @@ function setup() {
       tick();
       store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked });
     };
+    const remove = (sessionId: string) => {
+      tick();
+      store.setSessionVoid({ sessionId, voided: true, reason: "Fixture." });
+      store.deleteSession(sessionId);
+    };
     const revision = () => (db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
-    return { store, db, finalize, read, mark, drain, save, create, state, dump, load, row, setFiles, link, revision };
+    return {
+      store,
+      db,
+      finalize,
+      read,
+      mark,
+      drain,
+      save,
+      create,
+      state,
+      dump,
+      load,
+      row,
+      setFiles,
+      link,
+      remove,
+      revision,
+    };
   }
 
   /** A machine with a page of two sections, A citing a Session of src/a.ts and B one of src/b.ts. */
@@ -388,6 +410,44 @@ describe("a Knowledge page's progress through a file", () => {
 
     expect(left.row().i).toBe(y);
     expect(left.state()).toBe("fresh/0");
+    again(left, file);
+  });
+
+  // The other computer passed the Session as unrelated under a citation this one has lost, so it listed it to nobody.
+  it.each(["the project's own ID", "an ID of its own for the project"])(
+    "a cited Session deleted here still says what the other machine listed, with %s",
+    (id) => {
+      const env = setup();
+      const { left: right, a } = env.written();
+      const left = id === "the project's own ID" ? env.machine(right.dump()) : env.machine();
+      left.load(right.dump());
+      left.remove(a);
+      const y = right.finalize(["src/z.ts"], at(13));
+      right.drain();
+      const before = left.row();
+
+      const file = right.dump();
+      left.load(file);
+
+      expect(left.row().i).toBe(before.i);
+      expect(left.drain()).toContain(y);
+      again(left, file);
+    },
+  );
+
+  it("takes what the other machine listed for a link to a Session deleted here", () => {
+    const env = setup();
+    const { left: right, a } = env.written();
+    const left = env.machine(right.dump());
+    left.remove(a);
+    const y = right.finalize(["src/z.ts"], at(13));
+    right.link(y, a);
+    expect(right.drain()).toContain(y);
+
+    const file = right.dump();
+    left.load(file);
+
+    expect(left.row().i).toBe(y);
     again(left, file);
   });
 

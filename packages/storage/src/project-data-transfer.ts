@@ -1921,7 +1921,8 @@ interface FileContents {
   projects: readonly ProjectDataRow[];
   sourceRootPaths: ReadonlyMap<string, string>;
   missingParents: readonly MissingParentRow[];
-  /** What the deletions here keep out of the import, per project of the file and by themselves. */
+  /** What the deletions here keep out of the import: the rows, and their counts per project and by themselves. */
+  blocked: readonly BlockedRow[];
   takenBack: TakenBack;
   withProject: ReadonlyMap<string, ProjectDataCounts>;
   alone: ProjectDataCounts;
@@ -2014,6 +2015,7 @@ function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): 
     projects,
     sourceRootPaths,
     missingParents,
+    blocked,
     takenBack,
     withProject,
     alone,
@@ -2114,8 +2116,12 @@ class ImportPlanner {
     this.pageVersions = rowsBy(this.file.rows.knowledge_page_versions, "page_id");
     // The rows of the two tables a page is judged by are all planned before the pages (`TABLE_ORDER`).
     this.pages = {
-      imports: new PageImport(db, this.rows.sessions, this.rows.session_links, input.bundle.schemaVersion, (row) =>
-        sessionContentDiffers(db, row),
+      imports: new PageImport(
+        db,
+        this.rows.sessions,
+        this.rows.session_links,
+        { schemaVersion: input.bundle.schemaVersion, projectIds: this.projectIds, blocked: this.file.blocked },
+        (row) => sessionContentDiffers(db, row),
       ),
       transfers: [],
     };

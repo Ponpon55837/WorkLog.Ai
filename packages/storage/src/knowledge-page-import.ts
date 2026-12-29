@@ -66,6 +66,18 @@ export interface TransferCounts {
   knowledgePagesPartialEvidence: number;
 }
 
+/** What a page's progress reads of the file beside the planned rows. */
+export interface PageFile {
+  schemaVersion: number;
+  /** By the file's id: the project here. */
+  projectIds: ReadonlyMap<string, string>;
+  /**
+   * The rows that stay out because they were deleted here. Nothing vouches for them, but the file's own basis still
+   * cites and links them: without them it would seem to have listed every Session.
+   */
+  blocked: ReadonlyArray<{ table: string; row: ProjectDataRow }>;
+}
+
 const isWritten = ({ disposition }: PlannedEntry) => disposition === "add" || disposition === "update";
 
 type SessionFacts = ProgressSession & { projectId: string };
@@ -177,7 +189,7 @@ export class PageImport {
     private readonly db: DatabaseSync,
     private readonly sessions: readonly PlannedEntry[],
     private readonly sessionLinks: readonly PlannedEntry[],
-    private readonly schemaVersion: number,
+    private readonly file: PageFile,
     /** Whether the Session stored here says something else than the file's copy of it (content, not times). */
     private readonly differsHere: (row: ProjectDataRow) => boolean,
   ) {}
@@ -191,7 +203,7 @@ export class PageImport {
     imported: ProjectDataRow,
   ): { transfer: PageTransfer; position: PagePoint | undefined; writes: boolean } | undefined {
     const through = pointOf(imported.covered_through_completed_at, imported.covered_through_session_id);
-    if (this.schemaVersion < STOPPED_POSITION_SCHEMA_VERSION || !through) return undefined;
+    if (this.file.schemaVersion < STOPPED_POSITION_SCHEMA_VERSION || !through) return undefined;
     const page = readPage(this.db, pageId);
     // A written page without a stored position stands before every Session; a page never written has no progress.
     if (page.version === 0) return undefined;
@@ -226,7 +238,7 @@ export class PageImport {
   public adopted(imported: ProjectDataRow): PageTransfer {
     const label = text(imported.checked_through_session_id);
     let through = pointOf(imported.covered_through_completed_at, imported.covered_through_session_id);
-    if (through && label !== null && this.schemaVersion < STOPPED_POSITION_SCHEMA_VERSION) {
+    if (through && label !== null && this.file.schemaVersion < STOPPED_POSITION_SCHEMA_VERSION) {
       const checked = this.fileFacts().get(label);
       if (checked && !atOrBefore(checked, through)) through = { completedAt: checked.completedAt, id: label };
     }
@@ -364,15 +376,24 @@ export class PageImport {
   }
 
   private fileFacts(): Map<string, SessionFacts> {
-    this.facts ??= new Map(this.sessions.map(({ row }) => [String(row.id), sessionFacts(row)]));
+    if (this.facts) return this.facts;
+    this.facts = new Map(this.sessions.map(({ row }) => [String(row.id), sessionFacts(row)]));
+    for (const row of this.blockedRows("sessions")) {
+      const facts = sessionFacts(row);
+      this.facts.set(facts.id, { ...facts, projectId: this.file.projectIds.get(facts.projectId) ?? facts.projectId });
+    }
     return this.facts;
+  }
+
+  private blockedRows(table: "sessions" | "session_links"): ProjectDataRow[] {
+    return this.file.blocked.flatMap((entry) => (entry.table === table ? [entry.row] : []));
   }
 
   /** The links the file has not removed, both directions. */
   private fileLinks(): Map<string, Set<string>> {
     if (this.links) return this.links;
     this.links = new Map();
-    for (const { row } of this.sessionLinks) {
+    for (const row of [...this.sessionLinks.map((link) => link.row), ...this.blockedRows("session_links")]) {
       if (!isLiveLink(row)) continue;
       connect(this.links, String(row.session_id), String(row.related_session_id));
     }
