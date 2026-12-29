@@ -1,4 +1,5 @@
-// What the red team found in the drawings of a finalize, each as its shortest history. All hold since 5d99e1cf7.
+// What the red team found in the drawings of a finalize, each as its shortest history. All held since 5d99e1cf7
+// but those with `it.fails`.
 import { afterAll, describe, expect, it } from "vitest";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
 import { bring, cleanup, conflicts, DIAGRAM, fileOf, finalize, first, openPc, row, twin, type Pc } from "./world.js";
@@ -114,5 +115,25 @@ describe("a drawing voided before the upgrade", () => {
     [a, b] = [upgraded(a), upgraded(b)];
     draw(b);
     expect([send(b, a).length, shown(a)]).toEqual([1, ["one (void)"]]);
+  });
+});
+
+/** No export makes such a file: a drawing is refused, for the project or the Session it names, and its Session is not. */
+describe("a Session of which a drawing is refused", () => {
+  it.fails.each([
+    ["the other project of the file", "project_id", (b: Pc) => b.store.addProject("Two", `${b.root}-two`).id],
+    ["a project that is not in the file", "project_id", () => "none"],
+    ["a Session that is not in the file", "session_id", () => "none"],
+  ])("M: is not counted as seen, where it names %s", (_name, column, named) => {
+    const [a, b] = pair("one");
+    draw(b, "two");
+    const value = named(b);
+    const projects = b.db.prepare("SELECT id FROM projects").all();
+    const file = b.store.exportProjectData({ projectIds: projects.map(({ id }) => String(id)) });
+    for (const drawing of file.tables.session_diagrams) drawing[column] = value;
+    expect(conflicts(bring(a, file)).length).toBeGreaterThan(0);
+    rename(a, "By A");
+    const told = send(a, b);
+    expect(told.length > 0 || shown(b).join() === "two").toBe(true);
   });
 });
