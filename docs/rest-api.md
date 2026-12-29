@@ -119,7 +119,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | -------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | GET      | `/api/health`                                    | API/SQLite health；含 `sqlite: { version, walResetFixed[, fixedIn] }`                  |
 | GET      | `/api/system/status`                             | 唯讀系統摘要：資料庫與備份資訊、SSE 連線數、Codex／Claude Code Agent 註冊及 skill／hook 狀態 |
-| GET      | `/api/attention`                                 | 需要處理清單：依固定順序逐頁列出，第一頁附總數與已收起的數量（詳見下節）        |
+| GET      | `/api/attention`                                 | 待處理清單：依固定順序逐頁列出，第一頁附總數與已收起的數量（詳見下節）        |
 | GET      | `/api/dashboard`                                 | Dashboard counters + recent sessions（只計算 tracked 專案；不含事件總數 `recordedEvents`） |
 | GET/POST | `/api/projects`                                  | 列出/加入 registry project                                                             |
 | PATCH    | `/api/projects/:id`                              | 更新名稱、tracking status 或 `repositoryUrl`（只接受不含帳號／token 的 https 網址；`null` 或空字串移除） |
@@ -150,8 +150,8 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | DELETE   | `/api/sessions/:id`                              | 永久刪除**已作廢**的 Session（body `{ "confirm": true }`）：先寫入獨立保留 3 份的 `pre-session-delete-` 備份，再在單一交易刪除它的事件、handoff、Evidence、圖表、決策（含 Agent 審核請求的決策項目）、修改與作廢紀錄、關聯、它建立的未結項（含整理請求的項目）與它的 Knowledge 確認／推翻紀錄；它建立的 Knowledge 與候選保留，`session_id` 改為 NULL；`last_confirmed_session_id` 是它的 Knowledge 連同 `last_confirmed_at` 一起改為 NULL，可能過時的判斷改從 `created_at` 算起；知識頁的 `checked_through_session_id` 是它時改為 NULL。引用它的知識頁段落、報告與其他 Session 未結項的狀態不變。進行中的整理或 Agent 審核請求因此少了項目時，在同一個交易判斷：剩下的項目都有結論就完成，一項都不剩就取消。只留不含內容的刪除紀錄。MCP 沒有對應工具 |
 | PUT      | `/api/sessions/:id/edits`                        | 一次儲存編輯器的修改（`idempotencyKey`、必填的 `baseVersion`（讀到的 `session.writeRevision`），加上 `title`、`summary`、`workSummary`、`verification` 中有改的欄位，可帶 `privateBlocks: [{ field, start, end }]` 指名要遮蔽的 `<private>` 區塊）；全部寫入或全部不寫。Session 在讀取後被寫過（`details.outcome: "session_edits_stale"`，帶 `currentVersion`）、選取不是完整區塊、或 key 已用於不同內容（`details.outcome: "session_edits_idempotency_conflict"`，帶 `cause: "content_differs"`）時回 409。已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"`。成功回應帶 `privateTagWarnings` 時表示有標籤以文字保存 |
 | PATCH    | `/api/sessions/:id/title`                        | 修正 Session 標題（`title`，1–300 字）；原標題記成一筆 `note` 事件，已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"` |
-| PATCH    | `/api/sessions/:id/summary`                      | 以 replace／append 更新既有 finalized Session 主摘要（Agent 與 Session 面板「編輯 Session」共用）。key 已被使用時回 `summary_update_idempotency_conflict` 與 `cause`：`content_differs`（用於其他內容）或 `unconfirmed`（舊版留下的 key，無法確認） |
-| PATCH    | `/api/sessions/:id/work-summary`                 | 以 replace／patch 更新既有 finalized Session 五段 workSummary（Session 面板只 patch 有改的段落）。key 已被使用時回 `work_summary_update_idempotency_conflict` 與同樣的 `cause`；已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"` |
+| PATCH    | `/api/sessions/:id/summary`                      | 以 replace／append 更新既有 finalized Session 主摘要（Agent 與 Dashboard 的「編輯 Session」共用）。key 已被使用時回 `summary_update_idempotency_conflict` 與 `cause`：`content_differs`（用於其他內容）或 `unconfirmed`（舊版留下的 key，無法確認） |
+| PATCH    | `/api/sessions/:id/work-summary`                 | 以 replace／patch 更新既有 finalized Session 五段 workSummary（「編輯 Session」只 patch 有改的段落）。key 已被使用時回 `work_summary_update_idempotency_conflict` 與同樣的 `cause`；已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"` |
 | POST     | `/api/sessions/:id/evidence`                     | 保存 Agent 提供的 evidence reference；同一 reference 的證據已作廢時回 `outcome: "evidence_voided"`，什麼都不寫入。body 帶 `correctsVoidedAt`（那筆的 `voided.at`）且有非空白的 `summary`、遮蔽後與原本不同時，原地更正並解除作廢。帶 `correctsVoidedAt` 但這台電腦沒有這筆證據時回 `outcome: "idempotency_conflict"` 與原因，什麼都不寫入：先匯入另一台的資料，或拿掉 `correctsVoidedAt` 一般附加。Session 已作廢時回 `skipped`（`cause: "session_voided"`），什麼都不寫入 |
 | PATCH    | `/api/sessions/:id/verification`                 | 修正 verification（`status`：passed／failed／in_progress／not_run，選填 `summary`，選填 `gaps`：最多 10 項、每項 1–300 字元，任何狀態都能帶），每次變更寫入修改紀錄 |
 | POST     | `/api/sessions/:id/links`                        | 建立或更新 Session 關聯（`relatedSessionId`、選填 `relation`：continues／related；不帶時保留這一對原有的關聯，沒有關聯時才是 related）；回應的 `relation` 是現在存成的關聯，從 `:id` 這一筆看是 continues／continued_by／related，`links` 與 Session detail 相同，是第一頁分頁物件。不能建立時回 `invalid_link` 與 `code`：`same_session`、`related_not_found`、`related_not_tracked` |
@@ -313,14 +313,14 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 當既有 Session 顯示 Verification 待回報、明確 not_run，或沒有 changed-files metadata 時，可以先預覽缺口，再由 Agent 提供已確認的資料批次回填。
 
 - MCP：透過 `work_read` 執行 `work_preview_metadata_backfill` operation；可選 projectRoot 與 limit。
-- 專案 → Metadata 回補分頁按下「掃描 metadata 缺口」後，若找到缺口，WorkLog 會在中央 SQLite 建立一筆 pending metadata backfill request；不會猜測，也不會直接修改 Session。
-- UI 會顯示 Agent 狀態與「複製 Agent 指令」；使用者只需要在目前的 Codex 或 Claude 對話輸入：`請處理我剛在 Work Intelligence 掃描出的 metadata 缺口。` 也可以不掃描，直接請 Agent 補齊；沒有待處理請求時 Agent 會用 `work_request_metadata_backfill` 自己建立一筆。
+- 「管理 → 補上缺的資料」按下「看看缺哪些」後，若找到缺口，WorkLog 會在中央 SQLite 建立一筆 pending metadata backfill request；不會猜測，也不會直接修改 Session。
+- UI 會顯示請求狀態與要對 Agent 說的那句話；使用者只需要在目前的 Codex 或 Claude 對話輸入：`請處理我剛在 Work Intelligence 找到的缺資料。` 也可以不掃描，直接請 Agent 補齊；沒有待處理請求時 Agent 會用 `work_request_metadata_backfill` 自己建立一筆。
 - MCP Agent 會自動找最新的 pending／processing request，取得 bounded context，依 project policy 檢查對應 tracked project 的 handoff、worktree 或 diff，再透過 `work_write_overwrite` 執行 `work_apply_metadata_backfill` operation。使用者不需要提供 requestId、JSON 或工具順序。
 - MCP：Agent 檢查對應的 handoff、worktree 或 diff 後，透過 `work_write_overwrite` 執行 `work_apply_metadata_backfill` operation，updates 內只放明確確認的 sessionId 與 metadata；帶入 requestId 時，所有缺口完成後 request 才會標為 completed，部分回補則保留為 processing 並回傳 remainingItems。
 - REST：GET /api/backfill/metadata/preview?projectRoot=tracked-project-root
 - REST：POST /api/backfill/metadata-requests 建立待 Agent 處理請求；GET /api/backfill/metadata-requests 查詢狀態；GET /api/backfill/metadata-requests/:id/context 取得受控 context。
 - REST：POST /api/backfill/metadata，body 為 { updates: [...] }。
-- UI：專案 → Metadata 回補分頁可以掃描並查看缺口、建立 pending request、複製自然語言指令，再開啟來源 Session；UI 不會替 Agent 猜測或自動寫回。
+- UI：「管理 → 補上缺的資料」可以掃描並查看缺口、建立 pending request、複製給 Agent 的句子，再開啟來源 Session；UI 不會替 Agent 猜測或自動寫回。
 - 預覽不會讀取或猜測檔案變更；回填逐筆檢查 project policy，不建立新 Session，也不改變原本的 idempotencyKey、summary 或 events。
 - 同一批次重複 sessionId 會回報 failure；paused、ignored、unregistered 專案會安靜 skipped。
 - 以 `projectId` 建立或查詢 project-scoped 回補時，policy skip 回應會保留 `projectId`；unknown id 也不會被錯誤放進 `projectRoot` 欄位。
@@ -377,7 +377,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 系統狀態
 
-- 網頁把這些資料分在「管理」清單的系統狀態、Agent、偏好三節呈現（`/system-status?section=`）；這次改版沒有改端點、欄位或權限。
+- 網頁把這些資料分在「管理」清單的「系統狀態」「Agent 連線」「Agent 讀過什麼」「偏好設定」呈現（`/system-status?section=`）；這次改版沒有改端點、欄位或權限。
 - REST：GET `/api/system/status` 回傳程式版本與支援的 schema 版本；`database` 含目前資料庫路徑、檔案大小、可讀狀態與實際 schema 版本；`backups` 含備份可用狀態、最新自動備份、份數與總大小；`maintenance` 含最近一次維護結果與安全錯誤代碼；`userService` 唯讀回報目前使用者的登入服務管理器、安裝／執行／啟用狀態、服務設定路徑、資料庫、備份目錄與日誌路徑；`sseConnections` 是目前開啟的即時更新連線數；`sqlite` 是 `{ version, walResetFixed, fixedIn? }`，`version` 為執行環境 `SELECT sqlite_version()`，`walResetFixed` 為 false 代表該版本可能受 WAL-reset 資料庫損毀問題影響（修正於 3.51.3、3.50.7、3.44.6；Web 會顯示警告。官方 Node.js 24.24.0 以上都已修正，只有使用系統 SQLite 的 Node.js 可能出現）。 `agents.codex` 與 `agents.claudeCode` 顯示 MCP 註冊狀態（`registered`／`missing`／`unknown`）、skill 複本狀態及 hook 狀態；Codex TOML 無法解析時回報 `unknown`，不會修改設定檔；`mcp.restartRequired` 保留 A3 的重新連線判斷。
 - `desktop`（1.6.49 起）只在桌面 App 以子行程執行後端時出現，獨立執行（`pnpm start`、`work-intelligence start`）時沒有這個欄位：`{ managed: true, legacyService?: { running: "running"|"stopped"|"unknown", removeCommand?: string, fallbackRemoveCommand: string } }`。`legacyService` 由 App 透過私有的父子協定（`start` 訊息的選填 `desktop` 欄位，不使用環境變數）告知，代表舊的 pnpm bootstrap 登入服務也可能在使用同一份資料庫；Web 會顯示警告與移除指令。
 - POST `/api/desktop/open-agent-setup`（body `{}`，須 `application/json`）：在桌面模式只向 App 傳送 `{ "type": "open-agent-setup" }`，請它開啟 App 視窗的「Agent」分頁，回 202 `{ "ok": true }`；不會寫入任何 Agent 設定。每秒最多傳送一次，較密集的呼叫同樣回 202 但不再傳送。非桌面模式回 404 `not_found`。Host／Origin 檢查與其他路由相同。
@@ -408,7 +408,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - 刪除提交後會重寫資料庫檔（`DELETE /api/sessions/:id` 與 `DELETE /api/knowledge-pages/:id` 相同），三者的成功回應都帶 `fileRewritten`；`false` 表示刪除已提交但檔案沒有重寫完成。刪除前的備份仍含原內容，由使用者自行刪除。範圍與限制見 [使用手冊](user-guide.md#刪除與遮蔽之後資料庫檔裡不留舊內容)。
 - 三種永久刪除都在背景 worker 執行，和匯入、備份、匯出依序進行，所以刪除期間 `/api/health` 與讀取照常回答。worker 中途結束時回 500；資料可能沒刪，也可能已經刪除，重送時回 404 就是已經刪除。
 - REST：GET `/api/project-deletion-audits` 唯讀回傳依時間排序的紀錄，每筆只有 `deletedAt`、`projectId` 與 `deletedCounts`；不會回傳名稱、路徑或被刪資料內容。
-- Web UI 的「專案 → 刪除紀錄」會列出時間、專案 id 與各類刪除筆數；專案清單的刪除動作仍要求輸入完整專案名稱。MCP 沒有刪除專案的工具。
+- Web UI 的「管理 → 刪除紀錄」會列出時間、專案 id 與各類刪除筆數；專案清單的刪除動作仍要求輸入完整專案名稱。MCP 沒有刪除專案的工具。
 
 ## 選擇專案資料夾
 
