@@ -5,26 +5,36 @@ import { checkoutAbove, real, repositoryOf } from "./checkout-location.js";
 import { ProjectRepository } from "./project-repository.js";
 
 /**
- * The other verified checkouts of the repository `rootPath` is one of, and Mem(ω): the projects registered at them.
+ * What the folder ω = `rootPath`, not registered as it is written, belongs to. A root is kept as the user wrote it, and
+ * a folder has other names: a link, or a Windows 8.3 name (`RUNNER~1`). One folder is one project:
  *
- *   V         = { canonical(v) : v ∈ Verified(G) \ { real(ω) } }       the names the disk gives
- *   Alias     = { r registered : r ∉ V ∧ canonical(real(r)) ∈ V }       a link, or a Windows 8.3 name (`RUNNER~1`)
- *   checkouts = V ∪ Alias      Mem(ω) = the projects at `checkouts`
+ *   name(r)   = canonical(real(r))                                      the name the disk gives
+ *   Same(ω)   = { r registered : r ≠ ω ∧ name(r) = name(ω) }            the project of ω itself; the rest is not asked
+ *   V         = { canonical(v) : v ∈ Verified(G) \ { real(ω) } }        the other checkouts of its repository
+ *   checkouts = V ∪ { r registered : name(r) ∈ V }      Mem(ω) = the projects at `checkouts`
  *
- * A root is kept as the user wrote it, which need not be the name the repository leads to. The aliases are among the
- * checkouts, so the decision taken again inside a write finds them by text and reads no file. Cost: one `realpath`
- * for each registered root, only for a folder that is not registered and is in a repository with other checkouts.
+ * The names found go with the decision, so the one taken again inside a write finds them by text and reads no file.
+ * Cost: one `realpath` for each registered root, and only for a folder whose text is not registered.
  */
 export function repositoryProjects(projects: ProjectRepository, rootPath: string): RepositoryCheckouts {
+  const folder = nameOf(rootPath);
+  if (folder === undefined) return { same: [], checkouts: [], projects: [] };
+  const registered = projects.rootPaths().map((root) => ({ root, name: nameOf(root) }));
+  const same = registered.filter(({ root, name }) => name === folder && root !== rootPath);
+  if (same.length > 0) {
+    return { same: projects.readByRootPaths(same.map(({ root }) => root)), checkouts: [], projects: [] };
+  }
   const verified = new Set(repositoryOf(rootPath)?.others.map((entry) => canonicalizeProjectRoot(entry)));
-  if (verified.size === 0) return { checkouts: [], projects: [] };
-  const aliases = projects.rootPaths().filter((root) => {
-    if (verified.has(root)) return false;
-    const named = real(root);
-    return named !== undefined && verified.has(canonicalizeProjectRoot(named));
-  });
-  const checkouts = [...verified, ...aliases];
-  return { checkouts, projects: projects.readByRootPaths(checkouts) };
+  if (verified.size === 0) return { same: [], checkouts: [], projects: [] };
+  const named = registered.filter(({ name }) => name !== undefined && verified.has(name)).map(({ root }) => root);
+  const checkouts = [...new Set([...verified, ...named])];
+  return { same: [], checkouts, projects: projects.readByRootPaths(checkouts) };
+}
+
+/** The name the disk gives a folder, as a registered root is written; undefined while it cannot be resolved. */
+function nameOf(folder: string): string | undefined {
+  const named = real(folder);
+  return named === undefined ? undefined : canonicalizeProjectRoot(named);
 }
 
 /**

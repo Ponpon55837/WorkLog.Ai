@@ -275,10 +275,12 @@ export class FileHistoryService {
       return skippedByRoot(decision);
     }
     const project = decision.project;
-    // A path the request writes in full is written under the folder it names, which a followed worktree is not the
-    // registered root of; the stored paths are relative to whichever folder made them.
+    // A path the request writes in full is written under the folder it names, which need not be the registered root (a
+    // followed worktree, another name of the folder); the stored paths are relative to whichever folder made them.
     const contexts: PathContext[] = [
-      ...(decision.member ? [{ name: project.name, rootPath: decision.canonicalRoot }] : []),
+      ...(decision.canonicalRoot !== project.rootPath
+        ? [{ name: project.name, rootPath: decision.canonicalRoot }]
+        : []),
       { name: project.name, rootPath: project.rootPath },
     ];
     // One bounded try outside the transaction, so a read right after a write holds it; the state is judged inside.

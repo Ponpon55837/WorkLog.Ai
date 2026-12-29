@@ -199,8 +199,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
-- A linked worktree is recognized when its project was registered by another name of its folder: a directory link, or a Windows short name such as `RUNNER~1` (#706). Starting work there used to say that the folder is not tracked, and finalize was skipped.
-  專案登記時用的是資料夾的另一個名稱（目錄連結，或 `RUNNER~1` 這類 Windows 短檔名）時，現在也認得它的連結 worktree（#706）。以前在那裡開工會說資料夾沒有追蹤，結案則被略過。
+- One folder is one project by every name it has: a directory link, or a Windows short name such as `RUNNER~1` (#706). When an Agent named the folder of a project by another name than the one it was added with, or worked in a linked worktree of such a project, starting work said that the folder is not tracked, and finalize was skipped. A folder that was added twice, by two names, is refused with `ambiguous_checkout` when it is asked by a third one.
+  同一個資料夾不論用哪個名稱都是同一個專案（#706），包括目錄連結與 `RUNNER~1` 這類 Windows 短檔名。以前 Agent 用的名稱和加入專案時不同，或在這種專案的連結 worktree 裡工作，開工會說資料夾沒有追蹤，結案則被略過。同一個資料夾若以兩個名稱各加入過一次，再用第三個名稱呼叫時會以 `ambiguous_checkout` 拒絕。
 - Finalizing earlier work with its own `completedAt` no longer closes an outstanding item that a later Session, or one of the same time, left: the item stays pending and the receipt says `not_earlier`, as a repeat and `work_resolve_outstanding_items` already did.
   補記過去的工作時，存檔不再把同時或之後的 Session 留下的未結項結掉：項目維持待處理，回條寫 `not_earlier`，和重送、`work_resolve_outstanding_items` 一致。
 - An Agent review request no longer closes on `complete: true` when that submission has a verdict the Agent can send again (`not_read`, `knowledge_rejected`). It used to close at once, so the verdict the answer asked for could not be sent. What the submission applied stays applied.

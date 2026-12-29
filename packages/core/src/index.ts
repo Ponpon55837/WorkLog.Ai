@@ -2606,6 +2606,11 @@ interface DecidedFolder {
    * again inside its transaction, over these paths. For the store's own use: no answer carries it.
    */
   member?: readonly string[];
+  /**
+   * The folder is registered by another name: the root the project has. A write takes the decision again over it, as
+   * over `member`. For the store's own use too.
+   */
+  registeredAs?: string;
 }
 
 export interface AllowedDecision extends DecidedFolder {
@@ -5476,15 +5481,20 @@ export type AgentContextQueryResult = AgentContextResult | Exclude<ContextQueryR
 
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
-/** The other checkouts of a folder's repository, also by the names they are registered under, and the projects there. */
+/**
+ * What a folder that is not registered as it is written belongs to: the projects registered at the folder itself by
+ * another name of it, or, when there is none, the other checkouts of its repository, also by the names they are
+ * registered under, and the projects there.
+ */
 export interface RepositoryCheckouts {
+  same: GrantedProject[];
   checkouts: readonly string[];
   projects: GrantedProject[];
 }
 
 export interface ProjectReader {
   readProjectByRootPath(rootPath: string): GrantedProject | undefined;
-  /** Both are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
+  /** The last two are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
   readRepositoryProjects?(rootPath: string): RepositoryCheckouts;
 }
 

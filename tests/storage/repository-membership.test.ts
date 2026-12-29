@@ -3,11 +3,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput, PolicyDecision, ProjectStatus } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { repositoryOf } from "../../packages/storage/src/checkout-location.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /*
  *   Member(c, G) ⟺ real(c) ∈ Verified(G)      Verified(G) = the entries of G that are proven checkouts of G
@@ -199,6 +200,117 @@ describe("a project registered by another name of its folder is the project of i
     add("Other", join(alias, "other"), true);
     expect(decide(worktree)).toMatchObject({ allowed: true, project: { id: project } });
     expect(decide(worktree).member).toEqual([canonicalizeProjectRoot(main)]);
+  });
+});
+
+describe("a folder is one project by every name it has", () => {
+  /** A tracked project at `registered`, and another name of its folder; `plain` is a folder without Git. */
+  const named = (from: "alias" | "disk", plain = false) => {
+    const made = world();
+    const { base, alias, project, store, add } = made;
+    if (plain) mkdirSync(join(base, "plain"));
+    const folder = plain ? "plain" : "main";
+    const [root, other] = [
+      join(from === "alias" ? alias : base, folder),
+      join(from === "alias" ? base : alias, folder),
+    ];
+    if (!plain) store.updateProject(project, { status: "ignored" });
+    if (!plain) made.inner.db.prepare("DELETE FROM projects WHERE id = ?").run(project);
+    return { ...made, other, root, id: add("Named", root, false) };
+  };
+
+  it.each([
+    ["registered by a link, asked by the disk's name", "alias", false],
+    ["registered by the disk's name, asked by a link", "disk", false],
+    ["registered by a link, asked by the disk's name, without Git", "alias", true],
+    ["registered by the disk's name, asked by a link, without Git", "disk", true],
+  ] as const)("%s", (_name, from, plain) => {
+    const { other, root, id, decide, store, count } = named(from, plain);
+    expect(decide(other)).toMatchObject({
+      allowed: true,
+      project: { id },
+      canonicalRoot: canonicalizeProjectRoot(other),
+      registeredAs: canonicalizeProjectRoot(root),
+    });
+    expect(decide(other).member).toBeUndefined();
+    expect(store.getProjectStatus(other)).toMatchObject({ tracked: true, project: { id } });
+    const file = join(other, "src", "ladder.ts");
+    const done = store.finalizeSession({ ...request(other), changedFiles: [file] });
+    expect(done).toMatchObject({ outcome: "finalized", session: { projectId: id, changedFiles: ["src/ladder.ts"] } });
+    expect(done).not.toHaveProperty("attributed");
+    // The same call by either name is one record.
+    const again = { idempotencyKey: "again", title: "Again" };
+    expect(store.finalizeSession({ ...request(other), ...again })).toMatchObject({ duplicate: false });
+    expect(store.finalizeSession({ ...request(root), ...again })).toMatchObject({ duplicate: true });
+    expect(count("sessions")).toBe(2);
+    buildProjections(store);
+    for (const path of [file, join(root, "src", "ladder.ts"), "src/ladder.ts"]) {
+      expect(store.getFileHistory({ projectRoot: other, paths: [path] })).toMatchObject({
+        files: [{ recent: { items: [{ title: "Session" }] } }],
+      });
+    }
+  });
+
+  it("the folder's own project comes before one of its repository that follows", () => {
+    const { alias, worktree, add, decide } = world();
+    const own = add("Own", join(alias, "w"), false);
+    expect(decide(worktree)).toMatchObject({ allowed: true, project: { id: own } });
+    expect(decide(worktree).member).toBeUndefined();
+  });
+
+  it.each(["paused", "ignored"] as const)("a %s project says so, and nothing is written", (status) => {
+    const { other, id, store, decide, count } = named("alias");
+    store.updateProject(id, { status });
+    expect(decide(other)).toMatchObject({ allowed: false, projectStatus: status, project: { id } });
+    expect(store.finalizeSession(request(other))).toMatchObject({ outcome: "skipped", projectStatus: status });
+    expect(count("sessions")).toBe(0);
+  });
+
+  it("two projects at the folder by two other names are refused, and both are named", () => {
+    const { base, main, other, add, decide, store } = named("alias");
+    symlinkSync(base, join(base, "alias2"), "junction");
+    add("Second", join(base, "alias2", "main"), false);
+    expect(other).toBe(main);
+    expect(decide(other)).toMatchObject({ allowed: false, cause: "ambiguous_checkout" });
+    expect(store.matchingProjects(other).map(({ name }) => name)).toEqual(expect.arrayContaining(["Named", "Second"]));
+  });
+
+  it("a folder of the same name elsewhere, and a root whose folder is gone, are not it", () => {
+    const { base, add, decide } = world();
+    for (const at of ["one", "two"]) mkdirSync(join(base, at, "orchard"), { recursive: true });
+    add("One", join(base, "one", "orchard"), false);
+    add("Gone", join(base, "gone"), false);
+    for (const folder of [join(base, "two", "orchard"), join(base, "absent")]) {
+      expect(decide(folder)).toMatchObject(unregistered);
+      expect(decide(folder).registeredAs).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ["the project is paused", (id, _other, { store }) => void store.updateProject(id, { status: "paused" })],
+    ["the folder is registered as it is written", (_id, other, { add }) => void add("Late", other, false, "ignored")],
+    [
+      "the project is moved elsewhere",
+      (id, _other, { inner }) => void inner.db.prepare("UPDATE projects SET root_path = '/else' WHERE id = ?").run(id),
+    ],
+  ] satisfies Array<[string, (id: string, other: string, made: World) => void]>)(
+    "writes nothing when %s between the decision and the write",
+    (_name, change) => {
+      const made = named("alias");
+      afterDecision(made, () => change(made.id, made.other, made));
+      expect(made.store.finalizeSession(request(made.other))).toMatchObject({
+        outcome: "skipped",
+        cause: "project_changed",
+      });
+      expect(made.count("sessions")).toBe(0);
+    },
+  );
+
+  it("a folder written as it is registered costs one read by its text: no root is listed and no name resolved", () => {
+    const { main, store, decide } = world();
+    const asked = vi.spyOn(store, "readRepositoryProjects");
+    expect(decide(main)).toMatchObject({ allowed: true });
+    expect(asked).not.toHaveBeenCalled();
   });
 });
 

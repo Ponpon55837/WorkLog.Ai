@@ -1363,7 +1363,7 @@ export class AgentStore {
     return this.projects.readByRootPath(rootPath);
   }
 
-  /** For the policy gate, when a folder is not registered: the registered checkouts of its repository. */
+  /** For the policy gate, when a folder is not registered as it is written: `repositoryProjects`. */
   public readRepositoryProjects(rootPath: string): RepositoryCheckouts {
     return repositoryProjects(this.projects, rootPath);
   }
@@ -1402,11 +1402,11 @@ export class AgentStore {
   }
 
   public matchingProjects(projectRoot: string): MatchingProject[] {
-    const repository = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot)).projects.flatMap(
-      ({ project }) =>
-        project.status === "tracked" || project.status === "paused"
-          ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
-          : [],
+    const { same, projects } = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot));
+    const repository = [...same, ...projects].flatMap(({ project }) =>
+      project.status === "tracked" || project.status === "paused"
+        ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
+        : [],
     );
     return this.projects.matchingAfter(projectRoot, repository);
   }

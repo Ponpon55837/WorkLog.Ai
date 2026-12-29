@@ -69,26 +69,30 @@ function readRow(
 }
 
 /*
- *   Commit(s → p) ⟹ p was decided by its registered folder ∨ ( Decide(ω, F_txn) = Allowed(p) ∧ stamp_gate(p) = stamp_txn(p) )
+ *   Commit(s → p) ⟹ ω is written as p is registered ∨ ( Decide(ω, F_txn) = Allowed(p) ∧ stamp_gate(p) = stamp_txn(p) )
  *
- * Which project a member folder records in is read from what can change (the repository's checkouts, what is registered
- * at them and the follow grants), and registering the folder itself or a second follower changes the answer without
- * touching p's row. So a write for a member folder takes the gate's own decision again inside its transaction, over the
- * database as it is then and the checkouts the first decision verified: no Git and no file is read, and the cost is one
- * read by the folder and one indexed batch of at most 256 paths and the other names projects are registered under.
- * A registered folder is what the request says, so only its row is read (`atWrite`).
+ * Which project a member folder, or one registered by another name of it, records in is read from what can change (the
+ * repository's checkouts, what is registered at them and the follow grants), and registering the folder itself or a
+ * second follower changes the answer without touching p's row. So a write for such a folder takes the gate's own
+ * decision again inside its transaction, over the database as it is then and the names the first decision found: no Git
+ * and no file is read, and the cost is one read by the folder and one indexed batch of those names (at most 256
+ * checkouts, and the other names projects are registered under). A folder written as it is registered is what the
+ * request says, so only its row is read (`atWrite`).
  */
 
 /** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
 function movedOn(
   db: DatabaseSync,
-  member: readonly string[],
-  { project, grant, canonicalRoot }: AllowedDecision,
+  { project, grant, canonicalRoot, member = [], registeredAs }: AllowedDecision,
 ): Moved | undefined {
   const projects = new ProjectRepository(db);
   const now = new ProjectPolicyGate({
     readProjectByRootPath: (root) => projects.readByRootPath(root),
-    readRepositoryProjects: () => ({ checkouts: member, projects: projects.readByRootPaths(member) }),
+    readRepositoryProjects: () => ({
+      same: registeredAs === undefined ? [] : projects.readByRootPaths([registeredAs]),
+      checkouts: member,
+      projects: projects.readByRootPaths(member),
+    }),
   }).checkCanonical(canonicalRoot);
   if (now.allowed && stampOf(now.project, now.grant) === stampOf(project, grant)) return undefined;
   return changedSince(readRow(db, project.id)?.status);
@@ -118,7 +122,7 @@ function holdingUnder(current: () => string | undefined): Holds {
 /*
  *   Commit(s → p) ⟹ Decide(ω, F_txn) = Allowed(p)
  *   registered folder, or by a Session id:  ⟺ row_txn(p) exists ∧ status = tracked ∧ root_path = root_gate(p)
- *   member folder:                          the gate's own decision taken again (`movedOn`)
+ *   member folder, another name of ω:       the gate's own decision taken again (`movedOn`)
  *
  * For a write whose gate ran before its transaction, a time in which the user can pause, ignore, move or delete the
  * project. It is the first thing the transaction asks, before any answer from the store, so a repeated call
@@ -127,9 +131,9 @@ function holdingUnder(current: () => string | undefined): Holds {
  * the project's row once, which `holds` shares; a member folder reads what `movedOn` reads.
  */
 function atWrite(db: DatabaseSync, decision: AllowedDecision): { readonly moved: Moved } | { readonly holds: Holds } {
-  const { member, project } = decision;
-  if (member) {
-    const moved = movedOn(db, member, decision);
+  const { member, registeredAs, project } = decision;
+  if (member || registeredAs !== undefined) {
+    const moved = movedOn(db, decision);
     return moved ? { moved } : { holds: holdingUnder(() => readRow(db, project.id)?.stamp) };
   }
   const row = readRow(db, project.id);

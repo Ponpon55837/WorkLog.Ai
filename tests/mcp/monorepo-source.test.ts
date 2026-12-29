@@ -318,6 +318,22 @@ describe("what stands in the folder of a project (M11–M13)", () => {
     expect(row("broken")).toMatchObject(UNOBSERVED);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "a request by a link to a project's folder is the project's, with the facts of the checkout it was given",
+    async () => {
+      const { mono, add, bind, agent, row, at, write } = await world();
+      const link = join(mono.directory, "link");
+      symlinkSync(at("DevTools"), link, "dir");
+      await bind(add("Tools", at("DevTools")), mono.top);
+      const by = await agent();
+      await by.open(link);
+      write("DevTools/a.txt", "before\n");
+      await by.finalize(link, "by-link", { changedFiles: ["a.txt"] });
+      expect(row("by-link")).toMatchObject({ checkout: "main", commit_sha: git(mono.top, "rev-parse", "HEAD") });
+      expect(row("by-link").changes).toEqual([{ path: "a.txt", status: "modified" }]);
+    },
+  );
+
   // A project registered through a Windows junction is not observed: Git does not resolve the folder it is started in.
   it.skipIf(process.platform === "win32")(
     "a project registered through a link is the folder the link names",
