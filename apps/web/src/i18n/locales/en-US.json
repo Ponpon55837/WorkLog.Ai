@@ -1405,7 +1405,9 @@
     "loadingPreview": "Counting what this export holds",
     "projectsFailed": "Could not load the project list.",
     "countsFailed": "Could not load how much each project holds.",
-    "previewFailed": "Could not load what this export would hold."
+    "previewFailed": "Could not load what this export would hold.",
+    "incomplete": "{count} record does not match the record it belongs to, so the exported file would miss data and nothing was exported. Use a full backup. ({kinds})|{count} records do not match the records they belong to, so the exported file would miss data and nothing was exported. Use a full backup. ({kinds})",
+    "incompleteKind": "{name}: {count}"
   },
   "reports": {
     "previousPeriod": "Previous period",

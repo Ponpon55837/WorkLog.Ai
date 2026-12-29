@@ -1405,7 +1405,9 @@
     "loadingPreview": "正在計算這次會匯出的筆數",
     "projectsFailed": "讀不到專案清單。",
     "countsFailed": "讀不到每個專案的筆數。",
-    "previewFailed": "讀不到這次會匯出的筆數。"
+    "previewFailed": "讀不到這次會匯出的筆數。",
+    "incomplete": "有 {count} 筆資料和它所屬的紀錄對不上，匯出的檔案會少資料，所以沒有匯出。請改用整份備份。（{kinds}）",
+    "incompleteKind": "{name} {count} 筆"
   },
   "reports": {
     "previousPeriod": "前一期",

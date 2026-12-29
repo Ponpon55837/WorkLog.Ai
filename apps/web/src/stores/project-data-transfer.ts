@@ -15,6 +15,7 @@ import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { exportRefusalText } from "../utils/export-refusal";
 import { errorMessage } from "../utils/format";
 import { totalCount } from "../utils/project-data-import";
 import { queryKeys } from "./query-keys";
@@ -427,7 +428,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       // The API says what stopped the export and what to do; the generic mapping of the code does not.
       transferError.value =
         error instanceof ApiError && EXPORT_REFUSALS.has(error.code)
-          ? error.message
+          ? exportRefusalText(error)
           : errorMessage(error, t("projects.couldNotExportProjectData"));
       // A project deleted elsewhere is still listed here: read the list again, so it leaves the choice.
       if (error instanceof ApiError && error.code === "project_not_found")

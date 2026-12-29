@@ -312,7 +312,7 @@ test("a choice changed on the way does not change the file, and its button keeps
   await expect(exportButton(page, 3)).toBeEnabled();
 });
 
-test("a refused export names the table and how many rows, not only that it failed", async ({ page }) => {
+test("a refused export names the kind of record and how many, not only that it failed", async ({ page }) => {
   const own = await startOwnServer("project-export-refused");
   try {
     const [broken, other] = withStore(own, (store) => {
@@ -329,7 +329,10 @@ test("a refused export names the table and how many rows, not only that it faile
     await tick(page, broken.name).check();
     await tick(page, other.name).check();
     await exportButton(page, 2).click();
-    await expect(box(page).getByRole("alert")).toContainText("session_decisions 1");
+    const refusal = box(page).getByRole("alert");
+    const kind = tt("projectExport.incompleteKind", { name: tt("labels.dataTable.sessionDecisions"), count: 1 });
+    await expect(refusal).toContainText(kind);
+    await expect(refusal).not.toContainText("session_decisions");
   } finally {
     await own.stop();
   }
