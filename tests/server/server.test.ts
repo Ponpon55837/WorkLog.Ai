@@ -1667,6 +1667,10 @@ describe("Work Intelligence REST API", () => {
         },
       ],
     });
+    expect(JSON.stringify(found.body)).not.toMatch(/more|needsReview/);
+    store.setSessionVoid({ sessionId: finalized.session.id, voided: true, reason: "Recorded twice." });
+    const marked = await requestJson(baseUrl, "/api/knowledge-pages/search?q=quorum");
+    expect(marked.body).toMatchObject({ items: [{ pageId: requested.page.id, needsReview: true }] });
     for (const query of ["", "?q=", "?q=%20%20", `?q=${"a".repeat(201)}`]) {
       expect((await requestJson(baseUrl, `/api/knowledge-pages/search${query}`)).status).toBe(400);
     }

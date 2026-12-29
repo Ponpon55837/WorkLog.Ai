@@ -212,6 +212,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
         queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
         queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
+        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
         queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);
@@ -240,6 +241,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
         queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
+        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
         queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);

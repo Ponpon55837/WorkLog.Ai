@@ -8,8 +8,10 @@ import {
 } from "@work-intelligence/core";
 import { perTrackedProjectRow } from "./query/single-candidate.js";
 import { windowHit } from "./query/scan-window.js";
+import { pagesToReview, readPagesById } from "./knowledge-context-pages.js";
 import { excerptAround, hasTerm, parseQueryWords, tokenize, type QueryWord } from "./search-text.js";
 import { parseStoredSections } from "./knowledge-page-row.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
 interface PageRow {
   id: string;
@@ -83,12 +85,15 @@ function compareMatches(a: Match, b: Match): number {
   );
 }
 
-function toItem({ row, sections, titleMatched, ranked }: Match): KnowledgePageSearchItem {
+function toItem({ row, sections, titleMatched, ranked }: Match, needsReview: boolean): KnowledgePageSearchItem {
   const counts = new Map<string, number>();
   for (const { heading } of sections) {
     const key = knowledgePageHeadingKey(heading);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  // A title match takes one of the page's rows (it opens at the top).
+  const listed = ranked.slice(0, ROWS_PER_PAGE - (titleMatched ? 1 : 0));
+  const moreSections = ranked.length - listed.length;
   return {
     pageId: row.id,
     projectId: row.project_id,
@@ -96,8 +101,7 @@ function toItem({ row, sections, titleMatched, ranked }: Match): KnowledgePageSe
     title: row.title,
     version: row.version,
     titleMatched,
-    // A title match takes one of the page's rows (it opens at the top).
-    sections: ranked.slice(0, ROWS_PER_PAGE - (titleMatched ? 1 : 0)).map(({ index, words }) => {
+    sections: listed.map(({ index, words }) => {
       const { heading, content } = sections[index]!;
       return {
         index,
@@ -111,21 +115,37 @@ function toItem({ row, sections, titleMatched, ranked }: Match): KnowledgePageSe
         ),
       };
     }),
+    ...(moreSections > 0 ? { moreSections } : {}),
+    ...(needsReview ? { needsReview } : {}),
   };
 }
 
-/**
- * The current version of the tracked projects' pages that hold every word of the query, each word within one text (the
- * title, or one section's heading and content). One statement, so one snapshot. `budget` is in characters read
- * (`ROW_COST` a row, `TOKENIZE_COST` more for a text split into tokens); past it the answer says it is partial.
- */
-export function searchKnowledgePages(
-  db: DatabaseSync,
-  query: string,
-  budget = PAGE_SEARCH_WORK_BUDGET,
-): KnowledgePageSearchResult {
-  const words = parseQueryWords(query).map(toWord);
-  if (words.length === 0) return { outcome: "knowledge_page_search", items: [], completeness: COMPLETE };
+/** The best matches as they are listed. Which of them have a source to check is read for these alone. */
+function toItems(db: DatabaseSync, matches: Match[]): KnowledgePageSearchItem[] {
+  const listed = matches.sort(compareMatches).slice(0, PAGE_RESULTS);
+  if (listed.length === 0) return [];
+  const needsReview = pagesToReview(
+    db,
+    listed.map(({ row }) => row),
+    (behind) =>
+      readPagesById(
+        db,
+        behind.map(({ id }) => id),
+      ),
+  );
+  return listed.map((match) => toItem(match, needsReview(match.row)));
+}
+
+interface Scan {
+  matches: Match[];
+  /** Characters read, as the budget counts them. */
+  used: number;
+  /** The budget ran out before the last page. */
+  cut: boolean;
+}
+
+/** The pages of `rows` with all of `words`, as far as `budget` goes. */
+function scanPages(rows: Iterable<PageRow>, words: readonly Word[], budget: number): Scan {
   let used = 0;
   const hits = (text: string): Set<Word> => {
     const candidates = possibleWords(words, text);
@@ -135,12 +155,8 @@ export function searchKnowledgePages(
     return new Set(candidates.filter((word) => word.terms.every((term) => hasTerm(tokens, term))));
   };
   const matches: Match[] = [];
-  let cut = false;
-  for (const row of db.prepare(PAGES_SQL).iterate() as Iterable<unknown> as Iterable<PageRow>) {
-    if (used >= budget) {
-      cut = true;
-      break;
-    }
+  for (const row of rows) {
+    if (used >= budget) return { matches, used, cut: true };
     used += ROW_COST + row.title.length + row.sections_json.length;
     // Stored JSON writes letters and digits as themselves unless it was written with \u escapes, so the page can be
     // refused before it is parsed.
@@ -161,9 +177,31 @@ export function searchKnowledgePages(
       ranked,
     });
   }
-  return {
-    outcome: "knowledge_page_search",
-    items: matches.sort(compareMatches).slice(0, PAGE_RESULTS).map(toItem),
-    completeness: cut ? windowHit("knowledgePages.search", used, budget, "work_budget") : COMPLETE,
-  };
+  return { matches, used, cut: false };
+}
+
+/**
+ * The current version of the tracked projects' pages that hold every word of the query, each word within one text (the
+ * title, or one section's heading and content), read at one moment. `budget` is in characters read (`ROW_COST` a row,
+ * `TOKENIZE_COST` more for a text split into tokens); past it the answer says it is partial.
+ */
+export function searchKnowledgePages(
+  db: DatabaseSync,
+  query: string,
+  budget = PAGE_SEARCH_WORK_BUDGET,
+): KnowledgePageSearchResult {
+  const words = parseQueryWords(query).map(toWord);
+  if (words.length === 0) return { outcome: "knowledge_page_search", items: [], completeness: COMPLETE };
+  return runReadTransaction(db, () => {
+    const rows = db.prepare(PAGES_SQL).iterate() as Iterable<unknown> as Iterable<PageRow>;
+    const { matches, used, cut } = scanPages(rows, words, budget);
+    const items = toItems(db, matches);
+    const morePages = matches.length - items.length;
+    return {
+      outcome: "knowledge_page_search",
+      items,
+      ...(morePages > 0 && !cut ? { morePages } : {}),
+      completeness: cut ? windowHit("knowledgePages.search", used, budget, "work_budget") : COMPLETE,
+    };
+  });
 }

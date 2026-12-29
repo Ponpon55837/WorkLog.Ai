@@ -46,6 +46,8 @@ export const queryKeys = {
   knowledge: {
     list: knowledgeListKey,
     history: ["knowledge", "history"] as const,
+    /** The rules that replaced one item, by the id of that item. */
+    fork: ["knowledge", "fork"] as const,
     conventions: ["knowledge", "conventions"] as const,
     candidates: ["knowledge", "candidates"] as const,
     pages: ["knowledge", "pages"] as const,
