@@ -111,7 +111,7 @@ import { countReadable } from "./projector/knowledge-page-state.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { agentPageSession, isOnlyNew, type PageSession } from "./knowledge-page-agent-form.js";
+import { budgetedLength, isOnlyNew, type PageSession } from "./knowledge-page-agent-form.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, type SectionMark } from "./knowledge-page-source-marks.js";
 import { windowHit } from "./query/scan-window.js";
 import { storedSource } from "./session-source.js";
@@ -2947,7 +2947,7 @@ export class KnowledgePageService {
       const { row, reasons } = entry;
       const session = previewOrStub(row, reasons, seen);
       const isStub = "previewSeen" in session;
-      const size = JSON.stringify(agentPageSession(session)).length;
+      const size = budgetedLength(session);
       if (size > budget) break;
       budget -= size;
       sessions.push(session);
@@ -3360,7 +3360,7 @@ export class KnowledgePageService {
     const unmappedSessions: KnowledgePageReviewContext["unmappedSessions"] = [];
     for (const session of changedOnly) {
       const preview = sessionPreview(session, ["source_changed"]);
-      const size = JSON.stringify(agentPageSession(preview)).length;
+      const size = budgetedLength(preview);
       if (size > budget) break;
       budget -= size;
       sessions.push(preview);
@@ -3372,7 +3372,7 @@ export class KnowledgePageService {
         if (mapped.has(session.id) || changedIds.has(session.id)) {
           const kind = lateIds.has(session.id) ? "late" : "new";
           const preview = previewOrStub(session, changedIds.has(session.id) ? [kind, "source_changed"] : [kind], seen);
-          const size = JSON.stringify(agentPageSession(preview)).length;
+          const size = budgetedLength(preview);
           if (size > budget) break;
           budget -= size;
           sessions.push(preview);
@@ -3385,7 +3385,7 @@ export class KnowledgePageService {
             completedAt: session.completed_at,
             checkout: storedSource(session.checkout),
           };
-          const size = JSON.stringify(listed).length;
+          const size = budgetedLength(listed);
           if (size > unmappedBudget) break;
           unmappedBudget -= size;
           unmappedSessions.push(listed);

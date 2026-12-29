@@ -805,7 +805,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 儲存後頁面狀態為「最新」。完成這次更新或檢查的工作時，finalize 帶 `maintainedKnowledgePages`（頁面 slug），這筆 Session 就不算那幾頁的新資料；如果它之前還有其他尚未檢查的 Session，游標不會移動，避免把那些 Session 蓋掉。之後完成的未作廢 Session（驗證狀態為 `in_progress` 的開始紀錄不算，改成完成後才以完成時間計入）會標示 `has_new_data`（「有新資料」）並累計 `newSessionCount`；這是待評估提示，不會自動要求重寫。`work_get_context.pendingRequests.knowledgePages` 會立即列出明確更新請求或 `needsReview` 的頁面，並在至少 3 筆新 Session 累積後列出新資料頁；最多列 10 頁，`morePagesWaiting` 是清單之外還有幾頁等著更新（清單已列完時不出現）；排序先是明確更新請求（請求早的在前），再是來源需要核對，最後是新資料頁，後兩類都是最久沒存的在前。頁面狀態還沒跟上紀錄時附 `knowledgePagesCompleteness`（`pending` 與原因），此時不給 `morePagesWaiting` 與新資料筆數，清單可能漏頁；狀態還不能讀時只列有更新請求的頁。門檻設為 3，是為了避免單一日常 Session 就打斷 Agent，同時讓短批次工作能及時觸發 review。`work_finalize_session` 在這個專案有頁面收到更新請求，或有頁面的檢查位置之後已有至少 3 筆新 Session 時，於 `next` 回傳代碼 `knowledge_page_maintenance`（只需要來源核對、或只有晚到 Session 的頁不觸發），頁名與原因由 `work_get_context.pendingRequests.knowledgePages` 讀取。`work_get_context` 指定專案時會帶 `knowledgePages`（已撰寫頁面的渲染內容，每頁 1,500 字、合計 4,500 字內，截斷時 `truncated: true`）。知識頁分頁顯示 `checkedThrough.completedAt`（或尚未檢查時顯示內容涵蓋時間），讓人看見最近檢查到的 Session 時間點。Agent 讀取 `work_get_knowledge_page_context` 的 Session 後，若答案不變，使用 `work_mark_knowledge_page_checked` 回報已檢查到哪筆 Session；游標只向前移動，不建立版本、不改內容、不清除明確更新請求或來源核對提示。若已引用的來源 Session 後來被修改、作廢或還原，頁面另帶 `needsReview: true` 與 `reviewSections`；`work_get_context` 的來源 id 與核對明細各最多列 8 筆，額外的來源數量分別以 `sourceSessionIdsOmittedCount`、`omittedSourceCount` 與原因彙整，完整細節由 `work_get_knowledge_page_context` 提供。還原來源不會自動清除核對提示，必須檢查並儲存新頁面版本。MCP 沒有刪除知識頁的工具。
 
-`work_get_knowledge_page_context` 的整份回覆沒有上界（12,000 字元的預算只管 Session 預覽）；帶 `query` 或 `headings` 的聚焦讀取比較小。
+`work_get_knowledge_page_context` 的整份回覆沒有上界（12,000 字元的預算只管 Session 預覽，不計每筆的 `checkout`，所以 worktree 名稱再長也不會少列）；帶 `query` 或 `headings` 的聚焦讀取比較小。
 
 ## `work_update_knowledge`
 

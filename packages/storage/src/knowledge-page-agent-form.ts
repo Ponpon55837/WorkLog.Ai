@@ -3,6 +3,7 @@ import type {
   KnowledgePageContextSession,
   KnowledgePageContextSessionReason,
   KnowledgePageContextSessionStub,
+  KnowledgePageReviewContext,
 } from "@work-intelligence/core";
 
 export type PageSession = KnowledgePageContextSession | KnowledgePageContextSessionStub;
@@ -18,7 +19,16 @@ export function agentPageSession(session: PageSession): PageSession | Omit<PageS
   return rest;
 }
 
-/** A page's context as the Agent is sent it; the budget of its Sessions counts this form. */
+/**
+ * What a Session takes of its budget B: `|sent(s)| - |label(s)|`, label the `checkout` every row carries. The budget
+ * bounds what the rows say, so a longer worktree name lists no fewer: `sum |sent(s)| <= B + sum |label(s)|`.
+ */
+export function budgetedLength(session: PageSession | KnowledgePageReviewContext["unmappedSessions"][number]): number {
+  const { checkout: _checkout, ...counted } = "reasons" in session ? agentPageSession(session) : session;
+  return JSON.stringify(counted).length;
+}
+
+/** A page's context as the Agent is sent it. */
 export function agentPageContext(result: KnowledgePageContextResult) {
   return "sessions" in result ? { ...result, sessions: result.sessions.map(agentPageSession) } : result;
 }

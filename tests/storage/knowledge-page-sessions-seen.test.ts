@@ -9,6 +9,7 @@ import type {
   KnowledgePageContextSession,
   KnowledgePageReviewContext,
 } from "../../packages/core/src/index.js";
+import { MAX_WORKTREE_NAME_LENGTH } from "../../packages/schema/src/git-facts.js";
 import { agentPageSession } from "../../packages/storage/src/knowledge-page-agent-form.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -18,6 +19,7 @@ const FIRST = "architecture";
 const SECOND = "pitfalls";
 const THIRD = "in-progress";
 const CONTEXT_BUDGET = 12_000;
+const UNMAPPED_BUDGET = 3_000;
 const TOKEN_LIMIT = 1_000;
 
 type Read = KnowledgePageContext | KnowledgePageReviewContext;
@@ -45,6 +47,30 @@ function previews(read: Read): KnowledgePageContextSession[] {
 
 function stubIds(read: Read): string[] {
   return read.sessions.filter((session) => "previewSeen" in session).map((session) => session.id);
+}
+
+/** The characters of the rows as an Agent is sent them, less the source each carries. */
+function rowsLength(rows: Read["sessions"] | KnowledgePageReviewContext["unmappedSessions"]): number {
+  return rows
+    .map((row) => ("reasons" in row ? agentPageSession(row) : row))
+    .reduce((total, { checkout: _checkout, ...rest }) => total + JSON.stringify(rest).length, 0);
+}
+
+/** The ids a read lists when its Sessions have no known source, the main checkout, or the worktree of the longest name. */
+function eachSource(db: DatabaseSync, lists: () => Array<Parameters<typeof rowsLength>[0]>) {
+  const idsFrom = (checkout: string | null): string[][] => {
+    db.prepare("UPDATE sessions SET checkout = ?").run(checkout);
+    return lists().map((rows) => {
+      expect(new Set(rows.map((row) => row.checkout))).toEqual(new Set([checkout ?? "unknown"]));
+      expect(rowsLength(rows)).toBeLessThanOrEqual(CONTEXT_BUDGET);
+      return rows.map(({ id }) => id);
+    });
+  };
+  return {
+    unknown: idsFrom(null),
+    main: idsFrom("main"),
+    linked: idsFrom(`linked:${"n".repeat(MAX_WORKTREE_NAME_LENGTH)}`),
+  };
 }
 
 function restored<T extends Read>(read: T, shown: Read): T {
@@ -266,9 +292,24 @@ describe("sessionsSeenIn on plain reads", () => {
     expect(stubIds(second)).toHaveLength(first.sessions.length);
     expect(second.sessions.length).toBeGreaterThan(plainSecond.sessions.length);
     expect(second.completeness.state).toBe("partial");
-    const sent = JSON.stringify(second.sessions.map(agentPageSession)).length;
-    expect(sent).toBeLessThanOrEqual(CONTEXT_BUDGET);
-    expect(sent).toBeGreaterThan(CONTEXT_BUDGET - 2_000);
+    expect(rowsLength(second.sessions)).toBeLessThanOrEqual(CONTEXT_BUDGET);
+    expect(rowsLength(second.sessions)).toBeGreaterThan(CONTEXT_BUDGET - 2_000);
+  });
+
+  it.each([
+    ["brief", ""],
+    ["wide", "Long outcome. ".repeat(40)],
+  ])("lists as many %s Sessions whatever checkout they were made in", (_kind, outcome) => {
+    const context = setup();
+    seedBase(context);
+    context.writePage(FIRST);
+    for (let index = 0; index < 60; index += 1) context.finalize(`new-${index}`, { outcome });
+    context.tick();
+
+    const listed = eachSource(context.db, () => [context.plain(FIRST).sessions]);
+
+    expect(listed.main).toEqual(listed.unknown);
+    expect(listed.linked).toEqual(listed.unknown);
   });
 
   it("issues a token well under the schema limit", () => {
@@ -335,6 +376,29 @@ describe("sessionsSeenIn with reviewOnly", () => {
     expect(first.unmappedSessions.map((session) => session.id)).toEqual([unmapped]);
     expect(stubIds(second)).toEqual(context.ids);
     expect(second.unmappedSessions.map((session) => session.id)).toEqual([unmapped]);
+  });
+});
+
+describe("the Session budgets of a reviewOnly read", () => {
+  it("list as many Sessions, mapped or not, whatever checkout they were made in", () => {
+    const context = setup();
+    seedBase(context);
+    context.writePage(FIRST);
+    for (let index = 0; index < 30; index += 1) {
+      context.finalize(`mapped-${index}`);
+      context.finalize(`unmapped-${index}`, { files: ["src/other.ts"] });
+    }
+    context.tick();
+
+    const listed = eachSource(context.db, () => {
+      const { sessions, unmappedSessions } = context.reviewOnly(FIRST);
+      expect(rowsLength(unmappedSessions)).toBeLessThanOrEqual(UNMAPPED_BUDGET);
+      return [sessions, unmappedSessions];
+    });
+
+    expect(listed.unknown[1]!.length).toBeLessThan(30);
+    expect(listed.main).toEqual(listed.unknown);
+    expect(listed.linked).toEqual(listed.unknown);
   });
 });
 
