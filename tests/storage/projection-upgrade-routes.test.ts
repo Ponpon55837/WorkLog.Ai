@@ -85,10 +85,13 @@ function facts(db: DatabaseSync): Tables {
     projectionTables.some((table) => name === table || name.startsWith(`${table}_`)) ||
     name.startsWith("projection_") ||
     name === TERMS_VIEW;
-  return rowsOf(
+  const rows = rowsOf(
     db,
     names.filter((name) => !derived(name) && name !== "record_changes" && name !== "schema_migrations"),
   );
+  // Each upgraded file is a computer of its own and counts its changes under its own code.
+  const { author } = db.prepare("SELECT author FROM change_revisions").get() as { author: string };
+  return JSON.parse(JSON.stringify(rows).replaceAll(author, "<author>")) as Tables;
 }
 
 /** What the projections hold once they caught up, and what they hold rebuilt from the facts. */

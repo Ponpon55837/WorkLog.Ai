@@ -8,9 +8,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import {
   applySchemaMigrations,
   getAppliedSchemaVersions,
-  LATEST_SCHEMA_VERSION,
   SCHEMA_MIGRATION_VERSIONS,
-  schemaMigrationSql,
 } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -143,7 +141,7 @@ describe("walk_seq stamps", () => {
            VALUES ('given', ?, ?, 'related', 'web', '2030-01-01T00:00:00.000Z', 5)`,
         )
         .run(hub, others[1]!),
-    ).toThrow(/walk_seq is assigned by the database/);
+    ).toThrow(/walk_seq and vv are assigned by the database/);
     expect(stamps(db)[0]).toEqual({ id, walk_seq: stamp });
 
     const insert = db.prepare(
@@ -277,15 +275,12 @@ describe("the stamp invariant", () => {
        VALUES (?, ?, ?, 'related', 'web', ?)`,
     );
     others.forEach((other, index) => insert.run(`old-${index}`, hub, other, `2030-01-0${index + 1}T00:00:00.000Z`));
-    const versions = Array.from({ length: LATEST_SCHEMA_VERSION }, (_, index) => index + 1).filter(
-      (version) => schemaMigrationSql(version, db) !== undefined,
-    );
     const mark = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
     const unmark = db.prepare("DELETE FROM schema_migrations WHERE version = ? AND name = 'held back'");
     let stepped = 0;
     for (;;) {
       const applied = new Set(getAppliedSchemaVersions(db));
-      const pending = versions.filter((version) => !applied.has(version));
+      const pending = SCHEMA_MIGRATION_VERSIONS.filter((version) => !applied.has(version));
       if (pending.length === 0) break;
       // Apply exactly the next migration: the later ones are marked applied for this one call.
       const later = pending.slice(1);

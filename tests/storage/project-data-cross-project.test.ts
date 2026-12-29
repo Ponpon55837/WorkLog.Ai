@@ -564,7 +564,7 @@ describe("the data revision counter", () => {
       const column = projectDataExportTableColumns[table][0]!;
       // Stamps are the database's to assign; every other stored column goes back as it was.
       const columns = Object.keys(row).filter(
-        (name) => !["row_key", "walk_seq", "change_seq", "content_seq"].includes(name),
+        (name) => !["row_key", "walk_seq", "change_seq", "content_seq", "vv"].includes(name),
       );
       const insert = (values: Record<string, unknown>) =>
         db

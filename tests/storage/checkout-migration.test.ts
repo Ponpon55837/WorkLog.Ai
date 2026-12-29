@@ -65,7 +65,7 @@ function schema67(): DatabaseSync {
     -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
     (93, 'first-idempotency-key', 'fixture'),
     -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
-    (95, 'knowledge-own-status', 'fixture')`);
+    (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
@@ -150,7 +150,7 @@ describe("migration 68 on a database with rows", () => {
 
     const columns = rowsOf(db, "PRAGMA table_info(sessions)")
       .map(({ name }) => String(name))
-      .filter((name) => name !== "walk_seq" && name !== "change_seq");
+      .filter((name) => name !== "walk_seq" && name !== "change_seq" && name !== "vv");
     expect(columns).toContain("checkout");
     for (const column of columns) {
       // Each column takes a value that is legal alone, so a refusal can only come from the guard.
@@ -286,6 +286,7 @@ describe("undoing migration 68", () => {
         request_fingerprint: _fingerprint,
         content_seq: _content,
         first_idempotency_key: _first,
+        vv: _version,
         ...row
       }) => {
         expect(checkout).toBeNull();

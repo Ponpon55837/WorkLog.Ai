@@ -24,6 +24,7 @@ export * from "./missing-project.js";
 export * from "./path-key.js";
 export * from "./private-selection.js";
 export * from "./project-data-columns.js";
+export * from "./version-vector.js";
 export * from "./project-data-limits.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";

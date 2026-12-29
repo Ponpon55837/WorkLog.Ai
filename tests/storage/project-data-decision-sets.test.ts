@@ -69,7 +69,8 @@ function run(store: WorkIntelligenceStore, sql: string, ...values: ProjectDataVa
 }
 
 function insert(store: WorkIntelligenceStore, table: ProjectDataTable, values: ProjectDataRow): void {
-  const columns = projectDataExportTableColumns[table];
+  // The database counts the changes of a row itself.
+  const columns = projectDataExportTableColumns[table].filter((column) => column !== "vv");
   run(
     store,
     `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -675,6 +676,9 @@ describe("decision sets on import", () => {
     setDecisions(empty.b, empty, [], texts(rewritten), OLD);
     const emptyPreview = empty.a.previewProjectDataImport(fileOf(empty, "b", "merge"));
     expect(emptyPreview.replacedLocal).toEqual({});
+    // The two Sessions were made apart, so the first import joins their counts; nothing else is written.
+    const joined = empty.a.importProjectData(fileOf(empty, "b", "merge"));
+    expect(total(joined.additions) + total(joined.updates)).toBe(0);
     expect(empty.a.importProjectData(fileOf(empty, "b", "merge")).changed).toBe(false);
     expect(layout(empty.a, empty.sessionId)).toHaveLength(4);
   });

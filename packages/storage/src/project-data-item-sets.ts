@@ -200,6 +200,7 @@ function createdItem(session: ProjectDataRow, id: string, position: number, text
       status: "pending",
       created_at: createdAt,
       updated_at: updatedAt,
+      vv: "{}",
     } as ProjectDataRow,
     event: {
       ...empty("outstanding_item_events"),

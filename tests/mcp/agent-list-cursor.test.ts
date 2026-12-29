@@ -217,7 +217,7 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
       unknown
     >;
     const columns = Object.keys(template).filter(
-      (column) => column !== "walk_seq" && column !== "change_seq" && column !== "content_seq",
+      (column) => !["walk_seq", "change_seq", "content_seq", "vv"].includes(column),
     );
     const insert = db.prepare(
       `INSERT INTO knowledge (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -278,7 +278,7 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
       unknown
     >;
     const columns = Object.keys(template).filter(
-      (column) => column !== "walk_seq" && column !== "change_seq" && column !== "content_seq",
+      (column) => !["walk_seq", "change_seq", "content_seq", "vv"].includes(column),
     );
     const insert = db.prepare(
       `INSERT INTO knowledge (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,

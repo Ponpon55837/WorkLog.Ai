@@ -6,6 +6,7 @@ import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   PROJECT_DATA_TABLES,
+  VERSIONED_TABLES,
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
@@ -143,6 +144,8 @@ function exportAll(store: WorkIntelligenceStore): ProjectDataExport {
 function comparableBundle(bundle: ProjectDataExport): unknown {
   const { exportedAt: _exportedAt, scope: _scope, ...rest } = structuredClone(bundle);
   for (const project of rest.tables.projects as Array<{ status?: string }>) delete project.status;
+  // Each database is the first to count the changes of a row of an older file, under its own code.
+  for (const table of VERSIONED_TABLES) for (const row of rest.tables[table] as Array<{ vv?: string }>) delete row.vv;
   return rest;
 }
 

@@ -68,7 +68,7 @@ function legacy({ items = ITEMS, retired = RETIRED }: Fixture = {}) {
   });
   const columns = (seed.prepare("PRAGMA table_info(outstanding_items)").all() as Any[])
     .map((column) => column.name)
-    .filter((name: string) => name !== "walk_seq");
+    .filter((name: string) => name !== "walk_seq" && name !== "vv");
   const taken: Record<string, string> = { id: "?", position: "?", text: "?", retired_at: "?" };
   const insert = seed.prepare(
     `INSERT INTO outstanding_items (${columns.join(", ")})

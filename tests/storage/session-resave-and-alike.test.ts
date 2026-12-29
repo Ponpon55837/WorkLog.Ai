@@ -304,8 +304,8 @@ describe("an import of equal content that stands later", () => {
 
     expect(result.updates).toMatchObject({ sessions: 1 });
     expect(result.conflicts).toMatchObject({ sessions: 0 });
-    // `content_seq` and `change_seq` are this computer's stamps of the write.
-    const { content_seq: _content, change_seq: _change, ...kept } = row(b, id);
+    // `content_seq` and `change_seq` are this computer's stamps of the write, and `vv` also counts what the file knew.
+    const { content_seq: _content, change_seq: _change, vv: _version, ...kept } = row(b, id);
     expect(before).toMatchObject({ ...kept, content_updated_at: at(0) });
     expect(kept.content_updated_at).toBe(at(3));
     expect(importThrough(path, b, file, { strategy: "merge" }).updates).toMatchObject({ sessions: 0 });

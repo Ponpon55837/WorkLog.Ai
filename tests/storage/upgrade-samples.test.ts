@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { VERSIONED_TABLES } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
@@ -43,6 +44,9 @@ const upgradable = fixtures.filter((fixture) => fixture.schemaVersion < LATEST_S
 const FIRST_BRANCH_MIGRATION = 47;
 
 const BACKFILLED_COLUMNS = [
+  // Migration 96: this database's own code, and each row as changed once under it.
+  "change_revisions.author",
+  ...VERSIONED_TABLES.map((table) => `${table}.vv`),
   "knowledge_pages.walk_seq",
   "sessions.content_updated_at",
   "evidence.state_changed_at",
@@ -140,6 +144,7 @@ function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
     ...before,
     data_revision: Math.max(Number(before.data_revision), ...stamps),
     rewrite_owed_revision: null,
+    author: expect.stringMatching(/^[\w-]{11}$/),
   });
 }
 
@@ -260,6 +265,7 @@ describe("migration 68 on a real sample", () => {
       ...before.counter,
       data_revision: Number(before.counter.data_revision) + before.projects + 1,
       rewrite_owed_revision: null,
+      author: expect.stringMatching(/^[\w-]{11}$/),
     });
   });
 });

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  ProjectDataImportStrategy,
-  ProjectDataRow,
-  SessionLinkRelation,
-  VerificationUpdateSource,
+import {
+  VERSION_COLUMN,
+  type ProjectDataImportStrategy,
+  type ProjectDataRow,
+  type SessionLinkRelation,
+  type VerificationUpdateSource,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
@@ -64,7 +65,7 @@ export function compareLinks(left: LinkRow, right: LinkRow): number {
  *
  * @internal test-only (exported for the model's comparison)
  */
-export function mergeLink(stored: LinkRow | undefined, candidate: LinkRow): LinkRow {
+export function mergeLink<Row extends LinkRow>(stored: Row | undefined, candidate: Row): Row {
   return stored && compareLinks(stored, candidate) >= 0 ? stored : candidate;
 }
 
@@ -90,11 +91,11 @@ export function linkDecidedAt(link: ProjectDataRow): string | null {
  * The one row of a pair from rows as schemas before 89 kept them. There, turning a link around removed its row and made
  * one of the other direction with no `changed_at`: a live row no older than the removal is the decision that replaced it.
  */
-function settlePair(rows: readonly LinkRow[]): LinkRow {
+function settlePair<Row extends LinkRow>(rows: readonly Row[]): Row {
   const filled = rows.map((row) => ({ ...row, changed_at: linkDecidedAt(row) }));
   const lastRemoved = filled
     .filter((row) => !isLiveLink(row))
-    .reduce<LinkRow | undefined>((last, row) => (last && rankOf(last) >= rankOf(row) ? last : row), undefined);
+    .reduce<Row | undefined>((last, row) => (last && rankOf(last) >= rankOf(row) ? last : row), undefined);
   return filled
     .map((row) =>
       lastRemoved && isLiveLink(row) && rankOf(row) >= rankOf(lastRemoved)
@@ -105,8 +106,8 @@ function settlePair(rows: readonly LinkRow[]): LinkRow {
 }
 
 /** One row per pair, with its decision time: what migration 89 makes of the stored rows and an import of a file's. O(n). */
-export function settleLinks(rows: readonly LinkRow[]): LinkRow[] {
-  const pairs = new Map<string, LinkRow[]>();
+export function settleLinks<Row extends LinkRow>(rows: readonly Row[]): Row[] {
+  const pairs = new Map<string, Row[]>();
   for (const row of rows) {
     const key = linkPairKey(row);
     const pair = pairs.get(key);
@@ -142,13 +143,24 @@ const TAKEN_SQL = LINK_COLUMNS.filter((column) => column !== "id")
   .map((column) => `${column} = excluded.${column}`)
   .join(", ");
 
-export function readPairLink(db: DatabaseSync, sessionId: string, relatedSessionId: string): LinkRow | undefined {
-  return prepared(
-    db,
-    `SELECT ${COLUMNS_SQL} FROM ${throughIndex("idx_session_links_pair", "l")}
+const pairRowSql = (columns: string) => `SELECT ${columns} FROM ${throughIndex("idx_session_links_pair", "l")}
      WHERE min(l.session_id, l.related_session_id) = min(@one, @other)
-       AND max(l.session_id, l.related_session_id) = max(@one, @other)`,
-  ).get({ one: sessionId, other: relatedSessionId }) as LinkRow | undefined;
+       AND max(l.session_id, l.related_session_id) = max(@one, @other)`;
+
+export function readPairLink(db: DatabaseSync, sessionId: string, relatedSessionId: string): LinkRow | undefined {
+  return prepared(db, pairRowSql(COLUMNS_SQL)).get({ one: sessionId, other: relatedSessionId }) as LinkRow | undefined;
+}
+
+/** The pair's row with its vector, which only an import reads. */
+export function readVersionedPairLink(
+  db: DatabaseSync,
+  sessionId: string,
+  relatedSessionId: string,
+): (LinkRow & { vv: string }) | undefined {
+  return prepared(db, pairRowSql(`${COLUMNS_SQL}, ${VERSION_COLUMN}`)).get({
+    one: sessionId,
+    other: relatedSessionId,
+  }) as (LinkRow & { vv: string }) | undefined;
 }
 
 /** Writes the row a merge chose: the pair's row takes every column of it, its ID and direction too. */

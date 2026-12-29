@@ -194,7 +194,7 @@ function addBusyWeek(store, projectRoot) {
     completedAt: completedAt(0),
   });
   const db = store.databaseHandle;
-  const assigned = new Set(["walk_seq", "change_seq", "content_seq"]);
+  const assigned = new Set(["walk_seq", "change_seq", "content_seq", "vv"]);
   const columns = /** @type {Array<{ name: string, hidden: number }>} */ (
     /** @type {unknown} */ (db.prepare("PRAGMA table_xinfo(sessions)").all())
   ).flatMap(({ name, hidden }) => (hidden || assigned.has(name) ? [] : [name]));

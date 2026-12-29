@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow } from "@work-intelligence/core";
+import { PROJECT_DATA_EXPORT_COLUMNS, VERSION_COLUMN, type ProjectDataRow } from "@work-intelligence/core";
 import { readAsStored } from "./outstanding-item-membership.js";
 import { SESSION_UNCOMPARED_COLUMNS, versionRank } from "./version-rank.js";
 
-/** What another computer compares of a Session: every exported column less the version time and what no import compares. */
+/** What another computer compares of a Session: every exported column less its versions and what no import compares. */
 const CONTENT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
-  (column) => column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
+  (column) => !["content_updated_at", VERSION_COLUMN, ...SESSION_UNCOMPARED_COLUMNS].includes(column),
 );
 
 const LAST_INSTANT = Date.parse("9999-12-31T23:59:59.999Z");

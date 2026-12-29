@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { VERSIONED_TABLES } from "../../packages/core/src/index.js";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import {
   applySchemaMigrations,
@@ -6,12 +7,58 @@ import {
   MIGRATION_76_CHANGES,
   MIGRATION_85_CHANGES,
   schemaMigrationSql,
+  SESSION_COLUMN_CLASSES,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
 import { migrationsAfter } from "./schema-versions.js";
 
+/** A table whose only stamp was `vv` as it was before it: its counting triggers, and the others without the condition. */
+function dropOnlyStamp(db: DatabaseSync, table: string): void {
+  const written = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?").all(table);
+  for (const { name, sql } of written as Array<{ name: string; sql: string }>) {
+    if (!sql.includes("NEW.vv")) continue;
+    db.exec(`DROP TRIGGER ${name}`);
+    if (name.startsWith("trg_stamp_")) continue;
+    db.exec(
+      sql.replace(/ WHEN NEW\.vv IS OLD\.vv(?: AND \(([\s\S]*?)\))? BEGIN/, (_, own) =>
+        own ? ` WHEN ${own} BEGIN` : " BEGIN",
+      ),
+    );
+  }
+  for (const write of ["insert", "update"]) {
+    db.exec(`DROP TRIGGER IF EXISTS trg_stamp_${table}_${write};
+      CREATE TRIGGER trg_data_revision_${table}_${write} AFTER ${write.toUpperCase()} ON ${table} BEGIN
+        UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
+      END`);
+  }
+}
+
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 96) {
+    for (const table of VERSIONED_TABLES) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      const stamps = (["walk_seq", "change_seq", "content_seq"] as const).filter((stamp) =>
+        columns.some(({ name }) => name === stamp),
+      );
+      if (stamps.length === 0) dropOnlyStamp(db, table);
+      else {
+        db.exec(
+          stampedTableSql(db, {
+            table,
+            stamps,
+            previous: [...stamps, "vv"],
+            ...(MIGRATION_85_CHANGES[table].length > 0 ? { changes: MIGRATION_85_CHANGES[table] } : {}),
+            ...(table === "sessions" ? { content: SESSION_COLUMN_CLASSES } : {}),
+          }),
+        );
+      }
+      db.exec(`ALTER TABLE ${table} DROP COLUMN vv`);
+    }
+    db.exec("ALTER TABLE change_revisions DROP COLUMN author");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 95) {
     // As for 93: the guard names every business column, so it goes before the column does.
     db.exec(`DROP TRIGGER trg_stamp_knowledge_alone;

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataImportStrategy, SessionLinkRelation } from "../../packages/core/src/index.js";
+import {
+  joinVersions,
+  type ProjectDataImportStrategy,
+  type SessionLinkRelation,
+} from "../../packages/core/src/index.js";
 import type { LinkRow } from "../../packages/storage/src/session-link-merge.js";
 import { everyProject } from "../helpers/every-project.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
@@ -18,12 +22,12 @@ function tick(): void {
   vi.setSystemTime(Date.now() + 60_000);
 }
 
-function links(f: Fixture): Array<LinkRow & { walk_seq: number }> {
-  return f.db.prepare("SELECT * FROM session_links ORDER BY id").all() as Array<LinkRow & { walk_seq: number }>;
+function links(f: Fixture): Array<LinkRow & { walk_seq: number; vv: string }> {
+  return f.db.prepare("SELECT * FROM session_links ORDER BY id").all() as ReturnType<typeof links>;
 }
 
-/** The rows without this computer's own stamp. */
-const portable = (f: Fixture) => links(f).map(({ walk_seq: _own, ...row }) => row);
+/** The rows without this computer's own stamp and without the counts of changes. */
+const portable = (f: Fixture) => links(f).map(({ walk_seq: _own, vv: _counts, ...row }) => row);
 
 function decide(f: Fixture, from: string, to: string, relation: SessionLinkRelation): void {
   tick();
@@ -111,7 +115,9 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
 
     expect(result.updates).toMatchObject({ session_links: 1 });
     // Its place in the links of a Session is the row's, whichever row it holds.
-    expect(links(a)).toEqual([{ ...links(b)[0]!, walk_seq: before.walk_seq }]);
+    expect(links(a)).toEqual([
+      { ...links(b)[0]!, walk_seq: before.walk_seq, vv: joinVersions(before.vv, links(b)[0]!.vv) },
+    ]);
     expect(a.store.getSessionDetail(two)?.links.items).toMatchObject([{ sessionId: one, relation: "continues" }]);
     expect(a.store.getSessionDetail(one)?.links.items).toMatchObject([{ sessionId: two, relation: "continued_by" }]);
   });
@@ -148,12 +154,12 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     const { a, b, one, two, send } = twoComputers(path);
     decide(a, one, two, "continues");
     decide(b, one, two, "continues");
-    const before = links(a);
+    const before = portable(a);
 
     const result = send(b, a, "merge");
 
     expect(result.conflicts.session_links ?? 0).toBe(0);
-    expect(links(a)).toEqual(before);
+    expect(portable(a)).toEqual(before);
   });
 
   it("reads a file of the last release: what the web made there is a decision, and a pair has one link", () => {

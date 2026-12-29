@@ -42,7 +42,8 @@ function rowFor(db: DatabaseSync, table: string, id: string): Row {
     const { name, type } = column;
     // Stamps are the database's, `checkout` takes only a full id or nothing, and a first key comes with an address;
     // a status is overridden only where it is archived.
-    if (["walk_seq", "change_seq", "checkout", "first_idempotency_key", "status_overridden"].includes(name)) continue;
+    if (["walk_seq", "change_seq", "vv", "checkout", "first_idempotency_key", "status_overridden"].includes(name))
+      continue;
     const allowed = new RegExp(`\\b${name}\\s+(?:IN\\s*\\(|=\\s*)'([^']*)'`).exec(sql)?.[1];
     if (allowed) row[name] = allowed;
     else if (name === "id") row[name] = id;
@@ -355,7 +356,10 @@ describe("the upgrade to the change queue", () => {
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
     // Migration 77 gives the rows that exist `content_seq` 0 (and 92 an empty first key), and the one project the counter's next value.
-    const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0, first_idempotency_key: null }));
+    // Migration 96 counts each row as changed once here.
+    const { author } = db.prepare("SELECT author FROM change_revisions").get() as { author: string };
+    const added = { content_seq: 0, first_idempotency_key: null, vv: `{"${author}":1}` };
+    const sessions = before.sessions.map((row) => ({ ...row, ...added }));
     const counter = before.counter + 1;
     expect(read()).toEqual({ ...before, sessions, counter });
     expect(queueOf(db)).toEqual([]);

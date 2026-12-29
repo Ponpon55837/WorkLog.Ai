@@ -55,6 +55,7 @@ const FATES = {
     content_updated_at: "derived",
     agent_client: "none",
     agent_model: "none",
+    vv: "derived",
   },
   evidence: {
     session_id: "fixed",
@@ -65,6 +66,7 @@ const FATES = {
     voided_at: "derived",
     void_reason: "own",
     state_changed_at: "derived",
+    vv: "derived",
   },
   session_links: {
     session_id: "fixed",
@@ -74,6 +76,7 @@ const FATES = {
     created_at: "fixed",
     removed_at: "none",
     changed_at: "derived",
+    vv: "derived",
   },
   knowledge: {
     session_id: "fixed",
@@ -93,6 +96,7 @@ const FATES = {
     review_json: "derived",
     convention_confirmed_at: "own",
     convention_withdrawal_json: "derived",
+    vv: "derived",
   },
   session_decisions: {
     session_id: "fixed",
@@ -106,6 +110,7 @@ const FATES = {
     review_reason: "none",
     review_request_id: "none",
     retired_at: "derived",
+    vv: "derived",
   },
   knowledge_pages: {
     slug: "fixed",
@@ -121,6 +126,7 @@ const FATES = {
     updated_at: "derived",
     covered_through_completed_at: "derived",
     covered_through_session_id: "derived",
+    vv: "derived",
   },
   session_diagrams: {
     session_id: "fixed",
@@ -133,6 +139,7 @@ const FATES = {
     voided_at: "derived",
     void_reason: "none",
     state_changed_at: "derived",
+    vv: "derived",
   },
   knowledge_feedback: {
     knowledge_id: "fixed",
@@ -169,6 +176,7 @@ const FATES = {
     reviewed_by: "none",
     review_reason: "none",
     review_request_id: "none",
+    vv: "derived",
   },
   outstanding_items: {
     source_session_id: "fixed",
@@ -178,6 +186,7 @@ const FATES = {
     created_at: "fixed",
     updated_at: "derived",
     retired_at: "derived",
+    vv: "derived",
   },
   outstanding_cleanup_requests: {
     idempotency_key: "fixed",

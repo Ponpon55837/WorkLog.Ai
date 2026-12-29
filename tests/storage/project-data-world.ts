@@ -17,7 +17,8 @@ export function row(table: ProjectDataTable, values: Record<string, ProjectDataV
 }
 
 export function insertRow(db: DatabaseSync, table: ProjectDataTable, values: ProjectDataRow): void {
-  const columns = projectDataExportTableColumns[table];
+  // The database counts the changes of a row itself.
+  const columns = projectDataExportTableColumns[table].filter((column) => column !== "vv");
   db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(
     ...columns.map((column) => {
       const value = values[column];

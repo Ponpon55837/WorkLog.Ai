@@ -14,17 +14,19 @@ import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 /** Every stamped table and its stamps. */
 const STAMPED: Readonly<Record<string, readonly string[]>> = {
-  sessions: ["walk_seq", "change_seq", "content_seq"],
-  knowledge: ["walk_seq", "change_seq"],
-  knowledge_candidates: ["walk_seq"],
+  sessions: ["walk_seq", "change_seq", "content_seq", "vv"],
+  knowledge: ["walk_seq", "change_seq", "vv"],
+  knowledge_candidates: ["walk_seq", "vv"],
+  session_decisions: ["vv"],
+  session_diagrams: ["vv"],
   agent_review_request_items: ["walk_seq"],
   knowledge_audit: ["walk_seq"],
   knowledge_feedback: ["walk_seq"],
   knowledge_page_versions: ["walk_seq"],
-  knowledge_pages: ["walk_seq"],
-  outstanding_items: ["walk_seq"],
-  session_links: ["walk_seq"],
-  evidence: ["walk_seq"],
+  knowledge_pages: ["walk_seq", "vv"],
+  outstanding_items: ["walk_seq", "vv"],
+  session_links: ["walk_seq", "vv"],
+  evidence: ["walk_seq", "vv"],
   outstanding_cleanup_requests: ["walk_seq"],
   report_synthesis_requests: ["walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
@@ -90,6 +92,18 @@ function upgradedSample(): DatabaseSync {
     `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
      VALUES ('choice-1', ?, 'outstanding', ?, 'seen', 'hidden', 1, ?)`,
   ).run(projectId, projectId, TIME);
+  const { id: sessionId, project_id: owner } = db.prepare("SELECT id, project_id FROM sessions LIMIT 1").get() as {
+    id: string;
+    project_id: string;
+  };
+  db.prepare(
+    `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+     VALUES ('decision-1', ?, ?, 90, 'Fictional choice', 'agent_autonomous', 'pending')`,
+  ).run(sessionId, owner);
+  db.prepare(
+    `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, source, created_at)
+     VALUES ('diagram-1', ?, ?, 'diagram-key-1', 'Fictional', 'mermaid', 'flowchart LR', ?)`,
+  ).run(sessionId, owner, TIME);
   // Rows are deleted and written again below; what is under test is the triggers, not the references.
   db.exec("PRAGMA foreign_keys = OFF");
   return db;
@@ -119,10 +133,14 @@ function insertSql(db: DatabaseSync, table: string): string {
   return `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
 }
 
-function stampsOf(db: DatabaseSync, table: string, id: string): Record<string, number | null> {
+/** The vector of a row this database made. */
+const firstVersion = (db: DatabaseSync) =>
+  (db.prepare("SELECT json_object(author, 1) AS vv FROM change_revisions").get() as { vv: string }).vv;
+
+function stampsOf(db: DatabaseSync, table: string, id: string): Record<string, number | string | null> {
   return db.prepare(`SELECT ${STAMPED[table]!.join(", ")} FROM ${table} WHERE id = ?`).get(id) as Record<
     string,
-    number | null
+    number | string | null
   >;
 }
 
@@ -149,6 +167,7 @@ const touch = (table: string) => `UPDATE ${table} SET id = id WHERE id = ?`;
 describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
   const firesMarks = MARKS[table]?.count ?? 0;
   const hasChange = STAMPED[table]!.includes("change_seq");
+  const hasWalk = STAMPED[table]!.includes("walk_seq");
 
   function pick(db: DatabaseSync): string {
     return (db.prepare(`SELECT id FROM ${table} ORDER BY rowid LIMIT 1`).get() as { id: string }).id;
@@ -164,7 +183,9 @@ describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
     );
     const value = counter(db);
     expect(result.counter).toBe(1);
-    expect(result.stamps).toEqual(Object.fromEntries(STAMPED[table]!.map((column) => [column, value])));
+    expect(result.stamps).toEqual(
+      Object.fromEntries(STAMPED[table]!.map((column) => [column, column === "vv" ? firstVersion(db) : value])),
+    );
     expectStampInvariant(db, `insert into ${table}`);
   });
 
@@ -175,7 +196,7 @@ describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
     const result = effect(db, table, id, () => db.prepare(touch(table)).run(id));
     expect(result.counter).toBe(1);
     expect(result.marks).toBe(firesMarks);
-    expect(result.stamps.walk_seq).toBe(before.walk_seq);
+    expect([result.stamps.walk_seq, result.stamps.vv]).toEqual([before.walk_seq, before.vv]);
     if (hasChange) expect(result.stamps.change_seq).toBe(counter(db));
   });
 
@@ -191,38 +212,41 @@ describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
     );
     expect(result.counter).toBe(1);
     expect(result.marks).toBe(firesMarks);
-    expect(result.stamps.walk_seq).toBe(before.walk_seq);
+    expect([result.stamps.walk_seq, result.stamps.vv]).toEqual([before.walk_seq, before.vv]);
     if (hasChange) expect(result.stamps.change_seq).toBe(counter(db));
   });
 
-  it("fires a business update on a row whose walk_seq is still NULL, and numbers it as a pure stamp", () => {
-    const db = upgradedSample();
-    const id = pick(db);
-    const row = rowOf(db, table, id);
-    // A row as ADD COLUMN leaves it before the backfill: written without its stamp trigger.
-    const stampTrigger = db
-      .prepare("SELECT name, sql FROM sqlite_master WHERE name IN (?, ?)")
-      .get(`trg_stamp_${table}_insert`, `trg_queue_${table}_insert`) as { name: string; sql: string };
-    db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
-    db.exec(`DROP TRIGGER ${stampTrigger.name}`);
-    db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[]));
-    db.exec(stampTrigger.sql);
-    expect(stampsOf(db, table, id).walk_seq).toBeNull();
+  it.runIf(hasWalk)(
+    "fires a business update on a row whose walk_seq is still NULL, and numbers it as a pure stamp",
+    () => {
+      const db = upgradedSample();
+      const id = pick(db);
+      const row = rowOf(db, table, id);
+      // A row as ADD COLUMN leaves it before the backfill: written without its stamp trigger.
+      const stampTrigger = db
+        .prepare("SELECT name, sql FROM sqlite_master WHERE name IN (?, ?)")
+        .get(`trg_stamp_${table}_insert`, `trg_queue_${table}_insert`) as { name: string; sql: string };
+      db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+      db.exec(`DROP TRIGGER ${stampTrigger.name}`);
+      db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[]));
+      db.exec(stampTrigger.sql);
+      expect(stampsOf(db, table, id).walk_seq).toBeNull();
 
-    const business = effect(db, table, id, () => db.prepare(touch(table)).run(id));
-    expect(business.counter).toBe(1);
-    expect(business.marks).toBe(firesMarks);
-    expect(business.stamps.walk_seq).toBeNull();
-    if (hasChange) expect(business.stamps.change_seq).toBe(counter(db));
+      const business = effect(db, table, id, () => db.prepare(touch(table)).run(id));
+      expect(business.counter).toBe(1);
+      expect(business.marks).toBe(firesMarks);
+      expect(business.stamps.walk_seq).toBeNull();
+      if (hasChange) expect(business.stamps.change_seq).toBe(counter(db));
 
-    const changeBefore = business.stamps.change_seq;
-    const backfill = effect(db, table, id, () =>
-      db.prepare(`UPDATE ${table} SET walk_seq = ? WHERE id = ?`).run(counter(db) + 1, id),
-    );
-    expect(backfill.counter).toBe(0);
-    expect(backfill.marks).toBe(0);
-    if (hasChange) expect(backfill.stamps.change_seq).toBe(changeBefore);
-  });
+      const changeBefore = business.stamps.change_seq;
+      const backfill = effect(db, table, id, () =>
+        db.prepare(`UPDATE ${table} SET walk_seq = ? WHERE id = ?`).run(counter(db) + 1, id),
+      );
+      expect(backfill.counter).toBe(0);
+      expect(backfill.marks).toBe(0);
+      if (hasChange) expect(backfill.stamps.change_seq).toBe(changeBefore);
+    },
+  );
 
   it("refuses a write that mixes a stamp with a business column, changes a set walk_seq or supplies a stamp", () => {
     const db = upgradedSample();
@@ -231,9 +255,14 @@ describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
     const revision = counter(db);
     // The guard compares values: a business column that keeps its value is not a business write.
     const refused = [
-      `UPDATE ${table} SET id = id || '-x', walk_seq = walk_seq + 1000 WHERE id = '${id}'`,
-      `UPDATE ${table} SET walk_seq = walk_seq + 1000 WHERE id = '${id}'`,
-      `UPDATE ${table} SET walk_seq = NULL WHERE id = '${id}'`,
+      ...(hasWalk
+        ? [
+            `UPDATE ${table} SET id = id || '-x', walk_seq = walk_seq + 1000 WHERE id = '${id}'`,
+            `UPDATE ${table} SET walk_seq = walk_seq + 1000 WHERE id = '${id}'`,
+            `UPDATE ${table} SET walk_seq = NULL WHERE id = '${id}'`,
+          ]
+        : []),
+      ...(before.vv === undefined ? [] : [`UPDATE ${table} SET id = id || '-x', vv = '{}' WHERE id = '${id}'`]),
       ...(hasChange ? [`UPDATE ${table} SET id = id || '-x', change_seq = ${revision} WHERE id = '${id}'`] : []),
     ];
     for (const sql of refused) expect(() => db.exec(sql), sql).toThrow(/stamp is written alone|assigned/);
@@ -248,7 +277,7 @@ describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
       ).toThrow(/assigned by the database/);
     }
     db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[]));
-    expect(stampsOf(db, table, id).walk_seq).not.toBe(before.walk_seq);
+    if (hasWalk) expect(stampsOf(db, table, id).walk_seq).not.toBe(before.walk_seq);
   });
 });
 
@@ -330,7 +359,7 @@ describe("the stamp lists", () => {
         .map(({ name }) => [
           name,
           columnsOf(db, name)
-            .filter((column) => ["walk_seq", "change_seq", "content_seq"].includes(column))
+            .filter((column) => ["walk_seq", "change_seq", "content_seq", "vv"].includes(column))
             .sort(),
         ])
         .filter(([, stamps]) => stamps!.length > 0),

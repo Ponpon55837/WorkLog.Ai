@@ -4,6 +4,7 @@ import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
+import { renewVersionAuthor } from "./row-versions.js";
 
 /**
  * What a permanent deletion leaves behind, for the files of other computers that still hold the rows:
@@ -180,10 +181,12 @@ export function recordDeletionsWith(db: DatabaseSync, projectId: string | null):
 /**
  * Lets a permanently deleted project be imported again, with every row that went with it; what was deleted by itself
  * stays out. The rows' records go too: left behind, they would count again at the project's next deletion, and keep out
- * rows that were not here then.
+ * rows that were not here then. The rows come back as the file has them, so what is written here from now on counts
+ * under a new author.
  */
 export function takeBackProject(db: DatabaseSync, projectId: string): void {
   db.prepare("DELETE FROM deletion_record WHERE (tbl = 'projects' AND id = ?1) OR with_project = ?1").run(projectId);
+  renewVersionAuthor(db);
 }
 
 const keyHash = (projectId: string, key: string) => createHash("sha256").update(`${projectId}\n${key}`).digest("hex");

@@ -262,7 +262,7 @@ describe("what a page of them costs", () => {
         run(
           db,
           `UPDATE copy SET id = ?, idempotency_key = ?, completed_at = ?, walk_seq = NULL, change_seq = 0,
-             content_seq = 0`,
+             content_seq = 0, vv = '{}'`,
           `s${i}`,
           `s${i}`,
           at(i * 1_000),

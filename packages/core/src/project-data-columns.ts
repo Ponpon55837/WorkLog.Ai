@@ -33,6 +33,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "content_updated_at",
     "agent_client",
     "agent_model",
+    "vv",
   ],
   work_events: ["id", "session_id", "type", "summary", "details_json", "occurred_at"],
   raw_snapshots: ["id", "session_id", "project_id", "kind", "source_path", "content", "captured_at"],
@@ -47,6 +48,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "voided_at",
     "void_reason",
     "state_changed_at",
+    "vv",
   ],
   void_audit: ["id", "target_type", "target_id", "session_id", "project_id", "action", "reason", "occurred_at"],
   session_verification_updates: ["id", "session_id", "source", "previous_json", "resulting_json", "created_at"],
@@ -59,6 +61,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "created_at",
     "removed_at",
     "changed_at",
+    "vv",
   ],
   knowledge: [
     "id",
@@ -80,6 +83,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "review_json",
     "convention_confirmed_at",
     "convention_withdrawal_json",
+    "vv",
   ],
   session_decisions: [
     "id",
@@ -95,6 +99,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "review_reason",
     "review_request_id",
     "retired_at",
+    "vv",
   ],
   knowledge_pages: [
     "id",
@@ -112,6 +117,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "updated_at",
     "covered_through_completed_at",
     "covered_through_session_id",
+    "vv",
   ],
   knowledge_page_versions: [
     "id",
@@ -140,6 +146,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "voided_at",
     "void_reason",
     "state_changed_at",
+    "vv",
   ],
   knowledge_audit: [
     "id",
@@ -193,6 +200,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "reviewed_by",
     "review_reason",
     "review_request_id",
+    "vv",
   ],
   report_synthesis_requests: [
     "id",
@@ -289,6 +297,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "created_at",
     "updated_at",
     "retired_at",
+    "vv",
   ],
   outstanding_item_events: [
     "id",

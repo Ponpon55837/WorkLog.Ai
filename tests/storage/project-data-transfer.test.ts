@@ -52,7 +52,8 @@ function row(table: ProjectDataTable, values: Record<string, ProjectDataValue>):
 }
 
 function insertRow(db: DatabaseSync, table: ProjectDataTable, values: ProjectDataRow): void {
-  const columns = projectDataExportTableColumns[table];
+  // The database counts the changes of a row itself.
+  const columns = projectDataExportTableColumns[table].filter((column) => column !== "vv");
   const rowValues = columns.map((column) => {
     const value = values[column];
     if (value === undefined) {
@@ -496,7 +497,7 @@ describe("portable project data transfer", () => {
     const db = new DatabaseSync(source.store.databasePath);
     try {
       db.exec("BEGIN IMMEDIATE");
-      const sessionColumns = projectDataExportTableColumns.sessions;
+      const sessionColumns = projectDataExportTableColumns.sessions.filter((column) => column !== "vv");
       const insertSession = db.prepare(
         `INSERT INTO sessions (${sessionColumns.join(", ")}) VALUES (${sessionColumns.map(() => "?").join(", ")})`,
       );
@@ -586,7 +587,7 @@ describe("portable project data transfer", () => {
     const sessionIds = ["Zeta_1", "zeta-2", "alpha_3", "Alpha-4", "10", "9"];
     const db = new DatabaseSync(source.store.databasePath);
     try {
-      const sessionColumns = projectDataExportTableColumns.sessions;
+      const sessionColumns = projectDataExportTableColumns.sessions.filter((column) => column !== "vv");
       const eventColumns = projectDataExportTableColumns.work_events;
       const insertSession = db.prepare(
         `INSERT INTO sessions (${sessionColumns.join(", ")}) VALUES (${sessionColumns.map(() => "?").join(", ")})`,

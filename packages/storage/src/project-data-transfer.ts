@@ -3,11 +3,15 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   isMissingProjectRoot,
   isSafeRepositoryUrl,
+  joinVersions,
   KNOWLEDGE_CONVENTION_LIMIT,
   MISSING_PROJECT_ROOT,
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_TABLES,
   PROJECT_DATA_TABLES_NOT_CARRIED,
+  VERSION_COLUMN,
+  VERSIONED_TABLES,
+  type VersionedTable,
   type ProjectDataCarriedTable,
   type ProjectDataCounts,
   type ProjectDataExport,
@@ -98,7 +102,7 @@ import {
   linkDisposition,
   linkPairKey,
   linkRowOf,
-  readPairLink,
+  readVersionedPairLink,
   settleLinks,
   writeLink,
 } from "./session-link-merge.js";
@@ -307,7 +311,7 @@ const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> =
 const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
 const PAGE_IDENTITY_COLUMNS: readonly string[] = ["project_id", "slug", "created_at"];
 const PAGE_NON_BODY_COLUMNS: readonly string[] = projectDataExportTableColumns.knowledge_pages.filter(
-  (column) => !PAGE_BODY_COLUMNS.includes(column),
+  (column) => !PAGE_BODY_COLUMNS.includes(column) && column !== VERSION_COLUMN,
 );
 /** A streamed import spills every other long value; project-data-import-stream.test.ts fails on a planner read of one. */
 const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
@@ -323,9 +327,11 @@ const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
   "to_status",
   "redaction_count",
   "source",
+  VERSION_COLUMN,
 ]);
 const plannerColumnCache = new Map<ProjectDataTable, ReadonlySet<string>>();
 const PAGE_VERSION_OFFSET = 1_000_000;
+const NO_VERSION = "{}";
 const NO_IDS: ReadonlySet<string> = new Set();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
 /** Added to what a conflict says of an item that more than one other replaces once the file is in. */
@@ -557,6 +563,8 @@ interface TransferPlan {
   knowledgeSessionCleared: number;
   notCarried: ProjectDataCounts;
   pages: PagePlan;
+  /** The vectors of rows both sides have alike, where the file's counts say more: the ID and the joined one. */
+  joinedVersions: Record<VersionedTable, Array<[string, string]>>;
   digest: string;
 }
 
@@ -853,7 +861,7 @@ function sameComparableColumns(
   const derived = LOCAL_DERIVED_FIELDS[table];
   const paths = PATH_COLUMNS[table];
   for (const column of projectDataExportTableColumns[table]) {
-    if (ignored.includes(column)) continue;
+    if (column === VERSION_COLUMN || ignored.includes(column)) continue;
     const leftValue = projectDataColumnValue(table, left, column);
     const rightValue = projectDataColumnValue(table, right, column);
     if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue)) continue;
@@ -1299,7 +1307,7 @@ function mergedPageColumn(column: string, local: ProjectDataValue, copies: PageC
 function mergedPage(row: ProjectDataRow, copies: PageCopies): ProjectDataRow {
   const merged: ProjectDataRow = { ...row };
   for (const column of projectDataExportTableColumns.knowledge_pages) {
-    if (column === "id" || column === "project_id") continue;
+    if (column === "id" || column === "project_id" || column === VERSION_COLUMN) continue;
     const local = projectDataColumnValue("knowledge_pages", copies.current, column) ?? null;
     // The planner row lacks the body of a streamed file; the write reads it back.
     if (copies.body.imported && PAGE_BODY_COLUMNS.includes(column)) continue;
@@ -1500,7 +1508,7 @@ function planLink(
 function addPairLinks(db: DatabaseSync, links: readonly ProjectDataRow[], storedById: Map<string, ProjectDataRow>) {
   for (const { id, session_id, related_session_id } of links) {
     if (storedById.has(String(id))) continue;
-    const paired = readPairLink(db, String(session_id), String(related_session_id));
+    const paired = readVersionedPairLink(db, String(session_id), String(related_session_id));
     if (paired) storedById.set(String(id), paired);
   }
 }
@@ -1673,7 +1681,7 @@ function planLaterRow(
     hasContentTime(row) &&
     equalRows(table, current, row, [...citations, "content_updated_at"]) &&
     decisionsAlike();
-  if (timeOnly) addPlan(table, { ...current, content_updated_at: row.content_updated_at! }, "update");
+  if (timeOnly) addPlan(table, { ...current, content_updated_at: row.content_updated_at!, vv: row.vv! }, "update");
   else addPlan(table, row, "conflict", NEWER_CONTENT_REASON, "newer_content");
 }
 
@@ -1873,7 +1881,7 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
       addPlan(table, row, disposition, reason, category);
       return;
     }
-    const filled = { ...current };
+    const filled: ProjectDataRow = { ...current, ...(row.vv === undefined ? {} : { vv: row.vv }) };
     for (const column of columns) filled[column] = row[column] ?? null;
     addPlan(table, filled, "update");
   };
@@ -1883,6 +1891,10 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
 function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
   for (const column of ["status", "updated_at", "retired_at"]) to[column] = from[column] ?? null;
 }
+
+/** Whether a row's changes were counted: not in a file of a version before the counts, nor in a table without them. */
+const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } =>
+  typeof row.vv === "string" && row.vv !== NO_VERSION;
 
 const hasMark = (row: ProjectDataRow | undefined): boolean =>
   typeof row?.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
@@ -1969,7 +1981,7 @@ function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): 
   for (const table of ["evidence", "session_diagrams", "session_decisions", "knowledge_candidates"] as const) {
     for (const row of rows[table]) fillDerived(table, row);
   }
-  rows.session_links = settleLinks(rows.session_links.map(linkRowOf));
+  rows.session_links = settleLinks(rows.session_links.map((row) => ({ ...linkRowOf(row), vv: row.vv ?? NO_VERSION })));
   return {
     rows,
     projects,
@@ -2038,6 +2050,8 @@ class ImportPlanner {
   private readonly conventionsWithdrawn: string[] = [];
   private readonly pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
 
+  private readonly joinedVersions = perTable((): Array<[string, string]> => []);
+
   private decisionSets = emptyDecisionSets();
   private diagramSets = NO_DIAGRAM_SETS;
   private itemSets = emptyItemSets();
@@ -2103,6 +2117,7 @@ class ImportPlanner {
     const entry: PlannedRow =
       disposition === "conflict" ? { row, disposition, reason, category } : { row, disposition };
     this.rows[table].push(entry);
+    this.settleVersion(table, entry);
     if (disposition === "conflict") {
       this.reported.push({ table, entry });
       // A page whose content conflicts keeps blocking its versions, so history never runs ahead of the page.
@@ -2117,6 +2132,17 @@ class ImportPlanner {
       }
     }
   };
+
+  /** What a row taken from the file, or alike in it, then counts: every change either side has seen. */
+  private settleVersion(table: ProjectDataTable, { row, disposition }: PlannedRow): void {
+    const here = this.existingRowsById[table].get(String(row.id));
+    if (!here || !hasVersion(row) || !hasVersion(here)) return;
+    const joined = joinVersions(here.vv, row.vv);
+    if (disposition === "update") row.vv = joined;
+    // A link kept by its rule has answered the file's copy too.
+    const settled = disposition === "skip" || (disposition === "keep" && table === "session_links");
+    if (settled && joined !== here.vv) this.joinedVersions[table].push([String(here.id), joined]);
+  }
 
   private planProjects(): void {
     const existing = this.db.prepare("SELECT id, root_path FROM projects ORDER BY id").all() as Array<{
@@ -2514,6 +2540,7 @@ class ImportPlanner {
       ).length,
       notCarried: countNotCarried(this.validated.input.bundle.tables),
       pages: this.pages,
+      joinedVersions: this.joinedVersions,
     };
   }
 
@@ -2754,6 +2781,8 @@ function planWritesData(plan: TransferPlan): boolean {
     plan.decisionSets.writes > 0 ||
     plan.diagramSets.removed.size > 0 ||
     plan.itemSets.writes > 0 ||
+    // The counts of rows both sides hold alike. Without them the next change of one computer would look like two.
+    Object.values(plan.joinedVersions).some((joined) => joined.length > 0) ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
     )
@@ -2818,7 +2847,7 @@ function rowValues(table: ProjectDataTable, row: ProjectDataRow, columns: readon
 
 /** The columns an added row is given: those of a file, and the ones the planner makes for this computer. */
 function insertedColumns(table: ProjectDataTable): readonly string[] {
-  const columns = projectDataExportTableColumns[table];
+  const columns = projectDataExportTableColumns[table].filter((column) => column !== VERSION_COLUMN);
   return table === "sessions" ? [...columns, "first_idempotency_key"] : columns;
 }
 
@@ -2831,7 +2860,7 @@ function updatableColumns(table: ProjectDataTable): string[] {
   const derived = table === "knowledge" ? [] : keptLocalFields(table);
   // project_id is never rewritten: an update must not be able to move a row to another project.
   return projectDataExportTableColumns[table].filter(
-    (column) => column !== "id" && column !== "project_id" && !derived.includes(column),
+    (column) => !["id", "project_id", VERSION_COLUMN].includes(column) && !derived.includes(column),
   );
 }
 
@@ -2944,6 +2973,23 @@ function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
   return db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
 }
 
+/**
+ * The vectors of the rows as the import leaves them, after every other write of theirs: a trigger refuses a stamp
+ * written with anything else, and has counted those writes as changes made here.
+ */
+function writeVersions(db: DatabaseSync, { rows, joinedVersions }: TransferPlan): void {
+  for (const table of VERSIONED_TABLES) {
+    const written = rows[table].flatMap(({ row, disposition }) =>
+      (disposition === "add" || disposition === "update") && hasVersion(row) ? [[row.id, row.vv]] : [],
+    );
+    const versions = [...written, ...joinedVersions[table]];
+    if (versions.length === 0) continue;
+    db.prepare(
+      `UPDATE ${table} SET vv = said.value ->> 1 FROM json_each(?) said WHERE ${table}.id = said.value ->> 0`,
+    ).run(JSON.stringify(versions));
+  }
+}
+
 /** Writes the planned rows of one table; a link takes the row its pair has, whatever ID that has. */
 function writeRows(db: DatabaseSync, table: ProjectDataTable, entries: readonly PlannedRow[]): void {
   const planned = entries.filter(({ disposition }) => disposition === "add" || disposition === "update");
@@ -3050,6 +3096,7 @@ export class ProjectDataTransferService {
       const transferred = plan.pages.imports.settle(plan.pages.transfers);
       returnReferences(this.db);
       showSupersession(this.db, plan.supersession, nowIso());
+      writeVersions(this.db, plan);
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.

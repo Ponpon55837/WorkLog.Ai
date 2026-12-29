@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
+import { TIME_COLUMN_LIST, VERSIONED_TABLES, type ProjectDataExport } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -93,6 +93,8 @@ function comparable(bundle: ProjectDataExport): Rows {
   const tables = structuredClone(rowsOf(bundle));
   for (const project of tables.projects!) delete project.status;
   for (const audit of tables.knowledge_audit!) delete audit.sequence;
+  // Each database is the first to count the changes of a row, under its own code.
+  for (const table of VERSIONED_TABLES) for (const row of tables[table] ?? []) delete row.vv;
   // The version time of a Session: the upgrade keeps a content time that is not before `updated_at`, an import of an
   // older file takes none.
   for (const session of tables.sessions!) session.content_updated_at ??= session.updated_at;
