@@ -3,7 +3,7 @@
  * computer and of what the child rows of a request prove about it. Nothing else defines a level.
  *
  *   level(r)  = its status's in `REQUEST_STATUS_LEVELS`: -1 (elsewhere) < 0 (workable here) < 1 (ended) < 2 (completed)
- *   pi(r)     = the file's r as this computer holds it: workable becomes elsewhere, and its key becomes its own id
+ *   pi(r)     = the file's r as this computer holds it: workable becomes elsewhere, and its key becomes its address
  *   key(r)    = (level, rank, text)                    rank = completed_at for a completed one, else its version rank
  *   key(c)    = (rank, level of its request, text)     c = a review item, cleanup item or cleanup proposal
  *   merge     = max(local, pi(file)) by key: a total order, so commutative, associative and idempotent
@@ -23,6 +23,7 @@ import {
 } from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
 import { importedForm } from "./project-data-stored-lists.js";
+import { recordKeyOf } from "./record-key.js";
 import { versionRank } from "./version-rank.js";
 
 /** The request tables a file carries. Each has the status `elsewhere`. */
@@ -123,7 +124,7 @@ function requestFromFile(table: CarriedRequestTable, row: ProjectDataRow): Proje
   const derived: readonly string[] = REQUEST_DERIVED_FIELDS[table];
   return {
     ...row,
-    ...(derived.includes("idempotency_key") ? { idempotency_key: row.id! } : {}),
+    ...(derived.includes("idempotency_key") ? { idempotency_key: recordKeyOf(String(row.id)) } : {}),
     ...(isWorkableStatus(table, String(row.status)) ? { status: "elsewhere" } : {}),
   };
 }

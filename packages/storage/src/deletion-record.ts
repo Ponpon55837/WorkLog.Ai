@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import { prepared } from "./prepared-statements.js";
 import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
 
 /**
@@ -191,6 +192,10 @@ export function takeBackProject(db: DatabaseSync, projectId: string): void {
 export function recordSessionKey(db: DatabaseSync, sessionId: string, projectId: string, key: string): void {
   const hash = createHash("sha256").update(`${projectId}\n${key}`).digest("hex");
   db.prepare("UPDATE deletion_record SET key_hash = ? WHERE tbl = 'sessions' AND id = ?").run(hash, sessionId);
+}
+
+export function isDeletedSession(db: DatabaseSync, sessionId: string): boolean {
+  return prepared(db, "SELECT 1 FROM deletion_record WHERE tbl = 'sessions' AND id = ?").get(sessionId) !== undefined;
 }
 
 /** The rows of a table with the values their emptied references had. */

@@ -2532,16 +2532,42 @@ export interface KnowledgeReviewHint {
 }
 
 /**
+ * The key a Session has where the key it was made under names another one, or was chosen on another computer:
+ * `record:<id>`. A finalize under it means that Session and makes none, so no caller may choose such a key for new work.
+ */
+export const RECORD_KEY_PREFIX = "record:";
+
+/** Why the key of a finalize does not say which record it is for. Nothing was written. */
+export const FINALIZE_KEY_QUESTIONS = ["which_record", "record_not_here", "record_deleted"] as const;
+export type FinalizeKeyQuestion = (typeof FINALIZE_KEY_QUESTIONS)[number];
+
+/** A Session the key was used for, with what tells one piece of work from another; `idempotencyKey` means it alone. */
+export interface FinalizeKeyCandidate {
+  sessionId: string;
+  idempotencyKey: string;
+  title: string;
+  /** The start of the summary. */
+  summary: string;
+  completedAt: string;
+  inProgress: boolean;
+  /** Made under this key on this computer, not brought in by an import. */
+  madeHere: boolean;
+}
+
+/**
  * `sessionId`, `existingSummary` and `suggestedTool` describe a Session of the same project. A key held by another project
  * carries none of them (nothing of that record is disclosed) and nothing is written. `cause: "unconfirmed"`: the record
  * keeps no print of its request (completed before prints, or imported), so whether the content is the same is unknown.
+ * `candidates` comes with `which_record`: the Sessions of the project the key was used for, the ones made here first,
+ * then the latest; `total` counts them all, and `deleted` the permanently deleted ones beside them.
  */
 export interface FinalizeIdempotencyConflictResult {
   outcome: "idempotency_conflict";
   idempotencyKey: string;
   sessionId?: string;
   existingSummary?: string;
-  cause?: "unconfirmed";
+  cause?: "unconfirmed" | FinalizeKeyQuestion;
+  candidates?: { items: FinalizeKeyCandidate[]; total: number; deleted: number };
   reason: string;
   suggestedTool?: "work_update_session_summary";
 }

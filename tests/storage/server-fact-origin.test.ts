@@ -272,7 +272,7 @@ describe("a start record completed in place keeps what nobody can place (#706 A3
     } as never);
     const db = handle(target.store);
     expect(origins(db, id, "startSource")).toEqual(["unverified"]);
-    expect(target.store.finalizeSession(complete(target.root, "imported-open"))).toMatchObject({
+    expect(target.store.finalizeSession(complete(target.root, `record:${id}`))).toMatchObject({
       outcome: "finalized",
     });
     expect(origins(db, id, "startSource")).toEqual(["unverified"]);

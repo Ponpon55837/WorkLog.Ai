@@ -150,6 +150,7 @@ import type {
   ProjectIdSkippedResult,
   FinalizeLinkRefusal,
   FinalizeSessionInput,
+  FinalizeIdempotencyConflictResult,
   FinalizeSessionResult,
   GrantedProject,
   GitSummary,
@@ -330,11 +331,13 @@ import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
+import { keyQuestionAnswer, meaningOfKey, recordToWrite, sessionsUnderKey } from "./session-key.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
 import {
   admitting,
   type Admission,
+  type Holds,
   EVERY_PROJECT,
   forFolder,
   forProject,
@@ -525,8 +528,7 @@ import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./ch
 import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { readPairLink } from "./session-link-merge.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
@@ -693,6 +695,12 @@ function handoffRequest(
   return { input, context: candidate.recordedDate ? {} : { inferredCompletedAt: candidate.completedAt } };
 }
 
+/** The Session a handoff already is, as the finalize that would import it answers; undefined when it made one. */
+function importedBefore(result: FinalizeSessionResult): string | undefined {
+  if (result.outcome === "finalized") return result.duplicate ? result.session.id : undefined;
+  return result.outcome === "idempotency_conflict" ? result.candidates?.items[0]?.sessionId : undefined;
+}
+
 function toHandoffPreviewItem(
   candidate: HandoffImportCandidate,
   existingSession?: WorkSessionRecord,
@@ -785,8 +793,8 @@ function maskedSummary(summary: string | null | undefined): ReturnType<typeof re
   return summary?.trim() ? redactText(wellFormed(summary.trim())) : undefined;
 }
 
-/** The record a finalize key holds in its project, if it holds one. */
-type StandingCall = ReturnType<SessionRepository["getByIdempotencyKeyWithCall"]>;
+/** The record a finalize call is for, if there is one. */
+type StandingCall = ReturnType<SessionRepository["getByIdWithCall"]>;
 
 const summaryAsCompared = (summary: string | null | undefined) => maskedSummary(summary)?.value || undefined;
 
@@ -1528,10 +1536,7 @@ export class WorkIntelligenceStore {
     const items = discovery.candidates.map((candidate) => {
       const existing =
         candidate.decision === "eligible" || candidate.reason === "invalid_date"
-          ? this.sessions.getByIdempotencyKeyWithCall(
-              handoffImportIdempotencyKey(project.id, candidate.sourcePath),
-              project.id,
-            )
+          ? this.importedHandoff(project.id, candidate.sourcePath)
           : undefined;
       // Only a record that holds a print can say the file changed. The verdict on a completed record without
       // one is never "replay", so without the print condition every such record would read as changed.
@@ -1556,6 +1561,12 @@ export class WorkIntelligenceStore {
       totals: countHandoffPreviewItems(items),
     };
     return { decision, project, root, discovery, candidates: discovery.candidates, items, preview };
+  }
+
+  /** The Session a handoff file was imported as, on this computer or, before a project import, on another one. */
+  private importedHandoff(projectId: string, sourcePath: string): StandingCall {
+    const [latest] = sessionsUnderKey(this.db, projectId, handoffImportIdempotencyKey(projectId, sourcePath));
+    return latest && this.sessions.getByIdWithCall(latest.id);
   }
 
   public previewHandoffImport(options: HandoffImportOptions): HandoffImportPreviewResult {
@@ -1652,21 +1663,22 @@ export class WorkIntelligenceStore {
         try {
           if ("failure" in handoff) throw handoff.failure;
           const result = this.finalizeSession(handoff.input, handoff.context, handoff.observed);
-          if (result.outcome !== "finalized") {
-            positions.failures.push(places);
-            failures.push({
-              sourcePath: item.sourcePath,
-              reason: "import_failed",
-              detail: result.reason,
-            });
-          } else if (result.duplicate) {
+          const existingSessionId = importedBefore(result);
+          if (existingSessionId !== undefined) {
             positions.skipped.push(places);
             skipped.push({
               ...item,
               decision: "already_imported",
               reason: "already_imported",
-              existingSessionId: result.session.id,
+              existingSessionId,
               detail: "This handoff was imported by another retry while the batch was running.",
+            });
+          } else if (result.outcome !== "finalized") {
+            positions.failures.push(places);
+            failures.push({
+              sourcePath: item.sourcePath,
+              reason: "import_failed",
+              detail: result.reason,
             });
           } else {
             positions.imported.push(places);
@@ -2013,10 +2025,6 @@ export class WorkIntelligenceStore {
   }
 
   /** Every caller in the product passes the project; omitting it (tests, diagnostics) matches the key across projects. */
-  public getSessionByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
-    return this.sessions.getByIdempotencyKey(idempotencyKey, projectId);
-  }
-
   public getSessionById(sessionId: string): WorkSessionRecord | undefined {
     return this.sessions.getById(sessionId);
   }
@@ -2673,14 +2681,9 @@ export class WorkIntelligenceStore {
     // Git is asked only in a checkout the request is confirmed to name, and only its own git dir is believed.
     const scope = confirmedScope(standing);
     if (!scope) return undefined;
-    const existing = this.db
-      .prepare(
-        `SELECT s.id, s.checkout, ${SESSION_VERIFICATION_SQL("s")} AS status FROM ${SESSION_BY_KEY}
-         WHERE s.idempotency_key = ? AND s.project_id = ?`,
-      )
-      .get(input.idempotencyKey, decision.project.id) as
-      { id: string; checkout: string | null; status: string } | undefined;
-    if (existing && existing.status !== "in_progress") return undefined;
+    const written = recordToWrite(this.db, decision.project.id, input.idempotencyKey);
+    if (!written) return undefined;
+    const { existing } = written;
     // The start's base is lent only to the folder it was taken in, on this machine and this database, and the one the
     // caller remembers only in the checkout it was read in and while the project's row still says what it said then.
     const lent = existing && this.lendsSegmentBase(existing.id, decision.project.id, existing.checkout, standing);
@@ -2768,13 +2771,9 @@ export class WorkIntelligenceStore {
     const rootPath = standing.root;
     const startRecord = input.verification?.status === "in_progress";
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
-    const existing = this.db
-      .prepare(
-        `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status FROM ${SESSION_BY_KEY}
-         WHERE s.idempotency_key = ? AND s.project_id = ?`,
-      )
-      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string } | undefined;
-    if (existing && existing.status !== "in_progress") return undefined;
+    const written = recordToWrite(this.db, decision.project.id, input.idempotencyKey);
+    if (!written) return undefined;
+    const { existing } = written;
     const stored = existing ? readBaselineFingerprint(this.db, existing.id) : undefined;
     if (startRecord ? stored : !stored) return undefined;
 
@@ -2830,12 +2829,10 @@ export class WorkIntelligenceStore {
     // a call already made. Only the first two store Git facts, and resolving a commit prefix asks the repository, whose
     // state today is not the state when the record was made. So a repeat is told before anything asks the repository
     // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
-    // A key another project holds is a refusal by the store, which the write transaction decides.
-    const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
-    const verdict = this.callVerdict(fingerprint, before);
-    const answeredFromStore = verdict === "replay" || verdict === "differs";
+    // A key that is a question, or that another project holds, is a refusal, which the write transaction decides.
+    const writes = this.callWrites(input.idempotencyKey, project.id, fingerprint);
     const completionGiven = Boolean(input.completedAt ?? context.inferredCompletedAt);
-    const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, completionGiven);
+    const gitRead = !writes ? undefined : this.readGit(standing, input.git, completionGiven);
     return { decision, project, standing, paths, fingerprint, capturedHandoff, gitRead };
   }
 
@@ -2928,10 +2925,7 @@ export class WorkIntelligenceStore {
     ];
 
     // Git ran since the gate: whether the project still takes this write is asked before anything else.
-    const admit = () =>
-      admitting(this.db, forFolder(decision), () =>
-        this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id),
-      );
+    const admit = () => this.admitCall(decision, input.idempotencyKey, fingerprint);
     const replay = ({ read }: { read: StandingCall }) => this.repeatedCall(input, text, observed, read);
     const result = writeAdmitted(this.db, admit, replay, ({ holds, read: stored }): FinalizeSessionResult => {
       // Past those answers a record under the key is a start record, which this call completes in place.
@@ -3368,7 +3362,7 @@ export class WorkIntelligenceStore {
           }),
         },
       });
-      const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
+      const session = this.sessions.getById(sessionId);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");
       }
@@ -3834,6 +3828,33 @@ export class WorkIntelligenceStore {
       prepared(this.db, "UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(cell, sessionId);
     }
     return readFinalizeCell(cell).entry!;
+  }
+
+  /** The project asked and the call's key read, under the write's lock: a key that is a question is refused there. */
+  private admitCall(
+    decision: AllowedDecision,
+    idempotencyKey: string,
+    fingerprint: string,
+  ): Admission<
+    { readonly holds: Holds; readonly read: StandingCall },
+    SkippedResult | FinalizeIdempotencyConflictResult
+  > {
+    const gate = admitting(this.db, forFolder(decision), () =>
+      meaningOfKey(this.db, decision.project.id, idempotencyKey, fingerprint),
+    );
+    if ("refused" in gate) return gate;
+    const { holds, read: meant } = gate.found;
+    if (!meant) return { found: { holds, read: undefined } };
+    if ("question" in meant) return { refused: keyQuestionAnswer(idempotencyKey, meant.question) };
+    return { found: { holds, read: this.sessions.getByIdWithCall(meant.id) } };
+  }
+
+  /** Whether the call makes a record or completes a start record, as the database says before the write. */
+  private callWrites(idempotencyKey: string, projectId: string, fingerprint: string): boolean {
+    const meant = meaningOfKey(this.db, projectId, idempotencyKey, fingerprint);
+    if (!meant) return true;
+    if ("question" in meant) return false;
+    return this.callVerdict(fingerprint, this.sessions.storedCallOf(meant.id)) === "rewrite";
   }
 
   /** What the request of a handoff file is to the record already imported from it. */

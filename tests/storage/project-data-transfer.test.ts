@@ -1611,7 +1611,7 @@ describe("portable project data transfer", () => {
     expect(destination.getSessionById(source.sessionIds[0])?.projectId).toBe(existingProject.id);
   });
 
-  it("reports ID and idempotency-key conflicts without overwriting existing rows", () => {
+  it("reports a row whose content differs as a conflict, and takes one whose key is taken in under its address", () => {
     const source = createSource();
     const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const targetRoot = join(source.root, "conflict.sqlite");
@@ -1640,12 +1640,25 @@ describe("portable project data transfer", () => {
     }
 
     const preview = destination.previewProjectDataImport({ bundle });
-    expect(preview.conflicts.sessions).toBe(2);
+    const { id: arriving, idempotency_key: taken } = bundle.tables.sessions[1]!;
+    expect(preview.conflicts.sessions).toBe(1);
+    expect(preview.additions.sessions).toBe(1);
     expect(preview.conflictDetails.map((item) => item.reason)).toContain("相同 ID 的既有資料內容不同。");
-    expect(preview.conflictDetails.map((item) => item.reason)).toContain("唯一識別值已被另一筆資料使用。");
     destination.importProjectData({ bundle });
     expect(destination.getSessionById(String(bundle.tables.sessions[0]?.id ?? ""))?.summary).toBe(
       "不同內容的既有 Session",
+    );
+    expect(
+      destination.databaseHandle
+        .prepare(
+          "SELECT id, idempotency_key AS key, first_idempotency_key AS first FROM sessions WHERE id <> ? ORDER BY 1",
+        )
+        .all(String(bundle.tables.sessions[0]!.id)),
+    ).toEqual(
+      [
+        { id: "other-session-id", key: taken, first: null },
+        { id: arriving, key: `record:${arriving}`, first: taken },
+      ].sort((left, right) => (String(left.id) < String(right.id) ? -1 : 1)),
     );
   });
 

@@ -1,7 +1,11 @@
 // Two computers that hold one project and used one idempotency key each on their own (#659).
 import { mkdirSync } from "node:fs";
-import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataExport, ProjectDataImportStrategy, ProjectDataTable } from "../../packages/core/src/index.js";
+import type {
+  FinalizeSessionResult,
+  ProjectDataExport,
+  ProjectDataImportStrategy,
+  ProjectDataTable,
+} from "../../packages/core/src/index.js";
 import { at, fixture, type Fixture } from "./repro-fixture.js";
 
 export const KEY = "issue-42";
@@ -18,8 +22,6 @@ const PARTS = {
   work_events: "session_id",
   raw_snapshots: "session_id",
 } as const satisfies Partial<Record<ProjectDataTable, string>>;
-
-export const NO_PARTS = Object.fromEntries(Object.keys(PARTS).map((table) => [table, 0]));
 
 const ARCHITECTURE = JSON.stringify({ version: 1, nodes: [{ id: "hive", label: "Hive" }], edges: [] });
 
@@ -47,10 +49,15 @@ export function nextComputer(from: Computer): Computer {
   return { f, id: from.id, root, shared: from.shared };
 }
 
-export function finalizeUnderKey(on: Computer, text: string, status: "passed" | "in_progress" = "passed") {
+export function finalizeUnderKey(
+  on: Computer,
+  text: string,
+  status: "passed" | "in_progress" = "passed",
+  idempotencyKey = KEY,
+): FinalizeSessionResult {
   return on.f.store.finalizeSession({
     projectRoot: on.root,
-    idempotencyKey: KEY,
+    idempotencyKey,
     title: `Title ${text}`,
     summary: `Summary ${text}.`,
     completedAt: at(2),
@@ -70,10 +77,12 @@ export function finalizeUnderKey(on: Computer, text: string, status: "passed" | 
   });
 }
 
-export function finalizedId(result: ReturnType<typeof finalizeUnderKey>): string {
+export function finalizedId(result: FinalizeSessionResult): string {
   if (result.outcome !== "finalized") throw new Error(result.outcome);
   return result.session.id;
 }
+
+export const start = (on: Computer, text: string) => finalizedId(finalizeUnderKey(on, text, "in_progress"));
 
 /** A finished Session under KEY with a row in every table of PARTS. */
 export function record(on: Computer, text: string): string {
@@ -128,41 +137,4 @@ export function bringIn(
   const preview = into.f.store.previewProjectDataImport(request);
   into.f.store.importProjectData(request);
   return preview;
-}
-
-/** The tables whose key a file brings, with what a key is unique in beside itself. */
-const KEYED = {
-  sessions: undefined,
-  knowledge: "project_id",
-  session_summary_updates: undefined,
-  session_work_summary_updates: undefined,
-  knowledge_page_versions: "page_id",
-  session_diagrams: "session_id",
-  agent_review_submissions: "request_id",
-  outstanding_cleanup_submissions: "request_id",
-} as const satisfies Partial<Record<ProjectDataTable, string | undefined>>;
-
-/**
- * What a row's key becomes when it arrives. The import has no such step today, so the tests change the file instead,
- * which leaves every other rule of the import as the product has it.
- *
- *   yield    key' = key here, if the row is here; the file's key, if no row here holds it; else the row's id
- *   own id   key' = key here, if the row is here; else the row's id
- *   blind id key' = the row's id, also for a row that is here
- */
-export type KeyRule = "yield" | "own id" | "blind id";
-
-export function arriving(db: DatabaseSync, bundle: ProjectDataExport, rule: KeyRule): ProjectDataExport {
-  const changed = structuredClone(bundle);
-  for (const [table, scope] of Object.entries(KEYED) as Array<[keyof typeof KEYED, string | undefined]>) {
-    const here = db.prepare(`SELECT idempotency_key AS key FROM ${table} WHERE id = ?`);
-    const holder = db.prepare(`SELECT 1 FROM ${table} WHERE idempotency_key = ?${scope ? ` AND ${scope} = ?` : ""}`);
-    for (const row of changed.tables[table]) {
-      const current = rule === "blind id" ? undefined : (here.get(row.id as string) as { key: string } | undefined);
-      const scoped = [row.idempotency_key, ...(scope ? [row[scope]] : [])] as string[];
-      const free = rule === "yield" && holder.get(...scoped) === undefined;
-      row.idempotency_key = current?.key ?? (free ? row.idempotency_key! : row.id!);
-    }
-  }
-  return changed;
 }

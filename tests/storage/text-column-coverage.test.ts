@@ -85,6 +85,7 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "session_work_summary_updates.idempotency_key",
     "sessions.external_session_id",
     "sessions.idempotency_key",
+    "sessions.first_idempotency_key",
   ],
   "a code, date, calendar or counts the server writes from fixed values": [
     "agent_read_audit.tool",

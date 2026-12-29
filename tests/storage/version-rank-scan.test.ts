@@ -111,6 +111,7 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts ${table} $": [UPGRADE],
   "schema-migrations.ts ${table} change_seq": [UPGRADE],
   "schema-migrations.ts sessions change_seq": [UPGRADE],
+  "schema-migrations.ts sessions first_idempotency_key": [LOCAL],
   "schema-migrations.ts sessions started_at": [UPGRADE],
   "schema-migrations.ts sessions updated_at": [UPGRADE],
   "schema-migrations.ts sessions changed_files_confirmed": [UPGRADE],

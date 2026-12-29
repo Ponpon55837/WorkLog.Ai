@@ -275,7 +275,13 @@ describe("undoing migration 68", () => {
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited', commit_sha = 'abc1234', git_branch = 'main' WHERE id = 's2'");
     const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
-      ({ checkout, request_fingerprint: _fingerprint, content_seq: _content, ...row }) => {
+      ({
+        checkout,
+        request_fingerprint: _fingerprint,
+        content_seq: _content,
+        first_idempotency_key: _first,
+        ...row
+      }) => {
         expect(checkout).toBeNull();
         return row;
       },

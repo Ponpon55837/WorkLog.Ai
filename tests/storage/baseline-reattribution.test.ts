@@ -508,8 +508,8 @@ describe("baseline paths re-edited during the work", () => {
   it("removes the fingerprint when the start record is completed through a metadata update", async () => {
     const { root, start, store, events } = setup();
     dirtyBaseline(root);
-    const startInput = await start(["src/a.ts"]);
-    const session = store.getSessionByIdempotencyKey(startInput.idempotencyKey)!;
+    await start(["src/a.ts"]);
+    const session = store.listSessions({})[0]!;
     expect(events(session.id).some((event) => event.details?.field === "baselineFingerprint")).toBe(true);
 
     store.updateSessionMetadata({ sessionId: session.id, verification: { status: "passed" } });

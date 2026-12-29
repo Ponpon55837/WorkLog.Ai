@@ -1,6 +1,10 @@
 import {
+  clipToJsonWidth,
+  FINALIZE_KEY_QUESTIONS,
   VERIFICATION_STATUSES,
+  type FinalizeIdempotencyConflictResult,
   type FinalizeItemReason,
+  type FinalizeKeyQuestion,
   type FinalizeReferenceReason,
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
@@ -9,6 +13,7 @@ import {
   type SessionLinkRelation,
   type TransientNextStepCategory,
   KEY_CONFLICT_CAUSES,
+  RECORD_KEY_PREFIX,
   type FinalizeRejectionField,
 } from "@work-intelligence/core";
 import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
@@ -80,9 +85,8 @@ const NEXT_ACTIONS = {
     'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
   summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace } with all five sections",
   verification_gaps_missing:
-    "passed but the text names unverified scope: resend verification whole with gaps via work_update_session_metadata",
-  gaps_without_next_steps:
-    "gaps recorded but nextSteps empty: work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
+    "the text names unverified scope: resend verification whole with gaps via work_update_session_metadata",
+  gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
     "work_get_knowledge_page_context with reviewOnly: true (slugs: pendingRequests.knowledgePages of work_get_context)",
 } as const;
@@ -94,12 +98,12 @@ const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_step
 /** What each non-zero `counts` key says, for the same table; the detail is one read away. */
 const COUNT_MEANINGS = {
   redacted: "values masked",
-  notNeeded: "own pending items closed as not_needed",
-  timestampWarnings: "times not applied or unusual; compare startedAt and completedAt in work_get_session",
-  changeStatusMissing: "changed files without a status now",
+  notNeeded: "pending items closed as not_needed",
+  timestampWarnings: "times not applied or unusual: see work_get_session",
+  changeStatusMissing: "changed files without a status",
   serverObservedChanges: "statuses the server added from Git",
   baselineExcluded: "baseline paths left out",
-  baselineReattributed: "baseline paths kept: you edited them again",
+  baselineReattributed: "baseline paths you edited again",
   privateTagsUnclosed: "opening <private> tags saved as text (private-content guide)",
   privateTagsStray: "closing <private> tags as text",
 } as const;
@@ -127,6 +131,14 @@ const GIT_OMITTED = {
   },
 } as const satisfies { tool: string; send: string; causes: Record<GitOmittedCode, string> };
 export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCode[];
+
+/** What to do about a key that does not say which record a finalize is for: nothing was written. */
+const KEY_QUESTION_ACTIONS = {
+  which_record:
+    "`candidates` used this key too (madeHere: on this computer). One is this same work: finalize again with its idempotencyKey; none is: a new key",
+  record_not_here: "not on this computer: ask the user to import the other computer's file; new work: your own key",
+  record_deleted: "the user deleted it for good: do not record it again; other work: a new key",
+} as const satisfies Record<FinalizeKeyQuestion, string>;
 
 const ONE_LIST = "an id is in both lists of its kind: keep it in one";
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
@@ -171,26 +183,25 @@ type CodeOf<List extends LeftOutList, Entry = LeftOut> = Entry extends LeftOut
 type BlockedCode<List extends LeftOutList> = Exclude<CodeOf<List>, "both_lists" | "no_next_steps" | "not_saved">;
 
 const NOTHING_TO_DO = "nothing to do";
-const LEAVE_IT = `another project's, closed, voided or later item: ${NOTHING_TO_DO}`;
 const ITEM_ACTIONS = {
-  not_found: "not in this project: see work_list_outstanding_items",
-  other_project: LEAVE_IT,
-  not_pending: LEAVE_IT,
-  source_voided: LEAVE_IT,
+  not_found: "see work_list_outstanding_items",
+  other_project: NOTHING_TO_DO,
+  not_pending: NOTHING_TO_DO,
+  source_voided: NOTHING_TO_DO,
   held_by_cleanup:
-    "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
-  not_earlier: LEAVE_IT,
+    "answer its request (requestId) via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
+  not_earlier: NOTHING_TO_DO,
 } as const satisfies Record<BlockedCode<"resolvedOutstandingItemIds">, string>;
-const LEAVE_LINK = "leave it; if the user asks, work_link_sessions changes it";
+const LEAVE_LINK = "leave it unless the user asks: work_link_sessions";
 const LINK_ACTIONS = {
   same_session: NOTHING_TO_DO,
-  related_not_found: "find it with work_list_sessions, then work_link_sessions",
+  related_not_found: "see work_list_sessions, then work_link_sessions",
   related_not_tracked: NOTHING_TO_DO,
   removed_by_person: LEAVE_LINK,
   linked_otherwise: LEAVE_LINK,
 } as const satisfies Record<BlockedCode<"parentSessionId">, string>;
 const KNOWLEDGE_ACTIONS = {
-  not_found: "not in this project: see work_search_knowledge",
+  not_found: "see work_search_knowledge",
   already_corrected: NOTHING_TO_DO,
 } as const satisfies Record<BlockedCode<"appliedKnowledgeIds">, string>;
 
@@ -291,11 +302,12 @@ const SHAPES = {
   },
   idempotency_conflict: {
     outcome: oneOf("idempotency_conflict"),
-    cause: oneOf(...KEY_CONFLICT_CAUSES, "key_held_elsewhere"),
+    cause: oneOf(...KEY_CONFLICT_CAUSES, "key_held_elsewhere", ...FINALIZE_KEY_QUESTIONS),
     sessionId: ID,
     sessionIdOmitted: oneOf("too_wide"),
     suggestedTool: oneOf("work_update_session_summary"),
     server: SERVER,
+    candidates: LIST,
   },
   rejected: {
     outcome: oneOf("rejected"),
@@ -319,6 +331,14 @@ export const NEXT_STEP_CATEGORIES = everyCode<TransientNextStepCategory>({
 
 /** The widest item of each list (JSON text). */
 const ITEMS = {
+  candidates: {
+    idempotencyKey: { width: ID.width + RECORD_KEY_PREFIX.length },
+    title: { width: 72 },
+    summary: { width: 110 },
+    completedAt: INSTANT,
+    inProgress: TRUE,
+    madeHere: TRUE,
+  },
   unresolved: {
     id: ID,
     index: COUNT,
@@ -367,15 +387,17 @@ function actionLines(actions: Readonly<Record<string, string>>): string[] {
  * Generated from the same tables the receipt is written from, so a code cannot exist without its line.
  */
 export const FINALIZE_RECEIPT_GUIDE = [
-  "Receipt `next` codes:",
+  "`next` codes:",
   ...NEXT_CODES.map((code) => `- ${code}: ${NEXT_ACTIONS[code]}`),
-  "Receipt `counts` (when above 0):",
+  "`counts`:",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
-  `Receipt \`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
+  `\`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
-  "A `rejected` code (fix, then resend with the same idempotencyKey):",
+  "A `rejected` code (fix, then resend, same key):",
   ...actionLines(REJECTION_ACTIONS),
+  "An `idempotency_conflict` about the key itself:",
+  ...actionLines(KEY_QUESTION_ACTIONS),
   "`unresolved`: ids you sent, not done, by `list` (your argument; index: place in it) and `code`.",
   "- not_saved: call its `tool` now with this sessionId and the id (same list, or relatedSessionId with its `relation`)",
   ...[...new Set(Object.values(UNRESOLVED_ACTIONS))].flatMap((actions) => [
@@ -617,6 +639,47 @@ function finalizedReceipt(
   return receipt.value;
 }
 
+/** What a key conflict is about. A key held by another project names no Session: nothing of that record is disclosed. */
+function conflictCause({ cause, sessionId }: FinalizeIdempotencyConflictResult): string {
+  return cause ?? (sessionId === undefined ? "key_held_elsewhere" : "content_differs");
+}
+
+function keyConflictReceipt(
+  result: FinalizeIdempotencyConflictResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(SHAPES.idempotency_conflict);
+  receipt.put("outcome", "idempotency_conflict");
+  receipt.put("cause", conflictCause(result));
+  if (result.sessionId !== undefined) {
+    const id = within(result.sessionId, ID);
+    receipt.put("sessionId", id);
+    if (!id) receipt.put("sessionIdOmitted", "too_wide");
+  }
+  receipt.put("suggestedTool", result.suggestedTool);
+  putServer(receipt, around.server);
+  const { items = [], total = 0 } = result.candidates ?? {};
+  // A key that does not fit names nothing the Agent could send: its record is counted, not shown.
+  const candidates = items.flatMap((item): Candidate[] => {
+    const idempotencyKey = within(item.idempotencyKey, ITEMS.candidates.idempotencyKey);
+    if (!idempotencyKey) return [];
+    return [
+      {
+        idempotencyKey,
+        title: clipToJsonWidth(item.title, ITEMS.candidates.title.width).text,
+        summary: clipToJsonWidth(item.summary, ITEMS.candidates.summary.width).text,
+        completedAt: instant(item.completedAt),
+        ...(item.inProgress ? { inProgress: true as const } : {}),
+        ...(item.madeHere ? { madeHere: true as const } : {}),
+      },
+    ];
+  });
+  fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - JSON.stringify(receipt.value).length, [
+    { key: "candidates", candidates, uncounted: total - candidates.length },
+  ]);
+  return receipt.value;
+}
+
 /**
  * The finalize receipt: one bounded value, the same in the text block and in structuredContent. It says what happened
  * (written, repeated, refused, skipped), which Session, the confirmed facts, and what the next step needs, as codes,
@@ -630,20 +693,7 @@ export function toFinalizeReceipt(
 ): Record<string, unknown> {
   if (result.outcome === "finalized") return finalizedReceipt(input, result, around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
-  if (result.outcome === "idempotency_conflict") {
-    const receipt = new Receipt(SHAPES.idempotency_conflict);
-    receipt.put("outcome", "idempotency_conflict");
-    // A key held by another project names no Session: nothing of that record is disclosed.
-    receipt.put("cause", result.sessionId === undefined ? "key_held_elsewhere" : (result.cause ?? "content_differs"));
-    if (result.sessionId !== undefined) {
-      const id = within(result.sessionId, ID);
-      receipt.put("sessionId", id);
-      if (!id) receipt.put("sessionIdOmitted", "too_wide");
-    }
-    receipt.put("suggestedTool", result.suggestedTool);
-    putServer(receipt, around.server);
-    return receipt.value;
-  }
+  if (result.outcome === "idempotency_conflict") return keyConflictReceipt(result, around);
   if (result.outcome === "private_selection_rejected") {
     const receipt = new Receipt(SHAPES.private_selection_rejected);
     receipt.put("outcome", "private_selection_rejected");

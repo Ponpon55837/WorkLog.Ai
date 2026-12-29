@@ -1,12 +1,12 @@
-// Two computers used one idempotency key for two Sessions: what an import does with them today (#659).
+// Two computers used one idempotency key for two Sessions: an import leaves both, whole (#659).
 import { afterAll, describe, expect, it } from "vitest";
 import { at } from "../helpers/repro-fixture.js";
 import {
   bringIn,
   exportOf,
+  finalizeUnderKey,
   firstComputer,
   nextComputer,
-  NO_PARTS,
   partsOf,
   record,
   type Computer,
@@ -39,8 +39,8 @@ function holders(content: (typeof CASES)[number]): [Computer, Computer] {
   return [a, { f: b.f, ...project, shared }];
 }
 
-describe("today: two Sessions under one key", () => {
-  it.each(CELLS)("%s, %s, %s, %s: the arriving one is left out", (...cell) => {
+describe("two Sessions under one key", () => {
+  it.each(CELLS)("%s, %s, %s, %s: both stand whole, and a call sent again makes no third", (...cell) => {
     const [content, direction, strategy, scope] = cell;
     const [a, b] = holders(content);
     const idA = record(a, "one");
@@ -57,13 +57,14 @@ describe("today: two Sessions under one key", () => {
     const groups = preview.conflictGroups.map((g) => `${g.table}×${g.count} ${g.category}「${g.reason}」`);
     report.push([cell.join(", "), `in ${sum(arrived)}/${sum(sent)}`, sum(preview.conflicts), ...groups].join(" | "));
     expect(Object.values(sent)).not.toContain(0);
-    expect(arrived).toEqual(NO_PARTS);
+    expect(arrived).toEqual(sent);
     expect(partsOf(into, held)).toEqual(before);
-    expect(preview.conflictDetails).toContainEqual({
-      table: "sessions",
-      id: coming,
-      category: "unique",
-      reason: "唯一識別值已被另一筆資料使用。",
-    });
+    expect(preview.conflictGroups).toEqual([]);
+
+    const count = () => into.f.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()!.n;
+    const sessions = count();
+    const own = content !== "same content" && into === b ? "two" : "one";
+    expect(finalizeUnderKey(into, own)).toMatchObject({ duplicate: true, session: { id: held } });
+    expect(count()).toBe(sessions);
   });
 });

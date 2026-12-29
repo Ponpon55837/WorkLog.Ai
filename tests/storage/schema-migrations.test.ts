@@ -297,6 +297,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (91, 'deletion-record', 'fixture')",
   ).run();
+  // Migration 92 rewrites the triggers of 85, which these stubs lack; first-key-migration.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (92, 'first-idempotency-key', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

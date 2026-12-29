@@ -92,7 +92,7 @@ import {
   settleLinks,
   writeLink,
 } from "./session-link-merge.js";
-import { keepKeyHere, takeFreeKey } from "./import-keys.js";
+import { keepKeyHere, giveKey } from "./import-keys.js";
 import { importForks } from "./knowledge-forks.js";
 import {
   convertFileReports,
@@ -111,7 +111,7 @@ import {
   KNOWLEDGE_CITATION_RULE_COLUMNS,
 } from "./knowledge-own-session.js";
 import { archiveKnowledge, withdrawConventionsInDoubt, supersededKnowledge } from "./knowledge-service.js";
-import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
+import { SESSION_COLUMN_CLASSES } from "./schema-migrations.js";
 import { sameDecisions } from "./session-content-time.js";
 import {
   SESSION_UNCOMPARED_COLUMNS,
@@ -835,7 +835,7 @@ function sameComparableColumns(
 
 /** Exported Session columns that say what a page is written from (the classes `content_seq` is generated from). */
 const PAGE_SOURCE_COLUMNS = projectDataExportTableColumns.sessions.filter(
-  (column) => MIGRATION_77_SESSION_CLASSES[column as keyof typeof MIGRATION_77_SESSION_CLASSES] === "value",
+  (column) => SESSION_COLUMN_CLASSES[column as keyof typeof SESSION_COLUMN_CLASSES] === "value",
 );
 
 /**
@@ -2152,7 +2152,7 @@ function makePlan(
         continue;
       }
 
-      const taken = takeFreeKey(table, row, (keyed) =>
+      const taken = giveKey(table, row, (keyed) =>
         takenValueReason(db, table, keyed, plannedUniqueKeys[table], decisionSets.released),
       );
       if (taken) {
@@ -2550,8 +2550,14 @@ function rowValues(table: ProjectDataTable, row: ProjectDataRow, columns: readon
   });
 }
 
+/** The columns an added row is given: those of a file, and the ones the planner makes for this computer. */
+function insertedColumns(table: ProjectDataTable): readonly string[] {
+  const columns = projectDataExportTableColumns[table];
+  return table === "sessions" ? [...columns, "first_idempotency_key"] : columns;
+}
+
 function insertRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {
-  statement.run(...rowValues(table, hydrateRow(row), projectDataExportTableColumns[table]));
+  statement.run(...rowValues(table, hydrateRow(row), insertedColumns(table)));
 }
 
 function updatableColumns(table: ProjectDataTable): string[] {
@@ -2653,7 +2659,7 @@ function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: Transfe
 }
 
 function insertStatement(db: DatabaseSync, table: ProjectDataTable): InsertStatement {
-  const columns = projectDataExportTableColumns[table];
+  const columns = insertedColumns(table);
   const placeholders = columns.map(() => "?");
   const local = LOCAL_RECEIPT_COLUMNS[table];
   return db.prepare(

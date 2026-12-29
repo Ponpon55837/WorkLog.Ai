@@ -25,7 +25,7 @@ type FieldTable = {
  * The one list of what each exported column is. A column added to an exported table does not compile until it is
  * classified here; the tests hold the targets to the schema's foreign keys.
  *
- * This is about one row on two computers. `MIGRATION_77_SESSION_CLASSES` answers another question (which writes the
+ * This is about one row on two computers. `SESSION_COLUMN_CLASSES` answers another question (which writes the
  * readers of `sessions.content_seq` must see) and is frozen with its migration, so the two are not one list.
  *
  * @internal test-only
