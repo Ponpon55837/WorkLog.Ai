@@ -60,6 +60,21 @@ let home: string;
 let custom: string;
 let otherDatabase: string;
 
+/** Every text the Agent page draws for a state. */
+async function draw(state: AgentsState): Promise<(string | undefined)[]> {
+  const drawn: FakeNode[] = [];
+  const app = {
+    isConnected: false,
+    replaceChildren: (...nodes: FakeNode[]) => drawn.push(...nodes),
+    setAttribute: () => undefined,
+  };
+  const texts = (node: FakeNode): (string | undefined)[] => [node.text, ...node.children.flatMap(texts)];
+
+  mountAgents(app as never, () => undefined, { agentsGetState: async () => state } as unknown as RepairApi);
+  await vi.waitFor(() => expect(drawn.length).toBeGreaterThan(0));
+  return drawn.flatMap(texts);
+}
+
 /** A registration written by hand in the custom folder, on a database that is not the App's. */
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "wi-claude-folder-"));
@@ -147,7 +162,6 @@ describe("the App follows CLAUDE_CONFIG_DIR", () => {
 describe("the Agent card", () => {
   it("draws the moved-folder sentence", async () => {
     vi.useFakeTimers();
-    const drawn: FakeNode[] = [];
     const state = {
       locale: "en",
       launcherReady: true,
@@ -167,16 +181,30 @@ describe("the Agent card", () => {
         },
       ],
     } as unknown as AgentsState;
-    const app = {
-      isConnected: false,
-      replaceChildren: (...nodes: FakeNode[]) => drawn.push(...nodes),
-      setAttribute: () => undefined,
-    };
-    const texts = (node: FakeNode): (string | undefined)[] => [node.text, ...node.children.flatMap(texts)];
 
-    mountAgents(app as never, () => undefined, { agentsGetState: async () => state } as unknown as RepairApi);
-    await vi.waitFor(() => expect(drawn.length).toBeGreaterThan(0));
+    expect(await draw(state)).toContain("the moved-folder sentence");
+  });
+});
 
-    expect(drawn.flatMap(texts)).toContain("the moved-folder sentence");
+describe("the Agent page with a unit left alone", () => {
+  it("says how many were written and kept, and lists each kept unit with its reason", async () => {
+    vi.useFakeTimers();
+    const kept = (label: string) => [{ label, reasons: [`${label} reason`] }];
+    const state = {
+      locale: "en",
+      launcherReady: true,
+      busy: false,
+      undoAvailable: false,
+      selfTest: { outcome: "not-run" },
+      result: { kind: "applied", changed: 4, kept: kept("written-over") },
+      preview: { id: "p", mode: "install", adopt: false, files: [], conflicts: [], kept: kept("still-previewed") },
+      cards: [],
+    } as unknown as AgentsState;
+
+    const drawn = await draw(state);
+
+    expect(drawn).toContain("Wrote 4 item(s); 1 item(s) left untouched. Restart the Agents.");
+    expect(drawn).toContain("written-over — written-over reason");
+    expect(drawn).toContain("still-previewed — still-previewed reason");
   });
 });
