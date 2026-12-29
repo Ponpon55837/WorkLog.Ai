@@ -292,7 +292,8 @@ process.send("ready");
     writeFileSync(
       starts,
       `import { fork } from "node:child_process";
-const outlives = fork(${JSON.stringify(outlives)}, [], { stdio: ["ignore", "inherit", "pipe", "ipc"], execArgv: [] });
+// Detached, or Windows ends it together with the process that started it.
+const outlives = fork(${JSON.stringify(outlives)}, [], { stdio: ["ignore", "inherit", "pipe", "ipc"], execArgv: [], detached: true });
 outlives.once("message", () => process.send({ type: "started" }));
 `,
     );
