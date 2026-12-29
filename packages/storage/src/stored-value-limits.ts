@@ -118,8 +118,20 @@ export class StoredValueTooLargeError extends Error {
   }
 }
 
-const sizeIn = (list: readonly ProjectDataExcess[], one: ProjectDataExcess) =>
-  list.find((other) => other.column === one.column && other.limit === one.limit)?.size ?? 0;
+/**
+ * What a write left over a limit it was not already as far over, so a row an older version stored over a limit can still
+ * be read, edited and made smaller:
+ *
+ *   refuse(w) ⟺ ∃ x ∈ over(row'): size(x, row') > size(x, row)
+ */
+function grown(
+  before: readonly ProjectDataExcess[],
+  after: readonly ProjectDataExcess[],
+): ProjectDataExcess | undefined {
+  const held = (one: ProjectDataExcess) =>
+    before.find((other) => other.column === one.column && other.limit === one.limit)?.size ?? 0;
+  return after.find((excess) => excess.size > held(excess));
+}
 
 /** The limit `after` is over by more than `before`, the same row until now. */
 export function grownExcess(
@@ -127,8 +139,7 @@ export function grownExcess(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>,
 ): ProjectDataExcess | undefined {
-  const held = projectDataRowExcess(table, before);
-  return projectDataRowExcess(table, after).find((excess) => excess.size > sizeIn(held, excess));
+  return grown(projectDataRowExcess(table, before), projectDataRowExcess(table, after));
 }
 
 function sessionRow(db: DatabaseSync, sessionId: string): Record<string, unknown> | undefined {
@@ -180,22 +191,17 @@ export function mayExceedLimits(values: Readonly<Record<string, unknown>>): bool
   return units > MAX_PROJECT_DATA_VALUE_LENGTH;
 }
 
-/**
- * Refuses a write that left the Session over a limit it was not already as far over, so a Session an older version
- * stored over a limit can still be read, edited and made smaller:
- *
- *   refuse(w) ⟺ ∃ x ∈ over(row'): size(x, row') > size(x, row)
- */
+/** Refuses a write that made the Session `grown`. */
 function refuseGrownSession(
   db: DatabaseSync,
   sessionId: string,
   before: readonly ProjectDataExcess[],
   remedy: OversizeRemedy = "session",
 ): void {
-  const grown = sessionExcess(db, sessionId).find((excess) => excess.size > sizeIn(before, excess));
-  if (!grown) return;
-  const field = grown.column === undefined ? undefined : (SESSION_FIELDS[grown.column] ?? grown.column);
-  throw new StoredValueTooLargeError(field, grown, remedy);
+  const excess = grown(before, sessionExcess(db, sessionId));
+  if (!excess) return;
+  const field = excess.column === undefined ? undefined : (SESSION_FIELDS[excess.column] ?? excess.column);
+  throw new StoredValueTooLargeError(field, excess, remedy);
 }
 
 /**
