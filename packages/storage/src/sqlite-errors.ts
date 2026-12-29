@@ -1,3 +1,4 @@
+import { LanguageError } from "@work-intelligence/shared/language-error";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 export type DatabaseUnavailableReason = "busy" | "read_only" | "disk_full";
@@ -87,11 +88,11 @@ const DISK_IO: ErrorClassifier = {
 };
 
 /** Another process announced a long write, and it did not end while the caller could wait. */
-export class LongWriteInProgressError extends Error {
+export class LongWriteInProgressError extends LanguageError {
   public readonly code = LONG_WRITE_CODE;
 
   public constructor(options?: ErrorOptions) {
-    super(UNAVAILABLE_TEXT.long_write["zh-TW"], options);
+    super(UNAVAILABLE_TEXT.long_write, options);
     this.name = "LongWriteInProgressError";
   }
 }

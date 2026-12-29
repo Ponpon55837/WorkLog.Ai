@@ -172,7 +172,9 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
   try {
     store = new WorkIntelligenceStore(databasePath, storeOptions);
   } catch (error) {
-    console.error(error instanceof DatabaseInitializationError ? error.message : TEXT.openFailed[language]());
+    console.error(
+      error instanceof DatabaseInitializationError ? error.describe(language) : TEXT.openFailed[language](),
+    );
     process.exitCode = 1;
     return failedStart(
       new StartApiError("store-open", "the database could not be opened", {

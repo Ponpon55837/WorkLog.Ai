@@ -186,7 +186,10 @@ export const REASON_TEXT = {
   },
 } as const satisfies Record<string, ReasonText>;
 
-/** The outcomes whose `reason` a service words. The reason of any other is a code, or text of a user or an Agent. */
+/**
+ * The outcomes whose `reason` a service words. The reason of any other is a code, or text of a user or an Agent.
+ * @internal test-only outside this file
+ */
 export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonText[]>> = {
   agent_review_not_needed: [REASON_TEXT.agentReviewNotNeeded],
   backup_unavailable: [REASON_TEXT.backupNotDeleted],

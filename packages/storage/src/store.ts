@@ -375,6 +375,7 @@ import {
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
+import { DATABASE_STOP } from "./database-error-text.js";
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
@@ -926,10 +927,7 @@ export class WorkIntelligenceStore {
       throw new Error("A read-only or existing-database WorkIntelligenceStore requires an existing database file.");
     }
     if (options.requireExistingDatabase && !existingOnly && databasePath !== ":memory:" && !existsSync(databasePath)) {
-      throw new DatabaseInitializationError(
-        "DATABASE_FILE_MISSING",
-        "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
-      );
+      throw new DatabaseInitializationError("DATABASE_FILE_MISSING", DATABASE_STOP.fileMissing);
     }
     const { lockTimeoutMs, upgradeFence } = options;
     const initialization = { lockTimeoutMs, upgradeFence };

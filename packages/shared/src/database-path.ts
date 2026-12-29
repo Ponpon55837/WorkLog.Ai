@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, posix, resolve, win32 } from "node:path";
 import { parseBackupName } from "./backup-name.js";
+import { LanguageError } from "./language-error.js";
 import { isProcessFrom, OWN_PROCESS_START, UNKNOWN_START } from "./process-start.js";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "./sqlite-side-files.js";
 
@@ -26,9 +27,10 @@ export function isDriveRelativePath(value: string, platform: NodeJS.Platform = p
 
 export function assertNotDriveRelativePath(value: string, platform: NodeJS.Platform = process.platform): void {
   if (!isDriveRelativePath(value, platform)) return;
-  throw new Error(
-    `WORK_INTELLIGENCE_DB 的值「${value.trim()}」是磁碟相對路徑，反斜線可能被 shell 吃掉了；請改用正斜線，或以引號包住完整絕對路徑。`,
-  );
+  throw new LanguageError({
+    "zh-TW": `WORK_INTELLIGENCE_DB 的值「${value.trim()}」是磁碟相對路徑，反斜線可能被 shell 吃掉了；請改用正斜線，或以引號包住完整絕對路徑。`,
+    "en-US": `The WORK_INTELLIGENCE_DB value "${value.trim()}" is a drive-relative path; the shell may have removed its backslashes. Use forward slashes, or put quotation marks around the full absolute path.`,
+  });
 }
 
 export function resolveDatabasePath(raw: string | undefined, options: ResolveDatabasePathOptions): string {

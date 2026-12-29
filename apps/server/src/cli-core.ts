@@ -41,6 +41,7 @@ import {
 import { commandName } from "@work-intelligence/shared";
 import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
+import { describeError } from "@work-intelligence/shared/language-error";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";
 import {
@@ -566,7 +567,7 @@ export async function runDatabaseCli(
     try {
       assertNodeSqliteSupported();
     } catch (error) {
-      printError(errorLine(error instanceof Error ? error.message : String(error)));
+      printError(errorLine(describeError(error, language)));
       return 1;
     }
   }
@@ -885,7 +886,7 @@ export async function runDatabaseCli(
     }
     return 0;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error, language);
     let diagnosis: string[] = [];
     if ((command === "maintain" || command === "redact") && isDatabaseInUseError(error)) {
       try {

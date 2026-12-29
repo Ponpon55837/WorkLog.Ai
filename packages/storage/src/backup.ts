@@ -44,8 +44,10 @@ import {
   stagingDirectoryNameFor,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import { LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
+import { DATABASE_STOP } from "./database-error-text.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { addsNoViolation, countViolations, foreignKeyViolations } from "./foreign-key-violations.js";
@@ -1165,8 +1167,6 @@ export function isBackupDue(
   return !latest || toLocalCalendarDate(latest.createdAt) !== toLocalCalendarDate(now);
 }
 
-const RESTORE_VERIFY_MESSAGE = "還原用的資料庫副本在升級後未通過完整性檢查；目前的資料庫沒有被取代。請改用其他備份檔。";
-
 export type RestoreDatabaseErrorCode =
   | "RESTORE_VERIFY_FAILED"
   | "RESTORE_SOURCE_MISSING"
@@ -1185,15 +1185,15 @@ export type RestoreDatabaseErrorCode =
  * Always raised before the current database is replaced, so nothing was lost when it is thrown. With `previousKeptAs`,
  * the current database could not be put back under its own name: it is whole, unchanged, under that name instead.
  */
-export class RestoreDatabaseError extends Error {
+export class RestoreDatabaseError extends LanguageError {
   public readonly previousKeptAs?: string;
 
   public constructor(
     public readonly code: RestoreDatabaseErrorCode,
-    message: string,
+    text: string | LanguageText,
     options?: ErrorOptions & { previousKeptAs?: string },
   ) {
-    super(message, options);
+    super(text, options);
     this.name = "RestoreDatabaseError";
     if (options?.previousKeptAs) this.previousKeptAs = options.previousKeptAs;
   }
@@ -1426,7 +1426,7 @@ function verifying<T>(check: () => T): T {
   try {
     return check();
   } catch (error) {
-    throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", RESTORE_VERIFY_MESSAGE, { cause: error });
+    throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", DATABASE_STOP.restoredCopyUnhealthy, { cause: error });
   }
 }
 
@@ -1443,7 +1443,7 @@ function assertRestoredCopyHealthy(db: DatabaseSync, before: ReadonlyMap<string,
     };
   });
   if (!intact || !addsNoViolation(before, after)) {
-    throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", RESTORE_VERIFY_MESSAGE);
+    throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", DATABASE_STOP.restoredCopyUnhealthy);
   }
   return countViolations(after);
 }
@@ -1551,7 +1551,7 @@ function stoppedAfterTakingAside(error: unknown, kept: string | undefined): unkn
   const name = keptName(kept);
   if (name === undefined || (error instanceof RestoreDatabaseError && error.previousKeptAs)) return error;
   if (error instanceof RestoreDatabaseError) {
-    return new RestoreDatabaseError(error.code, error.message, { cause: error.cause, previousKeptAs: name });
+    return new RestoreDatabaseError(error.code, error.text, { cause: error.cause, previousKeptAs: name });
   }
   return new RestoreDatabaseError(
     "RESTORE_FILES_LOCKED",
