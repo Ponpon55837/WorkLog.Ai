@@ -323,6 +323,54 @@ describe("MCP completeness contract", () => {
     expect(action).toMatch(/whole words.*voided/);
   });
 
+  it("names the search that finds a record by the words of a path too long to compare", async () => {
+    const { client, store, root } = await connect();
+    const db = (store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db;
+    const path = (area: string) => `src/quagga${area}/${"deep/".repeat(1_000)}lease.ts`;
+    const saved = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "long-path",
+      title: "Synthetic Session",
+      summary: "Fictional work.",
+      changedFiles: [],
+      verification: { status: "passed" },
+    });
+    if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
+    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(
+      JSON.stringify([path("session")]),
+      saved.session.id,
+    );
+    const recorded = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "long-reference",
+      kind: "gotcha",
+      title: "Synthetic rule",
+      body: "Fictional body.",
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    db.prepare("UPDATE knowledge SET references_json = ? WHERE id = ?").run(
+      JSON.stringify([path("knowledge")]),
+      recorded.knowledge.id,
+    );
+    const read = async (operation: string, args: Record<string, unknown>) =>
+      (await call(client, "work_read", operation, { projectRoot: root, ...args })).text;
+
+    for (const [area, id] of [
+      ["session", saved.session.id],
+      ["knowledge", recorded.knowledge.id],
+    ] as const) {
+      const folder = `src/quagga${area}`;
+      const skipped = await read("work_recall", { paths: [folder] });
+      expect(JSON.parse(skipped)).toMatchObject({
+        hits: [],
+        completeness: { unresumable: { window: "search.pathRowBytes" } },
+      });
+      const found = JSON.parse(await read("work_recall", { q: `quagga${area}` }));
+      expect(found.hits, area).toMatchObject([{ id }]);
+    }
+    expect(COMPLETENESS_WINDOW_ACTIONS["search.pathRowBytes"]).toMatch(/words of the path.*work_recall/);
+  });
+
   it("keeps the completeness rule in the index and out of the operation descriptions", async () => {
     const { client } = await connect();
     const index = await readText(client, CONTRACT_INDEX_URI);
