@@ -1,6 +1,9 @@
 # 同一檔匯第二次又寫一次：根因與入口
 
-基準 `2483ad8be`。產品沒有改。
+基準 `2483ad8be`；行號與下面的「缺陷」都是基準的樣子。
+
+- 缺陷 1（檢查進度）已修：`pageBodyOf` 先問是不是同一版，再看歷史。
+- 缺陷 2（更新請求）這裡沒有修，測試留著 `it.fails`。遷移 94 把請求改成一列一筆，答覆寫在那一列上，同一檔再匯一次就不會寫；疊合後改成 `it`。
 
 - 模型：`node docs/experiments/p4-reimport/p4-reimport.model.mjs`，輸出在 `p4-reimport.model.out`。
 - 重現：`tests/storage/knowledge-page-reimport.test.ts`，物件與串流兩條路徑。
