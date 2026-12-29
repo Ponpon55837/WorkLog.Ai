@@ -1756,8 +1756,11 @@ describe("agent review knowledge items migration", () => {
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
       // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it;
-      // with it 94, which drops a column 81 indexes.
-      db.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (81, 'held', ''), (94, 'held', '')");
+      // with it 94, which drops a column 81 indexes, and 96, which reads the table 94 leaves.
+      const held = [81, 94, 96];
+      for (const version of held) {
+        db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held', '')").run(version);
+      }
       applyRuntimeMigrations(db, { timeHashes: null });
 
       const read = () =>
@@ -1784,7 +1787,7 @@ describe("agent review knowledge items migration", () => {
         updated_at: "2030-01-01T05:00:00.000Z",
       });
 
-      db.exec("DELETE FROM schema_migrations WHERE version IN (81, 94)");
+      db.exec(`DELETE FROM schema_migrations WHERE version IN (${held.join(", ")})`);
       applyRuntimeMigrations(db, { timeHashes: null });
       // No release before it can vouch for a content time, whatever the last touch was.
       expect(Object.values(read())).toEqual(Array(9).fill(null));
