@@ -114,6 +114,10 @@ function changedAt(side: ImportSide, at: string | null): string {
   gap: var(--space-2);
 }
 
+.import-difference__title > :first-child {
+  flex: none;
+}
+
 .import-difference__name {
   min-width: 0;
   font-weight: 500;
