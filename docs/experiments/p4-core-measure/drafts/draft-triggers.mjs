@@ -7,6 +7,7 @@
  */
 import console from "node:console";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
 const IMPORTING = "(SELECT importing FROM change_revisions WHERE singleton = 1)";
@@ -18,11 +19,16 @@ export function draftTriggerSql(sql) {
   if (/CREATE TRIGGER trg_stamp_\w+_alone\b/.test(out))
     out = out.replace(/\bWHEN\b([\s\S]*?)\bBEGIN\b/, `WHEN ${IMPORTING} = 0 AND ($1) BEGIN`);
   // The update stamp first: the insert rewrite below also makes a CASE, and an insert has no OLD.
+  // A row that arrives with its vector gets no vector write: a write that changes nothing would pass for a business one.
+  out = out.replace(
+    /SET vv = (\(SELECT json_object\(author, 1\)\s+FROM change_revisions WHERE singleton = 1\))\s+WHERE rowid = NEW\.rowid/,
+    "SET vv = $1 WHERE rowid = NEW.rowid AND NEW.vv = '{}'",
+  );
   out = out
     .replace(/, vv = CASE WHEN /g, ", vv = CASE WHEN NEW.vv IS NOT OLD.vv THEN vv WHEN ")
     .replace(
-      /vv = (\(SELECT json_object\(author, 1\)\s+FROM change_revisions WHERE singleton = 1\))/g,
-      "vv = CASE WHEN NEW.vv = '{}' THEN $1 ELSE NEW.vv END",
+      /, vv = (\(SELECT json_object\(author, 1\)\s+FROM change_revisions WHERE singleton = 1\))/g,
+      ", vv = CASE WHEN NEW.vv = '{}' THEN $1 ELSE NEW.vv END",
     );
   if (/SET vv = CASE WHEN json_extract/.test(out))
     out = out.replace("WHERE rowid = NEW.rowid AND (", "WHERE rowid = NEW.rowid AND NEW.vv IS OLD.vv AND (");
@@ -55,4 +61,4 @@ export function applyDraftTriggers(path) {
   return { tables: tables.length, rewritten };
 }
 
-if (process.argv[2]) console.log(applyDraftTriggers(process.argv[2]));
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(applyDraftTriggers(process.argv[2]));
