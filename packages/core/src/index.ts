@@ -4005,6 +4005,27 @@ export interface KnowledgePageDigest {
   reviewSections?: KnowledgePageReviewSection[];
 }
 
+/** One of the lists under 待確認, over all of it. */
+export interface WaitingListCount {
+  /** How many records the list has, put away or not. */
+  listed: number;
+  /** Those of them whose reminder is put away now (`GET /api/attention?view=suppressed`). */
+  putAway: number;
+}
+
+export type WaitingKnowledgeResult =
+  | {
+      outcome: "waiting_knowledge";
+      /** What waits for an answer: every record listed, without those put away. Absent while one count is not known. */
+      total?: number;
+      decisions: WaitingListCount;
+      /** No reminder is about a candidate, so none is put away. */
+      candidates: WaitingListCount;
+      /** Active Knowledge that may be out of date. Absent while the server has not caught up with every record. */
+      stale?: WaitingListCount;
+    }
+  | ProjectIdSkippedResult;
+
 export interface KnowledgeCandidateListInput {
   projectRoot?: string;
   status?: KnowledgeCandidateStatus;

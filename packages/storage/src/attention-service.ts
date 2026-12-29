@@ -57,6 +57,11 @@ export class AttentionService {
     return "outcome" in page ? page : { outcome: "attention", ...page };
   }
 
+  /** The sources of the reminders of `kind` that are put away now. The caller has caught up and holds the snapshot. */
+  public putAway(kind: AttentionKind, projectId?: string): string[] {
+    return this.walk.putAway(kind, projectId);
+  }
+
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
     this.catchUp();
     const { projectId } = input;

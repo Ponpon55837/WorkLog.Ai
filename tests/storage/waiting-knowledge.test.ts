@@ -1,0 +1,256 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttentionItem } from "../../packages/core/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyReminder } from "../helpers/attention-pages.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
+
+type Project = { id: string; root: string };
+
+const WEEK = 7 * 86_400_000;
+
+let root: string;
+let store: WorkIntelligenceStore;
+let first: Project;
+let second: Project;
+
+beforeEach(() => {
+  holdClock();
+  vi.setSystemTime(Date.UTC(2031, 2, 4, 12));
+  root = mkdtempSync(join(tmpdir(), "wi-waiting-"));
+  store = new WorkIntelligenceStore(join(root, "fictional.sqlite"));
+  buildProjections(store);
+  first = addProject("quarry");
+  second = addProject("lagoon");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  store.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+function addProject(name: string): Project {
+  const folder = join(root, name);
+  mkdirSync(folder);
+  const { id } = store.addProject(`Fictional ${name}`, folder);
+  store.updateProject(id, { status: "tracked" });
+  return { id, root: folder };
+}
+
+function finalize(project: Project, key: string, work: { decisions?: number; files?: string[]; against?: string[] }) {
+  vi.setSystemTime(Date.now() + 60_000);
+  const saved = store.finalizeSession({
+    projectRoot: project.root,
+    idempotencyKey: key,
+    title: `Fictional ${key}`,
+    summary: "Fictional work.",
+    workSummary: {
+      outcomes: [],
+      scope: [],
+      decisions: Array.from({ length: work.decisions ?? 0 }, (_, index) => ({
+        text: `Decision ${key}-${index}`,
+        origin: "agent_autonomous" as const,
+      })),
+      verification: [],
+      nextSteps: [],
+    },
+    changedFiles: work.files ?? [],
+    contradictedKnowledgeIds: work.against ?? [],
+  });
+  if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+  return saved.session.id;
+}
+
+function record(project: Project, key: string, more: { appliesTo?: string[]; supersedesId?: string } = {}): string {
+  const saved = store.recordKnowledge({
+    projectRoot: project.root,
+    idempotencyKey: key,
+    kind: "gotcha",
+    title: `Rule ${key}`,
+    body: `Fictional rule ${key}.`,
+    ...more,
+  });
+  if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
+  return saved.knowledge.id;
+}
+
+function propose({ id }: Project, count: number): void {
+  store.databaseHandle
+    .prepare(
+      `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, completed_at)
+       VALUES (?, ?, 'completed', '2031-03-01T00:00:00.000Z', '2031-03-01T00:00:00.000Z')`,
+    )
+    .run(`request-${id}`, id);
+  const add = store.databaseHandle.prepare(
+    `INSERT INTO knowledge_candidates (id, request_id, project_id, kind, title, body, rationale, status, created_at)
+     VALUES (?, ?, ?, 'gotcha', 'Fictional candidate', 'Fictional.', 'Fictional.', 'proposed', '2031-03-01T00:00:00.000Z')`,
+  );
+  for (let index = 0; index < count; index += 1) add.run(`candidate-${id}-${index}`, `request-${id}`, id);
+}
+
+function choose(item: AttentionItem, action: "hide" | "snooze" | "restore"): void {
+  store.updateAttentionPreference({
+    projectId: item.projectId!,
+    kind: item.kind,
+    sourceId: item.sourceId,
+    sourceRevision: item.sourceRevision,
+    expectedRevision: item.preference!.revision,
+    action,
+  });
+}
+
+/** What the lists of the tab hold, read page by page, without the records whose reminder the list of those put away has. */
+function told(projectId?: string) {
+  const projectRoot = [first, second].find(({ id }) => id === projectId)?.root;
+  const away = new Set(everyReminder(store, { projectId, view: "suppressed" }).map(({ sourceId }) => sourceId));
+  const count = (ids: readonly string[]) => ({
+    listed: ids.length,
+    putAway: ids.filter((id) => away.has(id)).length,
+  });
+  const decisions = store.listSessionDecisions({ projectRoot, limit: 200 });
+  const candidates = store.listKnowledgeCandidates({ projectRoot, limit: 200 });
+  const stale = store.searchKnowledge({ projectId, status: "active", possiblyStale: true, pageSize: 200 });
+  if (!("items" in decisions && "items" in candidates && "items" in stale)) throw new Error("Expected the lists.");
+  const lists = {
+    decisions: count(decisions.items.map(({ id }) => id)),
+    candidates: count(candidates.items.map(({ id }) => id)),
+    stale: count(stale.items.map(({ id }) => id)),
+  };
+  const total = Object.values(lists).reduce((sum, { listed, putAway }) => sum + listed - putAway, 0);
+  return { outcome: "waiting_knowledge", total, ...lists };
+}
+
+function expectAsTold(): void {
+  for (const projectId of [undefined, first.id, second.id])
+    expect(store.getWaitingKnowledge(projectId)).toEqual(told(projectId));
+}
+
+const reminders = (kind: AttentionItem["kind"], projectId?: string) => everyReminder(store, { kind, projectId });
+
+/** Two projects with decisions, candidates, Knowledge later work changed, Knowledge in contradiction, and a fork. */
+function seed(): { forked: string } {
+  for (const project of [first, second]) {
+    const rules = ["a", "b", "c"].map((key) =>
+      record(project, `${key}-${project.id}`, { appliesTo: [`src/${key}.ts`] }),
+    );
+    const doubted = record(project, `d-${project.id}`);
+    finalize(project, `files-${project.id}`, { files: ["src/a.ts", "src/b.ts"], decisions: 3 });
+    finalize(project, `against-${project.id}`, { against: [doubted, rules[2]!], decisions: 1 });
+    propose(project, 2);
+  }
+  const forked = record(first, "forked");
+  const branches = ["x", "y"].map((key) => record(first, key, { supersedesId: forked }));
+  expect(branches).toHaveLength(2);
+  return { forked };
+}
+
+describe("what waits in 工作知識", () => {
+  it("is every record the tab lists without those put away, of one project and of all", () => {
+    seed();
+    expect(store.getWaitingKnowledge()).toEqual({
+      outcome: "waiting_knowledge",
+      total: 20,
+      decisions: { listed: 8, putAway: 0 },
+      candidates: { listed: 4, putAway: 0 },
+      stale: { listed: 8, putAway: 0 },
+    });
+    expectAsTold();
+
+    choose(reminders("decision", first.id)[1]!, "hide");
+    choose(reminders("decision", second.id)[0]!, "snooze");
+    for (const reason of ["stale", "review"])
+      choose(
+        reminders("knowledge", first.id).find((item) => item.reason === reason)!,
+        "hide",
+      );
+    expect(store.getWaitingKnowledge()).toMatchObject({
+      total: 16,
+      decisions: { listed: 8, putAway: 2 },
+      stale: { listed: 8, putAway: 2 },
+    });
+    expect(store.getWaitingKnowledge(second.id)).toMatchObject({ total: 9, decisions: { listed: 4, putAway: 1 } });
+    expectAsTold();
+  });
+
+  it("counts a record again once its snooze ends, it is brought back, or something new is told of it", () => {
+    seed();
+    choose(reminders("decision", first.id)[0]!, "snooze");
+    const stale = reminders("knowledge", first.id).find((item) => item.reason === "stale")!;
+    choose(stale, "hide");
+    choose(reminders("decision", second.id)[0]!, "hide");
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 17 });
+
+    // Another Session changes what the hidden rule covers.
+    finalize(first, "again", { files: ["src/a.ts", "src/b.ts"] });
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 18, stale: { listed: 8, putAway: 0 } });
+    expectAsTold();
+    vi.setSystemTime(Date.now() + WEEK);
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 19, decisions: { listed: 8, putAway: 1 } });
+    expectAsTold();
+    choose(everyReminder(store, { view: "suppressed", kind: "decision" })[0]!, "restore");
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 20 });
+    expectAsTold();
+  });
+
+  it("takes nothing off for a record that is put away and no longer listed, or for a fork outside the list", () => {
+    const { forked } = seed();
+    const fork = reminders("knowledge", first.id).find((item) => item.reason === "forked")!;
+    expect(fork.sourceId).toBe(forked);
+    choose(fork, "hide");
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 20, stale: { listed: 8, putAway: 0 } });
+    // In doubt itself: the fork has its one reminder, which is put away.
+    store.databaseHandle.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(forked);
+    finalize(first, "doubt", { against: [forked] });
+    expectAsTold();
+
+    const answered = reminders("decision", second.id)[0]!;
+    choose(answered, "hide");
+    store.reviewSessionDecision({
+      projectRoot: second.root,
+      decisionId: answered.sourceId,
+      reviewStatus: "confirmed",
+    });
+    expect(store.getWaitingKnowledge(second.id)).toMatchObject({ decisions: { listed: 3, putAway: 0 } });
+    expectAsTold();
+    const session = reminders("decision", first.id)[0]!;
+    choose(session, "hide");
+    store.updateProject(first.id, { status: "paused" });
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 9 });
+    expect(store.getWaitingKnowledge(first.id)).toMatchObject({ outcome: "skipped", projectId: first.id });
+    expect(store.getWaitingKnowledge()).toEqual(told());
+  });
+
+  it("gives no total while it is not known how much Knowledge is out of date", () => {
+    seed();
+    const tellAgain = withholdStaleness(store.databaseHandle);
+    const answer = store.getWaitingKnowledge();
+    expect(answer).toEqual({
+      outcome: "waiting_knowledge",
+      decisions: { listed: 8, putAway: 0 },
+      candidates: { listed: 4, putAway: 0 },
+    });
+    tellAgain();
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 20 });
+  });
+
+  it("reads the same rows for each record put away, whether one, a page, one more or all are", () => {
+    for (let index = 0; index < 6; index += 1) finalize(first, `many-${index}`, { decisions: 20 });
+    buildProjections(store);
+    const waiting = reminders("decision");
+    const rows = () => withReadProbe(store.databaseHandle, () => store.getWaitingKnowledge()).totals.rows;
+    const read: Record<number, number> = {};
+    for (const [index, item] of waiting.entries()) {
+      choose(item, "hide");
+      if ([1, 50, 51, 120].includes(index + 1)) read[index + 1] = rows();
+    }
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 0, decisions: { listed: 120, putAway: 120 } });
+    const each = (read[120]! - read[1]!) / 119;
+    expect(read[50]! - read[1]!).toBe(49 * each);
+    expect(read[51]! - read[50]!).toBe(each);
+  });
+});

@@ -7,6 +7,7 @@ import type {
   KnowledgeRecord,
   ProjectRecord,
   SessionDecisionRecord,
+  WaitingListCount,
 } from "@work-intelligence/core";
 import KnowledgePending from "../../../apps/web/src/components/domain/KnowledgePending.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
@@ -21,6 +22,8 @@ const staleKnowledgeTotal = ref(0);
 const reviewedKnowledgeLoaded = ref(true);
 const reviewedKnowledgeError = ref("");
 const filter = ref("pending");
+const tabLists = ref<Record<"decisions" | "candidates" | "stale", WaitingListCount>>();
+const tabListed = ref<number>();
 const overturn = vi.fn();
 /** SSR cannot click, so the button stub hands each listener to the test under its label. */
 const clicks = vi.hoisted(() => new Map<string, () => void>());
@@ -82,6 +85,9 @@ vi.mock("../../../apps/web/src/stores/agent-review", () => ({
       reviewedKnowledgeMoreError: ref(""),
       reviewedKnowledgeCheckedNothing: ref(false),
     }),
+}));
+vi.mock("../../../apps/web/src/stores/work-knowledge-pending", () => ({
+  useWorkKnowledgePendingStore: () => reactive({ tabLists, tabListed }),
 }));
 vi.mock("../../../apps/web/src/stores/attention", () => ({ useAttentionStore: () => ({ snoozeSource: vi.fn() }) }));
 vi.mock("../../../apps/web/src/stores/sessions", () => ({ useSessionsStore: () => ({ openSessionDetail: vi.fn() }) }));
@@ -184,7 +190,7 @@ function reviewed(id: string, title: string): AgentReviewedKnowledge {
 
 async function render(props: Record<string, unknown> = {}): Promise<string> {
   const app = createSSRApp({
-    render: () => h(KnowledgePending, { projects: [project], projectId: "", total: 3, ...props }),
+    render: () => h(KnowledgePending, { projects: [project], projectId: "", ...props }),
   });
   return renderToString(app);
 }
@@ -209,11 +215,33 @@ beforeEach(() => {
   reviewedKnowledgeLoaded.value = true;
   reviewedKnowledgeError.value = "";
   filter.value = "pending";
+  tabLists.value = undefined;
+  tabListed.value = 3;
   overturn.mockReset();
   clicks.clear();
 });
 
 describe("KnowledgePending", () => {
+  it("says beside a list how many of it are put away, and nothing when none is", async () => {
+    staleKnowledge.value = [{ id: "k1", projectId: "project-1", kind: "gotcha", title: "Rule" } as KnowledgeRecord];
+    staleKnowledgeTotal.value = 1;
+    const none = { listed: 2, putAway: 0 };
+    tabLists.value = { decisions: none, candidates: none, stale: none };
+    expect(await render()).not.toContain("pending__away");
+
+    tabLists.value = { decisions: { listed: 4, putAway: 2 }, candidates: none, stale: { listed: 1, putAway: 1 } };
+    const said = [...(await render()).matchAll(/class="pending__away"[^>]*>([^<]*)</g)].map((match) => match[1]);
+    expect(said).toEqual([t("knowledge.alsoPutAway", { count: 2 }), t("knowledge.alsoPutAway", { count: 1 })]);
+
+    filter.value = "agent";
+    expect(await render()).not.toContain("pending__away");
+  });
+
+  it("numbers a record among everything listed, put away or not", async () => {
+    tabListed.value = 7;
+    expect(await render()).toContain(t("attention.position", { index: 1, total: 7 }));
+  });
+
   it("lists decisions, candidates and the two requests to the Agent in one column", async () => {
     expect(rows(await render())).toEqual([
       "decision:d1",

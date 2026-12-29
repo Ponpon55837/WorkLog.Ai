@@ -373,7 +373,7 @@ class AttentionReading {
     });
   }
 
-  private everythingPutAway(): ReadonlyMap<string, AttentionRow> {
+  public everythingPutAway(): ReadonlyMap<string, AttentionRow> {
     if (!this.away) {
       const choices = this.choicesInScope();
       for (const choice of choices) this.choices.set(choiceKey(choice), choice);
@@ -528,6 +528,19 @@ export class AttentionWalk {
         }
       }
     });
+  }
+
+  /** The sources of the reminders of `kind` that are put away now. The caller's transaction has the snapshot. */
+  public putAway(kind: AttentionKind, projectId?: string): string[] {
+    const query = { kind, projectId };
+    const known: Known = {
+      failed: new Set(),
+      forks: this.keptForks(query),
+      revision: currentDataRevision(this.db),
+      asOf: this.limits.now(),
+    };
+    const reading = new AttentionReading(this.db, this.dependencies, query, known, this.limits);
+    return [...reading.everythingPutAway().values()].map(({ sourceId }) => sourceId);
   }
 
   /** The undecided forks: finding them walks every replacement, and pages follow each other at one revision. */

@@ -1,40 +1,41 @@
 import { defineStore } from "pinia";
-import { computed } from "vue";
-import type {
-  KnowledgeCandidateListResult,
-  KnowledgeSearchResult,
-  SessionDecisionListQueryResult,
-} from "@work-intelligence/core";
+import { computed, ref } from "vue";
+import type { WaitingKnowledgeResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
-import { waitingKnowledge } from "../utils/waiting-knowledge";
 import { queryKeys } from "./query-keys";
 
-/** How many records wait for an answer in 工作知識 across all projects: what its 待確認 tab counts for all of them. */
+/** A project that is not tracked has nothing that waits. */
+function totalOf(answer: WaitingKnowledgeResult | undefined): number | undefined {
+  return answer?.outcome === "skipped" ? 0 : answer?.total;
+}
+
+/**
+ * How much waits for an answer in 工作知識: the number beside the navigation, over all projects, and that of its 待確認
+ * tab, over the project chosen there. The server counts both the same way, without what is put away.
+ */
 export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending", () => {
-  const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
-    key: () => [...queryKeys.sessionDecisions.pendingTotal],
-    query: ({ signal }) => useApi().client.listSessionDecisions({ status: "pending", limit: 1 }, signal),
+  const tabProjectId = ref("");
+  const everyProjectQuery = useQuery<WaitingKnowledgeResult>({
+    key: () => [...queryKeys.attention.waitingKnowledge, "all"],
+    query: ({ signal }) => useApi().client.getWaitingKnowledge(undefined, signal),
   });
-  // Its own entry under the candidates prefix: every candidate decision refreshes it, yet the candidates list keeps its own loading timing.
-  const candidatesQuery = useQuery<KnowledgeCandidateListResult>({
-    key: () => [...queryKeys.knowledge.candidatesPendingTotal],
-    query: ({ signal }) => useApi().client.listKnowledgeCandidates(undefined, signal, undefined, { limit: 1 }),
-  });
-
-  const staleQuery = useQuery<KnowledgeSearchResult>({
-    key: () => queryKeys.knowledge.stalePendingTotal,
-    query: ({ signal }) =>
-      useApi().client.searchKnowledge({ status: "active", possiblyStale: true, page: 1, pageSize: 1 }, signal),
+  const projectQuery = useQuery<WaitingKnowledgeResult>({
+    key: () => [...queryKeys.attention.waitingKnowledge, tabProjectId.value],
+    enabled: () => tabProjectId.value !== "",
+    query: ({ signal }) => useApi().client.getWaitingKnowledge(tabProjectId.value, signal),
   });
 
-  const pendingTotal = computed(() =>
-    waitingKnowledge({
-      decisions: decisionsQuery.data.value,
-      candidates: candidatesQuery.data.value,
-      stale: staleQuery.data.value,
-    }),
-  );
+  const pendingTotal = computed(() => totalOf(everyProjectQuery.data.value));
+  const tabAnswer = computed(() => (tabProjectId.value ? projectQuery : everyProjectQuery).data.value);
+  const tabTotal = computed(() => totalOf(tabAnswer.value));
+  /** Each list of the tab; none while it is not known. */
+  const tabLists = computed(() => (tabAnswer.value?.outcome === "waiting_knowledge" ? tabAnswer.value : undefined));
+  /** Everything the tab lists, put away or not: what its reader steps through. */
+  const tabListed = computed(() => {
+    const { decisions, candidates, stale } = tabLists.value ?? {};
+    return decisions && candidates && stale ? decisions.listed + candidates.listed + stale.listed : undefined;
+  });
 
-  return { pendingTotal };
+  return { tabProjectId, pendingTotal, tabTotal, tabLists, tabListed };
 });

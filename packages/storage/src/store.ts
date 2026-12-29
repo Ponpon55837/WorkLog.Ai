@@ -243,6 +243,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
   VerificationSummary,
+  WaitingKnowledgeResult,
   WorkSessionRecord,
   WorkSummarySections,
   PrivateSelectionField,
@@ -519,6 +520,7 @@ import {
   type BaselineReattribution,
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
+import { readWaitingKnowledge } from "./waiting-knowledge.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
@@ -1738,6 +1740,23 @@ export class WorkIntelligenceStore {
 
   public getAttention(query: AttentionQuery = {}): AttentionResult {
     return this.attention.list(query);
+  }
+
+  public getWaitingKnowledge(projectId?: string): WaitingKnowledgeResult {
+    if (projectId) {
+      const decision = this.checkProjectById(projectId);
+      if (!decision.allowed) return refusal(decision, { projectId });
+    }
+    catchUpStaleness(this.db, this.readOnly);
+    return readWaitingKnowledge(
+      this.db,
+      {
+        doubt: this.knowledgeDoubt,
+        countPendingDecisions: (id) => this.sessionDecisions.countPending(id),
+        putAway: (kind, id) => this.attention.putAway(kind, id),
+      },
+      projectId,
+    );
   }
 
   public getDashboardSummary(): DashboardSummary {

@@ -561,7 +561,6 @@ describe("resource stores", () => {
     await store.loadCandidates("/projects/alpha");
     await vi.waitFor(() => expect(store.candidates).toHaveLength(1));
     expect(store.candidatesLoading).toBe(false);
-    expect(store.candidatesAnswer).toMatchObject({ total: 2 });
     expect(store.candidatesHasMore).toBe(true);
     await store.loadMoreCandidates();
     expect(store.candidates.map((candidate) => candidate.id)).toEqual(["candidate-1", "candidate-2"]);

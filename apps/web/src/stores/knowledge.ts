@@ -226,6 +226,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     onSettled: async (_result, _error, input) => {
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
+        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
         queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
         queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
       ]);
@@ -238,6 +239,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       // A read refresh must not turn a committed write into an editor failure.
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
+        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
         queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);
@@ -261,6 +263,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       if (result.outcome !== "knowledge_candidate_decided" && result.outcome !== "already_decided") return;
       const invalidations = [
         queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
+        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
         queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
       ];
       if (variables.input.decision === "accept") {
@@ -372,8 +375,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
   const candidates = candidatePages.items;
   /** The lists as the server answered them, for the count of everything that waits (`waitingKnowledge`). */
-  const candidatesAnswer = computed(() => candidatesQuery.data.value);
-  const staleAnswer = computed(() => staleQuery.data.value);
   const candidatesHasMore = computed(() => candidatePages.hasMore.value);
   const candidatesLoadingMore = computed(() => candidatePages.loading.value);
   const candidatesMoreError = computed(() => candidatePages.error.value);
@@ -607,8 +608,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,
-    candidatesAnswer,
-    staleAnswer,
     candidatesHasMore,
     candidatesLoadingMore,
     candidatesMoreError,

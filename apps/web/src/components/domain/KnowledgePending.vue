@@ -66,6 +66,7 @@ import { useAttentionStore } from "../../stores/attention";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
+import { useWorkKnowledgePendingStore } from "../../stores/work-knowledge-pending";
 import { errorMessage, formatDate, formatPointerDay, formatPointerTime, graphNodeLabel } from "../../utils/format";
 import { agentVerdictVisual, decisionVerdictKind, knowledgeKindVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
@@ -76,8 +77,6 @@ const props = defineProps<{
   projectRoot?: string;
   /** The decision the address names (`?decision=`). */
   highlightId?: string;
-  /** Everything waiting for a decision, counted as the tab counts it: rows not loaded yet are included. */
-  total: number | undefined;
 }>();
 const projectId = defineModel<string>("projectId", { required: true });
 
@@ -128,6 +127,7 @@ const { isReviewing, review, reviewMany } = useDecisionReview();
 const { openAgentDecisionEditor } = useKnowledgeActions();
 const onKnowledgeAction = useKnowledgeRecordAction();
 const sessionsStore = useSessionsStore();
+const { tabLists, tabListed } = storeToRefs(useWorkKnowledgePendingStore());
 const { showToast } = useToast();
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(() =>
   agentView.value ? [] : decisions.value.map((decision) => decision.id),
@@ -200,8 +200,8 @@ const decisionMenu = [
   { value: "snooze" as const, label: t("attention.snooze"), icon: PhBellZ },
   { value: "source" as const, label: t("knowledge.viewSourceSession"), icon: PhArrowSquareOut },
 ];
-/** Waiting records are numbered among everything waiting; what the Agent processed, among what is listed. */
-const readerTotal = computed(() => (agentView.value ? entries.value.length : props.total));
+/** Records are numbered among everything the tab lists, put away or not; what the Agent processed, among what is read. */
+const readerTotal = computed(() => (agentView.value ? entries.value.length : tabListed.value));
 /** The project and the time a decision or candidate was proposed; a Knowledge record brings its own. */
 const facts = computed<RecordFact[]>(() => {
   const entry = shown.value;
@@ -226,6 +226,11 @@ function projectName(id: string | undefined): string {
 
 function rootFor(id: string | undefined): string | undefined {
   return props.projectRoot ?? props.projects.find((project) => project.id === id)?.rootPath;
+}
+
+/** How many of a list are put away: still listed, and left out of the number on the tab. */
+function putAwayIn(id: PendingSection["id"]): number {
+  return agentView.value || id === "knowledge" ? 0 : (tabLists.value?.[id]?.putAway ?? 0);
 }
 
 function sectionTestid(id: PendingSection["id"]): string {
@@ -574,6 +579,9 @@ onBeforeUnmount(() => {
         <section v-if="isListed(section)" :data-testid="sectionTestid(section.id)">
           <h2 class="pending__group">
             {{ heading(section.id) }}
+            <span v-if="putAwayIn(section.id) > 0" class="pending__away">{{
+              t("knowledge.alsoPutAway", { count: putAwayIn(section.id) })
+            }}</span>
           </h2>
           <UiFlash v-if="sectionError(section.id)" tone="danger">{{ sectionError(section.id) }}</UiFlash>
           <UiSkeleton v-else-if="!isLoaded(section.id)" :count="2" :label="t('common.loading')" />
@@ -867,6 +875,10 @@ onBeforeUnmount(() => {
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;
+}
+
+.pending__away {
+  font-weight: 400;
 }
 
 .pending__rows {

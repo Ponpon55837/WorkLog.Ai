@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { useWorkKnowledgePendingStore } from "../../../apps/web/src/stores/work-knowledge-pending.js";
-import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
-import { waitingKnowledge } from "../../../apps/web/src/utils/waiting-knowledge.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
@@ -96,94 +94,62 @@ describe("session decisions store batch review", () => {
 });
 
 describe("work knowledge pending store", () => {
-  /** Knowledge that may be out of date: `total` of it, whatever the page asks for. */
-  const stale = (total: number) => ({ outcome: "knowledge", projects: [], items: [], pageInfo: { total } });
+  const path = "/api/knowledge/waiting";
+  const waiting = (total: number, putAway = 0) => ({
+    outcome: "waiting_knowledge",
+    total,
+    decisions: { listed: total, putAway },
+    candidates: { listed: 2, putAway: 0 },
+    stale: { listed: 1, putAway: 0 },
+  });
 
-  it("adds pending decisions, proposed candidates and Knowledge that may be out of date, across all projects", async () => {
-    harness.setResponder(({ url }) => {
-      if (url.pathname === "/api/knowledge") {
-        expect(Object.fromEntries(url.searchParams)).toMatchObject({ status: "active", possiblyStale: "true" });
-        expect(url.searchParams.get("pageSize")).toBe("1");
-        return stale(4);
-      }
-      if (url.pathname === "/api/session-decisions")
-        return { outcome: "session_decisions", items: [], pendingCount: 7 };
-      // The count is the list's total, not the length of the one row asked for.
-      expect(url.searchParams.get("limit")).toBe("1");
-      return {
-        outcome: "knowledge_candidates",
-        items: [{ id: "c1" }],
-        completeness: { state: "partial", reason: "page_limit", nextCursor: "next" },
-        total: 2,
-        openRequests: [],
-        backlog: [],
-      };
-    });
+  it("gives the navigation every project's number and the tab the same one until a project is chosen", async () => {
+    harness.setResponder(({ url }) =>
+      url.searchParams.get("projectId") === "project-1" ? waiting(4, 3) : waiting(13),
+    );
     const store = useWorkKnowledgePendingStore();
     expect(store.pendingTotal).toBeUndefined();
+    expect(store.tabTotal).toBeUndefined();
+    expect(store.tabListed).toBeUndefined();
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(store.pendingTotal).toBe(13));
+    expect(store.tabTotal).toBe(13);
+    expect(harness.count(path)).toBe(1);
 
+    store.tabProjectId = "project-1";
+    await vi.waitFor(() => expect(store.tabTotal).toBe(4));
     expect(store.pendingTotal).toBe(13);
-    const read = harness.calls.find((call) => call.url.pathname === "/api/session-decisions");
-    expect(read?.url.searchParams.get("status")).toBe("pending");
-    expect(read?.url.searchParams.has("projectRoot")).toBe(false);
+    expect(store.tabLists?.decisions).toEqual({ listed: 4, putAway: 3 });
+    // The reader steps through what is put away too: 4 + 2 + 1.
+    expect(store.tabListed).toBe(7);
   });
 
-  it("is the number the tab counts from its own lists when no project is chosen", async () => {
-    harness.setResponder(({ url }) => {
-      if (url.pathname === "/api/knowledge") return stale(60);
-      if (url.pathname === "/api/session-decisions")
-        return { outcome: "session_decisions", items: [], pendingCount: 201 };
-      return { outcome: "knowledge_candidates", items: [], completeness: { state: "complete" }, total: 51 };
-    });
-    const decisions = useSessionDecisionsStore();
-    const knowledge = useKnowledgeStore();
-    decisions.setListActive(true);
-    knowledge.setStaleKnowledgeActive(true, "");
-    void knowledge.loadCandidates();
-    const tab = () =>
-      waitingKnowledge({
-        decisions: decisions.decisionsAnswer,
-        candidates: knowledge.candidatesAnswer,
-        stale: knowledge.staleAnswer,
-      });
-    await vi.waitFor(() => expect(tab()).toBe(312));
-    await vi.waitFor(() => expect(useWorkKnowledgePendingStore().pendingTotal).toBe(tab()));
+  it("shows no number while it cannot be read", async () => {
+    harness.setResponder(() => jsonResponse({ error: "boom" }, 500));
+    const failed = useWorkKnowledgePendingStore();
+    await vi.waitFor(() => expect(harness.count(path)).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(failed.pendingTotal).toBeUndefined();
   });
 
-  it("shows no number while one of the three cannot be read", async () => {
-    harness.setResponder(({ url }) => {
-      if (url.pathname === "/api/knowledge") return jsonResponse({ error: "boom" }, 500);
-      if (url.pathname === "/api/session-decisions")
-        return { outcome: "session_decisions", items: [], pendingCount: 7 };
-      return { outcome: "knowledge_candidates", items: [], completeness: { state: "complete" }, total: 2 };
-    });
+  it("knows the lists that are counted while the total is not", async () => {
+    harness.setResponder(() => ({ ...waiting(5, 2), total: undefined, stale: undefined }));
     const store = useWorkKnowledgePendingStore();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(harness.count("/api/knowledge")).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(store.tabLists?.decisions.putAway).toBe(2));
     expect(store.pendingTotal).toBeUndefined();
+    expect(store.tabListed).toBeUndefined();
   });
 
-  it("counts a skipped answer as nothing waiting", async () => {
-    harness.setResponder(({ url }) => {
-      if (url.pathname === "/api/knowledge") return stale(0);
-      return url.pathname === "/api/session-decisions"
-        ? { outcome: "skipped", projectRoot: "", projectStatus: "unknown", reason: "off" }
-        : {
-            outcome: "knowledge_candidates",
-            items: [{ id: "c1" }],
-            completeness: { state: "complete" },
-            total: 1,
-            openRequests: [],
-            backlog: [],
-          };
-    });
+  it("counts a project that is not tracked as nothing waiting", async () => {
+    harness.setResponder(({ url }) =>
+      url.searchParams.has("projectId")
+        ? { outcome: "skipped", projectId: "project-2", projectStatus: "paused", reason: "paused" }
+        : waiting(1),
+    );
     const store = useWorkKnowledgePendingStore();
-
-    await new Promise((resolve) => setTimeout(resolve, 30));
-
-    expect(store.pendingTotal).toBe(1);
+    store.tabProjectId = "project-2";
+    await vi.waitFor(() => expect(store.tabTotal).toBe(0));
+    expect(store.tabLists).toBeUndefined();
   });
 });
 

@@ -1,39 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import type {
-  KnowledgeCandidateListResult,
-  KnowledgeSearchResult,
-  PendingCompleteness,
-  SessionDecisionListQueryResult,
-} from "@work-intelligence/core";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { listPosition } from "../../../apps/web/src/utils/list-position.js";
 import { timelineEntryTotal } from "../../../apps/web/src/utils/timeline-entries.js";
-import { waitingKnowledge } from "../../../apps/web/src/utils/waiting-knowledge.js";
-
-const decisions = { outcome: "session_decisions", items: [], pendingCount: 7 } as SessionDecisionListQueryResult;
-const candidates = {
-  outcome: "knowledge_candidates",
-  items: [],
-  completeness: { state: "complete" },
-  total: 2,
-} as KnowledgeCandidateListResult;
-const stale = (total: number, completeness?: PendingCompleteness): KnowledgeSearchResult => ({
-  outcome: "knowledge",
-  projects: [],
-  items: [],
-  pageInfo: {
-    page: 1,
-    pageSize: 1,
-    total,
-    totalPages: total,
-    from: 1,
-    to: 1,
-    hasPrevious: false,
-    hasNext: total > 1,
-    truncated: false,
-  },
-  ...(completeness ? { completeness } : {}),
-});
 
 describe("a place in a list", () => {
   beforeAll(() => loadCatalog(locale.value));
@@ -63,20 +31,5 @@ describe("the entries of a period", () => {
         knowledgeEvents: { created: 5, confirmed: 4, contradicted: 3, superseded: 2 },
       }),
     ).toBe(352);
-  });
-});
-
-describe("what waits in 工作知識", () => {
-  it("adds decisions, candidates and Knowledge that may be out of date", () => {
-    expect(waitingKnowledge({ decisions, candidates, stale: stale(4) })).toBe(13);
-    expect(waitingKnowledge({ decisions, candidates, stale: stale(0) })).toBe(9);
-  });
-
-  it("is unknown, not a smaller number, while one of the three is not counted", () => {
-    expect(waitingKnowledge({ decisions: undefined, candidates, stale: stale(4) })).toBeUndefined();
-    expect(waitingKnowledge({ decisions, candidates: undefined, stale: stale(4) })).toBeUndefined();
-    expect(waitingKnowledge({ decisions, candidates, stale: undefined })).toBeUndefined();
-    const pending: PendingCompleteness = { state: "pending", projection: "knowledge_staleness", reason: "behind" };
-    expect(waitingKnowledge({ decisions, candidates, stale: stale(3, pending) })).toBeUndefined();
   });
 });

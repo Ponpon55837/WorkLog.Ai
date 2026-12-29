@@ -18,8 +18,8 @@ import { useKnowledgeStore } from "../stores/knowledge";
 import { useKnowledgeKindCountsStore } from "../stores/knowledge-kind-counts";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
+import { useWorkKnowledgePendingStore } from "../stores/work-knowledge-pending";
 import { knowledgeKindLabels, listPageSizeOptions } from "../utils/labels";
-import { waitingKnowledge } from "../utils/waiting-knowledge";
 import { t } from "../i18n";
 
 type KnowledgeTab = "list" | "pages" | "candidates" | "decisions";
@@ -74,8 +74,9 @@ const agentReviewStore = useAgentReviewStore();
 const { filter: reviewFilter } = storeToRefs(agentReviewStore);
 useRouteQuery("review", reviewFilter, enumQuery(["pending", "agent"] as const, "pending"));
 const decisionStore = useSessionDecisionsStore();
-const { pendingCount, decisionsAnswer, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
-const { candidatesAnswer, staleAnswer } = storeToRefs(knowledgeStore);
+const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
+const pendingStore = useWorkKnowledgePendingStore();
+const { tabTotal } = storeToRefs(pendingStore);
 const projectsStore = useProjectsStore();
 const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
@@ -112,11 +113,6 @@ const headTab = computed<KnowledgeTab>({
 });
 const tabPending = computed(() => routeTab.value === null && entryTab.value === null);
 
-/** The number the tab and the reader both show, from the lists themselves: what the navigation counts, in this scope. */
-const waitingTotal = computed(() =>
-  waitingKnowledge({ decisions: decisionsAnswer.value, candidates: candidatesAnswer.value, stale: staleAnswer.value }),
-);
-
 // Only what waits for an answer has a number, once it is counted: "0" before then would read as "nothing here".
 const tabs = computed(() => [
   { value: "list" as const, label: t("knowledge.entries") },
@@ -124,7 +120,7 @@ const tabs = computed(() => [
   {
     value: "decisions" as const,
     label: t("knowledge.pendingTab"),
-    count: waitingTotal.value,
+    count: tabTotal.value,
   },
 ]);
 // A bare /knowledge opens the decisions tab while something waits for review, once the counts are known; a failed
@@ -168,7 +164,14 @@ watch(
   { immediate: true },
 );
 
-watch(knowledgeProjectId, (projectId) => knowledgeStore.setStaleKnowledgeActive(true, projectId), { immediate: true });
+watch(
+  knowledgeProjectId,
+  (projectId) => {
+    knowledgeStore.setStaleKnowledgeActive(true, projectId);
+    pendingStore.tabProjectId = projectId;
+  },
+  { immediate: true },
+);
 
 watch(
   () => !knowledgeProjectId.value || projectsLoaded.value,
@@ -195,6 +198,7 @@ onBeforeUnmount(() => {
   kindCountsStore.scope = null;
   knowledgeStore.setCandidatesActive(false);
   knowledgeStore.setStaleKnowledgeActive(false);
+  pendingStore.tabProjectId = "";
 });
 onBeforeUnmount(() => {
   decisionStore.setListActive(false);
@@ -232,7 +236,6 @@ onBeforeUnmount(() => {
     :projects="trackedProjects"
     :project-root="selectedProjectRoot"
     :highlight-id="targetedDecisionId"
-    :total="waitingTotal"
   >
     <template #head>
       <KnowledgeHead v-model:tab="headTab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />

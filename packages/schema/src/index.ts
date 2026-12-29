@@ -1729,6 +1729,8 @@ export const storedKnowledgeCandidateOverlapsSchema = z
     message: "Each matched record appears once.",
   });
 
+export const waitingKnowledgeQuerySchema = z.object({ projectId: z.string().trim().min(1).max(300).optional() });
+
 export const knowledgeCandidateListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   status: z.enum(["proposed", "accepted", "rejected"]).default("proposed"),

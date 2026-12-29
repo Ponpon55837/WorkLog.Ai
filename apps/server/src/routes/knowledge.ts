@@ -18,6 +18,7 @@ import {
   setKnowledgeConventionInputSchema,
   updateKnowledgeInputSchema,
   updateKnowledgePageInputSchema,
+  waitingKnowledgeQuerySchema,
   flattenInputError,
 } from "@work-intelligence/schema";
 import { KnowledgePageDeletionError } from "@work-intelligence/storage";
@@ -207,6 +208,16 @@ export const knowledgeRoutes: Route[] = [
         cursor: textParam(url, "cursor"),
       }),
       ({ store }, data) => store.getKnowledgeHistory(data),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/knowledge/waiting",
+    handler: validatedRoute(
+      waitingKnowledgeQuerySchema,
+      "Invalid waiting Knowledge query.",
+      ({ url }) => ({ projectId: textParam(url, "projectId") }),
+      ({ store }, data) => store.getWaitingKnowledge(data.projectId),
     ),
   },
   {

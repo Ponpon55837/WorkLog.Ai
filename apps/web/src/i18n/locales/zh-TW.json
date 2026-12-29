@@ -781,6 +781,7 @@
     "pendingTab": "待確認",
     "pendingDecisionsGroup": "等你確認的決策",
     "pendingStaleGroup": "知識可能過時",
+    "alsoPutAway": "另有 {count} 項已收起",
     "pendingCandidatesGroup": "知識候選",
     "reviewedDecisionsGroup": "決策",
     "reviewedKnowledgeGroup": "知識",

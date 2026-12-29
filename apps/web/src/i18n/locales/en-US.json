@@ -781,6 +781,7 @@
     "pendingTab": "To confirm",
     "pendingDecisionsGroup": "Decisions waiting for you",
     "pendingStaleGroup": "Knowledge that may be out of date",
+    "alsoPutAway": "{count} more put away",
     "pendingCandidatesGroup": "Knowledge candidates",
     "reviewedDecisionsGroup": "Decisions",
     "reviewedKnowledgeGroup": "Knowledge",

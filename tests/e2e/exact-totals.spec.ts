@@ -71,17 +71,32 @@ test("the threads say how many there are, and a long one how many Sessions it ha
   await expect(position(page)).toHaveText(tt("attention.position", { index: total, total }));
 });
 
-test("the navigation and the tab count the same waiting Knowledge", async ({ page }) => {
+test("the navigation and the tab count the same waiting Knowledge, without what is put away", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page, "/knowledge/decisions");
-  const total =
+  const listed =
     counted("SELECT COUNT(*) AS n FROM session_decisions WHERE review_status = 'pending'") +
     counted("SELECT COUNT(*) AS n FROM knowledge_candidates WHERE status = 'proposed'") +
     counted("SELECT COUNT(*) AS n FROM knowledge WHERE title LIKE 'Fictional habit %'");
-  expect(total).toBe(10);
-  await expect(page.getByTestId("nav-knowledge")).toHaveAttribute(
-    "title",
-    tt("layout.knowledgeCounted", { count: total }),
-  );
-  await expect(page.getByRole("tab", { name: tt("knowledge.pendingTab") })).toContainText(String(total));
+  expect(listed).toBe(10);
+  const bothSay = async (total: number) => {
+    await expect(page.getByTestId("nav-knowledge")).toHaveAttribute(
+      "title",
+      tt("layout.knowledgeCounted", { count: total }),
+    );
+    await expect(page.getByRole("tab", { name: tt("knowledge.pendingTab") })).toContainText(String(total));
+  };
+  const rows = page.locator("[data-pending-key^='decision:']");
+  const heading = page.getByTestId("agent-decision-review").getByRole("heading").first();
+  await open(page, "/knowledge/decisions");
+  await bothSay(listed);
+  const decisions = await rows.count();
+  await expect(page.locator(".pending__away")).toHaveCount(0);
+
+  await rows.first().click();
+  await page.getByRole("button", { name: tt("attention.snooze") }).click();
+  await bothSay(listed - 1);
+  await expect(rows).toHaveCount(decisions);
+  await expect(heading).toContainText(tt("knowledge.alsoPutAway", { count: 1 }));
+  // The reader still steps through the record that is put away.
+  await expect(position(page)).toContainText(String(listed));
 });
