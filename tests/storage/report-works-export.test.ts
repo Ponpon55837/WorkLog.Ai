@@ -6,7 +6,7 @@ import {
   type ReportSummaryBlock,
 } from "../../packages/core/src/index.js";
 import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
-import { reportWorksWorld } from "../helpers/report-works-fixture.js";
+import { laterListed, presentationOf, reportWorksWorld, summaryOf } from "../helpers/report-works-fixture.js";
 
 const worlds: Array<ReturnType<typeof reportWorksWorld>> = [];
 function world() {
@@ -16,43 +16,6 @@ function world() {
 }
 afterEach(() => {
   for (const created of worlds.splice(0)) created.close();
-});
-
-const summaryOf = (
-  highlights: ReportSummaryBlock[],
-  sourceSessionIds: string[],
-  changes: Partial<ReportSummary> = {},
-): ReportSummary => ({
-  id: "report-1",
-  requestId: "request-1",
-  period: "week",
-  range: { from: "2026-09-07", to: "2026-09-13" },
-  timeZone: "UTC",
-  title: "Week",
-  executiveSummary: "Fictional.",
-  themes: [],
-  highlights,
-  verification: [],
-  comparison: [],
-  risks: [],
-  decisions: [],
-  nextSteps: [],
-  sourceSessionIds,
-  generatedByAgent: "fixture",
-  promptVersion: "report-synthesis-v5",
-  createdAt: "2026-09-14T00:00:00.000Z",
-  isCurrent: true,
-  ...changes,
-});
-
-const presentationOf = (changes: Partial<ReportPresentation> = {}): ReportPresentation => ({
-  outcome: "report_presentation",
-  summaryId: "report-1",
-  revision: 0,
-  state: emptyReportPresentation(),
-  history: { items: [], completeness: { state: "complete", omitted: 0, unreadable: 0 } } as never,
-  sources: [],
-  ...changes,
 });
 
 const rows = (markdown: string) => markdown.split("\n").filter((line) => /^\| (?!---|做了什麼|What)/.test(line));
@@ -424,5 +387,116 @@ describe("a report of the old layout, as Markdown", () => {
     const markdown = reportPresentationMarkdown(old([block()], []), presentationOf(), "zh-TW");
     expect(markdown).not.toContain("來源 Sessions:");
     expect(markdown).toContain("### x\n\ny\n");
+  });
+});
+
+describe("what came after the report, counted once over all the works", () => {
+  const exportedOf = (
+    created: ReturnType<typeof world>,
+    request: ReturnType<ReturnType<typeof world>["ask"]>,
+    ids: string[][],
+    changes: Partial<ReportPresentation> = {},
+  ) => {
+    const works = created.read(request, ids);
+    const presentation = presentationOf({ works, ...changes });
+    return reportPresentationMarkdown(summaryOf(created.blocks(...ids), ids.flat()), presentation, "zh-TW", "count");
+  };
+  /** `count` records, each continuing the one before, the first continuing `from`. */
+  const chain = (created: ReturnType<typeof world>, from: string, count: number, day: number, name: string) => {
+    const added: string[] = [];
+    for (let i = 0; i < count; i++)
+      added.push(created.add(`${name}${i}`, day, "passed", { continues: added.at(-1) ?? from }));
+    return added;
+  };
+
+  it.each([
+    [20, true],
+    [21, true],
+    [22, true],
+    [21, false],
+  ] as const)("distinct later count %i shared=%s", (count, shared) => {
+    const f = world();
+    const a = f.add("A", 8, "passed"),
+      b = f.add("B", 9, "passed");
+    const request = f.ask();
+    let prior = a;
+    for (let i = 0; i < count; i++) {
+      prior = f.add("Follow" + i, 15, "passed", { continues: prior });
+      if (i === 0 && shared) f.link(prior, b);
+    }
+    if (!shared) chain(f, b, count, 16, "Y");
+    expect(laterListed(exportedOf(f, request, [[a], [b]]))).toBe(shared ? count : 2 * count);
+  });
+
+  it.each([3, 4, 5, 21])("lists all of %i records of one work", (count) => {
+    const f = world();
+    const a = f.add("A", 8, "passed");
+    const request = f.ask();
+    chain(f, a, count, 15, "F");
+    expect(laterListed(exportedOf(f, request, [[a]]))).toBe(count);
+  });
+
+  it("counts once a record past both works' twenty", () => {
+    const f = world();
+    const a = f.add("A", 8, "passed"),
+      b = f.add("B", 9, "passed");
+    const request = f.ask();
+    f.link(f.add("Both", 15, "passed", { continues: a }), b);
+    chain(f, a, 20, 16, "X");
+    chain(f, b, 20, 16, "Y");
+    expect(laterListed(exportedOf(f, request, [[a], [b]]))).toBe(41);
+  });
+
+  it("counts once what each pair of three works shares", () => {
+    const f = world();
+    const ids = ["A", "B", "C"].map((name) => f.add(name, 8, "passed"));
+    const request = f.ask();
+    ids.forEach((id, i) => f.link(f.add(`Pair${i}`, 15, "passed", { continues: id }), ids[(i + 1) % 3]!));
+    ids.forEach((id, i) => chain(f, id, 20, 16, `Own${i}-`));
+    expect(
+      laterListed(
+        exportedOf(
+          f,
+          request,
+          ids.map((id) => [id]),
+        ),
+      ),
+    ).toBe(63);
+  });
+
+  it("counts a record changed after the report and leaves a voided one out", () => {
+    const f = world();
+    const a = f.add("A", 8, "passed"),
+      b = f.add("B", 9, "passed"),
+      before = f.add("Before", 10, "passed", { continues: a });
+    f.link(before, b);
+    const request = f.ask();
+    const added = chain(f, before, 22, 15, "F");
+    f.store.updateSessionVerification(before, { status: "failed" });
+    f.store.updateSessionVerification(added[0]!, { status: "failed" });
+    f.store.setSessionVoid({ sessionId: added[1]!, voided: true, reason: "Fictional" });
+    expect(laterListed(exportedOf(f, request, [[a], [b]]))).toBe(22);
+  });
+
+  it("leaves out what the report may no longer show", () => {
+    const f = world();
+    const a = f.add("A", 8, "passed"),
+      b = f.add("B", 9, "passed");
+    const request = f.ask();
+    chain(f, a, 21, 15, "X");
+    for (let i = 0; i < 21; i++) f.add(`Y${i}`, 16, "passed", { continues: b, project: 1 });
+    f.store.updateProject(f.projects[1]!.id, { status: "paused" });
+    expect(laterListed(exportedOf(f, request, [[a], [b]]))).toBe(21);
+  });
+
+  it("says nothing of them where the works are hidden", () => {
+    const f = world();
+    const a = f.add("A", 8, "passed");
+    const request = f.ask();
+    chain(f, a, 21, 15, "F");
+    const state = { ...emptyReportPresentation(), hidden: ["highlights" as const] };
+    const markdown = exportedOf(f, request, [[a]], { state });
+    expect(markdown).not.toContain("報告之後才發生的");
+    expect(markdown).not.toContain("另有");
   });
 });

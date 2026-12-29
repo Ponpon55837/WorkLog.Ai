@@ -1004,14 +1004,17 @@ function findMigrationBackup(databasePath: string, directory: string, copy: stri
 
 const migrationFilePrefix = (schemaVersion: number): string => `pre-migration-v${schemaVersion}-`;
 
+/** The upgrade a backup is made under: the database it changes, the version it leaves and where its backups are. */
+interface BackedUpUpgrade {
+  readonly databasePath: string;
+  readonly directory: string;
+  readonly schemaVersion: number;
+  readonly lineage: string | null;
+}
+
 /** Whether the folder holds `MIGRATION_BACKUP_KEEP` backups of this upgrade other than `fileName`, own and healthy. */
-function hasEnoughOthers(
-  databasePath: string,
-  directory: string,
-  schemaVersion: number,
-  lineage: string | null,
-  fileName: string,
-): boolean {
+function hasEnoughOthers(upgrade: BackedUpUpgrade, fileName: string): boolean {
+  const { databasePath, directory, schemaVersion, lineage } = upgrade;
   if (lineage === null) return false;
   const prefix = `${backupPrefix(databasePath)}${migrationFilePrefix(schemaVersion)}`;
   let others = 0;
@@ -1068,7 +1071,7 @@ export function backupDatabaseBeforeMigration(
   const written = writeBackupFile(db, databasePath, { ...options, kind: "manual", staged }, prefix, "migration");
   return {
     ...pendingBackup(databasePath, written),
-    isSpare: () => hasEnoughOthers(databasePath, directory, schemaVersion, lineage, basename(written.target)),
+    isSpare: () => hasEnoughOthers({ databasePath, directory, schemaVersion, lineage }, basename(written.target)),
   };
 }
 

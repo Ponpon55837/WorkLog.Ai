@@ -699,13 +699,28 @@ function bundleForScope(
   return { tables, missingParents };
 }
 
+/** Moves the source paths of `snapshots` under a mapping and answers how many moved. */
+function moveSnapshotPaths(snapshots: readonly ProjectDataRow[], mapping: ProjectPathRemap): number {
+  let count = 0;
+  for (const row of snapshots) {
+    if (typeof row.source_path !== "string") {
+      continue;
+    }
+    const moved = remapPathPrefix(row.source_path, mapping);
+    if (moved !== row.source_path) {
+      row.source_path = moved;
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function applyPathRemaps(
   tables: Record<ProjectDataTable, ProjectDataRow[]>,
   mappings: readonly ProjectPathRemap[],
 ): ProjectDataImportPreview["remappedPaths"] {
   return mappings.map((mapping) => {
     let projects = 0;
-    let snapshots = 0;
     for (const row of tables.projects) {
       const path = String(row.root_path);
       const moved = remapPathPrefix(path, mapping);
@@ -714,17 +729,7 @@ function applyPathRemaps(
         projects += 1;
       }
     }
-    for (const row of tables.raw_snapshots) {
-      if (typeof row.source_path !== "string") {
-        continue;
-      }
-      const moved = remapPathPrefix(row.source_path, mapping);
-      if (moved !== row.source_path) {
-        row.source_path = moved;
-        snapshots += 1;
-      }
-    }
-    return { projects, snapshots };
+    return { projects, snapshots: moveSnapshotPaths(tables.raw_snapshots, mapping) };
   });
 }
 
@@ -1891,6 +1896,25 @@ function makePlan(
   const selectedProjects: ProjectDataImportPreview["selectedProjects"] = [];
   const autoRemaps: ProjectDataAutoRemap[] = [];
 
+  /** Plans the project a placeholder here stands for: the placeholder's row takes the values the file has. */
+  const planPlaceholder = (
+    row: ProjectDataRow,
+    selected: Omit<(typeof selectedProjects)[number], "resolution">,
+    { rootKey, rootTaken }: { rootKey: string; rootTaken: boolean },
+  ) => {
+    const { id } = selected;
+    const local = existingRowsById.projects.get(id)!;
+    const completed = completedPlaceholder(local, hydrateRow(row), rootTaken);
+    const rootPath = String(completed.root_path);
+    projectIds.set(id, id);
+    if (!isMissingProjectRoot(rootPath)) {
+      plannedProjectsByRoot.set(rootKey, { rootPath, projectId: id });
+    }
+    const changed = projectDataExportTableColumns.projects.some((column) => completed[column] !== local[column]);
+    addPlan("projects", completed, changed ? "update" : "skip");
+    selectedProjects.push({ ...selected, name: String(completed.name), rootPath, resolution: "existing" });
+  };
+
   const deletedProjects = new Set(blocked.flatMap(({ table, row }) => (table === "projects" ? [String(row.id)] : [])));
   for (const { table, row, by } of blocked) {
     addPlan(table, row, "conflict", DELETED_REASONS[by.tbl] ?? DELETED_REASON, "deleted");
@@ -1903,7 +1927,7 @@ function makePlan(
     const rootKey = projectRootKey(storedProjectRoot(rootPath));
     const byId = existingProjectsById.get(sourceId);
     const byRoot = existingProjectsByRoot.get(rootKey);
-    const plannedByRoot = plannedProjectsByRoot.get(rootKey);
+    const matchedProject = byRoot ?? plannedProjectsByRoot.get(rootKey);
     const selected = {
       id: sourceId,
       name: String(row.name),
@@ -1918,17 +1942,7 @@ function makePlan(
     }
     // Before the branch for the same ID: that one keeps this database's row, which here holds nothing of the project.
     if (byId?.root_path === MISSING_PROJECT_ROOT + sourceId && !isMissingProjectRoot(rootPath)) {
-      const local = existingRowsById.projects.get(sourceId)!;
-      const completed = completedPlaceholder(local, hydrateRow(row), (byRoot ?? plannedByRoot) !== undefined);
-      const effectiveRoot = String(completed.root_path);
-      projectIds.set(sourceId, sourceId);
-      if (!isMissingProjectRoot(effectiveRoot)) {
-        plannedProjectsByRoot.set(rootKey, { rootPath: effectiveRoot, projectId: sourceId });
-      }
-      const changed = projectDataExportTableColumns.projects.some((column) => completed[column] !== local[column]);
-      addPlan("projects", completed, changed ? "update" : "skip");
-      const name = String(completed.name);
-      selectedProjects.push({ ...selected, name, rootPath: effectiveRoot, resolution: "existing" });
+      planPlaceholder(row, selected, { rootKey, rootTaken: matchedProject !== undefined });
       continue;
     }
     if (byId) {
@@ -1936,17 +1950,8 @@ function makePlan(
       let effectiveRoot = rootPath;
       if (!equalProjectRoot(byId.root_path, rootPath)) {
         const mapping = { from: rootPath, to: byId.root_path };
-        let snapshots = 0;
-        for (const snapshot of fileRows.raw_snapshots) {
-          if (snapshot.project_id !== sourceId || typeof snapshot.source_path !== "string") {
-            continue;
-          }
-          const moved = remapPathPrefix(snapshot.source_path, mapping);
-          if (moved !== snapshot.source_path) {
-            snapshot.source_path = moved;
-            snapshots += 1;
-          }
-        }
+        const ownSnapshots = fileRows.raw_snapshots.filter((snapshot) => snapshot.project_id === sourceId);
+        const snapshots = moveSnapshotPaths(ownSnapshots, mapping);
         effectiveRoot = byId.root_path;
         row.root_path = effectiveRoot;
         autoRemaps.push({ projectId: sourceId, from: rootPath, to: effectiveRoot, snapshots });
@@ -1957,7 +1962,6 @@ function makePlan(
       selectedProjects.push({ ...selected, rootPath: effectiveRoot, resolution: "existing" });
       continue;
     }
-    const matchedProject = byRoot ?? plannedByRoot;
     if (matchedProject) {
       const targetId = "projectId" in matchedProject ? matchedProject.projectId : matchedProject.id;
       projectIds.set(sourceId, targetId);

@@ -43,7 +43,7 @@ const DECLARED: Record<string, readonly [readonly string[], string]> = {
   "packages/storage/src/baseline-fingerprint.ts": [["readFile×1"], "a file of a tracked project"],
   "packages/storage/src/checkout-location.ts": [["openSync×1"], "a file of a Git folder"],
   "packages/storage/src/database-file-permissions.ts": [["openSync×1"], "a new database, created before it is opened"],
-  "packages/storage/src/project-data-export-stream.ts": [["openSync×2"], "the export and its spill files"],
+  "packages/storage/src/project-data-export-stream.ts": [["openSync×3"], "the export and its spill files"],
   "packages/storage/src/project-data-import-stream.ts": [["openSync×1"], "the file being imported"],
   "packages/storage/src/project-data-spill.ts": [["openSync×1"], "a spill file"],
   "packages/storage/src/regular-file-read.ts": [["openSync×1"], "a changed file of a tracked project"],

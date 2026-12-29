@@ -336,6 +336,18 @@ function importOptions(
   };
 }
 
+/** Says what a restore put in place, and the rows of it that break a foreign key when there are any. */
+function printRestored(
+  result: ReturnType<typeof restoreDatabase>,
+  print: (message: string) => void,
+  language: DisplayLanguage,
+): void {
+  print(CLI_TEXT.restored[language](result.projects, result.sessions, result.schemaVersion));
+  if (result.foreignKeyViolations > 0) {
+    print(CLI_TEXT.restoredViolations[language](result.foreignKeyViolations));
+  }
+}
+
 function logReplacedLocal(
   counts: ProjectDataImportPreview["replacedLocal"],
   log: (message: string) => void,
@@ -387,6 +399,19 @@ function isLocalProjectFolder(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether an import has nothing to ask about a project's folder: it is here, or the file has none to move. */
+function hasImportLocation(project: ProjectDataImportPreview["selectedProjects"][number]): boolean {
+  return isMissingProjectRoot(project.sourceRootPath) || isLocalProjectFolder(project.rootPath);
+}
+
+/**
+ * The root a chosen folder replaces. A placeholder here whose folder in the file is another project's keeps its own
+ * root: the file's one moves.
+ */
+function importRootToMove(project: ProjectDataImportPreview["selectedProjects"][number]): string {
+  return isMissingProjectRoot(project.rootPath) ? project.sourceRootPath : project.rootPath;
 }
 
 async function promptImportProjectLocation(
@@ -775,7 +800,7 @@ export async function runDatabaseCli(
             Boolean(dependencies.chooseImportProjectLocation) || (process.stdin.isTTY && process.stdout.isTTY);
           if (!dryRun && canAskForLocations) {
             for (const project of preview.selectedProjects) {
-              if (isMissingProjectRoot(project.sourceRootPath) || isLocalProjectFolder(project.rootPath)) continue;
+              if (hasImportLocation(project)) continue;
               const selectedRoot = (await chooseImportProjectLocation(project)).trim();
               if (!selectedRoot) continue;
               if (!isLocalProjectFolder(selectedRoot)) {
@@ -784,8 +809,7 @@ export async function runDatabaseCli(
               }
               const { bundle: _bundle, ...current } = validatedInput.input;
               const remapsBySource = new Map((current.remap ?? []).map((mapping) => [mapping.from, mapping]));
-              // A placeholder here whose folder in the file is another project's keeps its own root: the file's one moves.
-              const from = isMissingProjectRoot(project.rootPath) ? project.sourceRootPath : project.rootPath;
+              const from = importRootToMove(project);
               remapsBySource.set(from, { from, to: selectedRoot });
               validatedInput = withOptions({ ...current, remap: [...remapsBySource.values()] });
               preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
@@ -844,10 +868,7 @@ export async function runDatabaseCli(
             : CLI_TEXT.previousRenamed[language](result.previousKeptAs),
         );
       }
-      print(CLI_TEXT.restored[language](result.projects, result.sessions, result.schemaVersion));
-      if (result.foreignKeyViolations > 0) {
-        print(CLI_TEXT.restoredViolations[language](result.foreignKeyViolations));
-      }
+      printRestored(result, print, language);
       if (remap.length) {
         print(CLI_TEXT.remapped[language](result.remapped.projects, result.remapped.handoffSnapshots));
       }

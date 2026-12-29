@@ -275,7 +275,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 建立與提交成功為 201，policy skipped／not_needed／not_found 為 200；其他讀取與決策成功為 200。相同 key 的建立重試回傳原請求，另一個 key 遇到仍開放請求時回 409。context 無法在保留識別欄位下符合 24,000 字元預算時為 400 `invalid_input`（details.reason 為 `context_too_large`）；格式或 ID／證據不合格為 400 `invalid_input`；stale_proposal、already_examined、idempotency_conflict、request_closed／active_request_exists 為 409 `conflict`，details 含 reason 與適用的 itemIds／requestId。未知例外固定 500 `internal_error`，不回傳資料庫或 Session 內容。
 
-提交以單一 immediate transaction 重新核對 snapshot／來源／證據；任一無效則 proposal、item、audit 整批維持原狀；同 key 重試不增加稽核。取消不刪除記錄，也不改未結項。所有寫入沿用 JSON、Host／Origin 驗證與無資料 SSE changed 通知。提案欄位及時間範圍見 [MCP 整理契約](mcp-tools.md#未結項整理兩個讀取與一個提交-operation)。
+提交以單一 immediate transaction 重新核對 snapshot／來源／證據；任一無效則 proposal、item、audit 整批維持原狀；同 key 重試不增加稽核。取消不刪除記錄，也不改未結項。所有寫入沿用 JSON、Host／Origin 驗證與無資料 SSE changed 通知。提案欄位及時間範圍見 [MCP 整理契約](mcp-tools.md#未結項整理建立讀取與提交-operation)。
 
 ## Agent 審查請求與推翻
 
