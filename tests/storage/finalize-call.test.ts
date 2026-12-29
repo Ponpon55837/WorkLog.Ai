@@ -15,6 +15,7 @@ import {
   splitCall,
   statementsSince,
 } from "../../packages/storage/bench/lib/finalize-call.mjs";
+import { readAnswerCosts } from "../../packages/storage/bench/lib/answer-costs.mjs";
 import { liveViolations, readKnownViolations, workGrowth } from "../../packages/storage/bench/lib/work-gates.mjs";
 import {
   KNOWLEDGE_IN_DOUBT_CREATED_AT,
@@ -329,19 +330,21 @@ describe("the whole call by statement", () => {
     expect(cases.map((entry) => entry.name)).toEqual(["finalizeSession (call)"]);
   });
 
-  it("gives every listed statement a known growth violation with a phase, and the rest of the call none", () => {
+  it("holds every listed statement's growth to a formula or excuses it with a phase, and the rest of the call to neither", () => {
     const known = liveViolations(
       readKnownViolations(
         readFileSync(new URL("../../packages/storage/bench/scale-known-violations.json", import.meta.url), "utf8"),
       ),
     );
-    const callEntries = Object.keys(known).filter((name) => name.startsWith("finalizeSession (call)"));
-    expect(callEntries.sort()).toEqual(
+    const { costs } = readAnswerCosts({ node: process.version, sqlite: process.versions.sqlite! });
+    const ofCall = (names: string[]) => names.filter((name) => name.startsWith("finalizeSession (call)"));
+    const held = ofCall(Object.keys(costs)).filter((name) => Object.hasOwn(costs[name]!.gates, "growth"));
+    const excused = ofCall(Object.keys(known)).filter((name) => known[name]!.some((entry) => entry.gate === "growth"));
+    expect([...held, ...excused].sort()).toEqual(
       Object.keys(CALL_STATEMENTS)
         .map((name) => `finalizeSession (call): ${name}`)
         .sort(),
     );
-    for (const name of callEntries) expect(known[name]!.some((entry) => entry.gate === "growth")).toBe(true);
   });
 
   it("takes the call from one fixed sample, whatever the number of runs", () => {

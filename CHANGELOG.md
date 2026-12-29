@@ -7,6 +7,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 ### Removed
 
 - The light theme and “Follow system”: the web app and the desktop App window are always dark, whatever the operating system asks for. The header button, the two command palette entries and the Appearance setting are gone. A light choice saved by an earlier version is no longer read, and a port change from an earlier App that still sends one carries the other preferences over.
+- `GET /api/dashboard` no longer returns `recordedEvents`. No screen showed it, and counting every event took nine tenths of the work of the request. / `GET /api/dashboard` 不再回傳 `recordedEvents`：沒有畫面顯示它，而逐筆數全部事件占了這個請求九成的工作。
 
 ### Added
 

@@ -217,7 +217,7 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
  * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
  * stores. Together: every row an import stores exports and imports again as the same row.
  *
- * Exceptions, known and open (tests/redesign/open, phase 3, to close before 1.8.0): the rule "an import's refusal
+ * Exceptions, known and open (tests/redesign/open, to close before 1.8.0): the rule "an import's refusal
  * bound is at least the largest value a write can store" does not hold for three resource bounds, so a write can store
  * what the product's own export then cannot import: 2,000,000 characters per value (a metadata merge or a summary
  * append has no total), 200,000 rows, and 100 levels of JSON nesting. Write-side appliesTo (V2) is open too.

@@ -103,7 +103,6 @@ beforeEach(() => {
         trackedProjects,
         activeProjects: projects.length,
         finalizedSessions: 0,
-        recordedEvents: 0,
         recentSessions: [],
       });
     }

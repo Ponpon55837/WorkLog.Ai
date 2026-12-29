@@ -17,6 +17,7 @@ import {
 } from "../../packages/storage/bench/lib/answer-costs.mjs";
 import type { ScaleCase } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { toleranceOf } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { ANSWERS } from "../helpers/read-budget-answers.js";
 
 /** The engine the recorded numbers were counted on (`(measuredWith)` of scale-answer-costs.json). */
 const ENGINE = { node: "v26.15.1", sqlite: "3.54.1" };
@@ -305,12 +306,15 @@ describe("scale-answer-costs.json", () => {
       Object.entries(costs).flatMap(([name, { gates }]) => Object.keys(gates).map((gate) => [name, gate])),
     ).toEqual([
       ["graph (first page)", "growth"],
+      ["graph (first page)", "aggregated"],
       ["graph (path search)", "growth"],
       ["graph (path search)", "rows"],
       ["fileHistory (hot file)", "growth"],
       ["fileHistory (hot file)", "rows"],
+      ["fileHistory (hot file)", "aggregated"],
       ["hotspots (date range)", "growth"],
       ["hotspots (date range)", "rows"],
+      ["hotspots (date range)", "aggregated"],
       ["sessions.list (query)", "growth"],
       ["sessions.list (query)", "rows"],
       ["sessions.list (query)", "aggregated"],
@@ -319,6 +323,59 @@ describe("scale-answer-costs.json", () => {
       ["relatedWork", "aggregated"],
       ["recall", "growth"],
       ["recall", "rows"],
+      ["recall", "aggregated"],
+      ["sessions.list", "growth"],
+      ["sessions.list", "aggregated"],
+      ["sessions.list (page 40)", "growth"],
+      ["sessions.list (page 40)", "aggregated"],
+      ["sessions.list (all projects)", "growth"],
+      ["sessions.list (all projects)", "aggregated"],
+      ["sessions.cursor (all projects, voided only)", "growth"],
+      ["sessions.cursor (all projects, rare Agent)", "growth"],
+      ["agentReads.list", "growth"],
+      ["agentReads.list", "aggregated"],
+      ["dashboard.summary", "growth"],
+      ["dashboard.summary", "aggregated"],
+      ["outstanding.list", "growth"],
+      ["outstanding.list", "aggregated"],
+      ["session.detail", "growth"],
+      ["knowledge.list", "growth"],
+      ["knowledge.list", "aggregated"],
+      ["knowledgePage.versionCount", "growth"],
+      ["knowledgePage.versionCount", "aggregated"],
+      ["knowledgePages.list", "growth"],
+      ["knowledgePages.list", "rows"],
+      ["timeline (month)", "growth"],
+      ["timeline (month)", "aggregated"],
+      ["timeline (month)", "rows"],
+      ["timeline (year)", "growth"],
+      ["timeline (year)", "aggregated"],
+      ["report (year)", "growth"],
+      ["report (year)", "rows"],
+      ["report (year)", "aggregated"],
+      ["agentReview.pending", "growth"],
+      ["agentReview.pending", "rows"],
+      ["knowledge.history", "growth"],
+      ["knowledge.history", "budget"],
+      ["candidates.context", "growth"],
+      ["candidates.context", "aggregated"],
+      ["attention", "growth"],
+      ["attention", "rows"],
+      ["getContext (task)", "growth"],
+      ["getContext (task)", "rows"],
+      ["getContext (task)", "aggregated"],
+      ["finalizeSession (call): Knowledge that covers the changed files", "growth"],
+      ["finalizeSession (call): Knowledge that covers the changed files", "rows"],
+      ["finalizeSession (call): latest change of that Knowledge", "growth"],
+      ["finalizeSession (call): related pending items", "growth"],
+      ["finalizeSession (call): related pending items", "rows"],
+      ["finalizeSession (call): related pending items' Session files", "growth"],
+      ["finalizeSession (call): related pending items' Session files", "rows"],
+      ["read budget: agentReads.list", "growth"],
+      ["read budget: agentReads.list", "aggregated"],
+      ["read budget: knowledge.list", "growth"],
+      ["read budget: knowledge.list", "rows"],
+      ["read budget: knowledge.history", "growth"],
     ]);
   });
 
@@ -348,7 +405,10 @@ describe("scale-answer-costs.json", () => {
   });
 
   it("names cases of scale-cases.json, with an issue and a reason for each gate and a reason for each statement", () => {
-    const cases = (read("scale-cases.json") as Array<{ name: string }>).map(({ name }) => name);
+    const cases = [
+      ...(read("scale-cases.json") as Array<{ name: string }>).map(({ name }) => name),
+      ...Object.keys(ANSWERS).map((path) => `read budget: ${path}`),
+    ];
     for (const [name, { gates, statements }] of Object.entries(costs)) {
       expect(cases).toContain(name);
       for (const gate of Object.values(gates)) {

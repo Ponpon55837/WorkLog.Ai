@@ -1242,7 +1242,6 @@ const laterPhaseCases = [
           trackedProjects: result.trackedProjects,
           activeProjects: result.activeProjects,
           finalizedSessions: result.finalizedSessions,
-          recordedEvents: result.recordedEvents,
         },
       };
     },

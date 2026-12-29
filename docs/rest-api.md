@@ -117,7 +117,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/health`                                    | API/SQLite health；含 `sqlite: { version, walResetFixed[, fixedIn] }`                  |
 | GET      | `/api/system/status`                             | 唯讀系統摘要：資料庫與備份資訊、SSE 連線數、Codex／Claude Code Agent 註冊及 skill／hook 狀態 |
 | GET      | `/api/attention`                                 | 需要處理清單：依固定順序逐頁列出，第一頁附總數與已收起的數量（詳見下節）        |
-| GET      | `/api/dashboard`                                 | Dashboard counters + recent sessions（只計算 tracked 專案）                            |
+| GET      | `/api/dashboard`                                 | Dashboard counters + recent sessions（只計算 tracked 專案；不含事件總數 `recordedEvents`） |
 | GET/POST | `/api/projects`                                  | 列出/加入 registry project                                                             |
 | PATCH    | `/api/projects/:id`                              | 更新名稱、tracking status 或 `repositoryUrl`（只接受不含帳號／token 的 https 網址；`null` 或空字串移除） |
 | DELETE   | `/api/projects/:id`                              | 先備份，再永久刪除專案與相關 WorkLog 資料；需傳入專案名稱確認                           |
