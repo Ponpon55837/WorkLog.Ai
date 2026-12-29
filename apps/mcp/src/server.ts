@@ -146,6 +146,7 @@ import {
   toAgentReport,
   toAgentReportContext,
   toFullReport,
+  StoredValueTooLargeError,
   WIDEST_LATER_CHANGE_PENDING,
   type WorkIntelligenceStore,
   type GitObservedChanges,
@@ -224,12 +225,7 @@ import type { DisplayLanguage } from "../../../scripts/entry/display-language.mj
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
-import {
-  isTransientStartupFailure,
-  McpStoreAccess,
-  type McpStartupFailure,
-  type StoreResolution,
-} from "./store-access.js";
+import { McpStoreAccess, type McpStartupFailure, type StoreResolution } from "./store-access.js";
 import {
   toSessionLinkReceipt,
   toSessionMetadataReceipt,
@@ -722,6 +718,20 @@ function failureResponse(error: unknown) {
       }),
     };
   }
+  if (error instanceof StoredValueTooLargeError) {
+    const { code, field, excess, held } = error;
+    return {
+      isError: true,
+      ...textResult({
+        code,
+        error: error.describe(serverLanguage()),
+        ...(field === undefined ? {} : { field }),
+        size: excess.size,
+        limit: excess.max,
+        ...(held === undefined ? {} : { stored: held }),
+      }),
+    };
+  }
   const unavailable = databaseUnavailableReason(error);
   if (!unavailable) return undefined;
   return {
@@ -742,18 +752,6 @@ function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
   }
 }
 
-function startupFailureInstructions(failure: McpStartupFailure | undefined, retried: boolean): string {
-  if (!failure) return "";
-  if (retried && failure.code === "DATABASE_BUSY") {
-    return ` The database is not open yet (${failure.code}): ${failure.message} The first tool call opens it. Each tool call tries to open the database again, and may wait up to ${SAVE_WAIT_MS / 1000} seconds.`;
-  }
-  const recovery =
-    retried && isTransientStartupFailure(failure)
-      ? "Each tool call tries to open the database again; retry after the user resolves it."
-      : "All tools return this startup error until the MCP process is restarted.";
-  return ` Database startup failed (${failure.code}): ${failure.message} ${recovery}`;
-}
-
 export function createWorkIntelligenceMcpServer(
   storeOrAccess: WorkIntelligenceStore | McpStoreAccess | null,
   version: string,
@@ -771,7 +769,9 @@ export function createWorkIntelligenceMcpServer(
 
   const access = storeOrAccess instanceof McpStoreAccess ? storeOrAccess : undefined;
   let store = (access ? undefined : storeOrAccess) as WorkIntelligenceStore;
-  const failureInstructions = startupFailureInstructions(access ? access.startupFailure : startupFailure, !!access);
+  const failureInstructions = startupFailure
+    ? ` Database startup failed (${startupFailure.code}): ${startupFailure.message} All tools return this startup error until the MCP process is restarted.`
+    : "";
   const instructions = `${serverInstructions} Application version: ${version}; schema version: ${schemaVersion}.${failureInstructions}`;
   const server = new McpServer({ name: "work-intelligence", version }, { instructions });
   registerAgentResources(server, language);
@@ -1091,7 +1091,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_cleanup_requests", {
     title: "List outstanding cleanup requests",
     description:
-      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every request that stays in the list is listed exactly once; there is no total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly. " +
+      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Every request that stays in the list is listed exactly once; there is no total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly. " +
       elsewhereRequestContract,
     inputShape: mcpOutstandingCleanupRequestQuerySchemaBase.shape,
     schema: mcpOutstandingCleanupRequestQuerySchema,
@@ -1140,7 +1140,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_outstanding_cleanup_context", {
     title: "Read outstanding cleanup evidence context",
     description:
-      "Read a tracked request's fixed pending-item snapshot (pass requestId, or projectRoot for the project's open request, else its newest one if in progress elsewhere; request_not_open tells why it cannot be worked, no_open_request that neither exists), then the later nonvoided finalized Session pointers that can be its evidence. Each page is filled up to the answer's size (about 24,000 characters), items in snapshot order first, then Sessions newest first, so its counts vary. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once; the Sessions are a live list read as of each page. They hold Sessions completed/created no later than requestedAt and after the earliest item's source, so they may be newer than only some items; validate each item's actual source date. The first page (no cursor) also carries completedAfterRequest { total, sessions } (at most 10 newest, only id, title and completedAt): Sessions completed after the request, which are valid evidence too but are not in the paged list; read them with work_get_session before citing one. truncated fields expose shortened text; read full source Sessions with work_get_session. Stale items stay identifiable and must not get guessed proposals; an examined item without a verdict may still get one later when the evidence is there. This read never claims or changes a request. " +
+      "Read a tracked request's fixed pending-item snapshot (pass requestId, or projectRoot for the project's open request, else its newest one if in progress elsewhere; request_not_open tells why it cannot be worked, no_open_request that neither exists), then the later nonvoided finalized Session pointers that can be its evidence. Each page is filled up to the answer's size (about 24,000 characters), items in snapshot order first, then Sessions newest first, so its counts vary. Every snapshot item comes exactly once; the Sessions are a live list read as of each page. They hold Sessions completed/created no later than requestedAt and after the earliest item's source, so they may be newer than only some items; validate each item's actual source date. The first page (no cursor) also carries completedAfterRequest { total, sessions } (at most 10 newest, only id, title and completedAt): Sessions completed after the request, which are valid evidence too but are not in the paged list; read them with work_get_session before citing one. truncated fields expose shortened text; read full source Sessions with work_get_session. Stale items stay identifiable and must not get guessed proposals; an examined item without a verdict may still get one later when the evidence is there. This read never claims or changes a request. " +
       outstandingCleanupContract,
     inputShape: outstandingCleanupContextQuerySchemaBase.shape,
     schema: outstandingCleanupContextQuerySchema,
@@ -1195,7 +1195,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_agent_review_context", {
     title: "Get Agent review context",
     description:
-      "Start processing an Agent review request (projectRoot's open one, else its newest if elsewhere; or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters): decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. When the database is busy, call once again as is. " +
+      "Start processing an Agent review request (projectRoot's open one, else its newest if elsewhere; or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters): decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. When the database is busy, call once again as is. " +
       agentReviewContract(language),
     inputShape: agentReviewContextQuerySchemaBase.shape,
     schema: agentReviewContextQuerySchema,
@@ -1244,7 +1244,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_sessions", {
     title: "List work sessions",
     description:
-      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Each page is filled up to the answer's size (about 24,000 characters), so its digest count varies; limit caps it lower. A q search examines at most 2,000 Sessions a page, so a page can hold fewer than asked, even none, and still have a nextCursor. Pass completeness.nextCursor, in any state, as cursor and read again until there is none; there is no total. This is display order: a Session finalized again while you page can move, so it may appear twice or not at all. A projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
+      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Each page is filled up to the answer's size (about 24,000 characters), so its digest count varies; limit caps it lower. A q search examines at most 2,000 Sessions a page, so a page can hold fewer than asked, even none, and still have a nextCursor. There is no total. This is display order: a Session finalized again while you page can move, so it may appear twice or not at all. A projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
     inputShape: mcpListSessionsInputSchemaBase.shape,
     schema: mcpListSessionsInputSchema,
     validationNotes: [
@@ -1300,7 +1300,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_items", {
     title: "List outstanding work items",
     description:
-      "List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer's size (about 24,000 characters), so its item count varies; limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
+      "List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer's size (about 24,000 characters), so its item count varies; limit caps it lower. Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
     inputShape: mcpOutstandingItemListQuerySchema.shape,
     schema: mcpOutstandingItemListQuerySchema,
     annotations: READ_ONLY,
@@ -1496,11 +1496,11 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_file_history", {
     title: "Get the history of a file",
     description:
-      "Before editing a file, read what happened to it: for 1–3 repository-relative paths of a tracked project, every non-voided Session whose recorded changedFiles or rename list contain the path (nothing inferred). match is key (default: letter case and Unicode composition ignored; with no record of the path as written, a :line or #L suffix or a leading project name is dropped, and resolved names the path answered) or exact (that spelling only). A folder, or an unrecorded path with * or ?, gives outcome not_a_file: patterns are not expanded. Each path returns totals over the whole history (Sessions, first/last dates, counts by verification status, Sessions with decisions, pending outstanding items from them, broad changes over 20 files), the newest Sessions as digests (default 5, limit up to 10; first decisions and pending items shortened), and older failed or not_run Sessions as attention (at most 3). omitted counts what was left out. recent is a page (cursor needs that one path and the same match; a cursor call returns outcome file_history_page without totals, attention or knowledge, or invalid_cursor for a cursor of another project, path or match, or one from before this release). A digest's renamedFrom names the paths that Session renamed into this one (uncertain when the source is not single; omitted when too long), and a file's spellings lists the recorded spellings match=key merges, when they (with the asked one in exact, which counts it alone) are more than one. completeness is pending while the path index may not hold every change: reason behind or skipped (rows given, counts may be off), rebuilding or newer_version (no rows; retry later, or update the app). knowledge lists active Knowledge whose appliesTo covers a path, so call it again whenever another file you will change becomes known. Capped at 4,000 characters for one path, 3,000 more per extra path; budgetTrimmed marks shortened digests. Reads stored records only; non-tracked projects are skipped quietly. Read a full Session with work_get_session.",
+      "Before editing a file, read what happened to it: for 1–3 repository-relative paths of a tracked project, every non-voided Session whose recorded changedFiles or rename list contain the path (nothing inferred). match is key (default: letter case and Unicode composition ignored; with no record of the path as written, a :line or #L suffix or a leading project name is dropped, and resolved names the path answered) or exact (that spelling only). A folder, or an unrecorded path with * or ?, gives outcome not_a_file: patterns are not expanded. Each path returns totals over the whole history (Sessions, first/last dates, counts by verification status, Sessions with decisions, pending outstanding items from them, broad changes over 20 files), the newest Sessions as digests (default 5, limit up to 10; first decisions and pending items shortened), and older failed or not_run Sessions as attention (at most 3). omitted counts what was left out. recent is a page (cursor needs that one path and the same match; a cursor call returns outcome file_history_page without totals, attention or knowledge, or invalid_cursor for a cursor of another project, path or match, or one from before this release). A digest's renamedFrom names the paths that Session renamed into this one (uncertain when the source is not single; omitted when too long or no path a read takes); a single source carries a cursor: sent with that path alone, it reads the Sessions before the rename, without those of a later file of that name, and a file's spellings lists the recorded spellings match=key merges, when they (with the asked one in exact, which counts it alone) are more than one. completeness is pending while the path index may not hold every change: reason behind or skipped (rows given, counts may be off), rebuilding or newer_version (no rows; retry later, or update the app). knowledge lists active Knowledge whose appliesTo covers a path, so call it again whenever another file you will change becomes known. Capped at 4,000 characters for one path, 3,000 more per extra path; budgetTrimmed marks shortened digests. Reads stored records only; non-tracked projects are skipped quietly. Read a full Session with work_get_session.",
     inputShape: fileHistoryQuerySchemaBase.shape,
     schema: fileHistoryQuerySchema,
     validationNotes: [
-      "Paths are relative to the repository root (either separator); absolute, home, drive-letter, and '..' paths are rejected. match=key ignores letter case and Unicode composition; match=exact does not.",
+      "Paths are relative to the repository root (either separator); a path with a leading separator or a '..' segment is rejected, any other recorded name is taken as it is, spaces included. match=key ignores letter case and Unicode composition; match=exact does not.",
       "cursor requires exactly one path.",
     ],
     annotations: READ_ONLY,
@@ -1652,7 +1652,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_record_knowledge", {
     title: "Record explicit work knowledge",
     description:
-      "Store an explicitly confirmed decision, pattern, gotcha, procedure, or skill for a tracked project, optionally linked to a finalized Session. Set appliesTo to the project-relative paths or globs it is about, so it is flagged possiblyStale when a later Session changes them; set supersedesId to archive the older Knowledge it replaces. A result with appliesTo carries appliesToBreadth { share, sessions, truncated } (how much of the project's newest Sessions with 1-20 changed files touch appliesTo) and, when the share is above 15% over at least 10 Sessions, the warning applies_to_broad: narrow appliesTo to specific files or subdirectories. Other warnings: supersedes_not_found (nothing was archived), convention_withdrawn (a project convention lost its confirmation: tell the user), breadth_unchecked (too much to compare). knowledge.forked true: other active Knowledge replaced the same item; tell the user, who decides. Knowledge is never extracted from source files or handoffs automatically. Sensitive values are masked and counted; read the record with work_get_knowledge_history. A retry with the same idempotencyKey and content answers for the original record; other content is idempotency_conflict and nothing is written: use another idempotencyKey. Non-tracked projects are skipped quietly.",
+      "Store an explicitly confirmed decision, pattern, gotcha, procedure, or skill for a tracked project, optionally linked to a finalized Session. Set appliesTo to the project-relative paths or globs it is about, so it is flagged possiblyStale when a later Session changes them; set supersedesId to archive the older Knowledge it replaces; one a person confirmed needs review { seen, reason }, seen from work_get_knowledge_history (view current). A rejected result writes nothing and says what to do in fix. A result with appliesTo carries appliesToBreadth { share, sessions, truncated } (how much of the project's newest Sessions with 1-20 changed files touch appliesTo) and, when the share is above 15% over at least 10 Sessions, the warning applies_to_broad: narrow appliesTo to specific files or subdirectories. Other warnings: supersedes_not_found (nothing was archived), convention_withdrawn (a project convention lost its confirmation: tell the user), breadth_unchecked (too much to compare). knowledge.forked true: other active Knowledge replaced the same item; tell the user, who decides. Knowledge is never extracted from source files or handoffs automatically. Sensitive values are masked and counted; read the record with work_get_knowledge_history. A retry with the same idempotencyKey and content answers for the original record; other content is idempotency_conflict and nothing is written: use another idempotencyKey. Non-tracked projects are skipped quietly.",
     inputShape: recordKnowledgeInputSchema.shape,
     schema: recordKnowledgeInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
@@ -1665,7 +1665,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_search_knowledge", {
     title: "Search recorded work knowledge",
     description:
-      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none; there is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty), needsReview and forked, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history. forkedWith (forked in short forms): other active Knowledge replaced the same item, ids (up to 3 of total) and sourceId; the user has not decided which holds, so read them and tell the user, never choose or archive one yourself.',
+      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. There is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty), needsReview and forked, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history. forkedWith (forked in short forms): other active Knowledge replaced the same item, ids (up to 3 of total) and sourceId; the user has not decided which holds, so read them and tell the user, never choose or archive one yourself.',
     inputShape: mcpKnowledgeQuerySchema.shape,
     schema: mcpKnowledgeQuerySchema,
     annotations: READ_ONLY,
@@ -1767,7 +1767,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_knowledge", {
     title: "Update recorded work knowledge",
     description:
-      "Update or archive explicitly recorded Knowledge for a tracked project; projectRoot is required so the policy gate runs first. Set status to archived to hide an item from active searches, or active to restore it (an item that an active Knowledge already supersedes is not restored: the result is outcome rejected, reason superseded_by_active, with successorId). Set appliesTo to change the paths it covers (the result then carries appliesToBreadth; warnings are work_record_knowledge's), or confirm: true after checking that it still holds (clears possiblyStale and needsReview until files change again). Every change keeps an immutable before/after snapshot. Sensitive values are masked and counted; read the record with work_get_knowledge_history. Non-tracked projects are skipped quietly.",
+      "Update or archive explicitly recorded Knowledge for a tracked project; projectRoot is required so the policy gate runs first. Set status to archived to hide an item from active searches, or active to restore it (an item that an active Knowledge already supersedes is not restored: the result is outcome rejected, reason superseded_by_active, with successorId). Set appliesTo to change the paths it covers (the result then carries appliesToBreadth; warnings are work_record_knowledge's), or confirm: true after checking that it still holds (clears possiblyStale and needsReview until files change again). On Knowledge a person confirmed, archive or confirm takes review { seen, reason }, seen from work_get_knowledge_history (view current), and title and body do not change: replace it instead. A rejected result writes nothing and says what to do in fix. Every change keeps an immutable before/after snapshot. Sensitive values are masked and counted; read the record with work_get_knowledge_history. Non-tracked projects are skipped quietly.",
     inputShape: updateKnowledgeInputSchemaBase.shape,
     schema: updateKnowledgeInputSchema,
     validationNotes: ["At least one mutable Knowledge field besides knowledgeId and projectRoot must be supplied."],
@@ -1781,7 +1781,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_history", {
     title: "Get Knowledge audit history",
     description:
-      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations (a withdrawn one carries reversedAt and counts for nothing), newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). view current answers what holds now: the record with its trust (forkedWith: see work_search_knowledge), reading no history. view changes answers what changed: newest first as changes, each with action, occurredAt, changedFields and before and after of those fields only (a creation: the first record as after), so limit 1 is the latest change. The default full is the history described above. knowledgeId is enough; projectRoot is optional, and a project that does not own the Knowledge answers not_found. The policy gate runs before anything of the Knowledge is read; non-tracked projects are skipped quietly.",
+      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations (a withdrawn one carries reversedAt and counts for nothing), newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). view current answers what holds now: the record with its trust (forkedWith: see work_search_knowledge) and seen, reading no history. view changes answers what changed: newest first as changes, each with action, occurredAt, changedFields and before and after of those fields only (a creation: the first record as after), so limit 1 is the latest change. The default full is the history described above. knowledgeId is enough; projectRoot is optional, and a project that does not own the Knowledge answers not_found. The policy gate runs before anything of the Knowledge is read; non-tracked projects are skipped quietly.",
     inputShape: mcpKnowledgeHistoryQuerySchemaBase.shape,
     schema: mcpKnowledgeHistoryQuerySchema,
     annotations: READ_ONLY,
@@ -1870,7 +1870,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report", {
     title: "Get a work report",
     description:
-      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions, trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). Pass completeness.nextCursor, in any state, as cursor and read again until there is none. Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor.",
+      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions, trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor; projection.readWith holds, beside source and details, the arguments that ask details for this same report.",
     inputShape: mcpReportQueryObjectSchema.shape,
     schema: mcpReportQuerySchema,
     validationNotes: [
@@ -1891,7 +1891,7 @@ export function createWorkIntelligenceMcpServer(
         limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
         budget: {
           capacity: input.maxCharacters,
-          frame: (frame) => agentReportFrameLength(frame.report, input.maxCharacters),
+          frame: (frame) => agentReportFrameLength(frame, input.maxCharacters),
           weigh: agentSourceWeight,
         },
       });
@@ -1931,7 +1931,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_report_synthesis_requests", {
     title: "Find report synthesis requests",
     description:
-      "Find report synthesis requests (tracked-project scopes only), newest first; filter by status (pending or processing for open work), requestId, project, scope or period. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_report_context reads its sources. " +
+      "Find report synthesis requests (tracked-project scopes only), newest first; filter by status (pending or processing for open work), requestId, project, scope or period. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_report_context reads its sources. " +
       implementationDetail,
     inputShape: mcpReportSynthesisRequestQueryObjectSchema.shape,
     schema: mcpReportSynthesisRequestQuerySchema,
@@ -1958,7 +1958,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report_context", {
     title: "Get a bounded report context",
     description:
-      "Page through a report synthesis request's saved source Sessions in the order it saved them, each with its own evidence; a Session no longer eligible (voided, out of scope) is passed over. The first page (no cursor) also carries the period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) and coverage (requested, eligible and unavailable sources, current-period counts); a cursor page carries only its sources, so keep the block from the first page. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every source that stays eligible is listed exactly once. The answer gives previews and fits each page into maxCharacters (at most 24,000, the default); the budget never drops a source, it ends the page (a Session whose evidence alone outweighs the answer keeps what fits; projection.budgetOmitted.evidence counts the rest). Read the full text, evidence and handoffs with work_get_session. In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
+      "Page through a report synthesis request's saved source Sessions in the order it saved them, each with its own evidence; a Session no longer eligible (voided, out of scope) is passed over. The first page (no cursor) also carries the period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) and coverage (requested, eligible and unavailable sources, current-period counts); a cursor page carries only its sources, so keep the block from the first page. Every source that stays eligible is listed exactly once. The answer gives previews and fits each page into maxCharacters (at most 24,000, the default); the budget never drops a source, it ends the page (a Session whose evidence alone outweighs the answer keeps what fits; projection.budgetOmitted.evidence counts the rest). Read the full text, evidence and handoffs with work_get_session. In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
       implementationDetail +
       " " +
       reportSynthesisContract(language),
@@ -2033,7 +2033,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_preview_metadata_backfill", {
     title: "Preview session metadata backfill",
     description:
-      "List tracked Sessions whose verification is missing or not_run, or whose changed-files metadata is empty, newest completion first. Read-only; it never guesses file changes. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none; there is no total. An optional projectRoot is policy-gated and names the project once as project { id, name }.",
+      "List tracked Sessions whose verification is missing or not_run, or whose changed-files metadata is empty, newest completion first. Read-only; it never guesses file changes. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. There is no total. An optional projectRoot is policy-gated and names the project once as project { id, name }.",
     inputShape: mcpMetadataBackfillPreviewQuerySchema.shape,
     schema: mcpMetadataBackfillPreviewQuerySchema,
     annotations: READ_ONLY,
@@ -2080,7 +2080,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_metadata_backfill_requests", {
     title: "Find metadata backfill requests",
     description:
-      "Find metadata backfill requests, newest first; filter by status (pending or processing for open work), requestId, project or scope. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_metadata_backfill_context reads its Sessions. " +
+      "Find metadata backfill requests, newest first; filter by status (pending or processing for open work), requestId, project or scope. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_metadata_backfill_context reads its Sessions. " +
       implementationDetail,
     inputShape: mcpMetadataBackfillRequestQuerySchema.shape,
     schema: mcpMetadataBackfillRequestQuerySchema,
@@ -2104,7 +2104,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_metadata_backfill_context", {
     title: "Get metadata backfill context",
     description:
-      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A read advances a pending request to processing; a read from the start completes it once none of its Sessions keeps a gap. An empty list does not mean completed: a paused project's Sessions are not listed and keep the request open. Do not infer changed files from the returned counts or text. " +
+      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A read advances a pending request to processing; a read from the start completes it once none of its Sessions keeps a gap. An empty list does not mean completed: a paused project's Sessions are not listed and keep the request open. Do not infer changed files from the returned counts or text. " +
       implementationDetail +
       " " +
       metadataBackfillContract,

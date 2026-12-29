@@ -1,3 +1,4 @@
+import type { AnswerId, AnswerLabel } from "./agent-answer.js";
 import type { ReportVerificationStatus } from "./index.js";
 import type { Completeness, Page } from "./query-contract.js";
 
@@ -12,24 +13,28 @@ export interface FileHistoryQuery {
   match?: "key" | "exact";
   /** How many of the newest Sessions to return per path (default 5, at most 10). */
   limit?: number;
-  /** `recent.completeness.nextCursor` of one path, with that one path: returns that path's next page alone. */
+  /** A `nextCursor` of one path, or a `renamedFrom.cursor`, with that one path: returns that path's next page alone. */
   cursor?: string;
 }
 
 /**
  * What a listed Session renamed into the path asked about, from its own rename list: the paths it came from, with
- * `uncertain` when more than one source is possible; `omitted` when the list is too long to read or to give.
+ * `uncertain` when more than one source is possible; `omitted` when the list is too long to read or to give, or holds a
+ * path no read takes. With the one certain source, `cursor` reads on in that path's list after the renaming Session:
+ * the earlier records of the file, without what a later file of the same name left.
  */
-export type FileRenameHint = { previousPaths: string[]; uncertain: boolean } | { omitted: true };
+export type FileRenameHint = { previousPaths: string[]; uncertain: boolean; cursor?: string } | { omitted: true };
 
-export interface FileHistorySessionDigest {
-  id: string;
+/** The path asked for and, when the answer is about another one, that path; one cut to its width is marked. */
+type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
+
+export interface FileHistorySessionDigest extends AnswerId<"id"> {
   completedAt: string;
   title: string;
   verificationStatus: ReportVerificationStatus;
   decisions?: string[];
   decisionsOmitted?: number;
-  pendingItems?: Array<{ id: string; text: string }>;
+  pendingItems?: Array<AnswerId<"id"> & { text: string }>;
   pendingItemsOmitted?: number;
   renamedFrom?: FileRenameHint;
   truncated?: true;
@@ -46,10 +51,7 @@ export interface FileHistoryTotals {
   broadChanges: number;
 }
 
-export interface FileHistoryEntry {
-  path: string;
-  /** The path the answer is about, when it is not `path` as written. */
-  resolved?: string;
+export interface FileHistoryEntry extends AnsweredPath {
   totals: FileHistoryTotals;
   /**
    * How the records spell this path's key, the most used first, at most 5: when they and, in `exact`, the asked
@@ -72,7 +74,7 @@ export interface FileHistoryResult {
   project: { id: string; name: string };
   relation: "changed_files";
   files: FileHistoryEntry[];
-  knowledge: Array<{ type: "knowledge"; id: string; title: string; forked?: true }>;
+  knowledge: Array<AnswerId<"id"> & { type: "knowledge"; title: string; forked?: true }>;
   knowledgeOmitted?: number;
   /** Partial when the appliesTo scan left records unread; pending when the path tables may not hold every change. */
   completeness: Completeness;
@@ -82,10 +84,8 @@ export interface FileHistoryResult {
 }
 
 /** A cursor call: the next page of one path's Sessions and nothing else. */
-export interface FileHistoryPageResult extends Page<FileHistorySessionDigest> {
+export interface FileHistoryPageResult extends Page<FileHistorySessionDigest>, AnsweredPath {
   outcome: "file_history_page";
-  path: string;
-  resolved?: string;
   budgetTrimmed?: true;
 }
 

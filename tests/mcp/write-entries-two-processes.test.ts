@@ -71,7 +71,8 @@ const answers = (all: readonly Answer[], { supplements = [] }: WriteEntry): stri
 /** Holds the write lock until each server has the call, so that neither has seen the other's commit when it asks. */
 async function atOnce(path: string, name: string, input: object): Promise<Answer[]> {
   const clients = await Promise.all([connectProcess(sandbox, path), connectProcess(sandbox, path)]);
-  const holder = new DatabaseSync(path);
+  // The copy is no WAL database until a server opens it, so its commit waits for the readers the servers are.
+  const holder = new DatabaseSync(path, { timeout: 5_000 });
   try {
     await Promise.all(clients.map((client) => client.listTools()));
     holder.exec("BEGIN IMMEDIATE");

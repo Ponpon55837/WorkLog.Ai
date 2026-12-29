@@ -405,6 +405,7 @@ import {
 import { SessionDecisionService } from "./session-decision-service.js";
 import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
+import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
 import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
@@ -460,6 +461,7 @@ import {
   type SelectedByField,
 } from "./session-text-writes.js";
 import { hideSessionCopies } from "./database-redaction.js";
+import { beginFinalizeCheck } from "./stored-value-limits.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -756,8 +758,6 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
-  /** Fail with `DATABASE_BUSY` instead of upgrading a file that needs it; the caller opens it again without this. */
-  deferUpgrade?: boolean;
   /** How long the open waits for each lock: 5 s unless given, and an upgrade 10 minutes. The opened store waits 5 s. */
   lockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
@@ -906,8 +906,8 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    const { deferUpgrade, lockTimeoutMs, upgradeFence } = options;
-    const initialization = { deferUpgrade, lockTimeoutMs, upgradeFence };
+    const { lockTimeoutMs, upgradeFence } = options;
+    const initialization = { lockTimeoutMs, upgradeFence };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
       createDatabaseFile(databasePath, initialization, backup.directory);
@@ -1077,14 +1077,14 @@ export class WorkIntelligenceStore {
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, decision),
+      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, { decision }),
     });
     this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input) => this.recordKnowledge(input),
-      updateKnowledge: (input, actor) => this.updateKnowledge(input, actor),
+      recordKnowledge: (input, verdictId) => this.recordKnowledge(input, "agent", verdictId),
+      updateKnowledge: (input, actor, verdictId) => this.updateKnowledge(input, actor, verdictId),
       pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans, staleness) =>
         this.knowledgeService.withKnowledgeTrustMany(items, scans, staleness),
@@ -1093,8 +1093,8 @@ export class WorkIntelligenceStore {
       doubt: this.knowledgeDoubt,
       laterSessionsOf: (items, scans, staleness, shown) =>
         this.knowledgeService.laterSessionsOf(items, scans, staleness, shown),
-      withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
-        this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
+      withdrawConfirmation: (projectId, knowledgeId, confirmedSince, verdictId) =>
+        this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince, verdictId),
     });
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
@@ -1714,6 +1714,7 @@ export class WorkIntelligenceStore {
     summaryId: string;
     revision: number;
     locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
   }): ReportPresentationExport {
     return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).export(input);
   }
@@ -1851,6 +1852,16 @@ export class WorkIntelligenceStore {
       ({ evidenceRows } = period);
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
+    const { from, to } = scope.range;
+    const frame: ReportPageFrame = {
+      query: {
+        ...(options.from && options.to ? { from, to } : { period: options.period, date: from }),
+        ...(scope.project ? { projectId: scope.project.id } : {}),
+        ...(filter.evidenceKind ? { evidenceKind: filter.evidenceKind } : {}),
+        ...(filter.evidenceQuery ? { evidenceQuery: filter.evidenceQuery } : {}),
+      },
+      ...(report ? { report } : {}),
+    };
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
@@ -1869,7 +1880,7 @@ export class WorkIntelligenceStore {
           ? {
               budget: {
                 capacity: budget.capacity,
-                frame: () => budget.frame(report ? { report } : {}),
+                frame: () => budget.frame(frame),
                 // A Session's own size is a lower bound of its source's: its evidence is read for the page only. A source's
                 // preview holds no project name, so this weight does not ask for it (listByCursor reads the page's names in
                 // one statement before `exact`).
@@ -1884,7 +1895,7 @@ export class WorkIntelligenceStore {
     if (page.outcome !== "sessions") return page;
     return {
       outcome: "report_sources" as const,
-      ...(report ? { report } : {}),
+      ...frame,
       sources: sourcesOf(page.items),
       completeness: page.completeness,
     };
@@ -2363,15 +2374,20 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.setEvidenceVoid(input);
   }
 
-  public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
-    return this.knowledgeService.recordKnowledge(input);
+  public recordKnowledge(
+    input: RecordKnowledgeInput,
+    actor: KnowledgeConventionActor = "agent",
+    verdictId?: VerdictId,
+  ): RecordKnowledgeResult {
+    return this.knowledgeService.recordKnowledge(input, { actor, verdictId });
   }
 
   public updateKnowledge(
     input: UpdateKnowledgeInput,
     actor: KnowledgeConventionActor = "agent",
+    verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
-    return this.knowledgeService.updateKnowledge(input, actor);
+    return this.knowledgeService.updateKnowledge(input, actor, verdictId);
   }
 
   public setKnowledgeConvention(input: {
@@ -3159,6 +3175,7 @@ export class WorkIntelligenceStore {
         requestFingerprint: finalizeCellOf(written),
       };
       const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
+      const checkGrown = beginFinalizeCheck(this.db, rewritten?.id, sessionColumns);
       if (rewritten) {
         sessionId = rewritten.id;
         this.db
@@ -3313,7 +3330,7 @@ export class WorkIntelligenceStore {
           : []),
       ];
       // An Agent's events and the server's facts are written by one function, which marks a fact as the server's.
-      for (const event of storedEvents) insertEvent(this.db, sessionId, event, completedAt);
+      storedEvents.forEach((event, index) => insertEvent(this.db, sessionId, event, completedAt, `events[${index}]`));
 
       if (capturedHandoff && sanitizedHandoff) {
         if (rewritten) {
@@ -3363,6 +3380,7 @@ export class WorkIntelligenceStore {
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
+      checkGrown(sessionId, hidden.length > 0);
       dateContent?.(createdAt);
       const entry = this.keepFirstWrite(sessionId, written, {
         ...written,
@@ -3633,10 +3651,10 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
+    // Everything but the two names of the scope is passed on as given: a field added to the input cannot be left behind.
+    const { projectRoot: _projectRoot, projectId: _projectId, ...request } = input;
     return this.reportSynthesis.createRequestFor(scope.write, {
-      period: input.period,
-      ...(input.date ? { date: input.date } : {}),
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      ...request,
       ...(scope.projectId ? { projectId: scope.projectId } : {}),
     });
   }

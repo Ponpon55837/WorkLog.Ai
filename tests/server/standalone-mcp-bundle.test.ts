@@ -108,6 +108,14 @@ describe("the bundled MCP server", () => {
           method: "resources/read",
           params: { uri: `work-intelligence://agent/${path.replace(".agents/skills/", "")}` },
         })),
+        // The server opens its database at the first tool call that needs it.
+        {
+          method: "tools/call",
+          params: {
+            name: "work_read",
+            arguments: { operation: "work_get_project_status", arguments: { projectRoot: home } },
+          },
+        },
       ]);
       expect(answers.get(0)?.serverInfo).toEqual({ name: "work-intelligence", version });
       expect(SKILL_FILES.length).toBeGreaterThan(3);

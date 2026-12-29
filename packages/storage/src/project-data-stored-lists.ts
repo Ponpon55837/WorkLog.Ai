@@ -1,9 +1,12 @@
 import {
   isCarriedProjectDataTable,
+  MAX_PROJECT_DATA_ROW_BYTES,
+  projectDataRowExcess,
   readStoredJsonTimes,
   readStoredTime,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
+  type ProjectDataExcess,
   type ProjectDataRow,
   type ProjectDataTable,
   type RedactionSummary,
@@ -14,7 +17,6 @@ import {
   isCommitPrefix,
   isFullOid,
   isValidBranchName,
-  MAX_PROJECT_DATA_VALUE_LENGTH,
   projectDataValueTooLongMessage,
 } from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
@@ -156,6 +158,11 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
   };
 }
 
+/** The one wording of a row over the row limit, for both import paths. */
+export function projectDataRowTooLargeMessage(table: ProjectDataTable, index: number): string {
+  return `tables.${table}[${index}] 超過單筆資料 ${MAX_PROJECT_DATA_ROW_BYTES / (1024 * 1024)} MiB 的大小上限。`;
+}
+
 /**
  * A row with its JSON nulls as SQL NULL, masked once.
  * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and keeps a canonical
@@ -187,6 +194,9 @@ export function importedForm(table: ProjectDataTable, input: ProjectDataRow): Re
  * characters each. A row of a kind no import takes is passed on as read: it only counts in the file's digest.
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
+  // The file's row as it was read, then the row that will be stored: the stream meets the first in the file's bytes.
+  if (projectDataRowExcess(table, input).some(({ limit }) => limit === "bytes"))
+    return { issue: { path: ["tables", table, index], message: projectDataRowTooLargeMessage(table, index) } };
   if (!isCarriedProjectDataTable(table))
     return { row: input, redactions: { total: 0, byKind: {} }, instantsRewritten: 0 };
   const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
@@ -208,19 +218,29 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
   };
 }
 
+function excessIssue(
+  table: ProjectDataTable,
+  index: number,
+  { limit, column, max }: ProjectDataExcess,
+): StoredListIssue {
+  const path = ["tables", table, index, ...(column === undefined ? [] : [column])];
+  const message = {
+    length: () => projectDataValueTooLongMessage(path),
+    depth: () => `tables.${table}[${index}].${column} 的巢狀層數不可超過 ${max} 層。`,
+    bytes: () => projectDataRowTooLargeMessage(table, index),
+  }[limit]();
+  return { path, message };
+}
+
 /**
  * Why an import refuses the row it would store (`maskedForm`'s row), or undefined. Two checks, both on the stored
- * value and not on the file's, because redaction lengthens a value: it is at most 2,000,000 characters, and each JSON
- * column has the shape its readers need (`jsonShapeIssue`; appliesTo is at most 100 strings of at most 4,096
- * characters). A row that fails would fail the same check when its export is imported, so this
+ * value and not on the file's, because redaction lengthens a value: it passes no limit of one value or one row
+ * (`projectDataRowExcess`, the measure writes and exports use too), and each JSON column has the shape its readers need
+ * (`jsonShapeIssue`; appliesTo is at most 100 strings of at most 4,096 characters). A row that fails would fail the
+ * same check when its export is imported, so this
  * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
  * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
  * stores. Together: every row an import stores exports and imports again as the same row.
- *
- * Exceptions, known and open (tests/redesign/open, to close before 1.8.0): the rule "an import's refusal
- * bound is at least the largest value a write can store" does not hold for three resource bounds, so a write can store
- * what the product's own export then cannot import: 2,000,000 characters per value (a metadata merge or a summary
- * append has no total), 200,000 rows, and 100 levels of JSON nesting. Write-side appliesTo (V2) is open too.
  *
  * @internal test-only (the import paths call it through `importedRow`)
  */
@@ -229,12 +249,8 @@ export function storedRowIssue(
   row: ProjectDataRow,
   index: number,
 ): StoredListIssue | undefined {
-  for (const [column, value] of Object.entries(row))
-    if (typeof value === "string" && value.length > MAX_PROJECT_DATA_VALUE_LENGTH)
-      return {
-        path: ["tables", table, index, column],
-        message: projectDataValueTooLongMessage(["tables", table, index, column]),
-      };
+  const [excess] = projectDataRowExcess(table, row);
+  if (excess) return excessIssue(table, index, excess);
   const shape = jsonShapeIssue(table, row);
   if (shape === undefined) return undefined;
   return {

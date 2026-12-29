@@ -16,6 +16,7 @@ import {
   type KnowledgeCandidateRequest,
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
+  type ReportSummaryIncompleteSource,
   type ReportSynthesisRequest,
   type AgentReviewCreateRejectedReason,
   type OutstandingCleanupCreateRejectedReason,
@@ -319,6 +320,24 @@ export function toReportCancelReceipt(
 const MAX_SUMMARY_BLOCKS = 290;
 const BLOCK_GROUPS = groupsOf(REPORT_SECTION_KEYS, COUNT, MAX_SUMMARY_BLOCKS);
 
+const WORK_REPORT_PROBLEM_CODES = ["section_not_empty", "no_source", "shared_source"] as const;
+/** At most one problem for each of the four sections that must be empty, and one for each of the 50 highlights blocks. */
+const PROBLEM_GROUPS = groupsOf(
+  WORK_REPORT_PROBLEM_CODES,
+  oneOf("themes", "verification", "comparison", "nextSteps"),
+  54,
+);
+
+const SOURCE_PROBLEM_CODES = [
+  "not_in_request",
+  "not_available",
+  "voided",
+  "in_progress",
+  "after_request",
+  "in_two_blocks",
+] as const;
+const SOURCE_PROBLEM_GROUPS = groupsOf(SOURCE_PROBLEM_CODES, ID, 50);
+
 const REPORT_SAVE_SHAPES = {
   report_summary_saved: {
     outcome: oneOf("report_summary_saved"),
@@ -334,10 +353,35 @@ const REPORT_SAVE_SHAPES = {
     missingSessionCounts: BLOCK_GROUPS,
     server: SERVER,
   },
+  report_summary_blocks_invalid: {
+    outcome: oneOf("report_summary_blocks_invalid"),
+    // Under each code, the section to empty or the 0-based highlights block to fix.
+    problems: PROBLEM_GROUPS,
+    // Under each code, the cited ids that cannot be sources, or are in two highlights blocks.
+    invalidSources: SOURCE_PROBLEM_GROUPS,
+    invalidSourcesOmitted: COUNT,
+    incompleteBlocks: BLOCK_GROUPS,
+    missingSessionCounts: BLOCK_GROUPS,
+    server: SERVER,
+  },
   report_summary_request_not_ready: refusedByStatus("report_summary_request_not_ready", REPORT_SYNTHESIS_STATUSES),
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<ReportSaveResult["outcome"], Shape>;
+
+/** Two lists in step: each block's 0-based index in its section, and how many of its ids the top-level list lacks. */
+function incompleteGroups(blocks: ReportSummaryIncompleteSource[]) {
+  return {
+    incompleteBlocks: groupBy(
+      BLOCK_GROUPS,
+      blocks.map(({ section, blockIndex }) => [section, blockIndex] as const),
+    ),
+    missingSessionCounts: groupBy(
+      BLOCK_GROUPS,
+      blocks.map(({ section, missingSessionIds }) => [section, count(missingSessionIds.length)] as const),
+    ),
+  };
+}
 
 /** Which version was stored; its text is the request's own, masked as `redactions` counts, and shown in the Web UI. */
 export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSurroundings): Record<string, unknown> {
@@ -349,22 +393,35 @@ export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSur
   if (result.outcome === "report_summary_sources_incomplete") {
     const receipt = new Receipt(REPORT_SAVE_SHAPES.report_summary_sources_incomplete);
     receipt.put("outcome", result.outcome);
+    const groups = incompleteGroups(result.incompleteBlocks);
+    receipt.put("incompleteBlocks", groups.incompleteBlocks);
+    receipt.put("missingSessionCounts", groups.missingSessionCounts);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  if (result.outcome === "report_summary_blocks_invalid") {
+    const receipt = new Receipt(REPORT_SAVE_SHAPES.report_summary_blocks_invalid);
+    receipt.put("outcome", result.outcome);
     receipt.put(
-      "incompleteBlocks",
-      groupBy(
-        BLOCK_GROUPS,
-        result.incompleteBlocks.map(({ section, blockIndex }) => [section, blockIndex] as const),
+      "problems",
+      groupBy<string | number>(
+        PROBLEM_GROUPS,
+        result.problems.map((problem) => [
+          problem.code,
+          problem.code === "section_not_empty" ? problem.section : problem.blockIndex,
+        ]),
       ),
     );
-    receipt.put(
-      "missingSessionCounts",
-      groupBy(
-        BLOCK_GROUPS,
-        result.incompleteBlocks.map(
-          ({ section, missingSessionIds }) => [section, count(missingSessionIds.length)] as const,
-        ),
-      ),
+    // An id wider than any stored one is left out, not cut, and counted with those past the list.
+    const named = result.invalidSources.flatMap(({ sessionId, problem }) =>
+      within(sessionId, ID) ? [[problem, sessionId] as const] : [],
     );
+    const omitted = result.invalidSourcesOmitted + result.invalidSources.length - named.length;
+    receipt.put("invalidSources", groupBy(SOURCE_PROBLEM_GROUPS, named));
+    if (omitted > 0) receipt.put("invalidSourcesOmitted", count(omitted));
+    const groups = incompleteGroups(result.incompleteBlocks);
+    receipt.put("incompleteBlocks", groups.incompleteBlocks);
+    receipt.put("missingSessionCounts", groups.missingSessionCounts);
     putServer(receipt, around.server);
     return receipt.value;
   }

@@ -58,7 +58,11 @@ export async function maintainForApp(request: {
     const found = await inspectDatabaseReadOnlyMetadata(request.databasePath, { checkIntegrity: true });
     if (found.state === "missing") return { mode, status: "missing" };
     if (found.state === "unreadable") return { mode, status: "invalid" };
-    return { mode, status: found.integrity === "ok" ? "ok" : "integrity-failed" };
+    return {
+      mode,
+      status: found.integrity === "ok" ? "ok" : "integrity-failed",
+      ...(found.foreignKeyViolations ? { foreignKeyViolations: found.foreignKeyViolations } : {}),
+    };
   }
   const before = fileBytes(request.databasePath);
   try {

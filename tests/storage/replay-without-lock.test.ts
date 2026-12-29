@@ -9,6 +9,7 @@ import { databaseUnavailableReason, LongWriteInProgressError } from "../../packa
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { UNWRITABLE, type Unwritable } from "../helpers/unwritable.js";
 import { diagramInput, DISTURBANCES, stored, WriteWorlds, type WriteWorld } from "../helpers/write-world.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 let worlds: WriteWorlds;
 beforeAll(() => {
@@ -36,11 +37,13 @@ const versionOf = (w: Pick<WriteWorld, "store">, sessionId: string): string =>
 const CALLS = {
   "a verdict": {
     send: (w, sent) =>
-      w.store.submitAgentReviewVerdicts({
-        requestId: w.ids.review!,
-        idempotencyKey: keyOf(sent),
-        verdicts: [{ itemKind: "decision", itemId: w.ids.decision!, verdict: "confirm", reason: words(sent) }],
-      }),
+      w.store.submitAgentReviewVerdicts(
+        asRead(w.store, {
+          requestId: w.ids.review!,
+          idempotencyKey: keyOf(sent),
+          verdicts: [{ itemKind: "decision", itemId: w.ids.decision!, verdict: "confirm", reason: words(sent) }],
+        }),
+      ),
     conflict: { outcome: "rejected", reason: "idempotency_conflict" },
   },
   "a Session": {

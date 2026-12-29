@@ -8,6 +8,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -217,7 +218,7 @@ describe("restoring a replaced item", () => {
     expect(update(a, x, { status: "active" })).toMatchObject({ outcome: "rejected", successorId: y });
   });
 
-  it("warns once that restoring a successor took the predecessor's convention", () => {
+  it("refuses an Agent the restore that would take the predecessor's convention", () => {
     const a = machine();
     const x = record(a, "X");
     const y = record(a, "Y", x);
@@ -227,8 +228,8 @@ describe("restoring a replaced item", () => {
 
     const result = update(a, y, { status: "active" });
 
-    expect(result.outcome === "knowledge_updated" && result.warnings).toHaveLength(1);
-    expect(marked(a, x)).toBe(false);
+    expect(result).toMatchObject({ outcome: "rejected", reason: "person_only", knowledgeId: x });
+    expect(marked(a, x)).toBe(true);
   });
 
   it("archives the active items of a cycle that an active item outside it reaches", () => {
@@ -271,11 +272,13 @@ describe("a pending decision", () => {
     tick();
     const review = a.store.createAgentReviewRequest({ projectId: a.projectId, idempotencyKey: "tail-review" });
     if (review.outcome !== "agent_review_request") throw new Error(review.outcome);
-    a.store.submitAgentReviewVerdicts({
-      requestId: review.request.id,
-      idempotencyKey: "tail-verdicts",
-      verdicts: [{ itemKind: "decision", itemId: id, verdict: "confirm", reason: "Fictional." }],
-    });
+    a.store.submitAgentReviewVerdicts(
+      asRead(a.store, {
+        requestId: review.request.id,
+        idempotencyKey: "tail-verdicts",
+        verdicts: [{ itemKind: "decision", itemId: id, verdict: "confirm", reason: "Fictional." }],
+      }),
+    );
     tick();
     overturnAsListed(a.store, a.db, { projectRoot: a.root, itemKind: "decision", itemId: id });
 

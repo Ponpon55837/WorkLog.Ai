@@ -1,5 +1,7 @@
 import { statSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
+import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import { RestoreDatabaseError } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
@@ -44,9 +46,13 @@ function versionOf(reader: DatabaseSync): number {
  * project, or why they cannot be told. The source is hashed before it is read here and the restore hashes it after it
  * copied it, so equal hashes put both reads between them. The current side is one snapshot: its revisions, schema,
  * lineage and states. Sessions are paired by ID in a map, never by order (SQLite sorts UTF-8, JavaScript UTF-16).
- * A source that cannot be read throws; O(current + backup) time, O(current) memory.
+ * A source that cannot be read, or that is the database itself, throws; O(current + backup) time, O(current) memory.
  */
 export function compareBackup(source: string, databasePath: string): BackupComparison {
+  // Before the source is opened: closing another handle of the live file drops this process's locks on it.
+  if (pathsReferToSameFile(source, databasePath)) {
+    throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to compare is the current database.");
+  }
   const key = sourceKey(source);
   const backup = openDatabaseConnection(source, { readOnly: true });
   try {

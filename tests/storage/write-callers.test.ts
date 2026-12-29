@@ -37,6 +37,8 @@ const OPENS: Readonly<Record<string, string>> = {
   "pre-write-backup.ts#writeWithBackup": "opens it for those three, once the backup is made",
   "file-rewrite.ts#clearFileRewriteDebt": "a mark on the whole file",
   "database-initialization.ts#openOrUpgrade": "the schema of the whole file",
+  "database-initialization.ts#settleFailedUpgrade":
+    "decides whether the backup of the whole file goes, after an upgrade that failed",
   "projector/maintenance.ts#rebuildProjectionOn": "derived rows of every project",
   "projector/projector.ts#sliceTransaction": "derived rows of every project",
 };

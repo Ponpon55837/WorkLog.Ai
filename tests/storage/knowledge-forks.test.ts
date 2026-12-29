@@ -13,6 +13,7 @@ import {
   record,
   setStatus,
 } from "../helpers/knowledge-machines.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 describe("two replacements of one Knowledge item", () => {
   it.each(IMPORT_PATHS)("shows both computers the same fork after both imports (%s)", (path) => {
@@ -326,19 +327,21 @@ describe("two replacements of one Knowledge item", () => {
     const asked = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
     if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
     tick();
-    const verdict = m.store.submitAgentReviewVerdicts({
-      requestId: asked.request.id,
-      idempotencyKey: "verdict",
-      verdicts: [
-        {
-          itemKind: "knowledge",
-          itemId: rule,
-          verdict: "supersede",
-          reason: "The orchard moved.",
-          knowledge: { title: "Prune in winter", body: "Prune in winter." },
-        },
-      ],
-    });
+    const verdict = m.store.submitAgentReviewVerdicts(
+      asRead(m.store, {
+        requestId: asked.request.id,
+        idempotencyKey: "verdict",
+        verdicts: [
+          {
+            itemKind: "knowledge",
+            itemId: rule,
+            verdict: "supersede",
+            reason: "The orchard moved.",
+            knowledge: { title: "Prune in winter", body: "Prune in winter." },
+          },
+        ],
+      }),
+    );
     if (verdict.outcome !== "agent_review_verdicts_submitted") throw new Error(verdict.outcome);
     const x = verdict.results[0]!.knowledgeId!;
     tick();
@@ -383,7 +386,7 @@ describe("two replacements of one Knowledge item", () => {
       pending: [[x, undefined]],
       asked: [[x, undefined]],
     });
-    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: x, confirm: true });
+    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: x, confirm: true }, "user");
     tick();
     y = record(m, "Prune in summer", rule);
     expect(said()).toEqual({

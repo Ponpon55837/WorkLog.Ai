@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionDecisionRecord, WorkSummaryDecisionOrigin } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const TEXT = "Prune the fictional trees in winter.";
 const AUTO = "agent_autonomous";
@@ -111,11 +112,13 @@ describe("correcting the origin of a Session decision (#604)", () => {
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review" });
     if (opened.outcome !== "agent_review_request") throw new Error("Expected a request.");
     const { id: itemId } = listed(fixture, "all")[0]!;
-    fixture.store.submitAgentReviewVerdicts({
-      requestId: opened.request.id,
-      idempotencyKey: "verdict",
-      verdicts: [{ itemKind: "decision", itemId, verdict: "confirm", reason: "Fictional." }],
-    });
+    fixture.store.submitAgentReviewVerdicts(
+      asRead(fixture.store, {
+        requestId: opened.request.id,
+        idempotencyKey: "verdict",
+        verdicts: [{ itemKind: "decision", itemId, verdict: "confirm", reason: "Fictional." }],
+      }),
+    );
     const overturned = fixture.store.overturnAgentReview({
       projectRoot: fixture.root,
       itemKind: "decision",
@@ -163,11 +166,13 @@ describe("correcting the origin of a Session decision (#604)", () => {
     if (opened.outcome !== "agent_review_request") throw new Error("Expected a request.");
     const [decision] = listed(fixture, "all");
     rewrite(fixture, USER);
-    const submitted = fixture.store.submitAgentReviewVerdicts({
-      requestId: opened.request.id,
-      idempotencyKey: "verdict",
-      verdicts: [{ itemKind: "decision", itemId: decision!.id, verdict: "reject", reason: "Fictional." }],
-    });
+    const submitted = fixture.store.submitAgentReviewVerdicts(
+      asRead(fixture.store, {
+        requestId: opened.request.id,
+        idempotencyKey: "verdict",
+        verdicts: [{ itemKind: "decision", itemId: decision!.id, verdict: "reject", reason: "Fictional." }],
+      }),
+    );
     expect(submitted).toMatchObject({ results: [{ outcome: "skipped_reviewed" }] });
     expect(state(fixture)).toEqual({ origin: USER, reviewStatus: "confirmed", pending: 0 });
   });

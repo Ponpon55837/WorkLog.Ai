@@ -88,11 +88,12 @@ export const APPLIES_TO_MATCH_UNIT_LIMIT = 20_000_000;
  */
 const APPLIES_TO_GRANT_FACTOR = 3;
 
+const FIRST_MARKER = /\[REDACTED:[a-z_]+\]/;
+
 /**
  * The load bound: the import bound with every character a six-byte JSON escape, compactly serialized. Every list an
  * import stores fits (it checks the import bound on the stored, compact value), and so does every list a write stores
- * (30 entries of 1,000 characters; redaction lengthened an entry at most 4.11 times in about 490,000 fuzzed rows, so
- * a write stores about a third of this at most: measured, not proved). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
+ * (30 entries within the same length, `storableAppliesTo`). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
  * and the projection of the path scopes skips it as `oversized`.
  */
 export const MAX_STORED_APPLIES_TO_JSON_BYTES =
@@ -489,6 +490,16 @@ export function clearAppliesToCaches(): void {
 /** @internal test-only */
 export function setAppliesToWorkCounter(counter: AppliesToWorkCounter | undefined): void {
   workCounter = counter;
+}
+
+/**
+ * A masked list as a write stores it: an entry the masking took past what an import accepts is its first marker alone.
+ * A write takes 1,000 characters, so such an entry is mostly markers and names no path. O(length).
+ */
+export function storableAppliesTo(masked: readonly string[]): string[] {
+  return masked.map((entry) =>
+    entry.length > MAX_STORED_APPLIES_TO_ENTRY_LENGTH ? (FIRST_MARKER.exec(entry)?.[0] ?? entry) : entry,
+  );
 }
 
 /**

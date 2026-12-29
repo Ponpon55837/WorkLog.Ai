@@ -78,7 +78,7 @@ function historyOf({ store }: Opened, projectRoot: string, path: string): string
     assert(read.outcome === "file_history" || read.outcome === "file_history_page", read.outcome);
     const page = read.outcome === "file_history" ? read.files[0]!.recent : read;
     if (page.completeness.state === "pending") return undefined;
-    ids.push(...page.items.map((item) => item.id));
+    ids.push(...page.items.map((item) => item.id!));
     cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
   } while (cursor);
   return ids;

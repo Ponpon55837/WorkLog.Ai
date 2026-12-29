@@ -13,6 +13,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { fillDisk } from "../helpers/unwritable.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -95,9 +96,11 @@ describe("a write through MCP after another process saved 100 files", () => {
     saveElsewhere("sheds");
 
     const answer = await call("work_write_overwrite", "work_submit_agent_review_verdicts", {
-      requestId: opened.request.id,
-      idempotencyKey: "submit-1",
-      verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "The latch still holds." }],
+      ...asRead(store, {
+        requestId: opened.request.id,
+        idempotencyKey: "submit-1",
+        verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "The latch still holds." }],
+      }),
     });
     expect(answer).toMatchObject({ outcome: "agent_review_verdicts_submitted", results: { applied: [0] } });
   });
@@ -111,9 +114,11 @@ describe("a write through MCP after another process saved 100 files", () => {
     saveElsewhere("sheds");
     const submit = () =>
       call("work_write_overwrite", "work_submit_agent_review_verdicts", {
-        requestId: opened.request.id,
-        idempotencyKey: "submit-1",
-        verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "The latch still holds." }],
+        ...asRead(store, {
+          requestId: opened.request.id,
+          idempotencyKey: "submit-1",
+          verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "The latch still holds." }],
+        }),
       });
 
     const free = fillDisk(store.databaseHandle);

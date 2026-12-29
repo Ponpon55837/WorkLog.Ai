@@ -36,10 +36,10 @@ export interface OperationShape {
   inputShape: z.ZodObject["shape"];
 }
 
-/** Keys that agents tend to send in place of the one an operation uses; the first accepted candidate is named. */
+/** Keys that agents tend to send, each with the keys that take the same value; those an operation accepts are named. */
 const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   projectId: ["projectRoot"],
-  sessionId: ["linkedSessionIds", "projectRoot"],
+  sessionId: ["linkedSessionIds"],
   q: ["task"],
   query: ["task"],
   id: ["itemId", "requestId", "knowledgeId", "sessionId", "evidenceId", "pageId"],
@@ -55,9 +55,6 @@ const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   path: ["paths"],
   mode: ["changedFilesMode"],
 };
-
-/** A candidate that, where it is accepted, is the only one named: the others it shares a key with do not take its value. */
-const SOLE_CANDIDATE = "linkedSessionIds";
 
 /** How to fill a key named in a hint, when its value comes from an earlier answer. */
 const CANDIDATE_SOURCE: Readonly<Record<string, string>> = {
@@ -100,10 +97,9 @@ function confusedKeyHints(
     const intended = (Object.hasOwn(CONFUSED_KEY_CANDIDATES, key) ? CONFUSED_KEY_CANDIDATES[key] : undefined)?.filter(
       (candidate) => accepted.includes(candidate),
     );
-    const named = intended?.includes(SOLE_CANDIDATE) ? [SOLE_CANDIDATE] : intended;
-    return named?.length
+    return intended?.length
       ? [
-          `\`${key}\` is not a key here: use ${named
+          `\`${key}\` is not a key here: use ${intended
             .map((name) => `\`${name}\`${Object.hasOwn(CANDIDATE_SOURCE, name) ? ` (${CANDIDATE_SOURCE[name]})` : ""}`)
             .join(" or ")}.`,
         ]
@@ -182,18 +178,17 @@ export function parseReadInput<T extends z.ZodType>(
 
 /**
  * The MCP wording of one unknown-key finding. Names and path come from the schema package's one bounded naming
- * function; the hints look at every key and the accepted keys come from the schema. A hint comes from `placeOf`, which
- * speaks for the top level only, else from the table of confused keys.
+ * function; the hints look at every key. A hint comes from `placeOf`, which speaks for the top level only, else from the
+ * table of confused keys. The accepted keys, from the schema, are listed only when some key has no hint.
  */
 export function describeUnknownArguments(
   { path, keys, accepted = [] }: UnrecognizedKeys,
   placeOf: (key: string) => string | undefined = () => undefined,
 ): string {
-  // A search word sent to a read that takes a task: the hint says which key, so the key list is left out.
-  const taskForQuery = accepted.includes("task") && keys.every((key) => key === "q" || key === "query");
+  const hints = confusedKeyHints(keys, accepted, path.length === 0 ? placeOf : () => undefined);
   return [
     "Unknown argument(s)" + namedUnrecognizedKeys(path, keys) + ". Unknown keys are rejected, not ignored.",
-    ...confusedKeyHints(keys, accepted, path.length === 0 ? placeOf : () => undefined),
-    ...(accepted.length && !taskForQuery ? ["Accepted keys: " + accepted.join(", ") + "."] : []),
+    ...hints,
+    ...(accepted.length && hints.length < keys.length ? ["Accepted keys: " + accepted.join(", ") + "."] : []),
   ].join(" ");
 }

@@ -1,4 +1,5 @@
 import { requestStatuses } from "./request-statuses.js";
+import type { WorkReportProblem } from "./report-works.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -19,12 +20,15 @@ export * from "./request-statuses.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";
+export * from "./missing-project.js";
 export * from "./path-key.js";
 export * from "./private-selection.js";
 export * from "./project-data-columns.js";
+export * from "./project-data-limits.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
+export * from "./report-works.js";
 export * from "./safe-text.js";
 export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
@@ -45,6 +49,7 @@ export const API_ERROR_CODES = [
   "not_found",
   "conflict",
   "payload_too_large",
+  "stored_value_too_large",
   "unsupported_media_type",
   "host_not_allowed",
   "origin_not_allowed",
@@ -1222,6 +1227,30 @@ export interface RecordKnowledgeInput {
   references?: string[];
   appliesTo?: string[];
   supersedesId?: string;
+  review?: KnowledgeVerdictInput;
+}
+
+/** What an Agent sends to archive, replace or confirm Knowledge a person stands behind: the state it read, and why. */
+export interface KnowledgeVerdictInput {
+  seen: string;
+  reason: string;
+}
+
+/** Why a general Knowledge tool did not touch Knowledge a person stands behind. */
+export const KNOWLEDGE_VERDICT_REFUSALS = [
+  "review_needed",
+  "read_again",
+  "person_only",
+  "overturned_by_person",
+] as const;
+export type KnowledgeVerdictRefusal = (typeof KNOWLEDGE_VERDICT_REFUSALS)[number];
+
+export interface KnowledgeVerdictRefusedResult {
+  outcome: "rejected";
+  reason: KnowledgeVerdictRefusal;
+  /** The Knowledge a person stands behind. */
+  knowledgeId: string;
+  fix: string;
 }
 
 /** Why a Knowledge write asks for attention. */
@@ -1257,6 +1286,7 @@ export interface UpdateKnowledgeInput {
   status?: KnowledgeStatus;
   appliesTo?: string[];
   confirm?: boolean;
+  review?: KnowledgeVerdictInput;
 }
 
 export interface UpdatedKnowledgeResult {
@@ -1324,7 +1354,11 @@ export interface KnowledgeUpdateNotFoundResult {
 }
 
 export type UpdateKnowledgeResult =
-  UpdatedKnowledgeResult | KnowledgeUpdateNotFoundResult | KnowledgeRestoreRejectedResult | KnowledgeSkippedResult;
+  | UpdatedKnowledgeResult
+  | KnowledgeUpdateNotFoundResult
+  | KnowledgeRestoreRejectedResult
+  | KnowledgeVerdictRefusedResult
+  | KnowledgeSkippedResult;
 
 export interface KnowledgeSessionNotFoundResult {
   outcome: "not_found";
@@ -1339,7 +1373,11 @@ export interface KnowledgeSkippedResult extends Refused {
 }
 
 export type RecordKnowledgeResult =
-  RecordedKnowledgeResult | KnowledgeSessionNotFoundResult | ReplayConflictResult | KnowledgeSkippedResult;
+  | RecordedKnowledgeResult
+  | KnowledgeSessionNotFoundResult
+  | ReplayConflictResult
+  | KnowledgeVerdictRefusedResult
+  | KnowledgeSkippedResult;
 
 export interface KnowledgeQuery {
   projectRoot?: string;
@@ -1546,6 +1584,8 @@ export interface KnowledgeCurrentResult {
   knowledge: KnowledgeRecord;
   /** Present only when what later work says of the record could not be told in full. */
   completeness?: PendingCompleteness;
+  /** The record's state as read, for an Agent's `review.seen`. */
+  seen: string;
 }
 
 /**
@@ -2178,6 +2218,8 @@ export interface ReportSourcePreview {
   completedAt: string;
   verificationStatus: ReportVerificationStatus;
   truncatedFields: string[];
+  /** In a synthesis context, the same number for the Sessions that continuation links join; absent for the others. */
+  continuation?: number;
 }
 
 /** The period's report without its source Sessions and their evidence, which a report read pages (`ReportSource`). */
@@ -2192,8 +2234,16 @@ export interface ReportSource {
   evidence: ReportEvidence[];
 }
 
-/** What frames the sources of a report page: the period's report, on the first page only. */
+/** The arguments that ask for the same report again: a named period by its first day, so not by today, or a custom one. */
+export type ReportQueryArguments = ({ period: ReportPeriod; date: string } | ReportRange) & {
+  projectId?: string;
+  evidenceKind?: ReportEvidenceKind;
+  evidenceQuery?: string;
+};
+
+/** What frames the sources of a report page: its query and, on the first page only, the period's report. */
 export interface ReportPageFrame {
+  query: ReportQueryArguments;
   report?: WorkReport;
 }
 
@@ -2201,9 +2251,8 @@ export interface ReportPageFrame {
  * One page of a period's source Sessions with their evidence, newest completion first (the report's order). The first
  * page (no cursor) also carries the period's report, whose own Session list and evidence are not this page's.
  */
-export interface ReportSourcesResult {
+export interface ReportSourcesResult extends ReportPageFrame {
   outcome: "report_sources";
-  report?: WorkReport;
   sources: ReportSource[];
   completeness: Completeness;
 }
@@ -2229,7 +2278,7 @@ export interface ReportSynthesisContextResult {
   request: ReportSynthesisRequest;
   report?: ReportBlock;
   coverage?: ReportSynthesisContextCoverage;
-  sessions: WorkSessionRecord[];
+  sessions: Array<WorkSessionRecord & Pick<ReportSourcePreview, "continuation">>;
   /** The evidence of this page's Sessions, Session by Session. */
   evidence: ReportEvidence[];
   handoffSummaries: ReportSynthesisContextHandoff[];
@@ -2314,11 +2363,31 @@ export interface ReportSummarySourcesIncompleteResult {
   reason: string;
 }
 
+/** Why a cited Session cannot be a source of the report. */
+export type ReportSummarySourceProblem =
+  "not_in_request" | "not_available" | "voided" | "in_progress" | "after_request" | "in_two_blocks";
+
+/**
+ * Everything wrong with a summary that was not saved: the blocks that do not divide its sources, the cited Sessions that
+ * cannot be sources, and the blocks citing a Session its top-level list lacks.
+ */
+export interface ReportSummaryBlocksInvalidResult {
+  outcome: "report_summary_blocks_invalid";
+  requestId: string;
+  problems: WorkReportProblem[];
+  invalidSources: Array<{ sessionId: string; problem: ReportSummarySourceProblem }>;
+  /** Those past the list's limit. */
+  invalidSourcesOmitted: number;
+  incompleteBlocks: ReportSummaryIncompleteSource[];
+  reason: string;
+}
+
 export type SaveReportSummaryResult =
   | ReportSummarySavedResult
   | ReportSummarySaveNotFoundResult
   | ReportSummaryRequestNotReadyResult
   | ReportSummarySourcesIncompleteResult
+  | ReportSummaryBlocksInvalidResult
   | SkippedReportResult;
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {
@@ -4572,6 +4641,8 @@ export type AgentReviewVerdict =
   | {
       itemKind: "decision";
       itemId: string;
+      /** The item's `seen`, copied from the read that sent it whole. */
+      seen: string;
       verdict: "confirm" | "reject" | "promote";
       reason: string;
       knowledge?: AgentReviewKnowledgeDraft;
@@ -4579,6 +4650,7 @@ export type AgentReviewVerdict =
   | {
       itemKind: "candidate";
       itemId: string;
+      seen: string;
       verdict: "accept" | "reject";
       reason: string;
       edits?: Partial<Pick<KnowledgeCandidate, "kind" | "title" | "body" | "tags" | "references" | "appliesTo">>;
@@ -4586,6 +4658,7 @@ export type AgentReviewVerdict =
   | {
       itemKind: "knowledge";
       itemId: string;
+      seen: string;
       verdict: "confirm" | "archive" | "supersede";
       reason: string;
       knowledge?: Partial<Pick<AgentReviewKnowledgeDraft, "kind" | "tags" | "references" | "appliesTo">> &
@@ -4632,6 +4705,8 @@ export interface AgentReviewContextItem {
   itemKind: AgentReviewItemKind;
   id: string;
   state: AgentReviewItemState;
+  /** The state this answer sends, for the verdict to carry back; absent when the item is not open or was sent cut. */
+  seen?: string;
   sourceSessionId?: string;
   text?: string;
   textTruncated?: boolean;
@@ -4685,7 +4760,12 @@ export type AgentReviewRejectedReason =
   /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
   | "decision_changed"
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
-  | "knowledge_changed";
+  | "knowledge_changed"
+  /**
+   * The rule the verdict created (`knowledgeId`) was changed, confirmed or made a convention since, so overturning would
+   * take that back too. Nothing was written.
+   */
+  | "created_knowledge_kept";
 
 /** Why a request for an Agent review is refused. */
 export type AgentReviewCreateRejectedReason = Extract<AgentReviewRejectedReason, "idempotency_conflict">;
@@ -4702,7 +4782,8 @@ export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | Project
 type AgentReviewUnrefused = AgentReviewSkippedResult | { outcome: "not_found"; requestId?: string; itemId?: string };
 
 export type AgentReviewFailure =
-  AgentReviewUnrefused | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string };
+  | AgentReviewUnrefused
+  | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string; knowledgeId?: string };
 
 /**
  * Which active Knowledge later work put in doubt could not be told in full, so a snapshot may lack some of it
@@ -4758,6 +4839,7 @@ export const AGENT_REVIEW_RESULT_OUTCOMES = [
   ...AGENT_REVIEW_ITEM_OUTCOMES,
   "not_in_request",
   "knowledge_rejected",
+  "not_read",
 ] as const;
 export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped", "idempotency_conflict"] as const;
 

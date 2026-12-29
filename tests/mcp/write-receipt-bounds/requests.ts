@@ -152,11 +152,23 @@ export const requestCases: OperationCase[] = [
         name: "block sources missing from the top-level list",
         outcome: "report_summary_sources_incomplete",
         run: (world) => {
-          seedMany(world, 1, () => ({ completedAt: undefined }));
-          const missing = times(100, (index) => `${index}-${plain(60)}`);
+          // Sessions the request lists and the summary's top-level list lacks.
+          const missing = seedMany(world, 100, () => ({ completedAt: undefined }));
           return world.call("work_save_report_summary", {
             ...summary(reportRequest(world).id, [], 1_000),
             themes: blocks(30, missing, 1_000),
+          });
+        },
+      },
+      {
+        name: "block sources the request does not list",
+        outcome: "report_summary_blocks_invalid",
+        run: (world) => {
+          seedMany(world, 1, () => ({ completedAt: undefined }));
+          const unknown = times(100, (index) => `${index}-${plain(60)}`);
+          return world.call("work_save_report_summary", {
+            ...summary(reportRequest(world).id, [], 1_000),
+            themes: blocks(30, unknown, 1_000),
           });
         },
       },

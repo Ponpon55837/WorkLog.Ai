@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 type Kind = "cleanup" | "review";
 
@@ -89,11 +90,13 @@ function project(kind: Kind) {
       return;
     }
     const { id } = db.prepare("SELECT id FROM session_decisions WHERE session_id = ?").get(sessionId) as { id: string };
-    const result = store.submitAgentReviewVerdicts({
-      requestId,
-      idempotencyKey: key(),
-      verdicts: [{ itemKind: "decision", itemId: id, verdict: "confirm", reason: "Still holds." }],
-    });
+    const result = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId,
+        idempotencyKey: key(),
+        verdicts: [{ itemKind: "decision", itemId: id, verdict: "confirm", reason: "Still holds." }],
+      }),
+    );
     expect(result.outcome).toBe("agent_review_verdicts_submitted");
   };
   const remove = (sessionId: string): string => {

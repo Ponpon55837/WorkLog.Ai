@@ -16,6 +16,7 @@ interface ReviewResult {
   outcome: string;
   reason?: string;
   requestId?: string;
+  knowledgeId?: string;
 }
 
 const CONFLICT_REASONS = new Set([
@@ -25,6 +26,7 @@ const CONFLICT_REASONS = new Set([
   "not_agent_reviewed",
   "decision_changed",
   "knowledge_changed",
+  "created_knowledge_kept",
 ]);
 const QUIET_OUTCOMES = new Set(["skipped", "agent_review_not_needed", "agent_review_unchecked", "not_found"]);
 
@@ -35,7 +37,7 @@ function sendResult(response: ServerResponse, result: ReviewResult, successStatu
       response,
       conflict ? 409 : 400,
       "Agent review request could not be applied.",
-      { reason: result.reason, requestId: result.requestId },
+      { reason: result.reason, requestId: result.requestId, knowledgeId: result.knowledgeId },
       conflict ? "conflict" : "invalid_input",
     );
     return;

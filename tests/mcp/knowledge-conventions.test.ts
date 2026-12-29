@@ -42,7 +42,7 @@ async function callJson(
 }
 
 describe("project conventions over MCP", () => {
-  it("returns conventions in work_get_context, and an Agent edit of the body withdraws them", async () => {
+  it("returns conventions in work_get_context, and an Agent withdraws them only by a replacement with what it read", async () => {
     const { client, store, root } = await connect();
     const recorded = store.recordKnowledge({
       projectRoot: root,
@@ -65,7 +65,22 @@ describe("project conventions over MCP", () => {
       knowledgeId: recorded.knowledge.id,
       body: "Pack saffron in tins.",
     });
-    expect(updated).toMatchObject({ outcome: "knowledge_updated" });
+    expect(updated).toMatchObject({ outcome: "rejected", reason: "person_only" });
+
+    const current = await callJson(client, "work_read", "work_get_knowledge_history", {
+      knowledgeId: recorded.knowledge.id,
+      view: "current",
+    });
+    const replaced = await callJson(client, "work_write_idempotent", "work_record_knowledge", {
+      projectRoot: root,
+      idempotencyKey: "rule-tins",
+      kind: "decision",
+      title: "Pack saffron in tins",
+      body: "Pack saffron in tins.",
+      supersedesId: recorded.knowledge.id,
+      review: { seen: current.seen, reason: "Glass jars are no longer used." },
+    });
+    expect(replaced).toMatchObject({ outcome: "knowledge_recorded", warnings: ["convention_withdrawn"] });
 
     const after = await callJson(client, "work_read", "work_get_context", { projectRoot: root });
     expect("conventions" in after).toBe(false);

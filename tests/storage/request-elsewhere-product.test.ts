@@ -17,6 +17,7 @@ import {
   respelled,
   type ModelRequest,
 } from "../helpers/request-model.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const HISTORIES = Number(process.env.REQUEST_HISTORIES ?? 10);
 const FIRST_SEED = Number(process.env.REQUEST_FIRST_SEED ?? 1);
@@ -169,7 +170,7 @@ function conclude(store: WorkIntelligenceStore, kind: Kind, index: number, key: 
       .all(requestId, index);
     const verdict = { itemKind: "decision", itemId: String(item!.item_id), verdict: "confirm" } as const;
     const verdicts = [{ ...verdict, reason: "Fictional." }];
-    expect(store.submitAgentReviewVerdicts({ requestId, idempotencyKey: key, verdicts }).outcome).toBe(
+    expect(store.submitAgentReviewVerdicts(asRead(store, { requestId, idempotencyKey: key, verdicts })).outcome).toBe(
       "agent_review_verdicts_submitted",
     );
     return iso(Date.now());

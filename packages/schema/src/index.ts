@@ -85,9 +85,12 @@ import {
   type ProjectDataFileScope,
   type ProjectDataTable,
   type StoredTimeFinding,
+  jsonTextExceedsDepth,
+  jsonValueExceedsDepth,
   MAX_EXPORT_PROJECTS,
   MAX_PROJECT_DATA_ROWS,
   MAX_PROJECT_DATA_VALUE_LENGTH,
+  MAX_STORED_JSON_DEPTH,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
@@ -147,12 +150,8 @@ export {
   type StrictParseResult,
   type UnrecognizedKeys,
 } from "./unrecognized-keys.js";
-export {
-  FILE_HISTORY_SESSION_LIMIT,
-  fileHistoryQuerySchema,
-  fileHistoryQuerySchemaBase,
-  isRepositoryRelativePath,
-} from "./file-history.js";
+export { FILE_HISTORY_SESSION_LIMIT, fileHistoryQuerySchema, fileHistoryQuerySchemaBase } from "./file-history.js";
+export { isRepositoryRelativePath, repositoryPathSchema } from "./repository-path.js";
 export { relatedWorkQuerySchema } from "./related-work.js";
 export {
   DESKTOP_BACKEND_ACTIVITIES,
@@ -384,7 +383,13 @@ export function workTimestampSchema(field: string) {
 const eventSchema = z.object({
   type: workEventTypeSchema,
   summary: z.string().trim().min(1).max(4_000),
-  details: z.record(z.string(), z.unknown()).optional(),
+  // The one free-form value a request stores: its depth is refused here, before anything recursive reads it.
+  details: z
+    .record(z.string(), z.unknown())
+    .refine((details) => !jsonValueExceedsDepth(details), {
+      message: `details must not nest deeper than ${MAX_STORED_JSON_DEPTH} levels. Nothing was stored. Flatten the deep part (or put it in one string) and send the call again with the same idempotencyKey. / details 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層；這次沒有寫入任何資料。請把深的部分攤平（或放進一個字串），用同一個 idempotencyKey 重送。`,
+    })
+    .optional(),
   occurredAt: workTimestampSchema("occurredAt").optional(),
 });
 
@@ -1339,18 +1344,32 @@ const updatedKnowledgeAppliesToSchema = z
   .max(MAX_APPLIES_TO_ENTRIES)
   .describe("Project-relative paths or globs (*, **, ?) this Knowledge is about.");
 
-export const recordKnowledgeInputSchema = z.object({
-  projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: z.string().trim().min(1).max(300),
-  kind: knowledgeKindSchema,
-  title: z.string().trim().min(1).max(300),
-  body: z.string().trim().min(1).max(20_000),
-  sessionId: z.string().trim().min(1).max(200).optional(),
-  tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-  references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
-  appliesTo: knowledgeAppliesToSchema.optional(),
-  supersedesId: z.string().trim().min(1).max(200).optional(),
-});
+const knowledgeVerdictInputSchema = z
+  .object({ seen: z.string().trim().min(1).max(200), reason: z.string().trim().min(1).max(2_000) })
+  .strict()
+  .describe(
+    "To archive, replace or confirm Knowledge a person confirmed: seen from work_get_knowledge_history view current, and the evidence.",
+  );
+
+export const recordKnowledgeInputSchema = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000),
+    idempotencyKey: z.string().trim().min(1).max(300),
+    kind: knowledgeKindSchema,
+    title: z.string().trim().min(1).max(300),
+    body: z.string().trim().min(1).max(20_000),
+    sessionId: z.string().trim().min(1).max(200).optional(),
+    tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
+    appliesTo: knowledgeAppliesToSchema.optional(),
+    supersedesId: z.string().trim().min(1).max(200).optional(),
+    review: knowledgeVerdictInputSchema.optional(),
+  })
+  .superRefine((input, context) => {
+    if (input.review && !input.supersedesId) {
+      context.addIssue({ code: "custom", path: ["review"], message: "review goes with supersedesId." });
+    }
+  });
 
 const AGENT_SAVE_SOURCE_INPUT_MAX = 200;
 
@@ -1763,6 +1782,7 @@ export const updateKnowledgeInputSchemaBase = z.object({
   status: knowledgeStatusSchema.optional(),
   appliesTo: updatedKnowledgeAppliesToSchema.optional(),
   confirm: z.literal(true).optional().describe("Record that the Knowledge was checked and still holds."),
+  review: knowledgeVerdictInputSchema.optional(),
 });
 
 export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRefine((value, context) => {
@@ -1857,7 +1877,7 @@ export const graphQuerySchema = z.object({
   maxNodes: z.number().int().min(1).max(500).default(180),
   maxEdges: z.number().int().min(1).max(1_000).default(360),
   pageSize: z.number().int().min(1).max(500).optional(),
-  cursor: z.string().trim().min(1).max(500).optional(),
+  cursor: cursorSchema.optional(),
   includeDerived: z
     .boolean()
     .optional()
@@ -2137,10 +2157,17 @@ const agentReviewKnowledgeSchema = z
   })
   .strict();
 
+const agentReviewSeenSchema = z
+  .string({ error: "Copy seen from the item in work_get_agent_review_context; an item without it was sent cut." })
+  .min(1)
+  .max(200)
+  .describe("The item's seen, unchanged.");
+
 const agentReviewDecisionVerdictSchema = z
   .object({
     itemKind: z.literal("decision"),
     itemId: agentReviewIdSchema,
+    seen: agentReviewSeenSchema,
     verdict: z.enum(["confirm", "reject", "promote"]),
     reason: agentReviewReasonSchema,
     knowledge: agentReviewKnowledgeSchema.optional(),
@@ -2163,6 +2190,7 @@ const agentReviewCandidateVerdictSchema = z
   .object({
     itemKind: z.literal("candidate"),
     itemId: agentReviewIdSchema,
+    seen: agentReviewSeenSchema,
     verdict: z.enum(["accept", "reject"]),
     reason: agentReviewReasonSchema,
     edits: knowledgeCandidateEditsSchema.optional(),
@@ -2178,6 +2206,7 @@ const agentReviewKnowledgeVerdictSchema = z
   .object({
     itemKind: z.literal("knowledge"),
     itemId: agentReviewIdSchema,
+    seen: agentReviewSeenSchema,
     verdict: z.enum(["confirm", "archive", "supersede"]),
     reason: agentReviewReasonSchema,
     knowledge: agentReviewKnowledgeSchema.extend({ kind: knowledgeKindSchema.optional() }).strict().optional(),
@@ -2305,33 +2334,6 @@ export const outstandingCleanupProposalQuerySchema = z.object({
 });
 export const projectDataExportTableColumns = PROJECT_DATA_EXPORT_COLUMNS;
 
-// Far below what recursive consumers (JSON.stringify, zod, structured clone) can survive.
-export const MAX_STORED_JSON_DEPTH = 100;
-
-/** A single linear scan outside strings, safe on hostile text before JSON.parse. */
-export function jsonTextExceedsDepth(text: string, limit: number = MAX_STORED_JSON_DEPTH): boolean {
-  let depth = 0;
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (inString) {
-      if (code === 0x5c) {
-        index += 1; // A backslash escapes the next character, including a quote.
-      } else if (code === 0x22) {
-        inString = false;
-      }
-    } else if (code === 0x22) {
-      inString = true;
-    } else if (code === 0x5b || code === 0x7b) {
-      depth += 1;
-      if (depth > limit) return true;
-    } else if ((code === 0x5d || code === 0x7d) && depth > 0) {
-      depth -= 1;
-    }
-  }
-  return false;
-}
-
 /**
  * Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. The
  * column is a key of the uploaded row, so it enters the message only through `boundedText` (the table too: this takes
@@ -2352,7 +2354,7 @@ const projectDataValueSchema = z.union([
   z.number().finite(),
   z.null(),
 ]);
-export { MAX_PROJECT_DATA_ROWS, MAX_PROJECT_DATA_VALUE_LENGTH };
+export { jsonTextExceedsDepth, MAX_PROJECT_DATA_ROWS, MAX_PROJECT_DATA_VALUE_LENGTH, MAX_STORED_JSON_DEPTH };
 export const projectDataImportRowSchema = z.record(z.string().regex(/^[a-z_]+$/), projectDataValueSchema);
 const projectDataRows = z.array(projectDataImportRowSchema).max(MAX_PROJECT_DATA_ROWS);
 const projectDataTablesShape = {
@@ -2830,7 +2832,7 @@ export function createProjectDataRowChecker(
     if (tooDeep) {
       addIssue({
         path: ["tables", table, index, tooDeep[0]],
-        message: `${table}.${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
+        message: `tables.${table}[${index}].${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
       });
       return;
     }

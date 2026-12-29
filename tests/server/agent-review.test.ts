@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandler } from "../../apps/server/src/server.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const resources: Array<{ handler: ApiHandler; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -122,14 +123,16 @@ function confirmKnowledgeVerdict(store: WorkIntelligenceStore, projectId: string
   if (request.outcome !== "agent_review_request") throw new Error("Expected a request.");
   const context = store.getAgentReviewContext({ requestId: request.request.id });
   if (context.outcome !== "agent_review_context") throw new Error("Expected context.");
-  const submitted = store.submitAgentReviewVerdicts({
-    requestId: request.request.id,
-    idempotencyKey: `${key}-submit`,
-    verdicts: [
-      { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "Still true after the change." },
-    ],
-    complete: true,
-  });
+  const submitted = store.submitAgentReviewVerdicts(
+    asRead(store, {
+      requestId: request.request.id,
+      idempotencyKey: `${key}-submit`,
+      verdicts: [
+        { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "Still true after the change." },
+      ],
+      complete: true,
+    }),
+  );
   if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Expected submitted verdicts.");
   return { knowledgeId, request: request.request };
 }
@@ -167,12 +170,16 @@ describe("Agent review REST routes", () => {
       body: { outcome: "agent_review_requests", requests: [expect.objectContaining({ id: requestId })] },
     });
 
-    const submitted = store.submitAgentReviewVerdicts({
-      requestId,
-      idempotencyKey: "agent-review-rest-submit",
-      verdicts: [{ itemKind: "decision", itemId: decisionId!, verdict: "confirm", reason: "The Session confirms it." }],
-      complete: true,
-    });
+    const submitted = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId,
+        idempotencyKey: "agent-review-rest-submit",
+        verdicts: [
+          { itemKind: "decision", itemId: decisionId!, verdict: "confirm", reason: "The Session confirms it." },
+        ],
+        complete: true,
+      }),
+    );
     expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
 
     const agentReviewed = await requestJson<{ items: Array<{ id: string; reviewedBy: string }> }>(
@@ -243,12 +250,16 @@ describe("Agent review REST routes", () => {
     const open = await requestJson<{ requests: Array<Record<string, unknown>> }>(handler, listPath);
     expect(open.body.requests[0]).not.toHaveProperty("knowledgePages");
 
-    store.submitAgentReviewVerdicts({
-      requestId: created.body.request.id,
-      idempotencyKey: "agent-review-rest-pages-submit",
-      verdicts: [{ itemKind: "decision", itemId: decisionId!, verdict: "confirm", reason: "The Session confirms it." }],
-      complete: true,
-    });
+    store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: created.body.request.id,
+        idempotencyKey: "agent-review-rest-pages-submit",
+        verdicts: [
+          { itemKind: "decision", itemId: decisionId!, verdict: "confirm", reason: "The Session confirms it." },
+        ],
+        complete: true,
+      }),
+    );
     const completed = await requestJson<{ requests: Array<Record<string, unknown>> }>(handler, listPath);
     expect(completed.body.requests[0]).toMatchObject({
       status: "completed",
@@ -330,6 +341,56 @@ describe("Agent review REST routes", () => {
       { method: "POST", body: { projectRoot: root, ...tokens } },
     );
     expect(again).toMatchObject({ status: 200, body: { outcome: "agent_review_overturned", duplicate: true } });
+  });
+
+  it("answers a conflict naming the rule a person took over since the verdict created it", async () => {
+    const { root, store, project } = createFixture("Agent review REST kept rule fixture");
+    const handler = startApi(store);
+    resources.push({ handler, store, root });
+    const knowledgeId = createStaleKnowledge(store, root, "agent-review-rest-kept");
+    vi.useRealTimers();
+    const request = store.createAgentReviewRequest({ projectId: project.id, idempotencyKey: "kept-request" });
+    if (request.outcome !== "agent_review_request") throw new Error("Expected a request.");
+    const submitted = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: request.request.id,
+        idempotencyKey: "kept-submit",
+        verdicts: [
+          {
+            itemKind: "knowledge",
+            itemId: knowledgeId,
+            verdict: "supersede",
+            reason: "The lease file moved.",
+            knowledge: {
+              kind: "gotcha",
+              title: "Fictional newer lease rule",
+              body: "Keep the lease file beside its docs.",
+            },
+          },
+        ],
+        complete: true,
+      }),
+    );
+    expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
+    const listed = await requestJson<{
+      items: Array<{ requestId: string; knowledgeRevision: string; successor: { id: string } }>;
+    }>(handler, "/api/agent-review-knowledge");
+    const item = listed.body.items[0]!;
+    const created = item.successor;
+    store.updateKnowledge({ projectRoot: root, knowledgeId: created.id, body: "A person rewrote the newer rule." });
+
+    const kept = await requestJson<unknown>(handler, `/api/knowledge/${knowledgeId}/overturn`, {
+      method: "POST",
+      body: {
+        projectRoot: root,
+        expectedRequestId: item.requestId,
+        expectedKnowledgeRevision: item.knowledgeRevision,
+      },
+    });
+    expect(kept).toMatchObject({
+      status: 409,
+      body: { code: "conflict", details: { reason: "created_knowledge_kept", knowledgeId: created.id } },
+    });
   });
 
   it("keeps candidate overturn routed to candidates beside the Knowledge overturn", async () => {

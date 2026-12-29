@@ -127,7 +127,12 @@ export const REQUEST_WRITES: Readonly<Record<string, WriteEntry>> = {
   "work_get_agent_review_context of a folder": { input: ({ root }) => ({ projectRoot: root }) },
   work_submit_agent_review_verdicts: {
     supplements: ["completion"],
-    input: ({ ids }) => ({
+    given: ({ user, ids }) => {
+      const read = user.getAgentReviewContext({ requestId: ids.review });
+      if (read.outcome !== "agent_review_context") throw new Error(read.outcome);
+      return { seen: read.items.find(({ id }) => id === ids.decision)!.seen! };
+    },
+    input: ({ ids, found }) => ({
       requestId: ids.review,
       idempotencyKey: "v",
       complete: true,
@@ -135,6 +140,7 @@ export const REQUEST_WRITES: Readonly<Record<string, WriteEntry>> = {
         {
           itemKind: "decision",
           itemId: ids.decision,
+          seen: found.seen,
           verdict: "promote",
           reason: "Seen.",
           knowledge: { kind: "decision", title: "Promoted", body: "Seen." },

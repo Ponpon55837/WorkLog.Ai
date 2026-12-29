@@ -626,9 +626,11 @@ describe("database backups", () => {
     // The pre-migration writer takes retention options only; the time is passed through to name the files in order.
     const written = (options: BackupWriteOptions): BackupRetentionOptions => options;
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 1, now: at(1) });
-    const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) =>
-      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(),
-    );
+    const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) => {
+      // Each of another state: the backup of an unchanged one is used again (#676).
+      db.exec("UPDATE change_revisions SET data_revision = data_revision + 1");
+      return backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep();
+    });
     db.close();
 
     const backups = listDatabaseBackups(databasePath, directory);

@@ -14,8 +14,7 @@ export const MAX_APPLIES_TO_ENTRIES = 30;
 /**
  * Import bound, wider than the write limits because credential redaction lengthens an entry. An import checks it on
  * the value it stores, after redaction (project-data-stored-lists.ts), so every row an import stores imports again.
- * A write redacts after its own check and is not held to this bound: an entry of 1,000 characters can be stored
- * longer than 4,096 (a known limitation, `tests/redesign/open/issue-659-applies-to-write-redaction.test.ts`).
+ * A write redacts after its own check and stores an entry that this took past the bound as its first marker alone.
  */
 export const MAX_STORED_APPLIES_TO_ENTRIES = 100;
 export const MAX_STORED_APPLIES_TO_ENTRY_LENGTH = 4_096;
