@@ -132,6 +132,7 @@ export {
 export type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 export { outwaitLongWrite, SAVE_WAIT_MS } from "./long-write.js";
 export { canonicalizeProjectRoot, isPathWithinProject } from "@work-intelligence/project-policy";
+export { projectAtFolder } from "./followed-checkout.js";
 export { ProjectDeletionError, type ProjectDeletionErrorCode } from "./project-deletion-service.js";
 export { SessionDeletionError, type SessionDeletionErrorCode } from "./session-deletion-service.js";
 export { KnowledgePageDeletionError, type KnowledgePageDeletionErrorCode } from "./knowledge-page-deletion-service.js";

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { RepositoryCheckouts } from "@work-intelligence/core";
+import type { ProjectRecord, RepositoryCheckouts } from "@work-intelligence/core";
 import { canonicalizeProjectRoot, ProjectPolicyGate } from "@work-intelligence/project-policy";
 import { checkoutAbove, real, repositoryOf } from "./checkout-location.js";
 import { ProjectRepository } from "./project-repository.js";
@@ -29,6 +29,24 @@ export function repositoryProjects(projects: ProjectRepository, rootPath: string
   const named = registered.filter(({ name }) => name !== undefined && verified.has(name)).map(({ root }) => root);
   const checkouts = [...new Set([...verified, ...named])];
   return { same: [], checkouts, projects: projects.readByRootPaths(checkouts) };
+}
+
+/**
+ * The project already added for `folder`: the one registered as the folder is written, else one registered by another
+ * name of it (`name` above). A folder added twice by earlier versions gives its tracked project, else the first listed.
+ * Cost: one `realpath` for each project, and only for a folder whose text is not registered.
+ */
+export function projectAtFolder<T extends Pick<ProjectRecord, "rootPath" | "status">>(
+  projects: readonly T[],
+  folder: string,
+): T | undefined {
+  const root = canonicalizeProjectRoot(folder);
+  const written = projects.find((project) => project.rootPath === root);
+  if (written) return written;
+  const name = nameOf(root);
+  if (name === undefined) return undefined;
+  const same = projects.filter((project) => nameOf(project.rootPath) === name);
+  return same.find((project) => project.status === "tracked") ?? same[0];
 }
 
 /** The name the disk gives a folder, as a registered root is written; undefined while it cannot be resolved. */

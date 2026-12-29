@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -606,6 +606,26 @@ describe("db usage (pnpm usage:report)", () => {
     expect(body.totals.toolCalls).toBe(2);
     expect(body.operations[0].key).toBe("work_read/work_search_memory");
     expect(JSON.stringify(body)).not.toContain(fixture.home);
+  });
+
+  it("finds a project registered by a link when its folder is named, or is around the current one", async () => {
+    const fixture = createFixture();
+    const other = join(fixture.home, "work", "other-app");
+    const link = join(fixture.home, "other-link");
+    mkdirSync(join(other, "src"), { recursive: true });
+    symlinkSync(other, link, "junction");
+    fixture.store.updateProject(fixture.store.addProject("Linked app", link).id, { status: "tracked" });
+    const inside = setup(fixture, join(other, "src"));
+    const named = setup(fixture, tmpdir());
+
+    expect(await runDatabaseCli(["usage", "--for-agent"], inside.dependencies)).toBe(0);
+    expect(await runDatabaseCli(["usage", "--for-agent", "--project", other], named.dependencies)).toBe(0);
+
+    for (const { messages } of [inside, named]) {
+      expect(messages.error).toEqual([]);
+      expect(messages.log.join("\n")).toContain("Linked app");
+      expect(messages.log.join("\n")).not.toContain("Demo app");
+    }
   });
 
   it("selects by root, scans all outside any project, and refuses unknown projects and options", async () => {

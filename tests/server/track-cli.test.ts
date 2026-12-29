@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,6 +26,12 @@ function createFolder(parent: string, name: string): string {
   const folder = join(parent, name);
   mkdirSync(folder, { recursive: true });
   return folder;
+}
+
+function createLink(folder: string): string {
+  const link = `${folder}-link`;
+  symlinkSync(folder, link, "junction");
+  return link;
 }
 
 function setup(options: { interactive?: boolean; answer?: boolean; invocationDirectory?: string | null } = {}) {
@@ -129,6 +135,40 @@ describe("pnpm track", () => {
     expect(store.listProjects()).toHaveLength(1);
     expect(store.getProjectById(project.id)).toMatchObject({ name: "暫停中的專案", status: "tracked" });
     expect(messages.log.join("\n")).toContain("已暫停 → 記錄中");
+  });
+
+  it.each([
+    ["by its link", (folder: string, link: string) => [folder, link]],
+    ["by the folder of its link", (folder: string, link: string) => [link, folder]],
+  ])("leaves a tracked project untouched when its folder is named %s", async (_, names) => {
+    const folder = createFolder(createTemp(), "demo-app");
+    const [registered = "", asked = ""] = names(folder, createLink(folder));
+    const { store, messages, dependencies } = setup();
+    store.updateProject(store.addProject("既有專案", registered).id, { status: "tracked" });
+    const before = store.listProjects();
+
+    expect(await runDatabaseCli(["track", asked, "--yes", "--name", "新名稱"], dependencies)).toBe(0);
+
+    expect(store.listProjects()).toEqual(before);
+    expect(messages.log).toEqual(["「既有專案」已在記錄中，資料沒有變更。"]);
+  });
+
+  it("switches a paused project to tracked when its folder is named by its link", async () => {
+    const folder = createFolder(createTemp(), "demo-app");
+    const link = createLink(folder);
+    const { store, messages, dependencies } = setup();
+    const project = store.addProject("暫停中的專案", folder);
+    store.updateProject(project.id, { status: "paused" });
+
+    expect(await runDatabaseCli(["track", link, "--yes"], dependencies)).toBe(0);
+
+    expect(store.listProjects()).toEqual([
+      expect.objectContaining({ id: project.id, rootPath: project.rootPath, name: "暫停中的專案", status: "tracked" }),
+    ]);
+    const output = messages.log.join("\n");
+    expect(output).toContain("已暫停 → 記錄中");
+    expect(output).toContain(`路徑：${project.rootPath}`);
+    expect(output).not.toContain("重疊");
   });
 
   it("exits 1 when the folder does not exist", async () => {
