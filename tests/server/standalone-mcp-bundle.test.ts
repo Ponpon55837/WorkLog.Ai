@@ -21,6 +21,9 @@ const NOT_FOR_A_HOOK =
 const HOOK_CEILING_BYTES = 65_000;
 /** Every Agent session starts its own MCP server, and compiling the bundle is most of that start. */
 const MCP_CEILING_BYTES = 4_450_000;
+/** Carrying projects to and from a file is the App's and the CLI's work: a server that loads it opened the whole store. */
+const NOT_FOR_THE_MCP_SERVER =
+  /packages\/storage\/src\/(?:project-data-(?:export-preview|item-sets|decision-sets|diagram-sets|completeness|oversize|import-links)|knowledge-page-(?:import|export|transfer)|page-request-import|import-keys|plan-digest)\.ts/;
 
 /** The source modules a process has loaded once the entry's shell has imported its main: every static import from there. */
 async function loadedAtStart(entry: string): Promise<{ modules: string[]; builtins: string[]; bytes: number }> {
@@ -145,9 +148,10 @@ describe("what a started entry has loaded", () => {
     60_000,
   );
 
-  it("the MCP server stays under its ceiling", async () => {
+  it("the MCP server stays under its ceiling, without the code that exports and imports projects", async () => {
     const { modules, bytes } = await loadedAtStart("index");
     expect(modules).toContain("apps/mcp/src/server.ts");
+    expect(modules.filter((module) => NOT_FOR_THE_MCP_SERVER.test(module))).toEqual([]);
     expect(bytes).toBeLessThan(MCP_CEILING_BYTES);
   }, 60_000);
 });

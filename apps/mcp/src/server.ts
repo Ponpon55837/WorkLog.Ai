@@ -148,7 +148,7 @@ import {
   toFullReport,
   StoredValueTooLargeError,
   WIDEST_LATER_CHANGE_PENDING,
-  type WorkIntelligenceStore,
+  type AgentStore,
   type GitObservedChanges,
   type SeenHead,
 } from "@work-intelligence/storage";
@@ -531,7 +531,7 @@ function contextAnswer<Context extends { truncated: boolean }>(
 }
 
 type CleanupContext = Extract<
-  ReturnType<WorkIntelligenceStore["getOutstandingCleanupContext"]>,
+  ReturnType<AgentStore["getOutstandingCleanupContext"]>,
   { outcome: "outstanding_cleanup_context" }
 >;
 
@@ -744,7 +744,7 @@ function failureResponse(error: unknown) {
 }
 
 /** Best-effort read audit: whatever happens here, the tool response stays unchanged. */
-function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntelligenceStore["recordAgentRead"]>[0]): void {
+function auditRead(store: AgentStore, input: Parameters<AgentStore["recordAgentRead"]>[0]): void {
   try {
     store.recordAgentRead(input);
   } catch {
@@ -753,7 +753,7 @@ function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
 }
 
 export function createWorkIntelligenceMcpServer(
-  storeOrAccess: WorkIntelligenceStore | McpStoreAccess | null,
+  storeOrAccess: AgentStore | McpStoreAccess | null,
   version: string,
   schemaVersion: number,
   startupFailure?: McpStartupFailure,
@@ -768,7 +768,7 @@ export function createWorkIntelligenceMcpServer(
   }
 
   const access = storeOrAccess instanceof McpStoreAccess ? storeOrAccess : undefined;
-  let store = (access ? undefined : storeOrAccess) as WorkIntelligenceStore;
+  let store = (access ? undefined : storeOrAccess) as AgentStore;
   const failureInstructions = startupFailure
     ? ` Database startup failed (${startupFailure.code}): ${startupFailure.message} All tools return this startup error until the MCP process is restarted.`
     : "";
@@ -1068,7 +1068,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeFinalize(input),
     run: (input, context, observed) => store.finalizeSession(input, context, observed),
     receipt: (result, input, around) =>
-      toFinalizeReceipt(input, result as ReturnType<WorkIntelligenceStore["finalizeSession"]>, around),
+      toFinalizeReceipt(input, result as ReturnType<AgentStore["finalizeSession"]>, around),
   });
 
   registerStoreTool("work_get_session", {
@@ -1134,7 +1134,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup request.",
     run: (input) => store.requestOutstandingCleanup(input),
     receipt: (result, _input, around) =>
-      toCleanupRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestOutstandingCleanup"]>, around),
+      toCleanupRequestReceipt(result as ReturnType<AgentStore["requestOutstandingCleanup"]>, around),
   });
 
   registerStoreTool("work_get_outstanding_cleanup_context", {
@@ -1171,11 +1171,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup proposals.",
     run: (input) => store.submitOutstandingCleanupProposals(input),
     receipt: (result, input, around) =>
-      toCleanupProposalsReceipt(
-        input,
-        result as ReturnType<WorkIntelligenceStore["submitOutstandingCleanupProposals"]>,
-        around,
-      ),
+      toCleanupProposalsReceipt(input, result as ReturnType<AgentStore["submitOutstandingCleanupProposals"]>, around),
   });
 
   registerStoreTool("work_request_agent_review", {
@@ -1189,7 +1185,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid Agent review request.",
     run: (input) => store.requestAgentReview(input),
     receipt: (result, _input, around) =>
-      toReviewRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestAgentReview"]>, around),
+      toReviewRequestReceipt(result as ReturnType<AgentStore["requestAgentReview"]>, around),
   });
 
   registerStoreTool("work_get_agent_review_context", {
@@ -1234,11 +1230,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid Agent review verdicts.",
     run: (input) => store.submitAgentReviewVerdicts(input),
     receipt: (result, input, around) =>
-      toAgentReviewVerdictsReceipt(
-        input,
-        result as ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>,
-        around,
-      ),
+      toAgentReviewVerdictsReceipt(input, result as ReturnType<AgentStore["submitAgentReviewVerdicts"]>, around),
   });
 
   registerStoreTool("work_list_sessions", {
@@ -1390,7 +1382,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding item resolution payload.",
     run: (input) => store.resolveOutstandingItems(input),
     receipt: (result, input, around) =>
-      toOutstandingItemsReceipt(input, result as ReturnType<WorkIntelligenceStore["resolveOutstandingItems"]>, around),
+      toOutstandingItemsReceipt(input, result as ReturnType<AgentStore["resolveOutstandingItems"]>, around),
   });
 
   registerStoreTool("work_recall", {
@@ -1524,7 +1516,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeSessionMetadata(input),
     run: (input, _context, observed) => store.updateSessionMetadata(input, observed),
     receipt: (result, input, around) =>
-      toSessionMetadataReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>, around),
+      toSessionMetadataReceipt(input, result as ReturnType<AgentStore["updateSessionMetadata"]>, around),
   });
 
   registerStoreTool("work_update_session_summary", {
@@ -1540,7 +1532,7 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     run: (input) => store.updateSessionSummary(input),
     receipt: (result, input, around) =>
-      toSessionSummaryReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionSummary"]>, around),
+      toSessionSummaryReceipt(input, result as ReturnType<AgentStore["updateSessionSummary"]>, around),
   });
 
   registerStoreTool("work_update_session_title", {
@@ -1554,7 +1546,7 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     run: (input) => store.updateSessionTitle(input),
     receipt: (result, input, around) =>
-      toSessionTitleReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionTitle"]>, around),
+      toSessionTitleReceipt(input, result as ReturnType<AgentStore["updateSessionTitle"]>, around),
   });
 
   registerStoreTool("work_update_session_work_summary", {
@@ -1576,11 +1568,7 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     run: (input) => store.updateSessionWorkSummary(input, "agent"),
     receipt: (result, input, around) =>
-      toSessionWorkSummaryReceipt(
-        input,
-        result as ReturnType<WorkIntelligenceStore["updateSessionWorkSummary"]>,
-        around,
-      ),
+      toSessionWorkSummaryReceipt(input, result as ReturnType<AgentStore["updateSessionWorkSummary"]>, around),
   });
 
   registerStoreTool("work_void_session", {
@@ -1594,7 +1582,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid session void payload.",
     run: (input) => store.setSessionVoid(input),
     receipt: (result, _input, around) =>
-      toSessionVoidReceipt(result as ReturnType<WorkIntelligenceStore["setSessionVoid"]>, around),
+      toSessionVoidReceipt(result as ReturnType<AgentStore["setSessionVoid"]>, around),
   });
 
   registerStoreTool("work_link_sessions", {
@@ -1620,7 +1608,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid evidence void payload.",
     run: (input) => store.setEvidenceVoid(input),
     receipt: (result, _input, around) =>
-      toEvidenceVoidReceipt(result as ReturnType<WorkIntelligenceStore["setEvidenceVoid"]>, around),
+      toEvidenceVoidReceipt(result as ReturnType<AgentStore["setEvidenceVoid"]>, around),
   });
 
   registerStoreTool("work_attach_evidence", {
@@ -1632,8 +1620,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid evidence payload.",
     run: (input) => store.attachEvidence(input),
-    receipt: (result, _input, around) =>
-      toEvidenceReceipt(result as ReturnType<WorkIntelligenceStore["attachEvidence"]>, around),
+    receipt: (result, _input, around) => toEvidenceReceipt(result as ReturnType<AgentStore["attachEvidence"]>, around),
   });
 
   registerStoreTool("work_attach_diagram", {
@@ -1645,8 +1632,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid diagram payload.",
     run: (input) => store.attachDiagram(input),
-    receipt: (result, _input, around) =>
-      toDiagramReceipt(result as ReturnType<WorkIntelligenceStore["attachDiagram"]>, around),
+    receipt: (result, _input, around) => toDiagramReceipt(result as ReturnType<AgentStore["attachDiagram"]>, around),
   });
 
   registerStoreTool("work_record_knowledge", {
@@ -1659,7 +1645,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge payload.",
     run: (input) => store.recordKnowledge(input),
     receipt: (result, input, around) =>
-      toKnowledgeRecordReceipt(input, result as ReturnType<WorkIntelligenceStore["recordKnowledge"]>, around),
+      toKnowledgeRecordReceipt(input, result as ReturnType<AgentStore["recordKnowledge"]>, around),
   });
 
   registerStoreTool("work_search_knowledge", {
@@ -1723,7 +1709,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge candidate request.",
     run: (input) => store.requestKnowledgeCandidates(input.projectRoot),
     receipt: (result, _input, around) =>
-      toCandidatesRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestKnowledgeCandidates"]>, around),
+      toCandidatesRequestReceipt(result as ReturnType<AgentStore["requestKnowledgeCandidates"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_candidate_context", {
@@ -1761,7 +1747,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge candidates payload.",
     run: (input) => store.submitKnowledgeCandidates(input),
     receipt: (result, _input, around) =>
-      toKnowledgeCandidatesReceipt(result as ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>, around),
+      toKnowledgeCandidatesReceipt(result as ReturnType<AgentStore["submitKnowledgeCandidates"]>, around),
   });
 
   registerStoreTool("work_update_knowledge", {
@@ -1775,7 +1761,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge update payload.",
     run: (input) => store.updateKnowledge(input),
     receipt: (result, _input, around) =>
-      toKnowledgeUpdateReceipt(result as ReturnType<WorkIntelligenceStore["updateKnowledge"]>, around),
+      toKnowledgeUpdateReceipt(result as ReturnType<AgentStore["updateKnowledge"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_history", {
@@ -1800,7 +1786,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge page request.",
     run: (input) => store.requestKnowledgePageUpdate(input),
     receipt: (result, _input, around) =>
-      toKnowledgePageRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestKnowledgePageUpdate"]>, around),
+      toKnowledgePageRequestReceipt(result as ReturnType<AgentStore["requestKnowledgePageUpdate"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_page_context", {
@@ -1830,7 +1816,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge page payload.",
     run: (input) => store.saveKnowledgePage(input),
     receipt: (result, input, around) =>
-      toKnowledgePageSaveReceipt(input, result as ReturnType<WorkIntelligenceStore["saveKnowledgePage"]>, around),
+      toKnowledgePageSaveReceipt(input, result as ReturnType<AgentStore["saveKnowledgePage"]>, around),
   });
 
   registerStoreTool("work_mark_knowledge_page_checked", {
@@ -1842,7 +1828,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid Knowledge page review cursor.",
     run: (input) => store.markKnowledgePageChecked(input),
     receipt: (result, _input, around) =>
-      toKnowledgePageCheckedReceipt(result as ReturnType<WorkIntelligenceStore["markKnowledgePageChecked"]>, around),
+      toKnowledgePageCheckedReceipt(result as ReturnType<AgentStore["markKnowledgePageChecked"]>, around),
   });
 
   registerStoreTool("work_get_graph", {
@@ -1998,7 +1984,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid report summary payload.",
     run: (input) => store.saveReportSummary(input),
     receipt: (result, _input, around) =>
-      toReportSaveReceipt(result as ReturnType<WorkIntelligenceStore["saveReportSummary"]>, around),
+      toReportSaveReceipt(result as ReturnType<AgentStore["saveReportSummary"]>, around),
   });
 
   registerStoreTool("work_retry_report_synthesis", {
@@ -2013,7 +1999,7 @@ export function createWorkIntelligenceMcpServer(
     run: (input) =>
       store.retryReportSynthesisRequest(input.requestId, input.timeZone ? { timeZone: input.timeZone } : {}),
     receipt: (result, _input, around) =>
-      toReportRetryReceipt(result as ReturnType<WorkIntelligenceStore["retryReportSynthesisRequest"]>, around),
+      toReportRetryReceipt(result as ReturnType<AgentStore["retryReportSynthesisRequest"]>, around),
   });
 
   registerStoreTool("work_cancel_report_synthesis", {
@@ -2027,7 +2013,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid report synthesis cancellation payload.",
     run: (input) => store.cancelReportSynthesisRequest(input.requestId),
     receipt: (result, _input, around) =>
-      toReportCancelReceipt(result as ReturnType<WorkIntelligenceStore["cancelReportSynthesisRequest"]>, around),
+      toReportCancelReceipt(result as ReturnType<AgentStore["cancelReportSynthesisRequest"]>, around),
   });
 
   registerStoreTool("work_preview_metadata_backfill", {
@@ -2074,7 +2060,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid metadata backfill request payload.",
     run: (input) => store.requestMetadataBackfill(input),
     receipt: (result, _input, around) =>
-      toBackfillRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestMetadataBackfill"]>, around),
+      toBackfillRequestReceipt(result as ReturnType<AgentStore["requestMetadataBackfill"]>, around),
   });
 
   registerStoreTool("work_list_metadata_backfill_requests", {
@@ -2164,7 +2150,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeMetadataBackfill(input),
     run: (input, _context, observed) => store.applyMetadataBackfill(input, observed),
     receipt: (result, input, around) =>
-      toBackfillApplyReceipt(input, result as ReturnType<WorkIntelligenceStore["applyMetadataBackfill"]>, around),
+      toBackfillApplyReceipt(input, result as ReturnType<AgentStore["applyMetadataBackfill"]>, around),
   });
 
   registerStoreTool("work_cancel_metadata_backfill", {
@@ -2178,7 +2164,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid metadata backfill cancellation payload.",
     run: (input) => store.cancelMetadataBackfillRequest(input.requestId),
     receipt: (result, _input, around) =>
-      toBackfillCancelReceipt(result as ReturnType<WorkIntelligenceStore["cancelMetadataBackfillRequest"]>, around),
+      toBackfillCancelReceipt(result as ReturnType<AgentStore["cancelMetadataBackfillRequest"]>, around),
   });
 
   registerStoreTool("work_preview_handoff_import", {
@@ -2203,7 +2189,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeHandoffImport(input),
     run: (input, _context, observed) => store.importHandoffs(input, observed),
     receipt: (result, _input, around) =>
-      toHandoffImportReceipt(result as ReturnType<WorkIntelligenceStore["importHandoffs"]>, around),
+      toHandoffImportReceipt(result as ReturnType<AgentStore["importHandoffs"]>, around),
   });
 
   registerToolDispatchers(server, registeredStoreTools);

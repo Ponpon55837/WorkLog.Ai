@@ -16,7 +16,7 @@ import {
   RECORD_KEY_PREFIX,
   type FinalizeRejectionField,
 } from "@work-intelligence/core";
-import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { isCommitSha, type AgentStore } from "@work-intelligence/storage";
 import {
   EXECUTION_STATUSES,
   REVISION,
@@ -46,7 +46,7 @@ import {
   everyCode,
 } from "./receipt-shape.js";
 
-type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
+type FinalizeResult = ReturnType<AgentStore["finalizeSession"]>;
 type FinalizedResult = Extract<FinalizeResult, { outcome: "finalized" }>;
 type RelatedOutstandingItems = NonNullable<FinalizedResult["relatedOutstandingItems"]>;
 

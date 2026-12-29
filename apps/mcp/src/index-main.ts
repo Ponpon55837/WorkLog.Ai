@@ -11,7 +11,7 @@ import {
   mcpKeepsLease,
   registerMcpLease,
 } from "@work-intelligence/shared/mcp-runtime";
-import { backupOptionsFromEnvironment, LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "@work-intelligence/storage";
+import { backupOptionsFromEnvironment, LATEST_SCHEMA_VERSION, AgentStore } from "@work-intelligence/storage";
 import { AgentObservationRecorder } from "./agent-observation.js";
 import { configDirectory, databasePathFor, STANDALONE } from "./database-location.js";
 import { PROCESS_TEXT } from "./process-text.js";
@@ -66,7 +66,7 @@ async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
   const storeAccess = new McpStoreAccess(
     databasePath,
     (opening) => {
-      const store = new WorkIntelligenceStore(databasePath, {
+      const store = new AgentStore(databasePath, {
         backup: backupOptionsFromEnvironment(databasePath),
         ...opening,
       });

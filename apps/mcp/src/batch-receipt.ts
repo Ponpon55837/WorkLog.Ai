@@ -33,7 +33,7 @@ import {
   type SubmitAgentReviewVerdictsInput,
   type SubmitOutstandingCleanupProposalsInput,
 } from "@work-intelligence/core";
-import { combineRedactionSummaries, redactText, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { combineRedactionSummaries, redactText, type AgentStore } from "@work-intelligence/storage";
 import { ID_RULE, isIdMiss } from "./agent-form.js";
 import { GIT_OMITTED_CODES, positionsOf } from "./finalize-receipt.js";
 import {
@@ -71,12 +71,12 @@ import {
 // is the 0-based index in the list the request sent, so nothing the request holds is sent back. Only an id the server
 // made is answered as an id.
 
-type ResolveResult = ReturnType<WorkIntelligenceStore["resolveOutstandingItems"]>;
-type CleanupResult = ReturnType<WorkIntelligenceStore["submitOutstandingCleanupProposals"]>;
-type VerdictsResult = ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>;
-type CandidatesResult = ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>;
-type BackfillApplyResult = ReturnType<WorkIntelligenceStore["applyMetadataBackfill"]>;
-type HandoffImportResult = ReturnType<WorkIntelligenceStore["importHandoffs"]>;
+type ResolveResult = ReturnType<AgentStore["resolveOutstandingItems"]>;
+type CleanupResult = ReturnType<AgentStore["submitOutstandingCleanupProposals"]>;
+type VerdictsResult = ReturnType<AgentStore["submitAgentReviewVerdicts"]>;
+type CandidatesResult = ReturnType<AgentStore["submitKnowledgeCandidates"]>;
+type BackfillApplyResult = ReturnType<AgentStore["applyMetadataBackfill"]>;
+type HandoffImportResult = ReturnType<AgentStore["importHandoffs"]>;
 
 interface ResolveRequest {
   resolvedOutstandingItemIds?: readonly string[] | undefined;

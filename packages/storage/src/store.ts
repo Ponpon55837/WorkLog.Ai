@@ -863,10 +863,14 @@ function placementOf(standing: Standing, stored: string | undefined) {
   };
 }
 
-export class WorkIntelligenceStore {
-  private readonly db: DatabaseSync;
+/**
+ * Everything an MCP server answers from. It leaves out carrying projects to and from a file, which no MCP call does, so
+ * the bundled server does not load that code at every start (standalone-mcp-bundle.test.ts).
+ */
+export class AgentStore {
+  protected readonly db: DatabaseSync;
   private readonly schemaWriteGate: SchemaWriteGate;
-  private readonly backupOptions: BackupWriteOptions;
+  protected readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
   private readonly sessions: SessionRepository;
   private readonly sessionRecords: SessionRecordService;
@@ -886,7 +890,6 @@ export class WorkIntelligenceStore {
   private readonly knowledgeSearch: KnowledgeSearchService;
   private readonly graphBuilder: GraphBuilder;
   private readonly handoffImportService = new HandoffImportService();
-  private readonly projectDataTransfer: ProjectDataTransferService;
   private readonly reportReader: ReportReadService;
   private readonly reportSynthesis: ReportSynthesisService;
   private readonly metadataBackfillService: MetadataBackfillService;
@@ -968,7 +971,6 @@ export class WorkIntelligenceStore {
     if (!readOnly) setImmediateTransactionGate(this.db, () => this.schemaWriteGate.assertCompatible());
     // Before any statement runs: SQLite refuses to define a function while a statement is active.
     registerListSearchFunctions(this.db);
-    this.projectDataTransfer = new ProjectDataTransferService(this.db, databasePath, this.backupOptions);
     this.projects = new ProjectRepository(this.db);
     this.projectLocationService = new ProjectLocationService(this.db, this.projects);
     this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
@@ -1319,32 +1321,6 @@ export class WorkIntelligenceStore {
       throw new Error("An in-memory database cannot be exported.");
     }
     return exportDatabase(this.db, target, options);
-  }
-
-  public listProjectDataCounts(): ProjectDataProjectCounts[] {
-    return projectDataProjectCounts(this.db);
-  }
-
-  public previewProjectDataExport(scope: ProjectDataExportScope): ProjectDataExportPreview {
-    return previewProjectDataExport(this.db, scope);
-  }
-
-  public exportProjectData(scope: ProjectDataExportScope): ProjectDataExport {
-    return this.projectDataTransfer.export(scope);
-  }
-
-  public writeProjectDataExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
-    return this.projectDataTransfer.writeExport(scope, target, maxBytes);
-  }
-
-  public previewProjectDataImport(
-    input: ProjectDataImportInput | ValidatedProjectDataImport,
-  ): ProjectDataImportPreview {
-    return this.projectDataTransfer.preview(ValidatedProjectDataImport.from(input));
-  }
-
-  public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
-    return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
   }
 
   public listImportHistory(): ProjectDataImportHistory {
@@ -4097,5 +4073,36 @@ export class WorkIntelligenceStore {
     if (commit && !commit.ok) return { commit };
     const scope = backfill ? undefined : confirmedScope(standing);
     return { commit, head: scope && observeHead(scope) };
+  }
+}
+
+/** The whole store, for the App and the CLI. */
+export class WorkIntelligenceStore extends AgentStore {
+  private readonly projectDataTransfer = new ProjectDataTransferService(this.db, this.databasePath, this.backupOptions);
+
+  public listProjectDataCounts(): ProjectDataProjectCounts[] {
+    return projectDataProjectCounts(this.db);
+  }
+
+  public previewProjectDataExport(scope: ProjectDataExportScope): ProjectDataExportPreview {
+    return previewProjectDataExport(this.db, scope);
+  }
+
+  public exportProjectData(scope: ProjectDataExportScope): ProjectDataExport {
+    return this.projectDataTransfer.export(scope);
+  }
+
+  public writeProjectDataExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
+    return this.projectDataTransfer.writeExport(scope, target, maxBytes);
+  }
+
+  public previewProjectDataImport(
+    input: ProjectDataImportInput | ValidatedProjectDataImport,
+  ): ProjectDataImportPreview {
+    return this.projectDataTransfer.preview(ValidatedProjectDataImport.from(input));
+  }
+
+  public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
+    return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
   }
 }

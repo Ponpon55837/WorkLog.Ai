@@ -10,7 +10,7 @@ import {
   type KnowledgePageSectionChanges,
   type KnowledgePageStatus,
 } from "@work-intelligence/core";
-import type { WorkIntelligenceStore } from "@work-intelligence/storage";
+import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
   REDACTIONS,
@@ -44,10 +44,10 @@ import {
 // The receipts of the Knowledge page writes. The request holds the sections, headings and source ids, so a receipt names
 // each by its position there; the stored page is read with work_get_knowledge_page_context.
 
-type RequestResult = ReturnType<WorkIntelligenceStore["requestKnowledgePageUpdate"]>;
-type SaveResult = ReturnType<WorkIntelligenceStore["saveKnowledgePage"]>;
+type RequestResult = ReturnType<AgentStore["requestKnowledgePageUpdate"]>;
+type SaveResult = ReturnType<AgentStore["saveKnowledgePage"]>;
 type SavedResult = Extract<SaveResult, { outcome: "knowledge_page_saved" }>;
-type CheckedResult = ReturnType<WorkIntelligenceStore["markKnowledgePageChecked"]>;
+type CheckedResult = ReturnType<AgentStore["markKnowledgePageChecked"]>;
 
 interface SentSection {
   heading: string;
