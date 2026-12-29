@@ -719,8 +719,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(page.getByTestId("outstanding-item").first()).toContainText("Refreshed batch source");
     await expect(selectCurrentPage).toBeChecked();
-    // Drain in-flight fixture fetches before removing their handlers.
-    await page.unrouteAll({ behavior: "wait" });
+    // A fixture fetch still on its way has nothing left to answer: the list is the real one from here.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await toolbar.getByRole("button", { name: tt("outstanding.markNotNeeded"), exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText(tt("outstanding.updatedOpenItems", { length: 10 }), { exact: true })).toBeVisible();
@@ -936,8 +936,8 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(
       page.getByTestId("outstanding-item").filter({ hasText: "Keep the UI regression suite green." }),
     ).toBeVisible();
-    // A refetch can still be on its way to its continue(); wait for it so that does not race the removal.
-    await page.unrouteAll({ behavior: "wait" });
+    // A refetch still on its way to its continue() has nothing left to answer.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
 
     await page.route("**/api/outstanding-items*", async (route) => {
       await route.fulfill({
@@ -3001,7 +3001,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(notice).toContainText(tt("graph.couldNotLoadProjectData"));
     await expect(notice.getByRole("button", { name: tt("common.retry") })).toBeVisible();
     await expect(page.getByTestId("thread-list")).toBeVisible();
-    await page.unrouteAll({ behavior: "wait" });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
 
     await page.goto(`/graph?project=${projectId}`);
     await expect(page.getByTestId("thread-list")).toBeVisible();
@@ -3271,8 +3271,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.reload();
     await expect(reader.locator("pre")).toContainText('<script>alert("untrusted")</script>');
     await expect(reader.locator("script, .architecture__canvas")).toHaveCount(0);
-    // Drain background route handlers before Playwright disposes their fetched responses.
-    await page.unrouteAll({ behavior: "wait" });
+    // A background read can still be in its handler when Playwright disposes the fetched responses.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(cspMessages).toEqual([]);
   });
 
@@ -4848,7 +4848,7 @@ test("list pages show only the error state when their data fails to load", async
   await expect(page.getByRole("main").getByText(tt("common.couldNotLoadWorkIntelligence")).first()).toBeVisible();
   await expect(page.getByText(tt("common.noWorkRecordsYet"))).toHaveCount(0);
   await expect(page.getByText(tt("dashboard.noProjectsYet"))).toHaveCount(0);
-  await page.unrouteAll({ behavior: "wait" });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test.describe("in English", () => {

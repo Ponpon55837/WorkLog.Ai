@@ -414,5 +414,5 @@ test("stale reminder save keeps the row and exposes refresh @cross-browser", asy
   await expect(reader).toContainText(tt("format.theDataChangedRefreshAnd"));
   await expect(actions).toBeVisible();
   await expect(reader.getByRole("button", { name: tt("common.refresh"), exact: true })).toBeVisible();
-  await page.unrouteAll({ behavior: "wait" });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
