@@ -60,7 +60,6 @@ import {
   getReportTrendGranularity,
   type ReportPeriodSession,
   type ReportTimelineRow,
-  type ReportEventRow,
 } from "./report-utils.js";
 import { OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
@@ -291,34 +290,6 @@ export interface ReportReadOptions {
    * whose sources are paged beside it), as the first rows of a list the caller reads on (`page`), or whole (`all`).
    */
   rows?: "window" | "page" | "all";
-}
-
-/** The newest notes and closing events of the listed Sessions. */
-function listedNotes(sessions: readonly WorkSessionRecord[], events: readonly ReportEventRow[]): ReportDecision[] {
-  const sessionById = new Map(sessions.map((session) => [session.id, session]));
-  return events
-    .filter((event) => event.type === "note" || event.type === "closing")
-    .sort((left, right) => {
-      if (right.occurred_at !== left.occurred_at) {
-        return right.occurred_at < left.occurred_at ? -1 : 1;
-      }
-      return right.id < left.id ? -1 : right.id > left.id ? 1 : 0;
-    })
-    .slice(0, REPORT_NEWEST_NOTES)
-    .flatMap((event) => {
-      const session = sessionById.get(event.session_id);
-      return session
-        ? [
-            {
-              sessionId: session.id,
-              sessionTitle: session.title,
-              projectName: session.projectName,
-              summary: event.summary,
-              occurredAt: event.occurred_at,
-            },
-          ]
-        : [];
-    });
 }
 
 /** The report's first sentences. `projectName`: of the one project it covers. */
@@ -552,8 +523,7 @@ export class ReportReadService {
         : reportRiskFacts(riskCounts(currentMetrics), sources, (sessionId) => snapshotsBySession.has(sessionId));
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
-    const decisions =
-      rows === "window" ? listedNotes(sessions, evidenceRows.events) : this.newestNotes(range, project?.id, names);
+    const decisions = this.newestNotes(range, project?.id, names);
 
     const spanning = this.getReportSpanningSessions(range, project?.id, names, first(REPORT_SPANNING_LIMIT) ?? -1);
     const trendGranularity = getReportTrendGranularity(period, range);

@@ -1,6 +1,7 @@
 // What an Agent is answered about a report, byte for byte as before the Web could read past its first page (#659).
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import type { WorkReport } from "../../packages/core/src/index.js";
 import {
   agentContextFrameLength,
   agentReportFrameLength,
@@ -14,6 +15,13 @@ import { fixture, type Fixture } from "../helpers/repro-fixture.js";
 const CAPACITY = 24_000;
 
 const isUuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(value);
+
+/** A note later than every other of the month, on its oldest Session: past the newest 200 of 201. */
+function noteOnTheOldest(f: Fixture): void {
+  f.db
+    .prepare("INSERT INTO work_events (id, session_id, type, summary, occurred_at) VALUES (?, ?, 'note', ?, ?)")
+    .run("late", "s-0", "Said last.", "2030-01-31T23:59:59.000Z");
+}
 
 /** `answers` without what every run makes anew: record ids, cursors (they hold the database's identity) and the clock. */
 function digest(answers: unknown, { projects }: PeriodSeed): string {
@@ -103,5 +111,31 @@ describe("an Agent's report answers", () => {
       full: digest(f.store.getReport(JANUARY), seed),
       context: digest(synthesisContext(f), seed),
     }).toEqual({ paged, full, context });
+  });
+
+  it("are the bytes recorded before the change when the oldest of 200 Sessions has the newest note", () => {
+    const f = fixture();
+    const seed = seedPeriod(f, 200);
+    noteOnTheOldest(f);
+    expect(digest([agentPages(f), synthesisContext(f)], seed)).toBe(
+      "10552fcfcd21b6350e0dfc3c22548a348ce4c2fd7217e444f6baaa98a45c3310",
+    );
+  });
+
+  it.each([200, 201, 450])("name the newest decisions of all %i Sessions, as the page and the export do", (total) => {
+    const f = fixture();
+    seedPeriod(f, total);
+    noteOnTheOldest(f);
+    const page = f.store.getReportPage(JANUARY);
+    if (page.outcome !== "report") throw new Error(page.outcome);
+    expect(page.decisions[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
+    const file = f.store.exportReport({ ...JANUARY, format: "json" });
+    if (!("content" in file)) throw new Error(file.outcome);
+    const exported = JSON.parse(file.content) as WorkReport;
+    const [report] = agentPages(f);
+    const { decisions } = page;
+    expect(report).toMatchObject({ decisions });
+    expect(synthesisContext(f)).toMatchObject({ report: { decisions } });
+    expect(exported.decisions).toEqual(decisions);
   });
 });

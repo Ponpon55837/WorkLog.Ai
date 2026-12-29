@@ -40,7 +40,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: true,
     removedIn: "kept",
     reason:
-      "The first page of a period's Sessions. Every number counts the whole period, so the total beside the page is exact, and both readers go on from it: the Web by `GET /api/reports/lists/:list`, an Agent by the cursor of `work_get_report`. An Agent's one-piece answer (`view=full`) and its `decisions` still stop here, which `completeness` says; an export has no such page (#659).",
+      "The first page of a period's Sessions. Every number counts the whole period, so the total beside the page is exact, and both readers go on from it: the Web by `GET /api/reports/lists/:list`, an Agent by the cursor of `work_get_report`. An Agent's one-piece answer (`view=full`) still stops here, which `completeness` says; an export has no such page (#659).",
   },
   {
     id: "page.lateSessions",
