@@ -359,7 +359,7 @@ import {
   writeFor,
   type WriteScope,
 } from "./observation-stamp.js";
-import { repositoryProjects } from "./followed-checkout.js";
+import { projectAtFolder, repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
@@ -1415,8 +1415,9 @@ export class AgentStore {
     return this.projects.count();
   }
 
+  /** Adds the project of a folder, or gives the one it has; the disk is read before the write starts. */
   public addProject(name: string, rootPath: string): ProjectRecord {
-    return this.projects.add(name, rootPath);
+    return projectAtFolder(this.projects.list(), rootPath) ?? this.projects.add(name, rootPath);
   }
 
   public updateProject(projectId: string, update: ProjectUpdate): ProjectRecord | undefined {

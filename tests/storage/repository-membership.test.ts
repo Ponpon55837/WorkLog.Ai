@@ -55,6 +55,12 @@ function world({ renamed = false } = {}) {
     if (follow) inner.db.prepare("UPDATE projects SET follow_worktrees = 1 WHERE id = ?").run(id);
     return id;
   };
+  /** A second project at a folder that has one, as versions before one folder was one project could add it. */
+  const addTwice = (name: string, root: string, status: ProjectStatus = "tracked"): string => {
+    const id = add(name, join(base, `absent-${name}`), false, status);
+    inner.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(canonicalizeProjectRoot(root), id);
+    return id;
+  };
   const alias = join(base, "alias");
   symlinkSync(base, alias, "junction");
   const project = add("Main", renamed ? join(alias, "main") : main, true);
@@ -68,7 +74,7 @@ function world({ renamed = false } = {}) {
   };
   const count = (table: string): number =>
     Number((inner.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
-  return { base, alias, main, worktree, store, inner, add, project, decide, forged, count };
+  return { base, alias, main, worktree, store, inner, add, addTwice, project, decide, forged, count };
 }
 
 type World = ReturnType<typeof world>;
@@ -267,12 +273,41 @@ describe("a folder is one project by every name it has", () => {
   });
 
   it("two projects at the folder by two other names are refused, and both are named", () => {
-    const { base, main, other, add, decide, store } = named("alias");
+    const { base, main, other, addTwice, decide, store } = named("alias");
     symlinkSync(base, join(base, "alias2"), "junction");
-    add("Second", join(base, "alias2", "main"), false);
+    addTwice("Second", join(base, "alias2", "main"));
     expect(other).toBe(main);
     expect(decide(other)).toMatchObject({ allowed: false, cause: "ambiguous_checkout" });
     expect(store.matchingProjects(other).map(({ name }) => name)).toEqual(expect.arrayContaining(["Named", "Second"]));
+  });
+
+  it.each(["alias", "disk"] as const)(
+    "adding it again by another name gives its project (registered by %s)",
+    (from) => {
+      const { other, id, store } = named(from);
+      const before = store.listProjects();
+      expect(store.addProject("Again", other)).toMatchObject({ id, name: "Named" });
+      expect(store.listProjects()).toEqual(before);
+    },
+  );
+
+  it("a folder added twice before keeps both projects: its text says which, else the tracked one", () => {
+    const { base, alias, main, id, addTwice, store } = named("alias");
+    const second = addTwice("Second", main, "paused");
+    symlinkSync(base, join(base, "alias2"), "junction");
+    const before = store.listProjects();
+    const added = [main, join(alias, "main"), join(base, "alias2", "main")].map((root) =>
+      store.addProject("New", root),
+    );
+    expect(added.map((project) => project.id)).toEqual([second, id, id]);
+    expect(store.listProjects()).toEqual(before);
+  });
+
+  it("a folder of the same name elsewhere, and a folder that is gone, are added as projects of their own", () => {
+    const { base, store } = world();
+    for (const at of ["one", "two"]) mkdirSync(join(base, at, "orchard"), { recursive: true });
+    const roots = [join(base, "one", "orchard"), join(base, "two", "orchard"), join(base, "gone"), join(base, "lost")];
+    expect(new Set(roots.map((root) => store.addProject("Orchard", root).id)).size).toBe(4);
   });
 
   it("a folder of the same name elsewhere, and a root whose folder is gone, are not it", () => {
@@ -288,7 +323,10 @@ describe("a folder is one project by every name it has", () => {
 
   it.each([
     ["the project is paused", (id, _other, { store }) => void store.updateProject(id, { status: "paused" })],
-    ["the folder is registered as it is written", (_id, other, { add }) => void add("Late", other, false, "ignored")],
+    [
+      "the folder is registered as it is written",
+      (_id, other, { addTwice }) => void addTwice("Late", other, "ignored"),
+    ],
     [
       "the project is moved elsewhere",
       (id, _other, { inner }) => void inner.db.prepare("UPDATE projects SET root_path = '/else' WHERE id = ?").run(id),
