@@ -8,8 +8,10 @@ import { holdClock, PageComputer, SLUG } from "../helpers/page-request-world.js"
 
 const FEW = 10;
 const MANY = 10_000;
-/** Two requests over the ten a page is listed with. */
+/** With the one of every test, more requests than the ten a page is listed with. */
 const MORE_THAN_SHOWN = 11;
+/** One more index entry in the count of the waiting requests. */
+const STEPS_PER_COUNTED = 3;
 
 const READS: Record<string, (computer: PageComputer) => object> = {
   "the page list": (c) => c.store.listKnowledgePages({ projectRoot: c.root }),
@@ -86,7 +88,7 @@ describe("a page with answered update requests", () => {
 });
 
 describe("a page with very many waiting update requests", () => {
-  it("lists it for the steps of the most it shows, and says there are more", () => {
+  it("shows ten of them, says how many there are, and pays for the others only their count", () => {
     const db = computer.store.databaseHandle;
     const list = () => {
       const { result, reads } = observeReads(db, () =>
@@ -101,10 +103,12 @@ describe("a page with very many waiting update requests", () => {
     const many = list();
 
     expect(few.reads.length).toBeGreaterThan(0);
-    expect(many.reads.map(({ rows, vmSteps }) => [rows, vmSteps])).toEqual(
-      few.reads.map(({ rows, vmSteps }) => [rows, vmSteps]),
-    );
-    expect(many.page).toMatchObject({ moreUpdateRequests: true });
-    expect(many.page?.updateRequests).toHaveLength(few.page!.updateRequests!.length);
+    expect(many.reads.map(({ rows }) => rows)).toEqual(few.reads.map(({ rows }) => rows));
+    if (few.reads[0]!.vmSteps !== undefined) {
+      const steps = (of: typeof few) => of.reads.reduce((sum, { vmSteps }) => sum + vmSteps!, 0);
+      expect(steps(many) - steps(few)).toBeLessThanOrEqual(STEPS_PER_COUNTED * (MANY - MORE_THAN_SHOWN));
+    }
+    expect([few, many].map(({ page }) => page?.updateRequestsWaiting)).toEqual([MORE_THAN_SHOWN + 1, MANY + 1]);
+    expect([few, many].map(({ page }) => page?.updateRequests?.length)).toEqual([10, 10]);
   });
 });
