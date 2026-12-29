@@ -31,6 +31,7 @@ const MASKING = exempt("redaction and stored-time repair rewrite values in place
 const DELETION = exempt("permanent deletion clearing references to what was deleted");
 const STALE = exempt("stale timeout: recovered alike on every machine, so it must not carry this machine's time");
 const LOCAL = exempt("only this machine's own columns, which no export compares");
+const SHOWN = exempt("what is shown over an item's own status follows from the rows of the chain and is no version");
 const ITEM_PLACE = exempt("a listed item's place and words follow its Session's version (ORDERED_ELSEWHERE)");
 const DECISION_PLACE = exempt("a decision's words and place follow its Session's version (ORDERED_ELSEWHERE)");
 const CURSOR = exempt("review cursor: an import keeps the further Session, whatever the versions say");
@@ -73,7 +74,8 @@ const LEDGER: Record<string, Classification[]> = {
   "knowledge-page-source-landing.ts knowledge_pages source_marks_json": [LOCAL],
   "knowledge-page-source-marks.ts knowledge_pages source_marks_json": [DELETION],
   "knowledge-page-service.ts knowledge_pages covered_through_completed_at": [CURSOR],
-  "knowledge-service.ts knowledge status": [advances("supersede")],
+  "knowledge-service.ts knowledge status": [advances("supersede"), SHOWN, SHOWN],
+  "knowledge-service.ts knowledge status_overridden": [SHOWN],
   "knowledge-service.ts knowledge kind": [advances("edit", "archive", "restore", "confirm")],
   "knowledge-service.ts knowledge convention_confirmed_at": [LOCAL, LOCAL],
   "metadata-backfill-service.ts metadata_backfill_requests status": [

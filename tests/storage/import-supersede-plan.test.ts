@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { versionRank } from "../../packages/storage/src/version-rank.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -149,7 +148,8 @@ function importAsPreviewed(to: Machine, from: Machine, path: ImportPath, bundle?
   expect(result).toMatchObject({ updates: preview.updates, additions: preview.additions });
   for (const row of actual.changed) {
     if (row.status === "archived" && actual.held.get(row.id)!.status === "active") {
-      expect(versionRank("knowledge", row)!).toBeGreaterThan(versionRank("knowledge", actual.held.get(row.id)!)!);
+      // Nobody archived it: no version moves, and its own status is still active.
+      expect(row).toMatchObject({ status_overridden: 1, updated_at: actual.held.get(row.id)!.updated_at });
     }
   }
   return { preview, actual };
@@ -230,7 +230,7 @@ describe.each(IMPORT_PATHS)("the preview of an import that archives superseded K
     const { a, b, first, third } = diverged();
     sync(b, a, path);
     b.db.prepare("UPDATE knowledge SET supersedes_id = ? WHERE id = ?").run(third, first);
-    b.db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(first);
+    b.db.prepare("UPDATE knowledge SET status = 'active', status_overridden = 0 WHERE id = ?").run(first);
     edit(a, third, { body: "Changed again." });
     importAsPreviewed(b, a, path);
     expect(statuses(b, [first, third])).toEqual(["active", "active"]);

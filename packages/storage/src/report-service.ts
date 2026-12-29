@@ -362,7 +362,7 @@ export class ReportReadService {
   /**
    * What the period did to Knowledge, in one statement of three index range reads per tracked project in scope:
    * created items, successors created in the period, and feedback of the period. The items behind the last two are
-   * read by their key. A successor supersedes only within its project, and `supersededKnowledge` archives nothing for
+   * read by their key. A successor supersedes only within its project, and `supersession` archives nothing for
    * one that is on a cycle or not active, so only an archived predecessor counts.
    */
   public knowledgeCounts(range: ClosedCalendarRange, projectId: string | undefined): ReportKnowledgeCounts {

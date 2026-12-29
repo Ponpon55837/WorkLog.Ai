@@ -416,8 +416,9 @@ export function openForks(db: DatabaseSync, projectId?: string): UndecidedFork[]
 export interface ImportedKnowledge {
   /** The Knowledge rows the import writes. */
   planned: ReadonlyMap<string, ChainRow>;
-  /** The ids its tail archives. */
+  /** The ids its tail shows as archived, and as active again. */
   archived: readonly string[];
+  released: readonly string[];
   /** The file's Knowledge rows the import could write, written or not. */
   file: readonly ChainRow[];
   /** The status of the stored row of an id of the file. */
@@ -543,14 +544,19 @@ function projectsConcerned({ planned, file, storedStatus }: ImportedKnowledge): 
 /** The rows of the projects as the plan leaves them. */
 function rowsAfter(
   stored: readonly ChainRow[],
-  { planned, archived }: ImportedKnowledge,
+  { planned, archived, released }: ImportedKnowledge,
   projects: ReadonlySet<string>,
 ): Map<string, ChainRow> {
   const after = new Map(stored.map((row) => [row.id, row]));
   for (const row of planned.values()) if (projects.has(row.projectId)) after.set(row.id, row);
-  for (const id of archived) {
-    const row = after.get(id);
-    if (row) after.set(id, { ...row, status: "archived" });
+  for (const [ids, status] of [
+    [archived, "archived"],
+    [released, "active"],
+  ] as const) {
+    for (const id of ids) {
+      const row = after.get(id);
+      if (row) after.set(id, { ...row, status });
+    }
   }
   return after;
 }

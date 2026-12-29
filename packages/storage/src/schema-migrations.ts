@@ -50,7 +50,7 @@ export interface SchemaMigrationContext {
    * in the import graph of the export worker, which loads no schema package. `initializeWorkIntelligenceDatabase`
    * always passes it; a database with an item to archive and no archiver fails the upgrade.
    */
-  archiveKnowledge?: (db: DatabaseSync, ids: readonly string[]) => unknown;
+  archiveKnowledge?: (db: DatabaseSync, ids: readonly string[], now: string) => unknown;
 }
 
 export interface StoredTimeHashCarrier {
@@ -1039,9 +1039,9 @@ function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
 
 /**
  * Archives every active item of a project that an active item not on a cycle replaces, directly or through earlier
- * versions: what `supersededKnowledge` answers for all of them at once, as one recursive query. `ends` are the items
+ * versions: what `supersession` answers for all of them at once, as one recursive query. `ends` are the items
  * whose chain stops, so only those behind them (`looping`) are walked to tell a cycle from what leads into one. Each is
- * dated by its own row (`archiveKnowledge` without a time): two machines that upgrade the same rows date them alike.
+ * dated 1 ms after its own row: two machines that upgrade the same rows date them alike.
  */
 function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationContext): void {
   const rows = db
@@ -1060,15 +1060,16 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
           SELECT l.prev FROM link l JOIN knowledge k ON k.id = l.id
           WHERE k.status = 'active' AND NOT EXISTS (SELECT 1 FROM walk w WHERE w.start = l.id AND w.id = l.id)
           UNION SELECT l.prev FROM behind b JOIN link l ON l.id = b.id)
-      SELECT id FROM knowledge WHERE status = 'active' AND id IN (SELECT id FROM behind) ORDER BY id`,
+      SELECT id, created_at, updated_at FROM knowledge
+      WHERE status = 'active' AND id IN (SELECT id FROM behind) ORDER BY id`,
     )
-    .all() as Array<{ id: string }>;
+    .all() as Array<{ id: string; created_at: string; updated_at: string }>;
   if (rows.length === 0) return;
   if (!context.archiveKnowledge) throw new Error("Superseded Knowledge is left active and nothing can archive it.");
-  context.archiveKnowledge(
-    db,
-    rows.map((row) => row.id),
-  );
+  for (const { id, created_at, updated_at } of rows) {
+    const latest = Math.max(...[created_at, updated_at].map((at) => Date.parse(at)).filter(Number.isFinite));
+    context.archiveKnowledge(db, [id], new Date(latest + 1).toISOString());
+  }
 }
 
 /** The migration from which Knowledge answers are computed from the reports. */
@@ -3412,6 +3413,22 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE first_idempotency_key IS NOT NULL;
       CREATE INDEX idx_deletion_record_key ON deletion_record(key_hash) WHERE key_hash IS NOT NULL;`,
     after: addressImportedSessions,
+  },
+  {
+    version: 95,
+    name: "knowledge-own-status",
+    // Whether an item is shown as archived only while a newer version is active (`knowledge-own-status.ts`). What
+    // archived the items here is not recorded, so each stays archived.
+    before: (db) =>
+      db.exec(`ALTER TABLE knowledge ADD COLUMN status_overridden INTEGER NOT NULL DEFAULT 0
+        CHECK (status_overridden = 0 OR (status_overridden = 1 AND status = 'archived'))`),
+    sql: (db) =>
+      stampedTableSql(db, {
+        table: "knowledge",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+        changes: MIGRATION_85_CHANGES.knowledge,
+      }),
   },
 ];
 

@@ -306,6 +306,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (93, 'first-idempotency-key', 'fixture')",
   ).run();
+  // Migration 95 adds a column to `knowledge`, whose triggers these stubs lack; knowledge-own-status.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (95, 'knowledge-own-status', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

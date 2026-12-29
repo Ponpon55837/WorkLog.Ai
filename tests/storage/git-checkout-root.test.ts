@@ -65,7 +65,9 @@ function world69(): DatabaseSync {
     -- Migration 92 adds indexes, which an older schema has not.
     (92, 'answer-row-indexes', 'fixture'),
     -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
-    (93, 'first-idempotency-key', 'fixture')`);
+    (93, 'first-idempotency-key', 'fixture'),
+    -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
+    (95, 'knowledge-own-status', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

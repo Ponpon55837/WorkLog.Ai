@@ -40,8 +40,9 @@ function rowFor(db: DatabaseSync, table: string, id: string): Row {
   const row: Row = {};
   for (const column of infoOf(db, table)) {
     const { name, type } = column;
-    // Stamps are the database's, `checkout` takes only a full id or nothing, and a first key comes with an address.
-    if (["walk_seq", "change_seq", "checkout", "first_idempotency_key"].includes(name)) continue;
+    // Stamps are the database's, `checkout` takes only a full id or nothing, and a first key comes with an address;
+    // a status is overridden only where it is archived.
+    if (["walk_seq", "change_seq", "checkout", "first_idempotency_key", "status_overridden"].includes(name)) continue;
     const allowed = new RegExp(`\\b${name}\\s+(?:IN\\s*\\(|=\\s*)'([^']*)'`).exec(sql)?.[1];
     if (allowed) row[name] = allowed;
     else if (name === "id") row[name] = id;

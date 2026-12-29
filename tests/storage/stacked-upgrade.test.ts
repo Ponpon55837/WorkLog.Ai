@@ -1,5 +1,6 @@
-// Migrations 89 to 93 in one upgrade: a link of each pair, the status `elsewhere`, the record of deletions, the indexes
-// of the reads that pass no row outside their answer, and the key a Session was made under.
+// Migrations 89 to 95 in one upgrade: a link of each pair, the status `elsewhere`, the record of deletions, the indexes
+// of the reads that pass no row outside their answer, the key a Session was made under, and the status of an item its
+// newer version hides.
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +12,7 @@ import { fingerprintDatabase } from "../helpers/database-fingerprint.js";
 
 /** The newest sample, schema 46, which 1.7.36 wrote. */
 const SAMPLE = resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
-const STACKED = [89, 90, 91, 92, 93];
+const STACKED = [89, 90, 91, 92, 93, 95];
 const folders: string[] = [];
 
 afterEach(() => {
@@ -45,7 +46,7 @@ function within<Result>(path: string, read: (db: DatabaseSync) => Result): Resul
 const schemaOf = (path: string) =>
   within(path, (db) => db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all());
 
-describe("migrations 89 to 93 in one upgrade", () => {
+describe("migrations 89 to 95 in one upgrade", () => {
   it("run in this order, after every other", () => {
     expect(SCHEMA_MIGRATION_VERSIONS.slice(-STACKED.length)).toEqual(STACKED);
   });

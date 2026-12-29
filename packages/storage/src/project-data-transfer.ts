@@ -120,7 +120,7 @@ import {
   clearFileForeignSessionCitations,
   KNOWLEDGE_CITATION_RULE_COLUMNS,
 } from "./knowledge-own-session.js";
-import { archiveKnowledge, withdrawConventionsInDoubt, supersededKnowledge } from "./knowledge-service.js";
+import { showSupersession, supersession, withdrawConventionsInDoubt, type Supersession } from "./knowledge-service.js";
 import { SESSION_COLUMN_CLASSES } from "./schema-migrations.js";
 import { sameDecisions } from "./session-content-time.js";
 import {
@@ -548,7 +548,7 @@ interface TransferPlan {
   itemSets: ItemSetPlan;
   replacedLocal: ProjectDataCounts;
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
-  supersededKnowledge: string[];
+  supersession: Supersession;
   doubtedConventions: string[];
   /** Items this import leaves with several active replacements that the user has not seen together. */
   knowledgeForks: number;
@@ -2498,7 +2498,7 @@ class ImportPlanner {
       decisionSets,
       diagramSets,
       itemSets,
-      supersededKnowledge: tail.superseded,
+      supersession: tail.supersession,
       doubtedConventions: tail.doubted,
       knowledgeForks: tail.forks.size,
       replacedLocal: replacedLocalCounts(decisionSets, itemSets, diagramSets),
@@ -2534,7 +2534,10 @@ class ImportPlanner {
         removedDecisions: [...decisionSets.removeIds].sort(),
         removedDiagrams: [...this.diagramSets.removed].sort(),
         decisionPlacements: itemSetsDigest(decisionSets),
-        knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
+        knowledgeTail: [
+          ...tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
+          ...tail.supersession.released.map((id) => [id, "released"]),
+        ],
         // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
         conventionsWithdrawn: [...this.conventionsWithdrawn].sort(),
         itemPlacements: itemSetsDigest(itemSets),
@@ -2635,7 +2638,7 @@ function conflictReport(
 
 /**
  * What the import's tail does to Knowledge beyond the planned rows, by the rules it shares with the other writes:
- * convention marks of records the file puts in doubt (`plannedDoubts`) and superseded items (`supersededKnowledge`),
+ * convention marks of records the file puts in doubt (`plannedDoubts`) and superseded items (`supersession`),
  * both over the plan. `releases` names the project whose live convention that frees, and `localVersion` puts a stored
  * row in the digest.
  */
@@ -2659,13 +2662,20 @@ function planKnowledgeTail(
     supersedesId: typeof row.supersedes_id === "string" ? row.supersedes_id : null,
   });
   const planned = new Map([...written].map(([id, row]) => [id, chainRow(row)]));
-  const superseded = supersededKnowledge(db, [...written.keys()], planned);
+  // A row that names another earlier version than it did may have been the one that hid the first.
+  const left = [...planned].flatMap(([id, row]) => {
+    const earlier = storedKnowledge.get(id)?.supersedes_id;
+    return typeof earlier === "string" && earlier !== row.supersedesId ? [earlier] : [];
+  });
+  const around = supersession(db, [...planned.keys(), ...left], planned);
+  const { superseded, released } = around;
   const doubts = plannedDoubts(db, written, byId("knowledge_feedback", hydrateRow), byId("sessions"));
   const { held, opened: forks } = importForks(
     db,
     {
       planned,
       archived: superseded,
+      released,
       // A row the import refuses is not the file's to give, unless this computer has the item all the same.
       file: rows.knowledge.flatMap(({ row, disposition, category }) =>
         disposition === "conflict" && !NON_BLOCKING_CONFLICTS.has(category!) && !storedKnowledge.has(String(row.id))
@@ -2696,7 +2706,7 @@ function planKnowledgeTail(
       localVersion: localVersion("knowledge", current) ?? null,
     };
   });
-  return { superseded, doubted: [...doubts].sort(), effects, forks, held };
+  return { supersession: around, doubted: [...doubts].sort(), effects, forks, held };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
@@ -2762,7 +2772,8 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
       counts.update[table] = (counts.update[table] ?? 0) + 1;
     }
   };
-  countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
+  const { superseded, released } = plan.supersession;
+  countWritten("knowledge", [...superseded, ...released, ...plan.doubtedConventions]);
   for (const table of CARRIED_REQUESTS) {
     countWritten(
       table,
@@ -2927,6 +2938,8 @@ function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
   const assignments = [
     ...updatableColumns(table).map((column) => `${column} = ?`),
     ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT, IMPORTED_REVISION_ASSIGNMENT] : []),
+    // The file's status is the item's own; the tail then says what is shown over it.
+    ...(table === "knowledge" ? ["status_overridden = 0"] : []),
   ];
   return db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
 }
@@ -3036,7 +3049,7 @@ export class ProjectDataTransferService {
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);
       returnReferences(this.db);
-      archiveKnowledge(this.db, plan.supersededKnowledge);
+      showSupersession(this.db, plan.supersession, nowIso());
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.

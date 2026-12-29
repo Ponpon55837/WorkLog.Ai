@@ -12,6 +12,15 @@ import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 95) {
+    // As for 93: the guard names every business column, so it goes before the column does.
+    db.exec(`DROP TRIGGER trg_stamp_knowledge_alone;
+    ALTER TABLE knowledge DROP COLUMN status_overridden;
+    CREATE TRIGGER trg_stamp_knowledge_alone BEFORE UPDATE OF walk_seq ON knowledge BEGIN SELECT 1; END;`);
+    db.exec(changeTriggersSql(db, { knowledge: MIGRATION_85_CHANGES.knowledge }));
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 93) {
     // As for 71: the guard names every business column, so it goes before the column does.
     db.exec(`DROP TRIGGER trg_stamp_sessions_alone;

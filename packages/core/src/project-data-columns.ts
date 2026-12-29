@@ -422,7 +422,8 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
     "request_fingerprint",
     "walk_seq",
   ],
-  knowledge: ["change_seq", "walk_seq"],
+  // Says only that a newer version hides the item here; a file has the item's own status (`ownStatusSql`).
+  knowledge: ["change_seq", "status_overridden", "walk_seq"],
   evidence: ["walk_seq"],
   session_links: ["walk_seq"],
   // `source_marks_json` is what this database's write order says of each section's sources.

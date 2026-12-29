@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { combineCompleteness, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
-import { advancedAtSql, rankSuccessor } from "./version-rank.js";
+import { advancedAtSql } from "./version-rank.js";
 import type {
   AgentReviewLaterSession,
   FinalizeSessionInput,
@@ -43,6 +43,7 @@ import type {
 import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
+import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
   broadChangesSince,
@@ -181,11 +182,24 @@ export interface ChainRow {
   supersedesId: string | null;
 }
 
-const CHAIN_COLUMNS = "k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId";
+type StoredChainRow = ChainRow & StoredStatus;
+
+/** What the supersede rule says of the items around a write, each list in id order. */
+export interface Supersession {
+  /** Shown active behind an active newer version. */
+  superseded: string[];
+  /** Behind one still, and shown archived for that alone (`status_overridden`). */
+  held: string[];
+  /** Shown archived for that alone, with no active newer version left. */
+  released: string[];
+}
+
+const CHAIN_COLUMNS =
+  "k.id, k.project_id AS projectId, k.status, k.status_overridden AS overridden, k.supersedes_id AS supersedesId";
 
 /** The rows by the item each replaces. */
-function successorsAmong(rows: Iterable<ChainRow>): Map<string, ChainRow[]> {
-  const successors = new Map<string, ChainRow[]>();
+function successorsAmong(rows: Iterable<StoredChainRow>): Map<string, StoredChainRow[]> {
+  const successors = new Map<string, StoredChainRow[]>();
   for (const row of rows) {
     if (row.supersedesId === null) continue;
     const list = successors.get(row.supersedesId);
@@ -195,88 +209,121 @@ function successorsAmong(rows: Iterable<ChainRow>): Map<string, ChainRow[]> {
   return successors;
 }
 
-/**
- * The one supersede rule, for a write as planned or as stored: every active item that an active item outside any cycle
- * reaches along `supersedes_id` is superseded, so one version of a rule stays active. `planned` is laid over the stored
- * rows, and only the chains of `writtenIds` are walked: level by level over the primary key and
- * idx_knowledge_supersedes, O(rows of those chains) with one query per level.
- */
-export function supersededKnowledge(
-  db: DatabaseSync,
-  writtenIds: readonly string[],
-  planned: ReadonlyMap<string, ChainRow> = new Map(),
-): string[] {
-  if (writtenIds.length === 0) return [];
-  const byId = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")}
-    ON k.id = ids.value`);
-  const bySuperseded = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM json_each(?) ids
-    CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = ids.value`);
-  const chain = new Map<string, ChainRow>(planned);
-  const load = (ids: string[]) => {
-    const missing = ids.filter((id) => !chain.has(id));
-    if (missing.length === 0) return;
-    for (const row of byId.all(JSON.stringify(missing)) as unknown as ChainRow[]) chain.set(row.id, row);
-  };
-  const plannedSuccessors = successorsAmong(planned.values());
-  const previous = (id: string): string | undefined => {
-    const row = chain.get(id)!;
-    const earlier = row.supersedesId === null ? undefined : chain.get(row.supersedesId);
+/** The chains around some items, `planned` laid over the stored rows, read level by level: one query for each. */
+class SupersedeChains {
+  public readonly rows: Map<string, StoredChainRow>;
+  private readonly planned: ReadonlySet<string>;
+  private readonly plannedSuccessors: ReadonlyMap<string, readonly StoredChainRow[]>;
+  private readonly byId: StatementSync;
+  private readonly bySuperseded: StatementSync;
+  private readonly followed = new Set<string>();
+
+  public constructor(db: DatabaseSync, planned: ReadonlyMap<string, ChainRow>) {
+    // A write gives a row its own status and nothing over it.
+    this.rows = new Map([...planned].map(([id, row]) => [id, { ...row, overridden: 0 }]));
+    this.planned = new Set(planned.keys());
+    this.plannedSuccessors = successorsAmong(this.rows.values());
+    this.byId = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")}
+      ON k.id = ids.value`);
+    this.bySuperseded = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM json_each(?) ids
+      CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = ids.value`);
+  }
+
+  /** The item this one replaced, when both are of one project. */
+  public readonly previous = (id: string): string | undefined => {
+    const row = this.rows.get(id)!;
+    const earlier = row.supersedesId === null ? undefined : this.rows.get(row.supersedesId);
     return earlier?.projectId === row.projectId ? earlier.id : undefined;
   };
 
-  load([...writtenIds]);
-  const later = new Set(writtenIds.filter((id) => chain.has(id)));
-  for (let level = [...later]; level.length > 0;) {
-    const successors = [
-      ...level.flatMap((id) => plannedSuccessors.get(id) ?? []),
-      ...(bySuperseded.all(JSON.stringify(level)) as unknown as ChainRow[]).filter((row) => !planned.has(row.id)),
-    ];
-    level = [];
-    for (const row of successors) {
-      if (later.has(row.id) || row.projectId !== chain.get(row.supersedesId!)!.projectId) continue;
-      if (!chain.has(row.id)) chain.set(row.id, row);
-      later.add(row.id);
-      level.push(row.id);
+  /** Reads the items and everything that replaced them. */
+  public readLater(ids: readonly string[]): void {
+    this.load(ids);
+    for (let level = ids.filter((id) => this.rows.has(id)); level.length > 0;) {
+      level = [...new Set(level)].filter((id) => !this.followed.has(id));
+      for (const id of level) this.followed.add(id);
+      if (level.length === 0) return;
+      level = this.replacing(level);
     }
   }
-  const heads = [...later].filter((id) => chain.get(id)!.status === "active");
-  const reached = new Set(heads);
-  for (let level = heads; level.length > 0;) {
-    const earlier = level.flatMap((id) => chain.get(id)!.supersedesId ?? []);
-    load(earlier);
-    level = [...new Set(earlier)].filter((id) => chain.has(id) && !reached.has(id));
-    for (const id of level) reached.add(id);
+
+  /** Reads everything the items replaced; which items that and they are. */
+  public readEarlier(ids: Iterable<string>): Set<string> {
+    const reached = new Set([...ids].filter((id) => this.rows.has(id)));
+    for (let level = [...reached]; level.length > 0;) {
+      const earlier = level.flatMap((id) => this.rows.get(id)!.supersedesId ?? []);
+      this.load(earlier);
+      level = [...new Set(earlier)].filter((id) => this.rows.has(id) && !reached.has(id));
+      for (const id of level) reached.add(id);
+    }
+    return reached;
   }
 
-  // Nothing says which version of a cycle replaced which, so a head on one archives nothing.
-  const cyclic = onCircle(chain.keys(), previous);
-  const behind = new Set<string>();
-  for (const head of heads) {
-    if (cyclic.has(head)) continue;
-    for (let id = previous(head); id !== undefined && !behind.has(id); id = previous(id)) behind.add(id);
+  private replacing(ids: readonly string[]): string[] {
+    const stored = this.bySuperseded.all(JSON.stringify(ids)) as unknown as StoredChainRow[];
+    const successors = [
+      ...ids.flatMap((id) => this.plannedSuccessors.get(id) ?? []),
+      ...stored.filter((row) => !this.planned.has(row.id)),
+    ].filter((row) => row.projectId === this.rows.get(row.supersedesId!)!.projectId);
+    for (const row of successors) if (!this.rows.has(row.id)) this.rows.set(row.id, row);
+    return successors.map(({ id }) => id);
   }
-  return [...behind].filter((id) => chain.get(id)!.status === "active").sort();
+
+  private load(ids: readonly string[]): void {
+    const missing = ids.filter((id) => !this.rows.has(id));
+    if (missing.length === 0) return;
+    for (const row of this.byId.all(JSON.stringify(missing)) as unknown as StoredChainRow[]) this.rows.set(row.id, row);
+  }
 }
 
 /**
- * Archives superseded items: each loses its convention mark and gets an audit row. `now` is the time of the user's or
- * Agent's action behind it. Without one the archive is automatic and dated by its row alone (`rankSuccessor`): dated by
- * this machine's clock it would outrank, on the other machine, an edit made after the archived text.
+ * The one supersede rule, for a write as planned or as stored: an item whose own status is active is superseded while
+ * an active item outside any cycle reaches it along `supersedes_id`, so one version of a rule stays shown as active.
+ * `planned` is laid over the stored rows, and only the chains of `writtenIds` are walked: level by level over the
+ * primary key and idx_knowledge_supersedes, O(rows of those chains) with one query per level.
+ */
+export function supersession(
+  db: DatabaseSync,
+  writtenIds: readonly string[],
+  planned: ReadonlyMap<string, ChainRow> = new Map(),
+): Supersession {
+  if (writtenIds.length === 0) return { superseded: [], held: [], released: [] };
+  const chains = new SupersedeChains(db, planned);
+  chains.readLater(writtenIds);
+  const overridden = [...chains.readEarlier(chains.rows.keys())].filter((id) => chains.rows.get(id)!.overridden === 1);
+  // Another replacement of such an item may still hold it back.
+  chains.readLater(overridden);
+
+  // Nothing says which version of a cycle replaced which, so an active item on one archives nothing.
+  const cyclic = onCircle(chains.rows.keys(), chains.previous);
+  const behind = new Set<string>();
+  for (const [head, row] of chains.rows) {
+    if (ownStatus(row) !== "active" || cyclic.has(head)) continue;
+    for (let id = chains.previous(head); id !== undefined && !behind.has(id); id = chains.previous(id)) behind.add(id);
+  }
+  return {
+    superseded: [...behind].filter((id) => chains.rows.get(id)!.status === "active").sort(),
+    held: overridden.filter((id) => behind.has(id)).sort(),
+    released: overridden.filter((id) => !behind.has(id)).sort(),
+  };
+}
+
+/**
+ * Archives items as a user's or an Agent's action at `now`: each loses its convention mark and gets an audit row. All of
+ * them are active by their own status, also one a newer version already hid.
  */
 export function archiveKnowledge(
   db: DatabaseSync,
   ids: readonly string[],
-  now?: string,
+  now: string,
   /** The Agent verdict that archives one of them, whose audit row takes its ID. */
   verdict?: { id: VerdictId; knowledgeId: string },
 ): { conventionsWithdrawn: number } {
   let conventionsWithdrawn = 0;
   for (const id of ids) {
-    const row = knowledgeRowById(db, id)!;
-    const at = now ?? rankSuccessor("knowledge", row);
-    const before = toKnowledge(row);
+    const before: KnowledgeRecord = { ...toKnowledge(knowledgeRowById(db, id)!), status: "active" };
     const after: KnowledgeRecord = { ...before, status: "archived" };
-    const conventionWithdrawn = withdrawConvention(after, "superseded", "system", at);
+    const conventionWithdrawn = withdrawConvention(after, "superseded", "system", now);
     if (conventionWithdrawn) conventionsWithdrawn += 1;
     const written = db
       .prepare(
@@ -285,7 +332,7 @@ export function archiveKnowledge(
          WHERE id = ? RETURNING updated_at`,
       )
       .get(
-        { now: at },
+        { now },
         after.conventionConfirmedAt ?? null,
         after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
         before.id,
@@ -297,10 +344,54 @@ export function archiveKnowledge(
       before,
       action: "archived",
       changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
-      occurredAt: at,
+      occurredAt: now,
     });
   }
   return { conventionsWithdrawn };
+}
+
+/** Archives everything a written item replaced, as part of the action at `now` that wrote it. */
+function archiveBehind(
+  db: DatabaseSync,
+  id: string,
+  now: string,
+  verdict?: { id: VerdictId; knowledgeId: string },
+): { conventionsWithdrawn: number } {
+  const { superseded, held } = supersession(db, [id]);
+  if (held.length > 0) {
+    db.prepare("UPDATE knowledge SET status_overridden = 0 WHERE id IN (SELECT value FROM json_each(?))").run(
+      idListJson(held),
+    );
+  }
+  return archiveKnowledge(db, [...superseded, ...held].sort(), now, verdict);
+}
+
+/**
+ * Shows the items as their own status and the newer versions say. Nobody decided this, so it is no version of the item:
+ * neither its time nor its history moves. An item shown as archived keeps no convention mark.
+ */
+export function showSupersession(
+  db: DatabaseSync,
+  { superseded, released }: Pick<Supersession, "superseded" | "released">,
+  at: string,
+): void {
+  if (released.length > 0) {
+    db.prepare(
+      "UPDATE knowledge SET status = 'active', status_overridden = 0 WHERE id IN (SELECT value FROM json_each(?))",
+    ).run(idListJson(released));
+  }
+  if (superseded.length === 0) return;
+  const marked = db
+    .prepare(
+      `UPDATE knowledge SET status = 'archived', status_overridden = 1 WHERE id IN (SELECT value FROM json_each(?))
+       RETURNING id, convention_confirmed_at AS mark`,
+    )
+    .all(idListJson(superseded)) as Array<{ id: string; mark: string | null }>;
+  for (const { id, mark } of marked) {
+    if (!mark) continue;
+    const record = toKnowledge(knowledgeRowById(db, id)!);
+    if (withdrawConvention(record, "superseded", "system", at)) writeConventionMark(db, record);
+  }
 }
 
 function withdrawConvention(
@@ -855,9 +946,9 @@ export class KnowledgeService {
 
       this.insertKnowledge(knowledge);
       if (superseded) {
-        const archived = archiveKnowledge(
+        const archived = archiveBehind(
           this.db,
-          supersededKnowledge(this.db, [knowledge.id]),
+          knowledge.id,
           createdAt,
           judged.verdictId ? { id: judged.verdictId, knowledgeId: superseded.id } : undefined,
         );
@@ -1123,10 +1214,15 @@ export class KnowledgeService {
     });
   }
 
-  /** Archives again what a restored record replaced; how many conventions that ends. */
-  private archiveReplaced(current: KnowledgeRecord, next: KnowledgeRecord, updatedAt: string): number {
-    if (current.status === "active" || next.status !== "active") return 0;
-    return archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn;
+  /**
+   * Archives again what a restored record replaced, and shows again what an archived one hid; how many conventions that
+   * ends.
+   */
+  private settleReplaced(current: KnowledgeRecord, next: KnowledgeRecord, updatedAt: string): number {
+    if (current.status === next.status) return 0;
+    if (next.status === "active") return archiveBehind(this.db, next.id, updatedAt).conventionsWithdrawn;
+    showSupersession(this.db, supersession(this.db, [next.id]), updatedAt);
+    return 0;
   }
 
   public updateKnowledge(
@@ -1166,7 +1262,7 @@ export class KnowledgeService {
       this.storeEdited(next);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       this.auditEdited(input, judged, { current, before: cleanCurrent, next, changedFields, updatedAt });
-      const predecessorConventions = this.archiveReplaced(current, next, updatedAt);
+      const predecessorConventions = this.settleReplaced(current, next, updatedAt);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
         outcome: "knowledge_updated",
@@ -1211,7 +1307,7 @@ export class KnowledgeService {
   /** What `planned` would archive once it is active. */
   private archivedBy(planned: { id: string; projectId: string; supersedesId: string | null }): string[] {
     const { id, projectId, supersedesId } = planned;
-    return supersededKnowledge(this.db, [id], new Map([[id, { id, projectId, status: "active", supersedesId }]]));
+    return supersession(this.db, [id], new Map([[id, { id, projectId, status: "active", supersedesId }]])).superseded;
   }
 
   /** Stores the verdict a general tool's write was, its reason masked; one an Agent review gave is stored by the review. */

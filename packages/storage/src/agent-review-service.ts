@@ -87,7 +87,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
 import { forkMarks } from "./knowledge-forks.js";
-import { CONVENTION_WITHDRAWN_WARNING, supersededKnowledge, type WithdrawnConfirmation } from "./knowledge-service.js";
+import { CONVENTION_WITHDRAWN_WARNING, supersession, type WithdrawnConfirmation } from "./knowledge-service.js";
 import type { GaveUp } from "./read-upkeep.js";
 import {
   AGENT_REVIEW_REQUESTS,
@@ -1892,7 +1892,7 @@ export class AgentReviewService {
     const [row] = this.knowledgeRows(projectId, [knowledgeId]);
     if (row?.status !== "archived") return "unchanged";
     const restoredRow = { id: row.id, projectId, status: "active", supersedesId: row.supersedes_id ?? null };
-    if (supersededKnowledge(this.db, [row.id], new Map([[row.id, restoredRow]])).length > 0) return "unchanged";
+    if (supersession(this.db, [row.id], new Map([[row.id, restoredRow]])).superseded.length > 0) return "unchanged";
     const restored = this.dependencies.updateKnowledge({ projectRoot, knowledgeId, status: "active" }, "user");
     return restored.outcome === "knowledge_updated" ? "restored" : "unchanged";
   }
