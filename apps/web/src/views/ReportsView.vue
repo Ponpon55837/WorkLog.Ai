@@ -429,8 +429,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin: 0 calc(-1 * var(--space-6)) var(--space-3);
-  padding-inline: var(--space-4);
+  margin: 0 calc(-1 * var(--reader-gutter)) var(--space-3);
+  padding-inline: var(--space-2);
   background: var(--bg-surface);
 }
 
