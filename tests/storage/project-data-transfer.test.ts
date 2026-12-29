@@ -1906,7 +1906,7 @@ function createTwoMachines() {
       created_at: "2026-10-01T00:00:00.000Z",
       updated_at: updatedAt,
     });
-  const pageVersion = (id: string, version: number, createdAt: string): ProjectDataRow =>
+  const pageVersion = (id: string, version: number, createdAt: string, content: string): ProjectDataRow =>
     row("knowledge_page_versions", {
       id,
       page_id: pageId,
@@ -1914,7 +1914,7 @@ function createTwoMachines() {
       version,
       title: "同步筆記",
       question: "兩台電腦的進度？",
-      sections_json: JSON.stringify([{ heading: "進度", content: id }]),
+      sections_json: JSON.stringify([{ heading: "進度", content }]),
       author: "agent",
       idempotency_key: `${id}-key`,
       created_at: createdAt,
@@ -1922,7 +1922,7 @@ function createTwoMachines() {
   const dbA = new DatabaseSync(machineA.store.databasePath);
   try {
     insertRow(dbA, "knowledge_pages", page(1, "2026-10-01T00:00:00.000Z"));
-    insertRow(dbA, "knowledge_page_versions", pageVersion("page-v1", 1, "2026-10-01T00:00:00.000Z"));
+    insertRow(dbA, "knowledge_page_versions", pageVersion("page-v1", 1, "2026-10-01T00:00:00.000Z", "版本 1"));
   } finally {
     dbA.close();
   }
@@ -1968,7 +1968,7 @@ function createTwoMachines() {
   );
   const dbA2 = new DatabaseSync(machineA.store.databasePath);
   try {
-    insertRow(dbA2, "knowledge_page_versions", pageVersion("page-v2-a", 2, later(4)));
+    insertRow(dbA2, "knowledge_page_versions", pageVersion("page-v2-a", 2, later(4), "A 的版本 2"));
   } finally {
     dbA2.close();
   }
@@ -1995,7 +1995,7 @@ function createTwoMachines() {
   );
   const dbB = new DatabaseSync(machineB.databasePath);
   try {
-    insertRow(dbB, "knowledge_page_versions", pageVersion("page-v2-b", 2, later(6)));
+    insertRow(dbB, "knowledge_page_versions", pageVersion("page-v2-b", 2, later(6), "B 的版本 2"));
   } finally {
     dbB.close();
   }
@@ -2740,14 +2740,26 @@ describe("knowledge page checked cursor across machines", () => {
       sessionId,
       pageId,
     );
-  const editContent = (store: WorkIntelligenceStore, body: string, updatedAt: string): void =>
+  const editContent = (store: WorkIntelligenceStore, body: string, updatedAt: string): void => {
+    const sections = JSON.stringify([{ heading: "進度", content: body }]);
     runSql(
       store,
-      "UPDATE knowledge_pages SET sections_json = ?, updated_at = ?, checked_through_session_id = NULL WHERE id = ?",
-      JSON.stringify([{ heading: "進度", content: body }]),
+      `UPDATE knowledge_pages SET sections_json = ?, updated_at = ?, checked_through_session_id = NULL,
+         version = version + 1 WHERE id = ?`,
+      sections,
       updatedAt,
       pageId,
     );
+    runSql(
+      store,
+      `INSERT INTO knowledge_page_versions
+         (id, page_id, project_id, version, title, question, sections_json, author, idempotency_key, created_at)
+       SELECT ?1, id, project_id, version, title, question, sections_json, 'agent', ?1, updated_at
+       FROM knowledge_pages WHERE id = ?2`,
+      `version-of-${body}`,
+      pageId,
+    );
+  };
 
   it("marking a page checked moves the cursor but not updated_at, the premise of the merge", () => {
     const { machineB, machineBRoot, second } = createCursorMachines();
@@ -2828,7 +2840,10 @@ describe("knowledge page checked cursor across machines", () => {
     const { machineA, machineB, first, second, exportOf } = createCursorMachines();
     editContent(machineB, "B 的新內容", later(2));
     setCursor(machineB, first);
+    // Written without knowing the other, and earlier.
+    editContent(machineA.store, "A 之前的內容", later(1));
     setCursor(machineA.store, second);
+    const intoB = { bundle: exportOf(machineA.store), strategy: "newer-wins" as const };
 
     const intoA = { bundle: exportOf(machineB), strategy: "newer-wins" as const };
     expect(total(machineA.store.previewProjectDataImport(intoA).conflicts)).toBe(0);
@@ -2838,10 +2853,6 @@ describe("knowledge page checked cursor across machines", () => {
     ]);
     expect(cursorOf(machineA.store)).toBe(first);
 
-    setCursor(machineA.store, second);
-    editContent(machineA.store, "A 之前的內容", later(1));
-    setCursor(machineA.store, second);
-    const intoB = { bundle: exportOf(machineA.store), strategy: "newer-wins" as const };
     expect(total(machineB.previewProjectDataImport(intoB).conflicts)).toBe(0);
     machineB.importProjectData(intoB);
     expect(readRows(machineB, "SELECT sections_json FROM knowledge_pages WHERE id = ?", pageId)).toEqual([

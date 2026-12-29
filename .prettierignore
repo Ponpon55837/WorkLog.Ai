@@ -17,6 +17,8 @@ README.zh-TW.md
 tests/fixtures/time-hashes/*.json
 # Written by tests/fixtures/release-export/seed.mjs with a released build, kept as that build exported it.
 tests/fixtures/release-export/*.json
+# Written by tests/fixtures/page-order/seed.mjs with a released build, kept as that build exported it.
+tests/fixtures/page-order/*.json
 # Written by packages/storage/bench/path-search.bench.mjs, kept as it writes them.
 packages/storage/bench/path-search-baseline-*.json
 # Written by packages/storage/bench/call-sites.mjs --update, kept as it writes them.
