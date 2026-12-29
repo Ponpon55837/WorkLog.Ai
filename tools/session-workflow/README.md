@@ -25,3 +25,5 @@ directory the scripts call `S`), with briefs and reports under `S/redesign/` and
 `brief-principles.md` is the user's principles text that every brief cites.
 - `phase-due.sh <ref> <phase>`: names every excused entry of the work and scale ledgers that ends with the phase and has no card in `phase-due.tsv`; `closeout-check.sh` runs it.
 - `uirun.sh <worktree> <script>`: runs a screenshot script against the built app on an empty database, with a home folder of its own.
+
+- `rule-check.sh` + `models/`（12-30）：匯入、合併、先後的規則，要先在本機跑過模型（隨機一萬組以上、遺失 0、現行規則與錯版都抓得到）才送得出去；例外要有「拿掉它會紅」的錯版。接在 `cloud-hook.sh`（派工與訊息）、`gate-hook.sh`、`push-stream.sh`（規格）。

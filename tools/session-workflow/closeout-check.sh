@@ -32,4 +32,6 @@ for f in redesign/cloud/rep-*.md; do n=$(basename "$f" .md); n=${n#rep-}
 #   collected work ⊆ (code of the stacks in stack-lines.txt) ∪ (orphan-ok.tsv: subject, why it is not wanted)
 (cd full-clone && python3 ../orphan-commits.py $(cat ../stack-lines.txt)) > .orphans || { echo "漏件核對沒跑成"; bad=1; }
 while IFS=$'\t' read -r subject rest; do [ -z "$subject" ] || cut -f1 orphan-ok.tsv | grep -qxF -- "$subject" || { echo "做完沒疊：$subject（$rest）"; bad=1; }; done < .orphans
+# 12-30: how often a text said "no new rule" to pass rule-check.sh, so the way round is seen and not only remembered.
+[ ! -s rules/no-new-rule.tsv ] || echo "說「無新規則」放行 $(wc -l < rules/no-new-rule.tsv) 次：rules/no-new-rule.tsv"
 [ $bad = 0 ] && echo "收尾齊全"; exit $bad

@@ -12,6 +12,11 @@ if [ -n "${3:-}" ]; then
 fi
 # v3 (12-24): what must stay local, model names and other projects' names are stopped here, before either hop.
 python3 "$S/outbound-check.py" commits "$wt" "$sha" || { echo "push-stream: outbound-check refused" >&2; exit 5; }
+# v7 (12-30): a spec or a brief that decides a rule of import or order names a model that was run here.
+if [ "$br" = claude/exit-gate-scripts ]; then
+  for f in $(git -C "$wt" diff --name-only --diff-filter=AM "origin/$br" "$sha" -- tools/session-workflow/briefs 2>/dev/null); do
+    out=$(git -C "$wt" show "$sha:$f" | bash "$S/rule-check.sh" text - "$f") || { echo "push-stream: $f：$out" >&2; exit 8; }; done
+fi
 # v4 (12-26): a branch that starts full CI needs st5.sh green on the same tree.
 case $br in claude/backend-redesign-1.8-*)
   [ -s "$S/ci-ready/$(git -C "$wt" rev-parse "$sha^{tree}")" ] || { echo "push-stream: run st5.sh on this tree first" >&2; exit 6; };;
