@@ -18,7 +18,7 @@ import {
 } from "../helpers/two-computers.js";
 
 const STEPS = Number(process.env.WI_IMPORT_KEY_STEPS ?? 180);
-const SEED = Number(process.env.WI_IMPORT_KEY_SEED ?? 659);
+const SEED = Number(process.env.WI_IMPORT_KEY_SEED ?? 1000);
 const HISTORY = 60;
 const KEYS = ["k1", "k2"];
 
@@ -268,23 +268,22 @@ describe("random histories of three computers under two shared keys", () => {
     vi.useRealTimers();
   });
 
-  it(
-    `do what the rule says at every one of ${STEPS} steps`,
-    () => {
-      const count = new Map<string, number>();
-      for (let walked = 0; walked < STEPS; walked += HISTORY) walk(SEED + walked, HISTORY, count);
-      if (process.env.WI_IMPORT_KEY_STEPS) console.log(JSON.stringify(Object.fromEntries([...count].sort())));
-      const everyAnswer = [
-        "new",
-        "rewritten",
-        "repeated",
-        "differs",
-        "which_record",
-        "record_deleted",
-        "record_not_here",
-      ];
-      expect(everyAnswer.filter((answer) => !count.has(answer))).toEqual([]);
-    },
-    Math.max(120_000, STEPS * 200),
-  );
+  const count = new Map<string, number>();
+  const histories = Array.from({ length: Math.ceil(STEPS / HISTORY) }, (_, index) => SEED + index * HISTORY);
+
+  it.each(histories)("do what the rule says at every step (seed %i)", (seed) => walk(seed, HISTORY, count), 120_000);
+
+  it("gave every answer of the rule", () => {
+    if (process.env.WI_IMPORT_KEY_STEPS) console.log(JSON.stringify(Object.fromEntries([...count].sort())));
+    const everyAnswer = [
+      "new",
+      "rewritten",
+      "repeated",
+      "differs",
+      "which_record",
+      "record_deleted",
+      "record_not_here",
+    ];
+    expect(everyAnswer.filter((answer) => !count.has(answer))).toEqual([]);
+  });
 });

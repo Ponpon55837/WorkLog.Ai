@@ -192,9 +192,10 @@ describe("lifecycle entries and what is derived", () => {
     // numbers the reminder choices and fills a table its own triggers keep, neither of which a derived row reads;
     // 87 only adds indexes; 88 adds a column to `change_revisions` and changes no fact; 89 deletes the second link of a
     // pair with the triggers on, and without them only dates links (`changed_at`), which no derived row reads;
-    // 90 changes the text of three CHECKs; 91 makes empty tables, fills one from the deletion audits, and adds triggers that write only to them.
+    // 90 changes the text of three CHECKs; 91 makes empty tables, fills one from the deletion audits, and adds triggers that write only to them;
+    // 92 changes the keys of imported Sessions without the triggers, which no derived row reads.
     expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([
-      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
+      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
     ]);
   });
 
