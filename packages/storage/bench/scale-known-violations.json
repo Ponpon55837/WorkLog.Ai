@@ -240,6 +240,11 @@
             },
             "issue": "#659",
             "reason": "Moved by keeping every derived fact once: aggregatedRows at M 24,251 -> 6,106, aggregatedRows at L 50,523 -> 30,522 (the graph's file total is one kept row (graph_file_totals), no longer a sum over every file)."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -256,6 +261,11 @@
             },
             "issue": "#659",
             "reason": "Moved by keeping every derived fact once: aggregatedRows at M 24,251 -> 6,106, aggregatedRows at L 50,523 -> 30,522 (the graph's file total is one kept row (graph_file_totals), no longer a sum over every file)."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -577,6 +587,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -593,6 +608,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1022,6 +1042,11 @@
             },
             "issue": "#659",
             "reason": "First record of the range read from the path tables"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1031,6 +1056,11 @@
             },
             "issue": "#659",
             "reason": "First record of the range read from the path tables"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1077,6 +1107,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the range as parts of the time line, take the verification state from the completion index and count days from it, in place of testing each Session of the project. The page still reads every Session of the range up to the 2,000 window and one count a day and project, which the tiers have more of"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1107,6 +1142,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the range as parts of the time line, take the verification state from the completion index and count days from it, in place of testing each Session of the project. The page still reads every Session of the range up to the 2,000 window and one count a day and project, which the tiers have more of"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1137,6 +1177,11 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1153,6 +1198,11 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1176,6 +1226,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1185,6 +1240,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1255,6 +1315,11 @@
             },
             "issue": "#659",
             "reason": "Passes at M since the walk replaced the window of 200 sources (69a97c6c6), partly because S itself reads the positions of ten pages (59,124 of its 116,036 steps), which M does not need. At L it seeks once for each of 50 tracked projects and kinds, where S has 10"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1303,6 +1368,11 @@
             },
             "issue": "#659",
             "reason": "Passes at M since the walk replaced the window of 200 sources (69a97c6c6), partly because S itself reads the positions of ten pages (59,124 of its 116,036 steps), which M does not need. At L it seeks once for each of 50 tracked projects and kinds, where S has 10"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1347,6 +1417,11 @@
             },
             "issue": "#659",
             "reason": "e78cd1c0a, 4e29767c7 and 69a97c6c6 walk what waits page by page in the order of the list, where a window of 200 sources a kind was built in full first, and the pages come from their kept state (42da476b4). At L the walk still seeks once for each tracked project and kind, 50 projects where S has 10, and counts what waits exactly"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1377,6 +1452,11 @@
             },
             "issue": "#659",
             "reason": "e78cd1c0a, 4e29767c7 and 69a97c6c6 walk what waits page by page in the order of the list, where a window of 200 sources a kind was built in full first, and the pages come from their kept state (42da476b4). At L the walk still seeks once for each tracked project and kind, 50 projects where S has 10, and counts what waits exactly"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1458,6 +1538,11 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1481,6 +1566,11 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1504,6 +1594,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1513,6 +1608,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1561,6 +1661,11 @@
             },
             "issue": "#659",
             "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1601,6 +1706,11 @@
             },
             "issue": "#659",
             "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1638,6 +1748,11 @@
             },
             "issue": "#659",
             "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1661,6 +1776,11 @@
             },
             "issue": "#659",
             "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1688,6 +1808,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "M": [
@@ -1698,6 +1823,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1721,6 +1851,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1730,6 +1865,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1957,6 +2097,11 @@
             },
             "issue": "#659",
             "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2039,6 +2184,11 @@
             },
             "issue": "#659",
             "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2097,6 +2247,11 @@
             },
             "issue": "#659",
             "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2148,6 +2303,11 @@
             },
             "issue": "#659",
             "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2171,6 +2331,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2180,6 +2345,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2319,6 +2489,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2328,6 +2503,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2555,6 +2735,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2608,6 +2793,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2652,6 +2842,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2682,6 +2877,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2719,6 +2919,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2742,6 +2947,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2789,6 +2999,11 @@
             },
             "issue": "#659",
             "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2820,6 +3035,11 @@
             },
             "issue": "#659",
             "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2850,6 +3070,11 @@
             },
             "issue": "#659",
             "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2866,6 +3091,11 @@
             },
             "issue": "#659",
             "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2905,6 +3135,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2928,6 +3163,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2951,6 +3191,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2960,6 +3205,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3007,6 +3257,11 @@
             },
             "issue": "#659",
             "reason": "dc0faac8c merges one index range a tracked project and Agent, so an Agent without a Session costs one seek a project (31 steps) and reads no Session. L has 50 projects where S has 10, which is all that grows: 346, 656 and 1,586 steps"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3031,6 +3286,11 @@
             },
             "issue": "#659",
             "reason": "dc0faac8c merges one index range a tracked project and Agent, so an Agent without a Session costs one seek a project (31 steps) and reads no Session. L has 50 projects where S has 10, which is all that grows: 346, 656 and 1,586 steps"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3063,6 +3323,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3079,6 +3344,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3102,6 +3372,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3111,6 +3386,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3150,6 +3430,11 @@
             },
             "issue": "#659",
             "reason": "4982a190e puts the verification state into the completion index, so the exact total reads no Session row; the 800 skipped rows cost the same at every tier. The total still counts every live Session of the project"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3166,6 +3451,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3189,6 +3479,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3198,6 +3493,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3237,6 +3537,11 @@
             },
             "issue": "#659",
             "reason": "dc0faac8c merges one index range a tracked project in display order, a seek a project and one a row (918 steps before, 2,772 now, for the page of 20 at M). In exchange no row of an untracked project or a voided Session is read, which one walk over all projects did without a bound. The growth is still the exact total over every tracked project"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3253,6 +3558,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3276,6 +3586,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3285,6 +3600,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3325,6 +3645,11 @@
             },
             "issue": "#659",
             "reason": "018c525cf counts the reads as a sum of index ranges, one for each tracked project and one for no project, in place of testing the project of every row. The exact total still counts one index entry a read"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3349,6 +3674,11 @@
             },
             "issue": "#659",
             "reason": "018c525cf counts the reads as a sum of index ranges, one for each tracked project and one for no project, in place of testing the project of every row. The exact total still counts one index entry a read"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3372,6 +3702,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3381,6 +3716,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3422,6 +3762,11 @@
             },
             "issue": "#659",
             "reason": "Two reads were added: each kept result the list uses is read after one keyed row says that it is current (de6d0de84), and the revision by four steps. a8093fa3a took the read of the whole project list out (20 rows at M). The rest is the same exact total, one index entry for each Knowledge of the status"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3439,6 +3784,11 @@
             },
             "issue": "#659",
             "reason": "Two reads were added: each kept result the list uses is read after one keyed row says that it is current (de6d0de84), and the revision by four steps. a8093fa3a took the read of the whole project list out (20 rows at M). The rest is the same exact total, one index entry for each Knowledge of the status"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3505,6 +3855,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3514,6 +3869,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3560,6 +3920,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year as parts of the time line and take states and day counts from the completion index. What is left are the exact range totals, which count every Session of the year in the index"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3590,6 +3955,11 @@
             },
             "issue": "#659",
             "reason": "875a72bbe and 4982a190e read the year as parts of the time line and take states and day counts from the completion index. What is left are the exact range totals, which count every Session of the year in the index"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3613,6 +3983,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3622,6 +3997,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3656,6 +4036,11 @@
             },
             "issue": "#659",
             "reason": "Nine reads were added, at the same number at every tier. 1be57710d walks once from the listed rules to those that replaced them (2,731 steps at M), so that a rule two others replaced says so; e6200457f, 0dfd42827 and 70e2df729 ask in the snapshot whether the request has stalled and take it in one transaction, so a request another Agent holds is no longer read as free; the kept results are read after one keyed row each. The growth is still the count of the project's Knowledge of one status"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3674,6 +4059,11 @@
             },
             "issue": "#659",
             "reason": "Nine reads were added, at the same number at every tier. 1be57710d walks once from the listed rules to those that replaced them (2,731 steps at M), so that a rule two others replaced says so; e6200457f, 0dfd42827 and 70e2df729 ask in the snapshot whether the request has stalled and take it in one transaction, so a request another Agent holds is no longer read as free; the kept results are read after one keyed row each. The growth is still the count of the project's Knowledge of one status"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3697,6 +4087,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3706,6 +4101,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -3721,6 +4121,13 @@
           },
           "issue": "#659",
           "reason": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files."
+        },
+        {
+          "to": {
+            "phase": 4
+          },
+          "issue": "#659",
+          "reason": "The Session detail returns every event and changed file of the Session: 22 rows and 4,021 bytes at S, 112 and 17,063 at M (100 events and files), 1,012 and 112,245 at L (1,000 events, 500 files), against the page the budget allows. The steps are held to the number of events by a formula (scale-answer-costs.json). Within the budget it needs a page of events and files, which changes what the API returns: phase 4."
         }
       ],
       "at": {
@@ -3919,6 +4326,11 @@
             },
             "issue": "#659",
             "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -3950,6 +4362,11 @@
             },
             "issue": "#659",
             "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4502,6 +4919,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4533,6 +4955,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4570,6 +4997,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4593,6 +5025,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4633,6 +5070,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4650,6 +5092,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4687,6 +5134,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4703,6 +5155,11 @@
             },
             "issue": "#659",
             "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4817,6 +5274,11 @@
             },
             "issue": "#659",
             "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "What the history compares is held by per-item formulas now (scale-answer-costs.json, #659): its rows and steps to the paths and Sessions that changed since the last confirmation, its bytes to a most per row. The rest of the case is within its budget at every tier."
           }
         ],
         "L": [
@@ -4827,6 +5289,11 @@
             },
             "issue": "#659",
             "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "What the history compares is held by per-item formulas now (scale-answer-costs.json, #659): its rows and steps to the paths and Sessions that changed since the last confirmation, its bytes to a most per row. The rest of the case is within its budget at every tier."
           }
         ]
       }
@@ -4851,6 +5318,11 @@
             },
             "issue": "#659",
             "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4861,6 +5333,11 @@
             },
             "issue": "#659",
             "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4887,6 +5364,11 @@
             },
             "issue": "#659",
             "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4897,6 +5379,11 @@
             },
             "issue": "#659",
             "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4920,6 +5407,11 @@
             },
             "issue": "#659",
             "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4929,6 +5421,11 @@
             },
             "issue": "#659",
             "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4955,6 +5452,11 @@
             },
             "issue": "#659",
             "reason": "63f9f2975 writes the newest change of every Knowledge the saved files match with one UPDATE, where one was run for each. It grows with those Knowledge, about 51 steps for each that matches, and is what a read afterwards no longer computes"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -4965,6 +5467,11 @@
             },
             "issue": "#659",
             "reason": "63f9f2975 writes the newest change of every Knowledge the saved files match with one UPDATE, where one was run for each. It grows with those Knowledge, about 51 steps for each that matches, and is what a read afterwards no longer computes"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -4992,6 +5499,11 @@
             },
             "issue": "#659",
             "reason": "dc0faac8c merges one index range a tracked project, so the first page costs one seek a project, 33 steps: 10 projects at S, 20 at M and 50 at L give 2,646, 3,036 and 3,982 steps. The number of Sessions does not matter: before, a page walked the live Sessions between the voided ones without a bound"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -5002,6 +5514,11 @@
             },
             "issue": "#659",
             "reason": "dc0faac8c merges one index range a tracked project, so the first page costs one seek a project, 33 steps: 10 projects at S, 20 at M and 50 at L give 2,646, 3,036 and 3,982 steps. The number of Sessions does not matter: before, a page walked the live Sessions between the voided ones without a bound"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }

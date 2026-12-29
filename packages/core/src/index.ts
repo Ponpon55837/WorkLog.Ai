@@ -1777,7 +1777,6 @@ export interface DashboardSummary {
   trackedProjects: number;
   activeProjects: number;
   finalizedSessions: number;
-  recordedEvents: number;
   recentSessions: WorkSessionRecord[];
 }
 
@@ -4520,6 +4519,7 @@ export type OutstandingCleanupContextResult =
       completeness: Completeness;
     }
   | { outcome: "no_open_request"; projectId: string }
+  | { outcome: "request_not_open"; request: OutstandingCleanupRequest; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
   | KnowledgeCandidateSkippedResult
   | OutstandingCleanupFailure;

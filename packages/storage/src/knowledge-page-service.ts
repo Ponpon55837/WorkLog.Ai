@@ -70,7 +70,13 @@ import {
   type StoredKnowledgePageSection,
 } from "./knowledge-page-row.js";
 import { isKept, pageCounts, readableSessions, type PageCounts } from "./knowledge-page-counts.js";
-import { readCitedSources, reviewSectionsOf, type CitedSources } from "./knowledge-page-source-review.js";
+import {
+  CITED_FILE_COLUMNS,
+  readCitedSources,
+  reviewSectionsOf,
+  type CitedFileSources,
+  type CitedSources,
+} from "./knowledge-page-source-review.js";
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -1777,14 +1783,14 @@ export class KnowledgePageService {
     return runReadTransaction(this.db, () => {
       const checkedPositions = this.checkedPositions(rows);
       const sectionsByPage = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
-      const cited = readCitedSources(this.db, rows, sectionsByPage);
-      const { read } = asked;
-      const basisOf = read ? () => read.now : this.basesOf(sectionsByPage, cited);
-      const waiting = this.waitingCounts(rows, basisOf, asked);
+      const { read, details, kept } = asked;
+      const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, kept);
+      const cited = this.citedSources(rows, sectionsByPage, counts, details);
       return rows.map((row) => {
         const checkedThrough = checkedPositions.get(row.id);
         const sections = sectionsByPage.get(row.id) ?? [];
-        const { newSessionCount, lateSessionCount } = waiting.get(row.id)!;
+        const { after, late } = counts.get(row.id) ?? NO_COUNTS;
+        const newSessionCount = after + late;
         const reviewSections = reviewSectionsOf(row, sections, cited);
         return {
           id: row.id,
@@ -1796,7 +1802,7 @@ export class KnowledgePageService {
           version: row.version,
           status: row.version === 0 ? "empty" : newSessionCount > 0 ? "has_new_data" : "fresh",
           newSessionCount,
-          ...(lateSessionCount > 0 ? { lateSessionCount } : {}),
+          ...(late > 0 ? { lateSessionCount: late } : {}),
           ...(checkedThrough
             ? { checkedThrough: { sessionId: checkedThrough.id, completedAt: checkedThrough.completedAt } }
             : {}),
@@ -1836,7 +1842,7 @@ export class KnowledgePageService {
   /** The basis now of each page, their links in one read when the first is asked for. */
   private basesOf(
     sectionsByPage: ReadonlyMap<string, readonly KnowledgePageSection[]>,
-    cited: CitedSources,
+    cited: CitedFileSources,
   ): (row: PageBodyRow) => PageBasis {
     let linked: Map<string, string[]> | undefined;
     return (row) => {
@@ -1852,23 +1858,17 @@ export class KnowledgePageService {
     };
   }
 
-  /**
-   * How many Sessions wait for each page, counted from its one position, the one the context reads from (r7l decision
-   * 1). `details` asks which the late ones are too.
-   */
-  private waitingCounts(
+  /** The sources of the pages, with their files only where `details` asks for the bases they make up. */
+  private citedSources(
     rows: readonly PageBodyRow[],
-    basisOf: (row: PageBodyRow) => PageBasis,
-    { read, details, kept }: RecordsAsked,
-  ): Map<string, { newSessionCount: number; lateSessionCount: number }> {
-    const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, kept);
-    if (details) this.fillDetails(details, basisOf, counts);
-    return new Map(
-      rows.map((row) => {
-        const { after, late } = counts.get(row.id) ?? NO_COUNTS;
-        return [row.id, { newSessionCount: after + late, lateSessionCount: late }];
-      }),
-    );
+    sectionsByPage: ReadonlyMap<string, readonly StoredKnowledgePageSection[]>,
+    counts: ReadonlyMap<string, PageCounts>,
+    details: AskedDetails | undefined,
+  ): CitedSources {
+    if (!details) return readCitedSources(this.db, rows, sectionsByPage);
+    const cited = readCitedSources(this.db, rows, sectionsByPage, CITED_FILE_COLUMNS);
+    this.fillDetails(details, this.basesOf(sectionsByPage, cited), counts);
+    return cited;
   }
 
   /** The bases of the pages with a position, and which Sessions the late ones of `counts` are. */

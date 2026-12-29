@@ -6,7 +6,7 @@
  * @typedef {import("../../src/index.js").WorkIntelligenceStore} Store
  * @typedef {import("@work-intelligence/core").FinalizeSessionInput} FinalizeSessionInput
  * @typedef {{ id: string, root: string }} ControlProject
- * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, busy: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
+ * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, busy: ControlProject, largest: ControlProject, paged: ControlProject & { sessionId: string, pageId: string, newPageId: string }, candidateRequestIds: string[], sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
  */
 
 /** A word that only the Sessions of the project "few" hold. */
@@ -49,15 +49,16 @@ const FAILED = { status: "failed", summary: "synthetic" };
 
 /**
  * Adds what the generated data lacks: a project with a few Sessions, one with no Session, one whose records people
- * judged, and three of the most a store holds of one thing (a week, a text, a file, a document). Written after the scale cases and the finalize samples were measured, so it moves none of them. The
- * projections must be settled after it.
+ * judged, three of the most a store holds of one thing (a week, a text, a file, a document), and one with pages. Written
+ * after the scale cases and the finalize samples were measured, so it moves none of them. The projections must be
+ * settled after it.
  * @param {Store} store
  * @param {(name: string) => string} rootOf an existing directory for a project of this name
  * @returns {AnswerControls}
  */
 export function addAnswerControls(store, rootOf) {
-  const [few, empty, judged, crowded, busy, largest] = [
-    ...["few", "empty", "judged", "crowded", "busy", "largest"],
+  const [few, empty, judged, crowded, busy, largest, paged] = [
+    ...["few", "empty", "judged", "crowded", "busy", "largest", "paged"],
   ].map((name) => {
     const project = store.addProject(`Answer control ${name}`, rootOf(name));
     store.updateProject(project.id, { status: "tracked" });
@@ -70,12 +71,16 @@ export function addAnswerControls(store, rootOf) {
   addCrowdedWeek(store, crowded.root);
   addBusyWeek(store, busy.root);
   addLargestDocuments(store, largest.root);
+  const pages = addPages(store, paged.root);
   return {
     few,
     empty,
     judged,
     crowded,
     busy,
+    largest,
+    paged: { ...paged, ...pages },
+    candidateRequestIds: askAgainForCandidates(store),
     sharingSessionId: sharing.id,
     aloneSessionId: alone.id,
     judgedSessionId: judgedSession.id,
@@ -223,6 +228,56 @@ function addLargestDocuments(store, projectRoot) {
       handoffContent: sections.join("\n\n"),
     });
   }
+}
+
+/**
+ * A Session of three events and two pages that cite it, the first saved twice; and two Knowledge a Session contradicted.
+ * @param {Store} store
+ * @param {string} projectRoot
+ */
+function addPages(store, projectRoot) {
+  const { id: sessionId } = finalizeControl(store, projectRoot, {
+    title: "Paged control",
+    events: [1, 2, 3].map((step) => ({ type: "execution", summary: `Step ${step}` })),
+  });
+  const save = (/** @type {"architecture" | "pitfalls"} */ slug, /** @type {number} */ version) => {
+    if (version === 1) store.requestKnowledgePageUpdate({ projectRoot, slug });
+    const saved = store.saveKnowledgePage({
+      projectRoot,
+      slug,
+      idempotencyKey: `paged-control-${slug}-${version}`,
+      sections: [
+        { heading: "Synthetic", content: `Version ${version} of a control page.`, sourceSessionIds: [sessionId] },
+      ],
+    });
+    if (saved.outcome !== "knowledge_page_saved")
+      throw new Error(`Could not save the control page (${saved.outcome}).`);
+    return saved.page.id;
+  };
+  // Two of one project, where every other one has a single contradicted Knowledge or more than a list previews.
+  const contradicted = [1, 2].map((index) => recordControl(store, projectRoot, { title: `Paged control ${index}` }));
+  finalizeControl(store, projectRoot, { title: "Contradicting control", contradictedKnowledgeIds: contradicted });
+  save("architecture", 1);
+  return { sessionId, pageId: save("architecture", 2), newPageId: save("pitfalls", 1) };
+}
+
+/**
+ * Opens three of the answered requests for Knowledge candidates again: an answered one is given nothing to compare. A
+ * project holds one open request at a time. Returns their ids.
+ * @param {Store} store
+ * @returns {string[]}
+ */
+function askAgainForCandidates({ databaseHandle: db }) {
+  const ids = db
+    .prepare(
+      `SELECT id FROM knowledge_candidate_requests WHERE status = 'completed' AND project_id NOT IN
+         (SELECT project_id FROM knowledge_candidate_requests WHERE status <> 'completed') ORDER BY rowid LIMIT 3`,
+    )
+    .all()
+    .map(({ id }) => String(id));
+  const reopen = db.prepare("UPDATE knowledge_candidate_requests SET status = 'processing' WHERE id = ?");
+  for (const id of ids) reopen.run(id);
+  return ids;
 }
 
 /**

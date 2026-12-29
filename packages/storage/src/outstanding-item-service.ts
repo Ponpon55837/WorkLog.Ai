@@ -525,8 +525,7 @@ export class OutstandingItemService {
     const total = this.countMatching(scope);
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
     // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
-    // every project before a rare status filled a page, so that list sorts the items of the status (Phase 3 moves the
-    // order key onto the item).
+    // every project before a rare status filled a page, so that list sorts the items of the status.
     // A source Session's items are read from its index, in their position: they share one Session's order.
     const read = scope.sourceSessionId
       ? {

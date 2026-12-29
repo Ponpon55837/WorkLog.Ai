@@ -28,6 +28,7 @@ export function requestStatusLevel(table: RequestTable, status: string): Request
 }
 
 export const isWorkableLevel = (level: RequestStatusLevel): boolean => level === 0;
+export const isElsewhereLevel = (level: RequestStatusLevel): boolean => level === -1;
 /** What the request names counts as done or being done. */
 export const isCoveringLevel = (level: RequestStatusLevel): boolean => level === 0 || level === 2;
 /** Whether having asked paces the next reminder. */
@@ -39,6 +40,12 @@ export const isUnendedLevel = (level: RequestStatusLevel): boolean => level <= 0
 export function isWorkableStatus(table: RequestTable, status: string): boolean {
   const level = requestStatusLevel(table, status);
   return level !== undefined && isWorkableLevel(level);
+}
+
+/** False for a status the table does not hold. */
+export function isElsewhereStatus(table: RequestTable, status: string): boolean {
+  const level = requestStatusLevel(table, status);
+  return level !== undefined && isElsewhereLevel(level);
 }
 
 /** A table's statuses, or those whose level is accepted. */

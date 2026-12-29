@@ -1747,19 +1747,11 @@ export class WorkIntelligenceStore {
     const finalizedSessions = this.db
       .prepare(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE s.voided_at IS NULL`)
       .get() as { count: number };
-    const recordedEvents = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM ${liveSessions} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = s.id
-         WHERE s.voided_at IS NULL`,
-      )
-      .get() as { count: number };
 
     return {
       trackedProjects: trackedProjects.count,
       activeProjects: activeProjects.count,
       finalizedSessions: finalizedSessions.count,
-      recordedEvents: recordedEvents.count,
       recentSessions: this.listSessions({ limit: 6, trackedOnly: true }),
     };
   }

@@ -266,3 +266,17 @@ describe("the reminder of a finalize and the startup context's list of pages", (
     expect(more).toEqual(waits);
   });
 });
+
+describe("the list of pages", () => {
+  it("reads the files of no cited Session", () => {
+    const { store, db, project, source } = world();
+    store.setSessionVoid({ sessionId: source, voided: true, reason: "x" });
+    buildProjections(store);
+    const { result, reads } = observeReads(db, () => store.listKnowledgePages({ projectId: project.id }));
+    expect(result).toMatchObject({
+      items: [{ slug: SLUG, reviewSections: [{ sources: [{ sourceSessionId: source }] }] }],
+    });
+    expect(reads.filter(({ sql }) => /content_seq AS changed_revision/.test(sql)).map(({ rows }) => rows)).toEqual([1]);
+    expect(reads.filter(({ sql }) => sql.includes("changed_files"))).toEqual([]);
+  });
+});

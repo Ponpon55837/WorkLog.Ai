@@ -320,7 +320,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "regression": true,
@@ -329,7 +329,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "file": "tests/redesign/open/issue-659-applies-to-write-redaction.test.ts",
@@ -337,28 +337,28 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
     "name": "#659 V3a: a merge that would take changed files past the limit stores nothing, and a replacement is stored"
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
     "name": "#659 V3b: an append that would take the summary past the limit stores nothing, and a replacement is stored"
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
     "name": "#659 V4: exactly 200,000 rows import on both paths, and 200,001 are not exported"
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
     "name": "#659 V5: details of 120 levels store nothing, and a flattened resend with the same key is stored"

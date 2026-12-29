@@ -87,7 +87,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 ### 有界查詢：固定視窗一覽
 
-有些讀取只看「最新 N 筆」，再在 Node.js 裡過濾。這類固定視窗已逐一列在 `packages/storage/src/query/window-registry.ts`，下表由 `tests/storage/window-registry.test.ts` 與該登錄表逐列比對。後端重新設計（1.8.0，issue #659）以這張表追蹤每個視窗的停止訊號、是否能續讀，以及哪一個階段移除。階段 3 結束時，表中只留下附理由、刻意保留的項目。
+有些讀取只看「最新 N 筆」，再在 Node.js 裡過濾。這類固定視窗已逐一列在 `packages/storage/src/query/window-registry.ts`，下表由 `tests/storage/window-registry.test.ts` 與該登錄表逐列比對。後端重新設計（1.8.0，issue #659）以這張表追蹤每個視窗的停止訊號、是否能續讀，以及哪一個階段移除。階段 3 沒有移除的六個移到階段 4，由各自的工作逐一移除，或改成有總數、可接著讀；全部完成後，表中只留下附理由、刻意保留的項目。
 
 「現行停止訊號」為「精確」的視窗只限制工作量，不限制答案：例如 `search.continuation` 只在前 100 筆排序結果內依接續關係調整順序，其後的結果照原排序全部回傳。「無」表示讀取被截斷時回應沒有任何訊號；目前沒有這樣的視窗：推論路徑的 Knowledge 只有一處截斷，併入 context 的 `completeness`：`knowledge.appliesTo.match`（比對預算用完時為 `work_budget`）。權重不為零的路徑與它們的路徑參考全部比對。
 
@@ -105,15 +105,15 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
 | `attention.list` | `attention-walk.ts` `ATTENTION_EXAMINE_LIMIT` | 5,000 | 精確 | 是 | 保留 |
-| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
-| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
+| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
+| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 4 |
 | `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |
 | `outstanding.changedFiles` | `applies-to-match.ts` `MAX_STORED_CHANGED_FILES_JSON_BYTES` | 1,200,602 | completeness | 否 | 保留 |
-| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 3，階段 1 加標記 |
+| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 4，階段 1 加標記 |
 | `sessions.list.tests` | `session-repository.ts` `SESSION_EXAMINE_LIMIT` | 2,000 | 精確 | 是 | 保留 |
 | `thread.walk` | `query/link-candidates.ts` `LINK_CANDIDATE_METER` | 2,000 | completeness | 否 | 保留 |
 | `voidImpact.reports` | `void-impact.ts` `VOID_IMPACT_ROW_BYTES_BUDGET` | 104,857,600 / 40,000 | completeness | 否 | 保留 |
-| `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
+| `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
@@ -121,8 +121,8 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `context.supplementLinks` | `context-recall-service.ts` `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE` | 2 | completeness | 否 | 保留 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
-| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 3，階段 1 加標記 |
-| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 3 |
+| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 4，階段 1 加標記 |
+| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 4 |
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
@@ -399,7 +399,7 @@ Schema 33 只新增可為空的欄位與索引，不改寫既有資料列。`kno
 - 〔式〕`放回專案 P = 刪掉 (projects, P) 與 with_project = P 的紀錄`。單獨刪除的列 `with_project` 是空的，所以不跟著回來。
 - 〔式〕`引用的邏輯值 = 欄位 ?? cleared_refs`。對象不在這台時，外鍵欄位是 NULL，原值記在 `cleared_refs` 並隨匯出帶出；對象匯入後補回。使用者改了複查欄位而引用留空，表示那是複查的結果，記住的值就刪掉。
 - 〔限〕兩張表都不匯出（邏輯值除外），不進回應與紀錄檔。`deletion_record.key_hash` 是專案編號與鍵的 SHA-256，目前沒有讀取者；匯入只以編號判斷。
-- 〔限〕升級只從 Session 與知識頁的刪除稽核補紀錄；升級前刪除的專案沒有紀錄，匯入仍會加回。整份還原後，紀錄以備份裡的為準。
+- 〔限〕升級從三種刪除稽核補紀錄，現在還在的編號除外。專案的稽核只有專案編號：專案底下的列由上層規則擋下；刪除後又匯入成另一個編號的專案，要放回一次才會再收同一來源的檔案。整份還原後，紀錄以備份裡的為準。
 
 刪掉的內容不留在資料庫檔裡（#659），分兩層：
 - 列層：事實與投影的列在刪除交易提交時就不含被刪內容，失敗就整筆回復。全文索引的刪除只在含有那筆字詞的每一段記上標記頁，字詞要到那一段被合併掉才離開；一次合併完是 O(索引大小)，不能放在刪除交易裡讓別的行程等；SQLite 在提交時自己做的合併也一樣（一次刪越多列做越多），所以這段期間關掉（`withoutAutomerge`）。所以刪除交易同時存下 `S = 這一刻有標記頁的段`（`projection_state.owed_segments`，JSON，還清是 NULL），提交後分段做：每段最多約 50 毫秒，做一步 `merge`，再 `S ← S ∩ 現在有標記頁的段`，段與段之間讓出一樣久。`還有字詞的段 ⊆ S`，所以 `S = ∅ ⟹ 全文索引不含被刪內容`；平常的寫入在中間開始的合併只會讓 S 更早變小，段的編號被重用只會讓它更晚變空。

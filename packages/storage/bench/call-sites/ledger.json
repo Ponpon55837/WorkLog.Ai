@@ -1,5 +1,5 @@
 {
-  "most": 242,
+  "most": 245,
   "sites": {
     "apps/mcp/src/finalize-reminder-core.ts#readTrackedRoots:10bd035128": "the finalize reminder hook, when an Agent stops",
     "apps/server/src/database-inspection.ts#readOnlyTableExists:0aa42807a8": "the settings page and the doctor command: state of the database file",
@@ -23,6 +23,7 @@
     "packages/storage/src/agent-review-service.ts#AgentReviewService.currentRows:e4ff1871d0": "getAgentReviewContext and submitAgentReviewVerdicts with a candidate in the review",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.candidateRow:6ae0aed3bc": "overturnAgentReview of a candidate verdict",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.resolve:6067d7aca3": "getAgentReviewContext by project instead of by request",
+    "packages/storage/src/agent-review-service.ts#AgentReviewService.newestRequestOf:587df048d6": "getAgentReviewContext by project with no workable request there: the newest request of the project",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.withKnowledgePages:61c9646a59": "listAgentReviewRequests, when a finished review names pages",
     "packages/storage/src/agent-reviewed-knowledge-pages.ts#readReviewedKnowledgePage:0653e86c3e": "listAgentReviewedKnowledge over all projects",
     "packages/storage/src/attention-sources.ts#AttentionSources.requestParts:8eaaabd39d": "getAttention, when an Agent request stalled and is not marked failed yet",
@@ -88,6 +89,7 @@
     "packages/storage/src/graph-path-search.ts#GraphPathSearch.projectCandidates:25cc892078": "getGraphPath within one project",
     "packages/storage/src/graph-path-search.ts#GraphPathSearch.projectCandidates:29d8355d54": "getGraphPath within one project",
     "packages/storage/src/knowledge-candidate-pages.ts#listedProjects:0653e86c3e": "listKnowledgeCandidates over all projects",
+    "packages/storage/src/knowledge-candidates.ts#KnowledgeCandidateService.newestRequestOf:a77a18852b": "getKnowledgeCandidateContext by project with no workable request there: the newest request of the project",
     "packages/storage/src/knowledge-context-pages.ts#KnowledgeContextPages.texts:60f6f43880": "getContext without a project",
     "packages/storage/src/knowledge-doubt.ts#KnowledgeDoubtReader.reminderFacts:654de801ef": "getAttention, for a reminder of Knowledge in doubt",
     "packages/storage/src/knowledge-feedback.ts#markedInDoubtIds:098ccb658b": "updateSessionMetadata and setSessionVoid that change a contradiction",
@@ -139,6 +141,7 @@
     "packages/storage/src/outstanding-cleanup-service.ts#openSnapshotFingerprints:76a6a8a3e8": "updateSessionMetadata, when the Session has an item in an open cleanup",
     "packages/storage/src/outstanding-cleanup-service.ts#OutstandingCleanupService.listRequestsByCursor:60f6f43880": "listOutstandingCleanupRequestsForAgent over all projects",
     "packages/storage/src/outstanding-cleanup-service.ts#OutstandingCleanupService.resolveContextRequest:df557a6baa": "getOutstandingCleanupContext by project instead of by request",
+    "packages/storage/src/outstanding-cleanup-service.ts#OutstandingCleanupService.newestRequestOf:cba0771ab0": "getOutstandingCleanupContext by project with no workable request there: the newest request of the project",
     "packages/storage/src/outstanding-item-membership.ts#applyMembership:92220e21e0": "finalizeSession and the edits that move next steps",
     "packages/storage/src/outstanding-item-service.ts#OutstandingItemService.walk:60f6f43880": "walkOutstandingItems over all projects",
     "packages/storage/src/outstanding-item-service.ts#OutstandingItemService.syncForSessionInTransaction:303c24fb43": "the edits of next steps, when an item is in an open cleanup",
