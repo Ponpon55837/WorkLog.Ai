@@ -1128,6 +1128,7 @@
     "backupNotFoundRefreshThe": "找不到這份備份，請重新整理清單。",
     "beforeRestoringTheExistingData": "還原前會自動備份新電腦上原本的資料；比目前版本新的資料檔會被拒絕，請先更新 Work Intelligence。",
     "blockedSkipped": "Blocked，略過",
+    "recordDeletedSkipped": "紀錄已永久刪除，略過",
     "cancelBackfill": "取消回補",
     "cancelThisMetadataBackfill": "取消這批 metadata 回補？",
     "cannotCheckTheFolder": "無法確認資料夾",

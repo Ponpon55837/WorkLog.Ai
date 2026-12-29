@@ -3394,7 +3394,8 @@ const MIGRATIONS: SchemaMigration[] = [
       content: SESSION_COLUMN_CLASSES,
     })}
       CREATE INDEX idx_sessions_first_key ON sessions(project_id, first_idempotency_key)
-        WHERE first_idempotency_key IS NOT NULL;`,
+        WHERE first_idempotency_key IS NOT NULL;
+      CREATE INDEX idx_deletion_record_key ON deletion_record(key_hash) WHERE key_hash IS NOT NULL;`,
     after: addressImportedSessions,
   },
 ];

@@ -369,6 +369,8 @@ describe("Sessions list query plans", () => {
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
         idx_sessions_first_key: (opened) =>
           opened.observeFinalize({ projectRoot, idempotencyKey: "k", title: "Title", summary: "Summary" }),
+        idx_deletion_record_key: (opened) =>
+          opened.observeFinalize({ projectRoot, idempotencyKey: "k", title: "Title", summary: "Summary" }),
         idx_sessions_long_completed: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_sessions_id_project: (opened) => {
           saveChange(opened, "src/related.ts", 5);

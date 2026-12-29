@@ -1128,6 +1128,7 @@
     "backupNotFoundRefreshThe": "Backup not found. Refresh the list.",
     "beforeRestoringTheExistingData": "Before restoring, the existing data on the new computer is backed up automatically. Data files newer than this version are rejected; update Work Intelligence first.",
     "blockedSkipped": "Blocked, skipped",
+    "recordDeletedSkipped": "Record permanently deleted, skipped",
     "cancelBackfill": "Cancel backfill",
     "cancelThisMetadataBackfill": "Cancel this metadata backfill?",
     "cannotCheckTheFolder": "Cannot check the folder",

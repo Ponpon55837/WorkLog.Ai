@@ -135,7 +135,7 @@ export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCo
 /** What to do about a key that does not say which record a finalize is for: nothing was written. */
 const KEY_QUESTION_ACTIONS = {
   which_record:
-    "`candidates` used this key too (madeHere: on this computer). One is this same work: finalize again with its idempotencyKey; none is: a new key",
+    "`candidates` used this key (madeHere: on this computer; deleted: more, gone). One is this work: finalize with its idempotencyKey; none: a new key",
   record_not_here: "not on this computer: ask the user to import the other computer's file; new work: your own key",
   record_deleted: "the user deleted it for good: do not record it again; other work: a new key",
 } as const satisfies Record<FinalizeKeyQuestion, string>;
@@ -307,6 +307,7 @@ const SHAPES = {
     sessionIdOmitted: oneOf("too_wide"),
     suggestedTool: oneOf("work_update_session_summary"),
     server: SERVER,
+    deleted: COUNT,
     candidates: LIST,
   },
   rejected: {
@@ -658,7 +659,8 @@ function keyConflictReceipt(
   }
   receipt.put("suggestedTool", result.suggestedTool);
   putServer(receipt, around.server);
-  const { items = [], total = 0 } = result.candidates ?? {};
+  const { items = [], total = 0, deleted = 0 } = result.candidates ?? {};
+  if (deleted > 0) receipt.put("deleted", count(deleted));
   // A key that does not fit names nothing the Agent could send: its record is counted, not shown.
   const candidates = items.flatMap((item): Candidate[] => {
     const idempotencyKey = within(item.idempotencyKey, ITEMS.candidates.idempotencyKey);

@@ -200,6 +200,57 @@ describe("the address of a record", () => {
   });
 });
 
+describe("a key of a record deleted for good", () => {
+  it("does not make that work anew, on the computer that made it and on one that took it from a file", () => {
+    const [a, b] = pair();
+    const id = record(a, "one");
+    bringIn(b, exportOf(a));
+    for (const on of [a, b]) {
+      deleteForGood(on, id);
+      expect(asked(finalizeUnderKey(on, "one"))).toEqual({ cause: "record_deleted" });
+      expect(summaries(on)).toEqual({});
+      expect(finalizeUnderKey(on, "two", "passed", "another-key")).toMatchObject({ outcome: "finalized" });
+    }
+  });
+
+  it("is a question beside a record that is left, and the call of that record still is not", () => {
+    const [a, b] = pair();
+    const own = record(a, "one");
+    const theirs = record(b, "two");
+    bringIn(a, exportOf(b));
+    deleteForGood(a, theirs);
+
+    expect(finalizeUnderKey(a, "one")).toMatchObject({ duplicate: true, session: { id: own } });
+    const question = asked(finalizeUnderKey(a, "two"));
+    expect(question).toMatchObject({ cause: "which_record", total: 1, deleted: 1, items: [{ sessionId: own }] });
+    expect(summaries(a)).toEqual({ [own]: "Summary one." });
+  });
+
+  it("stays taken when a file puts the deleted project back, for the records deleted before it alone", () => {
+    const [a, b] = pair();
+    const id = record(a, "one");
+    const kept = finalizedId(finalizeUnderKey(a, "two", "passed", "another-key"));
+    bringIn(b, exportOf(a));
+    deleteForGood(a, id);
+    a.f.store.deleteProject(a.id, a.f.store.listProjects().find((project) => project.id === a.id)!.name);
+    a.f.store.importProjectData({
+      bundle: exportOf(b),
+      strategy: "newer-wins",
+      takeBack: [a.id],
+      remap: [{ from: b.root, to: a.root }],
+    });
+    a.f.store.updateProject(a.id, { status: "tracked" });
+
+    expect(summaries(a)).toEqual({ [kept]: "Summary two." });
+    expect(asked(finalizeUnderKey(a, "one"))).toEqual({ cause: "record_deleted" });
+    expect(asked(finalizeUnderKey(a, "two", "passed", "another-key"))).toMatchObject({
+      cause: "which_record",
+      total: 1,
+      deleted: 0,
+    });
+  });
+});
+
 describe("the key a file carries", () => {
   it("is the one the record was made under, through a computer in between", () => {
     const [a, b] = pair();
@@ -265,6 +316,19 @@ describe("one handoff file on two computers", () => {
     expect(b.f.store.importHandoffs(input, observed)).toMatchObject({ imported: [], failures: [], skipped });
     expect(apply(b)).toMatchObject({ imported: [], failures: [], skipped });
     expect(Object.keys(summaries(b))).toEqual([idA]);
+  });
+
+  it("does not come back after its record was deleted for good, also when that comes after the preview", () => {
+    const [a] = pair();
+    const id = importedId(a, "Done.");
+    a.f.store.setSessionVoid({ sessionId: id, voided: true, reason: "Fictional reason." });
+    const input = { projectRoot: a.root, sourcePaths: [HANDOFF] };
+    a.f.store.deleteSession(id);
+
+    expect(offered(a)).toEqual([["excluded", undefined]]);
+    const skipped = [expect.objectContaining({ decision: "excluded", reason: "record_deleted" })];
+    expect(a.f.store.importHandoffs(input)).toMatchObject({ imported: [], failures: [], skipped });
+    expect(summaries(a)).toEqual({});
   });
 });
 

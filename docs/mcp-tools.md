@@ -521,7 +521,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
   2. 用過這把鍵的紀錄裡，有一筆就是這次呼叫寫的：回那一筆（`duplicate: true`），不問。
   3. 沒有任何紀錄用過：新建。
   4. 只有這台自己記的一筆用過：和以前一樣，補完開工記錄，或回報已存在、內容不同。
-  5. 其他情形都不寫入，回 `cause: "which_record"` 與 `candidates`：每筆有 `idempotencyKey`、`title`、`summary`、`completedAt`、`inProgress`、`madeHere`，`omitted` 是沒列出的筆數；只列這個專案的紀錄。同一件工作就用那一筆的 `idempotencyKey` 重送，都不是就換一把新鍵。
+  5. 其他情形都不寫入，回 `cause: "which_record"` 與 `candidates`：每筆有 `idempotencyKey`、`title`、`summary`、`completedAt`、`inProgress`、`madeHere`，`omitted` 是沒列出的筆數；只列這個專案的紀錄。用過這把鍵而已永久刪除的紀錄只有筆數，在 `deleted`。同一件工作就用那一筆的 `idempotencyKey` 重送，都不是就換一把新鍵。
   - 只有永久刪除的紀錄用過這把鍵時回 `record_deleted`：同一件工作不要再記，別的工作換一把新鍵。
   - `record:` 開頭的鍵不能自己取；除了 `work_finalize_session` 以外的寫入都會拒絕。
 
@@ -906,7 +906,7 @@ Agent 不得把「有 changed files」當成 Git commit，也不得從不足的 
 
 只有明確找到 `complete`、`accepted`、`resolved`、`done` 或 `implemented` 等完成狀態的 handoff 會標成 `eligible`。`blocked`、`pending`、`planning-only`、缺少明確完成狀態、無法讀取的文件都會保留在 preview，但不會被自動建立 Session。不是一般檔案的項目（例如命名為 `*.md` 的具名管道 FIFO、socket、裝置）不會被讀取，以 `decision: "excluded"`、`reason: "not_regular_file"` 列出；超過 4 MiB 的檔案同樣不讀取，以 `decision: "error"`、`reason: "unreadable"` 列出。記錄的日期不在日曆上（例如 2 月 30 日），或沒有記錄日期而檔案修改時間超出 UTC 0000–9999 年時，Session 沒有可存的時間，以 `decision: "excluded"`、`reason: "invalid_date"` 列出，`detail` 引用那個日期或時間；修正 handoff 裡的日期後重新預覽即可匯入。找不到 handoff 目錄時會回傳空 preview，不會掃描 project root 以外的 parent workspace。
 
-確認 preview 後，將選取的 `sourcePaths` 傳給 `work_import_handoffs`。套用會保存 raw handoff snapshot、解析到的日期／Verification／changed files，並使用穩定 idempotency key；同一個來源檔案重試只會回傳 `already_imported`，不會建立重複 Session；檔案現在算出的內容與匯入時送出的不同時，原因是 `changed_since_import`，一樣不匯入（只改檔案修改時間不算；升級前匯入的一律是 `already_imported`）。Importer 不會執行測試或 Git commit；沒有在 handoff 中找到 changed files 時，Session 仍可匯入，但會保留 metadata 缺漏訊號供 Agent 後續用 `work_update_session_metadata` 補回。
+確認 preview 後，將選取的 `sourcePaths` 傳給 `work_import_handoffs`。套用會保存 raw handoff snapshot、解析到的日期／Verification／changed files，並使用穩定 idempotency key；同一個來源檔案重試只會回傳 `already_imported`，不會建立重複 Session；檔案現在算出的內容與匯入時送出的不同時，原因是 `changed_since_import`，一樣不匯入（只改檔案修改時間不算；升級前匯入的一律是 `already_imported`）；匯入過的紀錄已永久刪除時，原因是 `record_deleted`，同樣不再匯入。Importer 不會執行測試或 Git commit；沒有在 handoff 中找到 changed files 時，Session 仍可匯入，但會保留 metadata 缺漏訊號供 Agent 後續用 `work_update_session_metadata` 補回。
 
 REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/handoffs`。專案 → Handoff 匯入分頁的「預覽 handoff」按鈕會使用同一套 preview → 勾選 → 套用流程。
 
@@ -924,7 +924,7 @@ REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/
 `work_import_handoffs` 回 `imported`：`selected` 是送出的 `sourcePaths` 筆數，`imported` 是匯入的位置數；其餘每個位置恰好出現在 `skipped` 或 `failures` 的一個代碼下。指到同一個檔案的多個位置算同一個檔案的結果（`sessionIds` 只列一次）。
 
 - `sessionIds` 是新建的 Session id，最多列 100 個，其餘計入 `sessionIdsOmitted`；用 `work_list_sessions` 找。
-- `skipped` 的代碼就是預覽的原因（`excluded_by_user`、`blocked`、`pending`、`planning_only`、`no_explicit_completion`、`invalid_date`、`already_imported`、`changed_since_import`、`unreadable`、`not_regular_file`）；細節用 `work_preview_handoff_import` 讀。已匯入過的檔案另把既有 Session 的 id 列在 `existingSessionIds`（最多 100 個，其餘計入 `existingSessionIdsOmitted`）。
+- `skipped` 的代碼就是預覽的原因（`excluded_by_user`、`blocked`、`pending`、`planning_only`、`no_explicit_completion`、`invalid_date`、`already_imported`、`changed_since_import`、`record_deleted`、`unreadable`、`not_regular_file`）；細節用 `work_preview_handoff_import` 讀。已匯入過的檔案另把既有 Session 的 id 列在 `existingSessionIds`（最多 100 個，其餘計入 `existingSessionIdsOmitted`）。
 - `failures`：`not_found`（路徑不在專案的 handoff 目錄裡或檔案不存在；重新預覽）、`failed`（寫入時出錯；重送這些路徑一次，原句只有 REST 回應有）。
 - 專案不是 tracked 時回 `skipped` 與 `projectStatus`。
 

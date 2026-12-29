@@ -98,6 +98,7 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
     if (item.decision === "eligible") return t("projects.importable");
     if (item.decision === "already_imported") return t("projects.imported");
     if (item.reason === "excluded_by_user") return t("projects.excludedByYou");
+    if (item.reason === "record_deleted") return t("projects.recordDeletedSkipped");
     if (item.reason === "blocked") return t("projects.blockedSkipped");
     if (item.reason === "pending") return t("projects.pendingSkipped");
     if (item.reason === "planning_only") return t("projects.planningOnlySkipped");

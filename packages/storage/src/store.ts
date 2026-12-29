@@ -331,6 +331,7 @@ import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
+import { deletionsUnderKey } from "./deletion-record.js";
 import { keyQuestionAnswer, meaningOfKey, recordToWrite, sessionsUnderKey } from "./session-key.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
@@ -695,10 +696,26 @@ function handoffRequest(
   return { input, context: candidate.recordedDate ? {} : { inferredCompletedAt: candidate.completedAt } };
 }
 
-/** The Session a handoff already is, as the finalize that would import it answers; undefined when it made one. */
-function importedBefore(result: FinalizeSessionResult): string | undefined {
-  if (result.outcome === "finalized") return result.duplicate ? result.session.id : undefined;
-  return result.outcome === "idempotency_conflict" ? result.candidates?.items[0]?.sessionId : undefined;
+const DELETED_HANDOFF = {
+  decision: "excluded",
+  reason: "record_deleted",
+  detail: "這份交接匯入的紀錄已被永久刪除，這次不會再匯入。",
+} as const;
+
+/** What a handoff already is, as the finalize that would import it answers; undefined when it made one or failed. */
+function handledBefore(result: FinalizeSessionResult): Partial<HandoffImportPreviewItem> | undefined {
+  if (result.outcome === "idempotency_conflict" && result.cause === "record_deleted") return DELETED_HANDOFF;
+  const existingSessionId =
+    result.outcome === "finalized"
+      ? result.duplicate && result.session.id
+      : result.outcome === "idempotency_conflict" && result.candidates?.items[0]?.sessionId;
+  if (!existingSessionId) return undefined;
+  return {
+    decision: "already_imported",
+    reason: "already_imported",
+    existingSessionId,
+    detail: "This handoff was imported by another retry while the batch was running.",
+  };
 }
 
 function toHandoffPreviewItem(
@@ -1548,7 +1565,10 @@ export class WorkIntelligenceStore {
           fingerprint: existing.fingerprint,
           verification: existing.record.verification,
         }) !== "replay";
-      return toHandoffPreviewItem(candidate, existing?.record, changed);
+      const item = toHandoffPreviewItem(candidate, existing?.record, changed);
+      return item.decision === "eligible" && this.handoffDeleted(project.id, candidate.sourcePath)
+        ? { ...item, ...DELETED_HANDOFF }
+        : item;
     });
     const preview: HandoffImportPreview = {
       outcome: "preview",
@@ -1567,6 +1587,10 @@ export class WorkIntelligenceStore {
   private importedHandoff(projectId: string, sourcePath: string): StandingCall {
     const [latest] = sessionsUnderKey(this.db, projectId, handoffImportIdempotencyKey(projectId, sourcePath));
     return latest && this.sessions.getByIdWithCall(latest.id);
+  }
+
+  private handoffDeleted(projectId: string, sourcePath: string): boolean {
+    return deletionsUnderKey(this.db, projectId, handoffImportIdempotencyKey(projectId, sourcePath)) > 0;
   }
 
   public previewHandoffImport(options: HandoffImportOptions): HandoffImportPreviewResult {
@@ -1663,16 +1687,10 @@ export class WorkIntelligenceStore {
         try {
           if ("failure" in handoff) throw handoff.failure;
           const result = this.finalizeSession(handoff.input, handoff.context, handoff.observed);
-          const existingSessionId = importedBefore(result);
-          if (existingSessionId !== undefined) {
+          const handled = handledBefore(result);
+          if (handled) {
             positions.skipped.push(places);
-            skipped.push({
-              ...item,
-              decision: "already_imported",
-              reason: "already_imported",
-              existingSessionId,
-              detail: "This handoff was imported by another retry while the batch was running.",
-            });
+            skipped.push({ ...item, ...handled });
           } else if (result.outcome !== "finalized") {
             positions.failures.push(places);
             failures.push({

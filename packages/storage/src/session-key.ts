@@ -5,7 +5,7 @@ import type {
   FinalizeKeyQuestion,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
-import { isDeletedSession } from "./deletion-record.js";
+import { deletionsUnderKey, isDeletedSession } from "./deletion-record.js";
 import { readFinalizeCell } from "./finalize-log-entry.js";
 import { prepared } from "./prepared-statements.js";
 import { byIdList, idListJson, SESSION_BY_KEY } from "./query/single-candidate.js";
@@ -93,6 +93,8 @@ function addressedRecord(db: DatabaseSync, projectId: string, id: string): KeyMe
  *   S = { r }, r made here       r
  *   otherwise                    a question: a key two computers chose apart names no one record
  *
+ * S holds the permanently deleted records too, of which only the count is known.
+ *
  * Cost: a seek per place a key is kept, and the calls of the records found.
  */
 export function meaningOfKey(
@@ -107,13 +109,14 @@ export function meaningOfKey(
   const repeated =
     fingerprint !== undefined && sessions.find(({ cell }) => readFinalizeCell(cell).fingerprint === fingerprint);
   if (repeated) return { id: repeated.id };
+  const deleted = deletionsUnderKey(db, projectId, key);
   const [first] = sessions;
-  if (!first) return undefined;
-  if (sessions.length === 1 && first.made_here) return { id: first.id };
+  if (!first) return deleted === 0 ? undefined : { question: { cause: "record_deleted" } };
+  if (sessions.length === 1 && deleted === 0 && first.made_here) return { id: first.id };
   return {
     question: {
       cause: "which_record",
-      candidates: { items: offered(db, sessions), total: sessions.length, deleted: 0 },
+      candidates: { items: offered(db, sessions), total: sessions.length, deleted },
     },
   };
 }

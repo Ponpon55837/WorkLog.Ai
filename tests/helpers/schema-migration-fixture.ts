@@ -16,6 +16,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     // As for 71: the guard names every business column, so it goes before the column does.
     db.exec(`DROP TRIGGER trg_stamp_sessions_alone;
     DROP INDEX idx_sessions_first_key;
+    DROP INDEX idx_deletion_record_key;
     ALTER TABLE sessions DROP COLUMN first_idempotency_key;
     CREATE TRIGGER trg_stamp_sessions_alone BEFORE UPDATE OF walk_seq ON sessions BEGIN SELECT 1; END;`);
     db.exec(changeTriggersSql(db, { sessions: MIGRATION_85_CHANGES.sessions }));

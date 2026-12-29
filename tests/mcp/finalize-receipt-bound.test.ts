@@ -195,7 +195,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       {
         "fixed": {
           "finalized": 1640,
-          "idempotency_conflict": 408,
+          "idempotency_conflict": 426,
           "private_selection_rejected": 365,
           "rejected": 261,
           "skipped": 253,
@@ -477,7 +477,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
   });
 
   it("(2) a key question offers what tells its records apart, and counts the ones left out", () => {
-    const offer = (idempotencyKey: string, total: number) =>
+    const offer = (idempotencyKey: string, total: number, deleted = 0) =>
       toFinalizeReceipt({}, {
         outcome: "idempotency_conflict",
         idempotencyKey: "k",
@@ -485,6 +485,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
         reason: "r",
         candidates: {
           total,
+          deleted,
           items: [{ ...CANDIDATE, idempotencyKey, title: "The comb", summary: "The comb is drawn.", madeHere: false }],
         },
       } as unknown as Result);
@@ -504,6 +505,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       },
     });
     expect(offer(`record:${UUID(1)}`, 7)).toMatchObject({ candidates: { items: [{}], omitted: 6 } });
+    expect(offer(`record:${UUID(1)}`, 1, 2)).toMatchObject({ deleted: 2, candidates: { items: [{}] } });
     // A key too wide to show could not be sent back: its record is counted, not cut.
     expect(offer(`record:${WIDE}`, 1)).toMatchObject({ candidates: { omitted: 1 } });
   });
