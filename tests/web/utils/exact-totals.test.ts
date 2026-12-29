@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type {
   KnowledgeCandidateListResult,
   KnowledgeSearchResult,
+  PendingCompleteness,
   SessionDecisionListQueryResult,
 } from "@work-intelligence/core";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
@@ -16,14 +17,23 @@ const candidates = {
   completeness: { state: "complete" },
   total: 2,
 } as KnowledgeCandidateListResult;
-const stale = (total: number, pending?: object) =>
-  ({
-    outcome: "knowledge",
-    projects: [],
-    items: [],
-    pageInfo: { total },
-    ...(pending ? { completeness: pending } : {}),
-  }) as unknown as KnowledgeSearchResult;
+const stale = (total: number, completeness?: PendingCompleteness): KnowledgeSearchResult => ({
+  outcome: "knowledge",
+  projects: [],
+  items: [],
+  pageInfo: {
+    page: 1,
+    pageSize: 1,
+    total,
+    totalPages: total,
+    from: 1,
+    to: 1,
+    hasPrevious: false,
+    hasNext: total > 1,
+    truncated: false,
+  },
+  ...(completeness ? { completeness } : {}),
+});
 
 describe("a place in a list", () => {
   beforeAll(() => loadCatalog(locale.value));
@@ -66,7 +76,7 @@ describe("what waits in 工作知識", () => {
     expect(waitingKnowledge({ decisions: undefined, candidates, stale: stale(4) })).toBeUndefined();
     expect(waitingKnowledge({ decisions, candidates: undefined, stale: stale(4) })).toBeUndefined();
     expect(waitingKnowledge({ decisions, candidates, stale: undefined })).toBeUndefined();
-    const pending = { state: "pending", reason: "projection_pending" };
+    const pending: PendingCompleteness = { state: "pending", projection: "knowledge_staleness", reason: "behind" };
     expect(waitingKnowledge({ decisions, candidates, stale: stale(3, pending) })).toBeUndefined();
   });
 });
