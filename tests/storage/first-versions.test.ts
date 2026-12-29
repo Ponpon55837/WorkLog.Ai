@@ -376,6 +376,26 @@ describe("a file of a version that did not count", () => {
   );
 
   it.each(IMPORT_PATHS)(
+    "also for an item it left active behind a newer one, which the upgrade archives (%s)",
+    (path) => {
+      let bundle: ProjectDataExport | undefined;
+      const a = upgraded((db) => {
+        const [old, newer] = db.prepare("SELECT id FROM knowledge ORDER BY id LIMIT 2").all();
+        db.prepare("UPDATE knowledge SET status = 'active', project_id = (SELECT min(id) FROM projects)").run();
+        db.prepare("UPDATE knowledge SET supersedes_id = ? WHERE id = ?").run(old!.id!, newer!.id!);
+        bundle = exportOf17(db);
+      });
+      const store = new WorkIntelligenceStore(join(copySample(sampleOf(46)).directory, "new.sqlite"));
+      stores.push(store);
+      importThrough(path, store, bundle!);
+      const items = (db: DatabaseSync) =>
+        db.prepare("SELECT id, status, status_overridden, updated_at, vv FROM knowledge ORDER BY id").all();
+      expect(items(a.db)[0]).toMatchObject({ status: "archived", status_overridden: 0 });
+      expect(items(store.databaseHandle)).toEqual(items(a.db));
+    },
+  );
+
+  it.each(IMPORT_PATHS)(
     "changes nothing where the rows are the ones here, and later changes are known (%s)",
     (path) => {
       let bundle: ProjectDataExport | undefined;

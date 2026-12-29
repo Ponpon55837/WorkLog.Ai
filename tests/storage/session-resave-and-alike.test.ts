@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { joinVersions, type ProjectDataExport, type WorkSummaryDecisionOrigin } from "../../packages/core/src/index.js";
+import {
+  joinVersions,
+  standingOf,
+  type ProjectDataExport,
+  type WorkSummaryDecisionOrigin,
+} from "../../packages/core/src/index.js";
 import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -321,6 +326,43 @@ describe("an import of equal content that stands later", () => {
     expect(result.conflicts).toMatchObject({ sessions: 1, session_decisions: 1 });
     expect(row(b, id)).toEqual(before);
     expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
+  });
+
+  it.each(IMPORT_PATHS)(
+    "takes who made a decision before the Sessions are compared, and counts it once (%s)",
+    (path) => {
+      const { a, b, id } = computers();
+      clock(1);
+      decide(a, id, "user_requested");
+      title(b, id, "Other");
+      title(b, id, "Title one");
+      const file = exportOf(a);
+
+      expect(importThrough(path, b, file, { strategy: "newer-wins" }).conflictGroups).toEqual([]);
+
+      expect(decisions(b, id)).toMatchObject([{ origin: "user_requested" }]);
+      expect(standingOf(String(row(b, id).vv), String(row(a, id).vv))).toBe("newer");
+      expect(importThrough(path, b, file, { strategy: "newer-wins" })).toMatchObject({
+        changed: false,
+        conflictGroups: [],
+      });
+    },
+  );
+
+  it.each(IMPORT_PATHS)("counts a decision that stays beside the Session taken in (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    decide(a, id, "user_requested");
+    // Reviewed on B, which counts on the decision alone.
+    database(b)
+      .prepare("UPDATE session_decisions SET review_status = 'confirmed', reviewed_at = ? WHERE session_id = ?")
+      .run(at(1), id);
+
+    const { conflictGroups } = importThrough(path, b, exportOf(a), { strategy: "newer-wins" });
+
+    expect(conflictGroups).toMatchObject([{ table: "session_decisions", category: "both_changed" }]);
+    expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
+    expect(standingOf(String(row(b, id).vv), String(row(a, id).vv))).toBe("newer");
   });
 
   it.each(IMPORT_PATHS)("joins the counts, so a slow clock's later edit survives (%s)", (path) => {

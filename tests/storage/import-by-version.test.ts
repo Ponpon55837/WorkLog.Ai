@@ -331,6 +331,24 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     expect(version(b)).toEqual(stored);
   });
 
+  it("takes no count of a row that is alike only once masked, so an edit here is still asked about there", () => {
+    const a = first();
+    const b = machine(a.projectId);
+    const bundle = fileOf(a);
+    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    bring(b, a, path, { bundle });
+    const version = () => b.db.prepare("SELECT vv FROM knowledge").get()!.vv;
+    const stored = version();
+    CHANGES.knowledge(a, 1);
+    const later = fileOf(a);
+    for (const column of ["title", "body"]) {
+      later.tables.knowledge![0]![column] = bundle.tables.knowledge![0]![column]!;
+    }
+    expect(later.tables.knowledge![0]!.vv).not.toBe(stored);
+    expect(bring(b, a, path, { bundle: later }).conflictDetails).toEqual([]);
+    expect(version()).toBe(stored);
+  });
+
   it("adds only what is new under merge: the newer copy is reported, the older one is not", () => {
     const a = first();
     const b = machine(a.projectId);
