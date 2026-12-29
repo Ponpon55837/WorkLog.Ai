@@ -14,6 +14,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { observeReads } from "../helpers/observe-reads.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
 const TABLES = [
@@ -268,6 +269,35 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
       expect([decision(c), decision(o)]).toEqual([rejected, corrected]);
     },
   );
+
+  it("compares many rows with as many statements as few, beside one look for the key of each row it takes", () => {
+    const statementsFor = (items: number) => {
+      const a = first();
+      const keys = Array.from({ length: items }, (_, n) => `more-${n}`);
+      for (const idempotencyKey of keys) {
+        a.store.recordKnowledge({ projectRoot: a.root, idempotencyKey, kind: "gotcha", title: "More", body: "Dry." });
+      }
+      const b = machine(a.projectId);
+      bring(b, a, path);
+      for (const m of [a, b]) {
+        const rows = m.db.prepare("SELECT id FROM knowledge ORDER BY id").all();
+        // A third changed on both computers, a third on one, the rest alike.
+        rows.forEach(({ id }, n) => {
+          if (n % 3 === 0 || (n % 3 === 1 && m === a)) {
+            m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: String(id), body: `Changed on ${m.root}.` });
+          }
+        });
+      }
+      const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
+      const input = importInputThrough(path, fileOf(a), { remap, strategy: "newer-wins" });
+      const { result, reads } = observeReads(b.db, () => b.store.previewProjectDataImport(input));
+      expect(result.conflicts.knowledge).toBe(Math.ceil((items + 1) / 3));
+      const compared = reads.filter(({ sql }) => !sql.endsWith("idempotency_key = +?"));
+      expect(reads.length - compared.length).toBe(result.updates.knowledge);
+      return compared.map(({ sql }) => sql);
+    };
+    expect(statementsFor(29)).toEqual(statementsFor(5));
+  });
 
   it("does not take a newer copy with text that is masked here, and says so", () => {
     const a = first();
