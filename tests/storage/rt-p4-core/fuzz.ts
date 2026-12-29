@@ -20,6 +20,10 @@ const said = Object.fromEntries(
     }),
   ]),
 ) as Record<VersionedTable, string[]>;
+/** The diagrams a Session was finalized with are part of what it says, and have no edits of their own. */
+const FINALIZED = "idempotency_key GLOB '*:diagram:[0-9]*'";
+const DRAWN = `(SELECT json_group_array(json_array(idempotency_key, title, kind, source, voided_at IS NOT NULL, void_reason))
+  FROM (SELECT * FROM session_diagrams WHERE session_id = sessions.id AND ${FINALIZED} ORDER BY idempotency_key))`;
 type Seen = Map<string, { says: string; vv: string; session: string }>;
 export function read(pc: Pc): Seen {
   const out: Seen = new Map();
@@ -34,7 +38,7 @@ export function read(pc: Pc): Seen {
             : "ifnull(session_id, '')";
     for (const r of pc.db
       .prepare(
-        `SELECT id, vv, ${table === "session_links" ? "min(session_id, related_session_id) || max(session_id, related_session_id)" : "id"} AS key, ${session} AS session, json_array(${said[table].join(", ")}) AS says FROM ${table}`,
+        `SELECT id, vv, ${table === "session_links" ? "min(session_id, related_session_id) || max(session_id, related_session_id)" : "id"} AS key, ${session} AS session, json_array(${[...said[table], ...(table === "sessions" ? [DRAWN] : [])].join(", ")}) AS says FROM ${table}${table === "session_diagrams" ? ` WHERE NOT ${FINALIZED}` : ""}`,
       )
       .all() as Array<{ id: string; vv: string; says: string; session: string; key: string }>)
       out.set(`${table}|${r.key}`, r);

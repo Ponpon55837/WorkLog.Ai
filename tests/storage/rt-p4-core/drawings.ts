@@ -198,7 +198,9 @@ export function walkDrawings(all: readonly DrawingStep[][], computers: number): 
       if (told) out.told += 1;
       if (a[part] === b[part]) {
         if (c[part] !== a[part]) note(i, step, "兩邊相同卻變了", `${name} ${a[part]} → ${c[part]}`);
-        mine[part] = new Set([...mine[part]!, ...others[part]!]);
+        // While the Session is asked about, nothing of the file's is taken, a part that says the same included: its edit is
+        // still the other computer's alone, and is asked about where that one is met.
+        if (!session) mine[part] = new Set([...mine[part]!, ...others[part]!]);
       } else if (c[part] === b[part]) {
         if (!told && !within(mine[part]!, others[part]!))
           note(i, step, "無聲蓋掉本機的修改", `${name} ${a[part]} → ${b[part]}`);
