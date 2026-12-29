@@ -321,6 +321,8 @@ function headOfTwoProcesses(repository: Witnessed, limits: Limits): HeadLines | 
  * meanwhile could give a branch and another's commit. Names and commits alternate, so one switch always shows, and so
  * does a switch there and back. A wrong pair needs three switches between those reads, which one process does in about a
  * millisecond, or one with a rewrite of the branch it moved to; it is then a branch and a commit HEAD had meanwhile.
+ * This is a known and accepted limit: over 3,000 reads each, a HEAD switched without a pause gave 1 wrong pair, and one
+ * switched every 1 ms or every 5 ms on average gave none; switching by `git checkout` is slower than that.
  * Lines that do not agree, or a process that was stopped, are read again by two processes, which resolve the commit
  * from the branch's full ref: the pair is of one ref whatever HEAD does.
  *

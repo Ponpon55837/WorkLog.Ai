@@ -196,7 +196,7 @@ describe("a HEAD is read by one Git process", () => {
   });
 });
 
-describe("a HEAD that moves while it is read is not a wrong pair", () => {
+describe("a HEAD that moves once, or there and back, while it is read is not a wrong pair", () => {
   const MAIN = "refs/heads/main";
   const OTHER = "refs/heads/other";
   type Ids = { first: string; second: string };
@@ -224,6 +224,16 @@ describe("a HEAD that moves while it is read is not a wrong pair", () => {
     answerWith(root, lines({ first, second }));
     expect(headOf(root)).toEqual({ checkout: "main", branch: "main", commitSha: second });
     expect(processes()).toEqual(["witness", "rev-parse", "rev-parse"]);
+  });
+
+  // Measured over 3,000 reads each: 1 such pair when HEAD is switched without a pause, 0 at 1 ms and 0 at 5 ms on average.
+  it("known limit: three switches inside one read, about a millisecond, are not seen and give a mixed pair", () => {
+    const { root, first } = repository();
+    gitSpawn.reset();
+    // HEAD on other for the commit, main for the name, other for the two commits, main for the last two names.
+    answerWith(root, [first, MAIN, MAIN, MAIN, `^${first}`]);
+    expect(headOf(root)).toEqual({ checkout: "main", branch: "main", commitSha: first });
+    expect(processes()).toEqual(["witness"]);
   });
 
   it("a process that was stopped after the commit is read again too", () => {
