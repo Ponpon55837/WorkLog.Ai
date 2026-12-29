@@ -174,7 +174,7 @@ describe("review-only Knowledge page reads", () => {
       [sharedFile, ["new"]],
     ]);
     expect(result.unmappedSessions).toEqual([
-      { id: unrelated, title: "Session unrelated", completedAt: expect.any(String) },
+      { id: unrelated, title: "Session unrelated", completedAt: expect.any(String), checkout: "unknown" },
     ]);
 
     const updated = store.saveKnowledgePage({

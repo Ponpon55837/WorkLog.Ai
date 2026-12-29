@@ -1526,7 +1526,7 @@ export class WorkIntelligenceStore {
   }
 
   public getMetadataBackfillContext(
-    options: MetadataBackfillRequestContextQuery,
+    options: Omit<MetadataBackfillRequestContextQuery, "budget">,
   ): MetadataBackfillRequestContextQueryResult {
     return this.metadataBackfillService.getMetadataBackfillContext(options);
   }
@@ -3732,7 +3732,7 @@ export class WorkIntelligenceStore {
       return refusal(decision, { sessionId });
     }
     const page = this.sessionRecords.listSessionLinks({ sessionId, cursor });
-    if (page.outcome !== "session_links_page") return page;
+    if (!("items" in page)) return page;
     return { ...page, items: this.sessionSources().mark(page.items, (link) => link.sessionId) };
   }
 

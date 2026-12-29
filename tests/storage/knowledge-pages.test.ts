@@ -196,6 +196,7 @@ describe("Knowledge pages", () => {
       title: expect.any(String),
       completedAt: expect.any(String),
       workSummary: { outcomes: ["first outcome"], decisions: [], nextSteps: [] },
+      checkout: "unknown",
     });
     expect(store.getKnowledgePageContext({ projectRoot, slug: "missing" })).toMatchObject({ outcome: "not_found" });
 

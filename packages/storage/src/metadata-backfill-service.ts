@@ -695,6 +695,15 @@ export class MetadataBackfillService {
     });
   }
 
+  /** What REST answers: the Agent's context without where each Session was made. */
+  public getMetadataBackfillContext(
+    options: Omit<MetadataBackfillRequestContextQuery, "budget">,
+  ): MetadataBackfillRequestContextQueryResult {
+    const context = this.getMetadataBackfillContextForAgent(options);
+    if (context.outcome !== "metadata_backfill_context") return context;
+    return { ...context, items: context.items.map(({ checkout: _checkout, ...item }) => item) };
+  }
+
   /**
    * A request's open gaps, by cursor (`BACKFILL_CONTEXT_BY_POSITION`): its saved Sessions, from the cursor's position on,
    * each looked up by key and kept while it is live, in a tracked project (the request's, for a project request) and
@@ -705,15 +714,6 @@ export class MetadataBackfillService {
    * A read moves a pending request to processing, so it times out even with nothing to fill. A read from the start
    * completes it when no source keeps a gap (`SOURCE_GAP_SQL`); a cursor page completes nothing.
    */
-  /** What REST answers: the Agent's context without where each Session was made. */
-  public getMetadataBackfillContext(
-    options: Omit<MetadataBackfillRequestContextQuery, "budget">,
-  ): MetadataBackfillRequestContextQueryResult {
-    const context = this.getMetadataBackfillContextForAgent(options);
-    if (context.outcome !== "metadata_backfill_context") return context;
-    return { ...context, items: context.items.map(({ checkout: _checkout, ...item }) => item) };
-  }
-
   public getMetadataBackfillContextForAgent(
     options: MetadataBackfillRequestContextQuery,
   ): AgentMetadataBackfillContextQueryResult {

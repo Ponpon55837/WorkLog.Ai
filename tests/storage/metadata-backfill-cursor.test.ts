@@ -309,7 +309,7 @@ describe("work_get_metadata_backfill_context by keyset cursor", () => {
     const items: MetadataBackfillItem[] = [];
     let cursor: string | undefined;
     do {
-      const page = f.store.getMetadataBackfillContext({ requestId: saved.id, cursor, limit: 5 }) as Page;
+      const page = f.store.getMetadataBackfillContextForAgent({ requestId: saved.id, cursor, limit: 5 }) as Page;
       items.push(...page.items);
       cursor = nextCursor(page);
     } while (cursor);
@@ -330,7 +330,7 @@ describe("work_get_metadata_backfill_context by keyset cursor", () => {
     }
     expected.push(count);
     const pages = readAll((cursor) =>
-      f.store.getMetadataBackfillContext({ requestId: saved.id, cursor, budget: CONTEXT_ANSWER }),
+      f.store.getMetadataBackfillContextForAgent({ requestId: saved.id, cursor, budget: CONTEXT_ANSWER }),
     );
     expect(pages.length).toBeGreaterThan(1);
     expect(sessionsOf(pages)).toEqual(saved.sourceSessionIds);

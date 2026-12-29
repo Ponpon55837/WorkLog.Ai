@@ -9,6 +9,7 @@ import type {
   KnowledgePageContextSession,
   KnowledgePageReviewContext,
 } from "../../packages/core/src/index.js";
+import { agentPageSession } from "../../packages/storage/src/knowledge-page-agent-form.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -265,8 +266,9 @@ describe("sessionsSeenIn on plain reads", () => {
     expect(stubIds(second)).toHaveLength(first.sessions.length);
     expect(second.sessions.length).toBeGreaterThan(plainSecond.sessions.length);
     expect(second.completeness.state).toBe("partial");
-    expect(JSON.stringify(second.sessions).length).toBeLessThanOrEqual(CONTEXT_BUDGET);
-    expect(JSON.stringify(second.sessions).length).toBeGreaterThan(CONTEXT_BUDGET - 2_000);
+    const sent = JSON.stringify(second.sessions.map(agentPageSession)).length;
+    expect(sent).toBeLessThanOrEqual(CONTEXT_BUDGET);
+    expect(sent).toBeGreaterThan(CONTEXT_BUDGET - 2_000);
   });
 
   it("issues a token well under the schema limit", () => {
