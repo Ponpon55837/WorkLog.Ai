@@ -2,52 +2,80 @@
 import { PhWarningCircle, PhCheckCircle, PhInfo, PhX } from "@phosphor-icons/vue";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiButton from "./UiButton.vue";
-import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
 import { t } from "../../i18n";
-import { toastBottomOffset } from "../../utils/toast-offset";
+import { toastBottomOffset, type ToastObstacle } from "../../utils/toast-offset";
+
+/** A pager can be scrolled away; the bars of a dialog, a panel or a reader cannot. */
+const OBSTACLES = [
+  { selector: ".ui-box__footer, .ui-dialog", weight: 1 },
+  {
+    selector:
+      ".ui-dialog__header, .ui-dialog__footer, .ui-side-panel__header, .ui-side-panel__footer, [data-reader-bar]",
+    weight: 2,
+  },
+] as const;
 
 const icons = { default: PhInfo, success: PhCheckCircle, danger: PhWarningCircle } as const;
 
 const { toasts, dismissToast, holdToast, releaseToast, runToastAction } = useToast();
-const desktop = useMediaQuery("(min-width: 640px)");
 
 const host = ref<HTMLElement | null>(null);
 const bottomOffset = ref<number | null>(null);
 // A dialog that opens while a toast is up puts its buttons under the toast; every dialog is a child of the body.
-const dialogs = new MutationObserver(placeAboveFooters);
+const dialogs = new MutationObserver(place);
 
-function placeAboveFooters(): void {
+/** What a person sees in the middle of the part in view: nothing under a panel or a dialog's backdrop is in the way. */
+function isInView(element: HTMLElement, box: DOMRect): boolean {
+  const middle = (start: number, end: number, limit: number) => (Math.max(0, start) + Math.min(limit, end)) / 2;
+  const top = document
+    .elementsFromPoint(middle(box.left, box.right, window.innerWidth), middle(box.top, box.bottom, window.innerHeight))
+    .find((candidate) => !host.value?.contains(candidate));
+  return element.contains(top ?? null);
+}
+
+function toastObstacles(): ToastObstacle[] {
+  return OBSTACLES.flatMap(({ selector, weight }) =>
+    [...document.querySelectorAll<HTMLElement>(selector)].flatMap((element) => {
+      const box = element.getBoundingClientRect();
+      return isInView(element, box)
+        ? [{ left: box.left, right: box.right, top: box.top, bottom: box.bottom, weight }]
+        : [];
+    }),
+  );
+}
+
+function place(): void {
   const element = host.value;
-  if (!element || !desktop.value || toasts.value.length === 0) {
+  if (!element || toasts.value.length === 0) {
     bottomOffset.value = null;
     return;
   }
   const style = getComputedStyle(document.documentElement);
-  const baseOffset = parseFloat(style.getPropertyValue("--space-4")) || 16;
-  const gap = parseFloat(style.getPropertyValue("--space-2")) || 8;
+  const length = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
+  const baseOffset = length("--shell-bottom-height") + length("--space-4");
   const rect = element.getBoundingClientRect();
-  const obstacles = [...document.querySelectorAll<HTMLElement>(".ui-box__footer, .ui-dialog__footer")].map((footer) =>
-    footer.getBoundingClientRect(),
-  );
   const offset = toastBottomOffset({
-    obstacles,
+    obstacles: toastObstacles(),
     host: { left: rect.left, right: rect.right, height: rect.height },
     viewportHeight: window.innerHeight,
     baseOffset,
-    gap,
+    gap: length("--space-2"),
   });
   bottomOffset.value = offset === baseOffset ? null : offset;
 }
 
-watch([() => toasts.value.length, desktop], () => nextTick(placeAboveFooters));
+watch(
+  () => toasts.value.length,
+  () => nextTick(place),
+);
 
 onMounted(() => {
-  window.addEventListener("resize", placeAboveFooters);
+  window.addEventListener("resize", place);
   dialogs.observe(document.body, { childList: true });
 });
 onBeforeUnmount(() => {
-  window.removeEventListener("resize", placeAboveFooters);
+  window.removeEventListener("resize", place);
   dialogs.disconnect();
 });
 </script>
