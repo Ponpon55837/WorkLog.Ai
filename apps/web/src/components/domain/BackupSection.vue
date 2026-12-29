@@ -5,7 +5,6 @@ import { PhArchive, PhArrowsClockwise, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectDataImportConflictCategory } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
-import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
 import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
@@ -34,6 +33,7 @@ import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
 import ImportHistoryDisclosure from "./ImportHistoryDisclosure.vue";
+import ProjectExportSection from "./ProjectExportSection.vue";
 import { useDiscardImportOnLeave } from "../../composables/useDiscardImportOnLeave";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { t } from "../../i18n";
@@ -53,12 +53,8 @@ const {
 const { loadBackups, createBackup, deleteBackup, exportDatabase } = backupsStore;
 const systemStatusStore = useSystemStatusStore();
 const { systemStatus } = storeToRefs(systemStatusStore);
-const projectsStore = useProjectsStore();
-const { projects } = storeToRefs(projectsStore);
 const projectDataTransferStore = useProjectDataTransferStore();
 const {
-  transferError,
-  portableExporting,
   importProjects,
   importFileName,
   importUploading,
@@ -77,37 +73,23 @@ const {
   previewProjectDataImport,
   chooseImportProjectLocation,
   applyProjectDataImport,
-  exportProjectData,
 } = projectDataTransferStore;
 useDiscardImportOnLeave();
 
 const scrollAfter = 6;
 const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-const exportScope = ref<"all" | "project">("all");
-const exportProjectId = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
 const dropzone = ref<HTMLElement | null>(null);
 const chooseButton = ref<InstanceType<typeof UiButton> | null>(null);
 const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
-const exportScopeOptions = [
-  { value: "all", label: t("common.allProjects") },
-  { value: "project", label: t("projects.singleProject") },
-];
 
 const totalBackupBytes = computed(() => backups.value.reduce((total, backup) => total + backup.bytes, 0));
 // The desktop window never shows a command: it points to the App's Data tab instead.
 const desktopManaged = computed(() => systemStatus.value?.desktop?.managed === true);
 const restoreCommand = t("projects.pnpmDbRestoreExportFile");
-const exportProjectOptions = computed(() =>
-  projects.value.map((project) => ({ value: project.id, label: project.name })),
-);
-const exportProjectIds = computed(() => {
-  if (exportScope.value === "all") return projects.value.map((project) => project.id);
-  return exportProjectId.value ? [exportProjectId.value] : [];
-});
 const importProjectOptions = computed(() => [
   { value: "", label: t("common.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
@@ -370,32 +352,10 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="manage-section">
-      <h2>{{ t("common.export") }}</h2>
-      <UiFlash v-if="transferError" tone="danger">{{ transferError }}</UiFlash>
-      <p class="manage-note">{{ t("projects.jsonExportNotEncrypted") }}</p>
-      <div class="transfer-controls">
-        <UiField :label="t('projects.exportScope')">
-          <UiSelect v-model="exportScope" :options="exportScopeOptions" :label="t('projects.exportScope')" />
-        </UiField>
-        <UiField v-if="exportScope === 'project'" :label="t('projects.exportProjects')">
-          <UiSelect
-            v-model="exportProjectId"
-            :options="exportProjectOptions"
-            :label="t('projects.exportProjects')"
-            :disabled="projects.length === 0"
-          />
-        </UiField>
-      </div>
-      <div class="transfer-preview__actions backup-section__export">
-        <UiButton
-          :loading="portableExporting"
-          :disabled="exportProjectIds.length === 0"
-          @click="exportProjectData({ projectIds: exportProjectIds })"
-        >
-          {{ t("common.exportJson") }}
-        </UiButton>
-        <UiButton :loading="databaseExporting" @click="exportDatabase">{{ t("projects.exportAllData") }}</UiButton>
-      </div>
+      <ProjectExportSection />
+      <UiButton class="backup-section__export" :loading="databaseExporting" @click="exportDatabase">{{
+        t("projects.exportAllData")
+      }}</UiButton>
     </section>
 
     <section class="manage-section">

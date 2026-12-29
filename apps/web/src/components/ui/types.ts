@@ -16,7 +16,7 @@ export type SelectOption<T extends string | number = string> = {
   disabled?: boolean;
 };
 
-export type FilterChip = { key: string; label: string };
+export type FilterChip = { key: string; label: string; removeLabel?: string };
 
 export const iconProps = { size: 18 } as const;
 

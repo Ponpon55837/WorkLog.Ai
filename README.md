@@ -193,7 +193,7 @@ Your Agent host may send tool results to a remote model under its own policy. Ba
 | Upgrade with a database that is not on a local disk | Move the database to a local disk first. The desktop App does not update it in place in a synced folder, on a network or external drive, or when the file has other hard links, but an Agent or a command that opens it with the new version first updates it where it is. |
 | A start fails after copying to a local disk | The copied file is kept, one more for each try. Delete it yourself once you are sure you do not need it. |
 | Move to a new computer | Restore the backup there. If project folders recorded in the backup are not on that computer, the App asks where they are now. |
-| Combine records from two computers | Under **Backup and restore**, use **Export JSON** on one, then choose that file under **Import** on the other. The import shows a preview before anything is written. Reports stay on the computer that made them. |
+| Combine records from two computers | Under **Backup and restore**, tick the projects on one and export them, then choose that file under **Import** on the other. The import shows a preview before anything is written. Reports stay on the computer that made them. |
 | Keep backups in another folder | On the **Settings** tab, select **Change the backup location…**. Existing backups stay where they are. |
 
 ## Common questions

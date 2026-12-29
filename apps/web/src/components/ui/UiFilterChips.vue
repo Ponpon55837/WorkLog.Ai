@@ -5,8 +5,11 @@ import type { FilterChip } from "./types";
 import UiButton from "./UiButton.vue";
 import { t } from "../../i18n";
 
-/** The filters a list currently applies, each removable on its own; `clearable` adds a clear-all link. */
-defineProps<{ chips: readonly FilterChip[]; clearable?: boolean }>();
+/**
+ * The filters a list currently applies, each removable on its own; `clearable` adds a clear-all link. Chips of another
+ * kind say what they are with `label`, and what removing one does with its `removeLabel`.
+ */
+defineProps<{ chips: readonly FilterChip[]; clearable?: boolean; label?: string }>();
 
 const emit = defineEmits<{ remove: [key: string]; clear: [] }>();
 
@@ -24,13 +27,19 @@ async function remove(key: string, index: number): Promise<void> {
 </script>
 
 <template>
-  <div v-if="chips.length" ref="root" class="ui-filter-chips" role="group" :aria-label="t('ui.appliedFilters')">
+  <div
+    v-if="chips.length"
+    ref="root"
+    class="ui-filter-chips"
+    role="group"
+    :aria-label="label ?? t('ui.appliedFilters')"
+  >
     <span v-for="(chip, index) in chips" :key="chip.key" class="ui-filter-chips__chip">
       <span class="ui-filter-chips__text" :title="chip.label">{{ chip.label }}</span>
       <button
         type="button"
         class="ui-filter-chips__remove"
-        :aria-label="t('ui.removeFilter', { filter: chip.label })"
+        :aria-label="chip.removeLabel ?? t('ui.removeFilter', { filter: chip.label })"
         @click="remove(chip.key, index)"
       >
         <PhX :size="14" aria-hidden="true" />

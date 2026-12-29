@@ -7,7 +7,10 @@ export function useRowSelection(eligibleIds: () => string[], options: RowSelecti
   const selectedIds = ref<string[]>([]);
 
   const allSelected = computed({
-    get: () => eligibleIds().length > 0 && eligibleIds().every((id) => selectedIds.value.includes(id)),
+    get: () => {
+      const selected = new Set(selectedIds.value);
+      return eligibleIds().length > 0 && eligibleIds().every((id) => selected.has(id));
+    },
     set: (selected: boolean) => {
       if (selected) selectedIds.value = eligibleIds();
       else clearSelection();

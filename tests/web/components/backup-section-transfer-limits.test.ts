@@ -137,7 +137,7 @@ describe("an export of no project", () => {
   it("cannot be asked for while no project is known, so the page never sends an empty choice", async () => {
     const html = await renderAfter(async () => undefined);
     const buttons = html.match(/<button[^>]*>(?:(?!<\/button>).)*<\/button>/gs) ?? [];
-    const exportButton = buttons.find((button) => button.includes(t("common.exportJson")));
+    const exportButton = buttons.find((button) => button.includes(t("common.export")));
     expect(exportButton).toMatch(/^<button[^>]* disabled/);
   });
 });

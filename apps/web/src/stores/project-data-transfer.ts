@@ -15,6 +15,7 @@ import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { exportRefusalText } from "../utils/export-refusal";
 import { errorMessage } from "../utils/format";
 import { needsFolder, totalCount } from "../utils/project-data-import";
 import { queryKeys } from "./query-keys";
@@ -266,6 +267,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillPreview, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
       queryCache.invalidateQueries({ key: queryKeys.projects.projectDataImportPreview, exact: true }),
+      queryCache.invalidateQueries({ key: queryKeys.projects.dataExport }),
       queryCache.invalidateQueries({ key: queryKeys.projects.importHistory, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
@@ -426,8 +428,11 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       // The API says what stopped the export and what to do; the generic mapping of the code does not.
       transferError.value =
         error instanceof ApiError && EXPORT_REFUSALS.has(error.code)
-          ? error.message
+          ? exportRefusalText(error)
           : errorMessage(error, t("projects.couldNotExportProjectData"));
+      // A project deleted elsewhere is still listed here: read the list again, so it leaves the choice.
+      if (error instanceof ApiError && error.code === "project_not_found")
+        void queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }).catch(() => undefined);
     } finally {
       portableExporting.value = false;
     }
