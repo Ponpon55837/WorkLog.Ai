@@ -238,6 +238,21 @@ describe("what waits in 工作知識", () => {
     expect(store.getWaitingKnowledge()).toMatchObject({ total: 20 });
   });
 
+  it("compares what is put away once per write, and still sees a snooze end without one", () => {
+    seed();
+    choose(reminders("decision", first.id)[0]!, "snooze");
+    const read = () => withReadProbe(store.databaseHandle, () => store.getWaitingKnowledge());
+    const before = read();
+    const again = read();
+    expect(again.value).toEqual(before.value);
+    expect(again.value).toMatchObject({ total: 19, decisions: { putAway: 1 } });
+    expect(again.totals.rows).toBeLessThan(before.totals.rows);
+
+    vi.setSystemTime(Date.now() + WEEK);
+    expect(read().value).toMatchObject({ total: 20, decisions: { putAway: 0 } });
+    expectAsTold();
+  });
+
   it("reads the same rows for each record put away, whether one, a page, one more or all are", () => {
     for (let index = 0; index < 6; index += 1) finalize(first, `many-${index}`, { decisions: 20 });
     buildProjections(store);

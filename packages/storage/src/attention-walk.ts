@@ -204,6 +204,12 @@ interface WalkConstants {
   readonly counts: AttentionCounts;
 }
 
+interface PutAwaySource {
+  readonly sourceId: string;
+  /** When its snooze ends; none for one that is hidden. */
+  readonly until?: string;
+}
+
 /** What one attempt at a page is given: the kinds left out, and what the caller already holds of the snapshot. */
 interface Known extends Required<Pick<AttentionScope, "failed">>, Pick<AttentionScope, "forks"> {
   readonly revision: number;
@@ -373,7 +379,14 @@ class AttentionReading {
     });
   }
 
-  public everythingPutAway(): ReadonlyMap<string, AttentionRow> {
+  public sourcesPutAway(): PutAwaySource[] {
+    return [...this.everythingPutAway()].map(([id, { sourceId }]) => {
+      const choice = this.choices.get(id)!;
+      return { sourceId, ...(choice.state === "snoozed" ? { until: choice.snoozed_until! } : {}) };
+    });
+  }
+
+  private everythingPutAway(): ReadonlyMap<string, AttentionRow> {
     if (!this.away) {
       const choices = this.choicesInScope();
       for (const choice of choices) this.choices.set(choiceKey(choice), choice);
@@ -485,6 +498,7 @@ class AttentionReading {
 
 export class AttentionWalk {
   private readonly forks: DataRevisionCache<UndecidedFork[]>;
+  private readonly away: DataRevisionCache<PutAwaySource[]>;
   /** Of the walk read last. */
   private last?: { readonly of: string; readonly constants: WalkConstants };
 
@@ -494,6 +508,7 @@ export class AttentionWalk {
     private readonly limits: AttentionLimits = { examine: ATTENTION_EXAMINE_LIMIT, now: nowIso },
   ) {
     this.forks = new DataRevisionCache(db);
+    this.away = new DataRevisionCache(db);
   }
 
   /**
@@ -530,17 +545,23 @@ export class AttentionWalk {
     });
   }
 
-  /** The sources of the reminders of `kind` that are put away now. The caller's transaction has the snapshot. */
+  /**
+   * The sources of the reminders of `kind` that are put away now. The caller's transaction has the snapshot. Until the
+   * next write only the end of a snooze changes them, so what each is about is compared once per data revision.
+   */
   public putAway(kind: AttentionKind, projectId?: string): string[] {
     const query = { kind, projectId };
-    const known: Known = {
-      failed: new Set(),
-      forks: this.keptForks(query),
-      revision: currentDataRevision(this.db),
-      asOf: this.limits.now(),
-    };
-    const reading = new AttentionReading(this.db, this.dependencies, query, known, this.limits);
-    return [...reading.everythingPutAway().values()].map(({ sourceId }) => sourceId);
+    const asOf = this.limits.now();
+    const away = this.away.get(JSON.stringify([kind, projectId]), () => {
+      const known: Known = {
+        failed: new Set(),
+        forks: this.keptForks(query),
+        revision: currentDataRevision(this.db),
+        asOf,
+      };
+      return new AttentionReading(this.db, this.dependencies, query, known, this.limits).sourcesPutAway();
+    });
+    return away.flatMap(({ sourceId, until }) => (until === undefined || until > asOf ? [sourceId] : []));
   }
 
   /** The undecided forks: finding them walks every replacement, and pages follow each other at one revision. */
