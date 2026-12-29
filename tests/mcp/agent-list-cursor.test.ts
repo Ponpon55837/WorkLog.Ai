@@ -226,7 +226,7 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
     const copies: string[] = [];
     const times = new Map<string, string>();
     for (let index = 1; index < 90; index += 1) {
-      const stamp = new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 3))).toISOString();
+      const stamp = new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 10))).toISOString();
       const row: Record<string, unknown> = {
         ...template,
         id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,

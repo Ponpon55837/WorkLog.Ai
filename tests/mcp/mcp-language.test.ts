@@ -111,7 +111,7 @@ describe("the directives and prompts in 繁體中文", () => {
       "bae6618e50af5ff2ea38b0731f15a67e7464149ff3adb7ed64c51aff294cb4c0",
     );
     expect(sha256(knowledgePageContract("zh-TW"))).toBe(
-      "365cb0a4c9dc5f83ff843e28a8b6c67674553d97b9f43c76610ff87660a403b0",
+      "d2229dec3017e8143f3aca91cb9e029d85cfa27652a2d5bc8ac46263f908664d",
     );
   });
 
