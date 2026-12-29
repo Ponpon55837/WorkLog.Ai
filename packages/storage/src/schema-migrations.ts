@@ -671,6 +671,38 @@ function updateStampsSql(
   return [`UPDATE ${table} SET ${stamp}${version} WHERE rowid = NEW.rowid;`];
 }
 
+/** The guards and the counting triggers a stamped table had, which the generated ones replace. */
+function replacedTriggers({ table, previous, changes }: StampedTable): string[] {
+  const guards = previous.length
+    ? [
+        `trg_stamp_${table}_given`,
+        `trg_stamp_${table}_alone`,
+        ...WRITE_STAMPS.filter((column) => previous.includes(column)).map((column) => `trg_${column}_${table}_fixed`),
+      ]
+    : [];
+  const counting = previous.length ? "stamp" : "data_revision";
+  // With `changes`, the counting triggers go by whichever of their names the table has them under, so the text is the
+  // same before and after it runs.
+  const counters = changes
+    ? ["insert", "update", "delete"].flatMap((operation) =>
+        ["data_revision", "stamp", "queue"].map((kind) => `IF EXISTS trg_${kind}_${table}_${operation}`),
+      )
+    : [`trg_${counting}_${table}_insert`, `trg_${counting}_${table}_update`];
+  return [...guards, ...counters];
+}
+
+/** The AFTER UPDATE triggers of a table that move no counter: they answer a business write. */
+function businessUpdateTriggers(db: DatabaseSync, table: string): Array<{ name: string; sql: string }> {
+  const triggers = db
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
+    .all(table) as Array<{ name: string; sql: string }>;
+  return triggers.filter(
+    ({ name, sql }) =>
+      !["stamp", "data_revision", "queue"].some((kind) => name.startsWith(`trg_${kind}_${table}_`)) &&
+      /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
+  );
+}
+
 /**
  * Makes a table stamped, generated from the table as it is (`db`), its stamp columns and its other columns:
  *
@@ -699,32 +731,7 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
   const { table, stamps, previous, order, changes, content = {} } = stamped;
   const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string; pk: number }>;
   const columns = info.map(({ name }) => name).filter((name) => !(name in STAMP_COLUMNS));
-  const counting = previous.length ? "stamp" : "data_revision";
-  const guardNames = previous.length
-    ? [
-        `trg_stamp_${table}_given`,
-        `trg_stamp_${table}_alone`,
-        ...WRITE_STAMPS.filter((column) => previous.includes(column)).map((column) => `trg_${column}_${table}_fixed`),
-      ]
-    : [];
-  // With `changes`, the counting triggers go by whichever of their names the table has them under, so the text is the
-  // same before and after it runs.
-  const counters = changes
-    ? ["insert", "update", "delete"].flatMap((operation) =>
-        ["data_revision", "stamp", "queue"].map((kind) => `IF EXISTS trg_${kind}_${table}_${operation}`),
-      )
-    : [`trg_${counting}_${table}_insert`, `trg_${counting}_${table}_update`];
-  const businessTriggers = stamps.length
-    ? (
-        db
-          .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
-          .all(table) as Array<{ name: string; sql: string }>
-      ).filter(
-        ({ name, sql }) =>
-          !["stamp", "data_revision", "queue"].some((kind) => name.startsWith(`trg_${kind}_${table}_`)) &&
-          /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
-      )
-    : [];
+  const businessTriggers = stamps.length ? businessUpdateTriggers(db, table) : [];
   const versioned = stamps.includes("vv") && isVersionedTable(table) ? versionChangedSql(table, columns) : undefined;
   const written = stamps
     .map((column) => `${column} = ${column === "vv" ? FIRST_VERSION_SQL : CURRENT_REVISION_SQL}`)
@@ -754,7 +761,7 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
     .filter((column) => !previous.includes(column))
     .map((column) => `ALTER TABLE ${table} ADD COLUMN ${column} ${STAMP_COLUMNS[column].definition};`)
     .join("\n  ")}
-  ${[...guardNames, ...counters, ...businessTriggers.map(({ name }) => name)]
+  ${[...replacedTriggers(stamped), ...businessTriggers.map(({ name }) => name)]
     .map((name) => `DROP TRIGGER ${name};`)
     .join("\n  ")}
   ${backfill ? walkSeqBackfillSql(table, backfill) : ""}${firstVersions}
