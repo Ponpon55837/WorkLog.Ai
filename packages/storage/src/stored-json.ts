@@ -1,6 +1,6 @@
 /** Readers of stored JSON columns. Nothing here may import zod: the backup worker loads it on its own. */
 
-import type { VerificationSummary } from "@work-intelligence/core";
+import type { VerificationSummary, WorkSummarySections } from "@work-intelligence/core";
 
 /** `fallback` for a value that is absent: SQL NULL, JSON `null`, or text that is not JSON. */
 export function parseJson<T>(value: string | null, fallback: T): T {
@@ -34,4 +34,32 @@ export function parseStoredObject<T extends object>(json: string | null | undefi
 export function parseVerification(json: string | null): VerificationSummary | undefined {
   const stored = parseStoredObject<VerificationSummary>(json);
   return stored && (Object.fromEntries(Object.entries(stored).filter(([, part]) => part !== null)) as typeof stored);
+}
+
+export function parseWorkSummarySections(value: string | null): WorkSummarySections | undefined {
+  const parsed = parseJson<Partial<WorkSummarySections>>(value, {});
+  if (!parsed || typeof parsed !== "object") {
+    return undefined;
+  }
+
+  const sections: WorkSummarySections = {
+    outcomes: Array.isArray(parsed.outcomes)
+      ? parsed.outcomes.filter((item): item is string => typeof item === "string")
+      : [],
+    scope: Array.isArray(parsed.scope) ? parsed.scope.filter((item): item is string => typeof item === "string") : [],
+    decisions: Array.isArray(parsed.decisions)
+      ? parsed.decisions.filter((item): item is string => typeof item === "string")
+      : [],
+    verification: Array.isArray(parsed.verification)
+      ? parsed.verification.filter((item): item is string => typeof item === "string")
+      : [],
+    nextSteps: Array.isArray(parsed.nextSteps)
+      ? parsed.nextSteps.filter((item): item is string => typeof item === "string")
+      : [],
+  };
+
+  const hasStructuredSections = ["outcomes", "scope", "decisions", "verification", "nextSteps"].some((key) =>
+    Array.isArray(parsed[key as keyof WorkSummarySections]),
+  );
+  return hasStructuredSections ? sections : undefined;
 }

@@ -164,6 +164,28 @@ export function onCircle(ids: Iterable<string>, previous: (id: string) => string
   return circles;
 }
 
+/**
+ * The items still active in a database or a file from before 1.8 though an active one of their project, not on a
+ * circle, replaces them, directly or through earlier versions. The upgrade archives them, each `rankSuccessor` its own
+ * row; an import reads a file of that time alike.
+ */
+export function leftActive(rows: Iterable<ProjectDataRow>): ProjectDataRow[] {
+  const byId = new Map([...rows].map((row) => [String(row.id), row]));
+  const previous = (id: string) => {
+    const row = byId.get(id)!;
+    const earlier = byId.get(String(row.supersedes_id));
+    return earlier && earlier.project_id === row.project_id ? String(earlier.id) : undefined;
+  };
+  const isActive = (id: string) => byId.get(id)!.status === "active";
+  const circular = onCircle(byId.keys(), previous);
+  const behind = new Set<string>();
+  for (const head of byId.keys()) {
+    if (!isActive(head) || circular.has(head)) continue;
+    for (let id = previous(head); id !== undefined && !behind.has(id); id = previous(id)) behind.add(id);
+  }
+  return [...behind].filter(isActive).map((id) => byId.get(id)!);
+}
+
 function keptBranches(json: string | null): string[] {
   const value: unknown = json === null ? undefined : JSON.parse(json);
   return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];

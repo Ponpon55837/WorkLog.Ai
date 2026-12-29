@@ -6,6 +6,7 @@ import {
   privateBlocksOf,
   PROJECT_DATA_EXPORT_COLUMNS,
   projectListRow,
+  VERSION_COLUMN,
   type PrivateSelectionField,
   type ProjectDataTable,
   type RedactionSummary,
@@ -22,6 +23,8 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { finishDeletion } from "./projector/maintenance.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
+import { holdEveryDrawing } from "./finalize-drawings.js";
+import { dropFirstCodes } from "./row-versions.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
@@ -474,9 +477,12 @@ export function hideSessionCopies(
     for (const [row, cells] of masked) {
       refuseGrownCopy(database, table, row, cells);
       for (const [field, value] of cells) hide(read, Number(row.__rowid__), field, value);
+      dropFirstCodes(database, table, { rowid: Number(row.__rowid__) });
       changed.rows += 1;
     }
   }
+  // Also where only its own columns held the words: a file with what was hidden is then asked about, never known.
+  dropFirstCodes(database, "sessions", { id: sessionId });
   return changed;
 }
 
@@ -899,6 +905,18 @@ function planListTexts(
   return plan;
 }
 
+/** Writes the masked text of one row, which then keeps no code made from the text it had. */
+function maskedWriter(database: DatabaseSync, table: string, fields: readonly string[]) {
+  const update = database.prepare(
+    `UPDATE ${table} SET ${fields.map((field) => `${field} = ?`).join(", ")} WHERE rowid = ?`,
+  );
+  const counted = columnsFor(database, table).has(VERSION_COLUMN);
+  return (rowid: number, values: ReadonlyArray<string | null>): void => {
+    update.run(...values, rowid);
+    if (counted) dropFirstCodes(database, table, { rowid });
+  };
+}
+
 function applyToDatabase(
   database: DatabaseSync,
   apply: boolean,
@@ -957,13 +975,12 @@ function applyToDatabase(
         !scopedFields || scopedFields.has(`${table}.text`),
         scope !== undefined,
       );
-      const write =
-        apply && plan.writes.length > 0 ? database.prepare(`UPDATE ${table} SET text = ? WHERE rowid = ?`) : undefined;
+      const write = apply && plan.writes.length > 0 ? maskedWriter(database, table, ["text"]) : undefined;
       for (const { row, text } of plan.writes) {
         count(row.owner, table, row.id, "text", hiddenIn(row.text, text));
         if (row.owner) dirty.add(row.owner);
         tooLarge?.judge(table, row.rowid, row.owner, { text });
-        write?.run(text, row.rowid);
+        write?.(row.rowid, [text]);
       }
       for (const [owner, items] of plan.items) {
         const sections = followed.get(owner) ?? new Map<string, Map<number, string>>();
@@ -1010,9 +1027,7 @@ function applyToDatabase(
       ...textFields,
     ].join(", ");
     const rows = database.prepare(`SELECT ${selected} FROM ${table}`).all() as Array<Record<string, unknown>>;
-    const update = apply
-      ? database.prepare(`UPDATE ${table} SET ${textFields.map((field) => `${field} = ?`).join(", ")} WHERE rowid = ?`)
-      : undefined;
+    const update = apply ? maskedWriter(database, table, textFields) : undefined;
 
     for (const row of rows) {
       const values: Array<string | null> = [];
@@ -1052,17 +1067,12 @@ function applyToDatabase(
         owner,
         Object.fromEntries(textFields.map((field, index) => [field, values[index]])),
       );
-      if (update) {
-        update.run(...values, Number(row.__rowid__));
-      }
+      update?.(Number(row.__rowid__), values);
     }
   }
 
   // The fields that were not named take the words of their listed rows, item by item.
-  const writeField =
-    apply && followed.size > 0
-      ? database.prepare("UPDATE sessions SET work_summary_json = ? WHERE rowid = ?")
-      : undefined;
+  const writeField = apply && followed.size > 0 ? maskedWriter(database, "sessions", ["work_summary_json"]) : undefined;
   for (const [owner, sections] of followed) {
     const list = lists.get(owner)!;
     let document = list.stored;
@@ -1070,7 +1080,7 @@ function applyToDatabase(
     count(owner, "sessions", owner, "work_summary_json", hiddenIn(list.stored, document));
     dirty.add(owner);
     tooLarge?.judge("sessions", list.rowid, owner, { work_summary_json: document });
-    writeField?.run(document, list.rowid);
+    writeField?.(list.rowid, [document]);
   }
   tooLarge?.refuse();
 
@@ -1100,6 +1110,15 @@ function applyToDatabase(
         }
       : {}),
   };
+}
+
+/** A database from before changes were counted has nothing to count: its upgrade reads the masked rows. */
+function applyCounted(database: DatabaseSync, scope: PrivateBlockCleanupScope | undefined): DatabaseRedactionResult {
+  if (!columnsFor(database, "sessions").has(VERSION_COLUMN)) return applyToDatabase(database, true, scope);
+  const drawingsChanged = holdEveryDrawing(database);
+  const result = applyToDatabase(database, true, scope);
+  for (const id of drawingsChanged()) dropFirstCodes(database, "sessions", { id });
+  return result;
 }
 
 export function redactDatabase(options: {
@@ -1158,7 +1177,7 @@ export function redactDatabase(options: {
     let result: DatabaseRedactionResult;
     try {
       database.exec("BEGIN IMMEDIATE");
-      result = applyToDatabase(database, true, options.privateBlocks);
+      result = applyCounted(database, options.privateBlocks);
       // Derived rows may copy text that was just masked; all of them go, whether or not they held any.
       clearDerived(database);
       oweFileRewrite(database);

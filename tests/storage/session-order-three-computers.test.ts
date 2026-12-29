@@ -218,6 +218,8 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     const decision = (store: WorkIntelligenceStore) =>
       database(store).prepare("SELECT text, origin FROM session_decisions WHERE session_id = ?").get(id);
     const kept = [decision(a), decision(b)];
+    const counts = () => [a, b].map((store) => database(store).prepare("SELECT vv FROM sessions WHERE id = ?").get(id));
+    const unjoined = counts();
 
     for (const [to, from] of [
       [a, b],
@@ -226,6 +228,8 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
       expect(told(take(to, from))).toEqual([["session_decisions", "order_unknown", null]]);
 
     expect([decision(a), decision(b)]).toEqual(kept);
+    // Nobody chose between them yet, so neither Session says that it has seen the other.
+    expect(counts()).toEqual(unjoined);
   });
 
   it("keeps a start record's rename when the same start is sent again with one more event", () => {

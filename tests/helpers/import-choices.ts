@@ -78,3 +78,36 @@ export function importChoosing(
   const { preview, rows } = previewWithDifferences(store, input);
   return { ...store.importProjectData(withChoices(input, choicesOf(preview, take, picks))), asked: rows };
 }
+
+/**
+ * An import nobody chose anything in, each question told among the conflicts by its `origin`: for a test of what is
+ * told apart, whoever answers it.
+ */
+export function importAsking(store: WorkIntelligenceStore, input: ImportRequest) {
+  const { asked, ...result } = importChoosing(store, input);
+  const groups = new Map<string, { table: string; category: string; count: number }>();
+  for (const { table, origin: category } of asked) {
+    const key = `${table} ${category}`;
+    groups.set(key, { table, category, count: (groups.get(key)?.count ?? 0) + 1 });
+  }
+  const conflictGroups: Array<{ table: string; category: string; count: number }> = result.conflictGroups;
+  return {
+    ...result,
+    conflictGroups: [...conflictGroups, ...groups.values()],
+    conflictDetails: [
+      ...result.conflictDetails.map(({ table, id, category, reason }) => ({
+        table: String(table),
+        id,
+        category: `${category}`,
+        reason,
+      })),
+      ...asked.map(({ table, id, origin }) => ({ table: String(table), id, category: String(origin), reason: "" })),
+    ],
+  };
+}
+
+/** The questions of a preview and its conflicts, by table. */
+export const toldBy = ({ differences, conflictGroups }: ProjectDataImportPreview): string[] => [
+  ...(differences?.groups ?? []).map(({ table, origin }) => `${table}: ${origin}`),
+  ...conflictGroups.map(({ table, category }) => `${table}: ${category}`),
+];

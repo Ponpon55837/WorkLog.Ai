@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { joinVersions, type ProjectDataExport, type WorkSummaryDecisionOrigin } from "../../packages/core/src/index.js";
+import {
+  joinVersions,
+  standingOf,
+  type ProjectDataExport,
+  type WorkSummaryDecisionOrigin,
+} from "../../packages/core/src/index.js";
 import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -318,9 +323,139 @@ describe("an import of equal content that stands later", () => {
 
     const result = importThrough(path, b, exportOf(a), { strategy: "merge" });
 
-    expect(result.conflicts).toMatchObject({ sessions: 0, session_decisions: 1 });
-    expect(row(b, id)).toEqual({ ...before, vv: row(b, id).vv });
+    expect(result.conflicts).toMatchObject({ sessions: 1, session_decisions: 1 });
+    expect(row(b, id)).toEqual(before);
     expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
+  });
+
+  it.each(IMPORT_PATHS)(
+    "takes who made a decision before the Sessions are compared, and counts it once (%s)",
+    (path) => {
+      const { a, b, id } = computers();
+      clock(1);
+      decide(a, id, "user_requested");
+      title(b, id, "Other");
+      title(b, id, "Title one");
+      const file = exportOf(a);
+
+      expect(importThrough(path, b, file, { strategy: "newer-wins" }).conflictGroups).toEqual([]);
+
+      expect(decisions(b, id)).toMatchObject([{ origin: "user_requested" }]);
+      expect(standingOf(String(row(b, id).vv), String(row(a, id).vv))).toBe("newer");
+      expect(importThrough(path, b, file, { strategy: "newer-wins" })).toMatchObject({
+        changed: false,
+        conflictGroups: [],
+      });
+    },
+  );
+
+  it.each(IMPORT_PATHS)("joins the counts where a person is asked about a review alone (%s)", (path) => {
+    const { a, b, id } = computers();
+    const list = (store: WorkIntelligenceStore, origin: WorkSummaryDecisionOrigin) =>
+      store.updateSessionWorkSummary({
+        sessionId: id,
+        idempotencyKey: key(),
+        mode: "patch",
+        workSummary: {
+          decisions: [
+            { text: "Plant in rows", origin: "agent_autonomous" },
+            { text: "Water at dawn", origin },
+          ],
+        },
+      });
+    const review = (store: WorkIntelligenceStore, status: string) =>
+      database(store)
+        .prepare(
+          "UPDATE session_decisions SET review_status = ?, reviewed_at = ?, reviewed_by = 'user' WHERE session_id = ? AND position = 0",
+        )
+        .run(status, at(2), id);
+    clock(1);
+    list(a, "agent_autonomous");
+    sync(a, b, path);
+    clock(2);
+    review(a, "rejected");
+    review(b, "confirmed");
+    list(b, "user_requested");
+
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+
+    expect(asked).toMatchObject([{ table: "session_decisions", origin: "both_changed" }]);
+    expect(decisions(a, id).map(({ origin }) => origin)).toEqual(["agent_autonomous", "user_requested"]);
+    expect(row(a, id).vv).toBe(row(b, id).vv);
+  });
+
+  it.each(IMPORT_PATHS)("takes the counts of a Session that comes with who made its decision (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    decide(b, id, "user_requested");
+    title(b, id, "Edited on B");
+
+    importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+
+    expect(row(a, id)).toMatchObject({ title: "Edited on B", vv: row(b, id).vv });
+  });
+
+  it.each(IMPORT_PATHS)("counts once where its decision comes and the Session stays as it is here (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    title(a, id, "Edited on A");
+    title(b, id, "Edited on B");
+    decide(b, id, "user_requested");
+    const before = String(row(a, id).vv);
+
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+
+    expect(asked).toMatchObject([{ table: "sessions", origin: "both_changed" }]);
+    expect(decisions(a, id)).toMatchObject([{ origin: "user_requested" }]);
+    const counted = String(row(a, id).vv);
+    expect(standingOf(counted, before)).toBe("newer");
+    for (let time = 0; time < 2; time += 1) sync(a, b, path);
+    expect(row(a, id).vv).toBe(counted);
+  });
+
+  it.each(IMPORT_PATHS)("counts nothing for a decision row the summary does not list (%s)", (path) => {
+    const { a, b, id } = computers();
+    const extra = (store: WorkIntelligenceStore, name: string) =>
+      database(store)
+        .prepare(
+          `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+           SELECT ?, session_id, project_id, 1, ?, 'user_requested', 'pending' FROM session_decisions WHERE session_id = ?`,
+        )
+        .run(name, `Left on ${name}`, id);
+    extra(a, "a");
+    extra(b, "b");
+    const before = [row(a, id).vv, row(b, id).vv];
+
+    for (let time = 0; time < 2; time += 1) sync(a, b, path);
+
+    expect([row(a, id).vv, row(b, id).vv]).toEqual(before);
+    for (const [store, name] of [
+      [a, "a"],
+      [b, "b"],
+    ] as const)
+      expect(decisions(store, id).map(({ text }) => text)).toContain(`Left on ${name}`);
+  });
+
+  it.each(IMPORT_PATHS)("counts nothing while a person is asked who made a decision (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    decide(a, id, "user_requested");
+    title(a, id, "Edited on A");
+    // Reviewed on B, which counts on the decision alone.
+    database(b)
+      .prepare("UPDATE session_decisions SET review_status = 'confirmed', reviewed_at = ? WHERE session_id = ?")
+      .run(at(1), id);
+
+    const { asked } = importThrough(path, b, exportOf(a), { strategy: "newer-wins" });
+
+    expect(asked).toMatchObject([{ table: "session_decisions", origin: "both_changed" }]);
+    expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
+    // The title came, with the counts it was sent with.
+    expect(row(b, id)).toMatchObject({ title: "Edited on A", vv: row(a, id).vv });
+    expect(importThrough(path, a, exportOf(b), { strategy: "newer-wins" }).asked).toMatchObject([
+      { table: "session_decisions", origin: "both_changed" },
+    ]);
+    expect(row(a, id).vv).toBe(row(b, id).vv);
   });
 
   it.each(IMPORT_PATHS)("joins the counts, so a slow clock's later edit survives (%s)", (path) => {

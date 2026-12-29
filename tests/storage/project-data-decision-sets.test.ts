@@ -313,6 +313,16 @@ describe("decision sets on import", () => {
     expectConverged(machines, "b", "newer-wins");
   });
 
+  it("counts nothing on a Session taken in with its list, whatever left the list here", () => {
+    const machines = newerMachines([d("w0", "W0", "pending"), d("w1", "W1")], [d("m0", "M0"), d("m1", "M1")]);
+    machines.a.importProjectData(fileOf(machines, "b", "newer-wins"));
+
+    expect(layout(machines.a, machines.sessionId).map(({ id }) => id)).toEqual(["m0", "m1"]);
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w1"]);
+    const [here, there] = [machines.a, machines.b].map((store) => read(store, "SELECT vv FROM sessions"));
+    expect(here).toEqual(there);
+  });
+
   it("replaces under newer-wins when the Session row is updated, and leaves the decisions alone under merge", () => {
     const machines = newerMachines(staleLocal, rewritten);
 
@@ -679,10 +689,10 @@ describe("decision sets on import", () => {
     setDecisions(empty.b, empty, [], texts(rewritten), OLD);
     const emptyPreview = empty.a.previewProjectDataImport(fileOf(empty, "b", "merge"));
     expect(emptyPreview.replacedLocal).toEqual({});
-    // The two Sessions were made apart, so the first import joins their counts; nothing else is written.
-    const joined = empty.a.importProjectData(fileOf(empty, "b", "merge"));
+    // Only one side lists rows, so a person is asked about the Session, and nothing is written while nobody answers.
+    const joined = importChoosing(empty.a, fileOf(empty, "b", "merge"));
     expect(total(joined.additions) + total(joined.updates)).toBe(0);
-    expect(empty.a.importProjectData(fileOf(empty, "b", "merge")).changed).toBe(false);
+    expect(importChoosing(empty.a, fileOf(empty, "b", "merge")).changed).toBe(false);
     expect(layout(empty.a, empty.sessionId)).toHaveLength(4);
   });
 
@@ -728,7 +738,7 @@ describe("decision sets on import", () => {
     run(machines.a, "UPDATE session_decisions SET position = 2 WHERE id = 'lq'");
     setDecisions(machines.b, machines, [d("ia", "A"), d("iq", "Q")], ["A", "Q"], OLD);
 
-    const result = machines.a.importProjectData(fileOf(machines, "b", "merge"));
+    const result = importChoosing(machines.a, fileOf(machines, "b", "merge"));
 
     expect(result.replacedLocal).toEqual({ session_decisions: 2 });
     expect(layout(machines.a, machines.sessionId)).toEqual([
@@ -818,7 +828,12 @@ describe("decision sets on import", () => {
       return exec.call(this, sql);
     });
 
-    const result = machines.a.importProjectData(input);
+    // The Session lists one row fewer now, which the first plan had not asked about.
+    expect(() => machines.a.importProjectData(input)).toThrow(
+      expect.objectContaining({ code: "import_choices_required" }),
+    );
+    expect(layout(machines.a, machines.sessionId).map(({ id }) => id)).toEqual(["w0", "x2", "x3"]);
+    const result = importChoosing(machines.a, input);
 
     expect(result.replacedLocal).toEqual({ session_decisions: 1 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
@@ -869,8 +884,8 @@ describe("decision sets on import", () => {
           const preview = machines.a.previewProjectDataImport(input);
           expect(total(preview.conflicts)).toBe(0);
           expect(preview.keptLocal.session_decisions).toBe(2);
-          // The two Sessions say the same: neither is kept against the other.
-          expect(preview.skipped.sessions).toBe(1);
+          // Who made a decision is part of what its Session says.
+          expect(preview.keptLocal.sessions).toBe(1);
           machines.a.importProjectData(input);
         } finally {
           dispose();

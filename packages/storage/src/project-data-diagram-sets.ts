@@ -1,107 +1,134 @@
 import type { DatabaseSync } from "node:sqlite";
-import { standingOf, type ImportSide, type ProjectDataRow } from "@work-intelligence/core";
-import { finalizeDiagramKeys } from "./diagram-service.js";
+import type { ProjectDataRow } from "@work-intelligence/core";
+import { DRAWN_COLUMNS, drawnByPlace, finalizeDiagramKeys } from "./finalize-drawings.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
-import { hydrateRow } from "./project-data-spill.js";
+import { sessionParts } from "./session-content.js";
 
 /**
- * The diagrams a Session was finalized with stand for one request, so an import takes them with the text that wins, as
- * a whole set: those of the side that lost go. A diagram attached by itself has a key of its own and is merged alone.
+ * The diagrams a Session was finalized with are part of what it says, their voids included, so an import takes them
+ * with the Session that wins, as a whole set: those of the side that lost go. A diagram attached by itself is merged
+ * alone.
  */
 export interface DiagramSetPlan {
-  /** Rows of the file that must not be written: the local text stays, and its set with it. */
+  /** Rows of the file that are not written: the local set stays. */
   keepIds: ReadonlySet<string>;
-  /** Local rows of a text that lost: they are deleted before the file's are written. */
+  /** Rows of the file that are written whatever their own counts say. */
+  taken: ReadonlySet<string>;
+  /** Local rows of a set that lost: they are deleted before the file's are written. */
   removed: ReadonlySet<string>;
-  /** The rows both sides have of a Session a person decided: the answer is written on each, and each takes that side. */
-  taken: ReadonlyMap<string, ImportSide>;
 }
 
-export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), removed: new Set(), taken: new Map() };
+export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), taken: new Set(), removed: new Set() };
 
-/** Whether the two copies are voided otherwise and nothing says which came later. */
-function voidsApart(file: ProjectDataRow, stored: ProjectDataRow): boolean {
-  if (Boolean(file.voided_at) === Boolean(stored.voided_at) && file.void_reason === stored.void_reason) return false;
-  const standing = standingOf(String(file.vv ?? ""), String(stored.vv ?? ""));
-  return standing !== "newer" && standing !== "older";
-}
+type Drawings = ReadonlyMap<string, ProjectDataRow>;
+const NONE: Drawings = new Map();
+const idsOf = (drawings: Drawings) => [...drawings.values()].map(({ id }) => String(id));
 
-interface LocalSet {
-  keys: ReadonlySet<unknown>;
-  /** The local row under each of them. */
-  ids: Map<unknown, string>;
-}
+/** What the Sessions of a file say beside their columns, here and there, and the finalize drawings of both by key. */
+export class DiagramSets {
+  private readonly file = new Map<string, Map<string, ProjectDataRow>>();
+  private readonly here = new Map<string, Map<string, ProjectDataRow>>();
+  private readonly sessions: ReadonlyMap<string, ProjectDataRow>;
+  private readonly answers = new Map<string, boolean>();
 
-const CONTENT = ["title", "kind", "format_version", "source"] as const;
-
-function localSets(db: DatabaseSync, sessionIds: readonly string[]): Map<string, LocalSet> {
-  const rows = db
-    .prepare(
-      `SELECT s.id AS sessionId, ifnull(s.first_idempotency_key, s.idempotency_key) AS madeUnder,
-              d.id, d.idempotency_key AS key
-         FROM sessions s LEFT JOIN session_diagrams d ON d.session_id = s.id
-        WHERE s.id IN (SELECT value FROM json_each(?))`,
-    )
-    .all(JSON.stringify(sessionIds)) as Array<{ sessionId: string; madeUnder: string; id: string | null; key: string }>;
-  const sets = new Map<string, LocalSet>();
-  for (const { sessionId, madeUnder, id, key } of rows) {
-    const set = sets.get(sessionId) ?? { keys: new Set(finalizeDiagramKeys(madeUnder)), ids: new Map() };
-    sets.set(sessionId, set);
-    if (id !== null && set.keys.has(key)) set.ids.set(key, id);
-  }
-  return sets;
-}
-
-/**
- * Per row of the file with a finalize key of a Session that is here:
- *
- *   the file's Session won     it replaces the local copy; every local row of the set without a copy in the file goes
- *   the two are the same       a row missing here comes in, unless another row holds its place
- *   the local Session stays    the local set stays: no row of the file comes in
- *
- * A row that both sides hold stands by the counts of its own changes. Only where the Session is listed for a person does
- * the local copy stay unasked: its drawings are part of that question, and of its answer, a void only one side knows of
- * included. A row the import refuses replaces none. O(m) for m rows.
- */
-export function planDiagramSets(
-  db: DatabaseSync,
-  fileRows: readonly ProjectDataRow[],
-  sessions: readonly PlannedSession[],
-  storedRows: ReadonlyMap<string, ProjectDataRow>,
-  issueOf: (row: ProjectDataRow) => string | undefined,
-): DiagramSetPlan {
-  const outcomes = new Map(sessions.map((session) => [String(session.row.id), session]));
-  const won = [...outcomes].flatMap(([id, { disposition }]) => (disposition === "update" ? [id] : []));
-  const sets = localSets(db, [...new Set([...won, ...fileRows.map((row) => String(row.session_id))])]);
-  const removed = new Set(won.flatMap((id) => [...(sets.get(id)?.ids.values() ?? [])]));
-  const keepIds = new Set<string>();
-  const taken = new Map<string, ImportSide>();
-  for (const row of fileRows) {
-    const id = String(row.id);
-    const sessionId = String(row.session_id);
-    const set = sets.get(sessionId);
-    if (!set?.keys.has(row.idempotency_key)) continue;
-    const session = outcomes.get(sessionId);
-    const outcome = session?.disposition;
-    const stored = storedRows.get(id);
-    removed.delete(id);
-    if (issueOf({ ...row }) !== undefined) {
-      removed.delete(set.ids.get(row.idempotency_key) ?? id);
-      continue;
-    }
-    if (stored) {
-      const file = hydrateRow(row);
-      const drawnAlike = CONTENT.every((column) => file[column] === stored[column]);
-      // A void only one side knows of goes with the answer; where both changed it, that is a question of its own.
-      if (drawnAlike && voidsApart(file, stored)) continue;
-      if (session?.taken) taken.set(id, session.taken);
-      else if (drawnAlike) continue;
-      else if (outcome === "conflict" || outcome === "undecided") keepIds.add(id);
-    } else if (outcome !== "update" && (outcome !== "skip" || set.ids.has(row.idempotency_key))) {
-      keepIds.add(id);
+  public constructor(
+    private readonly db: DatabaseSync,
+    sessions: readonly ProjectDataRow[],
+    fileRows: readonly ProjectDataRow[],
+    private readonly rules: {
+      /** What a Session of the file says beside its columns (`sessionParts`). */
+      partsOf: (session: ProjectDataRow) => string;
+      /** Who made each decision a Session here lists once those of the file are merged with them. */
+      originsOf: (sessionId: string) => readonly unknown[];
+      /** A local drawing as an import would store it. */
+      asImported: (row: ProjectDataRow) => ProjectDataRow;
+    },
+  ) {
+    this.sessions = new Map(sessions.map((row) => [String(row.id), row]));
+    const local = db
+      .prepare(
+        `SELECT id, session_id, idempotency_key, vv FROM session_diagrams
+          WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      )
+      .all(JSON.stringify(sessions.map(({ id }) => id))) as ProjectDataRow[];
+    const drawn = new Set([...fileRows, ...local].map((row) => String(row.session_id)));
+    const keys = new Map(
+      sessions.flatMap(({ id, idempotency_key: madeUnder }) =>
+        drawn.has(String(id)) ? [[String(id), new Set(finalizeDiagramKeys(String(madeUnder)))] as const] : [],
+      ),
+    );
+    for (const [rows, sets] of [[fileRows, this.file] as const, [local, this.here] as const]) {
+      for (const row of rows) {
+        const [sessionId, key] = [String(row.session_id), String(row.idempotency_key)];
+        if (!keys.get(sessionId)?.has(key)) continue;
+        const set = sets.get(sessionId) ?? new Map<string, ProjectDataRow>();
+        sets.set(sessionId, set.set(key, row));
+      }
     }
   }
-  return { keepIds, removed, taken };
+
+  /** Whether both sides drew, voided and left the same at every place, and list decisions made by the same. */
+  public alike(sessionId: string): boolean {
+    let answer = this.answers.get(sessionId);
+    if (answer === undefined) {
+      const session = this.sessions.get(sessionId)!;
+      const theirs = this.rules.partsOf(session);
+      const drawings = this.here.has(sessionId) ? this.storedDrawings(sessionId) : [];
+      const says = (rows: readonly ProjectDataRow[]) =>
+        sessionParts(drawnByPlace(String(session.idempotency_key), rows), this.rules.originsOf(sessionId));
+      answer = theirs === says(drawings) || theirs === says(drawings.map(this.rules.asImported));
+      this.answers.set(sessionId, answer);
+    }
+    return answer;
+  }
+
+  /** What a preview depends on beside the rows it lists: the local drawings where the two sides differ. */
+  public digest(): unknown[] {
+    return [...new Set([...this.file.keys(), ...this.here.keys()])]
+      .filter((sessionId) => !this.alike(sessionId))
+      .sort()
+      .map((sessionId) => [
+        sessionId,
+        [...(this.here.get(sessionId) ?? [])].map(([key, row]) => [key, row.id, row.vv]),
+      ]);
+  }
+
+  /**
+   * Per Session, once the Sessions are planned:
+   *
+   *   both sets say the same         each row is merged by itself; of one drawn on both by itself the local one stays
+   *   the file's Session is written  its set replaces the local one
+   *   otherwise                      the local set stays; where a person is asked, it is part of that question
+   *
+   * One whose Session cannot be written is refused row by row. O(m) for m rows.
+   */
+  public plan(
+    sessions: readonly PlannedSession[],
+    issueOf: (row: ProjectDataRow) => string | undefined,
+  ): DiagramSetPlan {
+    const plan = { keepIds: new Set<string>(), taken: new Set<string>(), removed: new Set<string>() };
+    for (const { row: session, disposition } of sessions) {
+      const sessionId = String(session.id);
+      const [file, here] = [this.file.get(sessionId) ?? NONE, this.here.get(sessionId) ?? NONE];
+      const [theirs, ours] = [idsOf(file), idsOf(here)];
+      if (theirs.length + ours.length === 0) continue;
+      if ([...file.values()].some((row) => issueOf({ ...row }) !== undefined)) continue;
+      const alike = this.alike(sessionId);
+      const comes = !alike && (disposition === "add" || disposition === "update");
+      for (const id of theirs) {
+        if (comes) plan.taken.add(id);
+        else if (!alike || !ours.includes(id)) plan.keepIds.add(id);
+      }
+      for (const id of ours) if (comes && !theirs.includes(id)) plan.removed.add(id);
+    }
+    return plan;
+  }
+
+  private storedDrawings(sessionId: string): ProjectDataRow[] {
+    return this.db
+      .prepare(`SELECT idempotency_key, ${DRAWN_COLUMNS.join(", ")} FROM session_diagrams WHERE session_id = ?`)
+      .all(sessionId) as ProjectDataRow[];
+  }
 }
 
 export function applyDiagramSets(db: DatabaseSync, { removed }: DiagramSetPlan): void {

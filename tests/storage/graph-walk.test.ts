@@ -681,7 +681,7 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     // is no evidence of when the content changed. A contract change of the same kind; every other column still compares.
     // Migrations 95 and 96 give every existing Knowledge item no hidden status (0) and every existing row one change
     // of this computer, the same kind of change.
-    const vv = expect.stringMatching(/^\{"[\w-]{11}":1\}$/);
+    const vv = expect.stringMatching(/^\{"~[\w-]{11}":1\}$/);
     before.knowledge = before.knowledge!.map((row) => ({ ...row, status_overridden: 0, vv }));
     before.evidence = before.evidence!.map((row) => ({ ...row, vv }));
     before.sessions = before.sessions!.map((row) => ({

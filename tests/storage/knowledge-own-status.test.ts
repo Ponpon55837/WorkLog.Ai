@@ -263,3 +263,24 @@ describe.each(IMPORT_PATHS)("an item a file brings a newer version of (%s path)"
     expect(standsAsArchivedBy(b.db, first, { id: verdict.id, decided_at: null })).toBe(false);
   });
 });
+
+describe.each(IMPORT_PATHS)("an item that was never archived itself (%s)", (path) => {
+  it("comes to a third computer as it is, hidden by its newer version and not archived", () => {
+    const a = machine();
+    const old = record(a, "Rule");
+    const b = machine(a.projectId);
+    bring(b, a, path);
+    const newer = record(b, "Newer rule", old);
+    update(a, old, { title: "Edited" });
+    bring(a, b, path);
+    const c = machine(a.projectId);
+
+    bring(c, a, path);
+
+    expect(shown(a, old)).toEqual(["archived", 1]);
+    expect(shown(c, old)).toEqual(["archived", 1]);
+    update(c, newer, { status: "archived" });
+    expect(shown(c, old)).toEqual(["active", 0]);
+    expect(rowOf(c, old).at).toBe(rowOf(a, old).at);
+  });
+});

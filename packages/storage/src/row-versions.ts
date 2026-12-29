@@ -1,7 +1,14 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { PROJECT_DATA_LOCAL_ONLY_COLUMNS, type VersionedTable } from "@work-intelligence/core";
+import {
+  countedVersion,
+  isVersionedTable,
+  PROJECT_DATA_LOCAL_ONLY_COLUMNS,
+  withoutFirstCodes,
+  type VersionedTable,
+} from "@work-intelligence/core";
 import { ownStatusSql } from "./knowledge-own-status.js";
+import { prepared } from "./prepared-statements.js";
 import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
 
 const AUTHOR = "FROM change_revisions WHERE singleton = 1";
@@ -29,6 +36,18 @@ export function renewVersionAuthor(db: DatabaseSync): void {
 
 export function readVersionAuthor(db: DatabaseSync): string {
   return (db.prepare("SELECT author FROM change_revisions WHERE singleton = 1").get() as { author: string }).author;
+}
+
+/**
+ * After the text of a stored row was masked: a code made from what it said before does not stay, a change made here
+ * stands for it. `sessions` by ID, any row by its rowid.
+ */
+export function dropFirstCodes(db: DatabaseSync, table: string, row: { id: string } | { rowid: number }): void {
+  if (!isVersionedTable(table)) return;
+  const [column, key] = "id" in row ? ["id", row.id] : ["rowid", row.rowid];
+  const { vv } = prepared(db, `SELECT vv FROM ${table} WHERE ${column} = ?`).get(key!) as { vv: string };
+  const kept = withoutFirstCodes(vv) ?? countedVersion("", readVersionAuthor(db));
+  if (kept !== vv) prepared(db, `UPDATE ${table} SET vv = ? WHERE ${column} = ?`).run(kept, key!);
 }
 
 /** Over `NEW` and `OLD`: whether a write changed what the row says to another computer (`PROJECT_DATA_FIELDS`). */

@@ -17,17 +17,12 @@ import { prepared } from "./prepared-statements.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
+import { finalizeDiagramKeys, holdDrawings } from "./finalize-drawings.js";
 import { type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
+import { holdSessionContent } from "./session-content-time.js";
 import { advancedAtSql } from "./version-rank.js";
-
-/** `finalizeSessionInputSchema.diagrams` allows no more. */
-const MAX_FINALIZE_DIAGRAMS = 5;
-
-/** The keys of the diagrams a Session made under `madeUnder` can be finalized with, by their place in the request. */
-export const finalizeDiagramKeys = (madeUnder: string): string[] =>
-  Array.from({ length: MAX_FINALIZE_DIAGRAMS }, (_, index) => `${madeUnder}:diagram:${index}`);
 
 export interface DiagramDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -134,9 +129,14 @@ export class DiagramService {
       const stored = this.storedDiagram(sessionId, idempotencyKey, masked);
       return stored && attached(stored);
     };
-    return writeAdmitted(this.db, admit, replay, (masked) =>
-      attached(this.insertDiagram(sessionId, session.project_id, idempotencyKey, masked, nowIso())),
-    );
+    return writeAdmitted(this.db, admit, replay, (masked) => {
+      const now = nowIso();
+      // A caller may name the key of a place of the finalize.
+      const dateContent = holdSessionContent(this.db, sessionId);
+      const written = this.insertDiagram(sessionId, session.project_id, idempotencyKey, masked, now);
+      dateContent(now);
+      return attached(written);
+    });
   }
 
   /** Why the Session takes no diagram now; undefined when it does. */
@@ -178,7 +178,7 @@ export class DiagramService {
    * was made under, whichever key this request names it by, so every computer's copy of one place has one key:
    *
    *   same content      the row stays as it is, a void included
-   *   other content     the row takes it and is no longer void; its rank rises above the row it replaces
+   *   other content     a new row takes the place of the old one, its void included
    *   no row            a new one
    *   a row past them   removed, by its exact key (a request holds five at most)
    */
@@ -194,25 +194,13 @@ export class DiagramService {
     const keys = finalizeDiagramKeys(madeUnder);
     let summary: RedactionSummary | undefined;
     diagrams.forEach((diagram, index) => {
-      const idempotencyKey = keys[index]!;
-      const written = this.write(sessionId, projectId, { ...diagram, idempotencyKey }, changedAt);
-      summary = summary ? combineRedactionSummaries(summary, written.redactions) : written.redactions;
-      if (!written.conflict) return;
-      const { kind, formatVersion } = diagramContentInputSchema.parse(diagram);
-      this.db
-        .prepare(
-          `UPDATE session_diagrams SET title = @title, kind = @kind, format_version = @formatVersion, source = @source,
-             voided_at = NULL, void_reason = NULL, state_changed_at = ${advancedAtSql("session_diagrams", "@now")}
-           WHERE id = @id`,
-        )
-        .run({
-          id: written.diagram.id,
-          title: redactText(diagram.title.trim()).value,
-          kind,
-          formatVersion,
-          source: redactNewDiagramSource(diagram.source, kind).value,
-          now: changedAt,
-        });
+      const key = keys[index]!;
+      const masked = maskedDiagram(diagram);
+      summary = summary ? combineRedactionSummaries(summary, masked.redactions) : masked.redactions;
+      const held = this.storedDiagram(sessionId, key, masked);
+      if (held && !held.conflict) return;
+      if (held) this.db.prepare("DELETE FROM session_diagrams WHERE id = ?").run(held.diagram.id);
+      this.insertDiagram(sessionId, projectId, key, masked, held?.diagram.createdAt ?? changedAt, changedAt);
     });
     const extra = keys.slice(diagrams.length);
     if (extra.length > 0) {
@@ -255,6 +243,7 @@ export class DiagramService {
       }
       const now = nowIso();
       const changedAt = advancedAtSql("session_diagrams", "@now");
+      const countDrawings = holdDrawings(this.db, current.session_id);
       const updated = this.db
         .prepare(
           `UPDATE session_diagrams SET voided_at = CASE WHEN @voided THEN ${changedAt} END, void_reason = @reason,
@@ -262,6 +251,7 @@ export class DiagramService {
            WHERE id = @id RETURNING *`,
         )
         .get({ now, voided: input.voided ? 1 : 0, reason, id: current.id }) as unknown as DiagramRow;
+      countDrawings();
       this.dependencies.touchSession(updated.session_id, now);
       return { outcome: "diagram_void_updated", duplicate, diagram: toDiagram(updated) };
     });
@@ -301,6 +291,7 @@ export class DiagramService {
     idempotencyKey: string,
     { title, source, kind, formatVersion, redactions }: MaskedDiagram,
     createdAt: string,
+    changedAt = createdAt,
   ): WrittenDiagram {
     const row: DiagramRow = {
       id: randomUUID(),
@@ -329,7 +320,7 @@ export class DiagramService {
       row.format_version,
       row.source,
       createdAt,
-      createdAt,
+      changedAt,
     );
     return { diagram: toDiagram(row), duplicate: false, redactions, conflict: false };
   }

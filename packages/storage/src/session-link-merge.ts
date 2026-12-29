@@ -213,6 +213,10 @@ export function linkRowOf(row: ProjectDataRow): LinkRow {
 const saysTheSame = (left: LinkRow, right: LinkRow): boolean =>
   left.session_id === right.session_id && left.relation === right.relation && isLiveLink(left) === isLiveLink(right);
 
+/** Whether two rows of a pair are one content: a link a person or an Agent decided says more than an automatic one. */
+export const sameLink = (left: LinkRow, right: LinkRow): boolean =>
+  saysTheSame(left, right) && isDecidedLink(left) === isDecidedLink(right);
+
 /**
  * What an import does with the file's link of a pair that has a row here. A copy made knowing the other follows it.
  * Where nothing proves that and a person or an Agent decided both, neither is taken; otherwise max(stored, file) stands,

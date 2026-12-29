@@ -89,6 +89,15 @@ function rowsOf(bundle: ProjectDataExport): Omit<ProjectDataExport["tables"], "p
   return rest;
 }
 
+/**
+ * What a database that took these rows exports. Every key is the file's but a review request's: here that is the
+ * request's address, so that a call made here under the same key is not answered with another computer's request.
+ */
+function onceImported(rows: ReturnType<typeof rowsOf>): ReturnType<typeof rowsOf> {
+  const requests = rows.agent_review_requests.map((row) => ({ ...row, idempotency_key: `record:${String(row.id)}` }));
+  return { ...rows, agent_review_requests: requests };
+}
+
 afterEach(() => {
   for (const store of stores.splice(0)) store.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -131,7 +140,7 @@ describe("project data format version", () => {
       0, 0,
     ]);
     expect(rowsOf(withSequence(target.exportProjectData(everyProject(target)), 0))).toEqual(
-      rowsOf(withSequence(store.exportProjectData({ projectIds: [projectId] }), 0)),
+      onceImported(rowsOf(withSequence(store.exportProjectData({ projectIds: [projectId] }), 0))),
     );
   });
 
@@ -141,7 +150,7 @@ describe("project data format version", () => {
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
     importThrough(path, target, bundle);
-    expect(rowsOf(target.exportProjectData(everyProject(target)))).toEqual(rowsOf(bundle));
+    expect(rowsOf(target.exportProjectData(everyProject(target)))).toEqual(onceImported(rowsOf(bundle)));
   });
 
   it("refuses an unknown format version before reading any row", () => {
