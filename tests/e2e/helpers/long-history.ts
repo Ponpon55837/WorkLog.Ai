@@ -86,6 +86,7 @@ export function seedLongHistory(
     }
     for (let at = 0; at < alone; at += 1) record(`Buoy check ${at}`, 5 + at * 11, { voided: at % 30 === 9 });
     for (let at = 0; at < 9; at += 1) record(`Cove check ${at}`, 3 + at * 11, { root: hidden.root });
+    store.updateProject(hidden.id, { status: "paused" });
 
     for (let at = 0; at < 3; at += 1)
       store.recordKnowledge({

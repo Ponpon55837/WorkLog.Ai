@@ -30,6 +30,8 @@ const open = (page: Page, path: string) => page.goto(`${server.url}${path}`);
 
 test("the timeline says how many entries the period has, before and after more are loaded", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  expect(counted("SELECT COUNT(*) AS n FROM sessions WHERE title LIKE 'Cove check %'")).toBeGreaterThan(0);
+  expect(counted(`SELECT COUNT(*) AS n FROM sessions WHERE title LIKE 'Cove check %' AND ${VISIBLE}`)).toBe(0);
   await open(page, "/graph/timeline?project=all");
   const total = counted(
     `SELECT (SELECT COUNT(*) FROM sessions WHERE ${VISIBLE}) + (SELECT COUNT(*) FROM knowledge) AS n`,
