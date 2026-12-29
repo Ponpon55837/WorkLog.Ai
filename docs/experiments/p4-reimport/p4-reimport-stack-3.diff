@@ -1,0 +1,119 @@
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index 3b00bcaf0..62e81df98 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -1191,7 +1191,12 @@ function planKnowledgePage(
+   );
+   if (!sameIdentity) return false;
+   const identical = equalRows("knowledge_pages", current, row);
+-  let sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
++  // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
++  // version that is the same content, and the times held here stay.
++  const sameBody =
++    equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS) ||
++    (sharesCurrentVersion(db, current, imported, importedVersions) &&
++      equalRows("knowledge_pages", withoutCheckTimes(current), withoutCheckTimes(imported), PAGE_NON_BODY_COLUMNS));
+   let importedBody = false;
+   if (!sameBody) {
+     const history = pageHistoryOf(db, String(current.id), importedVersions);
+@@ -1202,13 +1207,6 @@ function planKnowledgePage(
+         return true;
+       }
+       importedBody = newest.row !== undefined;
+-    } else if (
+-      sharesCurrentVersion(db, current, imported, importedVersions) &&
+-      equalRows("knowledge_pages", withoutCheckTimes(current), withoutCheckTimes(imported), PAGE_NON_BODY_COLUMNS)
+-    ) {
+-      // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
+-      // version that is the same content, and the times held here stay.
+-      sameBody = true;
+     } else if (Number(imported.version) !== 0 && !importedBodyIsSettledHistory(history, imported, importedVersions)) {
+       const localRank = versionRank("knowledge_pages", current);
+       const importedRank = versionRank("knowledge_pages", row);
+diff --git a/tests/storage/knowledge-page-reimport.test.ts b/tests/storage/knowledge-page-reimport.test.ts
+index 1c0b7131a..badf2e6c1 100644
+--- a/tests/storage/knowledge-page-reimport.test.ts
++++ b/tests/storage/knowledge-page-reimport.test.ts
+@@ -109,8 +109,12 @@ function computer(projectRoot: string, path: ImportPath, from?: ProjectDataExpor
+       tick();
+       return structuredClone(store.exportProjectData({ projectIds: [projectId] }));
+     },
++    /** When each update request that still waits was made. */
+     requested: () =>
+-      (db.prepare("SELECT update_requested_at AS at FROM knowledge_pages").get() as { at: string | null }).at,
++      db
++        .prepare("SELECT requested_at FROM knowledge_page_update_requests WHERE answered_by IS NULL")
++        .all()
++        .map((row) => row.requested_at),
+     /** The text of the page, and the text of each version by its number. */
+     texts() {
+       const text = (row: unknown) =>
+@@ -147,8 +151,8 @@ function fileWithTheOlderText(path: ImportPath) {
+   return { second, further, file: first.file() };
+ }
+ 
+-/** An update asked for on one computer, before the user rewrote the page in the browser of the other. */
+-function fileWithAnAnsweredRequest(path: ImportPath) {
++/** An update asked for on one computer, and a page rewritten in the browser of the other, which never saw it. */
++function fileWithAnUnseenRequest(path: ImportPath) {
+   const { first, second, source } = twoComputers(path);
+   first.save("Text y.", source);
+   first.request();
+@@ -156,6 +160,16 @@ function fileWithAnAnsweredRequest(path: ImportPath) {
+   return { second, file: first.file() };
+ }
+ 
++/** An update asked for on one computer, and answered on the other, which had taken the file that carries it. */
++function fileWithAnAnsweredRequest(path: ImportPath) {
++  const { first, second, source } = twoComputers(path);
++  first.request();
++  const file = first.file();
++  second.take(file);
++  second.save("Text x.", source);
++  return { second, file };
++}
++
+ type Computer = ReturnType<typeof computer>;
+ 
+ /** A page one computer opened, and a second computer that starts from its file. */
+@@ -203,13 +217,11 @@ function expectNothingWrittenAgain(target: Computer, file: ProjectDataExport) {
+ }
+ 
+ describe("the same file imported twice", () => {
+-  it.each(IMPORT_PATHS)("starts from a file that brings an older text, and one that brings a request (%s)", (path) => {
+-    for (const { second, file } of [fileWithTheOlderText(path), fileWithAnAnsweredRequest(path)]) {
+-      const { additions, conflictDetails } = second.take(file);
+-      expect(additions.knowledge_page_versions).toBe(1);
+-      expect(conflictDetails).toEqual([]);
+-      expect(second.requested()).toBeNull();
+-    }
++  it.each(IMPORT_PATHS)("starts from a file that brings an older text of the page (%s)", (path) => {
++    const { second, file } = fileWithTheOlderText(path);
++    const { additions, conflictDetails } = second.take(file);
++    expect(additions.knowledge_page_versions).toBe(1);
++    expect(conflictDetails).toEqual([]);
+   });
+ 
+   it.each(IMPORT_PATHS)(
+@@ -226,10 +238,19 @@ describe("the same file imported twice", () => {
+     expectNothingWrittenAgain(second, file);
+   });
+ 
+-  // Passes once each request is a row of its own (migration 94): then `it.each`.
+-  it.fails.each(IMPORT_PATHS)("does not bring back an update request the page here answers (%s)", (path) => {
++  it.each(IMPORT_PATHS)("brings an update request nobody answered once, and it waits (%s)", (path) => {
++    const { second, file } = fileWithAnUnseenRequest(path);
++    expect(second.take(file).additions.knowledge_page_update_requests).toBe(1);
++    expect(second.requested()).toHaveLength(1);
++    expectNothingWrittenAgain(second, file);
++    expect(second.requested()).toHaveLength(1);
++  });
++
++  it.each(IMPORT_PATHS)("does not bring back an update request that was answered here (%s)", (path) => {
+     const { second, file } = fileWithAnAnsweredRequest(path);
++    expect(second.requested()).toEqual([]);
+     expectNothingWrittenAgain(second, file);
++    expect(second.requested()).toEqual([]);
+   });
+ });
+ 
