@@ -10,7 +10,7 @@ import { drawnByPlace, finalizeDiagramKeys } from "./finalize-drawings.js";
 import { firstVersion } from "./first-versions.js";
 import { leftActive } from "./knowledge-forks.js";
 import { hydrateRow } from "./project-data-spill.js";
-import { sessionParts } from "./session-content.js";
+import { listedOrigins, sessionParts } from "./session-content.js";
 import { rankSuccessor } from "./version-rank.js";
 
 type FileTables = Readonly<Record<ProjectDataCarriedTable, readonly ProjectDataRow[]>>;
@@ -31,10 +31,10 @@ export function rowsBy(rows: readonly ProjectDataRow[], column: string): Map<str
 export function filePartsOf(tables: FileTables): (session: ProjectDataRow) => string {
   const drawings = rowsBy(tables.session_diagrams, "session_id");
   const decisions = rowsBy(tables.session_decisions, "session_id");
-  return ({ id, idempotency_key: madeUnder }) =>
+  return (session) =>
     sessionParts(
-      drawnByPlace(String(madeUnder), (drawings.get(String(id)) ?? []).map(hydrateRow)),
-      decisions.get(String(id)) ?? [],
+      drawnByPlace(String(session.idempotency_key), (drawings.get(String(session.id)) ?? []).map(hydrateRow)),
+      listedOrigins(session, decisions.get(String(session.id)) ?? []),
     );
 }
 

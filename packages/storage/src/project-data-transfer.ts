@@ -62,6 +62,7 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import { DecisionOrigins } from "./project-data-decision-origins.js";
 import { applyDiagramSets, NO_DIAGRAM_SETS, DiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -100,7 +101,6 @@ import {
 } from "./project-data-item-sets.js";
 import { countFileRows, filePartsOf, maskedRowsOf, rowsBy } from "./project-data-file-versions.js";
 import { finalizeDiagramKeys } from "./finalize-drawings.js";
-import { listedOrigins } from "./session-content.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
@@ -302,7 +302,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
 const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
-const DRAWING_REFUSED_REASON = "這筆工作紀錄有一張圖無法匯入，整筆保留本機內容。";
+const PART_REFUSED_REASON = "這筆工作紀錄有一張圖、一個決策或一個未結項無法匯入，整筆不匯入：";
 const OTHER_OWNER_REASON = "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。";
 /**
  * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number and an
@@ -1606,6 +1606,8 @@ interface RowRules {
   masked: boolean;
   /** The drawings the Sessions were finalized with, which are part of what they say. */
   drawings: DiagramSets;
+  /** Whether a person is asked who made a decision the Session lists. */
+  originAsked: boolean;
   /** Whether the row comes with its Session, whatever its own counts say. */
   taken: boolean;
   mergeRequest: RequestMerge;
@@ -1668,9 +1670,11 @@ function planSameContent(
   table: VersionedTable,
   current: ProjectDataRow,
   row: ProjectDataRow,
-  { strategy, followsSession, citations, addPlan }: RowRules,
+  { strategy, followsSession, citations, originAsked, addPlan }: RowRules,
 ): void {
   const next = joinedAlike(table, current, row);
+  // To join the counts is to have seen the other copy, and nobody has chosen between the makers of a decision yet.
+  if (originAsked) next[VERSION_COLUMN] = current[VERSION_COLUMN]!;
   // An item closed by leaving its list says so by both of its times, which therefore come from one copy.
   if (table === "outstanding_items" && laterTimestamp(current.updated_at, row.updated_at)) takeStatus(row, next);
   for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])]) next[column] = row[column] ?? null;
@@ -2029,6 +2033,7 @@ class ImportPlanner {
   private readonly joinedVersions = perTable(() => new Map<string, string>());
 
   private decisionSets = emptyDecisionSets();
+  private readonly origins: DecisionOrigins;
   private readonly drawings: DiagramSets;
   private diagramSets = NO_DIAGRAM_SETS;
   private itemSets = emptyItemSets();
@@ -2037,8 +2042,6 @@ class ImportPlanner {
 
   private author: string | undefined;
   private fileCorrections: ReadonlySet<string> | undefined;
-  private decisionsHere: ReadonlyMap<string, readonly ProjectDataRow[]> | undefined;
-  private decisionsInFile: ReadonlyMap<string, ProjectDataRow> | undefined;
   private writtenSessions: ReadonlyMap<string, ProjectDataRow> | undefined;
 
   /** `held` are the items of the groups this plan leaves as they are here, with their history (`importForks`). */
@@ -2046,8 +2049,8 @@ class ImportPlanner {
     private readonly db: DatabaseSync,
     private readonly validated: ValidatedProjectDataImport,
     private readonly held: ReadonlySet<string>,
-    /** Sessions left as they are here: the file has a drawing of theirs that is not taken in. */
-    private readonly heldSessions: ReadonlySet<string>,
+    /** Sessions left as they are here, with why a part the file has of theirs is not taken in (`cutSessions`). */
+    private readonly heldSessions: ReadonlyMap<string, string>,
   ) {
     const { input } = validated;
     this.strategy = input.strategy ?? "merge";
@@ -2055,9 +2058,15 @@ class ImportPlanner {
     this.existingIds = perTable((table) => getRows(db, table));
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
+    this.origins = new DecisionOrigins(
+      db,
+      this.file.rows,
+      this.existingRowsById.sessions,
+      (row) => this.strategy === "newer-wins" && !this.file.isMasked("session_decisions", row),
+    );
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
       partsOf: filePartsOf(input.bundle.tables),
-      decisionsOf: (sessionId) => this.decisionsAfter(sessionId),
+      originsOf: (sessionId) => this.origins.merged(sessionId),
       asImported: (row) => importedForm("session_diagrams", row).row,
     });
     this.mergeRequest = requestMerge(this.existingRowsById, this.file.rows);
@@ -2081,7 +2090,7 @@ class ImportPlanner {
     for (const table of TABLE_ORDER) if (table !== "projects") this.planTable(table);
     // Each plan holds more Sessions than the one before, and a held one is not written, so this ends.
     const cut = this.cutSessions();
-    if (cut.length > 0) return makePlan(this.db, this.validated, this.held, new Set([...this.heldSessions, ...cut]));
+    if (cut.length > 0) return makePlan(this.db, this.validated, this.held, new Map([...this.heldSessions, ...cut]));
 
     // Before the convention limit: a mark the tail withdraws gives its place back, or takes none.
     const tail = planKnowledgeTail(this.db, this.rows, this.existingRowsById.knowledge, this.held.size === 0);
@@ -2270,89 +2279,74 @@ class ImportPlanner {
     if (table === "session_decisions") this.settleOrigins();
   }
 
-  /** The Sessions the file's copy would replace without one of the drawings it was finalized with. */
-  private cutSessions(): string[] {
-    const refusedIds = new Set(
-      this.rows.session_diagrams.flatMap(({ row, disposition }) => (disposition === "conflict" ? [row.id] : [])),
-    );
-    const missing = this.file.missingParents.flatMap(({ table, row }) => (table === "session_diagrams" ? [row] : []));
-    const refused = [...missing, ...this.file.rows.session_diagrams.filter(({ id }) => refusedIds.has(id))];
-    if (refused.length === 0) return [];
-    // By its key, which names the finalize also where the row names no Session of the file.
-    const keys = new Set(refused.map((row) => String(row.idempotency_key)));
+  /**
+   * The Sessions the import would write without one of the drawings, decisions or items the file has for them, with why
+   * it is refused. Their counts would say that this computer has seen what was refused.
+   */
+  private cutSessions(): Array<[string, string]> {
+    const { file, rows } = this;
+    const inFile = new Map(file.rows.sessions.map((row) => [String(row.id), String(row.idempotency_key)]));
+    const cut = new Map<string, string>();
+    // A part may name no Session of the file: a drawing has the key of its finalize, an item leaves a place to fill.
+    const [keys, words] = [new Map<string, string>(), new Map<unknown, string>()];
+    for (const { table, row, reason } of this.refusedParts()) {
+      const owner = String(row[table === "outstanding_items" ? "source_session_id" : "session_id"]);
+      if (inFile.has(owner)) cut.set(owner, reason);
+      else if (table === "session_diagrams") keys.set(String(row.idempotency_key), reason);
+      else if (table === "outstanding_items") words.set(hydrateRow(row).text, reason);
+    }
+    for (const { row } of this.itemSets.create) {
+      const reason = words.get(row.text);
+      if (reason !== undefined) cut.set(String(row.source_session_id), reason);
+    }
+    for (const [id, madeUnder] of keys.size > 0 ? inFile : []) {
+      const key = finalizeDiagramKeys(madeUnder).find((place) => keys.has(place));
+      if (key !== undefined) cut.set(id, keys.get(key)!);
+    }
     const written = new Set(
-      this.rows.sessions.flatMap(({ row, disposition }) => (disposition === "update" ? [String(row.id)] : [])),
+      rows.sessions.flatMap(({ row, disposition }) =>
+        disposition === "add" || disposition === "update" ? [String(row.id)] : [],
+      ),
     );
-    return this.file.rows.sessions.flatMap(({ id, idempotency_key: madeUnder }) =>
-      written.has(String(id)) && finalizeDiagramKeys(String(madeUnder)).some((key) => keys.has(key))
-        ? [String(id)]
-        : [],
-    );
+    return [...cut].filter(([id]) => written.has(id));
   }
 
-  private localDecisions(): ReadonlyMap<string, readonly ProjectDataRow[]> {
-    this.decisionsHere ??= rowsBy(
-      this.db
-        .prepare(
-          `SELECT id, session_id, position, origin, retired_at, vv FROM session_decisions
-            WHERE session_id IN (SELECT value FROM json_each(?))`,
-        )
-        .all(JSON.stringify(this.file.rows.sessions.map(({ id }) => id))) as ProjectDataRow[],
-      "session_id",
-    );
-    return this.decisionsHere;
-  }
-
-  /** The decisions of a Session here, each made by whom the file says where its copy is newer (`verdictOf`). */
-  private decisionsAfter(sessionId: string): ProjectDataRow[] {
-    const inFile = (this.decisionsInFile ??= new Map(
-      this.file.rows.session_decisions.map((row) => [String(row.id), row]),
-    ));
-    return (this.localDecisions().get(sessionId) ?? []).map((here) => {
-      const row = inFile.get(String(here.id));
-      const taken =
-        row &&
-        this.strategy === "newer-wins" &&
-        !this.file.isMasked("session_decisions", row) &&
-        standingOf(String(row.vv), String(here.vv)) === "newer";
-      return taken ? { ...here, origin: row.origin! } : here;
-    });
+  /** What the file has of a Session and the import refuses, but for what was deleted here with its own Session. */
+  private refusedParts(): MissingParentRow[] {
+    const tables = ["session_diagrams", "session_decisions", "outstanding_items"] as const;
+    return [
+      ...this.file.missingParents.filter(({ table }) => tables.some((part) => part === table)),
+      ...tables.flatMap((table) =>
+        this.rows[table].flatMap(({ row, disposition, category, reason }) =>
+          disposition === "conflict" && category !== "deleted" && !NON_BLOCKING_CONFLICTS.has(category!)
+            ? [{ table, row, reason: reason ?? "" }]
+            : [],
+        ),
+      ),
+    ];
   }
 
   /**
    * Who made the decisions a Session lists is part of what it says, and each decision is merged by its own counts. Where
-   * that leaves another list than the Session has that stays or comes, the Session was changed here once more.
+   * that leaves another list than the Session has that stays or comes, the Session was changed here once more; not while
+   * a person is asked about one of them, as nothing is chosen before the answer.
    */
   private settleOrigins(): void {
-    const { rows, file, decisionSets } = this;
-    const refused = new Set(
-      rows.session_decisions.flatMap(({ row, disposition, category }) =>
-        disposition === "conflict" && !DECIDED_BY_PERSON.has(category!) ? [String(row.session_id)] : [],
-      ),
-    );
-    const writes = ({ disposition }: PlannedRow) => disposition === "add" || disposition === "update";
+    const { rows } = this;
+    const { place, removeIds } = this.decisionSets;
+    const sets = { place, removed: new Set(removeIds) };
     const written = rowsBy(
-      rows.session_decisions.filter(writes).map(({ row }) => row),
+      rows.session_decisions.flatMap(({ row, disposition }) =>
+        disposition === "add" || disposition === "update" ? [row] : [],
+      ),
       "session_id",
     );
-    const inFile = rowsBy(file.rows.session_decisions, "session_id");
-    const removed = new Set(decisionSets.removeIds);
     for (const { row: session, disposition } of rows.sessions) {
       const id = String(session.id);
-      const [stored, comes] = [this.stored("sessions", session), written.get(id) ?? []];
-      const local = this.localDecisions().get(id) ?? [];
-      if (!stored || !hasVersion(stored) || refused.has(id) || local.length + comes.length === 0) continue;
+      const stored = this.stored("sessions", session);
+      if (!stored || !hasVersion(stored) || this.origins.isAsked(id)) continue;
       const taken = disposition === "update";
-      const after = new Map(
-        [...local, ...comes]
-          .filter((row) => !removed.has(String(row.id)))
-          .map((row) => {
-            const place = decisionSets.place.get(String(row.id));
-            return [String(row.id), place ? { ...row, position: place.position, retired_at: place.retiredAt } : row];
-          }),
-      );
-      const expected = listedOrigins(taken ? (inFile.get(id) ?? []) : local);
-      if (JSON.stringify(listedOrigins([...after.values()])) === JSON.stringify(expected)) continue;
+      if (!this.origins.changedBy(taken ? session : stored, written.get(id) ?? [], sets, taken)) continue;
       if (taken) session.vv = this.countedHere(String(session.vv));
       else this.joinedVersions.sessions.set(id, this.countedHere(this.joinedVersions.sessions.get(id) ?? stored.vv));
     }
@@ -2429,8 +2423,9 @@ class ImportPlanner {
       plan(table, row, "keep");
       return;
     }
-    if (table === "sessions" && this.heldSessions.has(String(row.id))) {
-      plan(table, row, "conflict", DRAWING_REFUSED_REASON, "dependency");
+    const partRefused = table === "sessions" ? this.heldSessions.get(String(row.id)) : undefined;
+    if (partRefused !== undefined) {
+      plan(table, row, "conflict", `${PART_REFUSED_REASON}${partRefused}`, "dependency");
       return;
     }
     const leftOut = heldVerdict(table, row, current, writeOnce, this.held);
@@ -2485,6 +2480,7 @@ class ImportPlanner {
       corrections: () => (this.fileCorrections ??= correctionsInFile(this.validated.input.bundle.tables.work_events)),
       masked: this.file.isMasked(table, row),
       drawings: this.drawings,
+      originAsked: table === "sessions" && this.origins.isAsked(id),
       taken: this.diagramSets.taken.has(id),
       mergeRequest: this.mergeRequest,
     });
@@ -2686,7 +2682,7 @@ function makePlan(
   db: DatabaseSync,
   validated: ValidatedProjectDataImport,
   held: ReadonlySet<string> = NO_IDS,
-  heldSessions: ReadonlySet<string> = NO_IDS,
+  heldSessions: ReadonlyMap<string, string> = new Map(),
 ): TransferPlan {
   return new ImportPlanner(db, validated, held, heldSessions).plan();
 }

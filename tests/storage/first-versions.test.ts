@@ -12,7 +12,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { hideSessionCopies, redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { drawnByPlace } from "../../packages/storage/src/finalize-drawings.js";
-import { sessionParts, storedSessionParts } from "../../packages/storage/src/session-content.js";
+import { listedOrigins, sessionParts, storedSessionParts } from "../../packages/storage/src/session-content.js";
 import { firstVersion } from "../../packages/storage/src/first-versions.js";
 import { verdictOf } from "../../packages/storage/src/project-data-row-verdict.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -285,7 +285,7 @@ describe("what the first count is made from", () => {
         VERSIONED_TABLES.map((table) => [
           table,
           (db.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as ProjectDataRow[]).map((row) =>
-            firstVersion(table, row, table === "sessions" ? storedSessionParts(db, String(row.id)) : undefined),
+            firstVersion(table, row, table === "sessions" ? storedSessionParts(db, String(row.id), row) : undefined),
           ),
         ]),
       );
@@ -376,6 +376,26 @@ describe("a file of a version that did not count", () => {
   );
 
   it.each(IMPORT_PATHS)(
+    "also for an item it left active behind a newer one, which the upgrade archives (%s)",
+    (path) => {
+      let bundle: ProjectDataExport | undefined;
+      const a = upgraded((db) => {
+        const [old, newer] = db.prepare("SELECT id FROM knowledge ORDER BY id LIMIT 2").all();
+        db.prepare("UPDATE knowledge SET status = 'active', project_id = (SELECT min(id) FROM projects)").run();
+        db.prepare("UPDATE knowledge SET supersedes_id = ? WHERE id = ?").run(old!.id!, newer!.id!);
+        bundle = exportOf17(db);
+      });
+      const store = new WorkIntelligenceStore(join(copySample(sampleOf(46)).directory, "new.sqlite"));
+      stores.push(store);
+      importThrough(path, store, bundle!);
+      const items = (db: DatabaseSync) =>
+        db.prepare("SELECT id, status, status_overridden, updated_at, vv FROM knowledge ORDER BY id").all();
+      expect(items(a.db)[0]).toMatchObject({ status: "archived", status_overridden: 0 });
+      expect(items(store.databaseHandle)).toEqual(items(a.db));
+    },
+  );
+
+  it.each(IMPORT_PATHS)(
     "changes nothing where the rows are the ones here, and later changes are known (%s)",
     (path) => {
       let bundle: ProjectDataExport | undefined;
@@ -455,15 +475,15 @@ describe("the first count of a row", () => {
     ).toBe(code());
   });
 
-  it("is another where another made a decision it lists, and not for one it lists no more", () => {
-    const made = (origin: string, retiredAt: string | null = null) =>
-      firstVersion(
-        "sessions",
-        SESSION,
-        sessionParts(drawnByPlace("key", []), [{ position: 0, origin, retired_at: retiredAt }]),
-      );
+  it("is another where another made a decision it lists, and not for a row its summary does not list", () => {
+    const made = (origin: string, { position = 0, retiredAt = null as string | null } = {}) => {
+      const lists = { ...SESSION, work_summary_json: JSON.stringify({ decisions: ["Keep it dry."] }) };
+      const origins = listedOrigins(lists, [{ position, origin, retired_at: retiredAt }]);
+      return firstVersion("sessions", SESSION, sessionParts(drawnByPlace("key", []), origins));
+    };
     expect(new Set([code(), made("agent"), made("user")]).size).toBe(3);
-    expect(made("user", "2026-01-01T00:00:00.000Z")).toBe(code());
+    expect(made("user", { retiredAt: "2026-01-01T00:00:00.000Z" })).toBe(code());
+    expect(made("user", { position: 1 })).toBe(code());
   });
 
   it("is that of the pair, whatever ID each computer gave the link", () => {

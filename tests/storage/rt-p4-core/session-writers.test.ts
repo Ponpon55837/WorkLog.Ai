@@ -208,7 +208,7 @@ describe("a Session of which a decision is asked about", () => {
     expect(conflicts(bring(a, fileOf(b)))).toEqual(["session_decisions:both_changed"]);
     return [a, b];
   };
-  it.fails("M: comes to rest", () => {
+  it("M: comes to rest", () => {
     const [a, b] = apart();
     for (let time = 0; time < 2; time += 1)
       for (const [from, to] of [
@@ -221,7 +221,7 @@ describe("a Session of which a decision is asked about", () => {
     bring(a, fileOf(b));
     expect([session(a).vv, session(b).vv]).toEqual([ofA, ofB]);
   });
-  it.fails("M: is not asked about itself where B alone wrote another title", () => {
+  it("M: is not asked about itself where B alone wrote another title", () => {
     const [a, b] = apart();
     b.store.updateSessionTitle({ sessionId: String(session(b).id), title: "By B" });
     expect(conflicts(bring(b, fileOf(a)))).toEqual(["session_decisions:both_changed"]);

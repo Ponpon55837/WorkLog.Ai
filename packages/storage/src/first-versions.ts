@@ -135,7 +135,7 @@ export function writeFirstVersions(db: DatabaseSync, table: VersionedTable): voi
   for (;;) {
     const rows = read.all(at, ROWS_AT_ONCE) as Array<ProjectDataRow & { at: number }>;
     for (const row of rows) {
-      const parts = table === "sessions" ? storedSessionParts(db, String(row.id)) : undefined;
+      const parts = table === "sessions" ? storedSessionParts(db, String(row.id), row) : undefined;
       write.run(firstVersion(table, row, parts), row.at);
     }
     if (rows.length < ROWS_AT_ONCE) return;

@@ -1,5 +1,4 @@
-// What the red team found in the drawings of a finalize, each as its shortest history. All hold now but
-// the one with `it.fails`.
+// What the red team found in the drawings of a finalize, each as its shortest history. All hold now.
 import { afterAll, describe, expect, it } from "vitest";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
 import {
@@ -150,7 +149,7 @@ describe("a Session of which a drawing is refused", () => {
     expect(told.length > 0 || shown(b).join() === "two").toBe(true);
   });
 
-  it.fails.each(["project_id", "session_id"])("M: nor where it is new here, named by %s", (column) => {
+  it.each(["project_id", "session_id"])("M: nor where it is new here, named by %s", (column) => {
     const [b] = pair("two");
     const file = fileOf(b);
     for (const drawing of file.tables.session_diagrams) drawing[column] = "none";
