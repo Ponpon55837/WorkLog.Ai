@@ -370,7 +370,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   /** The history could not be read, which says nothing about whether the record exists. */
   const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
   const candidates = candidatePages.items;
-  /** The lists as the server answered them, for the count of everything that waits (`waitingKnowledge`). */
   const candidatesHasMore = computed(() => candidatePages.hasMore.value);
   const candidatesLoadingMore = computed(() => candidatePages.loading.value);
   const candidatesMoreError = computed(() => candidatePages.error.value);

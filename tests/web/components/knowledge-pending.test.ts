@@ -7,10 +7,11 @@ import type {
   KnowledgeRecord,
   ProjectRecord,
   SessionDecisionRecord,
-  WaitingListCount,
+  WaitingList,
 } from "@work-intelligence/core";
 import KnowledgePending from "../../../apps/web/src/components/domain/KnowledgePending.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+import { formatDate } from "../../../apps/web/src/utils/format.js";
 
 const decisions = ref<SessionDecisionRecord[]>([]);
 const decisionsLoaded = ref(true);
@@ -22,7 +23,7 @@ const staleKnowledgeTotal = ref(0);
 const reviewedKnowledgeLoaded = ref(true);
 const reviewedKnowledgeError = ref("");
 const filter = ref("pending");
-const tabLists = ref<Record<"decisions" | "candidates" | "stale", WaitingListCount>>();
+const tabLists = ref<Record<"decisions" | "candidates" | "stale", WaitingList>>();
 const tabListed = ref<number>();
 const overturn = vi.fn();
 /** SSR cannot click, so the button stub hands each listener to the test under its label. */
@@ -222,19 +223,48 @@ beforeEach(() => {
 });
 
 describe("KnowledgePending", () => {
-  it("says beside a list how many of it are put away, and nothing when none is", async () => {
+  it("marks each row put away and says beside its list how many are, of the one answer of the server", async () => {
+    decisions.value = [decision("d1", "Keep the gate"), decision("d2", "Move the gate")];
     staleKnowledge.value = [{ id: "k1", projectId: "project-1", kind: "gotcha", title: "Rule" } as KnowledgeRecord];
     staleKnowledgeTotal.value = 1;
-    const none = { listed: 2, putAway: 0 };
+    const none = { listed: 2, putAway: [] };
+    const marks = (html: string) =>
+      [
+        ...html.matchAll(
+          /data-pending-key="([^"]+)"(?:(?!data-pending-key).)*?data-testid="pending-put-away"[^>]*>(.*?)<\/span>/gs,
+        ),
+      ].map(([, key, inside]) => [key, inside!.replace(/<[^>]*>/g, "").trim()]);
     tabLists.value = { decisions: none, candidates: none, stale: none };
-    expect(await render()).not.toContain("pending__away");
+    const before = await render();
+    expect(before).not.toContain("pending__away");
+    expect(marks(before)).toEqual([]);
 
-    tabLists.value = { decisions: { listed: 4, putAway: 2 }, candidates: none, stale: { listed: 1, putAway: 1 } };
-    const said = [...(await render()).matchAll(/class="pending__away"[^>]*>([^<]*)</g)].map((match) => match[1]);
-    expect(said).toEqual([t("knowledge.alsoPutAway", { count: 2 }), t("knowledge.alsoPutAway", { count: 1 })]);
+    const until = "2031-03-11T12:00:00.000Z";
+    tabLists.value = {
+      // The last one is not among the rows read so far, and is counted all the same.
+      decisions: {
+        listed: 300,
+        putAway: [
+          { id: "d2", state: "snoozed", snoozedUntil: until },
+          { id: "not-loaded", state: "hidden" },
+        ],
+      },
+      candidates: none,
+      stale: { listed: 1, putAway: [{ id: "k1", state: "hidden" }] },
+    };
+    const html = await render();
+    const said = [...html.matchAll(/class="pending__away"[^>]*>([^<]*)</g)].map((match) => match[1]);
+    expect(said).toEqual([t("knowledge.putAwayOfThese", { count: 2 }), t("knowledge.putAwayOfThese", { count: 1 })]);
+    expect(marks(html)).toEqual([
+      ["decision:d2", t("status.snoozed")],
+      ["stale:k1", t("status.hidden")],
+    ]);
+    expect(html).toContain(t("attention.until", { date: formatDate(until) }));
 
     filter.value = "agent";
-    expect(await render()).not.toContain("pending__away");
+    const agent = await render();
+    expect(agent).not.toContain("pending__away");
+    expect(marks(agent)).toEqual([]);
   });
 
   it("numbers a record among everything listed, put away or not", async () => {

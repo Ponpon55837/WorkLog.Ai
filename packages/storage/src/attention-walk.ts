@@ -25,6 +25,7 @@ import {
   type AttentionPage,
   type AttentionPreference,
   type AttentionQuery,
+  type PutAwayRecord,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import {
@@ -204,12 +205,6 @@ interface WalkConstants {
   readonly counts: AttentionCounts;
 }
 
-interface PutAwaySource {
-  readonly sourceId: string;
-  /** When its snooze ends; none for one that is hidden. */
-  readonly until?: string;
-}
-
 /** What one attempt at a page is given: the kinds left out, and what the caller already holds of the snapshot. */
 interface Known extends Required<Pick<AttentionScope, "failed">>, Pick<AttentionScope, "forks"> {
   readonly revision: number;
@@ -379,10 +374,10 @@ class AttentionReading {
     });
   }
 
-  public sourcesPutAway(): PutAwaySource[] {
-    return [...this.everythingPutAway()].map(([id, { sourceId }]) => {
-      const choice = this.choices.get(id)!;
-      return { sourceId, ...(choice.state === "snoozed" ? { until: choice.snoozed_until! } : {}) };
+  public recordsPutAway(): PutAwayRecord[] {
+    return [...this.everythingPutAway()].map(([item, { sourceId: id }]) => {
+      const { state, snoozed_until: until } = this.choices.get(item)!;
+      return state === "snoozed" ? { id, state, snoozedUntil: until! } : { id, state: "hidden" };
     });
   }
 
@@ -498,7 +493,7 @@ class AttentionReading {
 
 export class AttentionWalk {
   private readonly forks: DataRevisionCache<UndecidedFork[]>;
-  private readonly away: DataRevisionCache<PutAwaySource[]>;
+  private readonly away: DataRevisionCache<PutAwayRecord[]>;
   /** Of the walk read last. */
   private last?: { readonly of: string; readonly constants: WalkConstants };
 
@@ -546,10 +541,10 @@ export class AttentionWalk {
   }
 
   /**
-   * The sources of the reminders of `kind` that are put away now. The caller's transaction has the snapshot. Until the
+   * The records the reminders of `kind` that are put away now are about. The caller's transaction has the snapshot. Until the
    * next write only the end of a snooze changes them, so what each is about is compared once per data revision.
    */
-  public putAway(kind: AttentionKind, projectId?: string): string[] {
+  public putAway(kind: AttentionKind, projectId?: string): PutAwayRecord[] {
     const query = { kind, projectId };
     const asOf = this.limits.now();
     const away = this.away.get(JSON.stringify([kind, projectId]), () => {
@@ -559,9 +554,9 @@ export class AttentionWalk {
         revision: currentDataRevision(this.db),
         asOf,
       };
-      return new AttentionReading(this.db, this.dependencies, query, known, this.limits).sourcesPutAway();
+      return new AttentionReading(this.db, this.dependencies, query, known, this.limits).recordsPutAway();
     });
-    return away.flatMap(({ sourceId, until }) => (until === undefined || until > asOf ? [sourceId] : []));
+    return away.filter(({ snoozedUntil: until }) => until === undefined || until > asOf);
   }
 
   /** The undecided forks: finding them walks every replacement, and pages follow each other at one revision. */

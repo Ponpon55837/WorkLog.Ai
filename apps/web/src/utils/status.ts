@@ -1,5 +1,6 @@
 import {
   PhArchive,
+  PhBellZ,
   PhBookOpen,
   PhPushPinSimple,
   PhCheck,
@@ -7,6 +8,7 @@ import {
   PhCheckCircle,
   PhCircleDashed,
   PhDesktop,
+  PhEyeSlash,
   PhMinusCircle,
   PhProhibit,
   PhXCircle,
@@ -45,6 +47,7 @@ import type {
   OutstandingItemStatus,
   OutstandingCleanupRequestStatus,
   ProjectStatus,
+  PutAwayRecord,
   ReportSynthesisRequest,
   ReportVerificationStatus,
   SessionDecisionRecord,
@@ -441,6 +444,12 @@ export function decisionVerdictKind(status: SessionDecisionRecord["reviewStatus"
   if (status === "pending") return "confirmed";
   return status === "rejected" ? "overturned" : status;
 }
+
+/** The mark of a listed record whose reminder is put away. */
+export const putAwayVisual: Record<PutAwayRecord["state"], StatusVisual> = {
+  snoozed: visual("neutral", PhBellZ, "status.snoozed"),
+  hidden: visual("neutral", PhEyeSlash, "status.hidden"),
+};
 
 export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVisual> = {
   pending: visual("attention", PhCircleDashed, "outstanding.notDone"),

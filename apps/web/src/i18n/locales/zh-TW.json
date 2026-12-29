@@ -780,7 +780,7 @@
     "pendingTab": "待確認",
     "pendingDecisionsGroup": "等你確認的決策",
     "pendingStaleGroup": "知識可能過時",
-    "alsoPutAway": "另有 {count} 項已收起",
+    "putAwayOfThese": "其中 {count} 項已收起",
     "pendingCandidatesGroup": "知識候選",
     "reviewedDecisionsGroup": "決策",
     "reviewedKnowledgeGroup": "知識",
@@ -1911,6 +1911,8 @@
     "worklogAi12MinutesAgo": "WorkLog.Ai · 12 分鐘前"
   },
   "status": {
+    "snoozed": "已延後",
+    "hidden": "已隱藏",
     "decisionOverturned": "已推翻",
     "accepted": "已接受",
     "active": "使用中",

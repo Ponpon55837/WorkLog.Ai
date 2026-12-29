@@ -98,9 +98,12 @@ describe("work knowledge pending store", () => {
   const waiting = (total: number, putAway = 0) => ({
     outcome: "waiting_knowledge",
     total,
-    decisions: { listed: total, putAway },
-    candidates: { listed: 2, putAway: 0 },
-    stale: { listed: 1, putAway: 0 },
+    decisions: {
+      listed: total,
+      putAway: Array.from({ length: putAway }, (_, n) => ({ id: `d${n}`, state: "hidden" })),
+    },
+    candidates: { listed: 2, putAway: [] },
+    stale: { listed: 1, putAway: [] },
   });
 
   it("gives the navigation every project's number and the tab the same one until a project is chosen", async () => {
@@ -119,7 +122,7 @@ describe("work knowledge pending store", () => {
     store.tabProjectId = "project-1";
     await vi.waitFor(() => expect(store.tabTotal).toBe(4));
     expect(store.pendingTotal).toBe(13);
-    expect(store.tabLists?.decisions).toEqual({ listed: 4, putAway: 3 });
+    expect(store.tabLists?.decisions.putAway).toHaveLength(3);
     // The reader steps through what is put away too: 4 + 2 + 1.
     expect(store.tabListed).toBe(7);
   });
@@ -135,7 +138,7 @@ describe("work knowledge pending store", () => {
   it("knows the lists that are counted while the total is not", async () => {
     harness.setResponder(() => ({ ...waiting(5, 2), total: undefined, stale: undefined }));
     const store = useWorkKnowledgePendingStore();
-    await vi.waitFor(() => expect(store.tabLists?.decisions.putAway).toBe(2));
+    await vi.waitFor(() => expect(store.tabLists?.decisions.putAway).toHaveLength(2));
     expect(store.pendingTotal).toBeUndefined();
     expect(store.tabListed).toBeUndefined();
   });

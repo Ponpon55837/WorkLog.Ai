@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AttentionItem } from "../../packages/core/src/index.js";
+import type { AttentionItem, PutAwayRecord, WaitingList } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyReminder } from "../helpers/attention-pages.js";
@@ -104,31 +104,55 @@ function choose(item: AttentionItem, action: "hide" | "snooze" | "restore"): voi
   });
 }
 
-/** What the lists of the tab hold, read page by page, without the records whose reminder the list of those put away has. */
+/** What the lists of the tab hold, read page by page, and which of it the list of what is put away has, with its state. */
 function told(projectId?: string) {
   const projectRoot = [first, second].find(({ id }) => id === projectId)?.root;
-  const away = new Set(everyReminder(store, { projectId, view: "suppressed" }).map(({ sourceId }) => sourceId));
-  const count = (ids: readonly string[]) => ({
+  const away = new Map(
+    everyReminder(store, { projectId, view: "suppressed" }).map(({ sourceId: id, preference }) => {
+      const { state, snoozedUntil } = preference!;
+      return [id, { id, state, ...(snoozedUntil ? { snoozedUntil } : {}) }];
+    }),
+  );
+  const list = (ids: readonly string[]) => ({
     listed: ids.length,
-    putAway: ids.filter((id) => away.has(id)).length,
+    putAway: ids.flatMap((id) => away.get(id) ?? []).sort(byId),
   });
   const decisions = store.listSessionDecisions({ projectRoot, limit: 200 });
   const candidates = store.listKnowledgeCandidates({ projectRoot, limit: 200 });
   const stale = store.searchKnowledge({ projectId, status: "active", possiblyStale: true, pageSize: 200 });
   if (!("items" in decisions && "items" in candidates && "items" in stale)) throw new Error("Expected the lists.");
   const lists = {
-    decisions: count(decisions.items.map(({ id }) => id)),
-    candidates: count(candidates.items.map(({ id }) => id)),
-    stale: count(stale.items.map(({ id }) => id)),
+    decisions: list(decisions.items.map(({ id }) => id)),
+    candidates: list(candidates.items.map(({ id }) => id)),
+    stale: list(stale.items.map(({ id }) => id)),
   };
-  const total = Object.values(lists).reduce((sum, { listed, putAway }) => sum + listed - putAway, 0);
+  const total = Object.values(lists).reduce((sum, { listed, putAway }) => sum + listed - putAway.length, 0);
   return { outcome: "waiting_knowledge", total, ...lists };
 }
 
-function expectAsTold(): void {
-  for (const projectId of [undefined, first.id, second.id])
-    expect(store.getWaitingKnowledge(projectId)).toEqual(told(projectId));
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+
+/** The answer, with what is put away in the order of `told`. */
+function answered(projectId?: string) {
+  const answer = store.getWaitingKnowledge(projectId);
+  if (answer.outcome === "skipped") throw new Error("Expected a tracked project.");
+  const ordered = ({ listed, putAway }: WaitingList) => ({ listed, putAway: [...putAway].sort(byId) });
+  const { decisions, candidates, stale } = answer;
+  return {
+    ...answer,
+    decisions: ordered(decisions),
+    candidates: ordered(candidates),
+    ...(stale ? { stale: ordered(stale) } : {}),
+  };
 }
+
+function expectAsTold(): void {
+  for (const projectId of [undefined, first.id, second.id]) expect(answered(projectId)).toEqual(told(projectId));
+}
+
+/** Any `count` records put away. */
+const some = (count: number): PutAwayRecord[] =>
+  Array.from({ length: count }, () => expect.anything() as PutAwayRecord);
 
 const reminders = (kind: AttentionItem["kind"], projectId?: string) => everyReminder(store, { kind, projectId });
 
@@ -155,9 +179,9 @@ describe("what waits in 工作知識", () => {
     expect(store.getWaitingKnowledge()).toEqual({
       outcome: "waiting_knowledge",
       total: 20,
-      decisions: { listed: 8, putAway: 0 },
-      candidates: { listed: 4, putAway: 0 },
-      stale: { listed: 8, putAway: 0 },
+      decisions: { listed: 8, putAway: [] },
+      candidates: { listed: 4, putAway: [] },
+      stale: { listed: 8, putAway: [] },
     });
     expectAsTold();
 
@@ -170,10 +194,13 @@ describe("what waits in 工作知識", () => {
       );
     expect(store.getWaitingKnowledge()).toMatchObject({
       total: 16,
-      decisions: { listed: 8, putAway: 2 },
-      stale: { listed: 8, putAway: 2 },
+      decisions: { listed: 8, putAway: some(2) },
+      stale: { listed: 8, putAway: some(2) },
     });
-    expect(store.getWaitingKnowledge(second.id)).toMatchObject({ total: 9, decisions: { listed: 4, putAway: 1 } });
+    expect(store.getWaitingKnowledge(second.id)).toMatchObject({
+      total: 9,
+      decisions: { listed: 4, putAway: some(1) },
+    });
     expectAsTold();
   });
 
@@ -187,10 +214,10 @@ describe("what waits in 工作知識", () => {
 
     // Another Session changes what the hidden rule covers.
     finalize(first, "again", { files: ["src/a.ts", "src/b.ts"] });
-    expect(store.getWaitingKnowledge()).toMatchObject({ total: 18, stale: { listed: 8, putAway: 0 } });
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 18, stale: { listed: 8, putAway: [] } });
     expectAsTold();
     vi.setSystemTime(Date.now() + WEEK);
-    expect(store.getWaitingKnowledge()).toMatchObject({ total: 19, decisions: { listed: 8, putAway: 1 } });
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 19, decisions: { listed: 8, putAway: some(1) } });
     expectAsTold();
     choose(everyReminder(store, { view: "suppressed", kind: "decision" })[0]!, "restore");
     expect(store.getWaitingKnowledge()).toMatchObject({ total: 20 });
@@ -202,7 +229,7 @@ describe("what waits in 工作知識", () => {
     const fork = reminders("knowledge", first.id).find((item) => item.reason === "forked")!;
     expect(fork.sourceId).toBe(forked);
     choose(fork, "hide");
-    expect(store.getWaitingKnowledge()).toMatchObject({ total: 20, stale: { listed: 8, putAway: 0 } });
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 20, stale: { listed: 8, putAway: [] } });
     // In doubt itself: the fork has its one reminder, which is put away.
     store.databaseHandle.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(forked);
     finalize(first, "doubt", { against: [forked] });
@@ -215,7 +242,7 @@ describe("what waits in 工作知識", () => {
       decisionId: answered.sourceId,
       reviewStatus: "confirmed",
     });
-    expect(store.getWaitingKnowledge(second.id)).toMatchObject({ decisions: { listed: 3, putAway: 0 } });
+    expect(store.getWaitingKnowledge(second.id)).toMatchObject({ decisions: { listed: 3, putAway: [] } });
     expectAsTold();
     const session = reminders("decision", first.id)[0]!;
     choose(session, "hide");
@@ -231,8 +258,8 @@ describe("what waits in 工作知識", () => {
     const answer = store.getWaitingKnowledge();
     expect(answer).toEqual({
       outcome: "waiting_knowledge",
-      decisions: { listed: 8, putAway: 0 },
-      candidates: { listed: 4, putAway: 0 },
+      decisions: { listed: 8, putAway: [] },
+      candidates: { listed: 4, putAway: [] },
     });
     tellAgain();
     expect(store.getWaitingKnowledge()).toMatchObject({ total: 20 });
@@ -245,11 +272,11 @@ describe("what waits in 工作知識", () => {
     const before = read();
     const again = read();
     expect(again.value).toEqual(before.value);
-    expect(again.value).toMatchObject({ total: 19, decisions: { putAway: 1 } });
+    expect(again.value).toMatchObject({ total: 19, decisions: { putAway: some(1) } });
     expect(again.totals.rows).toBeLessThan(before.totals.rows);
 
     vi.setSystemTime(Date.now() + WEEK);
-    expect(read().value).toMatchObject({ total: 20, decisions: { putAway: 0 } });
+    expect(read().value).toMatchObject({ total: 20, decisions: { putAway: [] } });
     expectAsTold();
   });
 
@@ -263,7 +290,7 @@ describe("what waits in 工作知識", () => {
       choose(item, "hide");
       if ([1, 50, 51, 120].includes(index + 1)) read[index + 1] = rows();
     }
-    expect(store.getWaitingKnowledge()).toMatchObject({ total: 0, decisions: { listed: 120, putAway: 120 } });
+    expect(store.getWaitingKnowledge()).toMatchObject({ total: 0, decisions: { listed: 120, putAway: some(120) } });
     const each = (read[120]! - read[1]!) / 119;
     expect(read[50]! - read[1]!).toBe(49 * each);
     expect(read[51]! - read[50]!).toBe(each);

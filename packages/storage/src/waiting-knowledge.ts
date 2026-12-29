@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { AttentionKind, WaitingKnowledgeResult, WaitingListCount } from "@work-intelligence/core";
+import type { AttentionKind, PutAwayRecord, WaitingKnowledgeResult, WaitingList } from "@work-intelligence/core";
 import { countCandidates } from "./knowledge-candidate-pages.js";
 import type { KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -7,8 +7,8 @@ import { runReadTransaction } from "./sqlite-transaction.js";
 export interface WaitingKnowledgeDependencies {
   doubt: KnowledgeDoubtReader;
   countPendingDecisions(projectId?: string): number;
-  /** The sources of the reminders of a kind that are put away now. */
-  putAway(kind: AttentionKind, projectId?: string): string[];
+  /** The records a reminder of a kind is about, where it is put away now. */
+  putAway(kind: AttentionKind, projectId?: string): PutAwayRecord[];
 }
 
 /**
@@ -24,9 +24,9 @@ export function readWaitingKnowledge(
   projectId?: string,
 ): Exclude<WaitingKnowledgeResult, { outcome: "skipped" }> {
   return runReadTransaction(db, () => {
-    const decisions = { listed: countPendingDecisions(projectId), putAway: putAway("decision", projectId).length };
-    const candidates = { listed: countCandidates(db, { projectId, status: "proposed" }), putAway: 0 };
-    const stale = staleCount(doubt, putAway, projectId);
+    const decisions = { listed: countPendingDecisions(projectId), putAway: putAway("decision", projectId) };
+    const candidates = { listed: countCandidates(db, { projectId, status: "proposed" }), putAway: [] };
+    const stale = staleList(doubt, putAway, projectId);
     return {
       outcome: "waiting_knowledge",
       ...(stale ? { total: waiting(decisions) + waiting(candidates) + waiting(stale) } : {}),
@@ -37,18 +37,18 @@ export function readWaitingKnowledge(
   });
 }
 
-function waiting({ listed, putAway }: WaitingListCount): number {
-  return listed - putAway;
+function waiting({ listed, putAway }: WaitingList): number {
+  return listed - putAway.length;
 }
 
 /** A reminder about Knowledge can also be about a fork, whose item need not be in doubt. */
-function staleCount(
+function staleList(
   doubt: KnowledgeDoubtReader,
   putAway: WaitingKnowledgeDependencies["putAway"],
   projectId?: string,
-): WaitingListCount | undefined {
+): WaitingList | undefined {
   const { answer, pending } = doubt.inDoubt(projectId);
   if (pending) return undefined;
   const listed = new Set(answer);
-  return { listed: listed.size, putAway: putAway("knowledge", projectId).filter((id) => listed.has(id)).length };
+  return { listed: listed.size, putAway: putAway("knowledge", projectId).filter(({ id }) => listed.has(id)) };
 }

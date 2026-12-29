@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, test, type Page } from "@playwright/test";
-import { tt } from "./helpers/i18n.js";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { AttentionItem, AttentionPage, PutAwayRecord, WaitingKnowledgeResult } from "@work-intelligence/core";
+import { textIn, tt } from "./helpers/i18n.js";
 import { seedLongHistory } from "./helpers/long-history.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
@@ -97,7 +98,103 @@ test("the navigation and the tab count the same waiting Knowledge, without what 
   await page.getByRole("button", { name: tt("attention.snooze") }).click();
   await bothSay(listed - 1);
   await expect(rows).toHaveCount(decisions);
-  await expect(heading).toContainText(tt("knowledge.alsoPutAway", { count: 1 }));
+  await expect(heading).toContainText(tt("knowledge.putAwayOfThese", { count: 1 }));
   // The reader still steps through the record that is put away.
   await expect(page.getByText(tt("attention.position", { index: 1, total: listed }), { exact: true })).toBeVisible();
+});
+
+/** Answers a reminder from outside the page. */
+async function answerReminder(request: APIRequestContext, item: AttentionItem, action: "hide" | "snooze" | "restore") {
+  const { projectId, kind, sourceId, sourceRevision, preference } = item;
+  const choice = { projectId, kind, sourceId, sourceRevision, expectedRevision: preference!.revision, action };
+  const saved = await request.patch(`${server.url}/api/attention/preferences`, {
+    headers: { origin: server.url },
+    data: choice,
+  });
+  expect(saved.ok()).toBe(true);
+}
+
+async function remindersOf(request: APIRequestContext, query: string): Promise<AttentionItem[]> {
+  const read = await request.get(`${server.url}/api/attention?projectId=${projectId}&${query}&limit=50`);
+  return ((await read.json()) as AttentionPage).items.flatMap((entry) => ("preview" in entry ? [] : [entry]));
+}
+
+/** The rows marked as put away are those the server says, each heading counts its own, and nothing else is marked. */
+async function expectMarked(page: Page, request: APIRequestContext, counts: { decisions: number; stale: number }) {
+  const answer = (await (await request.get(`${server.url}/api/knowledge/waiting`)).json()) as WaitingKnowledgeResult;
+  if (answer.outcome !== "waiting_knowledge") throw new Error("Expected the counts.");
+  const lists = [
+    { testid: "agent-decision-review", key: "decision", away: answer.decisions.putAway, count: counts.decisions },
+    { testid: "knowledge-stale", key: "stale", away: answer.stale!.putAway, count: counts.stale },
+  ];
+  for (const { testid, key, away, count } of lists) {
+    const section = page.getByTestId(testid);
+    const marked = section.locator("[data-pending-key]").filter({ has: page.getByTestId("pending-put-away") });
+    const said = section.locator(".pending__away");
+    await expect(marked).toHaveCount(count);
+    if (count === 0) await expect(said).toHaveCount(0);
+    else await expect(said).toHaveText(tt("knowledge.putAwayOfThese", { count }));
+    const expected = away.map(({ id, state }: PutAwayRecord) => `${key}:${id} ${tt(`status.${state}`)}`);
+    const shown = await marked.evaluateAll((rows) =>
+      rows.map((row) => {
+        const mark = row.querySelector("[data-testid='pending-put-away']")!;
+        return `${row.getAttribute("data-pending-key")} ${mark.textContent!.trim()}`;
+      }),
+    );
+    expect(shown.sort()).toEqual(expected.sort());
+  }
+}
+
+test("every row put away is marked and counted in its heading, wherever it was answered", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const item of await remindersOf(request, "view=suppressed")) await answerReminder(request, item, "restore");
+  await open(page, "/knowledge/decisions");
+  await expect(page.locator("[data-pending-key^='decision:']").first()).toBeVisible();
+  await expectMarked(page, request, { decisions: 0, stale: 0 });
+
+  // Answered elsewhere: the open page follows.
+  const [first, second] = await remindersOf(request, "kind=decision");
+  const [stale] = await remindersOf(request, "kind=knowledge");
+  await answerReminder(request, first!, "snooze");
+  await answerReminder(request, second!, "hide");
+  await answerReminder(request, stale!, "hide");
+  await expectMarked(page, request, { decisions: 2, stale: 1 });
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((chosen) => localStorage.setItem("work-intelligence:locale", chosen), locale);
+      await page.reload();
+      const heading = page.getByTestId("agent-decision-review").locator(".pending__away");
+      await expect(heading).toHaveText(textIn(locale, "knowledge.putAwayOfThese", { count: 2 }));
+      const [marks, heights, titles] = await Promise.all([
+        page
+          .getByTestId("pending-put-away")
+          .evaluateAll((all) => all.map((mark) => mark.scrollWidth - mark.clientWidth)),
+        page.locator("[data-pending-key^='decision:']").evaluateAll((rows) => rows.map((row) => row.clientHeight)),
+        page
+          .locator("[data-pending-key] .ui-box-row__title")
+          .evaluateAll((all) => all.map((title) => title.clientWidth)),
+      ]);
+      expect(marks, `${locale} ${width}`).toEqual([0, 0, 0]);
+      expect(new Set(heights).size, `${locale} ${width}`).toBe(1);
+      expect(Math.min(...titles), `${locale} ${width}`).toBeGreaterThan(140);
+      expect(await heading.evaluate((said) => said.getClientRects().length), `${locale} ${width}`).toBe(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.evaluate(() => localStorage.setItem("work-intelligence:locale", "zh-TW"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The snooze ends without a write by anyone but the clock; the page is read again.
+  const db = new DatabaseSync(server.database);
+  db.prepare(
+    "UPDATE attention_preferences SET snoozed_until = '2020-01-01T00:00:00.000Z' WHERE state = 'snoozed'",
+  ).run();
+  db.close();
+  await page.reload();
+  await expectMarked(page, request, { decisions: 1, stale: 1 });
+
+  for (const item of await remindersOf(request, "view=suppressed")) await answerReminder(request, item, "restore");
+  await expectMarked(page, request, { decisions: 0, stale: 0 });
 });

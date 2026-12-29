@@ -21,6 +21,7 @@ import {
   type AgentReviewedKnowledge,
   type KnowledgeCandidate,
   type ProjectRecord,
+  type PutAwayRecord,
   type SessionDecisionRecord,
 } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
@@ -54,6 +55,7 @@ import {
   ASK_CANDIDATES_KEY,
   ASK_REVIEW_KEY,
   decisionKey,
+  staleKey,
   usePendingEntries,
   type PendingEntry,
   type PendingSection,
@@ -68,7 +70,7 @@ import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
 import { useWorkKnowledgePendingStore } from "../../stores/work-knowledge-pending";
 import { errorMessage, formatDate, formatPointerDay, formatPointerTime, graphNodeLabel } from "../../utils/format";
-import { agentVerdictVisual, decisionVerdictKind, knowledgeKindVisual } from "../../utils/status";
+import { agentVerdictVisual, decisionVerdictKind, knowledgeKindVisual, putAwayVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
@@ -200,6 +202,14 @@ const decisionMenu = [
   { value: "snooze" as const, label: t("attention.snooze"), icon: PhBellZ },
   { value: "source" as const, label: t("knowledge.viewSourceSession"), icon: PhArrowSquareOut },
 ];
+/** By row, what is put away: the records the headings count, so a mark and its heading are of one answer. */
+const putAway = computed(() => {
+  const { decisions: decided, stale } = agentView.value ? {} : (tabLists.value ?? {});
+  return new Map<string, PutAwayRecord>([
+    ...(decided?.putAway ?? []).map((record) => [decisionKey(record.id), record] as const),
+    ...(stale?.putAway ?? []).map((record) => [staleKey(record.id), record] as const),
+  ]);
+});
 /** Records are numbered among everything the tab lists, put away or not; what the Agent processed, among what is read. */
 const readerTotal = computed(() => (agentView.value ? entries.value.length : tabListed.value));
 /** The project and the time a decision or candidate was proposed; a Knowledge record brings its own. */
@@ -230,7 +240,7 @@ function rootFor(id: string | undefined): string | undefined {
 
 /** How many of a list are put away: still listed, and left out of the number on the tab. */
 function putAwayIn(id: PendingSection["id"]): number {
-  return agentView.value || id === "knowledge" ? 0 : (tabLists.value?.[id]?.putAway ?? 0);
+  return agentView.value || id === "knowledge" ? 0 : (tabLists.value?.[id]?.putAway.length ?? 0);
 }
 
 function sectionTestid(id: PendingSection["id"]): string {
@@ -291,6 +301,11 @@ function rowVerdict(entry: PendingEntry) {
   }
   if (entry.kind !== "decision") return undefined;
   return agentVerdictVisual[decisionVerdictKind(entry.decision.reviewStatus)];
+}
+
+/** Until when a snoozed row stays put away, told on hover. */
+function snoozeEnd({ snoozedUntil }: PutAwayRecord): string | undefined {
+  return snoozedUntil && t("attention.until", { date: formatDate(snoozedUntil) });
 }
 
 function rowTime(entry: PendingEntry): string | undefined {
@@ -580,7 +595,7 @@ onBeforeUnmount(() => {
           <h2 class="pending__group">
             {{ heading(section.id) }}
             <span v-if="putAwayIn(section.id) > 0" class="pending__away">{{
-              t("knowledge.alsoPutAway", { count: putAwayIn(section.id) })
+              t("knowledge.putAwayOfThese", { count: putAwayIn(section.id) })
             }}</span>
           </h2>
           <UiFlash v-if="sectionError(section.id)" tone="danger">{{ sectionError(section.id) }}</UiFlash>
@@ -617,6 +632,12 @@ onBeforeUnmount(() => {
               </template>
               <template #trailing>
                 <StatusLabel v-if="rowVerdict(entry)" :status="rowVerdict(entry)!" />
+                <StatusLabel
+                  v-else-if="putAway.get(entry.key)"
+                  :status="putAwayVisual[putAway.get(entry.key)!.state]"
+                  :title="snoozeEnd(putAway.get(entry.key)!)"
+                  data-testid="pending-put-away"
+                />
                 <time v-else-if="rowTime(entry)" class="pending__time" :title="formatDate(rowTime(entry)!)">{{
                   formatPointerTime(rowTime(entry)!)
                 }}</time>

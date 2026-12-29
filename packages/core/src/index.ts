@@ -1,4 +1,5 @@
 import { requestStatuses } from "./request-statuses.js";
+import type { PutAwayRecord } from "./attention.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -4005,11 +4006,11 @@ export interface KnowledgePageDigest {
 }
 
 /** One of the lists under 待確認, over all of it. */
-export interface WaitingListCount {
+export interface WaitingList {
   /** How many records the list has, put away or not. */
   listed: number;
-  /** Those of them whose reminder is put away now (`GET /api/attention?view=suppressed`). */
-  putAway: number;
+  /** Those of them put away (`GET /api/attention?view=suppressed`), in no order. */
+  putAway: PutAwayRecord[];
 }
 
 export type WaitingKnowledgeResult =
@@ -4017,11 +4018,11 @@ export type WaitingKnowledgeResult =
       outcome: "waiting_knowledge";
       /** What waits for an answer: every record listed, without those put away. Absent while one count is not known. */
       total?: number;
-      decisions: WaitingListCount;
+      decisions: WaitingList;
       /** No reminder is about a candidate, so none is put away. */
-      candidates: WaitingListCount;
+      candidates: WaitingList;
       /** Active Knowledge that may be out of date. Absent while the server has not caught up with every record. */
-      stale?: WaitingListCount;
+      stale?: WaitingList;
     }
   | ProjectIdSkippedResult;
 

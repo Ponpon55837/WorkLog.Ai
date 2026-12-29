@@ -780,7 +780,7 @@
     "pendingTab": "To confirm",
     "pendingDecisionsGroup": "Decisions waiting for you",
     "pendingStaleGroup": "Knowledge that may be out of date",
-    "alsoPutAway": "{count} more put away",
+    "putAwayOfThese": "{count} of them put away",
     "pendingCandidatesGroup": "Knowledge candidates",
     "reviewedDecisionsGroup": "Decisions",
     "reviewedKnowledgeGroup": "Knowledge",
@@ -1911,6 +1911,8 @@
     "worklogAi12MinutesAgo": "WorkLog.Ai · 12 minutes ago"
   },
   "status": {
+    "snoozed": "Snoozed",
+    "hidden": "Hidden",
     "decisionOverturned": "Overturned",
     "accepted": "Accepted",
     "active": "Active",
