@@ -1626,7 +1626,7 @@
     "workOmittedNext": "For what is not listed, expand the source work below and open the record.",
     "workLaterUnreadNext": "Some works have more later links than were read, so where they stand may be incomplete. Expand the source work, open the newest record and follow its related work.",
     "workLaterUnknownNext": "This report did not keep the point it was read at. Synthesize it again, and the new version can be compared.",
-    "workLaterMoreNext": "Expand a work's sources to see its own list.",
+    "workLaterMoreNext": "Expand the source work of each one to see its own list.",
     "workLaterUnlisted": "{count} of them is not listed under any work; look in History.|{count} of them are not listed under any work; look in History.",
     "workOthersOmittedNext": "For the work not listed, choose the project in History.",
     "workOpenHistory": "Open History",
