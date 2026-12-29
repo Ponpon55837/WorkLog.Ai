@@ -66,6 +66,7 @@ function respond({ url, method }: StoreRequest): unknown {
   if (path.startsWith("/api/projects/project-1") && method === "DELETE") {
     return { outcome: "project_deleted", projectId: "project-1", backupFileName: "backup.sqlite", fileRewritten: true };
   }
+  if (path === "/api/projects") return { ...project, status: "unregistered" };
   if (path.startsWith("/api/projects")) return project;
   if (path === "/api/reports/synthesis-requests") return { outcome: "report_synthesis_request" };
   if (path.endsWith("/retry")) return { outcome: "report_synthesis_request_retried" };

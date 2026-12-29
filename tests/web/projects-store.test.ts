@@ -68,6 +68,8 @@ const initialProject: ProjectRecord = {
 let projects: ProjectRecord[];
 let deletionAudits: Array<{ projectId: string; deletedAt: string; deletedCounts: ProjectDeletionCounts }>;
 let folderPickResult: unknown;
+/** What the server gives for a folder that already has a project; undefined adds a new one. */
+let addAnswer: ProjectRecord | undefined;
 let requestCount: (path: string, method?: string) => number;
 
 function projectRecord(id: string, name: string, rootPath: string): ProjectRecord {
@@ -90,6 +92,7 @@ beforeEach(() => {
   projects = [initialProject];
   deletionAudits = [];
   folderPickResult = { outcome: "folder_picked", path: "/projects/selected", name: "selected" };
+  addAnswer = undefined;
   confirmMocks.confirmAction.mockReset().mockResolvedValue(true);
   const calls: Array<{ path: string; method: string }> = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -110,6 +113,7 @@ beforeEach(() => {
       return respond(projects);
     }
     if (url.pathname === "/api/projects" && method === "POST") {
+      if (addAnswer) return respond(addAnswer);
       const input = JSON.parse(String(init?.body)) as { name: string; rootPath: string };
       const project = projectRecord(`project-${projects.length + 1}`, input.name, input.rootPath);
       projects = [...projects, project];
@@ -278,6 +282,25 @@ describe("projects Pinia store", () => {
     await vi.waitFor(() => expect(store.projectDeletionAudits).toHaveLength(1));
 
     expect(requestCount("/api/project-deletion-audits")).toBe(2);
+  });
+
+  it("says that a folder is already added, and its status", async () => {
+    const store = useProjectsStore();
+    addAnswer = { ...initialProject, status: "paused" };
+
+    expect(await store.addProject({ name: "Beta", rootPath: "/projects/alpha-link" })).toBe(true);
+
+    expect(toastMocks.showToast.mock.calls).toEqual([
+      [t("projects.projectAlreadyAdded", { name: "Alpha", status: t("status.paused") })],
+    ]);
+  });
+
+  it("says that a new project is not recorded yet", async () => {
+    const store = useProjectsStore();
+
+    expect(await store.addProject({ name: "Beta", rootPath: "/projects/beta" })).toBe(true);
+
+    expect(toastMocks.showToast.mock.calls).toEqual([[t("projects.theProjectWasAddedTo"), "success"]]);
   });
 
   it("validates project forms and handles folder picker outcomes and transport failures", async () => {
