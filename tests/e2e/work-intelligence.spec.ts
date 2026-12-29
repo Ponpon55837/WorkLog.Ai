@@ -997,7 +997,13 @@ test.describe("Work Intelligence browser regression", () => {
         requestId: context.request.id,
         idempotencyKey: `e2e-agent-review-submit-${process.pid}`,
         verdicts: [
-          { itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "The Session shows the budget held." },
+          {
+            itemKind: "decision",
+            itemId: item.id,
+            seen: item.seen!,
+            verdict: "confirm",
+            reason: "The Session shows the budget held.",
+          },
         ],
         complete: true,
       });

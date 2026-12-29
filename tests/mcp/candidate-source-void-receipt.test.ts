@@ -38,7 +38,9 @@ describe("receipts of writes refused for a voided source (#605)", () => {
       ],
       duplicate: false,
     } as unknown as VerdictsResult;
-    const verdicts = [{ itemKind: "candidate" as const, itemId: "c", verdict: "accept" as const, reason: "r" }];
+    const verdicts = [
+      { itemKind: "candidate" as const, itemId: "c", seen: "s", verdict: "accept" as const, reason: "r" },
+    ];
     expect(toAgentReviewVerdictsReceipt({ verdicts }, result, {})).toMatchObject({
       knowledgeReason: { source_voided: [0] },
     });

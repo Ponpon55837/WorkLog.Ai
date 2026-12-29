@@ -15,6 +15,7 @@ import { ProjectDataTransferError } from "../../packages/storage/src/project-dat
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const HISTORIES = Number(process.env.EXCHANGE_HISTORIES ?? 12);
 const FIRST_SEED = Number(process.env.EXCHANGE_FIRST_SEED ?? 1);
@@ -460,7 +461,7 @@ function concludeRequest(
       verdict: "confirm" as const,
       reason: "Fictional.",
     }));
-    store.submitAgentReviewVerdicts({ requestId, idempotencyKey, verdicts });
+    store.submitAgentReviewVerdicts(asRead(store, { requestId, idempotencyKey, verdicts }));
   } else {
     const items = idsOf(
       db,

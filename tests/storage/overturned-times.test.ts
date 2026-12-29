@@ -8,6 +8,7 @@ import type { ProjectDataImportInput } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -101,17 +102,19 @@ function world() {
   const review = a.store.getAgentReviewContext({ projectRoot: a.root });
   if (review.outcome !== "agent_review_context") throw new Error(review.outcome);
   later();
-  a.store.submitAgentReviewVerdicts({
-    requestId: review.request.id,
-    idempotencyKey: "verdicts",
-    complete: true,
-    verdicts: review.items.map((item) => ({
-      itemKind: item.itemKind as "decision",
-      itemId: item.id,
-      verdict: "reject" as const,
-      reason: "No.",
-    })),
-  });
+  a.store.submitAgentReviewVerdicts(
+    asRead(a.store, {
+      requestId: review.request.id,
+      idempotencyKey: "verdicts",
+      complete: true,
+      verdicts: review.items.map((item) => ({
+        itemKind: item.itemKind as "decision",
+        itemId: item.id,
+        verdict: "reject" as const,
+        reason: "No.",
+      })),
+    }),
+  );
   later();
   b.store.importProjectData(fileOf(a, b, projectId));
   b.store.updateProject(projectId, { status: "tracked" });

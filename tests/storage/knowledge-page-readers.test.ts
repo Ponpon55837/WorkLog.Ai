@@ -7,6 +7,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js"
 import { buildProjections } from "../helpers/build-projections.js";
 import { inStanding, pagesWorld, PENDING_IN, STANDINGS, type PagesWorld } from "../helpers/knowledge-page-standings.js";
 import { closeStore, openStore } from "../helpers/session-paths-world.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 let world: PagesWorld;
 beforeEach(() => void (world = pagesWorld(openStore())));
@@ -131,12 +132,14 @@ describe("the pages an Agent review touches", () => {
     if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
     const decision = world.store.getSessionDetail(world.cited)!.decisions![0]!;
     return (store: WorkIntelligenceStore) => {
-      const result = store.submitAgentReviewVerdicts({
-        requestId: asked.request.id,
-        idempotencyKey: "verdicts",
-        complete: true,
-        verdicts: [{ itemKind: "decision", itemId: decision.id, verdict: "confirm", reason: "Fictional reason." }],
-      });
+      const result = store.submitAgentReviewVerdicts(
+        asRead(store, {
+          requestId: asked.request.id,
+          idempotencyKey: "verdicts",
+          complete: true,
+          verdicts: [{ itemKind: "decision", itemId: decision.id, verdict: "confirm", reason: "Fictional reason." }],
+        }),
+      );
       if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(result.outcome);
       return result.completion;
     };

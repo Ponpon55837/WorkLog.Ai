@@ -312,6 +312,10 @@ const KNOWLEDGE_REASONS = everyCode<
 >({
   superseded_by_active: true,
   source_voided: true,
+  review_needed: true,
+  read_again: true,
+  person_only: true,
+  overturned_by_person: true,
 });
 
 const VERDICT_REFUSALS = everyCode<AgentReviewSubmitRejectedReason>({

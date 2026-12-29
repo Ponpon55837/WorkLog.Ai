@@ -56,8 +56,12 @@ function uncheckedMessage({ completeness }: AgentReviewUnchecked): string {
   return t(UNCHECKED_MESSAGES[completeness.reason]);
 }
 
-/** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */
-const CHANGED_REASONS = new Set(["decision_changed", "knowledge_changed"]);
+/** Conflicts that reload the list, each with what it tells the person. */
+const RELOAD_MESSAGES: Record<string, MessageKey> = {
+  decision_changed: "knowledge.overturnRecordChanged",
+  knowledge_changed: "knowledge.overturnRecordChanged",
+  created_knowledge_kept: "knowledge.overturnCreatedKept",
+};
 
 function conflictReason(error: ApiError): string {
   const details = error.details as { reason?: unknown } | undefined;
@@ -140,9 +144,11 @@ export function useAgentReviewActions() {
         showToast(result.outcome === "skipped" ? result.reason : t("knowledge.overturnNotFound"), "danger");
       }
     } catch (error) {
-      if (error instanceof ApiError && error.code === "conflict" && CHANGED_REASONS.has(conflictReason(error))) {
+      const reload =
+        error instanceof ApiError && error.code === "conflict" ? RELOAD_MESSAGES[conflictReason(error)] : undefined;
+      if (reload) {
         await store.refreshAfterOverturn();
-        showToast(t("knowledge.overturnRecordChanged"), "danger");
+        showToast(t(reload), "danger");
         return;
       }
       showToast(

@@ -250,7 +250,10 @@ describe("the Agent review context, by cursor", () => {
     expect(items).toHaveLength(500);
     expect(new Set(items.map((item) => item.id)).size).toBe(500);
     for (const page of pages) expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
-    expect(items.filter((item) => item.textTruncated)).toHaveLength(100);
+    // Every item, the longest too, is sent whole and so can be judged.
+    expect(items.filter((item) => item.textTruncated)).toHaveLength(0);
+    expect(items.filter((item) => item.text!.length > 20_000)).toHaveLength(100);
+    expect(items.every((item) => item.seen !== undefined)).toBe(true);
   });
 
   // Acceptance 3: page n costs what page 2 costs. Uniform items make every full page hold the same items, so the

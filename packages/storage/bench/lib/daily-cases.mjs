@@ -186,9 +186,10 @@ export function dailyCases({ open, projectRoot, settle }) {
       const second = record("nets-again", { supersedesId: first });
       const third = record("nets-beside");
       const fork = store.getKnowledgeFork({ projectRoot, knowledgeId: second });
+      const edit = { knowledgeId: second, body: `Edited ${round}.`, appliesTo: ["src/nets/**"] };
+      expectOutcome(store.updateKnowledge({ projectRoot, ...edit }), "knowledge_updated");
+      expectOutcome(store.updateKnowledge({ projectRoot, knowledgeId: second, confirm: true }), "knowledge_updated");
       store.setKnowledgeConvention({ projectRoot, knowledgeId: second, confirmed: true });
-      store.updateKnowledge({ projectRoot, knowledgeId: second, body: `Edited ${round}.`, appliesTo: ["src/nets/**"] });
-      store.updateKnowledge({ projectRoot, knowledgeId: second, confirm: true });
       const reporting = finalize("reports", {
         changedFiles: ["src/nets/a.ts"],
         appliedKnowledgeIds: [third],
@@ -196,7 +197,10 @@ export function dailyCases({ open, projectRoot, settle }) {
       });
       store.updateSessionMetadata({ sessionId: reporting, appliedKnowledgeIds: [second] });
       store.setKnowledgeConvention({ projectRoot, knowledgeId: second, confirmed: false });
-      store.updateKnowledge({ projectRoot, knowledgeId: third, status: "archived" });
+      expectOutcome(
+        store.updateKnowledge({ projectRoot, knowledgeId: third, status: "archived" }),
+        "knowledge_updated",
+      );
       const history = store.getKnowledgeHistory({ projectRoot, knowledgeId: second });
       return { fork: fork.outcome, history: history.outcome };
     },
@@ -236,19 +240,21 @@ export function dailyCases({ open, projectRoot, settle }) {
         "agent_review_request",
       );
       const requestId = review.request.id;
-      store.getAgentReviewContext({ requestId });
+      const context = expectOutcome(store.getAgentReviewContext({ requestId }), "agent_review_context");
+      const seenOf = (/** @type {string} */ id) => context.items.find((item) => item.id === id)?.seen ?? "";
       const reason = "Synthetic reason.";
       expectOutcome(
         store.submitAgentReviewVerdicts({
           requestId,
           idempotencyKey: key("verdicts"),
           verdicts: [
-            { itemKind: "decision", itemId: first, verdict: "confirm", reason },
+            { itemKind: "decision", itemId: first, verdict: "confirm", reason, seen: seenOf(first) },
             {
               itemKind: "decision",
               itemId: second,
               verdict: "promote",
               reason,
+              seen: seenOf(second),
               knowledge: { kind: "decision", title: `Sell ${round}`, body: "Synthetic." },
             },
           ],

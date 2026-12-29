@@ -405,6 +405,7 @@ import {
 import { SessionDecisionService } from "./session-decision-service.js";
 import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
+import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
 import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
@@ -1075,14 +1076,14 @@ export class WorkIntelligenceStore {
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, decision),
+      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, { decision }),
     });
     this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input) => this.recordKnowledge(input),
-      updateKnowledge: (input, actor) => this.updateKnowledge(input, actor),
+      recordKnowledge: (input, verdictId) => this.recordKnowledge(input, "agent", verdictId),
+      updateKnowledge: (input, actor, verdictId) => this.updateKnowledge(input, actor, verdictId),
       pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans, staleness) =>
         this.knowledgeService.withKnowledgeTrustMany(items, scans, staleness),
@@ -1091,8 +1092,8 @@ export class WorkIntelligenceStore {
       doubt: this.knowledgeDoubt,
       laterSessionsOf: (items, scans, staleness, shown) =>
         this.knowledgeService.laterSessionsOf(items, scans, staleness, shown),
-      withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
-        this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
+      withdrawConfirmation: (projectId, knowledgeId, confirmedSince, verdictId) =>
+        this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince, verdictId),
     });
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
@@ -2359,15 +2360,20 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.setEvidenceVoid(input);
   }
 
-  public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
-    return this.knowledgeService.recordKnowledge(input);
+  public recordKnowledge(
+    input: RecordKnowledgeInput,
+    actor: KnowledgeConventionActor = "agent",
+    verdictId?: VerdictId,
+  ): RecordKnowledgeResult {
+    return this.knowledgeService.recordKnowledge(input, { actor, verdictId });
   }
 
   public updateKnowledge(
     input: UpdateKnowledgeInput,
     actor: KnowledgeConventionActor = "agent",
+    verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
-    return this.knowledgeService.updateKnowledge(input, actor);
+    return this.knowledgeService.updateKnowledge(input, actor, verdictId);
   }
 
   public setKnowledgeConvention(input: {

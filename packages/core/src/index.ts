@@ -1220,6 +1220,30 @@ export interface RecordKnowledgeInput {
   references?: string[];
   appliesTo?: string[];
   supersedesId?: string;
+  review?: KnowledgeVerdictInput;
+}
+
+/** What an Agent sends to archive, replace or confirm Knowledge a person stands behind: the state it read, and why. */
+export interface KnowledgeVerdictInput {
+  seen: string;
+  reason: string;
+}
+
+/** Why a general Knowledge tool did not touch Knowledge a person stands behind. */
+export const KNOWLEDGE_VERDICT_REFUSALS = [
+  "review_needed",
+  "read_again",
+  "person_only",
+  "overturned_by_person",
+] as const;
+export type KnowledgeVerdictRefusal = (typeof KNOWLEDGE_VERDICT_REFUSALS)[number];
+
+export interface KnowledgeVerdictRefusedResult {
+  outcome: "rejected";
+  reason: KnowledgeVerdictRefusal;
+  /** The Knowledge a person stands behind. */
+  knowledgeId: string;
+  fix: string;
 }
 
 /** Why a Knowledge write asks for attention. */
@@ -1255,6 +1279,7 @@ export interface UpdateKnowledgeInput {
   status?: KnowledgeStatus;
   appliesTo?: string[];
   confirm?: boolean;
+  review?: KnowledgeVerdictInput;
 }
 
 export interface UpdatedKnowledgeResult {
@@ -1322,7 +1347,11 @@ export interface KnowledgeUpdateNotFoundResult {
 }
 
 export type UpdateKnowledgeResult =
-  UpdatedKnowledgeResult | KnowledgeUpdateNotFoundResult | KnowledgeRestoreRejectedResult | KnowledgeSkippedResult;
+  | UpdatedKnowledgeResult
+  | KnowledgeUpdateNotFoundResult
+  | KnowledgeRestoreRejectedResult
+  | KnowledgeVerdictRefusedResult
+  | KnowledgeSkippedResult;
 
 export interface KnowledgeSessionNotFoundResult {
   outcome: "not_found";
@@ -1337,7 +1366,11 @@ export interface KnowledgeSkippedResult extends Refused {
 }
 
 export type RecordKnowledgeResult =
-  RecordedKnowledgeResult | KnowledgeSessionNotFoundResult | ReplayConflictResult | KnowledgeSkippedResult;
+  | RecordedKnowledgeResult
+  | KnowledgeSessionNotFoundResult
+  | ReplayConflictResult
+  | KnowledgeVerdictRefusedResult
+  | KnowledgeSkippedResult;
 
 export interface KnowledgeQuery {
   projectRoot?: string;
@@ -1544,6 +1577,8 @@ export interface KnowledgeCurrentResult {
   knowledge: KnowledgeRecord;
   /** Present only when what later work says of the record could not be told in full. */
   completeness?: PendingCompleteness;
+  /** The record's state as read, for an Agent's `review.seen`. */
+  seen: string;
 }
 
 /**
@@ -4556,6 +4591,8 @@ export type AgentReviewVerdict =
   | {
       itemKind: "decision";
       itemId: string;
+      /** The item's `seen`, copied from the read that sent it whole. */
+      seen: string;
       verdict: "confirm" | "reject" | "promote";
       reason: string;
       knowledge?: AgentReviewKnowledgeDraft;
@@ -4563,6 +4600,7 @@ export type AgentReviewVerdict =
   | {
       itemKind: "candidate";
       itemId: string;
+      seen: string;
       verdict: "accept" | "reject";
       reason: string;
       edits?: Partial<Pick<KnowledgeCandidate, "kind" | "title" | "body" | "tags" | "references" | "appliesTo">>;
@@ -4570,6 +4608,7 @@ export type AgentReviewVerdict =
   | {
       itemKind: "knowledge";
       itemId: string;
+      seen: string;
       verdict: "confirm" | "archive" | "supersede";
       reason: string;
       knowledge?: Partial<Pick<AgentReviewKnowledgeDraft, "kind" | "tags" | "references" | "appliesTo">> &
@@ -4616,6 +4655,8 @@ export interface AgentReviewContextItem {
   itemKind: AgentReviewItemKind;
   id: string;
   state: AgentReviewItemState;
+  /** The state this answer sends, for the verdict to carry back; absent when the item is not open or was sent cut. */
+  seen?: string;
   sourceSessionId?: string;
   text?: string;
   textTruncated?: boolean;
@@ -4669,7 +4710,12 @@ export type AgentReviewRejectedReason =
   /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
   | "decision_changed"
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
-  | "knowledge_changed";
+  | "knowledge_changed"
+  /**
+   * The rule the verdict created (`knowledgeId`) was changed, confirmed or made a convention since, so overturning would
+   * take that back too. Nothing was written.
+   */
+  | "created_knowledge_kept";
 
 /** Why a request for an Agent review is refused. */
 export type AgentReviewCreateRejectedReason = Extract<AgentReviewRejectedReason, "idempotency_conflict">;
@@ -4686,7 +4732,8 @@ export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | Project
 type AgentReviewUnrefused = AgentReviewSkippedResult | { outcome: "not_found"; requestId?: string; itemId?: string };
 
 export type AgentReviewFailure =
-  AgentReviewUnrefused | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string };
+  | AgentReviewUnrefused
+  | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string; knowledgeId?: string };
 
 /**
  * Which active Knowledge later work put in doubt could not be told in full, so a snapshot may lack some of it
@@ -4742,6 +4789,7 @@ export const AGENT_REVIEW_RESULT_OUTCOMES = [
   ...AGENT_REVIEW_ITEM_OUTCOMES,
   "not_in_request",
   "knowledge_rejected",
+  "not_read",
 ] as const;
 export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped", "idempotency_conflict"] as const;
 
