@@ -117,18 +117,17 @@ function stepChapter(step: -1 | 1): void {
   if (item) selectChapter(item.value);
 }
 
+function isChapterKey(event: KeyboardEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  if (selectedDetail.value || document.body.classList.contains("modal-open")) return false;
+  const target = event.target as HTMLElement | null;
+  return !target?.closest("input, textarea, select, [contenteditable='true'], [role='menu']");
+}
+
 /** J and K move between chapters, Esc leaves a chapter on a narrow screen. An open Session keeps them. */
 function onKeydown(event: KeyboardEvent): void {
+  if (!isChapterKey(event)) return;
   const target = event.target as HTMLElement | null;
-  if (
-    event.metaKey ||
-    event.ctrlKey ||
-    event.altKey ||
-    selectedDetail.value ||
-    document.body.classList.contains("modal-open") ||
-    target?.closest("input, textarea, select, [contenteditable='true'], [role='menu']")
-  )
-    return;
   const key = event.key.toLowerCase();
   if (key === "j") stepChapter(1);
   else if (key === "k") stepChapter(-1);

@@ -132,13 +132,17 @@ async function backToList(): Promise<void> {
   await focusItem(from);
 }
 
+function isListKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return false;
+  // An open Session owns these keys.
+  if (route.query.session || document.body.classList.contains("modal-open")) return false;
+  const target = event.target;
+  return !(target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']"));
+}
+
 /** J and K open the next and previous item of the list; Escape goes back from the reader to its item. */
 function onKeydown(event: KeyboardEvent): void {
-  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-  // An open Session owns these keys.
-  if (route.query.session || document.body.classList.contains("modal-open")) return;
-  const target = event.target;
-  if (target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']")) return;
+  if (!isListKey(event)) return;
   const key = event.key.toLowerCase();
   if (key === "j" || key === "k") {
     const next = neighbour(key === "j" ? 1 : -1);
@@ -149,7 +153,7 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (event.key !== "Escape") return;
-  const inReader = target instanceof Node && readerColumn()?.contains(target);
+  const inReader = event.target instanceof Node && readerColumn()?.contains(event.target);
   if (wide.value && !inReader) return;
   if (!wide.value && !reading.value) return;
   event.preventDefault();
