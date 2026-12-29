@@ -22,6 +22,9 @@ const DAY_MS = 86_400_000;
 const TIMELINE_PAGE = 500;
 /** The decisions waiting for review a report lists. */
 const LISTED_DECISIONS = 20;
+/** The newest Sessions a report lists, and the newest notes it names. */
+const LISTED_SESSIONS = 200;
+const NEWEST_NOTES = 8;
 
 /** The files of most changes a report lists. */
 const REPORT_FILES = 5;
@@ -214,6 +217,7 @@ function periodFacts(db, range) {
   return {
     sessions: countOf(db, `SELECT COUNT(*) ${period}`, start, end),
     projects: countOf(db, `SELECT COUNT(DISTINCT s.project_id) ${period}`, start, end),
+    withoutFiles: countOf(db, `SELECT COUNT(*) ${period} AND json_array_length(s.changed_files_json) = 0`, start, end),
     events: countOf(db, `SELECT COUNT(*) FROM work_events e WHERE e.session_id IN (SELECT s.id ${period})`, start, end),
   };
 }
@@ -263,6 +267,64 @@ function decisionFacts(db, [start, end]) {
 }
 
 /**
+ * What the newest notes of the period are found through. The newest listed Sessions are read, each from its last event
+ * back to the first note that is no newer than the notes already kept, and set the time the rest is sought from.
+ * @param {DatabaseSync} db
+ * @param {[start: string, end: string]} period
+ * @returns {AnswerFacts}
+ */
+function noteFacts(db, [start, end]) {
+  const period = `FROM sessions s WHERE s.project_id IN ${TRACKED} AND s.voided_at IS NULL
+    AND s.completed_at >= ?1 AND s.completed_at < ?2`;
+  const listed = db
+    .prepare(`SELECT s.id ${period} ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ${LISTED_SESSIONS}`)
+    .all(start, end);
+  const events = db.prepare(
+    `SELECT occurred_at AS at, type FROM work_events
+      WHERE session_id = ? ORDER BY occurred_at DESC, rowid DESC`,
+  );
+  /** @type {string[]} */
+  let kept = [];
+  let closingNotes = 0;
+  let otherEvents = 0;
+  let refusedNotes = 0;
+  for (const { id } of listed) {
+    for (const { at, type } of events.all(/** @type {string} */ (id))) {
+      if (type !== "note" && type !== "closing") {
+        otherEvents += 1;
+        continue;
+      }
+      if (type === "closing") closingNotes += 1;
+      if (kept.length === NEWEST_NOTES && String(at) <= /** @type {string} */ (kept.at(-1))) {
+        refusedNotes += 1;
+        break;
+      }
+      kept = [...kept, String(at)].sort().reverse().slice(0, NEWEST_NOTES);
+    }
+  }
+  const from = kept.length === NEWEST_NOTES ? /** @type {string} */ (kept.at(-1)) : "";
+  /** The events of the period's Sessions from that time on. @param {string} kind */
+  const newest = (kind) =>
+    countOf(
+      db,
+      `SELECT COUNT(*) FROM work_events e
+        WHERE e.occurred_at >= ?3 ${kind} AND e.session_id IN (SELECT s.id ${period})`,
+      start,
+      end,
+      from,
+    );
+  return {
+    listedSessions: listed.length,
+    closingNotes,
+    otherEvents,
+    refusedNotes,
+    keptNotes: kept.length,
+    newestEvents: newest(""),
+    newestNotes: newest("AND e.type IN ('note', 'closing')"),
+  };
+}
+
+/**
  * What a report of one period is made of. The period and the one before it are the report's own.
  * @param {DatabaseSync} db
  * @param {{ range: DayRange, previousRange: DayRange }} report
@@ -277,11 +339,13 @@ function reportFacts(db, { range, previousRange }) {
     sessions: current.sessions,
     events: current.events,
     workedProjects: current.projects,
+    withoutFiles: current.withoutFiles,
     previousSessions: previous.sessions,
     previousEvents: previous.events,
     previousProjects: previous.projects,
     dayAfter: dayAfterCount(db, end),
     ...decisionFacts(db, [start, end]),
+    ...noteFacts(db, [start, end]),
   };
 }
 

@@ -17,6 +17,8 @@ import { TRACKED, countOf, oncePerState } from "../answer-facts.mjs";
 const PAGE = 20;
 /** The newest Sessions the dashboard shows. */
 const DASHBOARD_SESSIONS = 5;
+/** The waiting requests a listed Knowledge page reads at most: the ten it shows and one that says there are more. */
+const REQUESTS_READ = 11;
 
 /**
  * What the lists of one project count.
@@ -55,6 +57,11 @@ export function storeFacts(db) {
     listedVoided: Math.min(PAGE + 1, countOf(db, `SELECT COUNT(*) ${ofState} NOT NULL`)),
     audits: countOf(db, `SELECT COUNT(*) FROM agent_read_audit WHERE project_id IS NULL OR project_id IN ${TRACKED}`),
     pages: countOf(db, `SELECT COUNT(*) FROM knowledge_pages WHERE project_id IN ${TRACKED}`),
+    listedRequests: countOf(
+      db,
+      `SELECT COALESCE(SUM(MIN(waiting, ${REQUESTS_READ})), 0) FROM (SELECT COUNT(*) AS waiting
+          FROM knowledge_page_update_requests WHERE answered_by IS NULL AND project_id IN ${TRACKED} GROUP BY page_id)`,
+    ),
     citedSessions: countOf(
       db,
       `SELECT COUNT(DISTINCT cited.value)
