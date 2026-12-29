@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { heldScrollTop, rowAt, rowKeys, rowLayout, type RowKey } from "../../../apps/web/src/utils/row-layout";
+import {
+  heldScrollTop,
+  rowAt,
+  rowKeys,
+  rowLayout,
+  spacerShift,
+  type RowKey,
+} from "../../../apps/web/src/utils/row-layout";
 
 const ESTIMATE = 96;
 const COUNTS = [1, 100, 2_000];
@@ -107,6 +114,38 @@ describe("heldScrollTop", () => {
         0,
       ),
     ).toBe(0);
+  });
+});
+
+describe("spacerShift", () => {
+  const height = 400;
+  const overscan = 4;
+
+  it.each([0, ...COUNTS])("never asks for a spacer below 0 or for rows past an end, among %i rows", (count) => {
+    const layout = layoutOf(range(count), HEIGHTS.mixed!);
+    const total = layout.offsets.at(-1)!;
+    const end = Math.max(0, total - height);
+    for (const top of [0, Math.min(1, end), end / 3, end / 2, Math.max(0, end - 1), end]) {
+      for (const wanted of [-1e6, -700, -30, 0, 30, 700, 1e6]) {
+        const shift = spacerShift(layout, { top, height, overscan }, wanted);
+        const first = Math.max(0, rowAt(layout, top + shift) - overscan);
+        const last = Math.min(count, rowAt(layout, top + shift + height) + overscan + 1);
+        expect(layout.offsets[first]! - shift).toBeGreaterThanOrEqual(0);
+        expect(total - layout.offsets[last]! + shift).toBeGreaterThanOrEqual(0);
+        expect(top + shift).toBeGreaterThanOrEqual(0);
+        expect(top + shift).toBeLessThanOrEqual(end);
+        expect(Math.abs(shift)).toBeLessThanOrEqual(Math.abs(wanted));
+      }
+    }
+  });
+
+  it("is what was wanted in the middle and 0 at both ends", () => {
+    const layout = layoutOf(range(100), () => 100);
+    expect(spacerShift(layout, { top: 5_000, height, overscan }, 250)).toBe(250);
+    expect(spacerShift(layout, { top: 5_000, height, overscan }, -250)).toBe(-250);
+    expect(spacerShift(layout, { top: 0, height, overscan }, 250)).toBe(0);
+    expect(spacerShift(layout, { top: 0, height, overscan }, -250)).toBeCloseTo(0);
+    expect(spacerShift(layout, { top: 9_600, height, overscan }, 250)).toBe(0);
   });
 });
 

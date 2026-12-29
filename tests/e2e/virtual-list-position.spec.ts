@@ -184,6 +184,15 @@ for (const { from, count, size, target } of [
   });
 }
 
+test("a jump the browser animates over rows never drawn arrives at the top @cross-browser", async ({ page }) => {
+  const { list } = await openList(page, range(100), "mixed");
+  await watchFrames(list, 5_000);
+  await list.focus();
+  await page.keyboard.press("Home");
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+  for (const sight of await watchFrames(list)) expect(sight).toMatchObject({ row: "fictional-0", offset: 0 });
+});
+
 test("a click lands on the button it started on when the list is read again in between @cross-browser", async ({
   page,
 }) => {
