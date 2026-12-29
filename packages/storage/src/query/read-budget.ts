@@ -9,11 +9,13 @@ export interface ReadBudget {
   readonly bytesPerItem: number;
   readonly bytesFixed: number;
   /**
-   * A page-number list's exact total: the statement, by its SQL, whose `COUNT(*)` is the list's `pageInfo.total`. Its
+   * A list's exact total: the statement, by its SQL, whose `COUNT(*)` is the list's `pageInfo.total` or `totals`. Its
    * aggregated rows grow with the matches, by the steps scale-answer-costs.json gives each; the budget holds the page and every other count the path runs (`budgetRows`).
    */
   readonly exactTotal?: RegExp;
 }
+
+const TIMELINE_DAY_TOTALS = /^SELECT date, COUNT\(\*\) AS sessions,/;
 
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
@@ -142,7 +144,15 @@ export const READ_BUDGETS = {
   // adds three executions that return no rows (create the connection's table if absent, clear it, fill it): 31 -> 37
   // executions on this cursor page, which reads two lists.
   // `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
-  timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
+  // Every page counts the Sessions of each day of its range, so the number beside it is of its own snapshot.
+  timeline: {
+    rowsPerItem: 2,
+    rowsPerPartition: 1,
+    rowsFixed: 8,
+    bytesPerItem: 150,
+    bytesFixed: 2400,
+    exactTotal: TIMELINE_DAY_TOTALS,
+  },
   // A later page of one project's graph walk, inside its Sessions: per item (Session) its key row and its body row, and
   // one row per Knowledge, Evidence and link candidate it has (the fixture's Sessions have none: `graph-walk.test.ts`
   // measures those). Fixed: the project and scope checks, the database id, the cursor's Session and the look-ahead
@@ -218,6 +228,12 @@ export function budgetViolation(
  * @internal test-only
  */
 export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegExp; reason: string }> = [
+  {
+    step: /^USE TEMP B-TREE FOR GROUP BY$/,
+    sql: TIMELINE_DAY_TOTALS,
+    reason:
+      "The Sessions of the timeline's range are grouped by day for its exact totals; bounded by the Sessions counted, which the steps of `exactTotal` hold.",
+  },
   {
     step: /^USE TEMP B-TREE FOR ORDER BY$/,
     sql: new RegExp(
