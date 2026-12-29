@@ -35,7 +35,7 @@ const timeLabel = computed(() =>
     : t("attention.updatedLabel"),
 );
 const facts = computed<RecordFact[]>(() => {
-  const { count = 1, preference, updatedAt } = props.item;
+  const { count = 1, preference, undetermined, updatedAt } = props.item;
   return [
     { label: t("common.project"), text: projectName.value },
     datedFact(timeLabel.value, updatedAt),
@@ -52,6 +52,8 @@ const facts = computed<RecordFact[]>(() => {
     ...(preference?.snoozedUntil
       ? [{ label: t("attention.snoozedLabel"), text: formatDate(preference.snoozedUntil) }]
       : []),
+    // No number: of Knowledge the server only knows that there are some.
+    ...(undetermined ? [{ label: t("attention.relatedLabel"), text: t("attention.relatedUndetermined") }] : []),
   ];
 });
 </script>

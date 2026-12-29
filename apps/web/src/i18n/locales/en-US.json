@@ -1347,6 +1347,7 @@
     "notCarriedOnImport": "This file holds {count} record that is no longer imported since 1.8: {kinds}. Reports can be generated again; to keep a report you edited by hand, restore a full backup instead.|This file holds {count} records that are no longer imported since 1.8: {kinds}. Reports can be generated again; to keep a report you edited by hand, restore a full backup instead.",
     "conventionsWithdrawnOnImport": "{count} project convention is not kept (over the limit of 5 per project, archived, needs review, or the imported copy changed its title or body) and imports as plain Knowledge.|{count} project conventions are not kept (over the limit of 5 per project, archived, need review, or the imported copy changed their title or body) and import as plain Knowledge.",
     "knowledgeSessionClearedOnImport": "{count} Knowledge item cites a Session of another project or one that does not exist (data from 1.4 through 1.7.x): only that citation is removed (a last-confirming Session together with its confirmation time) and the item imports, as on upgrade to 1.8.|{count} Knowledge items cite a Session of another project or one that does not exist (data from 1.4 through 1.7.x): only those citations are removed (a last-confirming Session together with its confirmation time) and the items import, as on upgrade to 1.8.",
+    "knowledgeForksOnImport": "{count} Knowledge item will have several replacements after the import: all of them stay in effect, and you decide under “Needs attention”.|{count} Knowledge items will have several replacements after the import: all of them stay in effect, and you decide under “Needs attention”.",
     "metadataBackfillRequestCreated": "Created the request to fill in missing data.",
     "purposeGuideTitle": "Which export should I use?",
     "purposeMoveLead": "Moving to a new computer, or merging two computers",
@@ -2403,6 +2404,8 @@
     "updatedLabel": "Updated",
     "countLabel": "Records",
     "snoozedLabel": "Snoozed until",
+    "relatedLabel": "Related records",
+    "relatedUndetermined": "Some may or may not be related; they do not bring this reminder back",
     "leftTheList": "This pointer is no longer in the list on this page.",
     "detailFailed": "Could not read this item.",
     "detail": {
