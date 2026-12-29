@@ -65,9 +65,12 @@ test("a keyword set on the evidence tab is shown, said before export and cleared
   await page.getByRole("searchbox", { name: tt("reports.searchSourceEvidence") }).fill("alpha");
   await expect(page.getByRole("tabpanel").locator(".ui-box-row")).toHaveCount(2);
 
-  await overviewTab(page).click();
   const applied = page.getByRole("group", { name: tt("ui.appliedFilters") });
-  await expect(applied).toContainText(chip);
+  // Every chapter of the report can copy or export it, so every one says what is left out.
+  for (const chapter of ["work", "trend", "risks", "raw", "evidence", "overview"]) {
+    await page.locator(`#report-tab-${chapter}`).click();
+    await expect(applied).toContainText(chip);
+  }
   await expect(await openExportMenu(page)).toContainText(note);
   await page.keyboard.press("Escape");
   const filtered = await download(page, tt("reports.downloadMarkdown"));
@@ -128,4 +131,75 @@ test("a preview taken before the typed keyword reached the list closes when it d
 
   await page.clock.runFor(400);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+// #638: the search looks at every event of a Session, not only the one listed without a keyword.
+test("a later event of a Session is found from the evidence tab and exported with its id and type", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const finalize = async (name: string, events: Array<{ type: string; summary: string }>) => {
+    const root = mkdtempSync(join(tmpdir(), "events-fictional-"));
+    roots.push(root);
+    const project = (await (
+      await request.post("/api/projects", { data: { name: `${name} ${tag}`, rootPath: root } })
+    ).json()) as { id: string };
+    await request.patch(`/api/projects/${project.id}`, { data: { status: "tracked" } });
+    const saved = await request.post("/api/work/finalize", {
+      data: {
+        projectRoot: root,
+        idempotencyKey: `${tag}-${name}`,
+        title: `Demo ${name}`,
+        summary: "Fictional session.",
+        changedFiles: [],
+        verification: { status: "passed" },
+        events: events.map((event, index) => ({
+          ...event,
+          occurredAt: new Date(Date.now() - (events.length - index) * 60_000).toISOString(),
+        })),
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    const { id } = ((await saved.json()) as { session: { id: string } }).session;
+    return { projectId: project.id, sessionId: id };
+  };
+  const { projectId, sessionId } = await finalize("hive", [
+    { type: "note", summary: "initial setup marker" },
+    { type: "verification", summary: "canary matrix retry" },
+    { type: "verification", summary: "canary rerun on Windows" },
+  ]);
+  await finalize("orchard", [{ type: "verification", summary: "canary elsewhere" }]);
+  const detail = (await (await request.get(`/api/sessions/${sessionId}`)).json()) as {
+    events: Array<{ id: string; type: string; summary: string }>;
+  };
+  const stored = (summary: string) => {
+    const event = detail.events.find((each) => each.summary === summary)!;
+    return { sessionId, label: `${event.type} event`, reference: event.id, detail: summary };
+  };
+
+  await page.goto(`/reports/evidence?project=${projectId}`);
+  const panel = page.getByRole("tabpanel");
+  const search = page.getByRole("searchbox", { name: tt("reports.searchSourceEvidence") });
+  const hint = panel.getByRole("img", { name: tt("reports.eventsShowOnlyTheFirst") });
+  await expect(panel).toContainText("initial setup marker");
+  await expect(panel).not.toContainText("canary");
+  await expect(hint).toBeVisible();
+
+  await search.fill("setup marker");
+  await expect(panel.locator(".ui-box-row")).toHaveCount(1);
+  await expect(panel).toContainText("initial setup marker");
+  await search.fill("canary");
+  await expect(panel.locator(".ui-box-row")).toHaveCount(2);
+  await expect(panel).toContainText("canary matrix retry");
+  await expect(panel).toContainText("canary rerun on Windows");
+  await expect(panel).not.toContainText("canary elsewhere");
+  await expect(hint).toHaveCount(0);
+  const exported = JSON.parse(await download(page, tt("common.exportJson")));
+  expect(exported.evidence).toEqual(
+    ["canary matrix retry", "canary rerun on Windows"].map((summary) => expect.objectContaining(stored(summary))),
+  );
+
+  await search.fill("no such words");
+  await expect(panel.locator(".ui-box-row")).toHaveCount(0);
 });
