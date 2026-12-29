@@ -197,3 +197,35 @@ describe("every writer of the decisions and the items of a Session", () => {
     expect(told.length > 0 || JSON.stringify(now) === JSON.stringify(mine)).toBe(true);
   });
 });
+
+/** A judged the decision, B named another origin of it: one question, on the decision, until a person answers it. */
+describe("a Session of which a decision is asked about", () => {
+  const apart = (): [Pc, Pc] => {
+    const a = start();
+    const b = twin(a, "B");
+    judge(a, { verdict: "confirm" });
+    write(b, { ...START, decisions: [{ ...DRY, origin: "user_requested" }, COLD] });
+    expect(conflicts(bring(a, fileOf(b)))).toEqual(["session_decisions:both_changed"]);
+    return [a, b];
+  };
+  it.fails("M: comes to rest", () => {
+    const [a, b] = apart();
+    for (let time = 0; time < 2; time += 1)
+      for (const [from, to] of [
+        [a, b],
+        [b, a],
+      ] as const)
+        bring(to, fileOf(from));
+    const [ofA, ofB] = [session(a).vv, session(b).vv];
+    bring(b, fileOf(a));
+    bring(a, fileOf(b));
+    expect([session(a).vv, session(b).vv]).toEqual([ofA, ofB]);
+  });
+  it.fails("M: is not asked about itself where B alone wrote another title", () => {
+    const [a, b] = apart();
+    b.store.updateSessionTitle({ sessionId: String(session(b).id), title: "By B" });
+    expect(conflicts(bring(b, fileOf(a)))).toEqual(["session_decisions:both_changed"]);
+    expect(conflicts(bring(a, fileOf(b)))).toEqual(["session_decisions:both_changed"]);
+    expect(session(a).title).toBe("By B");
+  });
+});

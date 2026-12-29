@@ -1,7 +1,21 @@
-// What the red team found in the drawings of a finalize, each as its shortest history. All hold now.
+// What the red team found in the drawings of a finalize, each as its shortest history. All hold now but
+// the one with `it.fails`.
 import { afterAll, describe, expect, it } from "vitest";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
-import { bring, cleanup, conflicts, DIAGRAM, fileOf, finalize, first, openPc, row, twin, type Pc } from "./world.js";
+import {
+  blank,
+  bring,
+  cleanup,
+  conflicts,
+  DIAGRAM,
+  fileOf,
+  finalize,
+  first,
+  openPc,
+  row,
+  twin,
+  type Pc,
+} from "./world.js";
 
 const AT = "2026-03-01T00:00:00.000Z";
 const drawn = (...titles: string[]) => ({
@@ -133,6 +147,19 @@ describe("a Session of which a drawing is refused", () => {
     expect(conflicts(bring(a, file)).length).toBeGreaterThan(0);
     rename(a, "By A");
     const told = send(a, b);
+    expect(told.length > 0 || shown(b).join() === "two").toBe(true);
+  });
+
+  it.fails.each(["project_id", "session_id"])("M: nor where it is new here, named by %s", (column) => {
+    const [b] = pair("two");
+    const file = fileOf(b);
+    for (const drawing of file.tables.session_diagrams) drawing[column] = "none";
+    const c = blank("C");
+    c.projectId = b.projectId;
+    expect(conflicts(bring(c, file)).length).toBeGreaterThan(0);
+    if (!row(c, "sessions", "title <> 'Other'")) return;
+    rename(c, "By C");
+    const told = send(c, b);
     expect(told.length > 0 || shown(b).join() === "two").toBe(true);
   });
 });
