@@ -30,6 +30,8 @@ export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
 export * from "./report-works.js";
+export * from "./report-works-text.js";
+export * from "./report-works-reading.js";
 export * from "./safe-text.js";
 export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
