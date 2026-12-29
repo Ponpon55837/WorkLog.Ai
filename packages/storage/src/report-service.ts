@@ -318,6 +318,48 @@ function listedNotes(sessions: readonly WorkSessionRecord[], events: readonly Re
     });
 }
 
+/** The report's first sentences. `projectName`: of the one project it covers. */
+function periodSummary(
+  language: DisplayLanguage,
+  { from, to }: ClosedCalendarRange,
+  projectName: string | undefined,
+  metrics: ReportPeriodMetrics,
+  inProgress: number,
+): string {
+  const { sessions, events, changedFiles, changedFilesOversizedSessions: oversized } = metrics;
+  const inProgressNote = inProgress ? REPORT_SUMMARY_TEXT.inProgressNote[language]({ sessions: inProgress }) : "";
+  if (!sessions) return REPORT_SUMMARY_TEXT.emptySummary[language]({ from, to }) + inProgressNote;
+  const scope =
+    projectName === undefined
+      ? REPORT_SUMMARY_TEXT.trackedScope[language]({ projects: metrics.projects.length })
+      : REPORT_SUMMARY_TEXT.projectScope[language]({ name: projectName });
+  const note = oversized
+    ? REPORT_SUMMARY_TEXT.oversizedNote[language]({ sessions: oversized, limit: CHANGED_FILES_NORMAL })
+    : "";
+  return (
+    REPORT_SUMMARY_TEXT.summary[language]({ from, to, scope, sessions, events, changedFiles, note }) + inProgressNote
+  );
+}
+
+/** The period's projects, the one with the most Sessions first, each with its listed Sessions. */
+function projectSummaries(
+  projects: ReportPeriodMetrics["projects"],
+  sessions: readonly WorkSessionRecord[],
+): ReportProjectSummary[] {
+  const sourceIds = new Map<string, string[]>();
+  for (const { id, projectId } of sessions) {
+    const ids = sourceIds.get(projectId) ?? [];
+    ids.push(id);
+    sourceIds.set(projectId, ids);
+  }
+  return projects
+    .map((project) => ({ ...project, sourceSessionIds: sourceIds.get(project.projectId) ?? [] }))
+    .sort((left, right) => {
+      if (right.sessionCount !== left.sessionCount) return right.sessionCount - left.sessionCount;
+      return left.projectName < right.projectName ? -1 : left.projectName > right.projectName ? 1 : 0;
+    });
+}
+
 /** The report, with what a caller needs beside it (`readReport`). */
 interface ReportReading {
   report: ReportQueryResult;
@@ -491,48 +533,12 @@ export class ReportReadService {
     const sources = rows === "page" ? [] : sessions;
     const evidenceRows = readEvidenceRows(this.db, sources);
 
-    const sourceIdsByProject = new Map<string, string[]>();
-    for (const session of sessions) {
-      const ids = sourceIdsByProject.get(session.projectId) ?? [];
-      ids.push(session.id);
-      sourceIdsByProject.set(session.projectId, ids);
-    }
-    const projectSummaries: ReportProjectSummary[] = currentMetrics.projects.map((summary) => ({
-      ...summary,
-      sourceSessionIds: sourceIdsByProject.get(summary.projectId) ?? [],
-    }));
-
     const comparison = {
       sessions: compareReportMetric(currentMetrics.sessions, previousMetrics.sessions),
       events: compareReportMetric(currentMetrics.events, previousMetrics.events),
       changedFiles: compareReportMetric(currentMetrics.changedFiles, previousMetrics.changedFiles),
     };
-    const { language } = options;
-    const periodScope = project
-      ? REPORT_SUMMARY_TEXT.projectScope[language]({ name: project.name })
-      : REPORT_SUMMARY_TEXT.trackedScope[language]({ projects: projectSummaries.length });
-    const oversizedNote = currentMetrics.changedFilesOversizedSessions
-      ? REPORT_SUMMARY_TEXT.oversizedNote[language]({
-          sessions: currentMetrics.changedFilesOversizedSessions,
-          limit: CHANGED_FILES_NORMAL,
-        })
-      : "";
     const inProgress = this.getReportInProgress(range, project?.id, names, first(REPORT_IN_PROGRESS_LIMIT));
-    const inProgressNote = inProgress.total
-      ? REPORT_SUMMARY_TEXT.inProgressNote[language]({ sessions: inProgress.total })
-      : "";
-    const periodSummary =
-      (currentMetrics.sessions
-        ? REPORT_SUMMARY_TEXT.summary[language]({
-            from: range.from,
-            to: range.to,
-            scope: periodScope,
-            sessions: currentMetrics.sessions,
-            events: currentMetrics.events,
-            changedFiles: currentMetrics.changedFiles,
-            note: oversizedNote,
-          })
-        : REPORT_SUMMARY_TEXT.emptySummary[language]({ from: range.from, to: range.to })) + inProgressNote;
 
     // The first of each.
     const snapshotsBySession = new Map([...evidenceRows.snapshots].reverse().map((row) => [row.session_id, row]));
@@ -561,17 +567,12 @@ export class ReportReadService {
       previousRange: { from: previous.from, to: previous.to },
       timezone: timeZone,
       project,
-      periodSummary,
+      periodSummary: periodSummary(options.language, range, project?.name, currentMetrics, inProgress.total),
       sourceSessionIds: sessionIds,
       sessions,
       completeness,
       completedWork: sessions.slice(0, 10),
-      projects: projectSummaries.sort((left, right) => {
-        if (right.sessionCount !== left.sessionCount) {
-          return right.sessionCount - left.sessionCount;
-        }
-        return left.projectName < right.projectName ? -1 : left.projectName > right.projectName ? 1 : 0;
-      }),
+      projects: projectSummaries(currentMetrics.projects, sessions),
       totals: {
         sessions: currentMetrics.sessions,
         events: currentMetrics.events,
@@ -597,8 +598,8 @@ export class ReportReadService {
 
   /**
    * The counts of a period over every Session of it, not only the listed ones, from one walk: per project, and with
-   * `detail` or `sessions` the data risks and each Session's completion and events, so the totals and what is made of them add up the
-   * same reads. Cost: the period's Sessions, their events and one snapshot seek each, and the name of each project once;
+   * `detail` or `sessions` the data risks and each Session's completion and events, so the totals and what is made of
+   * them add up the same reads. Cost: the period's Sessions, their events and one snapshot seek each, and the name of each project once;
    * `LIMIT -1` keeps the inner read apart, or each expression would run once for every sum that uses it.
    */
   private getReportPeriodMetrics(
