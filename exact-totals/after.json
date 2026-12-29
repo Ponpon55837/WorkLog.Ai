@@ -1,0 +1,166 @@
+{
+ "1-timeline-en-1440": [
+  "1 of 2520"
+ ],
+ "1-timeline-zh-1440": [
+  "第 1 筆，共 2520 筆"
+ ],
+ "2-threads-zh-1440": [
+  "第 1 筆，共 25 筆"
+ ],
+ "2-threads-en-1440": [
+  "1 of 25"
+ ],
+ "3-long-thread-zh-1440": [
+  "Pier step 1 Fictional harbour · 2058 筆 · 還欠 53 件 12 月 15 日 週二",
+  [
+   "Fictional harbour · 2058 筆 · 還欠 53 件",
+   "2058 筆工作，停在 12 月 15 日 週二 08:01 的「Pier step 2100」，通過。還欠 53 件。一路有 53 筆失敗或推翻過。",
+   "失敗",
+   "失敗",
+   "失敗",
+   "失敗",
+   "失敗",
+   "中間 1685 筆：43 筆還有事、43 筆失敗或推翻過，到 12 月 14 日 週一 19:23"
+  ]
+ ],
+ "3-long-thread-en-1440": [
+  "Pier step 1 Fictional harbour · 2058 Sessions · 53 still owed Tue, 12/15",
+  [
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions",
+   "Fictional harbour · 2 Sessions"
+  ]
+ ],
+ "4-void-impact-zh-1440": "知識頁 0 頁需要核對、報告 5 份會標示來源已作廢。\n\n查看清單",
+ "4-void-impact-en-1440": "Knowledge pages to check: 0. Reports that will mark a voided source: 5.\n\nShow the list",
+ "5-session-position-zh-1440": [
+  "第 2 筆，共 3 筆",
+  "編輯 Session",
+  "複製連結",
+  "複製為 Markdown",
+  "上一筆 (K)",
+  "下一筆 (J)",
+  "整頁閱讀（F）",
+  "Anchor ledger cited"
+ ],
+ "5-session-position-en-1440": [
+  "2 of 3",
+  "Edit Session",
+  "Copy link",
+  "Copy as Markdown",
+  "Previous (K)",
+  "Next (J)",
+  "Read full page (F)",
+  "Anchor ledger cited"
+ ],
+ "6-waiting-zh-1440": {
+  "nav": [
+   "知識\n10",
+   "知識：10 件等你決定（Agent 決策、知識候選與可能過時的知識）"
+  ],
+  "tab": [
+   "條目",
+   "知識頁",
+   "待確認\n10"
+  ]
+ },
+ "6-waiting-en-1440": {
+  "nav": [
+   "Knowledge\n10",
+   "Knowledge: 10 waiting for you (Agent decisions, knowledge candidates and knowledge that may be out of date)"
+  ],
+  "tab": [
+   "Entries",
+   "Knowledge pages",
+   "To confirm\n10"
+  ]
+ },
+ "1-timeline-zh-375": [
+  "第 1 筆，共 2520 筆"
+ ],
+ "1-timeline-en-375": [
+  "1 of 2520"
+ ],
+ "2-threads-zh-375": [
+  "第 1 筆，共 25 筆"
+ ],
+ "2-threads-en-375": [
+  "1 of 25"
+ ],
+ "3-long-thread-zh-375": [
+  "",
+  [
+   "2058 筆工作，停在 12 月 15 日 週二 08:01 的「Pier step 2100」，通過。還欠 53 件。一路有 53 筆失敗或推翻過。",
+   "失敗",
+   "失敗",
+   "失敗",
+   "失敗",
+   "失敗",
+   "中間 1685 筆：43 筆還有事、43 筆失敗或推翻過，到 12 月 14 日 週一 19:23",
+   "失敗"
+  ]
+ ],
+ "3-long-thread-en-375": [
+  "",
+  [
+   "2058 Sessions, stopped at “Pier step 2100” (Tue, 12/15 08:01): Passed. 53 things are still owed. 53 Sessions failed or had a decision overturned.",
+   "Failed",
+   "Failed",
+   "Failed",
+   "Failed",
+   "Failed",
+   "1685 Sessions in between: 43 still owe something, 43 failed or overturned; the last: Mon, 12/14 19:23",
+   "Failed"
+  ]
+ ],
+ "4-void-impact-zh-375": "知識頁 0 頁需要核對、報告 5 份會標示來源已作廢。\n\n查看清單",
+ "4-void-impact-en-375": "Knowledge pages to check: 0. Reports that will mark a voided source: 5.\n\nShow the list",
+ "5-session-position-zh-375": [
+  "清單",
+  "編輯 Session",
+  "複製連結",
+  "複製為 Markdown",
+  "上一筆 (K)",
+  "下一筆 (J)",
+  "Anchor ledger cited",
+  "通過"
+ ],
+ "5-session-position-en-375": [
+  "List",
+  "Edit Session",
+  "Copy link",
+  "Copy as Markdown",
+  "Previous (K)",
+  "Next (J)",
+  "Anchor ledger cited",
+  "Passed"
+ ],
+ "6-waiting-zh-375": {
+  "nav": [
+   "知識\n10",
+   "知識：10 件等你決定（Agent 決策、知識候選與可能過時的知識）"
+  ],
+  "tab": [
+   "條目",
+   "知識頁",
+   "待確認\n10"
+  ]
+ },
+ "6-waiting-en-375": {
+  "nav": [
+   "Knowledge\n10",
+   "Knowledge: 10 waiting for you (Agent decisions, knowledge candidates and knowledge that may be out of date)"
+  ],
+  "tab": [
+   "Entries",
+   "Knowledge pages",
+   "To confirm\n10"
+  ]
+ }
+}
