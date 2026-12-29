@@ -532,7 +532,8 @@ export class ReportReadService {
         : reportRiskFacts(riskCounts(currentMetrics), sources, (sessionId) => snapshotsBySession.has(sessionId));
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
-    const decisions = this.newestNotes(range, project?.id, names);
+    const newest = sessionIds.slice(0, REPORT_SESSION_LIMIT);
+    const decisions = this.newestNotes(range, project?.id, names, newest);
 
     const spanning = this.getReportSpanningSessions(range, project?.id, names, first(REPORT_SPANNING_LIMIT) ?? -1);
     const trendGranularity = getReportTrendGranularity(period, range);
@@ -656,21 +657,31 @@ export class ReportReadService {
     return metrics;
   }
 
-  /** The newest notes and closing events of every Session of a period. */
+  /**
+   * The newest k notes and closing events of every Session of a period. `some` are Sessions of that period: the k-th
+   * newest note of any of them is a floor no later than the k-th newest of all, so each Session is one seek for the
+   * events from the floor on instead of a read of all it has. Without k notes in `some` there is no floor.
+   */
   private newestNotes(
     range: ClosedCalendarRange,
     projectId: string | undefined,
     names: ReadonlyMap<string, string | null>,
+    some: readonly string[],
   ): ReportDecision[] {
     const { from, sql, parameters } = reportSessionFilter(range, projectId);
+    const k = REPORT_NEWEST_NOTES;
     const rows = this.db
       .prepare(
         `SELECT e.session_id, s.title, s.project_id, e.summary, e.occurred_at
          FROM ${from} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id
-         WHERE ${sql} AND e.type IN ('note', 'closing')
+         WHERE ${sql} AND e.type IN ('note', 'closing') AND e.occurred_at >= (
+           SELECT CASE WHEN COUNT(*) = ? THEN MIN(occurred_at) ELSE '' END FROM (
+             SELECT n.occurred_at
+             FROM json_each(?) ids CROSS JOIN ${throughIndex("idx_events_session_occurred", "n")} ON n.session_id = ids.value
+             WHERE n.type IN ('note', 'closing') ORDER BY n.occurred_at DESC LIMIT ?))
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?`,
       )
-      .all(...parameters, REPORT_NEWEST_NOTES) as Array<{
+      .all(...parameters, k, JSON.stringify(some), k, k) as Array<{
       session_id: string;
       title: string;
       project_id: string;
