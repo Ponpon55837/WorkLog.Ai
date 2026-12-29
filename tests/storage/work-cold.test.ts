@@ -29,6 +29,7 @@ import { connectionMark, trackConnections, withProcessReadProbe } from "../../pa
 import type { KeptWindow } from "../../packages/storage/src/knowledge-breadth.js";
 import { contextHash } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyReminder } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
 // Before any store is opened: a connection is new when its first prepare comes after the mark (connectionMark).
@@ -90,7 +91,12 @@ function finalizeMore(
   store: WorkIntelligenceStore,
   root: string,
   key: string,
-  extra: { changedFiles?: string[]; decisions?: string[]; verification?: "passed" | "not_run" } = {},
+  extra: {
+    changedFiles?: string[];
+    decisions?: string[];
+    verification?: "passed" | "not_run";
+    parentSessionId?: string;
+  } = {},
 ) {
   return store.finalizeSession({
     projectRoot: root,
@@ -100,11 +106,12 @@ function finalizeMore(
     workSummary: { outcomes: [], scope: [], decisions: extra.decisions ?? [], verification: [], nextSteps: [] },
     changedFiles: extra.changedFiles ?? ["src/a1/more.ts"],
     verification: { status: extra.verification ?? "passed" },
+    ...(extra.parentSessionId ? { parentSessionId: extra.parentSessionId } : {}),
   });
 }
 
 /**
- * The seven `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * The nine `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
  * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
  */
 const CACHES = [
@@ -159,6 +166,27 @@ const CACHES = [
       const replaced = rule("replaced");
       rule("first", replaced);
       rule("second", replaced);
+    },
+  },
+  {
+    cache: "AttentionWalk.away",
+    field: "away",
+    read: (store: WorkIntelligenceStore) => store.getWaitingKnowledge(),
+    write: (store: WorkIntelligenceStore) => {
+      const [item] = everyReminder(store, { kind: "knowledge" });
+      const { projectId, kind, sourceId, sourceRevision, preference } = item!;
+      const choice = { projectId: projectId!, kind, sourceId, sourceRevision, expectedRevision: preference!.revision };
+      store.updateAttentionPreference({ ...choice, action: "hide" });
+    },
+  },
+  {
+    cache: "WorkIntelligenceStore.threadTotals",
+    field: "threadTotals",
+    read: (store: WorkIntelligenceStore) => store.listThreads({ limit: 5 }),
+    write: (store: WorkIntelligenceStore, root: string) => {
+      const start = finalizeMore(store, root, "start");
+      if (start.outcome !== "finalized") throw new Error(start.outcome);
+      finalizeMore(store, root, "next", { parentSessionId: start.session.id });
     },
   },
   {
@@ -261,7 +289,7 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
 }
 
 describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
-  it("finds exactly the seven caches the rows below name, so an eighth needs its own row", () => {
+  it("finds exactly the nine caches the rows below name, so a tenth needs its own row", () => {
     const { open } = seeded();
     expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
   });
