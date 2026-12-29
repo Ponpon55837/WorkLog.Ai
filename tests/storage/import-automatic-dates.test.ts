@@ -47,12 +47,12 @@ type Machine = ReturnType<typeof machine>;
 const fileOf = (from: Machine): ProjectDataExport =>
   structuredClone(from.store.exportProjectData({ projectIds: [from.projectId] }));
 
-function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from)) {
+function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from), listed: string[] = []) {
   tick();
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
   const result = to.store.importProjectData(importInputThrough(path, file, { remap, strategy: "newer-wins" }));
   to.store.updateProject(to.projectId, { status: "tracked" });
-  expect(result.conflictDetails).toEqual([]);
+  expect(result.conflictDetails.map(({ id }) => id)).toEqual(listed);
   return result;
 }
 
@@ -109,6 +109,7 @@ describe("what an import shows as archived by itself", () => {
   it.each(IMPORT_PATHS)("keeps the latest text of two machines (%s)", (path) => {
     const { a, others, x } = replacedOnFirst(path, 2);
     const b = others[0]!;
+    load(b, a, path);
     update(b, x, { body: "edit one" });
     const older = fileOf(b);
     update(b, x, { body: "edit two" });
@@ -125,8 +126,10 @@ describe("what an import shows as archived by itself", () => {
   it.each(IMPORT_PATHS)("keeps the latest text of three machines (%s)", (path) => {
     const { a, others, x } = replacedOnFirst(path, 3);
     const [b, c] = others as [Machine, Machine];
+    load(b, a, path);
     update(b, x, { body: "edit one" });
     const older = fileOf(b);
+    load(c, b, path);
     update(c, x, { body: "edit two" });
     load(a, b, path, older);
     load(b, a, path);
@@ -178,7 +181,9 @@ describe("what an import shows as archived by itself", () => {
         "knowledge_updated",
       );
       const { updated_at } = knowledge(a, x);
-      load(a, b, path);
+      // Both computers changed x, each without the other's change: it is listed, and y hides it here all the same.
+      load(a, b, path, fileOf(b), [x]);
+      expect(load(a, b, path, fileOf(b), [x]).changed).toBe(false);
 
       const row = knowledge(a, x);
       expect(row).toMatchObject({

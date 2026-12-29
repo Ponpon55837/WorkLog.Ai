@@ -580,9 +580,9 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": () =>
       "Newly imported projects are paused; after checking the project path, you can turn tracking on from the Projects page.",
   },
-  importNothingNew: {
-    "zh-TW": () => "檔案中的資料這裡都已經有了，資料沒有變更，也沒有建立備份。",
-    "en-US": () => "Everything in the file is already here; no data was changed and no backup was made.",
+  importChangedNothing: {
+    "zh-TW": () => "資料沒有變更，也沒有建立備份。",
+    "en-US": () => "No data was changed and no backup was made.",
   },
   importCancelled: {
     "zh-TW": () => "已取消匯入，資料沒有變更。",

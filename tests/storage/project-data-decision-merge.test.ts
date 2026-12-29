@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataImportInput } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { countTablesByTime } from "../helpers/row-versions.js";
 
 // Two machines, each write a real one. Fictional data only.
 interface Machine {
@@ -94,9 +95,13 @@ function fileOf(w: World, from: "a" | "b", to: "a" | "b"): ProjectDataImportInpu
   };
 }
 
-/** Imports, holding the preview to the result, and fails on any conflict. */
+/**
+ * Imports, holding the preview to the result, and fails on any conflict. The later Session was made knowing the earlier:
+ * these tests are of the lists that follow from the one an import takes.
+ */
 function sync(w: World, from: "a" | "b", to: "a" | "b"): boolean {
   later();
+  countTablesByTime(["sessions"], [w.a.store, w.b.store]);
   const input = fileOf(w, from, to);
   const preview = w[to].store.previewProjectDataImport(input);
   const result = w[to].store.importProjectData(input);

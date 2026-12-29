@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const LOCAL = "f".repeat(64);
 const FILE = "0".repeat(64);
@@ -71,6 +72,7 @@ describe("the request fingerprint column", () => {
       title: "Fictional newer title",
       updated_at: LATER,
       content_updated_at: LATER,
+      vv: countedUp(bundle.tables.sessions[0]!),
     };
 
     f.store.importProjectData({ bundle, strategy: "newer-wins" } as never);

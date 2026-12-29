@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countTablesByTime } from "../helpers/row-versions.js";
 
 const undo: Array<() => void> = [];
 
@@ -62,6 +63,7 @@ describe("importing a Session's redaction count", () => {
     };
     write(here, localSecrets);
     write(there, fileSecrets);
+    countTablesByTime(["sessions"], [here, there]);
 
     here.importProjectData({ bundle: there.exportProjectData(everyProject(there)), strategy: "newer-wins" });
 

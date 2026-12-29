@@ -17,6 +17,7 @@ import {
 import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times.js";
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -491,6 +492,7 @@ describe("database maintenance CLI", () => {
     const session = bundle.tables.sessions.find((item) => item.id === finalized.session.id);
     if (!session) throw new Error("Expected the finalized Session in the export.");
     session.summary = "另一台電腦較新的摘要。";
+    session.vv = countedUp(session);
     session.updated_at = new Date(Date.now() + 60_000).toISOString();
     session.content_updated_at = session.updated_at;
     writeFileSync(bundleFile, JSON.stringify(bundle));

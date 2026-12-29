@@ -22,6 +22,7 @@ import {
   StagedImports,
 } from "../../apps/server/src/staged-imports.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -127,6 +128,7 @@ function sharedSessionExports(root: string): SharedSessionExports {
   const v2 = structuredClone(v1);
   const session = v2.tables.sessions[0]!;
   session.summary = "Second version of the summary.";
+  session.vv = countedUp(session);
   session.updated_at = new Date(Date.parse(String(session.updated_at)) + 3_600_000).toISOString();
   session.content_updated_at = session.updated_at;
   return { projectOnly, v1, v2 };

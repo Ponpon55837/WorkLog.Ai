@@ -530,9 +530,10 @@ describe("a Knowledge page's progress through a file", () => {
     again(left, file);
   });
 
+  // A removal made without knowing the link here leaves that link, whichever came later.
   it.each([
     ["removed from the other Session, before the link here", "removed first", true],
-    ["removed from the other Session, after the link here", "linked first", false],
+    ["removed from the other Session, after the link here", "linked first", true],
     ["the link both have was removed", "same", false],
   ])("judges a pending Session by the links left after the import: %s", (_, order, pending) => {
     const env = setup();
