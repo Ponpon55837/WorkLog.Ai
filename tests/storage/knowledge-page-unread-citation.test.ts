@@ -68,10 +68,12 @@ function machines() {
       if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
       return saved;
     };
-    const save = (content: Content, focus?: { headings: string[] }) =>
-      saveWith(read(focus).reviewToken, content).reviewToken;
-    const mark = (focus?: { headings?: string[] }, receipt?: string) => {
-      const { reviewToken, sessions = [] } = receipt ? { reviewToken: receipt } : read(focus);
+    const save = (content: Content, focus?: { headings: string[] }) => {
+      saveWith(read(focus).reviewToken, content);
+    };
+    /** `held` is the token of an earlier read, in place of a read made now. */
+    const mark = (focus?: { headings?: string[] }, held?: string) => {
+      const { reviewToken, sessions = [] } = held ? { reviewToken: held } : read(focus);
       const last = sessions.filter(({ reasons }) => reasons?.includes("new")).at(-1)?.id;
       next();
       store.markKnowledgePageChecked({ ...page, reviewToken, ...(last ? { throughSessionId: last } : {}) });
@@ -265,7 +267,8 @@ describe("a cited Session whose files changed after the page last listed it", ()
       (how, drop) => {
         const { page, kept, changed } = hidden(how);
 
-        expect(page.named()).toEqual([changed]);
+        // A Web edit is the user's own check of what the page cites; the other writes leave the source to be named.
+        expect(page.named()).toEqual(how === "a Web edit" ? [] : [changed]);
         page.mark();
         drop(page, kept);
 
@@ -301,15 +304,15 @@ describe("a cited Session whose files changed after the page last listed it", ()
     });
   });
 
-  it("is not given again after a section update kept it and its receipt marked the page", () => {
+  it("is not given again after a section update kept it and another read marked the page", () => {
     const page = machines()();
     const kept = page.finalize(HARBOR, at(9));
     const changed = page.finalize(LANTERN, at(10));
     page.create([kept, changed]);
     page.files(changed, HARBOR);
 
-    const reviewToken = page.save({ upsertSections: sections([kept, changed], "Updated.") });
-    page.mark({}, reviewToken);
+    page.save({ upsertSections: sections([kept, changed], "Updated.") });
+    page.mark();
     page.web(sections([kept], "Dropped."));
 
     expect(page.pending()).toEqual([]);
@@ -355,22 +358,21 @@ describe("a cited Session whose files changed after the page last listed it", ()
       expect([page.state(), page.pending()]).toEqual(["has_new_data/1", [x]]);
     });
 
-    it("a section update's receipt does not vouch for what the update made pending", () => {
+    it("a section update does not pass what it made pending", () => {
       const { page, a, x } = changedTwice(false);
 
-      const receipt = page.save({ upsertSections: sections([a]) });
+      page.save({ upsertSections: sections([a]) });
       expect(page.state()).toBe("has_new_data/1");
-      page.mark({}, receipt);
 
       expect(page.pending()).toEqual([x]);
       page.mark();
       expect([page.state(), page.pending()]).toEqual(["fresh/0", []]);
     });
 
-    it("a focused read's section update and its receipt still deliver nothing", () => {
+    it("a focused read's section update delivers nothing", () => {
       const { page, a, x } = changedTwice(false);
 
-      page.mark({}, page.save({ upsertSections: sections([a]) }, { headings: ["Harbor"] }));
+      page.save({ upsertSections: sections([a]) }, { headings: ["Harbor"] });
 
       expect(page.pending()).toEqual([x]);
     });
@@ -394,7 +396,8 @@ describe("a cited Session whose files changed after the page last listed it", ()
     });
   });
 
-  describe("is named after it left the page and came back", () => {
+  // A write that cites a source again is its check: only a change after that write names it.
+  describe("after it left the page and came back", () => {
     /** Section Harbor cites `a`; section Lantern cites `x`, which then changes. */
     const twoSections = () => {
       const page = machines()();
@@ -412,18 +415,18 @@ describe("a cited Session whose files changed after the page last listed it", ()
       return { page, a, x, both };
     };
 
-    it("not by a Web edit that drops it and another that cites it again", () => {
+    it("is not named after a Web edit that drops it and another that cites it again", () => {
       const { page, a, x, both } = twoSections();
 
       page.web(both(a));
       page.web(both(x, "Cited again."));
 
-      expect(page.named()).toEqual([x]);
-      page.mark();
       expect(page.named()).toEqual([]);
+      page.files(x, ["src/lantern.ts", "src/pier.ts"]);
+      expect(page.named()).toEqual([x]);
     });
 
-    it("not once a mark judged it unrelated while no section cited it", () => {
+    it("is not named once a mark judged it unrelated while no section cited it", () => {
       const { page, a, x, both } = twoSections();
       page.web(both(a, "Dropped."));
       const read = page.read();
@@ -449,7 +452,7 @@ describe("a cited Session whose files changed after the page last listed it", ()
       expect(page.named()).toEqual([]);
     });
 
-    it("not while it is voided and its citation is dropped", () => {
+    it("is not named after it was voided while no section cited it", () => {
       const { page, a, x, both } = twoSections();
       page.void(x);
       page.web(both(a, "Dropped."));
@@ -458,10 +461,10 @@ describe("a cited Session whose files changed after the page last listed it", ()
 
       page.web(both(x, "Cited again."));
 
-      expect(page.named()).toEqual([x]);
+      expect(page.named()).toEqual([]);
     });
 
-    it("not by an import of the same page while it is voided and no section cites it", () => {
+    it("is not named after an import of the same page while it is voided", () => {
       const { page, a, x, both } = twoSections();
       page.void(x);
       page.web(both(a, "Dropped."));
@@ -473,10 +476,10 @@ describe("a cited Session whose files changed after the page last listed it", ()
 
       page.web(both(x, "Cited again."));
 
-      expect(page.named()).toEqual([x]);
+      expect(page.named()).toEqual([]);
     });
 
-    it("not by section updates of focused reads that drop it and cite it again", () => {
+    it("is not named after section updates of focused reads that drop it and cite it again", () => {
       const { page, a, x, both } = twoSections();
       const lantern = (id: string, content: string) => ({ upsertSections: [both(id, content)[1]!] });
       page.web(both(x, "Edited."));
@@ -484,10 +487,10 @@ describe("a cited Session whose files changed after the page last listed it", ()
       page.save(lantern(a, "Dropped."), { headings: ["Lantern"] });
       page.save(lantern(x, "Cited again."), { headings: ["Lantern"] });
 
-      expect(page.named()).toEqual([x]);
+      expect(page.named()).toEqual([]);
     });
 
-    it("not by a Session that maintained the page, wherever the position stands", () => {
+    it("is not named after a Session maintained the page and a Web edit", () => {
       const page = machines()();
       const a = page.finalize(HARBOR, at(1));
       page.create([a]);
@@ -498,11 +501,11 @@ describe("a cited Session whose files changed after the page last listed it", ()
       page.finalize(HARBOR, at(5), [SLUG]);
       page.web(sections([a, c], "Edited."));
 
-      expect(page.named()).toEqual([c]);
+      expect(page.named()).toEqual([]);
     });
   });
 
-  it("is named on a page that stores no basis, once an import brings a change older than the content", () => {
+  it("is named on a page that stores no basis until it is written, once an import brings a change older than it", () => {
     const machine = machines();
     const page = machine();
     const x = page.finalize(HARBOR, at(1));
@@ -514,6 +517,8 @@ describe("a cited Session whose files changed after the page last listed it", ()
 
     expect(page.named()).toEqual([x]);
     page.mark();
+    expect(page.named()).toEqual([x]);
+    page.web(sections([x], "Checked."));
     expect(page.named()).toEqual([]);
   });
 
@@ -532,14 +537,14 @@ describe("a cited Session whose files changed after the page last listed it", ()
       else there.save(update, { headings: ["Harbor"] });
       if (listed) for (let round = 0; round < 3; round += 1) there.mark();
       const here = make(there.dump());
-      here.web(sections([a, x], "Edited."));
       return { here, x };
     };
 
-    it.each([false, true])("is named after a Web edit unless the other machine listed it: listed %s", (listed) => {
+    // A file carries no mark: the section's baseline there is the read its content was written from, after the change.
+    it.each([false, true])("is not named from the file, whether or not its writer listed it: listed %s", (listed) => {
       const { here, x } = imported(listed);
 
-      expect(here.named().includes(x)).toBe(!listed);
+      expect(here.named()).not.toContain(x);
     });
 
     it("is not named here once a machine with the same content listed it", () => {
@@ -618,7 +623,6 @@ describe("a cited Session whose files changed after the page last listed it", ()
     page.create([kept]);
     page.save({ sections: content("First.") });
     for (const id of changed) page.files(id, HARBOR);
-    page.web(content("Kept."));
 
     expect(page.read().truncated).toBe(true);
     expect(new Set(page.named())).toEqual(new Set(changed));
@@ -718,18 +722,18 @@ describe("a source that left the page is judged by relevance, a written one is k
     expect([page.state(), page.pending()]).toEqual(["fresh/0", []]);
   });
 
-  it("knows a source its own update wrote in, once the receipt marked the page", () => {
+  it("knows a source its own update wrote in, once another read marked the page", () => {
     const { page, a, x } = two();
     page.files(x, WICK);
     page.web(both(a, a, "Dropped."));
     const { reviewToken } = page.read();
-    const receipt = page.saveWith(reviewToken, { upsertSections: [both(a, x, "Again.")[1]!] }).reviewToken!;
-    page.mark(undefined, receipt);
+    page.saveWith(reviewToken, { upsertSections: [both(a, x, "Again.")[1]!] });
+    page.mark();
 
     expect(page.named()).toEqual([]);
   });
 
-  it("does not vouch by a receipt for an arrival its own update made related", () => {
+  it("leaves an arrival its own update made related pending", () => {
     const page = machines()();
     const a = page.finalize(HARBOR, at(1));
     const k = page.finalize(LANTERN, at(2));
@@ -738,10 +742,8 @@ describe("a source that left the page is judged by relevance, a written one is k
     const z = page.finalize(LANTERN, at(4));
     const read = page.read();
     expect(read.sessions).toEqual([]);
-    const receipt = page.saveWith(read.reviewToken, { upsertSections: [both(a, k)[1]!] }).reviewToken!;
+    page.saveWith(read.reviewToken, { upsertSections: [both(a, k)[1]!] });
     expect([page.state(), page.pending()]).toEqual(["has_new_data/1", [z]]);
-    page.mark(undefined, receipt);
-    expect(page.pending()).toEqual([z]);
     page.mark();
     expect([page.state(), page.pending()]).toEqual(["fresh/0", []]);
   });
@@ -761,7 +763,7 @@ describe("a source that left the page is judged by relevance, a written one is k
 
     if (how === "web") page.web(both(a, k));
     else if (how === "sections") page.save({ sections: both(a, k) });
-    else page.mark({}, page.save({ upsertSections: [both(a, k)[1]!] }));
+    else page.save({ upsertSections: [both(a, k)[1]!] });
 
     expect([page.state(), page.pending()]).toEqual(["has_new_data/1", [q]]);
     page.mark();
@@ -804,8 +806,8 @@ describe("a source that left the page is judged by relevance, a written one is k
     if (then === "mark") page.mark();
     page.web(both(a, x, "Again."));
 
-    // A mark judged it unrelated, so citing it again is writing it in; without one the old `w` still names it.
-    expect(page.named()).toEqual(then === "mark" ? [] : [x]);
+    // Citing it again in a Web edit is its check.
+    expect(page.named()).toEqual([]);
   });
 
   it("an import of the same content leaves an uncited source to relevance", () => {
@@ -821,7 +823,7 @@ describe("a source that left the page is judged by relevance, a written one is k
     expect(page.named()).toEqual([]);
   });
 
-  it("names a source changed while voided once it is dropped, restored and cited again", () => {
+  it("does not name a source changed while voided once a Web edit cites it again", () => {
     const { page, a, x } = two();
     page.void(x);
     page.files(x, WICK);
@@ -829,12 +831,10 @@ describe("a source that left the page is judged by relevance, a written one is k
     page.void(x, false);
     page.web(both(a, x, "Again."));
 
-    expect(page.named()).toEqual([x]);
-    page.mark();
     expect(page.named()).toEqual([]);
   });
 
-  it("names a source a Web edit newly cites until a whole read is marked, late Sessions waiting", () => {
+  it("does not name a source a Web edit newly cites, late Sessions waiting", () => {
     const page = machines()();
     const a = page.finalize(HARBOR, at(1));
     page.create([a]);
@@ -843,9 +843,6 @@ describe("a source that left the page is judged by relevance, a written one is k
     const y = page.finalize(LANTERN, at(1, 30));
     page.web(sections([a, y], "Web."));
 
-    expect(page.named()).toEqual([y]);
-    page.mark();
-    page.mark();
     expect(page.named()).toEqual([]);
   });
 
@@ -914,8 +911,8 @@ describe("a source that left the page is judged by relevance, a written one is k
     expect(() => page.saveWith(token, { sections: sections([a]) })).toThrow("invalid_review_token");
   });
 
-  it.each([9e15, 1])("does not let a tampered revision %s move `w` past the data revision, or back", (rv) => {
-    const { page, a, x } = two();
+  it.each([9e15, 1])("does not let a tampered revision %s hide a later change", (rv) => {
+    const { page, x } = two();
     page.mark(
       undefined,
       tamper(page.read().reviewToken, (p) => Object.assign(p, { rv })),
@@ -923,7 +920,6 @@ describe("a source that left the page is judged by relevance, a written one is k
 
     expect(page.named()).toEqual([]);
     page.files(x, WICK);
-    page.web(both(a, x, "Kept."));
     expect(page.named()).toEqual([x]);
   });
 });
@@ -931,7 +927,7 @@ describe("a source that left the page is judged by relevance, a written one is k
 describe("a write that would pass a Session no read listed", () => {
   const lantern = (id: string, content = "Rule.") => [{ heading: "Lantern", content, sourceSessionIds: [id] }];
 
-  it("does not let a receipt vouch for a late Session its read left out as unrelated", () => {
+  it("does not pass a late Session its read left out as unrelated", () => {
     const page = machines()();
     const a = page.finalize(LANTERN, at(1));
     const b = page.finalize(HARBOR, at(2));
@@ -940,10 +936,7 @@ describe("a write that would pass a Session no read listed", () => {
     const x = page.finalize(LANTERN, at(1, 30));
     const read = page.read();
     expect(read.sessions.map(({ id }) => id)).not.toContain(x);
-    const receipt = page.saveWith(read.reviewToken, { upsertSections: sections([a, b], "Both.") }).reviewToken!;
-    expect(page.pending()).toEqual([x]);
-
-    page.mark(undefined, receipt);
+    page.saveWith(read.reviewToken, { upsertSections: sections([a, b], "Both.") });
 
     expect([page.state(), page.pending()]).toEqual(["has_new_data/1", [x]]);
   });
@@ -957,10 +950,7 @@ describe("a write that would pass a Session no read listed", () => {
     const x = page.finalize(LANTERN, at(1, 30));
     const read = page.read();
     expect(read.sessions.map(({ id }) => id)).not.toContain(x);
-    const receipt = page.saveWith(read.reviewToken, { upsertSections: lantern(k) }).reviewToken!;
-    expect(page.pending()).toEqual([x]);
-
-    page.mark(undefined, receipt);
+    page.saveWith(read.reviewToken, { upsertSections: lantern(k) });
 
     expect([page.state(), page.pending()]).toEqual(["has_new_data/1", [x]]);
   });
@@ -979,7 +969,7 @@ describe("a write that would pass a Session no read listed", () => {
     expect(page.pending()).toEqual([c]);
   });
 
-  /** A page whose section moved from `a` to `b`, a late `x` like `a`, and the receipt of a write that cites `a` again. */
+  /** A page whose section moved from `a` to `b`, a late `x` like `a`, and a section update that cites `a` again. */
   const cited = (old = false) => {
     const page = machines()();
     const a = page.finalize(LANTERN, at(1));
@@ -988,28 +978,24 @@ describe("a write that would pass a Session no read listed", () => {
     page.save({ upsertSections: sections([b], "Moved to b.") });
     const x = page.finalize(LANTERN, at(1, 30));
     if (old) page.forgetBasis();
-    const receipt = page.saveWith(page.read().reviewToken, { upsertSections: sections([a, b], "Both.") }).reviewToken!;
-    return { page, a, b, x, receipt };
+    page.save({ upsertSections: sections([a, b], "Both.") });
+    return { page, a, b, x };
   };
 
-  it("does not let the receipt of a further section update vouch for it either", () => {
-    const { page, a, b, x, receipt } = cited();
-    const further = page.saveWith(receipt, { upsertSections: sections([a, b], "Again.") }).reviewToken!;
-
-    page.mark(undefined, further);
+  it("does not pass it by a further section update either", () => {
+    const { page, a, b, x } = cited();
+    page.save({ upsertSections: sections([a, b], "Again.") });
 
     expect(page.pending()).toEqual([x]);
   });
 
-  it("does not let a receipt vouch for it on a page that stored no basis", () => {
-    const { page, x, receipt } = cited(true);
-
-    page.mark(undefined, receipt);
+  it("does not pass it on a page that stored no basis", () => {
+    const { page, x } = cited(true);
 
     expect(page.pending()).toEqual([x]);
   });
 
-  it("does not let the receipt of a focused read vouch for it", () => {
+  it("does not pass it by a focused read's section update", () => {
     const page = machines()();
     const a = page.finalize(LANTERN, at(1));
     const b = page.finalize(HARBOR, at(2));
@@ -1017,23 +1003,7 @@ describe("a write that would pass a Session no read listed", () => {
     const x = page.finalize(LANTERN, at(1, 30));
     page.mark();
     expect(page.pending()).toEqual([]);
-    const { reviewToken } = page.read({ headings: ["Harbor"] });
-    const receipt = page.saveWith(reviewToken, { upsertSections: sections([a, b], "Both.") }).reviewToken!;
-
-    page.mark(undefined, receipt);
-
-    expect(page.pending()).toEqual([x]);
-  });
-
-  it("does not let a receipt vouch for a Session linked to a source after it was issued", () => {
-    const page = machines()();
-    const a = page.finalize(HARBOR, at(2));
-    page.create([a]);
-    const x = page.finalize(LANTERN, at(1, 30));
-    const receipt = page.saveWith(page.read().reviewToken, { upsertSections: sections([a], "Again.") }).reviewToken!;
-    page.link(x, a);
-
-    expect(() => page.mark(undefined, receipt)).not.toThrow();
+    page.save({ upsertSections: sections([a, b], "Both.") }, { headings: ["Harbor"] });
 
     expect(page.pending()).toEqual([x]);
   });

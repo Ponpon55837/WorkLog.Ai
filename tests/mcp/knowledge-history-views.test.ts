@@ -5,6 +5,7 @@ import type { UpdateKnowledgeInput } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const clients: Client[] = [];
@@ -26,6 +27,7 @@ interface Event {
 const BODY = "Synthetic convention: run the fictional check before every fictional release. ".repeat(30).trim();
 
 async function connect(f: Fixture) {
+  buildProjections(f.store);
   const server = createWorkIntelligenceMcpServer(f.store, "0.1.0-test", LATEST_SCHEMA_VERSION);
   const client = new Client({ name: "knowledge-history-views-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

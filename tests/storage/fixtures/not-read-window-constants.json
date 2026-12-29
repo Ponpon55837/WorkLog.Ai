@@ -21,6 +21,9 @@
     "packages/storage/src/applies-to-match.ts": {
       "CACHE_LIMIT": "cache"
     },
+    "packages/storage/src/attention-items.ts": {
+      "FORK_NAMED_LIMIT": "display-cap-with-count"
+    },
     "packages/storage/src/context-recall-service.ts": {
       "CONTEXT_OMITTED_ID_LIMIT": "display-cap-with-count",
       "CONTEXT_OMITTED_PATH_ENTRY_LIMIT": "display-cap-with-count",
@@ -33,6 +36,7 @@
       "INFERRED_POINTER_LIMIT": "ranked-top-n",
       "RECALL_DEFAULT_LIMIT": "input-cap",
       "RECALL_MAX_LIMIT": "input-cap",
+      "RECENT_DECISION_LIMIT": "ranked-top-n",
       "RECENT_KNOWLEDGE_LIMIT": "ranked-top-n",
       "RELEVANT_LIMIT": "ranked-top-n",
       "SEARCH_LIMIT": "ranked-top-n"
@@ -60,10 +64,15 @@
       "EXISTING_TITLE_LIMIT": "text",
       "SUMMARY_PREVIEW_LIMIT": "text"
     },
+    "packages/storage/src/knowledge-forks.ts": {
+      "NAMED_LIMIT": "display-cap-with-count"
+    },
+    "packages/storage/src/knowledge-page-digest.ts": {
+      "DIGEST_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
+      "DIGEST_SOURCE_SESSION_LIMIT": "display-cap-with-count"
+    },
     "packages/storage/src/knowledge-page-service.ts": {
       "CONTEXT_CHAR_BUDGET": "text",
-      "DIGEST_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
-      "DIGEST_SOURCE_SESSION_LIMIT": "display-cap-with-count",
       "NOT_FOUND_SLUG_LIMIT": "display-cap-with-count",
       "REVIEW_SECTION_CONTENT_BUDGET": "text",
       "REVIEW_TOKEN_FIELD_LIMIT": "text",
@@ -71,18 +80,17 @@
       "UNMAPPED_SESSION_CHAR_BUDGET": "text"
     },
     "packages/storage/src/knowledge-review-hint.ts": {
-      "KNOWLEDGE_TO_REVIEW_LIMIT": "ranked-top-n",
-      "MAX_SCAN_FRAGMENTS": "work-budget"
+      "KNOWLEDGE_TO_REVIEW_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/knowledge-search-service.ts": {
       "RELAXED_APPLIES_TO_LIMIT": "ranked-top-n",
       "RELAXED_MATCH_LIMIT": "ranked-top-n"
     },
-    "packages/storage/src/later-change-index.ts": {
-      "DIRECT_SCAN_PATTERNS": "work-budget",
-      "RECENT_RAW_LIMIT": "work-budget",
-      "STALENESS_HISTORY_UNIT_LIMIT": "work-budget",
-      "STALENESS_MATCH_UNIT_LIMIT": "work-budget"
+    "packages/storage/src/knowledge-service.ts": {
+      "FORK_RULES_LIMIT": "display-cap-with-count"
+    },
+    "packages/storage/src/prepared-statements.ts": {
+      "KEPT_LIMIT": "cache"
     },
     "packages/storage/src/project-data-import-history.ts": {
       "HISTORY_LIMIT": "display-cap-with-count"
@@ -94,13 +102,13 @@
       "FILE_LIMIT": "input-cap",
       "ITEM_LIMIT": "ranked-top-n"
     },
+    "packages/storage/src/projector/knowledge-waiting.ts": {
+      "CHANGES_PER_PATH_LIMIT": "ranked-top-n"
+    },
     "packages/storage/src/projector/session-paths.ts": {
       "SESSION_PATH_LIMIT": "input-cap"
     },
-    "packages/storage/src/outstanding-item-relevance.ts": {
-      "RELATED_PENDING_UNIT_LIMIT": "work-budget"
-    },
-    "packages/storage/src/outstanding-item-service.ts": {
+    "packages/storage/src/related-pending.ts": {
       "RELATED_PENDING_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/project-data-transfer.ts": {
@@ -114,7 +122,7 @@
       "BLOCK_SOURCE_ID_LIMIT": "display-cap-with-count"
     },
     "packages/storage/src/search-text.ts": {
-      "LOWERED_ROOT_LIMIT": "text"
+      "PREFIX_KEY_LIMIT": "text"
     },
     "packages/storage/src/secret-redaction.ts": {
       "CALLER_NAME_LIMIT": "text"

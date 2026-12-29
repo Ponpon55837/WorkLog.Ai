@@ -1,4 +1,5 @@
-import { localTimeZone, sliceWholeCharacters } from "@work-intelligence/core";
+import { localTimeZone } from "@work-intelligence/core/day-boundaries";
+import { sliceWholeCharacters } from "@work-intelligence/core/whole-characters";
 import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
 export * from "./rename-retry.js";
@@ -8,8 +9,8 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
 
 /**
  * How long an upgrade waits for the database's write lock before it gives up. It holds the lock through its backup, so
- * a process waiting for it outlasts the usual 5 seconds. The desktop recovery also reads it: an upgrade child still
- * queued for the lock when its App died gives up after this long (M-1).
+ * a process waiting for it outlasts the usual 5 seconds. A long write another process announced is waited for before
+ * this (`duringLongWrite`).
  */
 export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 

@@ -13,9 +13,10 @@ import type {
 } from "@work-intelligence/core";
 import { diagramContentInputSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
 import { advancedAtSql } from "./version-rank.js";
@@ -60,6 +61,49 @@ function skipped(decision: PolicyDecision) {
   return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
+type MaskedDiagram = ReturnType<typeof maskedDiagram>;
+
+/** A diagram's content as it is stored. */
+function maskedDiagram(input: DiagramContentInput) {
+  // Validates direct storage callers too; portable imports use the separate historical schema.
+  const { kind, formatVersion } = diagramContentInputSchema.parse(input);
+  const title = redactText(input.title.trim());
+  const source = redactNewDiagramSource(input.source, kind);
+  return {
+    title: title.value,
+    source: source.value,
+    kind,
+    formatVersion,
+    redactions: combineRedactionSummaries(title.redactions, source.redactions),
+  };
+}
+
+interface WrittenDiagram {
+  readonly diagram: SessionDiagramRecord;
+  readonly duplicate: boolean;
+  readonly redactions: RedactionSummary;
+  /** The key holds other content, which stays. */
+  readonly conflict: boolean;
+}
+
+/** What an attach answers for the diagram its key holds. */
+function attached({ diagram, duplicate, redactions, conflict }: WrittenDiagram): AttachDiagramResult {
+  if (conflict) {
+    return {
+      outcome: "idempotency_conflict",
+      reason: "This idempotencyKey already saved a different diagram for the Session; use a new key.",
+    };
+  }
+  if (diagram.voided) {
+    return {
+      outcome: "diagram_voided",
+      diagram,
+      reason: "這個 idempotencyKey 的圖表已作廢，這次沒有寫入。要恢復請在 Web UI 取消作廢；新的圖請用新的 key。",
+    };
+  }
+  return { outcome: "diagram_attached", duplicate, diagram, ...(redactions.total > 0 ? { redactions } : {}) };
+}
+
 export class DiagramService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -76,53 +120,36 @@ export class DiagramService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    return runImmediateTransaction(this.db, () => {
-      // Read again under the write lock: the Session or the project may have changed since the read above.
-      const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
-        { voided_at: string | null } | undefined;
-      if (!current) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
-      const now = this.dependencies.checkProjectById(session.project_id);
-      if (!now.allowed) {
-        return skipped(now);
-      }
-      if (current.voided_at) {
-        return refusal(
-          {
-            projectStatus: now.projectStatus,
-            reason: "已作廢的 Session 不可附加圖表；請先還原。",
-            cause: "session_voided",
-          },
-          { sessionId: input.sessionId },
-        );
-      }
-      const { diagram, duplicate, redactions, conflict } = this.write(
-        input.sessionId,
-        session.project_id,
-        input,
-        nowIso(),
-      );
-      if (conflict) {
-        return {
-          outcome: "idempotency_conflict",
-          reason: "This idempotencyKey already saved a different diagram for the Session; use a new key.",
-        };
-      }
-      if (diagram.voided) {
-        return {
-          outcome: "diagram_voided",
-          diagram,
-          reason: "這個 idempotencyKey 的圖表已作廢，這次沒有寫入。要恢復請在 Web UI 取消作廢；新的圖請用新的 key。",
-        };
-      }
-      return {
-        outcome: "diagram_attached",
-        duplicate,
-        diagram,
-        ...(redactions.total > 0 ? { redactions } : {}),
-      };
-    });
+    const { sessionId, idempotencyKey } = input;
+    const admit = (): Admission<MaskedDiagram, AttachDiagramResult> => {
+      const refused = this.attachRefusal(sessionId, session.project_id);
+      return refused ? { refused } : { found: maskedDiagram(input) };
+    };
+    const replay = (masked: MaskedDiagram) => {
+      const stored = this.storedDiagram(sessionId, idempotencyKey, masked);
+      return stored && attached(stored);
+    };
+    return writeAdmitted(this.db, admit, replay, (masked) =>
+      attached(this.insertDiagram(sessionId, session.project_id, idempotencyKey, masked, nowIso())),
+    );
+  }
+
+  /** Why the Session takes no diagram now; undefined when it does. */
+  private attachRefusal(sessionId: string, projectId: string): AttachDiagramResult | undefined {
+    const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(sessionId) as
+      { voided_at: string | null } | undefined;
+    if (!current) return { outcome: "not_found", sessionId };
+    const decision = this.dependencies.checkProjectById(projectId);
+    if (!decision.allowed) return skipped(decision);
+    if (!current.voided_at) return undefined;
+    return refusal(
+      {
+        projectStatus: decision.projectStatus,
+        reason: "已作廢的 Session 不可附加圖表；請先還原。",
+        cause: "session_voided",
+      },
+      { sessionId },
+    );
   }
 
   public attachWithFinalize(
@@ -211,17 +238,15 @@ export class DiagramService {
       return skipped(decision);
     }
     const reason = input.voided ? redactText(input.reason?.trim() ?? "").value : null;
-    return runImmediateTransaction(this.db, () => {
-      // Re-read under the write lock: another void/restore or a permanent deletion may have run since the read above.
+    // Another void or restore, or a permanent deletion, may have run since the read above.
+    const admit = (): Admission<DiagramRow, SetDiagramVoidResult> => {
       const current = this.db.prepare("SELECT * FROM session_diagrams WHERE id = ?").get(row.id) as
         DiagramRow | undefined;
-      if (!current) {
-        return { outcome: "not_found", diagramId: input.diagramId };
-      }
+      if (!current) return { refused: { outcome: "not_found", diagramId: input.diagramId } };
       const allowedNow = this.dependencies.checkProjectById(current.project_id);
-      if (!allowedNow.allowed) {
-        return skipped(allowedNow);
-      }
+      return allowedNow.allowed ? { found: current } : { refused: skipped(allowedNow) };
+    };
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (current): SetDiagramVoidResult => {
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (duplicate) {
         return { outcome: "diagram_void_updated", duplicate, diagram: toDiagram(current) };
@@ -245,56 +270,65 @@ export class DiagramService {
     projectId: string,
     input: DiagramContentInput & { idempotencyKey: string },
     createdAt: string,
-  ): { diagram: SessionDiagramRecord; duplicate: boolean; redactions: RedactionSummary; conflict: boolean } {
-    // Validates direct storage callers too; portable imports use the separate historical schema.
-    const { kind, formatVersion } = diagramContentInputSchema.parse(input);
-    const title = redactText(input.title.trim());
-    const source = redactNewDiagramSource(input.source, kind);
-    const masked = {
-      value: { title: title.value, source: source.value },
-      redactions: combineRedactionSummaries(title.redactions, source.redactions),
-    };
-    const existing = this.db
-      .prepare("SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?")
-      .get(sessionId, input.idempotencyKey) as DiagramRow | undefined;
-    if (existing) {
-      const same =
-        existing.title === masked.value.title &&
-        existing.source === masked.value.source &&
-        existing.kind === kind &&
-        existing.format_version === formatVersion;
-      return { diagram: toDiagram(existing), duplicate: true, redactions: masked.redactions, conflict: !same };
-    }
+  ): WrittenDiagram {
+    const masked = maskedDiagram(input);
+    return (
+      this.storedDiagram(sessionId, input.idempotencyKey, masked) ??
+      this.insertDiagram(sessionId, projectId, input.idempotencyKey, masked, createdAt)
+    );
+  }
+
+  /** The diagram the key holds, against the one sent under it; undefined for a new key. */
+  private storedDiagram(sessionId: string, idempotencyKey: string, sent: MaskedDiagram): WrittenDiagram | undefined {
+    const existing = prepared(
+      this.db,
+      "SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?",
+    ).get(sessionId, idempotencyKey) as DiagramRow | undefined;
+    if (!existing) return undefined;
+    const same =
+      existing.title === sent.title &&
+      existing.source === sent.source &&
+      existing.kind === sent.kind &&
+      existing.format_version === sent.formatVersion;
+    return { diagram: toDiagram(existing), duplicate: true, redactions: sent.redactions, conflict: !same };
+  }
+
+  private insertDiagram(
+    sessionId: string,
+    projectId: string,
+    idempotencyKey: string,
+    { title, source, kind, formatVersion, redactions }: MaskedDiagram,
+    createdAt: string,
+  ): WrittenDiagram {
     const row: DiagramRow = {
       id: randomUUID(),
       session_id: sessionId,
       project_id: projectId,
-      idempotency_key: input.idempotencyKey,
-      title: masked.value.title,
+      idempotency_key: idempotencyKey,
+      title,
       kind,
       format_version: formatVersion,
-      source: masked.value.source,
+      source,
       created_at: createdAt,
       voided_at: null,
       void_reason: null,
     };
-    this.db
-      .prepare(
-        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
+    prepared(
+      this.db,
+      `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        row.id,
-        sessionId,
-        projectId,
-        row.idempotency_key,
-        row.title,
-        row.kind,
-        row.format_version,
-        row.source,
-        createdAt,
-        createdAt,
-      );
-    return { diagram: toDiagram(row), duplicate: false, redactions: masked.redactions, conflict: false };
+    ).run(
+      row.id,
+      sessionId,
+      projectId,
+      row.idempotency_key,
+      row.title,
+      row.kind,
+      row.format_version,
+      row.source,
+      createdAt,
+      createdAt,
+    );
+    return { diagram: toDiagram(row), duplicate: false, redactions, conflict: false };
   }
 }

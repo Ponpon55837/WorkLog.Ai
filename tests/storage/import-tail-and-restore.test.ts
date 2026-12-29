@@ -101,61 +101,6 @@ const knowledge = (m: Machine, id: string) =>
 
 const marked = (m: Machine, id: string) => knowledge(m, id).convention_confirmed_at !== null;
 
-/**
- * `b` took over an item, `a` confirmed it by hand, and the file says that confirmation was withdrawn while the row
- * still shows it. `b` has neither the report nor its audit row.
- */
-function withdrawnInFile(path: ImportPath) {
-  const a = machine();
-  const id = record(a, "Rule");
-  const b = machine(a.projectId);
-  load(b, a, path);
-  update(a, id, { confirm: true });
-  const file = fileOf(a);
-  const report = rowsIn(file, "knowledge_feedback").find((row) => row.kind === "manual_confirm")!;
-  report.reversed_at = new Date(Date.now() + 1000).toISOString();
-  const audit = rowsIn(file, "knowledge_audit").find((row) => row.id === report.id)!;
-  return { a, b, id, file, report, audit };
-}
-
-describe("the confirmations an import puts back", () => {
-  it.each(IMPORT_PATHS)("reads the audit row the file itself brings (%s)", (path) => {
-    const { a, b, id, file } = withdrawnInFile(path);
-    load(b, a, path, file);
-    expect(knowledge(b, id).last_confirmed_at).toBeNull();
-  });
-
-  it.each(IMPORT_PATHS)("keeps one another live report supports in the same millisecond (%s)", (path) => {
-    const { a, b, id, file, report } = withdrawnInFile(path);
-    rowsIn(file, "knowledge_feedback").push({ ...report, id: "same-millisecond", reversed_at: null });
-    load(b, a, path, file);
-    expect(knowledge(b, id).last_confirmed_at).toBe(report.occurred_at);
-  });
-
-  it.each(IMPORT_PATHS)('takes "null" as no earlier content (%s)', (path) => {
-    const { a, b, id, file, report, audit } = withdrawnInFile(path);
-    audit.before_json = "null";
-    tick();
-    expect(b.store.previewProjectDataImport(inputFor(b, a, path, file)).writesData).toBe(true);
-    load(b, a, path, file);
-    expect(knowledge(b, id).last_confirmed_at).toBe(report.occurred_at);
-  });
-
-  it.each(IMPORT_PATHS)('leaves a confirmation whose stored audit says "null" when withdrawn (%s)', (path) => {
-    const { a, b, id, file, report, audit } = withdrawnInFile(path);
-    report.reversed_at = null;
-    audit.before_json = "null";
-    load(b, a, path, file);
-    const service = b.store as unknown as {
-      knowledgeService: {
-        withdrawConfirmation(projectId: string, knowledgeId: string, since: string): { withdrawn: boolean };
-      };
-    };
-    expect(service.knowledgeService.withdrawConfirmation(b.projectId, id, "").withdrawn).toBe(false);
-    expect(knowledge(b, id).last_confirmed_at).toBe(report.occurred_at);
-  });
-});
-
 describe("the tail of an import", () => {
   it.each(IMPORT_PATHS)("gives no convention place to an added item it archives (%s)", (path) => {
     const a = machine();

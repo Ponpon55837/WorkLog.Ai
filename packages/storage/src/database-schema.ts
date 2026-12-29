@@ -1,3 +1,11 @@
+import { ATTENTION_INDEXES } from "./query/attention-index-sql.js";
+import {
+  LENGTH_CLASS_SQL,
+  LONG_SESSION_SQL,
+  sessionNotInProgressSql,
+  verificationStateSql,
+} from "./query/session-index-sql.js";
+
 export const DATABASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
@@ -163,9 +171,9 @@ CREATE TABLE IF NOT EXISTS session_work_summary_updates (
 
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 -- idx_sessions_project_completed, made here up to schema 62, is dropped by migration 63 (see there).
--- Migration 55 rebuilds idx_sessions_completed on (completed_at DESC, walk_seq DESC) and idx_knowledge_audit_knowledge_occurred
--- on (knowledge_id, occurred_at DESC, sequence DESC, walk_seq DESC); these are the forms a fresh database starts from.
-CREATE INDEX IF NOT EXISTS idx_sessions_completed ON sessions(completed_at DESC, id DESC);
+-- idx_sessions_completed, made here up to schema 82, is dropped by migration 83 (see there).
+-- Migration 55 rebuilds idx_knowledge_audit_knowledge_occurred on (knowledge_id, occurred_at DESC, sequence DESC,
+-- walk_seq DESC); this is the form a fresh database starts from.
 CREATE INDEX IF NOT EXISTS idx_events_session_occurred ON work_events(session_id, occurred_at ASC);
 -- Context decisions now come from workSummary.decisions; drop the old note/closing event index.
 DROP INDEX IF EXISTS idx_events_decisions_occurred;
@@ -217,10 +225,6 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_path_stats_rank
         ON path_stats(project, session_count, failed_count, last_changed_at, path_key DESC)`,
   },
-  idx_sessions_completed: {
-    table: "sessions",
-    sql: "CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC)",
-  },
   idx_agent_review_items_effective: {
     table: "agent_review_request_items",
     sql: `CREATE INDEX idx_agent_review_items_effective
@@ -229,7 +233,9 @@ export const NAMED_READ_INDEXES = {
   },
   idx_report_synthesis_requests_scope: {
     table: "report_synthesis_requests",
-    sql: "CREATE INDEX idx_report_synthesis_requests_scope ON report_synthesis_requests(project_id, period, range_from, range_to, requested_at DESC)",
+    // A group of requests (`REPORT_GROUP_COLUMNS`) in its order: the later requests of one are one range.
+    sql: `CREATE INDEX idx_report_synthesis_requests_scope
+        ON report_synthesis_requests(project_id, period, range_from, range_to, calendar_key, requested_at, id)`,
   },
   idx_agent_read_audit_records_record: {
     table: "agent_read_audit_records",
@@ -246,6 +252,12 @@ export const NAMED_READ_INDEXES = {
   idx_knowledge_pages_project_slug: {
     table: "knowledge_pages",
     sql: "CREATE UNIQUE INDEX idx_knowledge_pages_project_slug ON knowledge_pages(project_id, slug)",
+  },
+  // Partial: a statement that names it states `update_requested_at IS NOT NULL` as written here.
+  idx_knowledge_pages_update_requested: {
+    table: "knowledge_pages",
+    sql: `CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
+        WHERE update_requested_at IS NOT NULL`,
   },
   idx_report_synthesis_requests_status: {
     table: "report_synthesis_requests",
@@ -287,7 +299,51 @@ export const NAMED_READ_INDEXES = {
   },
   idx_sessions_project_voided_completed: {
     table: "sessions",
-    sql: "CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC)",
+    // The last column is the verification state, so a count per state reads no Session row.
+    sql: `CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC, ${verificationStateSql("verification_json")})`,
+  },
+  idx_sessions_long_completed: {
+    table: "sessions",
+    // Partial: a statement that names it states `LONG_SESSION_SQL`, and seeks one length class (`LENGTH_CLASS_SQL`).
+    sql: `CREATE INDEX idx_sessions_long_completed ON sessions(project_id, ${LENGTH_CLASS_SQL("")}, completed_at DESC, walk_seq DESC, started_at)
+        WHERE ${LONG_SESSION_SQL("")}`,
+  },
+  // Partial: a statement that names it states `voided_at IS NULL` and `sessionNotInProgressSql` as written.
+  idx_sessions_readable: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
+        WHERE voided_at IS NULL AND ${sessionNotInProgressSql("")}`,
+  },
+  idx_knowledge_pages_project_walk: {
+    table: "knowledge_pages",
+    sql: "CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id)",
+  },
+  idx_knowledge_page_state_seen: {
+    table: "knowledge_page_state",
+    sql: "CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project, seen)",
+  },
+  idx_knowledge_page_state_project_saved: {
+    table: "knowledge_page_state",
+    sql: "CREATE INDEX idx_knowledge_page_state_project_saved ON knowledge_page_state(project, saved_at)",
+  },
+  idx_knowledge_page_state_saved: {
+    table: "knowledge_page_state",
+    sql: "CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at)",
+  },
+  idx_knowledge_page_state_project_waiting: {
+    table: "knowledge_page_state",
+    sql: `CREATE INDEX idx_knowledge_page_state_project_waiting ON knowledge_page_state(project, reason, at)
+        WHERE reason IS NOT NULL`,
+  },
+  idx_knowledge_page_state_waiting: {
+    table: "knowledge_page_state",
+    sql: `CREATE INDEX idx_knowledge_page_state_waiting ON knowledge_page_state(reason, at)
+        WHERE reason IS NOT NULL`,
+  },
+  sqlite_autoindex_knowledge_page_state_1: { table: "knowledge_page_state", origin: "u" },
+  idx_knowledge_page_sources_session: {
+    table: "knowledge_page_sources",
+    sql: "CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id)",
   },
   idx_sessions_id_project: {
     table: "sessions",
@@ -335,7 +391,34 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_cleanup_proposal_evidence",
     sql: "CREATE INDEX idx_outstanding_cleanup_evidence_session ON outstanding_cleanup_proposal_evidence(session_id, project_id)",
   },
-  // The Knowledge whose appliesTo may cover a path (migration 81); the primary key it carries holds the Knowledge id.
+  // A project's changed paths, the newest first (migration 84).
+  idx_path_stats_newest: {
+    table: "path_stats",
+    sql: "CREATE INDEX idx_path_stats_newest ON path_stats(project, last_changed_at)",
+  },
+  // The Knowledge that hold a Session, and through `previous_at` those it alone made stale (migration 84).
+  idx_knowledge_waiting_latest_session: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq, previous_at)
+      WHERE latest_walk_seq IS NOT NULL`,
+  },
+  idx_knowledge_waiting_previous_session: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
+      WHERE previous_walk_seq IS NOT NULL`,
+  },
+  // What waits for a person, in the order it is listed (migration 84).
+  idx_knowledge_waiting_reason: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_reason ON knowledge_waiting(project, reason, at)
+      WHERE reason IS NOT NULL`,
+  },
+  idx_knowledge_waiting_context: {
+    table: "knowledge_waiting",
+    sql: "CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, context)",
+  },
+  sqlite_autoindex_knowledge_waiting_1: { table: "knowledge_waiting", origin: "u" },
+  // The Knowledge whose appliesTo may cover a path (migration 80); the primary key it carries holds the Knowledge id.
   idx_knowledge_applies_key: {
     table: "knowledge_applies",
     sql: "CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project)",
@@ -404,6 +487,11 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: `CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL`,
   },
+  idx_sessions_project_voided_only: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_project_voided_only ON sessions(project_id, completed_at DESC, walk_seq DESC)
+      WHERE voided_at IS NOT NULL`,
+  },
   idx_events_session_occurred: {
     table: "work_events",
     sql: "CREATE INDEX idx_events_session_occurred ON work_events(session_id, occurred_at ASC)",
@@ -448,7 +536,8 @@ export const NAMED_READ_INDEXES = {
   },
   idx_sessions_agent_client_project: {
     table: "sessions",
-    sql: "CREATE INDEX idx_sessions_agent_client_project ON sessions(agent_client, project_id, voided_at)",
+    sql: `CREATE INDEX idx_sessions_agent_client_project
+      ON sessions(agent_client, project_id, (voided_at IS NULL), completed_at DESC, walk_seq DESC)`,
   },
   idx_knowledge_candidates_project_status: {
     table: "knowledge_candidates",
@@ -465,6 +554,14 @@ export const NAMED_READ_INDEXES = {
   idx_agent_read_audit_project: {
     table: "agent_read_audit",
     sql: "CREATE INDEX idx_agent_read_audit_project ON agent_read_audit(project_id, created_at)",
+  },
+  idx_knowledge_feedback_against: {
+    table: "knowledge_feedback",
+    sql: "CREATE INDEX idx_knowledge_feedback_against ON knowledge_feedback(knowledge_id, session_id) WHERE kind = 'contradicted' AND reversed_at IS NULL",
+  },
+  idx_knowledge_feedback_person: {
+    table: "knowledge_feedback",
+    sql: "CREATE UNIQUE INDEX idx_knowledge_feedback_person ON knowledge_feedback(knowledge_id, occurred_at) WHERE session_id IS NULL",
   },
   idx_knowledge_feedback_session: {
     table: "knowledge_feedback",
@@ -542,10 +639,10 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_outstanding_cleanup_request_items_2: { table: "outstanding_cleanup_request_items", origin: "u" },
   sqlite_autoindex_outstanding_cleanup_request_items_3: { table: "outstanding_cleanup_request_items", origin: "u" },
   sqlite_autoindex_knowledge_candidates_1: { table: "knowledge_candidates", origin: "pk" },
+  sqlite_autoindex_knowledge_pages_1: { table: "knowledge_pages", origin: "pk" },
   sqlite_autoindex_session_decisions_1: { table: "session_decisions", origin: "pk" },
   sqlite_autoindex_agent_read_audit_records_1: { table: "agent_read_audit_records", origin: "pk" },
   sqlite_autoindex_agent_read_audit_1: { table: "agent_read_audit", origin: "pk" },
-  sqlite_autoindex_knowledge_pages_1: { table: "knowledge_pages", origin: "pk" },
   sqlite_autoindex_report_summaries_1: { table: "report_summaries", origin: "pk" },
   sqlite_autoindex_report_synthesis_requests_1: { table: "report_synthesis_requests", origin: "pk" },
   // UNIQUE(idempotency_key), the table's second constraint.
@@ -566,6 +663,13 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_sessions_2: { table: "sessions", origin: "u" },
   // UNIQUE(project_id, kind, source_id), the table's second constraint.
   sqlite_autoindex_attention_preferences_2: { table: "attention_preferences", origin: "u" },
+  // UNIQUE(kind, session_id); the table's key is its rowid.
+  sqlite_autoindex_open_sessions_1: { table: "open_sessions", origin: "u" },
+  idx_outstanding_item_events_item: {
+    table: "outstanding_item_events",
+    sql: "CREATE INDEX idx_outstanding_item_events_item ON outstanding_item_events(item_id, created_at, id)",
+  },
+  ...ATTENTION_INDEXES,
 } as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" | "u" }>;
 
 export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
@@ -578,23 +682,30 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
   return `${NAMED_READ_INDEXES[index].table} ${alias} INDEXED BY ${index}`;
 }
 
+/** The tables a read joins by their own key. */
+export type KeyedTable =
+  | "attention_preferences"
+  | "graph_file_totals"
+  | "knowledge_page_state"
+  | "knowledge_waiting"
+  | "metadata_backfill_requests"
+  | "open_sessions"
+  | "path_stats"
+  | "report_synthesis_requests"
+  | "search_documents"
+  | "search_path_refs"
+  | "search_paths"
+  | "search_raw_chunks"
+  | "session_paths"
+  | "sessions";
+
 /**
  * A FROM-clause table read by its rowid, or a WITHOUT ROWID table by its primary key: `<table> <alias> NOT INDEXED`.
  * On a rowid table that leaves the rowid as the only seek. On a WITHOUT ROWID table SQLite still takes a secondary
  * index whose leading column a condition names, so such a condition is written `+alias.column`. Neither key has an
  * index `throughIndex` could name.
  */
-export function byRowid(
-  table:
-    | "search_documents"
-    | "search_raw_chunks"
-    | "search_paths"
-    | "search_path_refs"
-    | "session_paths"
-    | "path_stats"
-    | "graph_file_totals",
-  alias: string,
-): string {
+export function byRowid(table: KeyedTable, alias: string): string {
   return `${table} ${alias} NOT INDEXED`;
 }
 

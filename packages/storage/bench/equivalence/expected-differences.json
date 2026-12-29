@@ -26,18 +26,20 @@
     "phase": 1
   },
   "knowledge.history": {
-    "allowed": ["old_dropped"],
-    "issue": "#659",
-    "why": "The old read returned only the newest 100 audit rows and the newest 100 confirmations of one Knowledge; each list now walks on its own cursor. Audit rows of one millisecond keep their write order through the sequence column (the S and M fixtures copy 150 audit rows with one timestamp, and the order matches the old rowid order).",
+    "allowed": ["old_dropped", "old_extra"],
+    "issue": "#603, #623, #659",
+    "why": "The old read returned only the newest 100 audit rows and the newest 100 confirmations of one Knowledge; each list now walks on its own cursor. Audit rows of one millisecond keep their write order through the sequence column (the S and M fixtures copy 150 audit rows with one timestamp, and the order matches the old rowid order). The record's last confirmation and newest change are judged too, as in knowledge.list: the base build answers with an empty stored confirmation, and with the first later Session for the change.",
     "exact": {
       "W": {
-        "old_dropped": 42
+        "old_dropped": 43
       },
       "S": {
-        "old_dropped": 50
+        "old_dropped": 52,
+        "old_extra": 1
       },
       "M": {
-        "old_dropped": 50
+        "old_dropped": 52,
+        "old_extra": 1
       }
     },
     "phase": 1
@@ -194,16 +196,20 @@
     "phase": 2
   },
   "knowledge.appliesTo (getContext)": {
-    "allowed": ["old_dropped", "fact_corrected"],
+    "allowed": ["old_dropped", "fact_corrected", "budget_moved"],
     "issue": "#659",
-    "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2). With it the answer has matched Knowledge, so what it says about the match changes too (fact_corrected).",
+    "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2). With it the answer has matched Knowledge, so what it says about the match changes too (fact_corrected). The pages waiting for new work take at most ten rows of the answer instead of all 21 (S) or 81 (M) (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516), and that room holds more of the lists the 9,800-character budget cuts: in each, one answer's rows are the start of the other's, and the base build's own omission counts exactly the rows that are more now. Those rows have no truth of their own and are judged against the base build.",
     "exact": {
       "W": {
         "old_dropped": 1,
         "fact_corrected": 1
       },
-      "S": {},
-      "M": {}
+      "S": {
+        "budget_moved": 6
+      },
+      "M": {
+        "budget_moved": 27
+      }
     },
     "phase": 2
   },
@@ -304,7 +310,7 @@
   "getContext (task)": {
     "allowed": ["old_dropped", "fact_corrected", "budget_moved"],
     "issue": "#659",
-    "why": "This build counts every record the task matches and lists the top ones of each type (#659): the base build cut the two types together at 20 hits before counting, so it listed no Knowledge when 20 Sessions ranked above it, said nothing was left out of relevant.sessions, and had no knowledgeConfidence to give. Judged by the independent truth of context-truth.mjs. At S, two records at the end of the pending page are popped by the byte budget to make room for the Knowledge and the omission notes; the answer counts them in omitted (naming at most three ids) and says work_list_outstanding_items.",
+    "why": "This build counts every record the task matches and lists the top ones of each type (#659): the base build cut the two types together at 20 hits before counting, so it listed no Knowledge when 20 Sessions ranked above it, said nothing was left out of relevant.sessions, and had no knowledgeConfidence to give. Judged by the independent truth of context-truth.mjs. The pages waiting for new work take at most ten rows of the answer instead of all 21 (S) or 81 (M) (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516), and that room holds more of the lists the 9,800-character budget cuts: in each, one answer's rows are the start of the other's, and the base build's own omission counts exactly the rows that are more now. The Sessions among them are old_dropped, not budget_moved: this build's omission counts every match it does not show, so it does not say which of them its budget popped, and the truth says that each matches the task. At S the notes of what is left out take the room of the last pending items the base build listed; the answer counts them and names work_list_outstanding_items.",
     "exact": {
       "W": {
         "fact_corrected": 1
@@ -312,11 +318,12 @@
       "S": {
         "old_dropped": 1,
         "fact_corrected": 4,
-        "budget_moved": 2
+        "budget_moved": 1
       },
       "M": {
-        "old_dropped": 1,
-        "fact_corrected": 4
+        "old_dropped": 5,
+        "fact_corrected": 4,
+        "budget_moved": 14
       }
     },
     "phase": 3
@@ -324,7 +331,7 @@
   "getContext (task, a week after the last candidate request)": {
     "allowed": ["old_dropped", "fact_corrected", "budget_moved"],
     "issue": "#659",
-    "why": "This build counts every record the task matches and lists the top ones of each type (#659): the base build cut the two types together at 20 hits before counting, so it listed no Knowledge when 20 Sessions ranked above it, said nothing was left out of relevant.sessions, and had no knowledgeConfidence to give. Judged by the independent truth of context-truth.mjs. At S, two records at the end of the pending page are popped by the byte budget to make room for the Knowledge and the omission notes; the answer counts them in omitted (naming at most three ids) and says work_list_outstanding_items.",
+    "why": "This build counts every record the task matches and lists the top ones of each type (#659): the base build cut the two types together at 20 hits before counting, so it listed no Knowledge when 20 Sessions ranked above it, said nothing was left out of relevant.sessions, and had no knowledgeConfidence to give. Judged by the independent truth of context-truth.mjs. The pages waiting for new work take at most ten rows of the answer instead of all 21 (S) or 81 (M) (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516), and that room holds more of the lists the 9,800-character budget cuts: in each, one answer's rows are the start of the other's, and the base build's own omission counts exactly the rows that are more now. The Sessions among them are old_dropped, not budget_moved: this build's omission counts every match it does not show, so it does not say which of them its budget popped, and the truth says that each matches the task. At S the notes of what is left out take the room of the last pending items the base build listed; the answer counts them and names work_list_outstanding_items.",
     "exact": {
       "W": {
         "fact_corrected": 1
@@ -335,8 +342,9 @@
         "budget_moved": 2
       },
       "M": {
-        "old_dropped": 1,
-        "fact_corrected": 4
+        "old_dropped": 5,
+        "fact_corrected": 4,
+        "budget_moved": 13
       }
     },
     "phase": 3
@@ -344,11 +352,132 @@
   "getContext (paths)": {
     "allowed": ["budget_moved"],
     "issue": "#659",
-    "why": "At S the 9,800-character budget keeps one listed record less than the base build's, because the omission notes of this build take the room; the answer counts it in omitted. The project's root is 128 characters in every run (run.mjs, fixtureRoot): with a shorter root the record still fitted, so the entry was not needed before.",
+    "why": "budget_moved are rows of the lists a context cuts to its byte budget. The pages waiting for new work take at most ten rows of the answer instead of all 21 (S) or 81 (M) (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516), and that room holds more of the lists the 9,800-character budget cuts: in each, one answer's rows are the start of the other's, and the base build's own omission counts exactly the rows that are more now. A Knowledge the base build only named in its omission is listed now; the two together keep one order (the ranked section). The project's root is 128 characters in every run (run.mjs, fixtureRoot), so the budget cuts at the same place.",
     "exact": {
       "W": {},
       "S": {
-        "budget_moved": 1
+        "budget_moved": 3
+      },
+      "M": {
+        "budget_moved": 17
+      }
+    },
+    "phase": 3
+  },
+  "knowledge.list": {
+    "allowed": ["old_dropped", "old_extra"],
+    "issue": "#603, #623, #659",
+    "why": "The list also says what stands for and against each Knowledge: the last confirmation, the doubt and the newest change. The base build read the two stored columns of the first two, which the fixture's rows written straight into knowledge_feedback leave empty; this build computes both from the reports (f94e3a483). As the newest change the base build named the first later Session and a count; this build names the newest one (docs/mcp-tools.md, possiblyStale; de6d0de84). Truth (waiting-truth.mjs): last(k) = the latest confirmation that is no half of a conflict, doubt(k) = the latest contradiction later than last(k), change(k) = the newest Session of 1 to 20 files after max(created(k), last(k)) that touches what k covers, its own left out. A confirmation or change the base build left out is old_dropped, a change that is not the newest is old_extra.",
+    "exact": {
+      "W": {},
+      "S": {
+        "old_dropped": 194,
+        "old_extra": 131
+      },
+      "M": {
+        "old_dropped": 765,
+        "old_extra": 702
+      }
+    },
+    "phase": 3
+  },
+  "knowledge.appliesTo (search)": {
+    "allowed": ["old_dropped", "old_extra"],
+    "issue": "#659",
+    "why": "The Knowledge found is possibly stale because of the newest Session that changed what it covers; the base build named the first later one (docs/mcp-tools.md, possiblyStale; de6d0de84). Judged by the same truth as knowledge.list: one old_extra and one old_dropped are the two names of that change.",
+    "exact": {
+      "W": {},
+      "S": {
+        "old_dropped": 1,
+        "old_extra": 1
+      },
+      "M": {
+        "old_dropped": 1,
+        "old_extra": 1
+      }
+    },
+    "phase": 3
+  },
+  "attention": {
+    "allowed": ["old_dropped", "order_corrected", "fact_corrected"],
+    "issue": "#603, #623, #659",
+    "why": "Each kind of each project is read on its own, one reminder a row. The base build read a doubt from a stored column the fixture leaves empty, so a contradicted Knowledge was missing or only possibly stale (f94e3a483), and listed at most the newest 200 decisions of a project; its total was null once one source was cut off at 200 (e78cd1c0a). No reminder is lost. Rows of one time follow the order they were written in, the later first, where the base build took the smaller id (docs/rest-api.md, reminder order), and a possibly stale Knowledge stands at its newest change. Truth (waiting-truth.mjs): the reminders of every rule, ordered by (priority, time descending, kind, write order descending, place in the Session); the branch must be exactly that list (order_corrected counts the places the base build had otherwise).",
+    "exact": {
+      "W": {},
+      "S": {
+        "old_dropped": 87,
+        "order_corrected": 670,
+        "fact_corrected": 1
+      },
+      "M": {
+        "old_dropped": 511,
+        "order_corrected": 3315,
+        "fact_corrected": 1
+      }
+    },
+    "phase": 3
+  },
+  "attention (grouped)": {
+    "allowed": ["old_dropped", "old_extra", "fact_corrected"],
+    "issue": "#659",
+    "why": "The list as a person opens it: reminders of one kind, reason and project are one row with their count and first three (docs/rest-api.md, reminder order; e78cd1c0a, 4e29767c7). The base build listed single ones, page by page; this walk stops at its 20th page. Truth (waiting-truth.mjs): with A the reminders and g(a) = (kind, reason, project), the rows are the classes of A under g, each named by (id, count, first three) at the place of its first member. So every reminder stands in exactly one row and the counts sum to |A|: the facts total and reminders are both |A|. old_extra are the single rows now held by a group, old_dropped the group rows.",
+    "exact": {
+      "W": {},
+      "S": {
+        "old_dropped": 40,
+        "old_extra": 893,
+        "fact_corrected": 2
+      },
+      "M": {
+        "old_dropped": 100,
+        "old_extra": 1000,
+        "fact_corrected": 2
+      }
+    },
+    "phase": 3
+  },
+  "getContext (no focus)": {
+    "allowed": ["old_dropped", "old_extra", "budget_moved"],
+    "issue": "#659, #737",
+    "why": "The pages that wait for new work: the base build listed every one, this build the first ten, those not saved for longest first, and counts the rest (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516). Truth (waiting-truth.mjs): exactly those ten in that order, and shown + morePagesWaiting = the pages with three or more later Sessions; the others are old_extra. An unfinished item already shown under its Session is not repeated in the column beside them, so the column's five hold one more (6609caa3c, #737): the one more is old_dropped, and none the base build showed is missing. The room the page list gives back holds more of the recent lists, by exactly the number the base build said its budget popped (budget_moved). At S that is one row fewer than the page list gave back: saying which written pages were left out takes its room (be6db6774).",
+    "exact": {
+      "W": {},
+      "S": {
+        "old_dropped": 1,
+        "old_extra": 11,
+        "budget_moved": 5
+      },
+      "M": {
+        "old_dropped": 1,
+        "old_extra": 71,
+        "budget_moved": 30
+      }
+    },
+    "phase": 3
+  },
+  "agentReview.pending": {
+    "allowed": ["fact_corrected"],
+    "issue": "#603, #623",
+    "why": "The count of Knowledge to review takes in the contradicted ones, which the base build read from a stored column the fixture leaves empty; this build computes the doubt from the reports (f94e3a483). Truth (waiting-truth.mjs): |{k active : doubt(k) or change(k)}|, and the counts of undecided Agent decisions and proposed candidates.",
+    "exact": {
+      "W": {},
+      "S": {
+        "fact_corrected": 1
+      },
+      "M": {
+        "fact_corrected": 1
+      }
+    },
+    "phase": 3
+  },
+  "searchKnowledgeCompactForAgent": {
+    "allowed": ["fact_corrected"],
+    "issue": "#603, #623",
+    "why": "How many of the first 20 records say needsReview: contradicted after their last confirmation, computed from the reports (f94e3a483); the base build read a stored column the fixture leaves empty. Truth (waiting-truth.mjs): |{k in the 20 last edited : doubt(k)}|.",
+    "exact": {
+      "W": {},
+      "S": {
+        "fact_corrected": 1
       },
       "M": {}
     },

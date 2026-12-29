@@ -23,6 +23,11 @@ const DERIVED: Record<string, string> = {
   session_texts: "which Sessions the list's text search holds, read from the Session rows",
   session_text_fts: "full-text index of the Sessions' own text",
   knowledge_applies: "keys of the paths a Knowledge applies to, kept from knowledge",
+  knowledge_page_state: "what each Knowledge page waits for, from the pages, Sessions and links",
+  knowledge_page_sources: "the Sessions each page cites, read from its sections",
+  knowledge_page_projects: "the number of readable Sessions of each project",
+  knowledge_page_counts: "the pages of each project and those that wait, counted",
+  knowledge_waiting: "why a Knowledge waits for a person, kept from knowledge, its reports and session_paths",
   search_documents: "search index: each document's chunk hashes, built from the source rows",
   search_raw_chunks: "search index: derived raw-content hashes, built from the source rows",
   search_path_refs: "search index: which documents have a path, built from the source rows",
@@ -42,6 +47,7 @@ const KEPT_AFTER_RESTORE: Record<string, string> = {
   database_maintenance_runs: "per-database maintenance history",
   agent_read_audit: "content-free passive log of Agent reads (ids and counts only), pruned by age and count",
   agent_read_audit_records: "id-only index of the Sessions and Knowledge each audited read returned",
+  open_sessions: "which live Sessions have an open decision or item, kept by triggers in the write that changes it",
   change_revisions: "single-row internal database and notification revision bookkeeping, not project data",
 };
 
@@ -91,6 +97,11 @@ describe("project data coverage", () => {
     expect(Object.keys(DERIVED).sort()).toEqual([
       "graph_file_totals",
       "knowledge_applies",
+      "knowledge_page_counts",
+      "knowledge_page_projects",
+      "knowledge_page_sources",
+      "knowledge_page_state",
+      "knowledge_waiting",
       "path_stats",
       "projection_skips",
       "projection_state",

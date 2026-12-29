@@ -2,7 +2,8 @@
  * The path projection (#659): `session_paths` holds what each live Session changed, one row per spelling, and
  * `path_stats` counts them per project and `pathKey`. A Session's rows are a function of its own `sessions` row, so a
  * voided or deleted Session has none and nothing depends on the project's name or root. `knowledge_applies`
- * (`knowledge-applies.ts`) is kept here too, so both sides of "which paths" share one checkpoint.
+ * (`knowledge-applies.ts`) and `knowledge_waiting` (`knowledge-waiting.ts`) are kept here too, so both sides of "which
+ * paths" share one checkpoint.
  *
  * A row's id names its Session, its place in it and its spelling (`session-path-rows.ts`), and by (completed_at, id) the
  * rows of a path are in display order. The project is its `walk_seq`. `session_path_sets` holds, per Session, what
@@ -26,21 +27,25 @@ import {
   type VerificationStatus,
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
+import { reportedKnowledgeIds } from "../knowledge-feedback.js";
+import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
-import { deriveKnowledgeApplies } from "./knowledge-applies.js";
+import { deriveKnowledge } from "./knowledge-applies.js";
+import { afterSessionPaths, afterWaitingRow, findAgain, LATEST_COLUMNS } from "./knowledge-waiting.js";
 import { pathHash, type PathHash } from "./path-hash.js";
-import type {
-  Derived,
-  EntityRef,
-  OwnerBatch,
-  PrepareOnce,
-  ProjectionDefinition,
-  ProjectionRead,
-  ProjectionRow,
-  SkipReason,
+import {
+  deletedIds,
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRead,
+  type ProjectionRow,
+  type SkipReason,
 } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 
@@ -130,7 +135,8 @@ function verificationStatus(text: unknown, skips: Set<SkipReason>): Verification
 
 /** A rename list element's two ends, or undefined when either is no path: then neither is taken. */
 export function renameEnds(item: unknown): { to: string; from?: string; renamed: boolean } | undefined {
-  const { path, previousPath, status } = (item ?? {}) as { path?: unknown; previousPath?: unknown; status?: unknown };
+  const { path, status, ...rest } = (item ?? {}) as { path?: unknown; previousPath?: unknown; status?: unknown };
+  const previousPath = rest.previousPath ?? undefined;
   if (typeof path !== "string" || (previousPath !== undefined && typeof previousPath !== "string")) return undefined;
   const to = pathExact(path);
   const from = previousPath === undefined ? undefined : pathExact(previousPath);
@@ -181,17 +187,16 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
 }
 
 function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
-  const row = db
-    .prepare(
-      `SELECT project_id, ${PROJECT_COLUMN_SQL("s", "walk_seq")} AS project, completed_at, walk_seq, voided_at, changed_files_confirmed,
+  const row = prepared(
+    db,
+    `SELECT project_id, ${PROJECT_COLUMN_SQL("s", "walk_seq")} AS project, completed_at, walk_seq, voided_at, changed_files_confirmed,
          octet_length(changed_files_json) > $files OR octet_length(changed_file_changes_json) > $changes
            OR COALESCE(octet_length(verification_json), 0) > $verification AS oversized,
          CASE WHEN octet_length(changed_files_json) <= $files THEN changed_files_json END AS files,
          CASE WHEN octet_length(changed_file_changes_json) <= $changes THEN changed_file_changes_json END AS changes,
          CASE WHEN octet_length(verification_json) <= $verification THEN verification_json END AS verification
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = $id`,
-    )
-    .get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
+  ).get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
     SessionRow | undefined;
   const nothing = (...reasons: SkipReason[]): Derived => ({
     rows: { session_path_sets: [] },
@@ -298,7 +303,7 @@ function newestChange(prepare: PrepareOnce, { keyHash, project, key }: KeyChange
        WHERE s.key_hash = ? AND s.counted = 1 AND s.project = ? AND s.path_key = ?
        ORDER BY s.completed_at DESC LIMIT 1`,
   ).get(keyHash, project, key) as { at: number } | undefined;
-  if (!row) throw new KeptCountError("path_stats");
+  if (!row) throw new KeptCountError("path_stats", "session_paths");
   return row.at;
 }
 
@@ -320,7 +325,7 @@ function maintainPathStats(prepare: PrepareOnce, removed: readonly PathRow[], ad
     const failed = (held?.failed_count ?? 0) + change.failed;
     const notRun = (held?.not_run_count ?? 0) + change.notRun;
     if (Math.min(sessions, failed, notRun) < 0 || (!held && change.removed > -Infinity)) {
-      throw new KeptCountError("path_stats");
+      throw new KeptCountError("path_stats", "session_paths");
     }
     if (sessions === 0) {
       if (held) prepare("DELETE FROM path_stats WHERE project = ? AND path_key = ?").run(project, key);
@@ -341,32 +346,12 @@ function maintainPathStats(prepare: PrepareOnce, removed: readonly PathRow[], ad
   }
 }
 
-/**
- * The Sessions by id, then the Knowledge by id. A position is the part and the last id of it: every owner of a part
- * that exists past a position is in a later batch, and a Session or Knowledge written meanwhile is queued.
- */
-function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
-  let part = after?.[0] ?? "s";
-  let from = after?.slice(2) ?? "";
-  for (;;) {
-    const [table, type] = part === "s" ? (["sessions", "session"] as const) : (["knowledge", "knowledge"] as const);
-    const ids = db
-      .prepare(`SELECT id FROM ${table} WHERE id > ? ORDER BY id LIMIT ?`)
-      .all(from, limit) as unknown as Array<{ id: string }>;
-    if (ids.length > 0) {
-      const done = part === "k" && ids.length < limit;
-      return {
-        owners: ids.map(({ id }) => ({ type, id })),
-        next: done ? null : `${part}:${ids.at(-1)!.id}`,
-      };
-    }
-    if (part === "k") return { owners: [], next: null };
-    [part, from] = ["k", ""];
-  }
-}
-
 /** Replaces the rows of one Session that differ, then the counts of their paths. */
-function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, newSet: ProjectionRow | undefined): void {
+function writePaths(
+  prepare: PrepareOnce,
+  oldSet: ProjectionRow | undefined,
+  newSet: ProjectionRow | undefined,
+): { readonly removed: readonly PathRow[]; readonly added: readonly PathRow[] } {
   const held = oldSet
     ? (prepare(
         `SELECT ${STORED_COLUMNS.join(", ")}, path_key, counted
@@ -388,6 +373,70 @@ function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, new
   for (const row of added) insert.run(...STORED_COLUMNS.map((column) => row[column]));
   maintainPathStats(prepare, removed, added);
   maintainGraphFiles(prepare, removed, added);
+  return { removed, added };
+}
+
+/** The Knowledge of one project by `walk_seq`: whose rows hold the project's name and root. */
+function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string | null, limit: number): OwnerBatch {
+  const rows = db
+    .prepare(
+      `SELECT k.id, k.walk_seq FROM ${throughIndex("ux_knowledge_walk_seq", "k")}
+       WHERE k.walk_seq > ? AND k.project_id = ${rebound()} ORDER BY k.walk_seq LIMIT ${rebound()}`,
+    )
+    .all(Number(after ?? -1), project.id, limit) as unknown as Array<{ id: string; walk_seq: number }>;
+  return {
+    owners: rows.map(({ id }) => ({ type: "knowledge", id })),
+    next: rows.length < limit ? null : String(rows.at(-1)!.walk_seq),
+  };
+}
+
+/** Where the Knowledge of the first project after `id` starts, as a position of `owners`; null after the last project. */
+function nextProject(db: DatabaseSync, id: string): string | null {
+  const next = db.prepare("SELECT id FROM projects WHERE id > ? ORDER BY id LIMIT 1").get(id) as
+    { id: string } | undefined;
+  return next ? `k:-1:${next.id}` : null;
+}
+
+/**
+ * The Sessions by id, then the Knowledge project by project, so that a slice finds its latest changes in few walks. A
+ * position is `s:<id>` or `k:<walk_seq>:<project id>`: every owner of a part that exists past a position is in a later
+ * batch, and a Session or Knowledge written meanwhile is queued.
+ */
+function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
+  if (after?.startsWith("k:")) {
+    const [seq, id] = [after.slice(2, after.indexOf(":", 2)), after.slice(after.indexOf(":", 2) + 1)];
+    const batch = knowledgeOfProject(db, { type: "project", id }, seq, limit);
+    return { owners: batch.owners, next: batch.next === null ? nextProject(db, id) : `k:${batch.next}:${id}` };
+  }
+  const ids = db
+    .prepare(`SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ${rebound()}`)
+    .all(after?.slice(2) ?? "", limit) as unknown as Array<{ id: string }>;
+  return {
+    owners: ids.map(({ id }) => ({ type: "session", id })),
+    next: ids.length < limit ? nextProject(db, "") : `s:${ids.at(-1)!.id}`,
+  };
+}
+
+/**
+ * `session_path_sets` tells which rows are a Session's, so it goes after them, and only for a Session with none left.
+ * With the project's rows gone its counts are zero: a count at zero has no row.
+ */
+function forgetProject(db: DatabaseSync, project: number): void {
+  const ofDeleted = `st.session_id IN ${deletedIds("session")}`;
+  db.prepare(
+    `DELETE FROM session_paths WHERE id IN (
+       SELECT sp.id FROM session_path_sets AS st CROSS JOIN ${byRowid("session_paths", "sp")}
+         ON ${pathsOfSession("st.walk_seq")}
+       WHERE ${ofDeleted} AND sp.project = ?)`,
+  ).run(project);
+  db.prepare(
+    `DELETE FROM session_path_sets AS st WHERE ${ofDeleted}
+       AND NOT EXISTS (SELECT 1 FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("st.walk_seq")})`,
+  ).run();
+  db.prepare("DELETE FROM path_stats WHERE project = ?").run(project);
+  db.prepare("DELETE FROM graph_file_totals WHERE project = ?").run(project);
+  db.prepare(`DELETE FROM knowledge_applies WHERE knowledge_id IN ${deletedIds("knowledge")}`).run();
+  db.prepare("DELETE FROM knowledge_waiting WHERE project = ?").run(project);
 }
 
 /**
@@ -398,18 +447,30 @@ function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, new
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 3,
-    entityTypes: ["session", "knowledge"],
-    tables: ["session_path_sets", "knowledge_applies"],
-    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies"] },
+    version: 5,
+    entityTypes: ["session", "knowledge", "project_path_inputs"],
+    tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
+    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
     aggregates: ["session_paths", "path_stats", "graph_file_totals"],
+    maintained: { knowledge_waiting: LATEST_COLUMNS },
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
-    derive: (db, owner) =>
-      owner.type === "knowledge" ? deriveKnowledgeApplies(db, owner.id) : derive(db, hash, owner),
+    derive: (db, owner) => (owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : derive(db, hash, owner)),
+    projectOf: PROJECT_OF_RECORD,
+    // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
+    dependents: (db, { type, id }) =>
+      type === "session"
+        ? reportedKnowledgeIds(db, [id]).map((knowledge) => ({ type: "knowledge", id: knowledge }))
+        : [],
     enumerate: owners,
-    onDifference(_db, table, [removed], [added], prepare) {
-      if (table === "session_path_sets") writePaths(prepare, removed, added);
+    expand: knowledgeOfProject,
+    onDifference(_db, table, removed, added, prepare) {
+      if (table === "knowledge_waiting") return afterWaitingRow(prepare, removed, added).map(String);
+      if (table !== "session_path_sets") return [];
+      const paths = writePaths(prepare, removed[0], added[0]);
+      return afterSessionPaths(prepare, paths.removed, paths.added).map(String);
     },
+    finish: (db, knowledge) => findAgain(db, hash, [...knowledge].map(Number)),
+    forgetProject,
   };
 }
 
@@ -418,5 +479,8 @@ export const SESSION_PATHS: ProjectionDefinition = sessionPathsProjection();
 /** What Sessions changed: `session_paths`, `path_stats` and `graph_file_totals`, each a function of the Sessions alone. */
 export const CHANGED_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["session"] };
 
-/** `knowledge_applies`, a function of the Knowledge rows alone: what a project is called or where it is changes none. */
+/**
+ * `knowledge_applies`, a function of the Knowledge rows alone: what a project is called or where it is changes none. A
+ * reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
+ */
 export const APPLIES_TO_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["knowledge"] };

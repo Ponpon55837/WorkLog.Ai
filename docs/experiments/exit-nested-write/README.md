@@ -33,7 +33,7 @@ P3  op 成功 ⟹ 寫入與提交後動作的順序和現在相同
 | 腳本                 | 證明什麼                                                     | 今天        | 候選       | 時間  |
 | -------------------- | ------------------------------------------------------------ | ----------- | ---------- | ----- |
 | `run-trees.mjs`      | 20000 棵隨機巢狀樹，產品與真值模型相同；紅的附最小反例       | 21 綠 2 紅  | 20 綠 3 紅 | 12 秒 |
-| `run-flows.mjs`      | 兩個真實流程：第二筆中途失敗、交易被退回、迴圈的讀取失去交易 | 25 綠 1 紅  | 24 綠 2 紅 | 2 秒  |
+| `run-flows.mjs`      | 兩個真實流程：第二筆中途失敗、交易被退回、迴圈的讀取失去交易 | 27 綠 0 紅  | 24 綠 2 紅 | 2 秒  |
 | `run-savepoints.mjs` | 自己開保存點的那一處，磁碟滿時丟出什麼                       | 4 綠 0 紅   | 3 綠 1 紅  | 1 秒  |
 | `run-mutants.mjs`    | 9 個錯版各自讓它破壞的性質變紅，2 個對照沒有多出紅的         | 11 綠       | （同一份） | 16 秒 |
 
@@ -83,7 +83,9 @@ git grep -nE "\bcatch\b" -- packages/storage/src apps/mcp/src
 | `store.ts` `withCompatibleSchema`、兩個刪除服務、`pre-write-backup.ts`、`database-initialization.ts`   | 不繼續：接住的是整個交易，或接住後重丟                                                                                        |
 | `database-redaction.ts`、`database-open.ts`、`backup.ts`、`project-data-export.ts`、`upgrade-space.ts` | 不經過 `runImmediateTransaction`，或在它開始之前                                                                              |
 
-所以留下寫入的情況是 0 處，遺失原因的情況是 1 處。`run-flows.mjs` 的「handoffs, lost by …」就是重現：丟出 `The database rolled this transaction back.`，資料庫沒有變。那個損失是在讀取的位置植入一般錯誤；真的讀取要遇到 I/O 錯誤或記憶體不足才會讓 SQLite 退回交易，而 I/O 錯誤屬環境類，會帶原因丟出。
+所以留下寫入的情況是 0 處，遺失原因的情況當時是 1 處：匯入在兩筆之間讀取時失去外層交易，丟出 `The database rolled this transaction back.`，資料庫沒有變。那個損失是在讀取的位置植入一般錯誤；真的讀取要遇到 I/O 錯誤或記憶體不足才會讓 SQLite 退回交易，而 I/O 錯誤屬環境類，會帶原因丟出。
+
+2026-12-27 更新：MCP 寫入不再包外層交易，每筆的讀取在匯入的交易開始前各自完成，所以這個損失不再存在。`run-flows.mjs` 的「handoffs, a read between two items」改為斷言新行為：另一條連線在兩筆讀取之間提交，匯入正常完成，每次讀取都看到它之前已提交的內容。
 
 ## 自己寫 SAVEPOINT 的地方
 

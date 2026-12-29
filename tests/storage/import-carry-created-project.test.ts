@@ -5,6 +5,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, type ImportPath, importThrough } from "../helpers/import-paths.js";
 import { insertShared } from "../helpers/shared-request.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /*
  * #659 red team p1b M-m1. The import carries a hash over the file's time spellings only when the state it reads with
@@ -23,6 +24,7 @@ afterEach(() => {
 
 function open(): { store: WorkIntelligenceStore; db: DatabaseSync } {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   return { store, db: (store as unknown as { db: DatabaseSync }).db };
 }

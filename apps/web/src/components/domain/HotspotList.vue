@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import type { Hotspot } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
-import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE, verificationStatus } from "../../utils/status";
+import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE, verificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import type { Tone } from "../ui/types";
@@ -74,7 +74,7 @@ function failureText(item: Hotspot): string {
               <UiButton variant="link" @click="emit('open-session', session.id)">
                 {{ session.title }}
               </UiButton>
-              <StatusLabel :status="verificationStatus[session.verificationStatus]" :show-icon="false" />
+              <StatusLabel :status="verificationVisual(session.verificationStatus)" :show-icon="false" />
               <time :datetime="session.completedAt">{{ formatRelative(session.completedAt) }}</time>
             </li>
           </ul>

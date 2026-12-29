@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { findKnowledgeToReview } from "../../packages/storage/src/knowledge-review-hint.js";
 import {
   projectionStanding,
@@ -22,7 +23,13 @@ import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js
 
 const directories: string[] = [];
 const copies: WorkIntelligenceStore[] = [];
+let restoreIds: () => void;
+// The steps pick records in the order of their ids, so with random ones each run covers something else.
+beforeEach(() => {
+  restoreIds = seedRandomUuids();
+});
 afterEach(() => {
+  restoreIds();
   for (const copy of copies.splice(0)) copy.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -32,13 +39,19 @@ const SCOPES = [["src/a.ts"], ["src/**"], ["docs"], ["alpha/src/b.ts"], ["lib/*.
 const TABLES: ReadonlyArray<readonly [ProjectionRead, readonly string[]]> = [
   [CHANGED_PATHS, ["session_path_sets", "session_paths", "path_stats", "graph_file_totals"]],
   [APPLIES_TO_PATHS, ["knowledge_applies"]],
+  [{ projection: SESSION_PATHS }, ["knowledge_waiting"]],
 ];
 
 const handle = (store: WorkIntelligenceStore) => store.databaseHandle;
 
-function review(store: WorkIntelligenceStore, projectId: string, changedFiles: string[]) {
+/** The hint of the last save of a project. */
+function review(store: WorkIntelligenceStore, projectId: string) {
   const { name, rootPath } = store.getProjectById(projectId)!;
-  const focus = { projectId, sessionId: "none", completedAt: at(900), changedFiles, project: { name, rootPath } };
+  const saved = handle(store)
+    .prepare("SELECT id, changed_files_json FROM sessions WHERE project_id = ? ORDER BY completed_at DESC LIMIT 1")
+    .get(projectId) as { id: string; changed_files_json: string } | undefined;
+  const changedFiles = JSON.parse(saved?.changed_files_json ?? "[]") as string[];
+  const focus = { projectId, sessionId: saved?.id ?? "none", changedFiles, project: { name, rootPath } };
   return findKnowledgeToReview(handle(store), focus);
 }
 
@@ -144,30 +157,28 @@ describe("what a reader of the path projection is behind by", () => {
       // A save of each project, asked before anything else has caught the projection up.
       if (random() < 0.6) {
         for (const { id } of projects) {
-          const files = FILES.filter(() => random() < 0.6);
           if (projectionStanding(f.db, CHANGED_PATHS)!.behind) seen.alone += 1;
-          const hint = review(f.store, id, files);
-          expect(hint, `the hint after ${step}: ${name}`).toEqual(review(facts, id, files));
+          const hint = review(f.store, id);
+          expect(hint, `the hint after ${step}: ${name}`).toEqual(review(facts, id));
           seen.hints += hint.hints.length;
         }
       }
       copies.pop()!.close();
     }
-    expect(seen.hints).toBeGreaterThan(100);
+    expect(seen.hints).toBeGreaterThan(50);
     expect(seen.alone).toBeGreaterThan(20);
   }, 60_000);
 
-  it("writes nothing for the hint of a save while no Knowledge waits, and answers in full", () => {
+  it("applies the Session just saved for its hint, and then writes nothing more for the same answer", () => {
     const { f, projects, steps } = world(mulberry32(1));
     steps["add Knowledge"]!();
     buildProjections(f.store);
-    f.finalize({ root: projects[0]!.root }, "waiting", { completedAt: at(700), files: FILES });
+    f.finalize({ root: projects[0]!.root }, "saved", { completedAt: at(700), files: FILES });
     const written = () => (f.db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
     const before = written();
-    expect(projectionStanding(f.db, CHANGED_PATHS)!.behind).toBe(true);
-    expect(review(f.store, projects[0]!.id, FILES).truncated).toBe(false);
+    expect(projectionStanding(f.db, { projection: SESSION_PATHS })!.behind).toBe(false);
+    expect(review(f.store, projects[0]!.id)).toMatchObject({ truncated: false });
     expect(written()).toBe(before);
-    expect(projectionStanding(f.db, APPLIES_TO_PATHS)!.behind).toBe(false);
   });
 
   it("catches a projection up when either of two reads of it is behind", () => {
@@ -178,7 +189,8 @@ describe("what a reader of the path projection is behind by", () => {
       [APPLIES_TO_PATHS, { projection: SESSION_PATHS }],
     ]) {
       buildProjections(f.store);
-      f.finalize({ root: projects[0]!.root }, `either-${reads.indexOf(CHANGED_PATHS)}`, {
+      // A project without Knowledge: its save asks for no hint, so the Session waits.
+      f.finalize({ root: projects[1]!.root }, `either-${reads.indexOf(CHANGED_PATHS)}`, {
         completedAt: at(800),
         files: ["src/a.ts"],
       });

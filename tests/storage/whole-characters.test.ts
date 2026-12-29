@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { windowExcerpt } from "../../packages/storage/src/excerpt-window.js";
 import { toAgentReport, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { excerptAround } from "../../packages/storage/src/search-text.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 /** A lone half of a surrogate pair, which is not a character. */
 const BROKEN = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -56,7 +57,7 @@ describe("the other bounds on text a reader sees", () => {
       const attention = store.getAttention({ projectId, kind: "decision" });
       if (attention.outcome !== "attention") throw new Error(attention.outcome);
       expect(attention.items).toHaveLength(1);
-      expect(attention.items[0]!.title).not.toMatch(BROKEN);
+      expect(shownReminders(attention.items)[0]!.title).not.toMatch(BROKEN);
 
       const sources = store.getReportSources({ language: "zh-TW", period: "day", date: "2026-07-01" });
       if (sources.outcome !== "report_sources") throw new Error(sources.outcome);

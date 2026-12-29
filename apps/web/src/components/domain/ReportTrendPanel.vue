@@ -15,6 +15,7 @@ import UiStatGrid from "../ui/UiStatGrid.vue";
 import type { Tone } from "../ui/types";
 import VirtualList from "../VirtualList.vue";
 import { formatReportTrendLabel } from "../../utils/format";
+import { reportScopeId } from "../../utils/report";
 import { t } from "../../i18n";
 
 const { report } = defineProps<{ report: WorkReport }>();
@@ -96,6 +97,7 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
         <VirtualList
           v-else
           :items="report.projects"
+          :list-id="reportScopeId(report)"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel

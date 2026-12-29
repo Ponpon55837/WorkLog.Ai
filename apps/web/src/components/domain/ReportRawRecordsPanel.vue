@@ -11,8 +11,10 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
-const { items, loading, pageInfo } = defineProps<{
+const { items, scopeId, loading, pageInfo } = defineProps<{
   items: WorkSessionRecord[];
+  /** What the report covers; its items are one page of that. */
+  scopeId: string;
   loading: boolean;
   pageInfo: PageInfo;
 }>();
@@ -35,6 +37,7 @@ function openSession(session: WorkSessionRecord): void {
       <VirtualList
         v-else
         :items="items"
+        :list-id="`${scopeId}|${pageInfo.page}`"
         :item-key="(item) => item.id"
         :enabled="true"
         fit-viewport

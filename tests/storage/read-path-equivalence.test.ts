@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { ftsTermExpression } from "../../packages/storage/src/search-text.js";
 import { type SessionConditions, withWords } from "../../packages/storage/src/session-text-predicate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { SEARCH_PATH_ROWS_SQL } from "../helpers/search-path-rows.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -331,6 +333,21 @@ describe("Session list text query in one scan", () => {
   });
 });
 
+describe("the dashboard summary", () => {
+  it("reads no event and answers no count of them", () => {
+    const { store } = seedCorpus();
+    const { result, reads } = observeReads(searchIndexOf(store).db, () => store.getDashboardSummary());
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter(({ sql }) => sql.includes("work_events"))).toEqual([]);
+    expect(Object.keys(result).sort()).toEqual([
+      "activeProjects",
+      "finalizedSessions",
+      "recentSessions",
+      "trackedProjects",
+    ]);
+  });
+});
+
 describe("join-order rewrites", () => {
   it("lists, counts, and groups the same rows as the plain joins", () => {
     const { store } = seedCorpus();
@@ -341,16 +358,6 @@ describe("join-order rewrites", () => {
         store.listSessionsPage({ trackedOnly: true, page: 1, pageSize: limit }).items,
       );
     }
-    expect(store.getDashboardSummary().recordedEvents).toBe(
-      (
-        db
-          .prepare(
-            `SELECT COUNT(*) AS count FROM work_events e JOIN sessions s ON s.id = e.session_id
-             JOIN projects p ON p.id = s.project_id WHERE p.status = 'tracked' AND s.voided_at IS NULL`,
-          )
-          .get() as { count: number }
-      ).count,
-    );
     store.recall({ q: "kiln", limit: 1 });
     const touched = (from: string) =>
       db
@@ -368,27 +375,22 @@ describe("join-order rewrites", () => {
   });
 });
 
-describe("page records shared within one context read", () => {
-  it("builds a project's page records once per getContext and reads them again on the next call", () => {
+describe("the text of the pages shared within one context read", () => {
+  it("is read once per getContext and again on the next call", () => {
     const { store, roots } = seedCorpus();
-    const db = searchIndexOf(store).db;
-    const prepare = vi.spyOn(db, "prepare");
-    const pageReads = () =>
-      prepare.mock.calls.filter(([sql]) =>
-        sql.includes("knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value"),
-      ).length;
-    const pending = () => {
-      const context = store.getContext(roots[0]);
-      return context.outcome === "context" ? context.pendingRequests.knowledgePages : [];
+    // The first read of this helper builds the projections.
+    store.getContext(roots[0]);
+    const texts = () => {
+      const { value, totals } = withReadProbe(searchIndexOf(store).db, () =>
+        store.getContext(roots[0], { task: "kiln vent" }),
+      );
+      expect(value.outcome).toBe("context");
+      return [...totals.bySql].flatMap(([sql, { executions }]) =>
+        sql.includes("knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value")
+          ? [executions]
+          : [],
+      );
     };
-
-    expect(pending()).toEqual([]);
-    const firstReads = pageReads();
-    expect(store.requestKnowledgePageUpdate({ projectRoot: roots[0]!, slug: "pitfalls" }).outcome).not.toBe("skipped");
-    prepare.mockClear();
-    expect(pending().map((page) => page.slug)).toEqual(["pitfalls"]);
-    expect(pageReads()).toBe(1);
-    expect(firstReads).toBeLessThanOrEqual(1);
-    prepare.mockRestore();
+    expect([texts(), texts()]).toEqual([[1], [1]]);
   });
 });

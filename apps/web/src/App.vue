@@ -25,7 +25,7 @@ const projectsStore = useProjectsStore();
 const { dashboard, trackedProjects } = storeToRefs(projectsStore);
 const { loadDashboard, loadProjects } = projectsStore;
 const dashboardStore = useDashboardStore();
-const { attentionCount } = storeToRefs(dashboardStore);
+const { attentionNav } = storeToRefs(dashboardStore);
 const { loadDashboardData } = dashboardStore;
 const { pendingTotal: pendingOutstandingTotal } = storeToRefs(useOutstandingItemsStore());
 const { pendingTotal: pendingKnowledgeTotal } = storeToRefs(useWorkKnowledgePendingStore());
@@ -49,7 +49,7 @@ useHotkeys({ openPalette: () => (paletteOpen.value = true) });
 const stopAppRefreshEvents = startAppRefreshEvents();
 
 const counts = computed(() => ({
-  dashboard: { value: attentionCount.value ?? 0, tone: "attention" as const },
+  dashboard: attentionNav.value,
   sessions: { value: dashboard.value.finalizedSessions },
   outstanding: { value: pendingOutstandingTotal.value ?? 0 },
   knowledge: { value: pendingKnowledgeTotal.value ?? 0 },

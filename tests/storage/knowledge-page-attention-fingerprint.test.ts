@@ -1,12 +1,12 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 const SLUG = "architecture";
 const PAST = "2026-01-01T10:00:00.000Z";
@@ -28,6 +28,7 @@ function hiddenPage() {
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));
   const store = new WorkIntelligenceStore(join(root, "work.db"));
   stores.push(store);
+  buildProjections(store);
   const projectId = store.addProject("Apiary", projectRoot).id;
   store.updateProject(projectId, { status: "tracked" });
   let counter = 0;
@@ -69,9 +70,9 @@ function hiddenPage() {
   });
   if (marked.outcome !== "knowledge_page_checked") throw new Error(marked.outcome);
   const item = (view?: "suppressed") => {
-    const result = store.getAttention({ projectId, kind: "knowledge_page", view, pageSize: 50 });
+    const result = store.getAttention({ projectId, kind: "knowledge_page", view, limit: 50 });
     if (result.outcome !== "attention") throw new Error(result.outcome);
-    return result.items[0];
+    return shownReminders(result.items)[0];
   };
   const hide = () => {
     const pointer = item()!;
@@ -99,16 +100,16 @@ function hiddenPage() {
   };
   hide();
   expect(item()).toBeUndefined();
-  return { store, finalize, item, hide, markAll, position: tied[0]!, after: tied[1]! };
+  return { store, projectRoot, finalize, item, hide, markAll, position: tied[0]!, after: tied[1]! };
 }
 
 describe("the attention revision of a Knowledge page", () => {
-  it("brings a hidden page back when a Session at the position's instant, after it by id, is rewritten", () => {
+  it("keeps a hidden page hidden when a waiting Session it showed is rewritten", () => {
     const { store, item, after } = hiddenPage();
 
     store.updateSessionMetadata({ sessionId: after, changedFiles: ["src/smoker.ts"], changedFilesMode: "replace" });
 
-    expect(item()).toBeDefined();
+    expect(item()).toBeUndefined();
   });
 
   it("brings it back when a Session at that instant with a smaller id is recorded late", () => {
@@ -135,40 +136,28 @@ describe("the attention revision of a Knowledge page", () => {
     expect(item()).toMatchObject({ reason: "new_data", count: 3 });
   });
 
-  it("is the text released versions stored when nothing waits late or at the position's instant", () => {
-    const { store, finalize, item, markAll } = hiddenPage();
-    markAll();
-    const later = ["2026-02-01T10:00:00.000Z", "2026-02-02T10:00:00.000Z", "2026-02-03T10:00:00.000Z"].map(finalize);
-    const db = (store as unknown as { db: DatabaseSync }).db;
-    const page = db
-      .prepare(
-        `SELECT kp.*, s.completed_at AS checked_at FROM knowledge_pages kp JOIN sessions s ON s.id = kp.checked_through_session_id`,
-      )
-      .get() as Record<string, string | number>;
-    const { updated } = db
-      .prepare(
-        `SELECT MAX(COALESCE(content_updated_at, updated_at)) AS updated FROM sessions
-         WHERE id IN (SELECT value FROM json_each(?))`,
-      )
-      .get(JSON.stringify(later)) as { updated: string };
-    const kind = "knowledge_page";
-    const target = { kind, sourceId: page.id, projectId: page.project_id, slug: SLUG };
-    // As version 1.7.36 computes it (`attention-service.ts` there).
-    const released = [
-      JSON.stringify([kind, page.project_id, page.id]),
-      "new_data",
-      3,
-      page.updated_at,
-      target,
-      [
-        page.version,
-        page.updated_at,
-        { sessionId: page.checked_through_session_id, completedAt: page.checked_at },
-        null,
-        JSON.stringify([3, updated, later.sort().at(-1)]),
-      ],
-    ];
+  it("is of each page's own position when several are of one instant, or of one Session", () => {
+    const { store, projectRoot, position, after } = hiddenPage();
+    const place = store.databaseHandle.prepare(
+      "UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ? WHERE slug = ?",
+    );
+    const pageIds = store.databaseHandle.prepare("SELECT id, slug FROM knowledge_pages");
+    const waiting = { whole: 3, first: 4, again: 4, last: 3, past: 5 };
+    for (const slug of Object.keys(waiting))
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: slug, question: "Synthetic?" });
+    place.run(TIED, null, "whole");
+    place.run(TIED, position, "first");
+    place.run(TIED, position, "again");
+    place.run(TIED, after, "last");
+    place.run(PAST, null, "past");
 
-    expect(item()!.sourceRevision).toBe(createHash("sha256").update(JSON.stringify(released)).digest("hex"));
+    const idOf = new Map(pageIds.all().map(({ id, slug }) => [slug as string, id as string]));
+    const revisions = store["knowledgePages"].remindersById().revisionsOf([...idOf.values()]);
+
+    for (const [slug, count] of Object.entries(waiting)) {
+      const id = idOf.get(slug)!;
+      expect(revisions.get(id), slug).toEqual(store["knowledgePages"].remindersById().revisionsOf([id]).get(id));
+      expect(revisions.get(id), slug).toContainEqual([count, expect.any(Number)]);
+    }
   });
 });

@@ -87,8 +87,13 @@ const DELETIONS: ReadonlyArray<{
   },
   {
     name: "page",
-    remove: ({ db, pageId }, projections) =>
-      void new KnowledgePageDeletionService(db, () => ({ allowed: true }) as never, projections).deletePage(pageId),
+    remove: ({ db, pageId }, projections) => {
+      const allowed = (id: string) => ({
+        allowed: true,
+        project: db.prepare("SELECT id, root_path AS rootPath FROM projects WHERE id = ?").get(id),
+      });
+      new KnowledgePageDeletionService(db, allowed as never, projections).deletePage(pageId);
+    },
     gone: ({ pageId }) => [pageId],
   },
 ];

@@ -1,11 +1,12 @@
-import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import type { ProjectDataRow, ProjectDataTable, ProjectDataValue } from "@work-intelligence/core";
 
 /** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
 export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // completed_at is when the work finished, which a correction may move back: not a version.
-  sessions: ["created_at", "updated_at", "voided_at"],
+  // updated_at also moves for a link, evidence or a report, which travel as rows of their own: not a version either.
+  sessions: ["created_at", "content_updated_at", "voided_at"],
   evidence: ["captured_at", "voided_at", "state_changed_at"],
-  knowledge: ["created_at", "updated_at", "last_confirmed_at"],
+  knowledge: ["created_at", "updated_at"],
   session_decisions: ["reviewed_at"],
   knowledge_pages: ["created_at", "updated_at"],
   session_diagrams: ["created_at", "voided_at", "state_changed_at"],
@@ -24,6 +25,24 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
   session_links: ["created_at", "changed_at"],
 };
 
+/** The column that bounds a version time that is NULL: a Session whose content time is not known changed no later. */
+const VERSION_TIME_FALLBACK: Readonly<Record<string, string>> = { content_updated_at: "updated_at" };
+
+/**
+ * Exported Session columns that are no content: the count each side derives, and `updated_at`, which also moves for a
+ * link, evidence or a report written beside the Session (rows of their own). An import never compares them.
+ */
+export const SESSION_UNCOMPARED_COLUMNS = ["redaction_count", "updated_at"] as const;
+
+/** Every column a version is read from: what a caller of `versionRank` must select. */
+export function versionColumns(table: ProjectDataTable): string[] {
+  return (VERSION_TIME_FIELDS[table] ?? []).flatMap((field) => [field, VERSION_TIME_FALLBACK[field] ?? []].flat());
+}
+
+function versionTimeValue(row: ProjectDataRow, field: string): ProjectDataValue {
+  return row[field] ?? row[VERSION_TIME_FALLBACK[field] ?? field] ?? null;
+}
+
 export function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
   if (table === "outstanding_cleanup_request_items") {
     return typeof row.examined_submission_id === "string" ? 1 : 0;
@@ -34,7 +53,7 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
   }
   let latest = Number.NEGATIVE_INFINITY;
   for (const field of fields) {
-    const value = row[field];
+    const value = versionTimeValue(row, field);
     if (typeof value !== "string") {
       continue;
     }
@@ -48,6 +67,28 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
 }
 
 /**
+ * Which of two copies is newer: positive when `left` is. A Session with a content time stands above one without: only
+ * this schema or a later one writes the time (migration 81 and the import clear every older one), and an older release
+ * refuses the files of this schema, so content without the time never comes after content that has it. Its `updated_at`
+ * is only the latest the content can be from, and orders it against another copy without a time, as 1.7.x did.
+ */
+export function compareVersions(
+  table: ProjectDataTable,
+  left: ProjectDataRow,
+  right: ProjectDataRow,
+): number | undefined {
+  const [leftRank, rightRank] = [versionRank(table, left), versionRank(table, right)];
+  if (leftRank === undefined || rightRank === undefined) return undefined;
+  const known = table === "sessions" ? Number(hasContentTime(left)) - Number(hasContentTime(right)) : 0;
+  return known || Math.sign(leftRank - rightRank);
+}
+
+/** Whether the time of a Session's content is known, not only bounded by its last touch. */
+export function hasContentTime(session: ProjectDataRow): boolean {
+  return (session.content_updated_at ?? null) !== null;
+}
+
+/**
  * `rank(row) + 1 ms`: the time of a write no person or Agent asked for. It is a function of the row, so the write gives
  * the same row on every machine and stays below any later edit of the text it was made on.
  */
@@ -56,10 +97,13 @@ export function rankSuccessor(table: ProjectDataTable, row: ProjectDataRow): str
 }
 
 /** `rank(row)` as SQL, read from the row as it was; '' when none of its time columns is set. */
-export function rankSql(table: ProjectDataTable): string {
+function rankSql(table: ProjectDataTable): string {
   const fields = VERSION_TIME_FIELDS[table];
   if (!fields) throw new Error(`${table} has no version time columns.`);
-  const columns = fields.map((field) => `COALESCE(${field}, '')`);
+  const columns = fields.map((field) => {
+    const fallback = VERSION_TIME_FALLBACK[field];
+    return `COALESCE(${field}, ${fallback ? `${fallback}, ` : ""}'')`;
+  });
   // A one-argument MAX is the aggregate function.
   return columns.length > 1 ? `MAX(${columns.join(", ")})` : columns[0]!;
 }

@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentReviewContext,
@@ -13,31 +15,39 @@ import type {
   SubmitAgentReviewVerdictsResult,
 } from "../../packages/core/src/index.js";
 import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agent-review-unchecked.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
+import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { spawnBounded } from "../helpers/bounded-process.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
+import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { shownReminders } from "../helpers/attention-pages.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 
+const REPOSITORY = resolve(import.meta.dirname, "../..");
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
-  setStalenessUnitLimits(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function setup() {
-  const store = new WorkIntelligenceStore(":memory:");
+function setup(database = ":memory:") {
+  const store = new WorkIntelligenceStore(database);
+  buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-knowledge-"));
   tempDirs.push(root);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
-  vi.useFakeTimers({ toFake: ["Date"] });
+  holdClock();
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
 
@@ -156,6 +166,15 @@ function staleKnowledge(fixture: ReturnType<typeof setup>, key: string): string 
   return id;
 }
 
+/** The projection passes over the Knowledge from now on. */
+function failDerivation(id: string): void {
+  const derive = SESSION_PATHS.derive;
+  vi.spyOn(SESSION_PATHS, "derive").mockImplementation((db, owner) => {
+    if (owner.type === "knowledge" && owner.id === id) throw new Error("This Knowledge cannot be derived.");
+    return derive(db, owner);
+  });
+}
+
 describe("Agent review snapshot of Knowledge in doubt", () => {
   it("holds only active Knowledge that is possibly stale or contradicted", () => {
     const fixture = setup();
@@ -172,7 +191,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       ...Array.from({ length: 24 }, (_, index) => `vendor/file-${index}.ts`),
     ]);
     fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: archived, status: "archived" });
-    expect(fixture.read(broad)).toMatchObject({ broadChangesSince: 1 });
+    expect(openedKnowledge(fixture.store, fixture.root, broad)).toMatchObject({ broadChangesSince: 1 });
     expect(fixture.read(broad).possiblyStale).toBeUndefined();
 
     const request = fixture.open();
@@ -201,9 +220,73 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     if (attention.outcome !== "attention") throw new Error("Expected aggregate.");
     const request = fixture.open();
     const listed = fixture.context(request.id).items.map((item) => item.id);
-    expect(attention.items.map((item) => item.sourceId).sort()).toEqual([contradicted, stale].sort());
-    expect([...listed].sort()).toEqual(attention.items.map((item) => item.sourceId).sort());
+    expect(
+      shownReminders(attention.items)
+        .map((item) => item.sourceId)
+        .sort(),
+    ).toEqual([contradicted, stale].sort());
+    expect([...listed].sort()).toEqual(
+      shownReminders(attention.items)
+        .map((item) => item.sourceId)
+        .sort(),
+    );
     expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: listed.length }] });
+  });
+
+  it("counts a Knowledge in doubt for two reasons once, and none that a person overturned", () => {
+    const fixture = setup();
+    const inDoubt = (state: string) => {
+      const both = staleKnowledge(fixture, `${state}-both`);
+      const contradicted = fixture.record(`${state}-contradicted`, [`src/${state}-contradicted/**`]);
+      return { stale: staleKnowledge(fixture, `${state}-stale`), both, contradicted };
+    };
+    const open = inDoubt("open");
+    const overturned = inDoubt("overturned");
+    fixture.finalize("contradicting", [], {
+      contradictedKnowledgeIds: [open.both, open.contradicted, overturned.both, overturned.contradicted],
+    });
+    const first = fixture.open();
+    const ids = Object.values(overturned);
+    fixture.submit(
+      first.id,
+      ids.map((id) => verdict(id, "confirm")),
+    );
+    fixture.store.cancelAgentReviewRequest(first.id);
+    // Confirmed again after newer work: both of its confirmations are overturned, and it is still one Knowledge.
+    fixture.finalize("touch-again", ["src/overturned-stale/file.ts"]);
+    const second = fixture.open("review-2");
+    fixture.submit(second.id, [verdict(overturned.stale, "confirm")], "submit-2");
+    fixture.store.cancelAgentReviewRequest(second.id);
+    for (const id of [...ids, overturned.stale])
+      expect(fixture.overturn(id)).toMatchObject({ outcome: "agent_review_overturned" });
+
+    expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: 3 }] });
+    const next = fixture.open("review-3");
+    const listed = fixture.context(next.id).items.map((item) => item.id);
+    expect(listed.sort()).toEqual(Object.values(open).sort());
+  });
+
+  it.each([
+    ["whose derivation throws", (fixture: ReturnType<typeof setup>, id: string) => failDerivation(id)],
+    [
+      "with a scope above the load bound",
+      ({ db }: ReturnType<typeof setup>, id: string) =>
+        db
+          .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
+          .run(JSON.stringify(["src/skipped/**", "x".repeat(MAX_STORED_APPLIES_TO_JSON_BYTES)]), id),
+    ],
+  ])("counts a stale Knowledge once when a report comes against one %s", (_, breakIt) => {
+    const fixture = setup();
+    const skipped = staleKnowledge(fixture, "skipped");
+    staleKnowledge(fixture, "healthy");
+    expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: 2 }] });
+    breakIt(fixture, skipped);
+    fixture.finalize("contradicting", [], { contradictedKnowledgeIds: [skipped] });
+
+    const pending = fixture.store.listAgentReviewPending();
+    expect(fixture.db.prepare("SELECT entity_id FROM projection_skips").all()).toEqual([{ entity_id: skipped }]);
+    expect(pending).toMatchObject({ projects: [{ knowledgeCount: 2 }], completeness: stalenessPending("skipped") });
+    expect(fixture.open()).toMatchObject({ itemCount: 2, knowledgeCount: 2 });
   });
 
   it("answers agent_review_not_needed when only broad Sessions touched the Knowledge", () => {
@@ -218,18 +301,17 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     });
   });
 
-  it("answers agent_review_unchecked, never agent_review_not_needed, when staleness was not computed", () => {
+  it("answers agent_review_unchecked, never agent_review_not_needed, while staleness cannot be told", () => {
     const fixture = setup();
     for (const key of ["first", "second", "third"]) staleKnowledge(fixture, key);
-    setStalenessUnitLimits({ history: 1 });
+    const unchecked = {
+      completeness: stalenessPending("newer_version"),
+      reason: AGENT_REVIEW_UNCHECKED_GUIDANCE.newerVersion,
+    };
+    const restore = withholdStaleness(fixture.db);
     const empty = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
-    expect(empty).toMatchObject({ outcome: "agent_review_unchecked", unchecked: { comparisonBudget: 3 } });
-    const unchecked = empty.outcome === "agent_review_unchecked" ? empty.unchecked : undefined;
-    expect(Object.keys(unchecked ?? {}).sort()).toEqual(["comparisonBudget", "reason"]);
-    expect(unchecked?.reason).toContain("有 3 筆 Knowledge");
-    expect(unchecked?.reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget);
-    expect(unchecked?.reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry);
-    // Nothing the Agent can act on: the project is not listed as pending (the Web shows each record as not checked).
+    expect(empty).toEqual({ outcome: "agent_review_unchecked", projectId: fixture.projectId, unchecked });
+    // Nothing the Agent can act on: the project is not listed as pending (the list itself says it is pending).
     expect(fixture.store.listAgentReviewPending().projects).toEqual([]);
 
     fixture.finalize("decided", [], {
@@ -243,13 +325,26 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     });
     fixture.tick();
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-2" });
-    // omittedCount and remaining are the snapshot cap's leftovers only; another request would not take unchecked Knowledge.
+    // omittedCount and remaining are the snapshot cap's leftovers only; Knowledge that could not be told is not in them.
     expect(opened).toMatchObject({
       outcome: "agent_review_request",
       request: { itemCount: 1, decisionCount: 1, knowledgeCount: 0, omittedCount: 0 },
-      unchecked: { comparisonBudget: 3 },
+      unchecked,
     });
     expect(opened).not.toHaveProperty("remaining");
+    restore();
+
+    // As the reason says: until the open request has ended, opening again answers with it.
+    const again = (key: string) => {
+      const result = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: key });
+      if (result.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${result.outcome}.`);
+      return result;
+    };
+    expect(again("review-3")).toMatchObject({ duplicate: true, request: { knowledgeCount: 0 } });
+    fixture.store.cancelAgentReviewRequest(again("review-3").request.id);
+    expect(again("review-2")).toMatchObject({ duplicate: true, request: { knowledgeCount: 0 } });
+    expect(again("review-4")).toMatchObject({ duplicate: false, request: { knowledgeCount: 3 } });
+    expect(again("review-4")).not.toHaveProperty("unchecked");
   });
 
   it("checks an imported appliesTo list above the write limits like any other Knowledge (#659 mcp-a round 4)", () => {
@@ -266,7 +361,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     expect(result).not.toHaveProperty("unchecked");
   });
 
-  it("leaves unchecked Knowledge out of omittedCount when the snapshot cap is reached", () => {
+  it("leaves Knowledge that could not be told out of omittedCount when the snapshot cap is reached", () => {
     const fixture = setup();
     staleKnowledge(fixture, "unchecked");
     fixture.finalize("decided", [], {
@@ -282,7 +377,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       },
     });
 
-    setStalenessUnitLimits({ history: 1 });
+    withholdStaleness(fixture.db);
 
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
 
@@ -290,7 +385,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       outcome: "agent_review_request",
       request: { itemCount: 500, omittedCount: 1 },
       remaining: 1,
-      unchecked: { comparisonBudget: 1 },
+      unchecked: { completeness: stalenessPending("newer_version") },
     });
   });
 
@@ -544,7 +639,7 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
       expect.objectContaining({ itemId: id, outcome: "skipped_stale" }),
       expect.objectContaining({ itemId: other, outcome: "applied" }),
     ]);
-    expect(fixture.read(id).possiblyStale).toMatchObject({ sessionCount: 2 });
+    expect(openedKnowledge(fixture.store, fixture.root, id).possiblyStale).toMatchObject({ sessionCount: 2 });
   });
 
   it("still applies a verdict when the Session in between touched nothing the Knowledge applies to", () => {
@@ -555,6 +650,180 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
 
     expect(fixture.submit(request.id, [verdict(id, "archive")]).results).toEqual([
       expect.objectContaining({ itemId: id, outcome: "applied" }),
+    ]);
+  });
+
+  /** A Knowledge of 2030-01-01 with a Session of June that changed it, the newest, and `earlier` ones of May. */
+  function reviewedSinceJune(earlier: number) {
+    const fixture = setup();
+    const id = fixture.record("hives", ["src/hives/**"]);
+    const may = (key: string, files: string[] = ["src/hives/one.ts"]) =>
+      fixture.finalize(key, files, { completedAt: "2030-05-01T00:00:00.000Z" });
+    vi.setSystemTime(Date.UTC(2030, 6, 1));
+    const sessionIds = Array.from({ length: earlier }, (_, index) => may(`may-${index}`));
+    const june = fixture.finalize("june", ["src/hives/two.ts"], { completedAt: "2030-06-01T00:00:00.000Z" });
+    return { ...fixture, id, may, june, sessionIds };
+  }
+  type Reviewed = ReturnType<typeof reviewedSinceJune>;
+  const edit = ({ store }: Reviewed, sessionId: string, fields: object) =>
+    expect(store.updateSessionMetadata({ sessionId, ...fields })).toMatchObject({ outcome: "updated" });
+
+  it.each<[string, (reviewed: Reviewed) => unknown]>([
+    ["is backfilled", ({ may }) => may("backfilled")],
+    [
+      "is voided",
+      ({ store, sessionIds }) =>
+        store.setSessionVoid({ sessionId: sessionIds[0]!, voided: true, reason: "A duplicate." }),
+    ],
+    [
+      "is moved in time",
+      (reviewed) => edit(reviewed, reviewed.sessionIds[0]!, { completedAt: "2030-04-01T00:00:00.000Z" }),
+    ],
+    [
+      "is given another file the Knowledge covers",
+      (reviewed) => edit(reviewed, reviewed.sessionIds[0]!, { changedFiles: ["src/hives/three.ts"] }),
+    ],
+  ])("skips a verdict once an earlier Session %s, the newest being the same", (_, change) => {
+    const reviewed = reviewedSinceJune(1);
+    const request = reviewed.open();
+    reviewed.context(request.id);
+    change(reviewed);
+
+    expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+      expect.objectContaining({ itemId: reviewed.id, outcome: "skipped_stale" }),
+    ]);
+    expect(openedKnowledge(reviewed.store, reviewed.root, reviewed.id).possiblyStale).toMatchObject({
+      sessionId: reviewed.june,
+    });
+  });
+
+  it("skips a verdict once an earlier voided Session is restored", () => {
+    const reviewed = reviewedSinceJune(1);
+    reviewed.store.setSessionVoid({ sessionId: reviewed.sessionIds[0]!, voided: true, reason: "A duplicate." });
+    const request = reviewed.open();
+    reviewed.store.setSessionVoid({ sessionId: reviewed.sessionIds[0]!, voided: false, reason: "Not a duplicate." });
+
+    expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+      expect.objectContaining({ itemId: reviewed.id, outcome: "skipped_stale" }),
+    ]);
+  });
+
+  it.each(["submitting a verdict", "opening a request"])(
+    "reads again what another process changed between the reading and the write of %s",
+    (step) => {
+      const reviewed = reviewedSinceJune(1);
+      const writeAtTheLock = () => {
+        const exec = reviewed.db.exec.bind(reviewed.db);
+        const spy = vi.spyOn(reviewed.db, "exec").mockImplementation((sql) => {
+          if (sql.startsWith("BEGIN IMMEDIATE")) {
+            spy.mockRestore();
+            reviewed.may("meanwhile");
+          }
+          exec(sql);
+        });
+      };
+      if (step === "opening a request") writeAtTheLock();
+      const request = reviewed.open();
+      if (step === "submitting a verdict") writeAtTheLock();
+
+      expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+        expect.objectContaining({ outcome: step === "opening a request" ? "applied" : "skipped_stale" }),
+      ]);
+    },
+  );
+
+  it("judges a verdict on what another process of the system wrote after the reading, and only then takes the lock", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-processes-"));
+    tempDirs.push(directory);
+    const database = join(directory, "w.sqlite");
+    const fixture = setup(database);
+    vi.setSystemTime(Date.UTC(2029, 11, 1));
+    const cited = fixture.record("cited", ["src/cited.ts"]);
+    const sheds = fixture.record("sheds", ["src/sheds/**"]);
+    fixture.finalize("cited", ["src/cited.ts"]);
+    fixture.finalize("sheds", ["src/sheds/one.ts"]);
+    const request = fixture.open();
+
+    const loader = pathToFileURL(createRequire(join(REPOSITORY, "apps/server/package.json")).resolve("tsx/esm")).href;
+    const worker = join(REPOSITORY, "tests/helpers/knowledge-page-worker.ts");
+    const exec = fixture.db.exec.bind(fixture.db);
+    const ran: string[] = [];
+    const spy = vi.spyOn(fixture.db, "exec").mockImplementation((sql) => {
+      ran.push(sql);
+      // The transaction that writes the verdicts is the first to follow a read of its own: those before it catch up.
+      if (sql.startsWith("BEGIN IMMEDIATE") && ran.includes("BEGIN")) {
+        spy.mockRestore();
+        const args = ["--import", loader, worker, "write", database, fixture.root, "2"];
+        const other = spawnBounded(process.execPath, args, { input: "go\n" });
+        expect(other).toMatchObject({ status: 0, stdout: "ready\ndone\n" });
+      }
+      exec(sql);
+    });
+    const result = fixture.submit(request.id, [verdict(cited, "confirm"), verdict(sheds, "confirm")]);
+    expect(result.results).toEqual([
+      expect.objectContaining({ itemId: cited, outcome: "skipped_stale" }),
+      expect.objectContaining({ itemId: sheds, outcome: "applied" }),
+    ]);
+  });
+
+  it.each<[reason: "newer_version" | "rebuilding" | "behind", hold: (reviewed: Reviewed) => () => void]>([
+    ["newer_version", ({ db }) => withholdStaleness(db)],
+    // Rows of an older projection, as after an upgrade: the app's sweep rebuilds them, a call does not.
+    [
+      "rebuilding",
+      ({ db, store }) => {
+        db.prepare("UPDATE projection_state SET version = version - 1 WHERE name = ?").run(SESSION_PATHS.name);
+        return () => buildProjections(store);
+      },
+    ],
+    // A later write that no read has caught up, and a call with no time for it; sending again catches up itself.
+    [
+      "behind",
+      ({ finalize, store }) => {
+        const elsewhere = finalize("elsewhere", ["docs/notes.md"]);
+        store.setSessionVoid({ sessionId: elsewhere, voided: true, reason: "A duplicate." });
+        let now = 0;
+        const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 60_000));
+        return () => void clock.mockRestore();
+      },
+    ],
+  ])(
+    "takes no verdict while its rows are %s, and the same one under the same key once they can be read",
+    (reason, hold) => {
+      const reviewed = reviewedSinceJune(0);
+      const request = reviewed.open();
+      const release = hold(reviewed);
+      const send = () =>
+        reviewed.store.submitAgentReviewVerdicts({
+          requestId: request.id,
+          idempotencyKey: "submit-1",
+          verdicts: [verdict(reviewed.id, "confirm")],
+        });
+      const stored = () =>
+        reviewed.db.prepare("SELECT COUNT(*) AS count FROM agent_review_submissions").get() as { count: number };
+      expect(send()).toEqual({
+        outcome: "rejected",
+        reason: "index_behind",
+        requestId: request.id,
+        completeness: stalenessPending(reason),
+      });
+      expect(reviewed.itemRow(reviewed.id)).toMatchObject({ outcome: null, verdict: null });
+      expect(stored().count).toBe(0);
+      release();
+      expect(send()).toMatchObject({ duplicate: false, results: [{ itemId: reviewed.id, outcome: "applied" }] });
+      expect(send()).toMatchObject({ duplicate: true, results: [{ itemId: reviewed.id, outcome: "applied" }] });
+      expect(stored().count).toBe(1);
+    },
+  );
+
+  it("applies a verdict when an earlier Session was only retitled or given a file the Knowledge does not cover", () => {
+    const reviewed = reviewedSinceJune(1);
+    const request = reviewed.open();
+    edit(reviewed, reviewed.sessionIds[0]!, { title: "Another title", summary: "Another summary." });
+    edit(reviewed, reviewed.sessionIds[0]!, { changedFiles: ["src/hives/one.ts", "docs/unrelated.md"] });
+
+    expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+      expect.objectContaining({ itemId: reviewed.id, outcome: "applied" }),
     ]);
   });
 });
@@ -585,6 +854,22 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     expect(after.evidence).toEqual(before.evidence);
     expect(fixture.reviewed()).toEqual([]);
     expect(fixture.itemRow(id)).toMatchObject({ overturned_at: expect.any(String) });
+  });
+
+  it("sends the person who overturned the only one in doubt to the list that still holds it", () => {
+    const fixture = setup();
+    const id = fixture.record("hives", ["src/hives/**"]);
+    fixture.finalize("later", ["src/hives/one.ts"]);
+    fixture.submit(fixture.open().id, [verdict(id, "confirm")]);
+    fixture.overturn(id);
+
+    expect(fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "again" })).toMatchObject({
+      outcome: "agent_review_not_needed",
+      reason: expect.stringContaining("你推翻過的項目不再送審，請到「需要處理」自己決定。"),
+    });
+    const waiting = fixture.store.getAttention({ kind: "knowledge" });
+    if (waiting.outcome !== "attention") throw new Error("Expected the reminders");
+    expect(shownReminders(waiting.items).map(({ sourceId }) => sourceId)).toEqual([id]);
   });
 
   it("withdraws a confirmation of never-confirmed, contradicted Knowledge back to the review", () => {

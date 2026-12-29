@@ -1,0 +1,108 @@
+/** A stored Knowledge page and its position, in the forms its readers and its writes share. */
+import type { KnowledgePageAuthor, KnowledgePageSection } from "@work-intelligence/core";
+import { compareSqlText } from "./sql-text-order.js";
+import { parseJson } from "./stored-json.js";
+
+export type PageRow = {
+  id: string;
+  project_id: string;
+  slug: string;
+  title: string;
+  question: string;
+  sections_json: string;
+  version: number;
+  sourced_through: string | null;
+  update_requested_at: string | null;
+  last_author: KnowledgePageAuthor | null;
+  created_at: string;
+  updated_at: string;
+  checked_through_session_id: string | null;
+  covered_through_completed_at: string | null;
+  covered_through_session_id: string | null;
+  reviewed_through_revision: number;
+  review_basis_json: string | null;
+  source_marks_json: string | null;
+};
+
+/** What a page record and its text are made of. */
+export const PAGE_BODY_COLUMNS = [
+  "id",
+  "project_id",
+  "slug",
+  "title",
+  "question",
+  "sections_json",
+  "version",
+  "sourced_through",
+  "update_requested_at",
+  "last_author",
+  "created_at",
+  "updated_at",
+  "checked_through_session_id",
+  "source_marks_json",
+] as const satisfies ReadonlyArray<keyof PageRow>;
+
+/** With how far the page's Sessions have been read. */
+export const PAGE_COLUMNS = [
+  ...PAGE_BODY_COLUMNS,
+  "covered_through_completed_at",
+  "covered_through_session_id",
+  "reviewed_through_revision",
+  "review_basis_json",
+] as const satisfies ReadonlyArray<keyof PageRow>;
+
+export type PageBodyRow = Pick<PageRow, (typeof PAGE_BODY_COLUMNS)[number]>;
+
+/** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
+export type StoredKnowledgePageSection = KnowledgePageSection & { sourcedThrough?: string | null };
+
+export interface CompletedSessionCursor {
+  id: string;
+  completedAt: string;
+}
+
+/** Without an id, Sessions finished strictly after completedAt are new (pages saved before schema 34). */
+export interface CoveragePoint {
+  completedAt: string;
+  id?: string;
+}
+
+/** The page's stored position; a page never written has none. */
+export function sessionCoverage(row: PageRow): CoveragePoint | undefined {
+  if (row.covered_through_completed_at === null) return undefined;
+  return {
+    completedAt: row.covered_through_completed_at,
+    ...(row.covered_through_session_id !== null ? { id: row.covered_through_session_id } : {}),
+  };
+}
+
+export function compareCursor(left: CompletedSessionCursor, right: CompletedSessionCursor): number {
+  return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
+}
+
+/** The one reader of a `sections_json`. An imported section may lack its Sessions (or hold null): it cites none. */
+export function parseStoredSections(json: string | null): StoredKnowledgePageSection[] {
+  return parseJson<StoredKnowledgePageSection[]>(json, []).map(({ heading, content, sourceSessionIds, ...rest }) => ({
+    heading,
+    content,
+    sourceSessionIds: sourceSessionIds ?? [],
+    ...rest,
+  }));
+}
+
+/** Equal for two stored texts exactly when their readers see the same sections. */
+export function sectionsText(json: string): string {
+  return JSON.stringify(parseStoredSections(json));
+}
+
+export function publicSections(row: Pick<PageRow, "sections_json">): KnowledgePageSection[] {
+  return parseStoredSections(row.sections_json).map(publicSection);
+}
+
+export function publicSection(section: StoredKnowledgePageSection): KnowledgePageSection {
+  return { heading: section.heading, content: section.content, sourceSessionIds: section.sourceSessionIds };
+}
+
+export function citedSessionIds(sections: readonly KnowledgePageSection[]): string[] {
+  return [...new Set(sections.flatMap((section) => section.sourceSessionIds))];
+}

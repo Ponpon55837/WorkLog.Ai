@@ -6,12 +6,11 @@ import { join, relative } from "node:path";
 // "資料庫沒有規劃器統計"). So the table a `CROSS JOIN` joins is one of:
 // - a table through a named index, `${throughIndex(index, alias)}` or `${perTrackedProject(index, alias)}`, or a module
 //   constant that is exactly one;
-// - a table read by its rowid, `${byRowid(table, alias)}`, or a row's tracked project, `${TRACKED_PROJECT_OF(projectId)}`
-//   (a named index);
+// - a table read by its rowid, `${byRowid(table, alias)}`;
 // - `json_each(...)`, a bound list, which has no index to choose;
 // - a common table expression the file defines (`name AS (`), which has no index either.
 const CROSS_JOIN = /\bCROSS\s+JOIN\s+/g;
-const NAMED = /^\$\{(throughIndex|perTrackedProject|byRowid|TRACKED_PROJECT_OF)\(/;
+const NAMED = /^\$\{(throughIndex|perTrackedProject|byRowid)\(/;
 const LIST = /^json_each\(/;
 const CONSTANT = /^\$\{([A-Za-z_]\w*)\}/;
 

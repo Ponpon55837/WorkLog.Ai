@@ -181,15 +181,15 @@ describe("a list across projects reads the names of the projects on a page in on
   });
 
   // 4: the row's project is gone
-  it("a Session whose project is gone shows a null name, and the statement is still one for the page", () => {
+  it("a Session whose project is gone is in no project's list, as in the total", () => {
     const { store, db, projects } = fixture({ alpha: 2 });
     db.exec("PRAGMA foreign_keys = OFF");
     db.exec(`DELETE FROM projects WHERE id = '${projects[0]!.id}'`);
     const statements = record(db);
     const page = store.listSessionsByCursor({}, { limit: 5 });
     if (page.outcome !== "sessions") throw new Error("unexpected refusal");
-    expect(page.items.map((item) => item.projectName ?? null)).toEqual([null, null]);
-    expect(kinds(statements)).toEqual({ pages: 1, names: 1, projectReads: 0, identity: 0 });
+    expect(page.items.map((item) => item.projectName ?? null)).toEqual([]);
+    expect(kinds(statements)).toEqual({ pages: 1, names: 0, projectReads: 0, identity: 0 });
   });
 
   // 6: the text search path
@@ -245,20 +245,20 @@ describe("a list across projects reads the names of the projects on a page in on
     expect(page.items.map((item) => item.projectName)).toEqual(["beta", "beta", "alpha", "alpha"]);
   });
 
-  // The plan keeps the completion index and has no sorter.
-  it("a cross-project page walks idx_sessions_completed with no temp B-tree", () => {
+  // The merge seeks one key at a time and has no sorter.
+  it("a cross-project page seeks each project's live Sessions and sorts no row", () => {
     const { store, db } = fixture({ alpha: 3, beta: 3 });
     const statements = record(db);
     const first = store.listSessionsByCursor({ trackedOnly: true }, { limit: 2 });
     if (first.outcome !== "sessions" || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
     store.listSessionsByCursor({ trackedOnly: true }, { limit: 2, cursor: first.completeness.nextCursor });
-    const pages = statements.filter((s) => isPage(s) && s.sql.includes("idx_sessions_completed"));
+    const pages = statements.filter((s) => isPage(s) && s.sql.includes("idx_sessions_project_voided_completed"));
     expect(pages).toHaveLength(2);
     for (const { sql, parameters } of pages) {
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters) as Array<{ detail: string }>)
         .map((row) => row.detail)
         .join("\n");
-      expect(plan).toContain("idx_sessions_completed");
+      expect(plan).toContain("idx_sessions_project_voided_completed");
       expect(plan).not.toContain("TEMP B-TREE");
     }
   });
@@ -668,7 +668,8 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
         names: { executions: 0, rows: 0 },
         identity: { executions: 0, rows: 0 },
         projectRead: { executions: 0, rows: 0 },
-        matches: { executions: 0, rows: 0 },
+        // A filter that tests rows reads its projects and their keys apart from the rows (`testedInOrder`).
+        merge: { executions: 0, rows: 0 },
       };
       for (const [sql, total] of totals.bySql) {
         const kind =
@@ -678,8 +679,8 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
               ? "names"
               : /^SELECT name, status FROM projects WHERE id = \?/.test(sql)
                 ? "projectRead"
-                : /^SELECT s\.id FROM/.test(sql)
-                  ? "matches"
+                : /^SELECT (tracked\.value AS id|part\.key AS part)/.test(sql)
+                  ? "merge"
                   : "main";
         by[kind].executions += total.executions;
         by[kind].rows += total.rows;
@@ -691,12 +692,13 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
       expect(by.names.executions).toBe(asks ? projects.size : Math.min(projects.size, 1));
       // A project that is gone is asked for and returns no row.
       expect(by.names.rows).toBe([...projects].filter((id) => live.has(id)).length);
-      expect(by.main.executions).toBe(1);
+      // One statement reads a page by its keys. A filter that tests rows tests them a round at a time, each round after
+      // a read of keys at most.
+      const tested = (options as { query?: string }).query !== undefined;
+      if (tested) expect(by.main.executions).toBeLessThanOrEqual(by.merge.executions);
+      else expect([by.main.executions, by.merge.executions]).toEqual([1, 0]);
       expect(by.main.rows).toBe(m + (kL === L && L < N ? 1 : 0));
       expect(by.projectRead.executions).toBe(known.size);
-      // A text search first finds the ids of the longest page and its look-ahead row; `main` reads the rows weighed.
-      const searches = "query" in options;
-      expect(by.matches).toEqual({ executions: searches ? 1 : 0, rows: searches ? Math.min(L + 1, N) : 0 });
       expect(totals.executions).toBe(Object.values(by).reduce((sum, { executions }) => sum + executions, 0));
       expect(totals.rows).toBe(Object.values(by).reduce((sum, { rows }) => sum + rows, 0));
       // Three: the bounds that need no model, from the parameters only.

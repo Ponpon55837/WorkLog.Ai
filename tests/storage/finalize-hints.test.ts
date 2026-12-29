@@ -96,17 +96,21 @@ describe("privateTagWarnings", () => {
     expect(result.session.summary).not.toContain("hidden-plan");
   });
 
-  it("stays absent for closed blocks, stray closing tags, and replays", () => {
+  it("stays absent for closed blocks and stray closing tags", () => {
     const fixture = createFixture("Private tag absent fixture");
     const clean = finalize(fixture, "private-closed", ["Step </private> stray close"], {
       summary: "Closed <private>secret plan</private> block.",
     });
     expect(clean).not.toHaveProperty("privateTagWarnings");
+  });
+
+  it("is said again when the same request is sent again", () => {
+    const fixture = createFixture("Private tag replay fixture");
     const first = finalize(fixture, "private-replay", [], { summary: "Replay <private> open." });
-    expect(first.privateTagWarnings).toBeDefined();
+    expect(first.privateTagWarnings).toMatchObject({ fields: ["summary"], unclosed: 1 });
     const replay = finalize(fixture, "private-replay", [], { summary: "Replay <private> open." });
     expect(replay.duplicate).toBe(true);
-    expect(replay).not.toHaveProperty("privateTagWarnings");
+    expect(replay.privateTagWarnings).toEqual(first.privateTagWarnings);
   });
 
   it("caps the listed fields while still counting all of them", () => {
@@ -137,9 +141,9 @@ describe("outstandingItemWarnings reasons", () => {
       resolvedOutstandingItemIds: ["missing-id", foreign, done],
     });
     expect(result.outstandingItemWarnings?.reasons).toEqual([
-      { id: "missing-id", list: "resolved", code: "not_found" },
-      { id: foreign, list: "resolved", code: "other_project" },
-      { id: done, list: "resolved", code: "not_pending" },
+      { id: "missing-id", list: "resolvedOutstandingItemIds", code: "not_found" },
+      { id: foreign, list: "resolvedOutstandingItemIds", code: "other_project" },
+      { id: done, list: "resolvedOutstandingItemIds", code: "not_pending" },
     ]);
     expect(result.outstandingItemWarnings?.message).toContain("維持原狀");
   });
@@ -150,7 +154,9 @@ describe("outstandingItemWarnings reasons", () => {
     const orphan = pendingId(fixture, "Orphaned item");
     fixture.store.setSessionVoid({ sessionId: voided.session.id, voided: true, reason: "Synthetic correction." });
     const result = finalize(fixture, "reason-voided", [], { completedAt: LATE, resolvedOutstandingItemIds: [orphan] });
-    expect(result.outstandingItemWarnings?.reasons).toEqual([{ id: orphan, list: "resolved", code: "source_voided" }]);
+    expect(result.outstandingItemWarnings?.reasons).toEqual([
+      { id: orphan, list: "resolvedOutstandingItemIds", code: "source_voided" },
+    ]);
   });
 
   it("reports no_next_steps and both_lists to work_resolve_outstanding_items", () => {
@@ -165,8 +171,8 @@ describe("outstandingItemWarnings reasons", () => {
     if (result.outcome !== "outstanding_items_resolved") throw new Error("Expected a resolve result.");
     expect(result.outstandingItemWarnings?.reasons).toEqual(
       expect.arrayContaining([
-        { id: open, list: "resolved", code: "both_lists" },
-        { id: open, list: "superseded", code: "both_lists" },
+        { id: open, list: "resolvedOutstandingItemIds", code: "both_lists" },
+        { id: open, list: "supersededOutstandingItemIds", code: "both_lists" },
       ]),
     );
     const noSteps = fixture.store.resolveOutstandingItems({
@@ -174,7 +180,9 @@ describe("outstandingItemWarnings reasons", () => {
       supersededOutstandingItemIds: [open],
     });
     if (noSteps.outcome !== "outstanding_items_resolved") throw new Error("Expected a resolve result.");
-    expect(noSteps.outstandingItemWarnings?.reasons).toEqual([{ id: open, list: "superseded", code: "no_next_steps" }]);
+    expect(noSteps.outstandingItemWarnings?.reasons).toEqual([
+      { id: open, list: "supersededOutstandingItemIds", code: "no_next_steps" },
+    ]);
   });
 
   it("reports held_by_cleanup while a cleanup request holds the item", () => {
@@ -188,7 +196,7 @@ describe("outstandingItemWarnings reasons", () => {
     const requestId = request.request.id;
     const result = finalize(fixture, "reason-held", [], { completedAt: LATE, resolvedOutstandingItemIds: [open] });
     expect(result.outstandingItemWarnings?.reasons).toEqual([
-      { id: open, list: "resolved", code: "held_by_cleanup", requestId },
+      { id: open, list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId },
     ]);
     expect(result.outstandingItemWarnings?.hint).toContain("work_submit_outstanding_cleanup_proposals");
   });
@@ -209,8 +217,8 @@ describe("outstandingItemWarnings reasons", () => {
     expect(later.session.id).toBeTruthy();
     expect(result.outstandingItemWarnings?.reasons).toEqual(
       expect.arrayContaining([
-        { id: laterItem, list: "resolved", code: "not_earlier" },
-        { id: "missing-id", list: "superseded", code: "not_found" },
+        { id: laterItem, list: "resolvedOutstandingItemIds", code: "not_earlier" },
+        { id: "missing-id", list: "supersededOutstandingItemIds", code: "not_found" },
       ]),
     );
     expect(result.resolvedOutstandingItemIds).toEqual(expect.arrayContaining([own, older]));

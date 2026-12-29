@@ -382,7 +382,7 @@ async function runChild() {
   }
   let hashes;
   if (mode === "plain") {
-    // S-g (B32 round 6): every hash the holders stored before the upgrade was current, so each is still current after it.
+    // S-g (B32 round 6): every hash the holders stored before the upgrade was current; `addHashHolders` says which still are after it.
     const { STORED_TIME_HASHES } = await storageModule("stored-time-hashes.js");
     const reader = new DatabaseSync(databasePath);
     const readStarted = performance.now();
@@ -905,7 +905,7 @@ async function runParent() {
         fixture.variants[variant];
       console.error(
         `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies} index copies follow, ` +
-          `hash holders ${hashHolders.join("/")}, sha256 ${sha256}`,
+          `hash holders ${hashHolders.held.join("/")}, to be carried ${hashHolders.carried.join("/")}, sha256 ${sha256}`,
       );
       if (args.includes("--fixture-only")) {
         report.variants[variant] = { sha256, values, respelled, indexCopiesRespelled: indexCopies, hashHolders };
@@ -924,8 +924,8 @@ async function runParent() {
       console.error(
         `variant ${variant}: hashes current after the upgrade ${carried.map((run) => run.join("/")).join(", ")}`,
       );
-      if (carried.some((run) => run.some((count, index) => count !== hashHolders[index])))
-        throw new Error(`variant ${variant}: a hash current before the upgrade is not current after it.`);
+      if (carried.some((run) => run.some((count, index) => count !== hashHolders.carried[index])))
+        throw new Error(`variant ${variant}: the hashes current after the upgrade are not the ones it carries.`);
       const digest = runUpgrade(file, workspace, "digest").digest;
       console.error(
         `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}; ` +
@@ -952,8 +952,8 @@ async function runParent() {
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
         // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
         // report records them; nothing is left marked for a read, so the dirty counts cannot show them (B32 S-d).
-        // S-g: the rows holding a hash over stored times (Attention preferences, cleanup snapshot rows, review items),
-        // each current before the upgrade, how many are current after it, and one read of them on the upgraded file.
+        // S-g: the rows holding a hash over stored times (cleanup snapshot rows, review items), each current before the
+        // upgrade, how many of them it carries, how many are current after it, and one read of them on the upgraded file.
         hashHolders,
         hashesCurrentAfterUpgrade: carried,
         hashReadMs: plainRuns.map((result) => round(result.hashes.readMs)),

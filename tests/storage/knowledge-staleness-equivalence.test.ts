@@ -3,11 +3,14 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { KnowledgeRecord, KnowledgeStaleness } from "../../packages/core/src/index.js";
+import { pathExact, pathKey, type KnowledgeRecord, type KnowledgeStaleness } from "../../packages/core/src/index.js";
 import { compileAppliesTo } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -34,6 +37,8 @@ interface OracleSignals {
   broadChangesSince?: number;
 }
 
+const exactOf = (raw: string): string => pathExact(raw)!;
+
 /** Sessions that listed more than 20 files only count toward broadChangesSince; the breadth is the project-wide one:
  * the share of the newest 200 focused Sessions (own Sessions included) that touch appliesTo. */
 function oracleStaleness(
@@ -50,7 +55,7 @@ function oracleStaleness(
     knowledge.lastConfirmedAt && knowledge.lastConfirmedAt > knowledge.createdAt
       ? knowledge.lastConfirmedAt
       : knowledge.createdAt;
-  let first: KnowledgeStaleness | undefined;
+  let newest: KnowledgeStaleness | undefined;
   let sessionCount = 0;
   let broadSessions = 0;
   const matches = (session: OracleSession): boolean =>
@@ -62,9 +67,15 @@ function oracleStaleness(
     if (session.completedAt <= since || excluded.has(session.id)) {
       continue;
     }
-    const paths = session.files
+    // The first spelling in byte order speaks for the names that differ only in case, and is what is shown.
+    const spellings = new Map<string, OracleSession["files"][number]>();
+    for (const file of [...session.files].sort((a, b) => (exactOf(a.raw) < exactOf(b.raw) ? -1 : 1))) {
+      const key = pathKey(exactOf(file.raw));
+      if (!spellings.has(key)) spellings.set(key, file);
+    }
+    const paths = [...spellings.values()]
       .filter((file) => matchers.some((matches) => matches(file.normalized)))
-      .map((file) => file.raw);
+      .map((file) => exactOf(file.raw));
     if (paths.length === 0) {
       continue;
     }
@@ -73,7 +84,7 @@ function oracleStaleness(
       continue;
     }
     sessionCount += 1;
-    first ??= {
+    newest = {
       sessionId: session.id,
       sessionTitle: session.title,
       completedAt: session.completedAt,
@@ -83,10 +94,10 @@ function oracleStaleness(
     };
   }
   const broad = broadSessions > 0 ? { broadChangesSince: broadSessions } : {};
-  if (!first) return broad;
+  if (!newest) return broad;
   return {
     possiblyStale: {
-      ...first,
+      ...newest,
       sessionCount,
       reason: compared >= 10 && windowTouched / compared > 0.15 ? "broad_applies_to" : "applies_to_changed",
       appliesToBreadth: { share: Math.round((windowTouched / compared) * 1000) / 1000, sessions: compared },
@@ -103,13 +114,14 @@ describe("Knowledge staleness index equivalence", () => {
     const rootA = join(directory, "apiary");
     const rootB = join(directory, "burrow");
     const store = new WorkIntelligenceStore(databasePath);
+    buildProjections(store);
     stores.push(store);
     const alpha = store.addProject("Apiary", rootA);
     const beta = store.addProject("Burrow", rootB);
     store.updateProject(alpha.id, { status: "tracked" });
     store.updateProject(beta.id, { status: "tracked" });
 
-    vi.useFakeTimers({ toFake: ["Date"] });
+    holdClock();
     vi.setSystemTime(Date.UTC(2030, 0, 1));
     const tick = () => vi.setSystemTime(Date.now() + 60_000);
     let counter = 0;
@@ -166,7 +178,7 @@ describe("Knowledge staleness index equivalence", () => {
     // Sessions completed at the very same instant as the Knowledge above must not count as "later".
     finalize(rootA, ["src/hive/same-instant.ts"], {}, false);
 
-    const touching = finalize(rootA, [
+    finalize(rootA, [
       "src/hive/queen.ts",
       "SRC\\Hive\\Queen.ts",
       "./src/hive/drone.ts:12",
@@ -219,7 +231,7 @@ describe("Knowledge staleness index equivalence", () => {
       ] as const) {
         const rows = reader
           .prepare(
-            "SELECT id, title, completed_at, changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL ORDER BY completed_at ASC, id ASC",
+            "SELECT id, title, completed_at, changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL ORDER BY completed_at ASC, walk_seq ASC",
           )
           .all(project.id) as Array<{ id: string; title: string; completed_at: string; changed_files_json: string }>;
         const contexts = [{ name: project.name, rootPath: project.rootPath }];
@@ -240,8 +252,13 @@ describe("Knowledge staleness index equivalence", () => {
         for (const item of result.items) {
           const expected = oracleStaleness(item, sessions, contexts);
           const label = `${item.title} ${JSON.stringify(item.appliesTo)}`;
-          expect(withoutChangeLabels(item.possiblyStale), label).toEqual(expected.possiblyStale);
-          expect(item.broadChangesSince, label).toEqual(expected.broadChangesSince);
+          const opened = openedKnowledge(store, root, item.id);
+          expect(withoutChangeLabels(opened.possiblyStale), label).toEqual(expected.possiblyStale);
+          expect(opened.broadChangesSince, label).toEqual(expected.broadChangesSince);
+          // The list tells the same newest change, and no count.
+          const { sessionCount: _count, ...listed } = expected.possiblyStale ?? {};
+          expect(item.possiblyStale, label).toEqual(expected.possiblyStale && listed);
+          expect(item, label).not.toHaveProperty("broadChangesSince");
           if (expected.possiblyStale) stale += 1;
           if (expected.broadChangesSince) broad += 1;
         }
@@ -251,7 +268,6 @@ describe("Knowledge staleness index equivalence", () => {
         if (project.id === alpha.id) {
           expect(byId.get(sameInstant.id)?.possiblyStale?.sessionId).not.toBe(undefined);
           expect(byId.get(sameInstant.id)?.possiblyStale?.paths).not.toContain("src/hive/same-instant.ts");
-          expect(byId.get(early[0]!.id)?.possiblyStale?.sessionId).not.toBe(touching.session.id);
           expect(byId.get(owning.knowledge.id)?.possiblyStale?.sessionId).not.toBe(own.session.id);
         }
       }

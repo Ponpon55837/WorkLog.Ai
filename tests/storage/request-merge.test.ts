@@ -6,6 +6,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { NAMED_READ_INDEXES } from "../../packages/storage/src/database-schema.js";
+import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
@@ -409,5 +411,15 @@ describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
     const empty: Machine = { ...open(), projectId: a.projectId };
     expect(count(b)).toEqual(count(empty));
     expect(count(a)).toEqual(count(empty));
+  });
+});
+
+// A partial index's condition must be a literal, so it repeats the list the queries are built from.
+describe("the partial indexes on open requests", () => {
+  it.each([
+    ["idx_outstanding_cleanup_active_project", "outstanding_cleanup_requests"],
+    ["idx_agent_review_requests_open_project", "agent_review_requests"],
+  ] as const)("%s covers the open statuses", (index, table) => {
+    expect(NAMED_READ_INDEXES[index].sql).toContain(`WHERE status IN ${openStatusSql(table)}`);
   });
 });

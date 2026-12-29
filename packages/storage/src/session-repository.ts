@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
   AdjacentSessionsResult,
   AnswerBudget,
@@ -27,6 +27,7 @@ import {
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
 import { parseJson } from "./session-record-codecs.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -35,14 +36,15 @@ import {
   keysetFilterOf,
   runKeyset,
   runKeysetRows,
+  type KeysetRequest,
   type KeysetFilter,
-  type KeysetPlan,
   type KeysetSpec,
 } from "./query/keyset.js";
 import { refusal } from "./policy-helper.js";
-import type { SessionTextMatches } from "./session-text-matches.js";
-import { withWords } from "./session-text-predicate.js";
-import { sessionTextMatches } from "./session-text-search.js";
+import type { SessionTextMatches, SessionTextQuery } from "./session-text-matches.js";
+import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { indexedTextMatches, sessionTextMatches } from "./session-text-search.js";
+import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
 import {
   byIdList,
@@ -56,8 +58,17 @@ import {
 } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
+import {
+  SESSION_LIVE_KEY_SQL,
+  sessionsInOrder,
+  testedInOrder,
+  newestTested,
+  type SessionKeys,
+  type SessionOrderRequest,
+} from "./query/session-order.js";
 import { windowHit } from "./query/scan-window.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
@@ -184,12 +195,6 @@ export type SessionListQuery = Omit<
   timeZone?: string;
 };
 
-/** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
-export function sessionNotInProgressSql(row: string): string {
-  return `COALESCE(CASE WHEN json_valid(${row}verification_json)
-  THEN json_extract(${row}verification_json, '$.status') END, '') <> 'in_progress'`;
-}
-
 export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
 
 /**
@@ -212,19 +217,10 @@ function commitSource(commitSha: string): { from: string; parameters: string[] }
 }
 
 /**
- * Sessions of every project in display order are read through the completion index, named so that the planner cannot
- * take the project-first index and sort, which reads every Session before the LIMIT applies. One project's live
- * Sessions are read through its live-Session index: a date range also fits the project's completion index, and the
- * name leaves one of the two (docs/architecture.md, "資料庫沒有規劃器統計"). A commit prefix
- * names its rows by rowid, which drive.
+ * How many Sessions one page by cursor examines when a filter tests each (S): the page then ends as `work_budget`, as the
+ * thread list's does, so a filter no Session meets costs a page no more than one that all meet.
  */
-function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided">): string {
-  if (options.commitSha) return commitSource(options.commitSha).from;
-  if (!options.projectId) return throughIndex("idx_sessions_completed", "s");
-  return (options.voided ?? "exclude") === "exclude"
-    ? throughIndex("idx_sessions_project_voided_completed", "s")
-    : throughIndex("idx_sessions_project_completed_walk", "s");
-}
+const SESSION_EXAMINE_LIMIT = 2_000;
 
 /**
  * What a count or a distinct read walks, and how it checks the project is tracked. A commit prefix names a few rows,
@@ -257,6 +253,69 @@ type TrackedCheck = "row" | "projects-driven";
 
 function whereOf(clauses: readonly string[]): string {
   return clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+}
+
+/**
+ * The equalities of a filter, which name the rows of the read (`sessionsInOrder`). `inScope` false: the filter's one
+ * project is not tracked, so no key names a row.
+ */
+function sessionKeys(options: SessionListOptions, inScope: boolean): SessionKeys {
+  return {
+    projects: options.projectId ? { id: inScope ? options.projectId : null } : options.trackedOnly ? "tracked" : "all",
+    voided: options.voided ?? "exclude",
+    ...(options.agentClient ? { agentClients: storedCallerNames(options.agentClient) } : {}),
+  };
+}
+
+type SessionKey = readonly [string, number];
+
+/** A filter as SQL (`buildFilter`), and the words left to find in the text. */
+interface SessionFilter extends SessionConditions {
+  /** The same conditions for a read in display order: the keys, `completed`, and what is left to test on each row. */
+  readonly sessions: SessionKeys;
+  readonly rowTests: SessionConditions;
+  /** Whether a condition tests each row. A commit prefix names its rows, and is a test here. */
+  readonly tests: boolean;
+  readonly terms: readonly string[];
+  readonly warnings: string[];
+  readonly completed: { readonly from?: string; readonly before?: string };
+  /** The project names the filter had to read (`readProjectNames` adds to it). */
+  readonly names: Map<string, string | null>;
+}
+
+/** The conditions no index of the display order holds as a key. */
+function rowTestConditions(options: SessionListOptions) {
+  const clauses: string[] = [];
+  const parameters: Array<string | number | null> = [];
+  if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
+  else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
+  if (options.verification) {
+    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
+    parameters.push(options.verification);
+  }
+  if (options.updatedIn) {
+    // Matches the Web's "更新於" rule: a change more than a minute after finalize.
+    clauses.push("s.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at, '+60 seconds')");
+  }
+  for (const bound of [
+    rangeClauses("s.started_at", options.startedIn),
+    rangeClauses("s.updated_at", options.updatedIn),
+  ]) {
+    clauses.push(...bound.clauses);
+    parameters.push(...bound.parameters);
+  }
+  return { clauses, parameters };
+}
+
+/** `filter` with its words as a test on each row: for a read the text index does not answer. */
+function testingWords(filter: SessionFilter): SessionFilter {
+  if (filter.terms.length === 0) return filter;
+  return {
+    ...filter,
+    ...withWords(filter, filter.terms),
+    rowTests: withWords(filter.rowTests, filter.terms),
+    tests: true,
+  };
 }
 
 type SessionMapper = (row: SessionRow) => WorkSessionRecord;
@@ -296,15 +355,27 @@ export function sessionListFilter(options: object, omit: readonly string[] = [])
   );
 }
 
-/** What a list's options say about a Session's row, and the words left to find in its text. */
-interface SessionRowFilter {
-  readonly clauses: readonly string[];
-  readonly parameters: ReadonlyArray<string | number | null>;
-  readonly terms: readonly string[];
-  readonly warnings: string[];
-  readonly completed: { readonly from?: string; readonly before?: string };
-  /** The project names the filter had to read (`readProjectNames` adds to it). */
-  readonly names: Map<string, string | null>;
+/**
+ * The options `idx_sessions_project_voided_completed` has the columns for (its last one is the verification state), with
+ * the ones that filter nothing.
+ */
+const COMPLETION_INDEX_FILTERS: ReadonlySet<string> = new Set([
+  "projectId",
+  "voided",
+  "trackedOnly",
+  "completedIn",
+  "completedAfter",
+  "completedBefore",
+  "verification",
+  "inProgress",
+  "query",
+  "page",
+  "pageSize",
+  "limit",
+] satisfies Array<keyof SessionListOptions>);
+
+function usesOnly(options: SessionListOptions, known: ReadonlySet<string>): boolean {
+  return Object.entries(options).every(([key, value]) => value === undefined || known.has(key));
 }
 
 export class SessionRepository {
@@ -317,26 +388,51 @@ export class SessionRepository {
   public list(options: SessionListOptions = {}): WorkSessionRecord[] {
     const filter = this.buildFilter(options);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
-    if (filter.terms.length > 0) {
-      const { value: found } = runListSearchScan(
-        this.db,
-        1,
-        () => [...this.readByIds<SessionRow>(sessionColumns("s"), this.textMatches(options, filter).first(limit))],
-        SESSION_SEARCH_ROW_BYTES,
-      );
-      return this.withProjectNames(found, filter.names).map(this.mapSession);
-    }
-    // No project join: the Sessions index order serves the ORDER BY, so a newest-first list stops at the limit
-    // (`withProjectNames`). ORDER BY ends with the unique walk key.
+    // No project join (`withProjectNames`): the rows come in the list's order, so the statement stops at the limit.
+    const { value: rows } = runListSearchScan(
+      this.db,
+      1,
+      () => this.newest(options, filter, limit),
+      SESSION_SEARCH_ROW_BYTES,
+    );
+    return this.withProjectNames(rows, filter.names).map(this.mapSession);
+  }
+
+  private newest(options: SessionListOptions, filter: SessionFilter, limit: number): SessionRow[] {
+    const indexed = indexedTextMatches(this.db, this.textQuery(options, filter));
+    if (indexed) return [...this.readByIds<SessionRow>(sessionColumns("s"), indexed.first(limit))];
+    const tested = testingWords(filter);
+    // A test of each row pays for no merge key by key (`newestTested`); a commit prefix names its rows.
+    if (tested.rowTests.clauses.length > 0 && !options.commitSha)
+      return newestTested<SessionRow & SessionKeyRow>(this.db, tested.sessions, {
+        completed: tested.completed,
+        columns: SESSION_LIST_COLUMNS,
+        tests: { sql: tested.rowTests.clauses.join(" AND "), parameters: tested.rowTests.parameters },
+        limit,
+      });
+    const { sql, parameters } = this.display(options, tested);
+    return prepared(this.db, `SELECT ${sessionColumns("s")} ${sql} LIMIT ?`).all(...parameters, limit) as SessionRow[];
+  }
+
+  /**
+   * The newest of a report's Sessions, in one statement. Most Sessions of a period are its Sessions, so the list is read
+   * in display order up to the limit (`display`). The Sessions that started or changed in a period but are listed apart,
+   * and the ones in progress, are few among many: there the projects drive and the matches are sorted, as in
+   * `listReportIds`, which costs less than merging past every row that fails. `names`: as in `buildFilter`.
+   */
+  public listForReport(options: SessionListOptions, names = new Map<string, string | null>()): WorkSessionRecord[] {
+    const few = options.startedIn !== undefined || options.updatedIn !== undefined || options.inProgress === "only";
+    const filter = this.buildFilter(options, { names, ...(few ? { tracked: "projects-driven" } : {}) });
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const read = few
+      ? {
+          sql: `FROM ${countSource(options).from} ${whereOf(filter.clauses)} ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+          parameters: filter.parameters,
+        }
+      : this.display(options, filter);
     const rows = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s")}
-         FROM ${displaySource(options)}
-         ${whereOf(filter.clauses)}
-         ORDER BY s.completed_at DESC, s.walk_seq DESC
-         LIMIT ?`,
-      )
-      .all(...filter.parameters, limit) as SessionRow[];
+      .prepare(`SELECT ${sessionColumns("s")} ${read.sql} LIMIT ?`)
+      .all(...read.parameters, limit) as SessionRow[];
     return this.withProjectNames(rows, filter.names).map(this.mapSession);
   }
 
@@ -360,6 +456,8 @@ export class SessionRepository {
     request: {
       cursor?: string;
       limit?: number;
+      /** @internal test-only: the rows a page examines, instead of `SESSION_EXAMINE_LIMIT` */
+      examine?: number;
       /**
        * The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). `weigh` takes the Session as
        * the list statement read it, without its project's name, and `projectName` to ask for the name: a weight that
@@ -372,8 +470,8 @@ export class SessionRepository {
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
     // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side and binds
     // them to the cursor as its range.
-    const rowFilter = this.buildFilter(options, { completedAs: "range" });
-    const { terms, warnings, completed, names } = rowFilter;
+    const parsed = this.buildFilter(options);
+    const { terms, warnings, completed, names } = parsed;
     const filter = sessionListFilter(options, COMPLETION_FILTERS);
     // Each row is mapped once, without its project's name: the list statement does not read it. A name is read by need.
     // `weigh` takes the row's record and `projectName` to ask for the name. A weight that holds the name asks
@@ -421,10 +519,28 @@ export class SessionRepository {
       range: completed,
       ...(keysetBudget ? { budget: keysetBudget } : {}),
     };
-    const read = () =>
-      runKeysetRows<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) =>
-        this.rowsByCursor(options, rowFilter, plan),
-      );
+    const read = () => {
+      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed));
+      if (indexed)
+        return runKeysetRows<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) =>
+          this.readByIds<ListedSessionRow>(
+            SESSION_LIST_COLUMNS,
+            indexed.first(plan.fetchLimit, {
+              sql: plan.whereSql,
+              parameters: plan.whereParameters,
+              ...(plan.from ? { notAfter: String(plan.from[0]) } : {}),
+            }),
+          ),
+        );
+      const tested = testingWords(parsed);
+      // A commit prefix names its rows; any other filter that tests rows examines a bounded number of them.
+      if (tested.tests && !options.commitSha)
+        return this.testedPage(tested, keysetRequest, request.examine ?? SESSION_EXAMINE_LIMIT);
+      return runKeyset<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) => {
+        const page = this.display(options, tested, { after: plan.from as SessionKey | undefined });
+        return { sql: `SELECT ${SESSION_LIST_COLUMNS} ${page.sql} LIMIT ?`, parameters: page.parameters };
+      });
+    };
     const { value: page, scan } =
       terms.length > 0
         ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
@@ -448,28 +564,33 @@ export class SessionRepository {
     };
   }
 
-  /** The rows of a list by cursor from the plan's position, in key order, up to its look-ahead row. */
-  private rowsByCursor(
-    options: SessionListOptions,
-    filter: SessionRowFilter,
-    plan: KeysetPlan,
-  ): Iterator<ListedSessionRow> {
-    if (filter.terms.length > 0) {
-      const ids = this.textMatches(options, filter).first(plan.fetchLimit, {
-        sql: plan.whereSql,
-        parameters: plan.whereParameters,
-        ...(plan.from ? { notAfter: String(plan.from[0]) } : {}),
-      });
-      return this.readByIds<ListedSessionRow>(SESSION_LIST_COLUMNS, ids);
-    }
-    // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
-    return this.db
-      .prepare(
-        `SELECT ${SESSION_LIST_COLUMNS}
-                FROM ${displaySource(options)}
-                WHERE ${filter.clauses.join(" AND ") || "1 = 1"} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-      )
-      .iterate(...filter.parameters, ...plan.whereParameters, plan.fetchLimit) as Iterator<ListedSessionRow>;
+  /** A page by cursor of a filter that tests each row: it ends as `work_budget` after `examine` rows. */
+  private testedPage(
+    { sessions, completed, rowTests }: SessionFilter,
+    request: KeysetRequest<ListedSessionRow>,
+    examine: number,
+  ) {
+    let goesOnAfter: (() => ListedSessionRow | undefined) | undefined;
+    return runKeysetRows<ListedSessionRow>(
+      this.db,
+      SESSIONS_BY_COMPLETED,
+      request,
+      (plan) => {
+        const tested = testedInOrder<ListedSessionRow>(this.db, sessions, {
+          completed,
+          after: plan.from as SessionKey | undefined,
+          columns: SESSION_LIST_COLUMNS,
+          tests: { sql: rowTests.clauses.join(" AND "), parameters: rowTests.parameters },
+          first: plan.fetchLimit,
+          examine,
+        });
+        // The key of the last examined row is all a cursor reads of it.
+        goesOnAfter = () => tested.goesOnAfter() as ListedSessionRow | undefined;
+        return tested.rows;
+      },
+      undefined,
+      () => goesOnAfter?.(),
+    );
   }
 
   public listPage(options: SessionListOptions = {}): SessionListResult {
@@ -477,13 +598,17 @@ export class SessionRepository {
   }
 
   private listPageRows(options: SessionListOptions): SessionListResult {
-    const filter = this.buildFilter(options);
-    const { clauses, parameters, terms, warnings, names } = filter;
-    if (terms.length > 0) {
+    // One parse serves the total and the page: they differ only in what drives them.
+    const { from, filter } = this.wholeFilter(options);
+    const { warnings, names } = filter;
+    // The completion index holds the verification state, so a filter by it is counted and paged without its rows.
+    const countedInIndex = !filter.tests || usesOnly(options, COMPLETION_INDEX_FILTERS);
+    // Any other total reads every row of the scope, so the same pass gives the page.
+    if (!countedInIndex || filter.terms.length > 0) {
       const { value, scan } = runListSearchScan(
         this.db,
         1,
-        () => this.listTextQueryPage(options, filter),
+        () => this.listMatchesPage(options, filter),
         SESSION_SEARCH_ROW_BYTES,
       );
       const truncated = listSearchOverBoundWarning(scan);
@@ -494,27 +619,32 @@ export class SessionRepository {
         ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
       };
     }
-    const count = countSource(options);
-    // The list's own filter checks the project the same way unless the count reads the projects first.
-    const counted = count.tracked === "row" ? filter : this.buildFilter(options, { tracked: count.tracked });
     const totalRow = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM ${count.from} ${whereOf(counted.clauses)}`)
-      .get(...counted.parameters) as { count: number };
+      .prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(filter.clauses)}`)
+      .get(...filter.parameters) as { count: number };
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, totalRow.count, 100);
-    // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
-    const rows = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s")}
-         FROM ${displaySource(options)}
-         ${whereOf(clauses)}
-         ORDER BY s.completed_at DESC, s.walk_seq DESC
-         LIMIT ? OFFSET ?`,
-      )
-      .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as SessionRow[];
+    // The page's place is counted in keys: no row before it is read.
+    const place = { limit: pageInfo.pageSize, offset: (pageInfo.page - 1) * pageInfo.pageSize };
+    const page = filter.tests ? this.indexPage(from, filter, place) : this.display(options, filter, place);
+    const rows = this.db.prepare(`SELECT ${sessionColumns("s")} ${page.sql}`).all(...page.parameters) as SessionRow[];
     return {
       outcome: "sessions",
       items: this.withProjectNames(rows, names).map(this.mapSession),
       pageInfo,
+    };
+  }
+
+  /** The page at `place` of a filter whose tests the completion index holds: chosen by index entries, then read by key. */
+  private indexPage(
+    from: string,
+    { clauses, parameters }: SessionFilter,
+    place: { limit: number; offset: number },
+  ): { sql: string; parameters: SQLInputValue[] } {
+    return {
+      sql: `FROM (SELECT s.walk_seq FROM ${from} ${whereOf(clauses)}
+          ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ? OFFSET ?) walk
+        CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = walk.walk_seq`,
+      parameters: [...parameters, place.limit, place.offset],
     };
   }
 
@@ -525,10 +655,10 @@ export class SessionRepository {
    *   next = max{ r in F : K(r) < K(s) }      previous = min{ r in F : K(r) > K(s) }
    *   position = |{ r in F : K(r) > K(s) }| + 1      total = |F|
    *
-   * Without a text search the two neighbors are a keyset seek with LIMIT 1 each (O(log N) plus the rows the filter
-   * passes over on the way), and one COUNT reads position, total and whether s is in F (O(|F|), as the list's total):
-   * at most four rows reach Node.js. A text search is the list's own bounded scan, once, with window functions that
-   * take all four from it (O(M log M) at most for M matches). The caller holds one read transaction.
+   * With index keys only, the two neighbors are a keyset seek with LIMIT 1 each (O(P log N), P the projects), and one
+   * COUNT reads position, total and whether s is in F (O(|F|), as the list's total): at most four rows reach Node.js. A
+   * filter that tests rows is one pass, as the list's page, with window functions that take all four from it
+   * (O(M log M) at most for M matches). The caller holds one read transaction.
    */
   public adjacent(sessionId: string, options: SessionListOptions): AdjacentSessionsResult {
     const current = this.db
@@ -544,18 +674,22 @@ export class SessionRepository {
     if (options.projectId && options.projectId !== current.project_id) return { outcome: "not_found" };
     // The one project of the filter is the Session's, checked above, so the filter need not read it again.
     const scope = options.projectId ? { ...options, trackedOnly: false } : options;
-    return parseListSearchTerms(scope.query ?? "").terms.length > 0
-      ? this.adjacentInSearch(current, scope)
-      : this.adjacentByKey(current, scope);
+    const { from, filter } = this.wholeFilter(scope);
+    return filter.tests || filter.terms.length > 0
+      ? this.adjacentInPass(current, scope, filter)
+      : this.adjacentByKey(current, scope, from, filter);
   }
 
-  private adjacentInSearch(current: SessionKeyRow, options: SessionListOptions): AdjacentSessionsResult {
-    const filter = this.buildFilter(options);
+  private adjacentInPass(
+    current: SessionKeyRow,
+    options: SessionListOptions,
+    filter: SessionFilter,
+  ): AdjacentSessionsResult {
     const { warnings } = filter;
     const { value: row, scan } = runListSearchScan(
       this.db,
       1,
-      () => this.textMatches(options, filter).place(current),
+      () => this.matches(options, filter).place(current),
       SESSION_SEARCH_ROW_BYTES,
     );
     if (!row) return { outcome: "not_found" };
@@ -572,43 +706,31 @@ export class SessionRepository {
     };
   }
 
-  private adjacentByKey(current: SessionKeyRow, options: SessionListOptions): AdjacentSessionsResult {
-    const count = countSource(options);
-    const counted = this.buildFilter(options, { tracked: count.tracked });
+  private adjacentByKey(
+    current: SessionKeyRow,
+    options: SessionListOptions,
+    from: string,
+    filter: SessionFilter,
+  ): AdjacentSessionsResult {
     const totals = this.db
       .prepare(
         `SELECT COUNT(*) AS total,
                 COALESCE(SUM((s.completed_at, s.walk_seq) > (?, ?)), 0) AS newer,
                 COALESCE(SUM(s.walk_seq = ?), 0) AS member
-         FROM ${count.from} ${whereOf(counted.clauses)}`,
+         FROM ${from} ${whereOf(filter.clauses)}`,
       )
-      .get(current.completed_at, current.walk_seq, current.walk_seq, ...counted.parameters) as {
+      .get(current.completed_at, current.walk_seq, current.walk_seq, ...filter.parameters) as {
       total: number;
       newer: number;
       member: number;
     };
     if (totals.member === 0) return { outcome: "not_found" };
-    // The completion bounds and the Session's key become one bound per side of the index range (`keyBoundsSql`).
-    const { clauses, parameters, completed, warnings } = this.buildFilter(options, { completedAs: "range" });
-    const [completedAt, walkSeq] = SESSIONS_BY_COMPLETED.columns;
     const neighbor = (direction: "asc" | "desc"): string | null => {
-      const bounds = keyBoundsSql(
-        [
-          { ...completedAt!, direction },
-          { ...walkSeq!, direction },
-        ],
-        completed,
-        [current.completed_at, current.walk_seq],
-      );
-      const row = this.db
-        .prepare(
-          `SELECT s.id
-           FROM ${displaySource(options)}
-           WHERE ${clauses.join(" AND ") || "1 = 1"} ${bounds.sql}
-           ORDER BY s.completed_at ${direction.toUpperCase()}, s.walk_seq ${direction.toUpperCase()}
-           LIMIT 1`,
-        )
-        .get(...parameters, ...bounds.parameters) as { id: string } | undefined;
+      const { sql, parameters } = this.display(options, filter, {
+        direction,
+        after: [current.completed_at, current.walk_seq],
+      });
+      const row = this.db.prepare(`SELECT s.id ${sql} LIMIT 1`).get(...parameters) as { id: string } | undefined;
       return row?.id ?? null;
     };
     return {
@@ -617,7 +739,42 @@ export class SessionRepository {
       nextId: neighbor("desc"),
       position: totals.newer + 1,
       total: totals.total,
-      ...(warnings.length > 0 ? { warnings } : {}),
+      ...(filter.warnings.length > 0 ? { warnings: filter.warnings } : {}),
+    };
+  }
+
+  /**
+   * The list in display order from `request`, as the FROM and WHERE of a statement that adds its columns and LIMIT. The
+   * filter's equalities and its completion range are index keys (`sessionsInOrder`), so no row they reject is read; the
+   * other conditions (state, text, start, change) test each row handed over. A commit prefix names its few rows, which
+   * are tested and sorted.
+   */
+  private display(
+    options: SessionListOptions,
+    { sessions, clauses, parameters, rowTests, completed }: SessionFilter,
+    request: Omit<SessionOrderRequest, "completed"> = {},
+  ): { sql: string; parameters: SQLInputValue[] } {
+    if (options.commitSha) {
+      const { direction = "desc", after } = request;
+      const [completedAt, walkSeq] = SESSIONS_BY_COMPLETED.columns;
+      const bounds = keyBoundsSql(
+        [
+          { ...completedAt!, direction },
+          { ...walkSeq!, direction },
+        ],
+        undefined,
+        after,
+      );
+      return {
+        sql: `FROM ${commitSource(options.commitSha).from} WHERE ${clauses.join(" AND ") || "1 = 1"} ${bounds.sql}
+          ORDER BY s.completed_at ${direction.toUpperCase()}, s.walk_seq ${direction.toUpperCase()}`,
+        parameters: [...parameters, ...bounds.parameters],
+      };
+    }
+    const order = sessionsInOrder(sessions, { ...request, completed });
+    return {
+      sql: `FROM ${order.from} ${whereOf(rowTests.clauses)}`,
+      parameters: [...order.parameters, ...rowTests.parameters],
     };
   }
 
@@ -769,34 +926,32 @@ export class SessionRepository {
 
   /** A key names a Session of one project; the column is still unique across projects (see keyHeldByOtherProject). */
   public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+    const row = prepared(
+      this.db,
+      `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
-      )
-      .get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
+    ).get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
     return row ? this.withRevision(row) : undefined;
   }
 
   /**
-   * The record under a key with the print of the request it was last written from, which is not part of the record and
-   * so reaches no reader of Sessions. One read.
+   * The record under a key with the call it was last written from (`StoredCall`), which is not part of the record and so
+   * reaches no reader of Sessions. One read.
    */
-  public getByIdempotencyKeyWithFingerprint(
+  public getByIdempotencyKeyWithCall(
     idempotencyKey: string,
     projectId: string,
-  ): { record: WorkSessionRecord; fingerprint: string | null } | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+  ): (StoredCall & { record: WorkSessionRecord }) | undefined {
+    const row = prepared(
+      this.db,
+      `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
-      )
-      .get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
+    ).get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
     if (!row) return undefined;
-    const { request_fingerprint: fingerprint, ...session } = row;
-    return { record: this.withRevision(session), fingerprint };
+    const { request_fingerprint: cell, ...session } = row;
+    return { record: this.withRevision(session), ...readFinalizeCell(cell) };
   }
 
   /**
@@ -807,16 +962,16 @@ export class SessionRepository {
     idempotencyKey: string,
     projectId: string,
   ): { fingerprint: string | null; verification?: { status?: unknown } } | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT s.request_fingerprint, s.verification_json FROM ${SESSION_BY_KEY}
+    const row = prepared(
+      this.db,
+      `SELECT s.request_fingerprint, s.verification_json FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
-      )
-      .get(idempotencyKey, projectId) as
+    ).get(idempotencyKey, projectId) as
       { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
     const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
-    return { fingerprint: row.request_fingerprint, ...(verification ? { verification } : {}) };
+    const { fingerprint } = readFinalizeCell(row.request_fingerprint);
+    return { fingerprint, ...(verification ? { verification } : {}) };
   }
 
   /** True when another project's Session holds the key; only the fact is read, never the record. */
@@ -829,32 +984,43 @@ export class SessionRepository {
   }
 
   public getById(sessionId: string): WorkSessionRecord | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+    const row = prepared(
+      this.db,
+      `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
-      )
-      .get(sessionId) as SessionRow | undefined;
+    ).get(sessionId) as SessionRow | undefined;
     return row ? this.withRevision(row) : undefined;
   }
 
-  private listTextQueryPage(options: SessionListOptions, filter: SessionRowFilter): SessionListResult {
-    const { pageInfo, ids } = this.textMatches(options, filter).page((total) =>
+  private listMatchesPage(options: SessionListOptions, filter: SessionFilter): SessionListResult {
+    const { pageInfo, ids } = this.matches(options, filter).page((total) =>
       this.buildPageInfo(options.page, options.pageSize, total, 100),
     );
     const rows = [...this.readByIds<SessionRow>(sessionColumns("s"), ids)];
     return { outcome: "sessions", items: this.withProjectNames(rows, filter.names).map(this.mapSession), pageInfo };
   }
 
-  private textMatches(options: SessionListOptions, filter: SessionRowFilter): SessionTextMatches {
-    return sessionTextMatches(this.db, {
+  /** What a count or a pass over every Session of the filter reads (`countSource`), and the filter for it. */
+  private wholeFilter(options: SessionListOptions): { from: string; filter: SessionFilter } {
+    const { from, tracked } = countSource(options);
+    // The text index is not driven by the projects, so a search checks each row's.
+    return { from, filter: this.buildFilter(options, { tracked: options.query ? "row" : tracked }) };
+  }
+
+  /** The Sessions that meet the filter and hold its words, when every one of them has to be found. */
+  private matches(options: SessionListOptions, filter: SessionFilter): SessionTextMatches {
+    return sessionTextMatches(this.db, this.textQuery(options, filter));
+  }
+
+  private textQuery(options: SessionListOptions, filter: SessionFilter): SessionTextQuery {
+    return {
       words: filter.terms,
-      source: displaySource(options),
+      source: countSource(options).from,
       sourceIsNarrow: options.commitSha !== undefined,
       completed: filter.completed,
       filter,
-    });
+    };
   }
 
   /**
@@ -895,60 +1061,53 @@ export class SessionRepository {
     return rows.map((row) => ({ ...row, project_name: names.get(row.project_id) ?? null }));
   }
 
+  /** Its name goes into `names`, whose projects are known to be tracked. */
+  private isTracked(projectId: string, names: Map<string, string | null>): boolean {
+    if (names.has(projectId)) return true;
+    const project = prepared(this.db, "SELECT name, status FROM projects WHERE id = ?").get(projectId) as
+      { name: string; status: string } | undefined;
+    names.set(projectId, project?.name ?? null);
+    return project?.status === "tracked";
+  }
+
   /**
-   * The WHERE of a list besides its words (`terms`), which `withWords` or `textMatches` adds. Every completion bound
-   * (`completedIn`, `completedAfter`, `completedBefore`) folds into one range on `s.completed_at`, written as clauses, or
-   * with `completedAs` "range" returned for a keyset plan to write.
-   * `tracked` says how the statement checks the project is tracked (`TrackedCheck`).
+   * The WHERE of a list besides its words (`terms`). Every completion bound (`completedIn`, `completedAfter`, `completedBefore`) folds into one
+   * range on `s.completed_at` (`completed`). `tracked` says how a statement that takes the whole WHERE checks the
+   * project is tracked (`TrackedCheck`). A condition goes into the keys or into the row tests, and nowhere else.
+   * `names` holds the tracked projects the caller's snapshot has read, which are not read again.
    */
   private buildFilter(
     options: SessionListOptions,
-    shape: { tracked?: TrackedCheck; completedAs?: "clauses" | "range" } = {},
-  ): SessionRowFilter {
-    const { tracked = "row", completedAs = "clauses" } = shape;
-    const clauses: string[] = [];
-    const parameters: Array<string | number | null> = [];
+    { tracked = "row", names = new Map() }: { tracked?: TrackedCheck; names?: Map<string, string | null> } = {},
+  ): SessionFilter {
+    const keys = { clauses: [] as string[], parameters: [] as Array<string | number | null> };
+    const rowTests = rowTestConditions(options);
 
     if (options.projectId) {
-      clauses.push("s.project_id = ?");
-      parameters.push(options.projectId);
+      keys.clauses.push("s.project_id = ?");
+      keys.parameters.push(options.projectId);
     }
 
     if (options.agentClient) {
-      const names = storedCallerNames(options.agentClient);
-      clauses.push(`s.agent_client IN (${names.map(() => "?").join(", ")})`);
-      parameters.push(...names);
+      const clients = storedCallerNames(options.agentClient);
+      keys.clauses.push(`s.agent_client IN (${clients.map(() => "?").join(", ")})`);
+      keys.parameters.push(...clients);
     }
 
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
     // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
     // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
-    const names = new Map<string, string | null>();
-    if (options.projectId && options.trackedOnly) {
-      const project = this.db.prepare("SELECT name, status FROM projects WHERE id = ?").get(options.projectId) as
-        { name: string; status: string } | undefined;
-      names.set(options.projectId, project?.name ?? null);
-      if (project?.status !== "tracked") clauses.push("0");
-    }
+    const inScope = !options.projectId || !options.trackedOnly || this.isTracked(options.projectId, names);
+    if (!inScope) keys.clauses.push("0");
 
     // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
 
     const voided = options.voided ?? "exclude";
-    if (voided === "exclude") {
-      clauses.push("s.voided_at IS NULL");
-    } else if (voided === "only") {
-      clauses.push("s.voided_at IS NOT NULL");
-    }
-
-    if (options.inProgress === "exclude") {
-      clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
-    } else if (options.inProgress === "only") {
-      clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
-    }
-
-    if (options.verification) {
-      clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
-      parameters.push(options.verification);
+    if (voided !== "include") {
+      const live = voided === "exclude";
+      // By Agent, live or voided is a key of the Agent index, spelled as the index holds it.
+      if (options.agentClient) keys.clauses.push(`${SESSION_LIVE_KEY_SQL} = ${live ? 1 : 0}`);
+      else keys.clauses.push(live ? "s.voided_at IS NULL" : "s.voided_at IS NOT NULL");
     }
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
@@ -958,23 +1117,25 @@ export class SessionRepository {
       { from: options.completedAfter?.end },
       { before: options.completedBefore?.start },
     );
-    const bounds = [
-      ...(completedAs === "clauses" ? [instantClauses("s.completed_at", completed)] : []),
-      rangeClauses("s.started_at", options.startedIn),
-      rangeClauses("s.updated_at", options.updatedIn),
-    ];
-    if (options.updatedIn) {
-      // Matches the Web's "更新於" rule: a change more than a minute after finalize.
-      clauses.push("s.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at, '+60 seconds')");
-    }
-    for (const bound of bounds) {
-      clauses.push(...bound.clauses);
-      parameters.push(...bound.parameters);
-    }
-
-    // Last, so a row the Session's own filters reject is never checked against the tracked projects.
-    if (options.trackedOnly && !options.projectId && tracked === "row") clauses.push(TRACKED_PROJECT_SQL("s"));
+    const range = instantClauses("s.completed_at", completed);
+    const trackedRow = options.trackedOnly && !options.projectId && tracked === "row";
     const sourceParameters = options.commitSha ? commitSource(options.commitSha).parameters : [];
-    return { clauses, parameters: [...sourceParameters, ...parameters], terms, warnings, completed, names };
+    return {
+      clauses: [
+        ...keys.clauses,
+        ...range.clauses,
+        ...rowTests.clauses,
+        // Last, so a row the Session's own filters reject is never checked against the tracked projects.
+        ...(trackedRow ? [TRACKED_PROJECT_SQL("s")] : []),
+      ],
+      parameters: [...sourceParameters, ...keys.parameters, ...range.parameters, ...rowTests.parameters],
+      sessions: sessionKeys(options, inScope),
+      rowTests,
+      tests: Boolean(options.commitSha) || rowTests.clauses.length > 0,
+      terms,
+      warnings,
+      completed,
+      names,
+    };
   }
 }

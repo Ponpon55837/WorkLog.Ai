@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
-import { eventColumns } from "./session-record-codecs.js";
 import { REPORT_EVIDENCE_TEXT } from "./report-summary-text.js";
 import type { ReportEventRow } from "./report-utils.js";
 import {
@@ -25,9 +24,18 @@ type EvidenceRow = {
 /** `files`: every changed file, for the search only; `filterReportEvidence` takes it off again. */
 type EvidenceCandidate = ReportEvidence & { files?: readonly string[] };
 
-function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]): ReportEvidence[] {
-  if (!sessions.length) return [];
-  const ids = idListJson(sessions.map((session) => session.id));
+/** What the evidence of some Sessions is made of, each oldest first. */
+export interface ReportEvidenceRows {
+  readonly sessionIds: ReadonlySet<string>;
+  readonly snapshots: readonly SnapshotRow[];
+  readonly events: readonly ReportEventRow[];
+  readonly attached: readonly EvidenceRow[];
+}
+
+export function readEvidenceRows(db: DatabaseSync, sessions: readonly WorkSessionRecord[]): ReportEvidenceRows {
+  const sessionIds = new Set(sessions.map((session) => session.id));
+  if (!sessionIds.size) return { sessionIds, snapshots: [], events: [], attached: [] };
+  const ids = idListJson(sessionIds);
   const snapshots = db
     .prepare(
       `SELECT rs.session_id, rs.source_path FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
@@ -35,38 +43,37 @@ function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]
     ORDER BY rs.captured_at ASC, rs.id ASC`,
     )
     .all(ids) as SnapshotRow[];
-  const snapshotsBySession = new Map(snapshots.map((row) => [row.session_id, row]));
   const events = db
     .prepare(
-      `SELECT ${eventColumns("e")}, s.project_id FROM ${SESSION_EVENTS_FROM}
+      `SELECT e.id, e.session_id, e.type, e.summary, e.occurred_at FROM ${SESSION_EVENTS_FROM}
     WHERE ${TRACKED_PROJECT_SQL("s")} AND e.type IN ('verification', 'note', 'closing')
     ORDER BY e.occurred_at ASC, e.id ASC`,
     )
     .all(ids) as unknown as ReportEventRow[];
-  const eventsBySession = new Map<string, ReportEventRow[]>();
-  for (const event of events) {
-    const group = eventsBySession.get(event.session_id) ?? [];
-    group.push(event);
-    eventsBySession.set(event.session_id, group);
-  }
-  const attachedEvidenceRows = db
+  const attached = db
     .prepare(
-      `SELECT e.*, ${SESSION_TITLE_SQL("e")} AS session_title, ${PROJECT_NAME_SQL("e")} AS project_name
+      `SELECT e.id, e.session_id, e.kind, e.reference, e.summary, ${SESSION_TITLE_SQL("e")} AS session_title,
+      ${PROJECT_NAME_SQL("e")} AS project_name
     FROM ${byIdList("idx_evidence_session_live", "e")} ON e.session_id = ids.value
     WHERE e.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("e")}
     ORDER BY e.captured_at ASC, e.id ASC`,
     )
     .all(ids) as EvidenceRow[];
-  return buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
+  return { sessionIds, snapshots, events, attached };
 }
 
 /** Every candidate, unfiltered: a Session's eligible events and changed files, not only those a preview shows. */
 export function buildSourceReportEvidence(
-  sessions: WorkSessionRecord[],
+  sessions: readonly WorkSessionRecord[],
   snapshotsBySession: ReadonlyMap<string, SnapshotRow>,
-  eventsBySession: ReadonlyMap<string, ReportEventRow[]>,
-  attachedEvidenceRows: readonly EvidenceRow[],
+  { events, attached }: ReportEvidenceRows,
 ): EvidenceCandidate[] {
+  const eventsBySession = new Map<string, ReportEventRow[]>();
+  for (const event of events) {
+    const own = eventsBySession.get(event.session_id);
+    if (own) own.push(event);
+    else eventsBySession.set(event.session_id, [event]);
+  }
   const evidence: EvidenceCandidate[] = [];
   for (const session of sessions) {
     const snapshot = snapshotsBySession.get(session.id);
@@ -101,7 +108,6 @@ export function buildSourceReportEvidence(
       });
     }
     for (const event of eventsBySession.get(session.id) ?? []) {
-      if (event.type !== "verification" && event.type !== "note" && event.type !== "closing") continue;
       evidence.push({
         sessionId: session.id,
         sessionTitle: session.title,
@@ -113,7 +119,7 @@ export function buildSourceReportEvidence(
       });
     }
   }
-  for (const item of attachedEvidenceRows) {
+  for (const item of attached) {
     evidence.push({
       sessionId: item.session_id,
       sessionTitle: item.session_title,
@@ -163,14 +169,21 @@ export function filterReportEvidence(
   });
 }
 
-/** Each Session with its own evidence, in the Sessions' order: the unit a report page is cut by. */
+/**
+ * Each Session with its own evidence, in the Sessions' order: the unit a report page is cut by. `read` is what the
+ * caller's snapshot has read, used when it covers every one of them.
+ */
 export function reportSources(
   db: DatabaseSync,
   sessions: readonly WorkSessionRecord[],
+  read: ReportEvidenceRows | undefined,
   filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string } = {},
 ): ReportSource[] {
   const bySession = new Map<string, ReportEvidence[]>(sessions.map((session) => [session.id, []]));
-  for (const item of filterReportEvidence(getSourceReportEvidence(db, [...sessions]), filter)) {
+  const covered = read && sessions.every((session) => read.sessionIds.has(session.id));
+  const rows = covered ? read : readEvidenceRows(db, sessions);
+  const snapshots = new Map(rows.snapshots.map((row) => [row.session_id, row]));
+  for (const item of filterReportEvidence(buildSourceReportEvidence(sessions, snapshots, rows), filter)) {
     bySession.get(item.sessionId)?.push(item);
   }
   return sessions.map((session) => ({ session, evidence: bySession.get(session.id) ?? [] }));

@@ -34,8 +34,8 @@ function shellResponder({ url }: StoreRequest): unknown {
       ],
       groups: [{ kind: "decision", state: "complete", total: 7 }],
       total: 7,
-      minimumTotal: 7,
-      pageInfo: { total: 2 },
+      suppressedCount: 0,
+      completeness: { state: "complete" },
     };
   if (url.pathname === "/api/system/status") {
     return systemStatusError
@@ -182,6 +182,28 @@ describe("shell stores", () => {
     expect(harness.count("/api/reports")).toBe(1);
   });
 
+  it.each(["pending", "failed", "complete"] as const)(
+    "counts what waits without what is put away, and says beside it when a source is %s",
+    async (state) => {
+      harness.setResponder(() => ({
+        outcome: "attention",
+        items: [],
+        groups: [{ kind: "knowledge", state, total: 0 }],
+        total: 7,
+        suppressedCount: 3,
+        completeness: { state: "complete" },
+      }));
+      const store = useDashboardStore();
+      await store.loadDashboardData();
+
+      expect(store.attentionNav).toEqual({
+        value: 7,
+        tone: "attention",
+        hint: state === "complete" ? undefined : t("attention.waitingForYouIncomplete", { count: 7 }),
+      });
+    },
+  );
+
   it("does not turn failed overview requests into a healthy empty queue", async () => {
     const store = useDashboardStore();
     harness.setResponder(() => jsonResponse({ code: "service_unavailable", error: "offline" }, 503));
@@ -193,6 +215,7 @@ describe("shell stores", () => {
     expect(store.attentionFailed).toBe(true);
     expect(store.attentionLoaded).toBe(false);
     expect(store.attentionComplete).toBe(false);
+    expect(store.attentionNav).toEqual({ value: 0, tone: "attention", hint: undefined });
   });
 
   it("maps system diagnostic state and stops its page query when the page closes", async () => {

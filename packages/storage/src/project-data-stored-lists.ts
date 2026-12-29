@@ -1,6 +1,4 @@
 import {
-  MAX_STORED_APPLIES_TO_ENTRIES,
-  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   readStoredJsonTimes,
   readStoredTime,
   TIME_COLUMNS,
@@ -17,42 +15,15 @@ import {
   isValidBranchName,
   MAX_PROJECT_DATA_VALUE_LENGTH,
   projectDataValueTooLongMessage,
-  reportPresentationStateSchema,
 } from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
+import { canonicalJsonColumns, jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
 
 interface StoredListIssue {
   path: (string | number)[];
   message: string;
-}
-
-/**
- * A stored time the file spelled another way, kept as the file's spelling of that column's time only, never the
- * column's text. A JSON column's respelled times are not kept: no hash an import carries reads them (#659 red team
- * mfix L-b, pinned by a test in import-respelled-times).
- */
-interface RespelledTime {
-  readonly column: string;
-  readonly entry: TimeColumnEntry;
-  readonly spelling: string;
-}
-
-/** Per table and row id (`respelledKey`), the times `importedRow` respelled in that row. */
-export type RespelledTimes = Map<string, readonly RespelledTime[]>;
-
-export function respelledKey(table: ProjectDataTable, row: ProjectDataRow): string {
-  return JSON.stringify([table, String(row.id)]);
-}
-
-/**
- * The file's spelling of a respelled time, or undefined when `stored` no longer holds its stored value. Time spellings
- * pass `readInstant`'s pattern only, so nothing the masker would change is ever spelled back.
- */
-export function spelledBack(time: RespelledTime, stored: unknown): string | undefined {
-  const read = readStoredTime(time.entry, time.spelling);
-  return read.kind === "stored" && read.value === stored ? time.spelling : undefined;
 }
 
 /** The items of one list before and after the import masked it, place by place. */
@@ -95,30 +66,11 @@ export type ImportedRow =
       row: ProjectDataRow;
       redactions: RedactionSummary;
       instantsRewritten: number;
-      /** Each column it respelled to a text, for the import to carry the hashes over (`carryTimeHashesOverRespelling`). */
-      respelled: RespelledTime[];
       /** A Session row's lists where masking changed them (`rewrittenList`). */
       lists?: RewrittenLists;
       issue?: undefined;
     }
   | { issue: StoredListIssue };
-
-/**
- * Stored lists an import writes in one spelling. The reads' byte bounds are derived from the compact form, so an
- * import stores a list of strings as `JSON.stringify` of its parsed array: whitespace a file added is gone, each string
- * keeps its value, order and repeats, and what every write stores is unchanged. A list with any other entry is kept as
- * the file has it, since re-serializing could change a number or an object's keys.
- *
- * An import may refuse a stored value only by a bound at or above the largest value any write path of any version
- * stores; otherwise it would refuse a file the product wrote. `sessions.changed_files_json` has no such bound (a
- * metadata merge adds to it with no total), so it is compacted and has no bound of its own here, only the 2,000,000
- * characters every stored value has (`storedRowIssue`); a read that meets a list above its load bound says so instead.
- */
-const STORED_LISTS: Partial<Record<ProjectDataTable, string>> = {
-  knowledge: "applies_to_json",
-  knowledge_candidates: "applies_to_json",
-  sessions: "changed_files_json",
-};
 
 /** Per table, its stored times (`TIME_COLUMNS`) and the stored times inside its JSON (`TIME_JSON_FIELDS`). */
 const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>; json: TimeJsonField[] }>(
@@ -138,15 +90,11 @@ const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>;
  * differs" compare instants, and importing the same old file again changes nothing. The same row when nothing changes.
  * The row checker has already refused a value with no stored value, so one it leaves stays for that refusal.
  */
-function storedTimesForm(
-  table: ProjectDataTable,
-  row: ProjectDataRow,
-): { row: ProjectDataRow; rewritten: number; respelled: RespelledTime[] } {
+function storedTimesForm(table: ProjectDataTable, row: ProjectDataRow): { row: ProjectDataRow; rewritten: number } {
   const times = TABLE_TIMES.get(table);
-  if (times === undefined) return { row, rewritten: 0, respelled: [] };
+  if (times === undefined) return { row, rewritten: 0 };
   let stored = row;
   let rewritten = 0;
-  const respelled: RespelledTime[] = [];
   const set = (column: string, value: ProjectDataRow[string]) => {
     if (stored === row) stored = { ...row };
     stored[column] = value;
@@ -158,7 +106,6 @@ function storedTimesForm(
     if (read.kind !== "stored" || read.value === value) continue;
     set(column, read.value);
     rewritten += 1;
-    if (typeof read.value === "string") respelled.push({ column, entry, spelling: value });
   }
   for (const field of times.json) {
     const value = row[field.column];
@@ -168,37 +115,7 @@ function storedTimesForm(
     set(field.column, read.value);
     rewritten += read.rewritten;
   }
-  return { row: stored, rewritten, respelled };
-}
-
-function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function validPresentationState(value: ProjectDataRow[string] | undefined): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    return reportPresentationStateSchema.safeParse(JSON.parse(value)).success;
-  } catch {
-    return false;
-  }
-}
-
-/** The row with its stored list in its one spelling; the same row when nothing changes. */
-function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
-  const column = STORED_LISTS[table];
-  if (column === undefined) return row;
-  const value = row[column];
-  const list = parsedList(value);
-  if (list === undefined || !list.every((entry) => typeof entry === "string")) return row;
-  const compact = JSON.stringify(list);
-  return compact === value ? row : { ...row, [column]: compact };
+  return { row: stored, rewritten };
 }
 
 /**
@@ -239,31 +156,38 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
 }
 
 /**
- * The row an import stores, and what masking it hid: the file's row with its list in its one spelling, masked once.
- * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and never changes what
- * stands between a list's entries, so the result `y` is compact and `redactRow(y)` is `y` itself: an export, which
- * masks every row, writes `y`, and a row an import stored imports again as the same row. Masking reads a
- * document by its value, not by how it is spelled, so compacting before or after it stores the same row
- * (`tests/storage/adv675-p10-written-form.test.ts`). A row neither step changes is returned as it is.
+ * A row with its JSON nulls as SQL NULL, masked once.
+ * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and keeps a canonical
+ * document canonical, so for the row `y` it gives of a canonical one, `redactRow(y)` is `y` itself: an export, which
+ * masks every row, writes `y`, and a row an import stored imports again as the same row. A row neither step changes is
+ * returned as it is.
  */
-export function importedForm(
+function maskedForm(
   table: ProjectDataTable,
-  input: ProjectDataRow,
+  row: ProjectDataRow,
 ): { row: ProjectDataRow; redactions: ReturnType<typeof redactRow>["redactions"] } {
-  return redactRow(table, compactStoredLists(table, input), redactArchitectureDiagramSource);
+  return redactRow(table, withoutJsonNulls(table, row), redactArchitectureDiagramSource);
+}
+
+/**
+ * A row already stored as an import would store it (`canonicalJsonColumns`, then `maskedForm`), to compare it with a
+ * file's row.
+ */
+export function importedForm(table: ProjectDataTable, input: ProjectDataRow): ReturnType<typeof maskedForm> {
+  return maskedForm(table, canonicalJsonColumns(table, input));
 }
 
 /**
  * The one row pipeline of both import paths (the whole file and the stream), run on each row of the file as read, before
- * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then the list in its
- * one spelling and masking (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions`
- * counts what that masking hid. The respelling runs first so that the refusal bounds see the
- * stored text: a respelled baseline lengthens a page's sections by seven characters each. `respelled` keeps the file's
- * spelling of each time respelled to a text (`spelledBack`).
+ * the stream sets any long value aside: JSON in its one spelling (`canonicalJsonColumns`), Git facts
+ * (`importedGitFacts`), stored times (`storedTimesForm`), JSON nulls and masking (`maskedForm`), then `storedRowIssue`
+ * on exactly the row that will be stored. `redactions` counts what that masking hid. The spellings come first so that
+ * masking and the refusal bounds see the stored text: a respelled baseline lengthens a page's sections by seven
+ * characters each.
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
-  const timed = storedTimesForm(table, importedGitFacts(table, input));
-  const stored = importedForm(table, timed.row);
+  const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
+  const stored = maskedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };
   const lists: RewrittenLists = {};
@@ -278,20 +202,19 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
     row: stored.row,
     redactions: stored.redactions,
     instantsRewritten: timed.rewritten,
-    respelled: timed.respelled,
   };
 }
 
 /**
- * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Three checks, all on the stored
- * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
- * valid (redaction lengthens a value, so the file's own check does not bound what is stored); appliesTo is at most 100
- * strings of at most 4,096 characters. A row that fails would fail the same check when its export is imported, so this
+ * Why an import refuses the row it would store (`maskedForm`'s row), or undefined. Two checks, both on the stored
+ * value and not on the file's, because redaction lengthens a value: it is at most 2,000,000 characters, and each JSON
+ * column has the shape its readers need (`jsonShapeIssue`; appliesTo is at most 100 strings of at most 4,096
+ * characters). A row that fails would fail the same check when its export is imported, so this
  * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
  * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
  * stores. Together: every row an import stores exports and imports again as the same row.
  *
- * Exceptions, known and open (tests/redesign/open, phase 3, to close before 1.8.0): the rule "an import's refusal
+ * Exceptions, known and open (tests/redesign/open, to close before 1.8.0): the rule "an import's refusal
  * bound is at least the largest value a write can store" does not hold for three resource bounds, so a write can store
  * what the product's own export then cannot import: 2,000,000 characters per value (a metadata merge or a summary
  * append has no total), 200,000 rows, and 100 levels of JSON nesting. Write-side appliesTo (V2) is open too.
@@ -309,23 +232,10 @@ export function storedRowIssue(
         path: ["tables", table, index, column],
         message: projectDataValueTooLongMessage(["tables", table, index, column]),
       };
-  if (table === "report_presentations" && !validPresentationState(row.state_json))
-    return {
-      path: ["tables", table, index, "state_json"],
-      message: `tables.${table}[${index}].state_json 遮蔽憑證之後不是有效的報告排版設定。`,
-    };
-  if (table !== "knowledge" && table !== "knowledge_candidates") return undefined;
-  const value = row.applies_to_json;
-  if (value === undefined || value === null) return undefined;
-  const list = parsedList(value);
-  if (
-    list !== undefined &&
-    list.length <= MAX_STORED_APPLIES_TO_ENTRIES &&
-    list.every((entry) => typeof entry === "string" && entry.length <= MAX_STORED_APPLIES_TO_ENTRY_LENGTH)
-  )
-    return undefined;
+  const shape = jsonShapeIssue(table, row);
+  if (shape === undefined) return undefined;
   return {
-    path: ["tables", table, index, "applies_to_json"],
-    message: `tables.${table}[${index}].applies_to_json 必須是最多 ${MAX_STORED_APPLIES_TO_ENTRIES} 筆、每筆最多 ${MAX_STORED_APPLIES_TO_ENTRY_LENGTH.toLocaleString("en-US")} 字元的文字清單（遮蔽憑證之後計算）。`,
+    path: ["tables", table, index, shape.column],
+    message: `tables.${table}[${index}].${shape.column} ${shape.expected}`,
   };
 }

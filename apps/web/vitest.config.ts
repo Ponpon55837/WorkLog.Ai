@@ -9,6 +9,8 @@ export const webAliases = {
   pinia: fileURLToPath(new URL("./node_modules/pinia/dist/pinia.js", import.meta.url)),
   vue: fileURLToPath(new URL("./node_modules/vue", import.meta.url)),
   "vue-router": fileURLToPath(new URL("./node_modules/vue-router", import.meta.url)),
+  // `tests/helpers/json-shape-values.ts` reads the shapes of the imported columns.
+  zod: fileURLToPath(new URL("../../packages/schema/node_modules/zod", import.meta.url)),
 };
 
 export default defineConfig({

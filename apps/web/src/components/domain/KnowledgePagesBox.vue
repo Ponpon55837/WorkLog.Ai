@@ -232,6 +232,7 @@ async function requestUpdate(row: PageRow): Promise<void> {
     <VirtualList
       v-else
       :items="listItems"
+      :list-id="`${projectId}|${statusFilter}`"
       :item-key="(row) => row.key"
       :enabled="!narrow"
       :fit-viewport="!narrow"

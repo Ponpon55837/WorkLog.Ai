@@ -219,10 +219,9 @@ describe("review-only Knowledge page reads", () => {
       reviewToken: token,
     });
     const afterCite = reviewOnly(read({ reviewOnly: true }));
-    // Feeding is here too until a mark: the update moved nothing, so `w` is still before the Session it wrote in.
+    // Feeding was written from a read that started after the Session it cites, so it has nothing to check.
     expect(afterCite.sections.map((section) => [section.heading, section.newSessionIds])).toEqual([
       ["Hive layout", [followUp]],
-      ["Feeding", undefined],
     ]);
     expect(afterCite.sections[0]?.sourceSessionIds).toEqual([hive]);
   });

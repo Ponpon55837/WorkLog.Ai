@@ -13,10 +13,14 @@ import {
   GRAPH_PAGE_SIZE,
   PAGE,
   answerCases,
+  answerOfCall,
   controlCases,
   measureAnswer,
   measureControlShapes,
 } from "./lib/answer-shapes.mjs";
+import { finalizeFacts } from "./lib/answers/finalize.mjs";
+import { observeCallSites } from "./lib/call-site-observer.mjs";
+import { observationProblems, readCallSiteLists } from "./lib/call-site-lists.mjs";
 import {
   CALL_SAMPLE,
   callSample,
@@ -64,7 +68,7 @@ if (checkMode && !tiers.includes("S")) throw new Error("--check needs tier S bes
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 
-const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
+const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe, WorkIntelligenceStore } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
 const { DERIVED_TABLES } = await import(
@@ -130,6 +134,7 @@ const NON_EMPTY = {
   attention: (result) => result.items.length > 0,
   "dashboard.summary": (result) => result.finalizedSessions > 0,
   "knowledgePages.list": (result) => result.items.length > 0,
+  "knowledgePages.cursor": (result) => result.items.length > 0 && result.totals?.pages > 0,
   "knowledgePage.versions": (result) => result.versions.length > 0,
   "knowledgePage.versionCount": (result) => result.versionCount > 0,
   "knowledgePage.context": (result) => result.sessions.length > 0,
@@ -155,7 +160,7 @@ function buildCases(context) {
   const { store, refs } = context;
   const big = refs.projects[0];
   // The reads whose cost follows their answer are asked in several shapes (lib/answer-shapes.mjs); each case is one.
-  const answers = answerCases(store, refs);
+  const answers = answerCases(store, refs, context.candidateRequestId);
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
@@ -212,29 +217,24 @@ function buildCases(context) {
       name: "sessions.list",
       budget: "sessions.list",
       items: PAGE,
-      run: () => store.listSessionsPage({ projectId: big.id, trackedOnly: true, page: 1, pageSize: PAGE }),
     },
     {
       name: "sessions.list (page 40)",
       items: PAGE,
-      run: () => store.listSessionsPage({ projectId: big.id, trackedOnly: true, page: 40, pageSize: PAGE }),
     },
     {
       name: "sessions.list (all projects)",
       items: PAGE,
-      run: () => store.listSessionsPage({ trackedOnly: true, page: 1, pageSize: PAGE }),
     },
     {
       name: "sessions.cursor (all projects, voided only)",
       budget: "sessions.cursor (all projects, voided only)",
       items: PAGE,
-      run: () => store.listSessionsByCursor({ trackedOnly: true, voided: "only" }, { limit: PAGE }),
     },
     {
       name: "sessions.cursor (all projects, rare Agent)",
       budget: "sessions.cursor (all projects, one Agent)",
       items: PAGE,
-      run: () => store.listSessionsByCursor({ trackedOnly: true, agentClient: "absent-agent" }, { limit: PAGE }),
     },
     {
       name: "sessions.cursor (all projects, commit)",
@@ -245,18 +245,15 @@ function buildCases(context) {
     {
       name: "sessions.list (query)",
       items: PAGE,
-      answer: answers["sessions.list (query)"],
     },
     {
       name: "session.detail",
       budget: "session.detail",
       items: 1,
-      run: () => store.getSessionDetail(refs.wideSessionId),
     },
     {
       name: "knowledge.list",
       items: PAGE,
-      run: () => store.searchKnowledge({ projectId: big.id, page: 1, pageSize: PAGE }),
     },
     {
       // Text search walks the newest matches by key and stops at the page's look-ahead row (#699 card 2).
@@ -270,13 +267,11 @@ function buildCases(context) {
       budget: "knowledge.history",
       // The newest 100 of the 150 audit rows plus the one feedback row of k-0-0.
       items: 101,
-      run: () => store.getKnowledgeHistory({ projectRoot: big.root, knowledgeId: refs.knowledge0 }),
     },
     {
       name: "outstanding.list",
       budget: "outstanding.list",
       items: PAGE,
-      run: () => store.listOutstandingItems({ projectId: big.id, status: "pending", page: 1, pageSize: PAGE }),
     },
     {
       // A cursor page reads its items and one look-ahead row through the walk index, and counts nothing.
@@ -336,12 +331,10 @@ function buildCases(context) {
       name: "agentReads.list",
       budget: "agentReads.list",
       items: PAGE,
-      run: () => store.listAgentReads({ page: 1, pageSize: PAGE }),
     },
     {
       name: "graph (first page)",
       items: GRAPH_PAGE_SIZE,
-      answer: answers["graph (first page)"],
     },
     {
       name: "graph (next page)",
@@ -362,12 +355,10 @@ function buildCases(context) {
     {
       name: "graph (path search)",
       items: 1,
-      answer: answers["graph (path search)"],
     },
     {
       name: "fileHistory (hot file)",
       items: 10,
-      answer: answers["fileHistory (hot file)"],
     },
     {
       name: "fileHistory (cold file)",
@@ -378,13 +369,13 @@ function buildCases(context) {
     {
       name: "hotspots (date range)",
       items: 20,
-      answer: answers["hotspots (date range)"],
     },
-    { name: "timeline (month)", items: 1, run: () => store.getTimeline({ from: "2026-03-01", to: "2026-03-31" }) },
-    { name: "timeline (year)", items: 1, run: () => store.getTimeline({ from: "2026-01-01", to: "2026-12-31" }) },
-    { name: "attention", items: PAGE, run: () => store.getAttention({}) },
-    { name: "dashboard.summary", items: 1, run: () => store.getDashboardSummary() },
-    { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePages({}) },
+    { name: "timeline (month)", items: 1 },
+    { name: "timeline (year)", items: 1 },
+    { name: "attention", items: PAGE },
+    { name: "dashboard.summary", items: 1 },
+    { name: "knowledgePages.list", items: PAGE },
+    { name: "knowledgePages.cursor", items: 20, run: () => store.listKnowledgePagesByCursor({}) },
     {
       name: "knowledgePage.versions",
       items: 50,
@@ -396,15 +387,14 @@ function buildCases(context) {
       // at S, M and L), so its cost is the growth this case shows. It runs only when a person presses Delete.
       name: "knowledgePage.versionCount",
       items: 1,
-      run: () => store.countKnowledgePageVersions(refs.page0),
     },
     {
       name: "knowledgePage.context",
       items: 1,
       run: () => store.getKnowledgePageContext({ projectRoot: big.root, slug: "architecture" }),
     },
-    { name: "getContext (task)", items: 1, run: () => store.getContext(big.root, { task: "billing sync" }) },
-    { name: "recall", items: 8, answer: answers.recall },
+    { name: "getContext (task)", items: 1 },
+    { name: "recall", items: 8 },
     {
       // Comparing paths walks the distinct stored paths of every project (the generator's pool at every tier) and reads
       // the matched rows, never queried paths x stored rows. Asked in the smallest project, where the matched rows and
@@ -418,20 +408,20 @@ function buildCases(context) {
           limit: 8,
         }),
     },
-    { name: "relatedWork", items: 1, answer: answers.relatedWork },
+    { name: "relatedWork", items: 1 },
     {
       name: "report (year)",
       items: 1,
-      run: () => store.getReport({ language: "zh-TW", period: "year", date: "2026-03-11" }),
     },
     {
       name: "candidates.context",
       items: 1,
-      run: () => store.getKnowledgeCandidateContext({ requestId: context.candidateRequestId }),
     },
-    { name: "agentReview.pending", items: 1, run: () => store.listAgentReviewPending() },
+    { name: "agentReview.pending", items: 1 },
   ];
+  // A case without a `run` is the one its answer names (lib/answer-shapes.mjs), so the two cannot differ.
   for (const entry of cases) {
+    entry.answer = answers[entry.name];
     entry.run ??= entry.answer.read;
     entry.nonEmpty = NON_EMPTY[entry.name];
     if (typeof entry.nonEmpty !== "function") throw new Error(`Case "${entry.name}" has no nonEmpty check.`);
@@ -565,9 +555,17 @@ function measureFinalize(context, settle) {
       const references = prepareFinalizeReferences(context.store, big.root, index);
       settle(context.store);
       current = { transactions: [], called: performance.now() };
-      const { value: result, totals } = withReadProbe(database, (work) => {
+      const {
+        value: { result, sitesOf },
+        totals,
+      } = withReadProbe(database, (work) => {
         current.work = work;
-        return context.store.finalizeSession(finalizeInput(big.root, index, references));
+        const { sitesOf, detach } = context.callSites.attach(database);
+        try {
+          return { result: context.store.finalizeSession(finalizeInput(big.root, index, references)), sitesOf };
+        } finally {
+          detach();
+        }
       });
       const returned = performance.now();
       if (result.outcome !== "finalized" || result.duplicate)
@@ -594,6 +592,11 @@ function measureFinalize(context, settle) {
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
         call: { result, bySql: statementsSince(totals.bySql, transaction.statements), references },
+        // Counted before the next sample writes: what the call answered for is what was there when it returned.
+        ...(index - 1 === CALL_SAMPLE
+          ? { facts: finalizeFacts(database, { projectId: big.id, sessionId: result.session.id }) }
+          : {}),
+        sitesOf,
       });
       current = undefined;
     }
@@ -602,7 +605,10 @@ function measureFinalize(context, settle) {
     database.exec = originalExec;
   }
   const measured = records.slice(1);
-  const { result, bySql, references } = callSample(measured).call;
+  const {
+    call: { result, bySql, references },
+    sitesOf,
+  } = callSample(measured);
   // The reminders after the commit all ran with something to say; work moved past the return (a deferred task, a
   // worker) is invisible to the probe, and shows here as a reminder missing.
   const missingReminders = [
@@ -619,11 +625,12 @@ function measureFinalize(context, settle) {
   const reviewProblems = reviewDataState(database, references, result);
   if (reviewProblems.length > 0)
     throw new Error(`The measured finalize's review data state: ${reviewProblems.join(" ")}`);
-  const split = splitCall(bySql);
+  const split = splitCall(bySql, sitesOf);
   if (split.missing.length > 0)
     throw new Error(
       `The whole call ran none of the listed statement(s) ${split.missing.join(", ")}; update CALL_STATEMENTS (lib/finalize-call.mjs) and their known violations.`,
     );
+  answerCallCases(context, split.cases, measured[CALL_SAMPLE].facts, { result, bySql });
   const work = [...new Set(measured.map((record) => `${record.rows}/${record.vmSteps}`))];
   if (work.length !== 1)
     throw new Error(`The finalize samples did different work (rows/VM steps ${work.join(", ")}) on the same input.`);
@@ -645,7 +652,7 @@ function measureFinalize(context, settle) {
     samples: measured.map((record) =>
       Object.fromEntries(
         Object.entries(record)
-          .filter(([name]) => name !== "call")
+          .filter(([name]) => name !== "call" && name !== "facts" && name !== "sitesOf")
           .map(([name, value]) => [name, name.endsWith("Ms") ? round(value) : value]),
       ),
     ),
@@ -658,6 +665,16 @@ function measureFinalize(context, settle) {
     },
     callCases: split.cases.map(({ ms, ...work }) => ({ ...work, medianMs: round(ms), p90Ms: round(ms), runs: 1 })),
   };
+}
+
+/** The listed statements of the whole call, each beside the facts of that call. */
+function answerCallCases(context, cases, facts, { result, bySql }) {
+  for (const { name } of cases) {
+    const cost = context.costs[name];
+    if (!cost) continue;
+    const shape = { shape: CASE_SHAPE, ...answerOfCall(facts) };
+    context.answers[name] = [measureAnswer(cost, shape, { value: result, totals: { bySql } })];
+  }
 }
 
 /**
@@ -677,6 +694,7 @@ function measureAnswerControls(context, settle, rootOf) {
     costs: context.costs,
     names: Object.keys(context.answers),
     probe: context.probe,
+    settle,
   });
   for (const [name, measured] of Object.entries(shapes)) context.answers[name].push(...measured);
   return cases;
@@ -715,8 +733,11 @@ function evaluate(results) {
   const registered = readRegisteredStorage();
   for (const tier of tiers) outcome.failures.push(...derivedStorageProblems(tier, results[tier].derived, registered));
   outcome.failures.push(...answers.failures, ...jobTierProblems(process.env.GITHUB_JOB, tiers));
-  if (!caseFilter)
+  if (!caseFilter) {
     for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
+    if (tiers.includes("S"))
+      outcome.failures.push(...observationProblems("scale", results.S.callSites, readCallSiteLists()));
+  }
   outcome.failures.push(...acceptanceProblems(owed, outcome.verdicts));
   return { ...outcome, owed: owed.length, answers };
 }
@@ -806,6 +827,9 @@ async function measureTier(tier) {
       );
     const request = store.requestKnowledgeCandidates(generated.refs.projects[0].root);
     if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
+    // The scan needs the TypeScript compiler, which a copy of this directory runs without.
+    const { scanCallSites } = await import("./lib/call-sites.mjs");
+    const callSites = observeCallSites({ scan: scanCallSites(), entries: WorkIntelligenceStore });
     const context = {
       store,
       refs: generated.refs,
@@ -813,7 +837,8 @@ async function measureTier(tier) {
       stats: generated.stats,
       costs: readAnswerCosts(engine()).costs,
       answers: {},
-      probe: (run) => withReadProbe(store.databaseHandle, () => run()),
+      callSites,
+      probe: (run) => withReadProbe(store.databaseHandle, () => callSites.watchNow(store.databaseHandle, run)),
     };
     // The path tables are the sweep's to build; a read measured before that would answer from nothing.
     const settle = await projectionSettler(repositoryRoot);
@@ -841,6 +866,7 @@ async function measureTier(tier) {
       answers: context.answers,
       derived,
       finalize,
+      callSites: callSites.observed(),
     };
     printTable(tier, summary);
     return summary;

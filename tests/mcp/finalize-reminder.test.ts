@@ -56,7 +56,7 @@ function deps(transcript: string[], roots = [PROJECT_ROOT]): ReminderDeps & { ma
   return {
     marked,
     readTranscript: () => transcript.join("\n"),
-    trackedRoots: () => roots,
+    trackedRoots: async () => roots,
     realpath: (path) => path,
     markOnce: (key) => {
       if (marked.includes(key)) {
@@ -88,7 +88,7 @@ const hookEvent = (hook_event_name: string, extra: Record<string, unknown> = {})
   JSON.stringify({ ...input, hook_event_name, ...extra });
 
 describe("finalize reminder hook", () => {
-  it("reports when the current segment began: the first typed message after the last save", () => {
+  it("reports when the current segment began: the first typed message after the last save", async () => {
     const d = deps([
       typed("first task", "2026-09-27T00:10:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
@@ -99,13 +99,13 @@ describe("finalize reminder hook", () => {
       toolWithInput("Write", { file_path: join(PROJECT_SRC, "queen.ts") }),
     ]);
     expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBe("2026-09-27T00:33:14.278Z");
-    const reminder = reminderFor(input, d);
+    const reminder = await reminderFor(input, d);
     expect(reminder).toBe(reminderWithStart("2026-09-27T00:33:14.278Z"));
     expect(reminder).toContain("2026-09-27T00:33:14.278Z");
     expect(reminder).toContain("startedAt");
   });
 
-  it("counts a save only when its result succeeded, so a rejected save keeps the segment open", () => {
+  it("counts a save only when its result succeeded, so a rejected save keeps the segment open", async () => {
     const d = deps([
       typed("task", "2026-09-27T01:00:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
@@ -118,10 +118,10 @@ describe("finalize reminder hook", () => {
     const summary = summarizeTranscript(d.readTranscript(""));
     expect(summary.lastFinalize).toBe(-1);
     expect(summary.segmentStartedAt).toBe("2026-09-27T01:00:00.000Z");
-    expect(reminderFor(input, d)).toBe(reminderWithStart("2026-09-27T01:00:00.000Z"));
+    expect(await reminderFor(input, d)).toBe(reminderWithStart("2026-09-27T01:00:00.000Z"));
   });
 
-  it("starts a new segment after a successful save, with text-block results too", () => {
+  it("starts a new segment after a successful save, with text-block results too", async () => {
     const d = deps([
       typed("first", "2026-09-27T01:00:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
@@ -132,10 +132,10 @@ describe("finalize reminder hook", () => {
     const summary = summarizeTranscript(d.readTranscript(""));
     expect(summary.lastFinalize).toBeGreaterThan(-1);
     expect(summary.segmentStartedAt).toBe("2026-09-27T02:00:00.000Z");
-    expect(reminderFor(input, d)).toBeNull();
+    expect(await reminderFor(input, d)).toBeNull();
   });
 
-  it("recognizes finalize routed through the idempotent-write dispatcher and only closes the segment on success", () => {
+  it("recognizes finalize routed through the idempotent-write dispatcher and only closes the segment on success", async () => {
     const d = deps([
       typed("first", "2026-09-27T01:00:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
@@ -152,7 +152,7 @@ describe("finalize reminder hook", () => {
     expect(summary.segmentStartedAt).toBe("2026-09-27T02:00:00.000Z");
   });
 
-  it("falls back to the plain reminder when no typed message has a usable timestamp", () => {
+  it("falls back to the plain reminder when no typed message has a usable timestamp", async () => {
     const d = deps([
       toolResult("2026-09-27T00:20:00.000Z"),
       JSON.stringify({
@@ -165,14 +165,14 @@ describe("finalize reminder hook", () => {
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
     ]);
     expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBeUndefined();
-    expect(reminderFor(input, d)).toBe(REMINDER);
+    expect(await reminderFor(input, d)).toBe(REMINDER);
   });
 
-  it("states a start time only for a transcript time that reads as a stored instant (r7i H9)", () => {
+  it("states a start time only for a transcript time that reads as a stored instant (r7i H9)", async () => {
     for (const timestamp of ["0000-01-01T00:00:00+01:00", "2026-02-30T00:00:00.000Z"]) {
       const d = deps([typed("task", timestamp), toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") })]);
       expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt, timestamp).toBeUndefined();
-      expect(reminderFor(input, d), timestamp).toBe(REMINDER);
+      expect(await reminderFor(input, d), timestamp).toBe(REMINDER);
     }
     const d = deps([
       typed("task", "2026-09-27T09:00:00+08:00"),
@@ -181,11 +181,11 @@ describe("finalize reminder hook", () => {
     expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBe("2026-09-27T01:00:00.000Z");
   });
 
-  it("states no start when the segment's first message has a time without a zone, not a later message's (M2)", () => {
+  it("states no start when the segment's first message has a time without a zone, not a later message's (M2)", async () => {
     const edit = toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") });
     const d = deps([typed("task", "2026-12-04T09:00:00"), typed("more", "2026-12-04T11:30:00.000Z"), edit]);
     expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBeUndefined();
-    expect(reminderFor(input, d)).toBe(REMINDER);
+    expect(await reminderFor(input, d)).toBe(REMINDER);
     // The next segment, after a save, starts at its own first message.
     const next = deps([
       typed("task", "2026-12-04T09:00:00"),
@@ -198,72 +198,78 @@ describe("finalize reminder hook", () => {
     expect(summarizeTranscript(next.readTranscript("")).segmentStartedAt).toBe("2026-12-04T12:00:00.000Z");
   });
 
-  it("reminds once when files changed after the last save in a tracked project", () => {
+  it("reminds once when files changed after the last save in a tracked project", async () => {
     const d = deps([
       tool("Read"),
       tool(FINALIZE),
       text("more work"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "index.ts") }),
     ]);
-    expect(reminderFor(input, d)).toBe(REMINDER);
-    expect(reminderFor(input, d)).toBeNull();
+    expect(await reminderFor(input, d)).toBe(REMINDER);
+    expect(await reminderFor(input, d)).toBeNull();
   });
 
-  it("reminds again for a new stretch of work after the next save", () => {
+  it("reminds again for a new stretch of work after the next save", async () => {
     const transcript = [toolWithInput("Write", { file_path: join(PROJECT_SRC, "new.ts") })];
     const d = deps(transcript);
-    expect(reminderFor(input, d)).toBe(REMINDER);
+    expect(await reminderFor(input, d)).toBe(REMINDER);
     transcript.push(tool(FINALIZE), toolWithInput("Edit", { file_path: join(PROJECT_SRC, "new.ts") }));
-    expect(reminderFor(input, d)).toBe(REMINDER);
+    expect(await reminderFor(input, d)).toBe(REMINDER);
   });
 
-  it("stays quiet when saved, nothing changed, untracked, or already continuing from a reminder", () => {
+  it("stays quiet when saved, nothing changed, untracked, or already continuing from a reminder", async () => {
     expect(
-      reminderFor(input, deps([toolWithInput("Edit", { file_path: join(PROJECT_SRC, "index.ts") }), tool(FINALIZE)])),
+      await reminderFor(
+        input,
+        deps([toolWithInput("Edit", { file_path: join(PROJECT_SRC, "index.ts") }), tool(FINALIZE)]),
+      ),
     ).toBeNull();
-    expect(reminderFor(input, deps([tool("Read"), tool("Bash")]))).toBeNull();
+    expect(await reminderFor(input, deps([tool("Read"), tool("Bash")]))).toBeNull();
     expect(
-      reminderFor(
+      await reminderFor(
         { ...input, cwd: resolve("Users", "me", "apiary-tools") },
         deps([toolWithInput("Edit", { file_path: resolve("Users", "me", "apiary-tools", "index.ts") })]),
       ),
     ).toBeNull();
     expect(
-      reminderFor(
+      await reminderFor(
         { ...input, stop_hook_active: true },
         deps([toolWithInput("Edit", { file_path: join(PROJECT_SRC, "index.ts") })]),
       ),
     ).toBeNull();
     expect(
-      reminderFor({ cwd: PROJECT_ROOT }, deps([toolWithInput("Edit", { file_path: join(PROJECT_ROOT, "index.ts") })])),
+      await reminderFor(
+        { cwd: PROJECT_ROOT },
+        deps([toolWithInput("Edit", { file_path: join(PROJECT_ROOT, "index.ts") })]),
+      ),
     ).toBeNull();
   });
 
-  it("ignores edits outside tracked roots but still reminds when any edited file is inside", () => {
+  it("ignores edits outside tracked roots but still reminds when any edited file is inside", async () => {
     const outside = deps([toolWithInput("Edit", { file_path: EXTERNAL_MEMORY })]);
-    expect(reminderFor(input, outside)).toBeNull();
+    expect(await reminderFor(input, outside)).toBeNull();
     expect(outside.marked).toEqual([]);
 
     const mixed = deps([
       toolWithInput("Edit", { file_path: EXTERNAL_MEMORY }),
       toolWithInput("Write", { file_path: join(PROJECT_SRC, "index.ts") }),
     ]);
-    expect(reminderFor(input, mixed)).toBe(REMINDER);
+    expect(await reminderFor(input, mixed)).toBe(REMINDER);
   });
 
-  it("uses NotebookEdit notebook_path and fails open when an edit path is unavailable", () => {
+  it("uses NotebookEdit notebook_path and fails open when an edit path is unavailable", async () => {
     expect(
-      reminderFor(
+      await reminderFor(
         input,
         deps([toolWithInput("NotebookEdit", { notebook_path: join(PROJECT_ROOT, "analysis.ipynb") })]),
       ),
     ).toBe(REMINDER);
     const missingPath = deps([tool("Edit")]);
-    expect(reminderFor(input, missingPath)).toBeNull();
+    expect(await reminderFor(input, missingPath)).toBeNull();
     expect(missingPath.marked).toEqual([]);
   });
 
-  it("ignores malformed transcript lines", () => {
+  it("ignores malformed transcript lines", async () => {
     expect(
       summarizeTranscript(
         `not json\n${toolWithInput("Edit", { file_path: join(PROJECT_SRC, "index.ts") })}\n{"type":"user"}`,
@@ -275,7 +281,7 @@ describe("finalize reminder hook", () => {
     });
   });
 
-  it("asks the compaction summary to keep the start time and changed files, without blocking or marking", () => {
+  it("asks the compaction summary to keep the start time and changed files, without blocking or marking", async () => {
     const d = deps([
       typed("task", "2026-09-27T00:10:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
@@ -283,36 +289,39 @@ describe("finalize reminder hook", () => {
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
       toolWithInput("Edit", { file_path: EXTERNAL_MEMORY }),
     ]);
-    const output = responseForClaudeHook(hookEvent("PreCompact", { trigger: "auto", custom_instructions: null }), d);
+    const output = await responseForClaudeHook(
+      hookEvent("PreCompact", { trigger: "auto", custom_instructions: null }),
+      d,
+    );
     expect(output).toBe(
       "摘要請保留：這段工作尚未保存 Work Intelligence 工作記錄；開始時間 2026-09-27T00:10:00.000Z；在記錄中專案改過的檔案：src/hive.ts、README.md。完成後要依 work-intelligence skill 保存。",
     );
     // Plain text, never a block decision: blocking would skip or fail the compaction.
     expect(output).not.toContain("decision");
     expect(d.marked).toEqual([]);
-    expect(responseForClaudeHook(hookEvent("PreCompact", { trigger: "manual" }), d)).toBe(output);
-    expect(responseForClaudeHook(hookEvent("Stop"), d)).toContain('"decision":"block"');
+    expect(await responseForClaudeHook(hookEvent("PreCompact", { trigger: "manual" }), d)).toBe(output);
+    expect(await responseForClaudeHook(hookEvent("Stop"), d)).toContain('"decision":"block"');
   });
 
-  it("restores the unsaved reminder after a compaction, counting work before the compact boundary", () => {
+  it("restores the unsaved reminder after a compaction, counting work before the compact boundary", async () => {
     const d = deps([
       typed("task", "2026-09-27T00:10:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
       compactBoundary,
       compactSummary,
     ]);
-    const output = responseForClaudeHook(hookEvent("SessionStart", { source: "compact" }), d);
+    const output = await responseForClaudeHook(hookEvent("SessionStart", { source: "compact" }), d);
     const additionalContext = compactedSessionReminder("2026-09-27T00:10:00.000Z", ["src/hive.ts"]);
     expect(output).toBe(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } }));
     expect(additionalContext).toContain("startedAt");
     expect(additionalContext).toContain("src/hive.ts");
     expect(d.marked).toEqual([]);
     for (const source of ["startup", "resume", "clear"]) {
-      expect(responseForClaudeHook(hookEvent("SessionStart", { source }), d)).toBeNull();
+      expect(await responseForClaudeHook(hookEvent("SessionStart", { source }), d)).toBeNull();
     }
   });
 
-  it("does not treat the compaction summary as the first message of a new segment", () => {
+  it("does not treat the compaction summary as the first message of a new segment", async () => {
     const d = deps([
       typed("task", "2026-09-27T00:10:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
@@ -323,12 +332,12 @@ describe("finalize reminder hook", () => {
       typed("next task", "2026-09-27T01:05:00.000Z"),
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "queen.ts") }),
     ]);
-    expect(responseForClaudeHook(hookEvent("PreCompact"), d)).toBe(
+    expect(await responseForClaudeHook(hookEvent("PreCompact"), d)).toBe(
       "摘要請保留：這段工作尚未保存 Work Intelligence 工作記錄；開始時間 2026-09-27T01:05:00.000Z；在記錄中專案改過的檔案：src/queen.ts。完成後要依 work-intelligence skill 保存。",
     );
   });
 
-  it("stays silent at compaction when the work was saved, nothing changed, or the project is untracked", () => {
+  it("stays silent at compaction when the work was saved, nothing changed, or the project is untracked", async () => {
     const savedWork = deps([
       toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
       finalizeCall("save-1"),
@@ -339,8 +348,8 @@ describe("finalize reminder hook", () => {
     const noEdits = deps([typed("question", "2026-09-27T00:10:00.000Z"), text("answer")]);
     const untracked = deps([toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") })], []);
     for (const d of [savedWork, noEdits, untracked]) {
-      expect(responseForClaudeHook(hookEvent("PreCompact"), d)).toBeNull();
-      expect(responseForClaudeHook(hookEvent("SessionStart", { source: "compact" }), d)).toBeNull();
+      expect(await responseForClaudeHook(hookEvent("PreCompact"), d)).toBeNull();
+      expect(await responseForClaudeHook(hookEvent("SessionStart", { source: "compact" }), d)).toBeNull();
     }
     const unreadable = {
       ...deps([]),
@@ -348,44 +357,44 @@ describe("finalize reminder hook", () => {
         throw new Error("EACCES");
       },
     };
-    expect(responseForClaudeHook(hookEvent("PreCompact"), unreadable)).toBeNull();
-    expect(responseForClaudeHook("not json", unreadable)).toBeNull();
-    expect(responseForClaudeHook(hookEvent("Notification"), unreadable)).toBeNull();
+    expect(await responseForClaudeHook(hookEvent("PreCompact"), unreadable)).toBeNull();
+    expect(await responseForClaudeHook("not json", unreadable)).toBeNull();
+    expect(await responseForClaudeHook(hookEvent("Notification"), unreadable)).toBeNull();
   });
 
-  it("lists at most 30 changed files, strips control characters, and stays far below the 10,000-character cap", () => {
+  it("lists at most 30 changed files, strips control characters, and stays far below the 10,000-character cap", async () => {
     const lines = [typed("task", "2026-09-27T00:10:00.000Z")];
     for (let index = 0; index < 45; index += 1) {
       lines.push(toolWithInput("Write", { file_path: join(PROJECT_SRC, `${"deep/".repeat(60)}file-${index}.ts`) }));
     }
     lines.push(toolWithInput("Write", { file_path: join(PROJECT_SRC, "evil\u202e\u0007name\n.ts") }));
-    const output = responseForClaudeHook(hookEvent("PreCompact"), deps(lines)) ?? "";
+    const output = (await responseForClaudeHook(hookEvent("PreCompact"), deps(lines))) ?? "";
     expect(output).toContain("等 46 個");
     expect(output.match(/file-\d+\.ts/g)).toHaveLength(30);
     expect(output.length).toBeLessThanOrEqual(8_000);
     expect(output).not.toContain(PROJECT_ROOT);
     expect([...output].some((char) => char.charCodeAt(0) < 0x20 || char === "\u202e")).toBe(false);
 
-    const evil = responseForClaudeHook(
+    const evil = await responseForClaudeHook(
       hookEvent("PreCompact"),
       deps([toolWithInput("Write", { file_path: join(PROJECT_SRC, "evil\u202e\u0007name\n.ts") })]),
     );
     expect(evil).toContain("src/evilname.ts");
   });
 
-  it("keeps the Stop output shape for Stop events and for inputs without an event name", () => {
+  it("keeps the Stop output shape for Stop events and for inputs without an event name", async () => {
     const transcript = [toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") })];
     const expected = JSON.stringify({
       decision: "block",
       reason: REMINDER,
       hookSpecificOutput: { hookEventName: "Stop", decision: "block", reason: REMINDER },
     });
-    expect(responseForClaudeHook(hookEvent("Stop"), deps(transcript))).toBe(expected);
-    expect(responseForClaudeHook(JSON.stringify(input), deps(transcript))).toBe(expected);
-    expect(responseForClaudeHook(hookEvent("Stop", { stop_hook_active: true }), deps(transcript))).toBeNull();
+    expect(await responseForClaudeHook(hookEvent("Stop"), deps(transcript))).toBe(expected);
+    expect(await responseForClaudeHook(JSON.stringify(input), deps(transcript))).toBe(expected);
+    expect(await responseForClaudeHook(hookEvent("Stop", { stop_hook_active: true }), deps(transcript))).toBeNull();
   });
 
-  it("words the one existing pause to ask for change statuses, and never adds a pause for them", () => {
+  it("words the one existing pause to ask for change statuses, and never adds a pause for them", async () => {
     const transcript = [typed("start", "2026-09-27T01:00:00.000Z"), toolWithInput("Edit", { file_path: "/p/a.ts" })];
     const pre = (toolInput: unknown, d: ReturnType<typeof deps>) =>
       responseForClaudeHook(hookEvent("PreToolUse", { tool_name: FINALIZE, tool_input: toolInput }), d);
@@ -393,27 +402,29 @@ describe("finalize reminder hook", () => {
       (JSON.parse(value ?? "null") as { hookSpecificOutput: { permissionDecisionReason: string } }).hookSpecificOutput
         .permissionDecisionReason;
 
-    const withFiles = reason(pre({ changedFiles: ["src/a.ts"] }, deps(transcript)));
+    const withFiles = reason(await pre({ changedFiles: ["src/a.ts"] }, deps(transcript)));
     expect(withFiles).toBe(missingStartedAtReason("2026-09-27T01:00:00.000Z", true));
     expect(withFiles).toContain("changedFileChanges");
-    expect(reason(pre({ changedFiles: [] }, deps(transcript)))).toBe(
+    expect(reason(await pre({ changedFiles: [] }, deps(transcript)))).toBe(
       missingStartedAtReason("2026-09-27T01:00:00.000Z"),
     );
     expect(
       reason(
-        pre(
+        await pre(
           { changedFiles: ["src/a.ts"], changedFileChanges: [{ path: "src/a.ts", status: "added" }] },
           deps(transcript),
         ),
       ),
     ).not.toContain("changedFileChanges");
 
-    expect(pre({ startedAt: "2026-09-27T00:50:00.000Z", changedFiles: ["src/a.ts"] }, deps(transcript))).toBeNull();
+    expect(
+      await pre({ startedAt: "2026-09-27T00:50:00.000Z", changedFiles: ["src/a.ts"] }, deps(transcript)),
+    ).toBeNull();
     expect(lacksChangeStatuses({ changedFiles: ["a"] })).toBe(true);
     expect(lacksChangeStatuses({})).toBe(false);
   });
 
-  it("pauses a finalize without startedAt once per segment, with the observed start", () => {
+  it("pauses a finalize without startedAt once per segment, with the observed start", async () => {
     const transcript = [typed("start", "2026-09-27T01:00:00.000Z"), toolWithInput("Edit", { file_path: "/p/a.ts" })];
     const pre = (toolName: string, toolInput: unknown, d: ReturnType<typeof deps>) =>
       responseForClaudeHook(hookEvent("PreToolUse", { tool_name: toolName, tool_input: toolInput }), d);
@@ -426,23 +437,23 @@ describe("finalize reminder hook", () => {
       },
     });
 
-    expect(pre("Edit", {}, d)).toBeNull();
-    expect(pre(FINALIZE, { startedAt: "2026-09-27T00:50:00.000Z" }, d)).toBeNull();
-    expect(pre(FINALIZE, { completedAt: "2026-09-27T01:50:00.000Z" }, d)).toBeNull();
-    expect(pre(FINALIZE_DISPATCHER, { operation: "work_search", arguments: {} }, d)).toBeNull();
+    expect(await pre("Edit", {}, d)).toBeNull();
+    expect(await pre(FINALIZE, { startedAt: "2026-09-27T00:50:00.000Z" }, d)).toBeNull();
+    expect(await pre(FINALIZE, { completedAt: "2026-09-27T01:50:00.000Z" }, d)).toBeNull();
+    expect(await pre(FINALIZE_DISPATCHER, { operation: "work_search", arguments: {} }, d)).toBeNull();
     expect(
-      pre(FINALIZE_DISPATCHER, { operation: "work_finalize_session", arguments: { startedAt: "x" } }, d),
+      await pre(FINALIZE_DISPATCHER, { operation: "work_finalize_session", arguments: { startedAt: "x" } }, d),
     ).toBeNull();
     expect(d.marked).toEqual([]);
 
-    expect(pre(FINALIZE_DISPATCHER, { operation: "work_finalize_session", arguments: {} }, d)).toBe(expected);
-    expect(pre(FINALIZE, {}, d)).toBeNull();
+    expect(await pre(FINALIZE_DISPATCHER, { operation: "work_finalize_session", arguments: {} }, d)).toBe(expected);
+    expect(await pre(FINALIZE, {}, d)).toBeNull();
     expect(d.marked).toEqual(["pre:s1:-1"]);
 
-    expect(pre(FINALIZE, {}, deps(transcript, ["/elsewhere"]))).toBeNull();
-    expect(pre(FINALIZE, {}, deps([toolWithInput("Edit", { file_path: "/p/a.ts" })]))).toBeNull();
+    expect(await pre(FINALIZE, {}, deps(transcript, ["/elsewhere"]))).toBeNull();
+    expect(await pre(FINALIZE, {}, deps([toolWithInput("Edit", { file_path: "/p/a.ts" })]))).toBeNull();
     expect(
-      pre(
+      await pre(
         FINALIZE,
         {},
         {
@@ -455,7 +466,7 @@ describe("finalize reminder hook", () => {
     ).toBeNull();
   });
 
-  it("matches project roots on whole path segments, case-insensitively on Windows", () => {
+  it("matches project roots on whole path segments, case-insensitively on Windows", async () => {
     expect(findTrackedRoot("/Users/me/apiary", ["/Users/me/apiary/"])).toBe("/Users/me/apiary/");
     expect(findTrackedRoot("/Users/me/apiary2", ["/Users/me/apiary"])).toBeNull();
     expect(findTrackedRoot("c:\\users\\me\\apiary\\src", ["C:\\Users\\Me\\apiary"], "win32")).toBe(
@@ -464,14 +475,14 @@ describe("finalize reminder hook", () => {
     expect(findTrackedRoot("c:\\users\\me\\apiary", ["C:\\Users\\Me\\apiary"], "linux")).toBeNull();
   });
 
-  it("prefers the most specific tracked root when roots are nested", () => {
+  it("prefers the most specific tracked root when roots are nested", async () => {
     expect(findTrackedRoot("/a/b/c", ["/a", "/a/b"])).toBe("/a/b");
     expect(findTrackedRoot("/a/b/c", ["/a/b", "/a"])).toBe("/a/b");
     expect(findTrackedRoot("/a/x", ["/a", "/a/b"])).toBe("/a");
     expect(findTrackedRoot("C:\\A\\B\\c", ["c:\\a", "C:\\a\\B\\"], "win32")).toBe("C:\\a\\B\\");
   });
 
-  it("does not count an edit whose result is an error, but counts one with no result or no id", () => {
+  it("does not count an edit whose result is an error, but counts one with no result or no id", async () => {
     const editWithId = (id: string, name: string, path: string) =>
       JSON.stringify({
         type: "assistant",
@@ -526,7 +537,7 @@ describe("finalize reminder hook", () => {
     );
     expect(afterSave.lastFinalize).toBeGreaterThan(afterSave.lastEdit);
     expect(
-      reminderFor(input, deps([editWithId("e1", "Edit", join(PROJECT_SRC, "hive.ts")), editResult("e1", true)])),
+      await reminderFor(input, deps([editWithId("e1", "Edit", join(PROJECT_SRC, "hive.ts")), editResult("e1", true)])),
     ).toBeNull();
   });
 });

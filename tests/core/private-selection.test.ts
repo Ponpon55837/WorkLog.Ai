@@ -9,6 +9,7 @@ import {
   PRIVATE_SELECTION_FIELDS,
   privateBlocksOf,
   privateSelectionFieldOf,
+  privateStretchesOf,
   projectListRow,
 } from "../../packages/core/src/private-selection.js";
 
@@ -155,5 +156,41 @@ describe("projectListRow", () => {
 
   it("refuses a list whose length changed", () => {
     expect(() => projectListRow(before, ["ONE"], { position: 0, text: "one" })).toThrow(RangeError);
+  });
+});
+
+describe("privateStretchesOf", () => {
+  const stretches = (text: string) => privateStretchesOf(text).map(({ start, end }) => text.slice(start, end));
+
+  it.each<[string, string[]]>([
+    ["", []],
+    ["no tag", []],
+    ["a <private>b</private> c <PRIVATE>d</private>", ["<private>b</private>", "<PRIVATE>d</private>"]],
+    ["<private>a <private>b</private> c</private> d", ["<private>a <private>b</private> c</private>"]],
+    ["a <private>b", ["<private>b"]],
+    ["a</private> b", ["a</private>"]],
+    ["<private>a</private> b</private> c", ["<private>a</private> b</private>"]],
+    [
+      "<private>a</private> <private>b <private>c</private>",
+      ["<private>a</private>", "<private>b <private>c</private>"],
+    ],
+    ["a</private><private>b</private><private>c", ["a</private>", "<private>b</private>", "<private>c"]],
+  ])("covers what the tags of %j may have been meant to cover", (text, expected) => {
+    expect(stretches(text)).toEqual(expected);
+  });
+
+  it("holds every range a person can select, for every order of five tags", () => {
+    for (let order = 0; order < 2 ** 5; order += 1) {
+      const text = [0, 1, 2, 3, 4].map((at) => `${at}${(order >> at) % 2 ? "<private>" : "</private>"}`).join("");
+      const found = privateStretchesOf(text);
+      for (let start = 0; start < text.length; start += 1)
+        for (let end = start + 1; end <= text.length; end += 1)
+          if (isPrivateBlock(text, start, end))
+            expect(
+              found.filter((stretch) => stretch.start <= start && end <= stretch.end),
+              text,
+            ).toHaveLength(1);
+      for (let at = 1; at < found.length; at += 1) expect(found[at]!.start).toBeGreaterThanOrEqual(found[at - 1]!.end);
+    }
   });
 });

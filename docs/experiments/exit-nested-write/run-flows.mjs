@@ -209,15 +209,36 @@ function lostOutside(label, reads, prepare) {
   });
 }
 
-lostOutside("handoffs, lost by a read between two items", "observeFinalize", ({ store, root }) => {
+/**
+ * What the import reads for its items is read before its transaction, each item in a snapshot of its own, so a read
+ * between two items has no transaction to lose: another connection commits between two of them, and the import ends as
+ * it does alone.
+ */
+withWorld(({ store, db, root, project, all, call }) => {
+  const label = "handoffs, a read between two items";
+  at(label);
   const sourcePaths = NAMES.map((name) => `.openspec/handoffs/${name.toLowerCase()}.md`);
   NAMES.forEach((name, index) =>
     writeFileSync(join(root, sourcePaths[index]), `# ${name}\n\nStatus: complete\n\n## Summary\nSynthetic.\n`),
   );
-  return {
-    run: () => store.importHandoffs({ projectRoot: root, sourcePaths }),
-    lastRead: (input) => input.title === "Third",
+  const observe = store.observeFinalize.bind(store);
+  const reads = [];
+  store.observeFinalize = (input, context) => {
+    const seen = store.getProjectById(project.id).name;
+    reads.push({ title: input.title, seen, inTransaction: store.db.isTransaction });
+    db.prepare("UPDATE projects SET name = ? WHERE id = ?").run(`After ${input.title}`, project.id);
+    return observe(input, context);
   };
+  const { result, error } = call(() => store.importHandoffs({ projectRoot: root, sourcePaths }));
+  report.check(`${label}: the call completes`, error === undefined && result.imported.length === 3, { error, result });
+  report.check(`${label}: no read stands in a transaction`, reads.every((read) => !read.inTransaction), reads);
+  report.check(
+    `${label}: each read sees what was committed before it`,
+    reads.map((read) => read.seen).join() === "Synthetic orchard,After First,After Second",
+    reads,
+  );
+  const titles = all("SELECT title FROM sessions ORDER BY title").map((row) => row.title);
+  report.check(`${label}: every item stays`, titles.join() === NAMES.join(), titles);
 });
 lostOutside("metadata backfill, lost by the read after the last item", "getSessionById", ({ store, root, project }) => {
   const ids = NAMES.map(

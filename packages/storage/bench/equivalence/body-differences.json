@@ -4,19 +4,102 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 standing Agent verdicts on Knowledge; the new list walks by cursor and reports the exact total. Only W has Agent verdicts), so the calls do not line up and nothing below is compared.",
-      "digests": { "W": "663e8b7c65524db424fa21a8dad96214583232c4f7586576ca39f4fb2cf5743a" }
+      "digests": { "W": "19a9eeeade36053cd61de40f657a4f235584ff908a6547a4c8839d8fd8ec5a54" }
     }
   },
   "attention": {
     "[].items[].sessionId": {
-      "tiers": ["W", "S", "M"],
+      "tiers": ["W"],
       "issue": "#659",
       "why": "An item of a decision waiting for review names the Session the decision was made in; the base build has no such field.",
+      "digests": { "W": "e92c013babe60596c356db456154f1ce381f41d7ddeee52503a9f4527ab60dc4" }
+    },
+    "[].completeness": {
+      "tiers": ["W", "S"],
+      "issue": "#659",
+      "why": "The list walks by cursor and says whether more follows; the base build paged by number (4e29767c7).",
       "digests": {
-        "W": "3bf0a3c05a554da64ca7a1a2fc2f6915079ed4ececd2033af153f33558fbd75f",
-        "S": "a9eb3344d25f7dac88066db1db2bf5820a6856b4c2ef54196c3040be4307e164",
-        "M": "b96e6016bc1b98738680382bbc74a16551f9fd41aa208860e94fb271ce05363e"
+        "W": "fe19f4a09ee28c78f576a53faf5fed54a0636c20b8895c51e175d0c4d1464c5d",
+        "S": "e1dcb662a5b7b39009474e53b5c2c91886e46dedbe82a51478d06cd99bc4765a"
       }
+    },
+    "[].groups[].available": {
+      "tiers": ["W", "S"],
+      "issue": "#659",
+      "why": "Each kind is listed whole, so how many of it were available is no longer said (4e29767c7).",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].groups[].examined": {
+      "tiers": ["W", "S"],
+      "issue": "#659",
+      "why": "Each kind is listed whole, so how many of it were examined is no longer said (4e29767c7).",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].sourceRevision": {
+      "tiers": ["W"],
+      "issue": "#725",
+      "why": "The digest of what a reminder is about covers the work that raised it, so that a hidden one returns only for something not seen; the base build's covered the record's text (8d83bb2cc, #725).",
+      "digests": { "W": "9e609cd6f7d88b0586ea51033cf8c177d52f8df51d7f5c8d0f9e596f5d280650" }
+    },
+    "[].minimumTotal": {
+      "tiers": ["W", "S"],
+      "issue": "#659",
+      "why": "The total is always the true one, so the lower bound the base build gave beside it is gone (4e29767c7).",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].pageInfo": {
+      "tiers": ["W", "S"],
+      "issue": "#659",
+      "why": "The list walks by cursor (completeness); the base build answered with a page-number block (4e29767c7).",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].groups[].state": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "A kind the base build cut off at its newest 200 was partial; this build lists it whole and says complete (e78cd1c0a).",
+      "digests": { "S": "c5209359297989bdea0ebb0289ce1586b6150feb60efd150616562ff50014288" }
+    },
+    "[].groups[].total": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "A page after the first gives no totals (docs/rest-api.md, reminder order); on the first they count the contradicted Knowledge too, which attention's own total and rows are judged on (waiting-truth.mjs).",
+      "digests": { "S": "ff4f400c1e2b4098758ac710bf4051426dce4012d6a8172f8ba8f5ca36c72eaa" }
+    },
+    "[].items[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The rows, their order and their times differ as the ledger's entry says and its truth checks (f94e3a483, e78cd1c0a); a possibly stale one carries no count of Sessions, a decision names its Session, a page its project, and sourceRevision covers what the reminder is about (#725).",
+      "digests": { "S": "461a08d794427549354a8c33f1949d9cd4b2eae6d17005ee11ff088d851440cf" }
+    },
+    "[].suppressedCount": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "A page after the first gives no totals (docs/rest-api.md, reminder order).",
+      "digests": { "S": "fd757810a307bc656aaf8b16a367b69fa060b779d10425ab71b3f3d1a8c2d9e7" }
+    },
+    "[].total": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "A page after the first gives no total (docs/rest-api.md, reminder order); on the first it counts the contradicted Knowledge too, as the truth of the case does (waiting-truth.mjs).",
+      "digests": { "S": "0010ff5cef51ccfffd8d4fc886a28fde6d9127ad88ccff623eb163d2e0164990" }
+    },
+    "[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "The two builds answer this case with a different number of calls here (the base build listed only the newest 200 decisions of a project and left the contradicted Knowledge out), so the calls do not line up and nothing below is compared. The ledger's truth checks every row (waiting-truth.mjs).",
+      "digests": { "M": "2f9164069aa80e94483ceec595d96f541f8ed90db52121e898189d58db07ea9d" }
     }
   },
   "candidates.pending": {
@@ -108,6 +191,18 @@
       "digests": {
         "S": "c9c74f39e0e0fece09b5be01706335653e811739e0524111a15cebe8828b512a",
         "M": "1d9deda54d3b30c287a10f49d7771868d88313fa4753b59783a3c29991262a5b"
+      }
+    }
+  },
+  "dashboard.summary": {
+    "[].recordedEvents": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The summary no longer counts every work event: no screen shows the number, and counting it was nine tenths of the read (edade8c11).",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
     }
   },
@@ -366,24 +461,30 @@
     "[].omitted[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot). A written page the task matched and there was no room for is given the budget as its reason, not that it is not relevant (6365eca80).",
       "digests": {
         "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
-        "S": "b102c3cd800c4d163196829a0a20fece6ea1f08cd45d0a5dee3da8965bf4b203",
-        "M": "c27f62c00d887692ffed4f5e405968010dce3188e57a864fb4d2c8413d30f31f"
+        "S": "1f28c0dc49a85f09312414773fa28757c82356db2d1cc3eafebcace433f3ebf3",
+        "M": "62ed1463fb3106d7a70a3760ba7cd31d08830beed4f41c73d07d80bf51db2079"
       }
     },
     "[].pendingOutstandingItemsOmitted": {
-      "tiers": ["S"],
+      "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659).",
-      "digests": { "S": "96e7f8228c6086f81a921fc21cec2d32100c201af9a57d04188993425bf4bfeb" }
+      "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659). Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": {
+        "S": "aa90342c8f2355ac6bb4fdc54d22beb05c81cb16a72aa27afe00e1527653b4d6",
+        "M": "c3a6648668efef53fc57b1937d9ee22a479f28e0f71de28d0e0b44e075949c19"
+      }
     },
     "[].pendingOutstandingItems[]": {
-      "tiers": ["S"],
+      "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them.",
-      "digests": { "S": "89e8c52e66d7e1f5cde29a244b3e96afe43606fd48fa28d0fb5b7546273f4cff" }
+      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them. Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": {
+        "S": "7b41f119a5fb326315476fc87f51e0eb1d2e7ed6331318899f5900f6486e6534",
+        "M": "881dacd75b9b281f6a19af5b9fba2fcc17fcfa5ae449a5c87398c4c031d14da7"
+      }
     },
     "[].relevant.knowledgeConfidence": {
       "tiers": ["S", "M"],
@@ -408,9 +509,57 @@
       "issue": "#659",
       "why": "The base build cut Sessions and Knowledge together at 20 hits, so no matched Knowledge was left; this build ranks each type on its own and lists the best one that fits (#659).",
       "digests": {
-        "S": "84ac4eb2640b530fe5a4008ab8e0273ad7fcf6ed0e4e9702ea8689ebc7ddb6e8",
-        "M": "679900599086850ae2973fba3879ae8cd2a9542c037ac1b6e9a523de93228a50"
+        "S": "6df1c84705f9edb53b067ccef2139573bc9dae89d1003f9ada79347952194309",
+        "M": "462897dbc81d3c8fa9af0dae651a60682c7e71b430bff44bacfa332eb9c04a64"
       }
+    },
+    "[].pendingRequests.knowledgePages[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "6b48c8e48659c6ce07a8df5cb3511d65b28fb3e7ab1e6ce2629978d77f9fd936",
+        "M": "c77ac5004fa0f45df496c9b1ffcd41e632428c7a48196d99f4a86623fed07b2c"
+      }
+    },
+    "[].pendingRequests.morePagesWaiting": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "feb5daeb0ef0adb4431c3a522434d0e7eaf622b52a10bcaefe365d804b4ba679",
+        "M": "7852793c6ed327cc3b247bd9288e129d73208bdae9e35a0cd9616b4114edaca8"
+      }
+    },
+    "[].relevant.decisions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "76715d6f45e7145cab7f30a634f4ccaa76ca2f7e1eb512a48c2b859a9413cad4" }
+    },
+    "[].relevant.knowledgePages[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "7d863eb32201d1c39af183dd34de342a3c77d0993308941464a56cf2ae5a634b" }
+    },
+    "[].relevant.outstandingItems.items[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "455df7e47e8137f546c98d9eb5b1179185afad42ee22c8e5b3890299eab2eeb9" }
+    },
+    "[].relevant.outstandingItems.omitted": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": { "M": "3ff2430a906a9c65327041b73d6373f2c045a42aa9dc5e72dafe00a0df0dc73a" }
+    },
+    "[].relevant.sessions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "deeeff8fc41ef05bec89bdbee063f068659e0a9f9b3e3c48f25d7dde23421a46" }
     }
   },
   "getContext (task, a week after the last candidate request)": {
@@ -437,24 +586,30 @@
     "[].omitted[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot). A written page the task matched and there was no room for is given the budget as its reason, not that it is not relevant (6365eca80).",
       "digests": {
         "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
-        "S": "bc912edee17de091d1d4c2e7fe8f3be5f5735c6b0b734458e39e0943ed40744c",
-        "M": "c27f62c00d887692ffed4f5e405968010dce3188e57a864fb4d2c8413d30f31f"
+        "S": "5cc731b7ed8bde5c7648609796d72c2d9ce575c3050a4b9af76d8e05755699c4",
+        "M": "3e1e9dd70b000488b044d1a78d529f0ab025872125c3ed6ea18864bebf6f7c24"
       }
     },
     "[].pendingOutstandingItemsOmitted": {
-      "tiers": ["S"],
+      "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659).",
-      "digests": { "S": "2fc7a832f8bad160d160a78309055554a966b78833d785cd28200f8ad229042f" }
+      "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659). Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": {
+        "S": "aa90342c8f2355ac6bb4fdc54d22beb05c81cb16a72aa27afe00e1527653b4d6",
+        "M": "4512dfbb506261ea2b404496ae5d0e2c296d84b40c770a1da6dccbdc4243f87f"
+      }
     },
     "[].pendingOutstandingItems[]": {
-      "tiers": ["S"],
+      "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them. With the project root of 128 characters every run has now, a week later the budget pops all of them.",
-      "digests": { "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them. With the project root of 128 characters every run has now, a week later the budget pops all of them. Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": {
+        "S": "7b41f119a5fb326315476fc87f51e0eb1d2e7ed6331318899f5900f6486e6534",
+        "M": "714d0987abe76fcb597174e3e110764b8daf766e013c390ac97f2ea4360a04f0"
+      }
     },
     "[].relevant.knowledgeConfidence": {
       "tiers": ["S", "M"],
@@ -479,9 +634,57 @@
       "issue": "#659",
       "why": "The base build cut Sessions and Knowledge together at 20 hits, so no matched Knowledge was left; this build ranks each type on its own and lists the best one that fits (#659).",
       "digests": {
-        "S": "4c66e339253afb730993db46ec1539034b8eeb43ed20dc323d1ecf96f10bcf9b",
-        "M": "49601965d684b840ad2d967302772d6119546b91c6a944dd7a7cea8fcafbacab"
+        "S": "7c5a503bba9f6db0775bc1c262f7634c6516200988952127835527addbecdb59",
+        "M": "cab5f618a89d9fbfa576e331be5cf818f39b462b3fa6adf8079d3b227f8b262d"
       }
+    },
+    "[].pendingRequests.knowledgePages[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "6b48c8e48659c6ce07a8df5cb3511d65b28fb3e7ab1e6ce2629978d77f9fd936",
+        "M": "c77ac5004fa0f45df496c9b1ffcd41e632428c7a48196d99f4a86623fed07b2c"
+      }
+    },
+    "[].pendingRequests.morePagesWaiting": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "feb5daeb0ef0adb4431c3a522434d0e7eaf622b52a10bcaefe365d804b4ba679",
+        "M": "7852793c6ed327cc3b247bd9288e129d73208bdae9e35a0cd9616b4114edaca8"
+      }
+    },
+    "[].relevant.decisions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "76715d6f45e7145cab7f30a634f4ccaa76ca2f7e1eb512a48c2b859a9413cad4" }
+    },
+    "[].relevant.knowledgePages[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "7d863eb32201d1c39af183dd34de342a3c77d0993308941464a56cf2ae5a634b" }
+    },
+    "[].relevant.outstandingItems.items[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "455df7e47e8137f546c98d9eb5b1179185afad42ee22c8e5b3890299eab2eeb9" }
+    },
+    "[].relevant.outstandingItems.omitted": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": { "M": "3ff2430a906a9c65327041b73d6373f2c045a42aa9dc5e72dafe00a0df0dc73a" }
+    },
+    "[].relevant.sessions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "7def3ec542bd2663cd56ccb6aa291a75ed8b9bf119bb4001bf3c528229f8f078" }
     }
   },
   "getKnowledgePageContext": {
@@ -520,9 +723,9 @@
       "issue": "#659",
       "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision`, which the base build, reading the file untouched, does not. The number follows the migrations: 77 numbers every project, so the revision ends higher than with 76 (phase 2).",
       "digests": {
-        "W": "1a5058df65b7fcd74f3673e79e603193c60d3aaab3668d7f325daa9d5a77355f",
-        "S": "644152986ea81073cf6dbea9c5c7fd684d40d5af516d9c8b357548c6c6ccdefa",
-        "M": "9478a6d3ee541c70807159137d5e5d1a33358150f0d80151f32d77400ef2906e"
+        "W": "be9930c873cefafc5f0e5f9860f8edd5b3323a047699f7e1571fbb938f2b7cf5",
+        "S": "a19d3d024a1322301acb8a5f2dce84eaaa3adda0fbea3f152471eb60195287e6",
+        "M": "2880e0290647d2cddcc9902717758c9bfe4887a209310e99f033c45a5762f1ec"
       }
     },
     "[].reviewToken.payload.t": {
@@ -540,9 +743,9 @@
       "issue": "#659",
       "why": "This build's token names the stored version it was read from, so a save or a mark against other content of the same version number is refused; a `kpr1.` token has no such field.",
       "digests": {
-        "W": "cd3426280222609b21a0d2943f5ea8f825ac23b72b83e1b9fa1dfca11a33689d",
-        "S": "78deaa93ec49670d5152c6f10b4bade419a76b43d4693f9cf4a2a42948afc179",
-        "M": "1d01c9e28941bf9818d355743c9607ec6b71e1196a40b5255ded0ac2261b3a05"
+        "W": "5a25d2059d2a48f9189310da84377c3fececb3062199cd367ccf10a3d51db9d5",
+        "S": "fefcf8edc44280e83692f80c351a5084e0bb30fe2767da13371a4429f6125e95",
+        "M": "34eede7709c8246b32bc5c750177e8a242737d945935ed07e6d51c4c6afea15d"
       }
     },
     "[].reviewToken.version": {
@@ -553,6 +756,16 @@
         "W": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
         "S": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
         "M": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0"
+      }
+    },
+    "[].reviewToken.payload.sr": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The token carries the last write of a Session its read could have seen, by this database's write order, so a Session written later is no source it can vouch for (4fa386676); a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "e530f76da8e5d7a4ed074a0a1ee1bde84298874403f95cfa05a824b7907f90b7",
+        "S": "fc03276c30ea5eb3ad70c27612acbca6954bc93c80d6baab9a3a83c66a1afaef",
+        "M": "4e567f8096c1a2e6f5e3e9e7bf28f16d03611b29110e8a23c7dca3fbed05d6b3"
       }
     }
   },
@@ -592,9 +805,9 @@
       "issue": "#659",
       "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision`, which the base build, reading the file untouched, does not. The number follows the migrations: 77 numbers every project, so the revision ends higher than with 76 (phase 2).",
       "digests": {
-        "W": "1a5058df65b7fcd74f3673e79e603193c60d3aaab3668d7f325daa9d5a77355f",
-        "S": "644152986ea81073cf6dbea9c5c7fd684d40d5af516d9c8b357548c6c6ccdefa",
-        "M": "9478a6d3ee541c70807159137d5e5d1a33358150f0d80151f32d77400ef2906e"
+        "W": "be9930c873cefafc5f0e5f9860f8edd5b3323a047699f7e1571fbb938f2b7cf5",
+        "S": "a19d3d024a1322301acb8a5f2dce84eaaa3adda0fbea3f152471eb60195287e6",
+        "M": "2880e0290647d2cddcc9902717758c9bfe4887a209310e99f033c45a5762f1ec"
       }
     },
     "[].reviewToken.payload.t": {
@@ -612,9 +825,9 @@
       "issue": "#659",
       "why": "This build's token names the stored version it was read from, so a save or a mark against other content of the same version number is refused; a `kpr1.` token has no such field.",
       "digests": {
-        "W": "cd3426280222609b21a0d2943f5ea8f825ac23b72b83e1b9fa1dfca11a33689d",
-        "S": "78deaa93ec49670d5152c6f10b4bade419a76b43d4693f9cf4a2a42948afc179",
-        "M": "1d01c9e28941bf9818d355743c9607ec6b71e1196a40b5255ded0ac2261b3a05"
+        "W": "5a25d2059d2a48f9189310da84377c3fececb3062199cd367ccf10a3d51db9d5",
+        "S": "fefcf8edc44280e83692f80c351a5084e0bb30fe2767da13371a4429f6125e95",
+        "M": "34eede7709c8246b32bc5c750177e8a242737d945935ed07e6d51c4c6afea15d"
       }
     },
     "[].reviewToken.version": {
@@ -625,6 +838,16 @@
         "W": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
         "S": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
         "M": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0"
+      }
+    },
+    "[].reviewToken.payload.sr": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The token carries the last write of a Session its read could have seen, by this database's write order, so a Session written later is no source it can vouch for (4fa386676); a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "e530f76da8e5d7a4ed074a0a1ee1bde84298874403f95cfa05a824b7907f90b7",
+        "S": "fc03276c30ea5eb3ad70c27612acbca6954bc93c80d6baab9a3a83c66a1afaef",
+        "M": "4e567f8096c1a2e6f5e3e9e7bf28f16d03611b29110e8a23c7dca3fbed05d6b3"
       }
     }
   },
@@ -1134,13 +1357,10 @@
       "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
     },
     "[].omitted[].high": {
-      "tiers": ["S", "M"],
+      "tiers": ["S"],
       "issue": "#659",
       "why": "Each relevant list's omission now says how many of the left-out matches are strong ones (high) (#659).",
-      "digests": {
-        "S": "b8052ff5fb11d29db179b9c8d144d317abf2014bd069a1b691093ee88934873b",
-        "M": "6ba63b815c9845b46e7b27d5863e5e2f501401f622d04ef33d1cc414f10fbe79"
-      }
+      "digests": { "S": "b8052ff5fb11d29db179b9c8d144d317abf2014bd069a1b691093ee88934873b" }
     },
     "[].relevant.confidence": {
       "tiers": ["W"],
@@ -1159,6 +1379,117 @@
       "issue": "#659",
       "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2).",
       "digests": { "W": "86e5eff9faee59e4728f3548e7d7b0e1539091d1ec62275b82af8aa3292071fc" }
+    },
+    "[].omitted[].count": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": { "S": "2344f6374d7aefb33d4ec13f708df0818e31e451afbe4efaeb73a28a0a73533c" }
+    },
+    "[].omitted[].entries[].needsReview": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": { "S": "b22e5932f532be20dc7728b9ce725fd6698043d45337b0b6931b839ff0203e13" }
+    },
+    "[].omitted[].ids": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": { "S": "b527a53e205eb5737cbb5c6abbfb82722d2286119f5aad68c35d517ae388483e" }
+    },
+    "[].omitted[].moreIds": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": { "S": "df99528925d39c655f3d1ad5d79792c367ca7cc07e31871783ab412d7ff32629" }
+    },
+    "[].omitted[].reasons[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": { "S": "6f3098b0f3b723438688062a9aa554fe4be3ce3e57f682d6791ec0e2f4b082b5" }
+    },
+    "[].pendingOutstandingItemsOmitted": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": {
+        "S": "5eb0620ecfd7aab92743d1de98b509d3cfce356b0b8582a4f0960fb69fbaaaa7",
+        "M": "c3a6648668efef53fc57b1937d9ee22a479f28e0f71de28d0e0b44e075949c19"
+      }
+    },
+    "[].pendingOutstandingItems[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": {
+        "S": "61a0506dacd68b399195f70ae89c69a0134985efd94d2295b8a222624a9ce66e",
+        "M": "881dacd75b9b281f6a19af5b9fba2fcc17fcfa5ae449a5c87398c4c031d14da7"
+      }
+    },
+    "[].pendingRequests.knowledgePages[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "6b48c8e48659c6ce07a8df5cb3511d65b28fb3e7ab1e6ce2629978d77f9fd936",
+        "M": "c77ac5004fa0f45df496c9b1ffcd41e632428c7a48196d99f4a86623fed07b2c"
+      }
+    },
+    "[].pendingRequests.morePagesWaiting": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "feb5daeb0ef0adb4431c3a522434d0e7eaf622b52a10bcaefe365d804b4ba679",
+        "M": "7852793c6ed327cc3b247bd9288e129d73208bdae9e35a0cd9616b4114edaca8"
+      }
+    },
+    "[].recentDecisions[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": {
+        "S": "9c2555cb008262cb946ac32dbddc48cc99ae256fe5c215dfd9374ca479c24dbf",
+        "M": "680f6f69eed6caf598c80a0356ac313fb304e774a1c0e1828c3dee58b1c2f5ec"
+      }
+    },
+    "[].omitted[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": { "M": "780bddd9b6d4b6a664dcadcc644095f0760a5b38b57a72e31c2b08f3722b83f7" }
+    },
+    "[].recentKnowledge[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "de44a30145af26e18966268328d84915bbe4254711c1619611df4049d650e79b" }
+    },
+    "[].relevant.decisions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "9a056713a67b62196a77feedaadcc878aaf5100a8fcb2bc6f5cb0ec613b4151d" }
+    },
+    "[].relevant.outstandingItems.items[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "631249945b4fd3136ff427171b1d9f289bd7e0aadd99dc873d499a2caca0a124" }
+    },
+    "[].relevant.outstandingItems.omitted": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": { "M": "5377dc5f679c7d618abae427b0d0cf78d858da9caf3d0e14f1ce54902932d405" }
+    },
+    "[].relevant.sessions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "082066fa49f3f55bf1b7235437ddc19448cc25ad50f3f36bf3b3b2c1bebb4420" }
     }
   },
   "knowledge.appliesTo (recall)": {
@@ -1217,6 +1548,60 @@
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
+    },
+    "[].items[].possiblyStale.areaSessions": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].possiblyStale.completedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "7341547bf6e37a0bd21c1c3840a8e175f4c9593e872aaeecc010a92862a4424e",
+        "M": "db1d2336bfa24c49491e52ea4a0b533fecb3df2f81e7032156cb83860e59616d"
+      }
+    },
+    "[].items[].possiblyStale.directSessions": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].possiblyStale.sessionCount": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].possiblyStale.sessionId": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "17d686918c187b4b153ae2019a7adcaae4a450138d8257502cefa2686c3c9c6c",
+        "M": "01ce59d6c6c2228883d954e22fe7f1e036a6cd7f997b1c8f8375d575fd1055ea"
+      }
+    },
+    "[].items[].possiblyStale.sessionTitle": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "8caf1bede3153cc30aaca1cf071fed9f1ad0081f220ff7c6a960f3de2ddf5cf4",
+        "M": "6cd220ebe67e0c3bf036a5652f2160baef7b84b44e7c0166f2e6ba826886d97a"
+      }
     }
   },
   "knowledge.history": {
@@ -1225,9 +1610,9 @@
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 100 audit rows and the newest 100 confirmations of one Knowledge; each list now walks on its own cursor. Audit rows of one millisecond keep their write order through the sequence column (the S and M fixtures copy 150 audit rows with one timestamp, and the order matches the old rowid order)), so the calls do not line up and nothing below is compared.",
       "digests": {
-        "W": "2c9a254b20256b760a42aa3f28c0a6c9a13e5843fc71a9f97bd9494ba0fa7766",
-        "S": "bd988ed1f67cf97852cf4be147802560c0b99935dc162dd934f16368b96b7f9e",
-        "M": "a924176c2b401382197509aab2e52493f5b7e32e164417b99b596da17f900145"
+        "W": "c9d071030a34a1028849cb0ded4f8f990a2722cc685687f77a15d4062d751f6c",
+        "S": "a315acb5ffb601ca3ba15252fc428c7162f986c0652d06226efa3f3f641ac0b0",
+        "M": "53eedd22cb3dcadc79347cfcf142272a20790ac129404115b816f3b7ea38a672"
       }
     }
   },
@@ -1498,6 +1883,12 @@
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
+    },
+    "[].items[].needsReview": {
+      "tiers": ["S"],
+      "issue": "#623",
+      "why": "A contradicted Knowledge is marked, computed from the reports (f94e3a483); the base build read a stored column the fixture leaves empty.",
+      "digests": { "S": "199a8ad5a24c3955fed5db30ce54896a4a43ddbad659783c0f1dc65b1789b081" }
     }
   },
   "sessions.list (cursor)": {
@@ -1652,7 +2043,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old timeline returned at most 2,000 Knowledge events of a range without saying so; the new one reads Sessions and Knowledge events as one stream by cursor. Only the W fixture has more than 2,000 events in one month), so the calls do not line up and nothing below is compared.",
-      "digests": { "W": "71f7fa461cdede35b91bb47c2315c281884969bf1dda3bb59ecb0095f2c1c39f" }
+      "digests": { "W": "572badd301153d8d27b938baab72edb0025c7a1a5a9c776400cb553eb8a60e4a" }
     }
   },
   "recall (paths, exact)": {
@@ -1686,6 +2077,12 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].hits[].needsReview": {
+      "tiers": ["S"],
+      "issue": "#623",
+      "why": "A contradicted Knowledge is marked, computed from the reports (f94e3a483); the base build read a stored column the fixture leaves empty.",
+      "digests": { "S": "22965a9cac594934a2cdbfb3c839915b8bd2695312573f9a2595c5e1243cfd9a" }
     }
   },
   "recall (paths, middle directory)": {
@@ -1781,64 +2178,85 @@
       }
     },
     "[].omitted[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "relevant.knowledge and relevant.sessions now count every record the paths matched and the answer does not show, not only those past a per-list cap or trimmed by the budget, with high; the other entries shift to fit (#659). Measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot). Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
+      "digests": {
+        "S": "3e54bd08b1a1f0479b5e27579c7cf4eb8ad9139d52cee7e5c98da0075663ff32",
+        "M": "3d1194dab338f21fb03fc7d6ac15beae6dd30ea74da697418108ce4a52ed3797"
+      }
+    },
+    "[].pendingOutstandingItemsOmitted": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": {
+        "S": "429567d9cb5806dbcb00b6792066a82547a96d6691f6cf347172999f377cd6bd",
+        "M": "606a41ff9ce289f4f06207c6aaeec464cba4562055b43b602373b94985bd80df"
+      }
+    },
+    "[].pendingOutstandingItems[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": {
+        "S": "652708454c326c61fa5ca0a811598db4a5965561c1d727aaab6e266789b22529",
+        "M": "473b5b721d7ef04b3fefaade55acbb52b9fa76d0c5e46c53319b8fd41ea06006"
+      }
+    },
+    "[].pendingRequests.knowledgePages[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "6b48c8e48659c6ce07a8df5cb3511d65b28fb3e7ab1e6ce2629978d77f9fd936",
+        "M": "c77ac5004fa0f45df496c9b1ffcd41e632428c7a48196d99f4a86623fed07b2c"
+      }
+    },
+    "[].pendingRequests.morePagesWaiting": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "feb5daeb0ef0adb4431c3a522434d0e7eaf622b52a10bcaefe365d804b4ba679",
+        "M": "7852793c6ed327cc3b247bd9288e129d73208bdae9e35a0cd9616b4114edaca8"
+      }
+    },
+    "[].relevant.sessions[].matchedPaths[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "relevant.knowledge and relevant.sessions now count every record the paths matched and the answer does not show, not only those past a per-list cap or trimmed by the budget, with high; the other entries shift to fit (#659). Measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
-      "digests": { "S": "57dcf188a9a3fc06befb69c6dec47e543b8c1268ce641b1723b2bc9a9d9c424e" }
-    },
-    "[].omitted[].count": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].count, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "4624ae9a92c20d5eddd1f64b87613d5cee374dcf195e4d768518a72461d1492f" }
-    },
-    "[].omitted[].entries": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].entries, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "3dc467d76305e1cfcb338f3a8dec6efa18b487826c2b0976aed7e7c4ac60acc0" }
-    },
-    "[].omitted[].high": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Each relevant list's omission now says how many of the left-out matches are strong ones (high) (#659).",
-      "digests": { "M": "eac974204ca334142ff42c13c6147365c3643c456e2c7e2cb8153548614ca6ce" }
-    },
-    "[].omitted[].ids": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].ids, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "872f428ad5960a703ea528c8c612341a88a0824baf575bd8c5f3204d03dc4ea0" }
-    },
-    "[].omitted[].moreIds": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].moreIds, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "9157b15d1f521e8b5183c21cf31443bd11ddd595bf2eb3ab110efa87c71685ea" }
-    },
-    "[].omitted[].readWith": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].readWith, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "b8d8110cbe1d6fc96dbcca04f0ed7185c261d95415e65beb26e824d034489270" }
-    },
-    "[].omitted[].reasons[]": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].reasons[], as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "01897a9f8b6ff14b3f660155171c9008e685ed72a37d5ca6902895ed2ee4e470" }
-    },
-    "[].omitted[].section": {
-      "tiers": ["M"],
-      "issue": "#659",
-      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].section, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
-      "digests": { "M": "797c1067beae6ca0421426f0e4a47c294f6163d58924302afe4fe7c1e359f5ba" }
+      "why": "Of a Session's files that match equally strongly the example named is the first in byte order; the base build named the first as stored (a59ffdbfe; the same as recall (paths, middle directory)).",
+      "digests": { "S": "79eaff5192e0c9a15887cd666bbe36664c14b5d86b64a269c5770b0e9f8662ce" }
     },
     "[].relevant.sessions[]": {
-      "tiers": ["S"],
+      "tiers": ["M"],
       "issue": "#659",
-      "why": "At S the byte budget keeps one listed Session less than the base build does, because the omission notes of this build take the room; the omission counts it (#659).",
-      "digests": { "S": "6a3b202de519f651e2a3a10e6518e031855a301ad679e7329052425a1015a6f5" }
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "e3393aab9a18bdfcb324851eda51a89f085aa819625a65b1e0f90a1cd8956776" }
+    },
+    "[].relevant.decisions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "58bf92c9cf57959690d2c6379e631529bfa00a10863483ad93b3c9f9ca184091" }
+    },
+    "[].relevant.knowledge[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "c07635c1a481e3ed76615b107cb697a56b8962079dcec2b2c33bb570480f6253" }
+    },
+    "[].relevant.outstandingItems.items[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "71276a2ff161305278d9e3034eae83ac7b7cd18e49a53e00d76331323410d8a9" }
+    },
+    "[].relevant.outstandingItems.omitted": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows the listed items: listed + omitted is the total on both sides (the ledger's facts pendingItemsAccounted and relevantItemsAccounted).",
+      "digests": { "M": "f9403b42702e19b13fb163c6a2da1b7406f6271c5741e8142fe79c1eeb8fa17a" }
     }
   },
   "relatedWork": {
@@ -1850,6 +2268,303 @@
         "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  },
+  "attention (grouped)": {
+    "[].completeness": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "The list walks by cursor and says whether more follows; the base build paged by number (4e29767c7).",
+      "digests": { "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345" }
+    },
+    "[].groups[].available": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "Each kind is listed whole, so how many of it were available is no longer said (4e29767c7).",
+      "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+    },
+    "[].groups[].examined": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "Each kind is listed whole, so how many of it were examined is no longer said (4e29767c7).",
+      "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+    },
+    "[].items[].sessionId": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "An item of a decision waiting for review names the Session the decision was made in; the base build has no such field.",
+      "digests": { "W": "3bf0a3c05a554da64ca7a1a2fc2f6915079ed4ececd2033af153f33558fbd75f" }
+    },
+    "[].items[].sourceRevision": {
+      "tiers": ["W"],
+      "issue": "#725",
+      "why": "The digest of what a reminder is about covers the work that raised it, so that a hidden one returns only for something not seen; the base build's covered the record's text (8d83bb2cc, #725).",
+      "digests": { "W": "a72b1068076d0ef5c2048b8f355b575d061eb24e3fc2be4f9ff91ef9fe844fc7" }
+    },
+    "[].minimumTotal": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "The total is always the true one, so the lower bound the base build gave beside it is gone (4e29767c7).",
+      "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+    },
+    "[].pageInfo": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "The list walks by cursor (completeness); the base build answered with a page-number block (4e29767c7).",
+      "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+    },
+    "[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "The two builds answer this case with a different number of calls here (the base build listed single reminders by page, this build one row for each kind, reason and project), so the calls do not line up and nothing below is compared. The ledger's truth checks every row (waiting-truth.mjs).",
+      "digests": {
+        "S": "c762c632fe2c70daa006e8c706a8fe57b99b3dbd8588996dd0ee02a8b332c9a0",
+        "M": "a44afe8bad5c0ca5ca74d52d4090c4a7486ba57bb7fb8df2e9ae5533f1e9be94"
+      }
+    }
+  },
+  "getContext (no focus)": {
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#612",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd2705980, #612).",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].pendingOutstandingItems[].createdAt": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "d84dcb0dda55429c217ad93d4c389f444ff6827a482743b753fc9b4b7850b8e0",
+        "M": "ed6af421e6010dd9522bc9cf09dfde76bdf460e2a2116c0714627b04a77ec16e"
+      }
+    },
+    "[].pendingOutstandingItems[].id": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "b09d5a87e25d532c617d213d02f7164d5a8fa03ce3e34f04b9a43b3e32921e10",
+        "M": "a7612b99932fecf4ff52c80d4f3d3db77577bf06f788db32d15ed63040605d8f"
+      }
+    },
+    "[].pendingOutstandingItems[].sourceSessionCompletedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "5c7241193e09e0d81c436fdda06ce33487cc6270aed5897f7539335f0f3f9303",
+        "M": "cbecdd81e990a0e73549b78f3e20a7988f782aa59a4a549b1c16227cc9cf576c"
+      }
+    },
+    "[].pendingOutstandingItems[].sourceSessionId": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "6c6fa1dd0571594dd438dcbc3b4f305ef9d6740dbf59cd1c0cb6b72eb71059db",
+        "M": "10c6bf386aac444edb353647ac92106e9731e511c0e433206820f26fcfb8d3c0"
+      }
+    },
+    "[].pendingOutstandingItems[].sourceSessionTitle": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "21f3b44c311689336b0ce989fb222385b722cc5ca4c26f3064d8874d2cc053f5",
+        "M": "e33a7461def947bb84f57ef480470fe0fddc842287b587cf9ba3f5b9a535a862"
+      }
+    },
+    "[].pendingOutstandingItems[].text": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "4fd375dca58def1822e28071932934b18a8f06ca073a8d6f363d7cdaa1bbcae1",
+        "M": "4d67915a0c4cd4cdbe201ea9621ae950261d8b114c2f65c5a5f1881983d29e5b"
+      }
+    },
+    "[].pendingOutstandingItems[].updatedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#737",
+      "why": "An item already shown under a recent Session (openItems) is not repeated in the column, so each place holds the next one (docs/mcp-tools.md, pendingOutstandingItems; 6609caa3c). The ledger's truth checks that no item the base build showed is missing.",
+      "digests": {
+        "S": "c4644e7f345279180b68d684ea8c8c75f9e0d3395e34e8e54069c0d582fba4cd",
+        "M": "c1febb61a032fb22b033f72bdf8024c98055624ff52f9be248f6190543b4b2a4"
+      }
+    },
+    "[].pendingRequests.knowledgePages[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "6b48c8e48659c6ce07a8df5cb3511d65b28fb3e7ab1e6ce2629978d77f9fd936",
+        "M": "c77ac5004fa0f45df496c9b1ffcd41e632428c7a48196d99f4a86623fed07b2c"
+      }
+    },
+    "[].pendingRequests.morePagesWaiting": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "At most ten waiting pages are listed, those not saved for longest first, and morePagesWaiting counts the rest; the base build listed every one (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516).",
+      "digests": {
+        "S": "feb5daeb0ef0adb4431c3a522434d0e7eaf622b52a10bcaefe365d804b4ba679",
+        "M": "7852793c6ed327cc3b247bd9288e129d73208bdae9e35a0cd9616b4114edaca8"
+      }
+    },
+    "[].recentKnowledge[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference. At S the note of the pages left out takes the room of one row, which recentKnowledge's own omission counts (be6db6774).",
+      "digests": {
+        "S": "38a621410fcecc18a753a490718cb34ab1967155f55f58cbefd40545a7ddb0fe",
+        "M": "6e5a61496ef8351c99c9c4540bbc9df18456ead37e2cc0982bf8adca69ef4be1"
+      }
+    },
+    "[].knowledgePages[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "404d575e7455d6e66779b940e2c57d3b3a3b39ecc380020e6485a3fafea1c708" }
+    },
+    "[].omitted[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts. The written pages this build has no room to read are counted and named here too (knowledgePages, with the budget as the reason; be6db6774); the base build stopped listing them without saying so.",
+      "digests": {
+        "S": "a598336eb7170150c19c388d241ac825235cc9b0df3c96245370b05e32c9df6c",
+        "M": "7316112f1510e367ea6a941a6b2492068602b53aafacd3e539e1449b25c63776"
+      }
+    },
+    "[].recentDecisions[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "digests": { "M": "680f6f69eed6caf598c80a0356ac313fb304e774a1c0e1828c3dee58b1c2f5ec" }
+    }
+  },
+  "knowledge.list": {
+    "[].items[].evidence.lastConfirmedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#603, #623",
+      "why": "The last confirmation and what contradicts it are computed from the reports; the base build read stored columns, which the fixture's own report rows leave empty (f94e3a483). Judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "d03c627177f237dadf1ed29e6672b5f4f3e00439f442ff53f0d8de01af026d62",
+        "M": "807938173a21d1f607e0560ff7000a417bbf5705350765ecf42e219ae83df542"
+      }
+    },
+    "[].items[].evidence.lastContradictedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#603, #623",
+      "why": "The last confirmation and what contradicts it are computed from the reports; the base build read stored columns, which the fixture's own report rows leave empty (f94e3a483). Judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e2a45486bfe2b581082b54abe0899e013015e05d76bc40500e904be5f94f737e",
+        "M": "47d143e0af7cd839a67f42b5045c8bd46e215d9a48af2c0788ac21a521c481d8"
+      }
+    },
+    "[].items[].lastConfirmedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#603, #623",
+      "why": "The last confirmation and what contradicts it are computed from the reports; the base build read stored columns, which the fixture's own report rows leave empty (f94e3a483). Judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "d94ee885b4e1693d32faf0fb7b62ed02bc2dd069859454e03a13fb5357840ed7",
+        "M": "0fca9b150243ae8fbb8071b2d0c7cfcc82a312f73886c0ded24a81cb6f7b273d"
+      }
+    },
+    "[].items[].lastConfirmedSessionId": {
+      "tiers": ["S", "M"],
+      "issue": "#603, #623",
+      "why": "The last confirmation and what contradicts it are computed from the reports; the base build read stored columns, which the fixture's own report rows leave empty (f94e3a483). Judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "6a60a34930704e12d7cf11c39140123b672e47cf6c90c656a0101256343697c9",
+        "M": "b4c7b063bff0895ccd4adfe4e16ec900c72e3fc2aec153801bbf22b60ced635f"
+      }
+    },
+    "[].items[].possiblyStale.areaSessions": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].possiblyStale.completedAt": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "cb17a00b1cf911b7a8456fd08fd22b7b28e391ece9140e0e04d02c8edc0811ae",
+        "M": "6afd70ae0021af897b6b4ca2f0a72ac0838bd9569ce31d69cf04e751b7b10a72"
+      }
+    },
+    "[].items[].possiblyStale.directSessions": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].possiblyStale.paths[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "a4e22550a362e989cc5b63b9ae882a1168c427123aca06f94b1e7b3be4617666",
+        "M": "b7b1283433429bc39912b3425dd0b553d513b40a998e2bfda41be59a0a94a9c0"
+      }
+    },
+    "[].items[].possiblyStale.sessionCount": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].items[].possiblyStale.sessionId": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "407e0c0b1e5bde0ce7e99b1c1baf5709536ff5afe5f6fc12311eb9bd94b703a6",
+        "M": "0a9e2a0809198fe53d52807679fdbb61214e70fc631cc8aae78179078022e92f"
+      }
+    },
+    "[].items[].possiblyStale.sessionTitle": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "possiblyStale names the newest later Session, without the number of them, and its paths and title are that Session's; the base build named the first later one and counted all (docs/mcp-tools.md, possiblyStale; de6d0de84). The Session and its time are judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "df1d9dda3e12f76c8d370ac6ee24b57b5ffd25f901a16b68562992be9f36e4a2",
+        "M": "fc0962e935b299bdcf52de42d68950f2c02b7b6f3952aa4178b6252e7a123c6b"
+      }
+    },
+    "[].items[].review": {
+      "tiers": ["S", "M"],
+      "issue": "#603, #623",
+      "why": "The last confirmation and what contradicts it are computed from the reports; the base build read stored columns, which the fixture's own report rows leave empty (f94e3a483). Judged by waiting-truth.mjs (knowledgeMarks).",
+      "digests": {
+        "S": "44a8fc9f160812b595101c9bc254362a61cecbae602441187a0bfb6cbfdc1cb3",
+        "M": "176c5327362fe12e51f361053636756f797c4c9f452455c83b7b56039f738362"
+      }
+    }
+  },
+  "agentReview.pending": {
+    "[].projects[].knowledgeCount": {
+      "tiers": ["S", "M"],
+      "issue": "#623",
+      "why": "Counts the contradicted Knowledge too, computed from the reports (f94e3a483); the base build read a stored column the fixture leaves empty. Judged by waiting-truth.mjs.",
+      "digests": {
+        "S": "645c1977317b36c78bd1590226d355d580ff3f7b5381a76333948f981a2be0d4",
+        "M": "cd2d336fa160e5dd32cdbc695148abcab977fdc46c906b28f3a5937c29cc36db"
       }
     }
   }

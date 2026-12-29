@@ -1,6 +1,7 @@
 // Related work as every Session of the project gives it (#659): read them all, compare the files, sort. Its own reading
 // of a path, sharing nothing with the service or `normalizePath`.
 import type { DatabaseSync } from "node:sqlite";
+import { fileKeyTruth } from "./file-key-truth.js";
 
 type Row = {
   id: string;
@@ -27,16 +28,7 @@ function listed(json: string): string[] {
  * `.` and `..` are too.
  */
 export function fileOf(path: string, name: string, root: string): string {
-  let file = path.trim().split("\\").join("/");
-  if (file.startsWith("./")) file = file.slice(2);
-  file = file
-    .replace(/#L\d+.*$/i, "")
-    .replace(/:\d+(:\d+)?$/, "")
-    .toLowerCase();
-  const below = [root.split("\\").join("/").replace(/\/+$/, ""), name].map((prefix) => prefix.toLowerCase());
-  if (file === below[0]) return "";
-  const prefix = below.find((start) => start !== "" && file.startsWith(`${start}/`));
-  file = (prefix === undefined ? file : file.slice(prefix.length + 1)).replace(/\/+$/, "");
+  const file = fileKeyTruth(path, { name, root });
   const folder = file.split("/").every((segment) => segment === "." || segment === "..");
   return folder || /^(\/|[a-z]:\/)/.test(file) ? "" : file;
 }

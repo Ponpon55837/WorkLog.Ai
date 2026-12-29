@@ -39,11 +39,22 @@ export const KEYSET_CURSOR_SHAPES = {
   cleanupLaterSessions: { name: "outstandingCleanup.laterSessions", version: 1, kinds: ["timestamp", "integer"] },
   auditHistory: { name: "knowledge.auditHistory", version: 3, kinds: ["timestamp", "integer", "integer"] },
   feedbackHistory: { name: "knowledge.feedbackHistory", version: 3, kinds: ["timestamp", "integer"] },
+  pagesList: { name: "pages.list", version: 1, kinds: ["integer", "integer"] },
   pageVersions: { name: "page.versions", version: 3, kinds: ["integer", "integer"] },
   presentationHistory: { name: "report.presentationHistory", version: 1, kinds: ["integer"] },
   timeline: { name: "timeline.stream", version: 3, kinds: ["timestamp", "integer", "integer", "integer"] },
   fileHistory: { name: "fileHistory.sessions", version: 2, kinds: ["timestamp", "integer"] },
   hotspotSessions: { name: "hotspot.sessions", version: 1, kinds: ["integer", "integer"] },
+  /**
+   * The key of `attention-streams.ts`, then the data revision of the walk, what it leaves out as it could not be read (a
+   * bit per kind, in the order of `ATTENTION_KINDS`) and the instant its snoozes are compared with.
+   */
+  attention: {
+    name: "attention.waiting",
+    version: 2,
+    kinds: ["integer", "timestamp", "integer", "integer", "integer", "integer", "integer", "timestamp"],
+  },
+  attentionPutAway: { name: "attention.putAway", version: 1, kinds: ["timestamp", "integer", "integer", "timestamp"] },
   graph: {
     name: "graph.walk",
     version: 4,

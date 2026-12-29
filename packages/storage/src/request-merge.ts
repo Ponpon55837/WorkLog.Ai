@@ -14,34 +14,20 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataCounts, ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
+import { OPEN_STATUSES, type RequestTable } from "./request-statuses.js";
 import { versionRank } from "./version-rank.js";
-
-export type RequestTable =
-  | "metadata_backfill_requests"
-  | "agent_review_requests"
-  | "outstanding_cleanup_requests"
-  | "knowledge_candidate_requests"
-  | "report_synthesis_requests";
-
-const OPEN_LEVEL: Record<RequestTable, readonly string[]> = {
-  metadata_backfill_requests: ["pending", "processing"],
-  agent_review_requests: ["pending", "processing", "failed"],
-  outstanding_cleanup_requests: ["pending", "awaiting_review"],
-  knowledge_candidate_requests: ["pending", "processing", "failed"],
-  report_synthesis_requests: ["pending", "processing"],
-};
 
 /** Columns computed from child rows: they are not facts of the request, so neither compared nor part of its key. */
 export const REQUEST_DERIVED_FIELDS = { knowledge_candidate_requests: ["candidate_count"] } as const;
 
 export function isRequestTable(table: ProjectDataTable): table is RequestTable {
-  return Object.hasOwn(OPEN_LEVEL, table);
+  return Object.hasOwn(OPEN_STATUSES, table);
 }
 
 function requestLevel(table: RequestTable, row: ProjectDataRow): 0 | 1 | 2 {
   const status = String(row.status);
   if (status === "completed") return 2;
-  return OPEN_LEVEL[table].includes(status) ? 0 : 1;
+  return OPEN_STATUSES[table].includes(status) ? 0 : 1;
 }
 
 function requestKey(table: RequestTable, row: ProjectDataRow): [number, number, string] {

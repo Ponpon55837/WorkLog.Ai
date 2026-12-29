@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { locateFolder, worktreeNames } from "../../packages/storage/src/checkout-location.js";
 import { namedCommit, standingOf } from "../helpers/git-scope.js";
-import { isWorktreeName } from "../../packages/schema/src/index.js";
+import { isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -179,14 +179,15 @@ describe("what a finalize stores of Git, and where it was observed", () => {
     expect(row("past")).toMatchObject({ checkout: null, commit_sha: null });
   });
 
-  it("a replay is told its position and never gitOmitted", () => {
+  it("a replay is told its position now and the gitOmitted of the first call", () => {
     const root = repo();
     addWorktree(root, "feature-a");
     const { finalize } = setup(root);
-    finalize("again");
+    const first = finalize("again");
     const replay = finalize("again");
     expect(replay).toMatchObject({ duplicate: true, position: "main" });
-    expect(replay).not.toHaveProperty("gitOmitted");
+    expect(first).toHaveProperty("gitOmitted");
+    expect(replay).toMatchObject({ gitOmitted: (first as { gitOmitted?: unknown }).gitOmitted });
     expect(replay).not.toHaveProperty("elsewhere");
   });
 

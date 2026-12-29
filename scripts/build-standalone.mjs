@@ -14,6 +14,7 @@ import {
   DISPLAY_LANGUAGE_SCRIPT,
   NODE_RANGE_SCRIPT,
   THIRD_PARTY_FILE,
+  bundleGroups,
   bundleOptions,
   filesUnder,
 } from "./build-plugin.mjs";
@@ -197,7 +198,9 @@ export async function buildStandalone(
   await bundle("server", SERVER_ENTRIES, join(libexec, "apps/server/dist"), {
     __WI_DESKTOP_TEST_BUILD__: String(desktopTestBuild),
   });
-  await bundle("mcp", MCP_ENTRIES, join(libexec, "apps/mcp/dist"));
+  for (const group of bundleGroups(MCP_ENTRIES)) {
+    await bundle("mcp", group, join(libexec, "apps/mcp/dist"));
+  }
   writeFileSync(
     join(libexec, "package.json"),
     `${JSON.stringify({ name: "work-intelligence-libexec", version, private: true, type: "module", engines: { node: rootPackage.engines.node } }, null, 2)}\n`,

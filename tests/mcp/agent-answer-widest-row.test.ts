@@ -1,5 +1,7 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { WIDEST_LATER_CHANGE_PENDING } from "../../packages/storage/src/index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
@@ -135,6 +137,7 @@ function review(world: World, fill: Fill, decisions: number) {
   });
   if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error(submitted.outcome);
   knowledge(world, fill);
+  buildProjections(world.store);
   const opened = world.store.requestAgentReview({ projectRoot: world.root });
   if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
   return { requestId: opened.request.id };
@@ -188,14 +191,14 @@ const ENTRIES: Record<string, Entry> = {
     cut: ["wide"],
   },
   "knowledge, full": {
-    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
+    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], WIDEST_LATER_CHANGE_PENDING),
     operation: "work_search_knowledge",
     seed: knowledge,
     count: 2,
     cut: ["wide", "plain"],
   },
   "knowledge, scoped": {
-    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
+    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], WIDEST_LATER_CHANGE_PENDING),
     operation: "work_search_knowledge",
     seed: (world, fill) => {
       knowledge(world, fill);
@@ -205,7 +208,7 @@ const ENTRIES: Record<string, Entry> = {
     cut: ["wide", "plain"],
   },
   "knowledge, compact": {
-    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
+    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], WIDEST_LATER_CHANGE_PENDING),
     operation: "work_search_knowledge",
     args: { view: "compact" },
     seed: knowledge,

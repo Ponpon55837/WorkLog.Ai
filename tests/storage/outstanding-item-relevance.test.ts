@@ -61,7 +61,7 @@ const SESSIONS: SessionFixture[] = [
     key: "boundary",
     completedAt: "2026-05-01T14:00:00.000Z",
     nextSteps: ["Boundary miss"],
-    // Segment boundaries are literal, and only ASCII letters fold, as SQLite lower() does.
+    // Segment boundaries are literal; every letter folds, as in the key every other reader uses.
     rawChangedFiles: [
       "apps/webapp/main.ts",
       "packages/shared/src/xlease.ts",
@@ -210,7 +210,8 @@ describe("related pending outstanding items", () => {
       total: 3,
       texts: ["Nested root follow-up", "Directory follow-up", "Two-path follow-up"],
     });
-    expect(related({ paths: ["packages/shared/src/ärger.ts"] })).toEqual({ total: 0, texts: [] });
+    expect(related({ paths: ["packages/shared/src/ärger.ts"] })).toEqual({ total: 1, texts: ["Boundary miss"] });
+    expect(related({ paths: ["shared/src/ease.ts"] })).toEqual({ total: 0, texts: [] });
   });
 
   it("matches a shorter stored path as a suffix of the query and keeps item positions within a Session", () => {

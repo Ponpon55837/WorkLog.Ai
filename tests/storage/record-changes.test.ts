@@ -70,7 +70,30 @@ function insert(db: DatabaseSync, table: string, row: Row): void {
   );
 }
 
-/** The queue writes one row event should make, from the formula: owner, input group, or a plain pointer. */
+/** Where the page of `seedPage` stands: it has passed what completed at `TIME`, not what completed at `LATER`. */
+const PAGE = { projects: ["project_id-r1", "project_id-moved-1"], covered: "2026-03-20T00:00:00.000Z" };
+const CITED = ["r1", "session_id-r1", "session_id-moved-0"];
+
+/** Pages that have passed or cite some of the rows the formula writes; nothing of them stays queued. */
+function seedPages(db: DatabaseSync): void {
+  for (const projectId of PAGE.projects) {
+    const page = { ...rowFor(db, "knowledge_pages", `page-${projectId}`), project_id: projectId };
+    insert(db, "knowledge_pages", { ...page, covered_through_completed_at: PAGE.covered });
+  }
+  for (const sessionId of CITED) insert(db, "knowledge_page_sources", { page_id: "page", session_id: sessionId });
+  db.exec("DELETE FROM record_changes");
+}
+
+/** Whether a page depends on `row` through the conditional entry `type`, said apart from the SQL of the triggers. */
+function dependedOn(type: string, id: string, row: Row): boolean {
+  if (type === "page_source") return CITED.includes(String(row[id]));
+  return PAGE.projects.includes(String(row.project_id)) && PAGE.covered >= String(row.completed_at);
+}
+
+/**
+ * The queue writes one row event should make, from the formula: owner, input group, or a pointer. The world of these
+ * tests holds no row a pointer names.
+ */
 function expectedOf(
   list: readonly ChangeEntry[],
   primaryKey: string,
@@ -78,20 +101,27 @@ function expectedOf(
   old: Row | null,
   row: Row | null,
 ): Array<{ type: string; id: string; op: string }> {
-  return list.flatMap(({ type, id, columns }) => {
+  return list.flatMap(({ type, id, columns, of, when }) => {
+    const pointed = of ? "delete" : "upsert";
     const writes: Array<{ type: string; id: string; op: string }> = [];
     const add = (value: unknown, op: string) => {
       if (value !== null) writes.push({ type, id: String(value), op });
     };
-    if (columns) {
-      if (operation === "update" && columns.some((column) => old![column] !== row![column])) add(row![id], "input");
+    const changed = !columns || (operation === "update" && columns.some((column) => old![column] !== row![column]));
+    if (when) {
+      const judged = operation === "update" && !changed ? [] : [row, old];
+      for (const each of judged) if (each && dependedOn(type, id, each)) add(each[id], "input");
       return writes;
     }
-    if (operation === "insert") add(row![id], "upsert");
-    if (operation === "delete") add(old![id], id === primaryKey ? "delete" : "upsert");
+    if (columns) {
+      if (changed) add(row![id], "input");
+      return writes;
+    }
+    if (operation === "insert") add(row![id], pointed);
+    if (operation === "delete") add(old![id], id === primaryKey ? "delete" : pointed);
     if (operation === "update") {
-      add(row![id], "upsert");
-      if (old![id] !== row![id]) add(old![id], "upsert");
+      add(row![id], pointed);
+      if (old![id] !== row![id]) add(old![id], pointed);
     }
     return writes;
   });
@@ -108,9 +138,13 @@ describe("record_changes", () => {
     it("queues what the formula says for every write, the latest revision and op in one row per entity", () => {
       const db = database();
       onlyQueueTriggers(db);
+      seedPages(db);
       const info = infoOf(db, table);
       const primaryKey = info.find((column) => column.pk)!.name;
-      const bound = list.reduce((sum, entry) => sum + (entry.id === primaryKey || entry.columns ? 1 : 2), 0);
+      const bound = list.reduce(
+        (sum, entry) => sum + (!entry.when && (entry.id === primaryKey || entry.columns) ? 1 : 2),
+        0,
+      );
       const model = new Map<string, { type: string; id: string; revision: number; op: string }>();
       const stored = () => db.prepare(`SELECT * FROM ${table} WHERE id = 'r1'`).get() as Row | undefined;
 
@@ -146,14 +180,16 @@ describe("record_changes", () => {
         }
         set(primaryKey, "r1");
         for (const column of pointers) {
-          set(column, `moved-${round}`);
+          set(column, `${column}-moved-${round}`);
           if (!info.find((each) => each.name === column)!.notnull) {
             set(column, null);
             set(column, `back-${round}`);
           }
         }
         for (const column of grouped) {
-          const value = column === "status" ? "paused" : column.endsWith("_at") ? LATER : `group-${round}`;
+          const text = column.endsWith("_at") ? LATER : `group-${round}`;
+          const isNumber = info.find((each) => each.name === column)!.type === "INTEGER";
+          const value = isNumber ? round : column === "status" ? "paused" : text;
           set(column, value);
           set(column, value);
           if (!info.find((each) => each.name === column)!.notnull) {
@@ -175,14 +211,50 @@ describe("record_changes", () => {
         return !info.notnull;
       });
       for (const column of nullable) {
+        db.exec("DELETE FROM record_changes");
         const before = counterOf(db);
-        insert(db, table, { ...rowFor(db, table, "n1"), [column]: null });
+        const row = { ...rowFor(db, table, "n1"), [column]: null };
+        insert(db, table, row);
         expect(counterOf(db)).toBe(before + 1);
+        const others = list.filter((entry) => entry.id !== column);
+        expect(queueOf(db).map(({ type, id }) => ({ type, id }))).toEqual(
+          expectedOf(others, "id", "insert", null, row).map(({ type, id }) => ({ type, id })),
+        );
       }
-      expect(queueOf(db)).toEqual([]);
+      const unnamed = new Set<unknown>(list.filter((entry) => nullable.includes(entry.id)).map((entry) => entry.type));
+      expect(queueOf(db).filter((row) => unnamed.has(row.type))).toEqual([]);
       db.close();
     });
   });
+
+  it.each([
+    { type: "knowledge", of: "knowledge", table: "knowledge_feedback", column: "knowledge_id", own: ["feedback"] },
+    { type: "page_project", of: "projects", table: "sessions", column: "project_id", own: ["session"] },
+    { type: "knowledge_page", of: "knowledge_pages", table: "knowledge_page_versions", column: "page_id", own: [] },
+  ])(
+    "queues a deleted $type as gone, whether it or its row in $table goes first",
+    ({ type, of, table, column, own }) => {
+      for (const order of [
+        [of, table],
+        [table, of],
+      ]) {
+        const db = database();
+        onlyQueueTriggers(db);
+        insert(db, of, rowFor(db, of, "r1"));
+        insert(db, table, { ...rowFor(db, table, "p1"), [column]: "r1" });
+        expect(queueOf(db)).toEqual(
+          expect.arrayContaining([expect.objectContaining({ type, id: "r1", op: "upsert" })]),
+        );
+        for (const each of order) db.exec(`DELETE FROM ${each}`);
+        const queue = queueOf(db).map((row) => `${String(row.type)} ${String(row.id)} ${String(row.op)}`);
+        expect({ order, queue }).toEqual({
+          order,
+          queue: [`${type} r1 delete`, ...own.map((each) => `${each} p1 delete`)].sort(),
+        });
+        db.close();
+      }
+    },
+  );
 
   it("queues cascaded, nulled, upserted and multi-row writes, one counter step for each row", () => {
     const db = database();
@@ -219,14 +291,17 @@ describe("record_changes", () => {
     db.exec("DELETE FROM record_changes");
     session("s3");
     expect(counterOf(db)).toBe(before + 1);
-    expect(queueOf(db)).toEqual([{ type: "session", id: "s3", revision: before + 1, op: "upsert" }]);
+    expect(queueOf(db)).toEqual([
+      { type: "page_project", id: "p1", revision: before + 1, op: "upsert" },
+      { type: "session", id: "s3", revision: before + 1, op: "upsert" },
+    ]);
     expect(db.prepare("SELECT walk_seq FROM sessions WHERE id = 's3'").get()).toMatchObject({ walk_seq: before + 1 });
 
     db.exec("DELETE FROM record_changes");
     const start = counterOf(db);
     db.exec("UPDATE sessions SET summary = 'Both'");
     expect(counterOf(db)).toBe(start + 3);
-    expect(queueOf(db).map((each) => (each as { id: string }).id)).toEqual(["s1", "s2", "s3"]);
+    expect(queueOf(db).map((each) => (each as { id: string }).id)).toEqual(["p1", "s1", "s2", "s3"]);
 
     // The upsert the product makes: a link recorded again takes the update path, and its input columns do not change.
     const upsertLink = (relation: string) =>
@@ -285,7 +360,10 @@ describe("the upgrade to the change queue", () => {
     expect(queueOf(db)).toEqual([]);
 
     db.exec("UPDATE sessions SET title = 'After' WHERE id = 's2'");
-    expect(queueOf(db)).toEqual([{ type: "session", id: "s2", revision: counter + 1, op: "upsert" }]);
+    expect(queueOf(db)).toEqual([
+      { type: "page_project", id: "p1", revision: counter + 1, op: "upsert" },
+      { type: "session", id: "s2", revision: counter + 1, op: "upsert" },
+    ]);
     db.close();
   });
 });

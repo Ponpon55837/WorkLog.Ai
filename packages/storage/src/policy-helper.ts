@@ -9,6 +9,13 @@ import type {
 } from "@work-intelligence/core";
 import type { ProjectPolicyGate } from "@work-intelligence/project-policy";
 
+const NOT_REGISTERED: PolicyDecision = {
+  allowed: false,
+  projectStatus: "unregistered",
+  canonicalRoot: "",
+  reason: "Project is not registered.",
+};
+
 type Refusing = Pick<PolicyDecision, "projectStatus" | "reason" | "cause">;
 
 export type Refusal<Identity> = Identity &
@@ -22,20 +29,20 @@ export function checkTrackedProjectByRoot(gate: ProjectPolicyGate, projectRoot: 
   return gate.check(projectRoot);
 }
 
+/** Id and folder are two reads: a folder that is another project's by the second one says nothing of the one asked for. */
 export function checkTrackedProjectById(
   gate: ProjectPolicyGate,
   reader: ProjectByIdReader,
   projectId: string,
 ): PolicyDecision {
   const project = reader.getProjectById(projectId);
-  return project
-    ? gate.check(project.rootPath)
-    : {
-        allowed: false,
-        projectStatus: "unregistered",
-        canonicalRoot: "",
-        reason: "Project is not registered.",
-      };
+  return project ? checkTrackedProject(gate, project) : NOT_REGISTERED;
+}
+
+/** `checkTrackedProjectById` of a project the caller's snapshot has read. */
+export function checkTrackedProject(gate: ProjectPolicyGate, project: ProjectRecord): PolicyDecision {
+  const decision = gate.check(project.rootPath);
+  return !decision.project || decision.project.id === project.id ? decision : NOT_REGISTERED;
 }
 
 /**

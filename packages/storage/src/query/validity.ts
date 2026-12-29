@@ -4,6 +4,10 @@
  * `tests/storage/validity.test.ts` checks that each SQL form and its in-memory form agree.
  */
 
+import { LAST_INSTANT } from "@work-intelligence/core";
+import { throughIndex } from "../database-schema.js";
+import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
+
 type StateValue = string | number | null | undefined;
 
 /** A decision still in its Session's summary (`retired_at` is set when a rewrite no longer contains a reviewed one). */
@@ -16,13 +20,14 @@ export function isLiveDecision(row: { retired_at?: StateValue }): boolean {
   return row.retired_at === null || row.retired_at === undefined;
 }
 
-/** A Knowledge confirmation or contradiction that still counts (`reversed_at` is set when a person withdraws it). */
+/**
+ * valid(f) ⟺ f is not withdrawn (`reversed_at`) ∧ its Session is neither voided nor gone. A person's report has no
+ * Session, so only its withdrawal counts.
+ */
 export function LIVE_FEEDBACK_SQL(alias: string): string {
-  return `${alias}.reversed_at IS NULL`;
-}
-
-export function isLiveFeedback(row: { reversed_at?: StateValue }): boolean {
-  return row.reversed_at === null || row.reversed_at === undefined;
+  return `${alias}.reversed_at IS NULL AND (${alias}.session_id IS NULL OR EXISTS (
+    SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "reporting_session")}
+    WHERE reporting_session.id = ${alias}.session_id AND reporting_session.voided_at IS NULL))`;
 }
 
 /** A Session link a person has not removed (`removed_at` is set by an unlink; a later link clears it). */
@@ -46,6 +51,29 @@ export function STARTED_BEFORE_SQL(alias: string): string {
   return `(${alias}.started_at < ? OR ${alias}.completed_at < ?)`;
 }
 
+const LAST_INSTANT_MS = Date.parse(LAST_INSTANT);
+
+/**
+ * The completions of the long Sessions that can overlap a period ending at `end` and completed a day (`T`) or more
+ * after it, per length class. A completion before `end + T` can be of any Session and is read with all the others. From
+ * there on, `c >= end + T` and `s < end` give `c - s > T`; and a class `k < K` holds lengths below `2^(k+1) T`, so
+ * `s < end` gives `c < end + 2^(k+1) T`. No bound where no stored instant is that late, and no window at all where none
+ * is as late as `end + T`.
+ */
+export function longSessionWindows(end: string): { lengthClass: number; from: string; before: string | undefined }[] {
+  const after = (days: number) => {
+    const at = Date.parse(end) + days * LONG_SESSION_SECONDS * 1000;
+    return at > LAST_INSTANT_MS ? undefined : new Date(at).toISOString();
+  };
+  const from = after(1);
+  if (from === undefined) return [];
+  return Array.from({ length: TOP_LENGTH_CLASS + 1 }, (_, lengthClass) => ({
+    lengthClass,
+    from,
+    before: lengthClass === TOP_LENGTH_CLASS ? undefined : after(2 ** (lengthClass + 1)),
+  }));
+}
+
 /**
  * When a Session counts as started, for every range rule: its stored start, unless that is missing or not before its
  * completion, then its completion. A start is stored as read (an import or the time repair can keep one after the
@@ -61,9 +89,5 @@ export function effectiveStart(row: { started_at: string | null; completed_at: s
  * a missing or unreadable verification is `not_supplied`, never `not_run`.
  */
 export function SESSION_VERIFICATION_SQL(alias: string): string {
-  const json = `${alias}.verification_json`;
-  return `CASE CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END
-  WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-  ELSE 'not_supplied' END`;
+  return verificationStateSql(`${alias}.verification_json`);
 }

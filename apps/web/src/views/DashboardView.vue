@@ -46,6 +46,7 @@ const {
   weekReportFailed,
   weekVerification,
   attentionCount,
+  attentionPutAway,
   attentionComplete,
   attentionFailed,
   attentionLoaded,
@@ -88,11 +89,14 @@ const weekDelta = computed(() => {
   return { direction: comparison.direction, text };
 });
 
-const attentionFoot = computed(() =>
-  attentionComplete.value
-    ? t("attention.waitingForYou", { count: attentionCount.value ?? 0 })
-    : t("attention.waitingForYouAtLeast", { count: attentionCount.value ?? 0 }),
-);
+const attentionFoot = computed(() => {
+  const count = attentionCount.value;
+  if (count === undefined) return undefined;
+  if (!attentionComplete.value) return t("attention.waitingForYouIncomplete", { count });
+  return count === 0 && attentionPutAway.value > 0
+    ? t("attention.allSuppressed", { count: attentionPutAway.value })
+    : t("attention.waitingForYou", { count });
+});
 const showFirstRunChecklist = computed(
   () => initialDataReady.value && (dashboard.value.trackedProjects === 0 || dashboard.value.finalizedSessions === 0),
 );

@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   ScanCompleteness,
   SessionVoidImpactResult,
-  SetSessionVoidResult,
   VoidImpactPage,
   VoidImpactReport,
   WorkSessionRecord,
@@ -11,6 +10,7 @@ import { citesSessionsSql } from "./cites-sessions.js";
 import { windowHit } from "./query/scan-window.js";
 import { ReportPresentationError, type ReportPresentationService } from "./report-presentation-service.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
+import type { SessionAdmission } from "./session-record-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface VoidImpactBudget {
@@ -19,9 +19,7 @@ export interface VoidImpactBudget {
 }
 
 export interface VoidImpactDependencies {
-  voidAdmission: (
-    sessionId: string,
-  ) => { projectId: string; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }>;
+  writeAdmission: (sessionId: string) => SessionAdmission;
   getSessionById: (sessionId: string) => WorkSessionRecord | undefined;
   pagesCitingSessions: (projectId: string, sessionIds: ReadonlySet<string>) => VoidImpactPage[];
   /** The check the report presentation makes before it shows a report. */
@@ -74,13 +72,14 @@ export function readSessionVoidImpact(
   budget: VoidImpactBudget = { reportRowBytes: VOID_IMPACT_ROW_BYTES_BUDGET, reportSources: VOID_IMPACT_SOURCE_BUDGET },
 ): SessionVoidImpactResult {
   return runReadTransaction(db, () => {
-    const admission = dependencies.voidAdmission(sessionId);
-    if ("outcome" in admission) return admission;
-    if (admission.voided) {
+    const admission = dependencies.writeAdmission(sessionId);
+    if ("refused" in admission) return admission.refused;
+    if (admission.found.voided) {
       return { outcome: "session_void_updated", duplicate: true, session: dependencies.getSessionById(sessionId)! };
     }
-    const pages = dependencies.pagesCitingSessions(admission.projectId, new Set([sessionId]));
-    const reports = citingReports(db, dependencies.reportBase, admission.projectId, sessionId, budget);
+    const projectId = admission.found.project.id;
+    const pages = dependencies.pagesCitingSessions(projectId, new Set([sessionId]));
+    const reports = citingReports(db, dependencies.reportBase, projectId, sessionId, budget);
     return {
       outcome: "session_void_impact",
       sessionId,
@@ -144,9 +143,10 @@ function citingReports(
   };
 }
 
-function visibleTitle(reportBase: VoidImpactDependencies["reportBase"], summaryId: string): string | undefined {
+/** `headId`: the current version of its group. */
+function visibleTitle(reportBase: VoidImpactDependencies["reportBase"], headId: string): string | undefined {
   try {
-    return reportBase(summaryId).summary.title;
+    return reportBase(headId, new Set([headId])).summary.title;
   } catch (error) {
     if (error instanceof ReportPresentationError) return undefined;
     throw error;

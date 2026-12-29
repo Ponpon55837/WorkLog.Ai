@@ -106,6 +106,9 @@
     "name": "knowledgePages.list"
   },
   {
+    "name": "knowledgePages.cursor"
+  },
+  {
     "name": "knowledgePage.versions",
     "budget": "knowledgePage.versions"
   },
@@ -140,19 +143,10 @@
     "name": "finalizeSession (call)"
   },
   {
-    "name": "finalizeSession (call): late Sessions"
+    "name": "finalizeSession (call): Knowledge that covers the changed files"
   },
   {
-    "name": "finalizeSession (call): Sessions after page positions"
-  },
-  {
-    "name": "finalizeSession (call): project pages"
-  },
-  {
-    "name": "finalizeSession (call): Knowledge to review"
-  },
-  {
-    "name": "finalizeSession (call): Knowledge to review: Sessions since confirmation"
+    "name": "finalizeSession (call): latest change of that Knowledge"
   },
   {
     "name": "finalizeSession (call): related pending items"

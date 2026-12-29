@@ -19,6 +19,14 @@ export async function invalidateActiveQueries(): Promise<void> {
   if (failed) throw failed.state.value.error;
 }
 
+async function retryFailedQueries(): Promise<void> {
+  const pinia = getActivePinia();
+  if (pinia)
+    await useQueryCache(pinia)
+      .invalidateQueries({ status: "error" })
+      .catch(() => undefined);
+}
+
 export function invalidateAgentReadQueries(): void {
   const pinia = getActivePinia();
   if (pinia) {
@@ -28,35 +36,69 @@ export function invalidateAgentReadQueries(): void {
   }
 }
 
+/** The change stream in use; there is one, opened for the whole App. */
+let source: EventSource | undefined;
+/** Writes waiting for the server to announce them, each handed the read the announcement started. */
+const awaitingChange = new Set<(read: Promise<void>) => void>();
+/** Longer than the server's own poll for changes, so a write it announces only by that poll is still waited for. */
+const ANNOUNCEMENT_TIMEOUT_MS = 3_000;
+
+/**
+ * Call before a write, and the returned function after it: the server announces the write and everything is read
+ * again for that, so reading for the write as well would read twice. Answers false when no stream is open or
+ * nothing was announced in time, and the caller then reads for itself.
+ */
+export function expectAnnouncedChange(): () => Promise<boolean> {
+  if (!source || source.readyState !== EventSource.OPEN) return async () => false;
+  let announced: (read: Promise<void>) => void = () => undefined;
+  const read = new Promise<void>((resolve) => (announced = resolve));
+  awaitingChange.add(announced);
+  return async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, ANNOUNCEMENT_TIMEOUT_MS, false)));
+    const inTime = await Promise.race([read.then(() => true), late]);
+    clearTimeout(timer);
+    awaitingChange.delete(announced);
+    return inTime;
+  };
+}
+
 export function startAppRefreshEvents(): () => void {
-  let source: EventSource | undefined;
   let stopped = false;
   /** The stream has failed since it was last open: events may have been missed, and the failure was already told. */
   let interrupted = false;
+  /** Of an interruption: nothing was asked again for it yet. */
+  let missed = false;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   const { client } = useApi();
   const { isApiOffline } = useApiConnection();
 
-  function invalidate(): void {
-    void invalidateActiveQueries().catch(() => undefined);
+  function invalidate(): Promise<void> {
+    return invalidateActiveQueries().catch(() => undefined);
   }
 
   const stopWatchingConnection = watch(isApiOffline, (isOffline, wasOffline) => {
-    if (wasOffline && !isOffline && document.visibilityState === "visible") {
-      invalidate();
-    }
+    if (!wasOffline || isOffline || document.visibilityState !== "visible") return;
+    // One read that never reaches the API turns this on and off by itself. Asking everything again each time would
+    // start the next turn, so past the one catch-up of an interruption only the reads that failed are asked.
+    void (missed ? invalidate() : retryFailedQueries());
+    missed = false;
   });
 
   function onOpen(): void {
     // Coming back from offline already asks everything again, through the watcher above.
     const asksAgain = isApiOffline.value;
+    missed = interrupted && asksAgain;
     updateApiConnection(true);
     if (interrupted && !asksAgain) invalidate();
     interrupted = false;
   }
 
   function onError(): void {
-    if (!interrupted) updateApiConnection(false);
+    if (!interrupted) {
+      updateApiConnection(false);
+      missed = true;
+    }
     interrupted = true;
     // The browser reconnects a dropped stream by itself, but never one that was answered with an error.
     if (source?.readyState !== EventSource.CLOSED) return;
@@ -72,7 +114,9 @@ export function startAppRefreshEvents(): () => void {
     source = client.openChangeStream(
       () => {
         if (document.visibilityState === "visible") {
-          invalidate();
+          const read = invalidate();
+          for (const announced of awaitingChange) announced(read);
+          awaitingChange.clear();
         }
       },
       onOpen,
@@ -86,13 +130,14 @@ export function startAppRefreshEvents(): () => void {
     source?.close();
     source = undefined;
     interrupted = false;
+    missed = false;
   }
 
   function onVisibilityChange(): void {
     if (document.visibilityState === "visible") {
       connect();
       // The stream is closed while hidden, so catch up immediately when the tab returns.
-      invalidate();
+      void invalidate();
       return;
     }
     disconnect();

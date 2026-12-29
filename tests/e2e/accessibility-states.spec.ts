@@ -6,6 +6,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { filterMenu } from "./helpers/filter-menu.js";
 import { LANGUAGE_NAMES, textIn, type Locale, type MessageKey } from "./helpers/i18n.js";
+import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 
 // Unique per module load: a failed test restarts the worker and re-runs beforeAll against the same server, so fixed names would be seeded twice.
 const runId = randomUUID().slice(0, 8);
@@ -190,7 +191,8 @@ for (const locale of locales) {
     test(`has no critical or serious axe violations in the Knowledge editor dialog ${locale} @accessibility`, async ({
       page,
     }) => {
-      await page.goto("/knowledge/list");
+      // The list has pages, and other specs add Knowledge to the same database.
+      await page.goto(`/knowledge/list?q=${encodeURIComponent(knowledgeTitle)}`);
       const row = page.getByTestId("knowledge-row").filter({ hasText: knowledgeTitle }).first();
       await expect(row).toBeVisible();
       await row.getByRole("button", { name: textIn(locale, "knowledge.more") }).click();
@@ -206,11 +208,12 @@ for (const locale of locales) {
       page,
     }) => {
       await page.goto("/projects");
-      const trigger = page.getByRole("button", {
+      const list = page.getByRole("list", { name: textIn(locale, "projects.projectList") });
+      const trigger = list.getByRole("button", {
         name: textIn(locale, "projects.permanentlyDelete", { name: projectName }),
         exact: true,
       });
-      await trigger.click();
+      await (await scrollVirtualListToRow(list, trigger)).click();
       const dialog = page.getByRole("dialog", { name: textIn(locale, "projects.permanentlyDeleteProjectData") });
       await expect(dialog).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} delete-project dialog`);

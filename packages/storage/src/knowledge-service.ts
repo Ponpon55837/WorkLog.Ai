@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
-import { storedKnowledgeSnapshotSchema } from "@work-intelligence/schema";
+import { combineCompleteness, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { advancedAtSql, rankSql, rankSuccessor } from "./version-rank.js";
+import { prepared } from "./prepared-statements.js";
+import { advancedAtSql, rankSuccessor } from "./version-rank.js";
 import type {
-  ProjectDataRow,
-  ProjectDataValue,
   AgentReviewLaterSession,
   FinalizeSessionInput,
   KnowledgeAuditAction,
@@ -16,7 +14,6 @@ import type {
   KnowledgeConventionWithdrawalReason,
   KnowledgeEvidence,
   KnowledgeFeedbackCounts,
-  KnowledgeFeedbackKind,
   KnowledgeHistoryQuery,
   KnowledgeHistoryResult,
   KnowledgeQuery,
@@ -24,86 +21,89 @@ import type {
   KnowledgeCursorQuery,
   KnowledgeCursorResult,
   KnowledgeRecord,
-  KnowledgeReview,
   KnowledgeSkippedResult,
   KnowledgeStaleness,
   KnowledgeWarningCode,
+  PendingCompleteness,
   PolicyDecision,
   ProjectRecord,
   RecordedKnowledgeResult,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkResult,
+  KnowledgeForkQueryResult,
   SetKnowledgeConventionResult,
   UpdatedKnowledgeResult,
   KnowledgeFeedbackWarningCode,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
-import {
-  chargeAppliesTo,
-  classifyAppliesTo,
-  createAppliesToBudget,
-  hasAppliesToSql,
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
-  normalizedAppliesTo,
-  type AppliesToBudget,
-} from "./applies-to-match.js";
-import { DataRevisionCache } from "./data-revision-cache.js";
-import {
-  appliesToBreadthOf,
-  BREADTH_SCAN_LIMIT,
-  breadthWindowOf,
-  broadAppliesToWarning,
-  FOCUSED_SESSION_SQL,
-  isBroadAppliesTo,
-  scanAppliesToBreadth,
-  touchedInWindow,
-  type BreadthWindow,
-} from "./knowledge-breadth.js";
+import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
-import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
-import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
-import { ReadScope } from "./read-scope.js";
-import type { PathContext } from "./search-text.js";
+import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
-  runAfterImmediateTransaction,
-  runImmediateTransaction as runImmediateSqlTransaction,
-} from "./sqlite-transaction.js";
-import { readAuditPage, readChangesPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
+  broadChangesSince,
+  catchUpStaleness,
+  countLaterSessions,
+  laterChanges,
+  newestChanges,
+  readStaleness,
+  shownChanges,
+  type LaterChange,
+  type LaterCount,
+  type StalenessOnce,
+  type StalenessState,
+} from "./knowledge-staleness.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
+import { runAfterImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
+import {
+  readAuditPage,
+  readChangesPage,
+  readFeedbackWithTotals,
+  readHistoryCursorPage,
+} from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
-import { cleanList, knowledgeColumns, parseJson, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
+import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
+import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
-import { isLiveFeedback, LIVE_FEEDBACK_SQL } from "./query/validity.js";
-import { throughIndex } from "./database-schema.js";
 import {
-  byIdList,
-  idListJson,
-  PROJECT_NAME_SQL,
-  perTrackedProject,
-  perTrackedProjectRow,
-  TRACKED_PROJECT_SQL,
-} from "./query/single-candidate.js";
+  COUNTED_FEEDBACK_SQL,
+  IN_DOUBT_SQL,
+  insertPersonsReport,
+  markedInDoubtIds,
+  parseReportTotals,
+  personsReportTime,
+  recordSessionReport,
+  REPORT_TOTALS_SQL,
+  type ReportTotals,
+} from "./knowledge-feedback.js";
+import { DataRevisionCache } from "./data-revision-cache.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import { admitting, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
-  warnings: string[];
-  /** The id and the code of each warning, in the order of `warnings`. */
+  /** Each id not recorded as sent, with the code that says which list holds it. */
   warningItems: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   counts?: KnowledgeFeedbackCounts;
 }
 
+/** How Knowledge ids a Session named stand: reported by it since (withdrawn or not), or not in its project. */
+export interface NamedKnowledge {
+  readonly done: ReadonlySet<string>;
+  readonly blocked: ReadonlyMap<string, "not_found">;
+}
+
 export interface WithdrawnConfirmation {
-  knowledge: KnowledgeRecord;
   withdrawn: boolean;
 }
 
 export interface KnowledgeServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  getProjectById(projectId: string): ProjectRecord | undefined;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
   searchKnowledgeByCursor(options: KnowledgeCursorQuery): KnowledgeCursorQueryResult;
 }
@@ -111,61 +111,20 @@ export interface KnowledgeServiceDependencies {
 export type KnowledgeCursorQueryResult =
   KnowledgeCursorResult | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
-type StalenessSubject = Pick<
-  KnowledgeRecord,
-  "id" | "projectId" | "appliesTo" | "createdAt" | "lastConfirmedAt" | "lastConfirmedSessionId" | "sessionId"
->;
+type StalenessSignals = Pick<KnowledgeRecord, "possiblyStale" | "broadChangesSince">;
 
-export type InDoubtKnowledge = StalenessSubject &
-  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale">;
-
-export interface InDoubtResult {
-  items: InDoubtKnowledge[];
-  available: number;
-  /** Knowledge whose staleness was not computed: the comparison budget ran out. */
-  unchecked: number;
+/** A record with what later work says of it; `completeness` only when that could not be told in full. */
+export interface TrustedKnowledge {
+  knowledge: KnowledgeRecord;
+  completeness?: PendingCompleteness;
 }
 
-type InDoubtRow = Pick<
-  KnowledgeRow,
-  | "id"
-  | "project_id"
-  | "project_name"
-  | "session_id"
-  | "title"
-  | "created_at"
-  | "updated_at"
-  | "applies_to_json"
-  | "last_confirmed_at"
-  | "last_confirmed_session_id"
-  | "review_json"
->;
+type LaterCounts = Pick<KnowledgeStaleness, "sessionCount" | "directSessions" | "areaSessions">;
 
-interface ItemPatterns {
-  patterns: string[];
-}
-
-interface StalenessSignals {
-  possiblyStale?: KnowledgeStaleness;
-  broadChangesSince?: number;
-}
-
-interface LaterChanges {
-  coverage: PatternCoverage[];
-  touched: Set<number>;
-}
-
-interface LaterSplit {
-  focused: number[];
-  direct: ReadonlySet<number>;
-}
-
-interface EvidenceRow {
-  knowledge_id: string;
-  confirmed: number;
-  contradicted: number;
-  last_confirmed_at: string | null;
-  last_contradicted_at: string | null;
+/** The later Sessions of a record, and what a reader is shown of them when that was asked for. */
+export interface LaterSessions {
+  changes: readonly LaterChange[];
+  shown?: { sessions: readonly AgentReviewLaterSession[]; counts: LaterCounts };
 }
 
 interface AppliedKnowledgeRow {
@@ -173,22 +132,12 @@ interface AppliedKnowledgeRow {
   knowledge_id: string;
 }
 
-interface FeedbackTargetRow extends KnowledgeRow {
-  reported_applied: number;
-  reported_contradicted: number;
-}
-
-function inDoubtColumns(projectName: string): string {
-  return `k.id, k.project_id, ${projectName} AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
-  k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
-}
-
-const IN_DOUBT_COLUMNS = inDoubtColumns(PROJECT_NAME_SQL("k"));
-/** The active Knowledge of every tracked project, one seek of the project-and-status index per project. */
-const ACTIVE_TRACKED_FROM = `${perTrackedProject("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'`;
 /** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
 const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
+const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+  FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
+const FORK_RULES_LIMIT = 20;
 /** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
 const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
   WHERE successor.supersedes_id = ${alias}.id AND successor.status = 'active'`;
@@ -278,18 +227,7 @@ export function supersededKnowledge(
   }
 
   // Nothing says which version of a cycle replaced which, so a head on one archives nothing.
-  const cyclic = new Set<string>();
-  const checked = new Set<string>();
-  for (const start of chain.keys()) {
-    const path = new Map<string, number>();
-    let id: string | undefined = start;
-    for (; id !== undefined && !checked.has(id) && !path.has(id); id = previous(id)) path.set(id, path.size);
-    const loop = id === undefined ? undefined : path.get(id);
-    for (const [member, position] of path) {
-      checked.add(member);
-      if (loop !== undefined && position >= loop) cyclic.add(member);
-    }
-  }
+  const cyclic = onCircle(chain.keys(), previous);
   const behind = new Set<string>();
   for (const head of heads) {
     if (cyclic.has(head)) continue;
@@ -352,231 +290,15 @@ function withdrawConvention(
   return true;
 }
 
-/** A confirmation recorded for a Session that finished before the Knowledge existed does not move the baseline back. */
-function stalenessSince(knowledge: StalenessSubject): string {
-  return knowledge.lastConfirmedAt && knowledge.lastConfirmedAt > knowledge.createdAt
-    ? knowledge.lastConfirmedAt
-    : knowledge.createdAt;
-}
-
-function itemPatterns(knowledge: StalenessSubject, contexts: PathContext[], budget: AppliesToBudget): ItemPatterns {
-  const patterns = [
-    ...new Set(normalizedAppliesTo(knowledge.appliesTo, contexts, budget).map((entry) => entry.pattern)),
-  ];
-  return { patterns };
-}
-
-function lowerBound(values: Int32Array, target: number): number {
-  let low = 0;
-  let high = values.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (values[middle]! >= target) {
-      high = middle;
-    } else {
-      low = middle + 1;
-    }
-  }
-  return low;
-}
-
-function laterChanges(
-  knowledge: StalenessSubject,
-  patterns: readonly string[],
-  later: LaterChangeIndex,
-  budget: AppliesToBudget,
-): LaterChanges | undefined {
-  const start = later.firstAfter(stalenessSince(knowledge));
-  const coverage: PatternCoverage[] = [];
-  for (const pattern of patterns) {
-    const covered = later.coverage(pattern, budget);
-    if (!covered) return undefined;
-    coverage.push(covered);
-  }
-  const touched = new Set<number>();
-  for (const { sessions } of coverage) {
-    const from = lowerBound(sessions, start);
-    if (!chargeAppliesTo(budget, sessions.length - from + 1)) return undefined;
-    for (let at = from; at < sessions.length; at += 1) {
-      touched.add(sessions[at]!);
-    }
-  }
-  for (const id of [knowledge.sessionId, knowledge.lastConfirmedSessionId]) {
-    const excludedIndex = id ? later.indexOfSession(id) : undefined;
-    if (excludedIndex !== undefined) touched.delete(excludedIndex);
-  }
-  return { coverage, touched };
-}
-
-function coveredPaths(
-  later: LaterChangeIndex,
-  sessionIndex: number,
-  coverage: readonly PatternCoverage[],
-  budget: AppliesToBudget,
-): string[] | undefined {
-  const session = later.sessions[sessionIndex]!;
-  if (!chargeAppliesTo(budget, session.files.length * coverage.length + 1)) return undefined;
-  return session.files.filter((_, index) => {
-    const pathId = session.pathIds[index]!;
-    return pathId >= 0 && coverage.some(({ paths: covered }) => covered.has(pathId));
-  });
-}
-
-function coveredBy(coverage: readonly PatternCoverage[]): (pathId: number) => boolean {
-  return (pathId) => coverage.some(({ paths }) => paths.has(pathId));
-}
-
-/** Labels only: `undefined` when the budget ran out, and it never changes what is flagged. */
-function splitLaterSessions(
-  { coverage, touched }: LaterChanges,
-  patterns: readonly string[],
-  text: KnowledgeText,
-  later: LaterChangeIndex,
-  contexts: PathContext[],
-  budget: AppliesToBudget,
-): LaterSplit | undefined {
-  const isCovered = coveredBy(coverage);
-  const focused = [...touched].filter((sessionIndex) => !later.isBroad(sessionIndex));
-  const focusedPaths = new Set<number>();
-  for (const sessionIndex of focused) {
-    const { pathIds } = later.sessions[sessionIndex]!;
-    if (!chargeAppliesTo(budget, pathIds.length * coverage.length + 1)) return undefined;
-    for (const pathId of pathIds) if (pathId >= 0 && isCovered(pathId)) focusedPaths.add(pathId);
-  }
-  const plain: string[] = [];
-  for (const pattern of patterns) {
-    const isGlob = classifyAppliesTo(pattern, budget);
-    if (isGlob === undefined || !chargeAppliesTo(budget, pattern.length + 1)) return undefined;
-    if (!isGlob) plain.push(pattern);
-  }
-  const mentions = mentionSetOf(text, plain, contexts, budget);
-  if (!mentions) return undefined;
-  const pathIds = [...focusedPaths];
-  const flags = directFlags(
-    mentions,
-    pathIds.map((pathId) => later.pathOf(pathId)),
-    true,
-    budget,
-  );
-  if (!flags) return undefined;
-  const directPaths = new Set(pathIds.filter((_, index) => flags[index]));
-  const direct = new Set<number>();
-  for (const sessionIndex of focused) {
-    if (later.sessions[sessionIndex]!.pathIds.some((pathId) => directPaths.has(pathId))) direct.add(sessionIndex);
-  }
-  return { focused, direct };
-}
-
-/** "unchecked" when the budget ran out: a partial comparison can neither prove nor rule out staleness. */
-function knowledgeStaleness(
-  knowledge: StalenessSubject,
-  { patterns }: ItemPatterns,
-  later: LaterChangeIndex,
-  window: BreadthWindow,
-  budget: AppliesToBudget,
-): StalenessSignals | "unchecked" | undefined {
-  if (budget.exhausted) {
-    return "unchecked";
-  }
-  if (patterns.length === 0) {
-    return undefined;
-  }
-  const changes = laterChanges(knowledge, patterns, later, budget);
-  if (!changes) return "unchecked";
-  const { coverage, touched } = changes;
-  let broadSessions = 0;
-  let focusedTouched = 0;
-  let firstIndex = Number.POSITIVE_INFINITY;
-  for (const sessionIndex of touched) {
-    if (later.isBroad(sessionIndex)) {
-      broadSessions += 1;
-    } else {
-      focusedTouched += 1;
-      if (sessionIndex < firstIndex) {
-        firstIndex = sessionIndex;
-      }
-    }
-  }
-  const broadChangesSince = broadSessions > 0 ? { broadChangesSince: broadSessions } : {};
-  if (focusedTouched === 0) {
-    return broadSessions > 0 ? broadChangesSince : undefined;
-  }
-  const session = later.sessions[firstIndex]!;
-  const paths = coveredPaths(later, firstIndex, coverage, budget);
-  if (!paths) return "unchecked";
-  const windowTouched = touchedInWindow(later, coverage, window, budget);
-  if (windowTouched === undefined) return "unchecked";
-  const appliesToBreadth = appliesToBreadthOf(windowTouched, window.sessions);
+function countsOf({ sessions, direct }: LaterCount): LaterCounts {
   return {
-    possiblyStale: {
-      sessionId: session.id,
-      sessionTitle: session.title,
-      completedAt: session.completedAt,
-      paths: paths.slice(0, 5),
-      sessionCount: focusedTouched,
-      reason: isBroadAppliesTo(windowTouched, window.sessions) ? "broad_applies_to" : "applies_to_changed",
-      ...(appliesToBreadth ? { appliesToBreadth } : {}),
-    },
-    ...broadChangesSince,
+    sessionCount: sessions,
+    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: sessions - direct }),
   };
-}
-
-function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    projectName: row.project_name ?? undefined,
-    ...(row.session_id ? { sessionId: row.session_id } : {}),
-    title: row.title,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    appliesTo: parseJson<string[]>(row.applies_to_json ?? null, []),
-    ...(row.last_confirmed_at ? { lastConfirmedAt: row.last_confirmed_at } : {}),
-    ...(row.last_confirmed_session_id ? { lastConfirmedSessionId: row.last_confirmed_session_id } : {}),
-    ...(row.review_json
-      ? { review: parseJson<KnowledgeReview>(row.review_json, { reason: "contradicted", at: "" }) }
-      : {}),
-  };
-}
-
-function groupByProject<T extends { projectId: string }>(items: readonly T[]): Map<string, T[]> {
-  const byProject = new Map<string, T[]>();
-  for (const item of items) {
-    const group = byProject.get(item.projectId);
-    if (group) group.push(item);
-    else byProject.set(item.projectId, [item]);
-  }
-  return byProject;
-}
-
-function inDoubtWith(
-  candidate: InDoubtKnowledge,
-  staleness: StalenessSignals | "unchecked" | undefined,
-): InDoubtKnowledge | undefined {
-  const possiblyStale = staleness && staleness !== "unchecked" ? staleness.possiblyStale : undefined;
-  if (!candidate.review && !possiblyStale) return undefined;
-  return possiblyStale ? { ...candidate, possiblyStale } : candidate;
-}
-
-const STALENESS_CACHE_KEYS = 512;
-
-const LATER_INDEXES = Symbol("later change indexes");
-
-type LaterIndexLoader = (
-  projectId: string,
-  since: string,
-  contexts: PathContext[],
-  history: AppliesToBudget,
-) => LaterChangeIndex | undefined;
-
-interface SharedLaterIndex {
-  revision: string;
-  since: string;
-  history: AppliesToBudget;
-  index: LaterChangeIndex;
 }
 
 interface KnowledgeAuditInput {
+  id?: string;
   knowledge: KnowledgeRecord;
   before?: KnowledgeRecord;
   action: KnowledgeAuditAction;
@@ -586,7 +308,7 @@ interface KnowledgeAuditInput {
 
 function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
   const audit: KnowledgeAuditRecord = {
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     knowledgeId: input.knowledge.id,
     projectId: input.knowledge.projectId,
     action: input.action,
@@ -595,7 +317,8 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     changedFields: [...new Set(input.changedFields)],
     occurredAt: input.occurredAt,
   };
-  db.prepare(
+  prepared(
+    db,
     `INSERT INTO knowledge_audit (
        id, knowledge_id, project_id, action, before_json, after_json,
        changed_fields_json, occurred_at, sequence
@@ -622,192 +345,149 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
 }
 
 function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow | undefined {
-  return db
-    .prepare(
-      `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
+  return prepared(
+    db,
+    `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
        WHERE k.id = ?`,
-    )
-    .get(knowledgeId) as KnowledgeRow | undefined;
+  ).get(knowledgeId) as KnowledgeRow | undefined;
 }
-
-const priorConfirmationSchema = storedKnowledgeSnapshotSchema.pick({
-  lastConfirmedAt: true,
-  lastConfirmedSessionId: true,
-  review: true,
-});
-/** What an audit row's `before_json` says of the confirmation before the change. */
-export type PriorConfirmation = Pick<KnowledgeRecord, "lastConfirmedAt" | "lastConfirmedSessionId" | "review">;
 
 /**
- * prior(t) = the confirmation fields of t ⟺ t is a stored Knowledge snapshot in those fields; undefined otherwise.
- *
- * A file can carry any JSON here. It is read once, by this function, so the plan of an import and its writes cannot
- * read it differently; a text that is no snapshot says nothing of the state before, and the confirmation stays.
+ * A record with a convention mark is not in doubt: every write that can add or bring back a contradiction, or take away
+ * what settled one, calls this. The mark is this computer's own, so no version moves.
  */
-function priorConfirmation(beforeJson: ProjectDataValue | undefined): PriorConfirmation | undefined {
-  if (typeof beforeJson !== "string") return undefined;
-  return priorConfirmationSchema.safeParse(parseJson<unknown>(beforeJson, null)).data;
+export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): void {
+  for (const id of markedInDoubtIds(db, knowledgeIds)) {
+    const before = toKnowledge(knowledgeRowById(db, id)!);
+    const after = { ...before };
+    withdrawConvention(after, "needs_review", "system", at);
+    writeConventionMark(db, after);
+    insertKnowledgeAuditRow(db, {
+      knowledge: after,
+      before,
+      action: "updated",
+      changedFields: ["convention"],
+      occurredAt: at,
+    });
+  }
 }
 
-/** Puts back the confirmation state a manual confirmation's audit row recorded before it, and audits the change. */
-function revertConfirmation(
-  db: DatabaseSync,
+function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): void {
+  db.prepare("UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ?").run(
+    record.conventionConfirmedAt ?? null,
+    record.conventionWithdrawal ? JSON.stringify(record.conventionWithdrawal) : null,
+    record.id,
+  );
+}
+
+/** A record's evidence from the totals of its reports; none while no report counts. */
+function evidenceOf(
+  { lastConfirmedAt }: Pick<KnowledgeRecord, "lastConfirmedAt">,
+  { confirmed, contradicted, lastContradictedAt }: ReportTotals,
+): KnowledgeEvidence | undefined {
+  if (confirmed + contradicted === 0) return undefined;
+  return {
+    confirmed,
+    contradicted,
+    ...(lastConfirmedAt ? { lastConfirmedAt } : {}),
+    ...(lastContradictedAt ? { lastContradictedAt } : {}),
+  };
+}
+
+type SanitizedKnowledge = ReturnType<typeof sanitizedKnowledge>;
+
+/** The content of a record request, cleaned and masked as it is stored. */
+function sanitizedKnowledge(input: RecordKnowledgeInput) {
+  return redactFields({
+    title: input.title.trim(),
+    body: input.body.trim(),
+    tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
+    references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
+    appliesTo: cleanList(input.appliesTo),
+  });
+}
+
+/** The fields an edit can change, as an audit names them. */
+const EDITED_FIELDS = ["kind", "title", "body", "tags", "references", "status", "appliesTo"] as const;
+
+/** The record with the edit in it, both masked; `before` is the stored one, masked. */
+function editedKnowledge(
   current: KnowledgeRecord,
-  before: PriorConfirmation,
+  input: UpdateKnowledgeInput,
   updatedAt: string,
-  projectUpdatedAt = updatedAt,
-): KnowledgeRecord {
-  const projectId = current.projectId;
-  const baselineSession = before.lastConfirmedSessionId
-    ? db
-        .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
-        .get(before.lastConfirmedSessionId, projectId)
-    : undefined;
-  const next: KnowledgeRecord = { ...current };
-  delete next.lastConfirmedAt;
-  delete next.lastConfirmedSessionId;
-  // A Session's confirmation comes back only with its Session: its time alone would read as a manual confirmation.
-  if (before.lastConfirmedAt && (!before.lastConfirmedSessionId || baselineSession)) {
-    next.lastConfirmedAt = before.lastConfirmedAt;
-  }
-  if (baselineSession) next.lastConfirmedSessionId = before.lastConfirmedSessionId;
-  if (!current.review && before.review) next.review = before.review;
-  const conventionWithdrawn =
-    !current.review && next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
-  const written = db
-    .prepare(
-      `UPDATE knowledge SET updated_at = ${advancedAtSql("knowledge", "@now")}, last_confirmed_at = ?,
-         last_confirmed_session_id = ?, review_json = ?, convention_confirmed_at = ?, convention_withdrawal_json = ?
-       WHERE id = ? AND project_id = ? RETURNING updated_at`,
-    )
-    .get(
-      { now: updatedAt },
-      next.lastConfirmedAt ?? null,
-      next.lastConfirmedSessionId ?? null,
-      next.review ? JSON.stringify(next.review) : null,
-      next.conventionConfirmedAt ?? null,
-      next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-      current.id,
-      projectId,
-    ) as { updated_at: string };
-  next.updatedAt = written.updated_at;
-  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(projectUpdatedAt, projectId);
-  insertKnowledgeAuditRow(db, {
-    knowledge: next,
-    before: current,
-    action: "updated",
-    changedFields: [
-      "lastConfirmedAt",
-      ...(!current.review && next.review ? ["review"] : []),
-      ...(conventionWithdrawn ? ["convention"] : []),
-    ],
-    occurredAt: updatedAt,
+): { next: KnowledgeRecord; before: KnowledgeRecord; redactions: ReturnType<typeof combineRedactionSummaries> } {
+  const currentSanitized = redactFields({
+    title: current.title,
+    body: current.body,
+    tags: current.tags,
+    references: current.references,
+    appliesTo: current.appliesTo,
   });
-  return next;
-}
-
-/** The rows an import writes, by ID, with every column: laid over the stored ones. */
-export interface PlannedConfirmationRows {
-  knowledge: ReadonlyMap<string, ProjectDataRow>;
-  feedback: ReadonlyMap<string, ProjectDataRow>;
-  audit: ReadonlyMap<string, ProjectDataRow>;
-}
-
-/** The columns the withdrawn-confirmation rule reads of a Knowledge row and of a report on it. */
-type ConfirmationSubject = Partial<Record<"id" | "last_confirmed_at" | "last_confirmed_session_id", ProjectDataValue>>;
-type ConfirmationReport = Partial<
-  Record<"id" | "knowledge_id" | "kind" | "occurred_at" | "reversed_at", ProjectDataValue>
->;
-
-/**
- * A Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on the other
- * computer. Such a row goes back to its state before that confirmation, as a withdrawal does: answered here, per ID,
- * with that state, over the rows as the import will leave them.
- */
-export function reversedConfirmations(
-  db: DatabaseSync,
-  knowledgeIds: readonly string[],
-  planned: PlannedConfirmationRows,
-): Array<{ id: string; before: PriorConfirmation }> {
-  if (knowledgeIds.length === 0) return [];
-  const ids = [...new Set(knowledgeIds)].sort();
-  const json = JSON.stringify(ids);
-  const byId = <T extends { id?: ProjectDataValue }>(rows: T[]) => new Map(rows.map((row) => [String(row.id), row]));
-  const stored = byId(
-    db
-      .prepare(
-        `SELECT k.id, k.last_confirmed_at, k.last_confirmed_session_id
-         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
-      )
-      .all(json) as ConfirmationSubject[],
-  );
-  const feedback = byId<ConfirmationReport>(
-    db
-      .prepare(
-        `SELECT f.id, f.knowledge_id, f.kind, f.occurred_at, f.reversed_at FROM json_each(?) ids
-         CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value`,
-      )
-      .all(json) as ConfirmationReport[],
-  );
-  for (const [id, row] of planned.feedback) feedback.set(id, row);
-  const byKnowledge = new Map<string, ConfirmationReport[]>();
-  for (const row of feedback.values()) {
-    const list = byKnowledge.get(String(row.knowledge_id));
-    if (list) list.push(row);
-    else byKnowledge.set(String(row.knowledge_id), [row]);
-  }
-  const storedBefore = db.prepare("SELECT before_json FROM knowledge_audit WHERE id = ?");
-  const beforeOf = (id: string) =>
-    (planned.audit.get(id) ?? (storedBefore.get(id) as ProjectDataRow | undefined))?.before_json;
-
-  return ids.flatMap((id) => {
-    const current = planned.knowledge.get(id) ?? stored.get(id);
-    if (!current || typeof current.last_confirmed_session_id === "string") return [];
-    const reports = byKnowledge.get(id) ?? [];
-    const withdrawn = reports
-      .filter(
-        (report) =>
-          report.kind === "manual_confirm" &&
-          !isLiveFeedback(report) &&
-          report.occurred_at === current.last_confirmed_at &&
-          !reports.some(
-            (later) =>
-              later.kind !== "contradicted" &&
-              isLiveFeedback(later) &&
-              String(later.occurred_at) >= String(report.occurred_at),
-          ),
-      )
-      .map((report) => priorConfirmation(beforeOf(String(report.id))))
-      .find((before) => before !== undefined);
-    return withdrawn === undefined ? [] : [{ id, before: withdrawn }];
+  const inputSanitized = redactFields({
+    title: input.title?.trim(),
+    body: input.body?.trim(),
+    tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
+    references: input.references?.map((reference) => reference.trim()).filter(Boolean),
+    appliesTo: input.appliesTo ? cleanList(input.appliesTo) : undefined,
   });
+  const redactions = combineRedactionSummaries(currentSanitized.redactions, inputSanitized.redactions);
+  const before = { ...current, ...currentSanitized.value };
+  const next: KnowledgeRecord = {
+    ...before,
+    kind: input.kind ?? current.kind,
+    title: inputSanitized.value.title || before.title,
+    body: inputSanitized.value.body || before.body,
+    tags: input.tags ? [...new Set(inputSanitized.value.tags ?? [])] : before.tags,
+    references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : before.references,
+    status: input.status ?? current.status,
+    updatedAt,
+    appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : before.appliesTo,
+  };
+  return { next, before, redactions };
 }
 
-/**
- * Puts each planned row back to its state before the withdrawn confirmation. Always automatic, so each is dated by its
- * row alone, as `archiveKnowledge` without a time; the project's own time is this machine's and never compared.
- */
-export function revertConfirmations(
-  db: DatabaseSync,
-  reversed: ReadonlyArray<{ id: string; before: PriorConfirmation }>,
-): void {
-  for (const { id, before } of reversed) {
-    const row = knowledgeRowById(db, id)!;
-    revertConfirmation(db, toKnowledge(row), before, rankSuccessor("knowledge", row), nowIso());
-  }
+/** Ends the convention mark when the edit archives the record, or when an Agent rewrites its text. */
+function withdrawnByEdit(
+  next: KnowledgeRecord,
+  before: KnowledgeRecord,
+  input: UpdateKnowledgeInput,
+  actor: KnowledgeConventionActor,
+): boolean {
+  const textEdited =
+    (input.title !== undefined && next.title !== before.title) ||
+    (input.body !== undefined && next.body !== before.body);
+  const reason: KnowledgeConventionWithdrawalReason | undefined =
+    next.status === "archived" && before.status !== "archived"
+      ? "archived"
+      : actor === "agent" && textEdited
+        ? "agent_edit"
+        : undefined;
+  return reason ? withdrawConvention(next, reason, actor, next.updatedAt) : false;
+}
+
+/** What an audit calls the edit. */
+function actionOf(current: KnowledgeRecord, next: KnowledgeRecord): KnowledgeAuditAction {
+  if (current.status === next.status) return "updated";
+  return next.status === "archived" ? "archived" : "restored";
 }
 
 export class KnowledgeService {
-  private readonly stalenessResults: DataRevisionCache<StalenessSignals | null>;
-  private readonly inDoubtResults: DataRevisionCache<InDoubtResult>;
+  private readonly breadthWindows: BreadthWindows;
+  /**
+   * What `newestChanges` gave for a list of ids. Its rows are derived of the project data alone, so once nothing of
+   * their projects is pending they are a function of the data revision; until then the answer is not kept.
+   */
+  private readonly newestChanges: DataRevisionCache<ReadonlyMap<string, KnowledgeStaleness>>;
 
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgeServiceDependencies,
-    private readonly readScope = new ReadScope(),
+    /** A read-only store writes nothing, so its reads do not catch the path projection up. */
+    private readonly readOnly = false,
+    readScope?: ReadScope,
   ) {
-    this.stalenessResults = new DataRevisionCache(db, STALENESS_CACHE_KEYS);
-    this.inDoubtResults = new DataRevisionCache(db);
+    this.breadthWindows = new BreadthWindows(db, readScope);
+    this.newestChanges = new DataRevisionCache(db);
   }
 
   public applyKnowledgeFeedback(
@@ -816,10 +496,8 @@ export class KnowledgeService {
     completedAt: string,
     input: Pick<FinalizeSessionInput, "appliedKnowledgeIds" | "contradictedKnowledgeIds">,
   ): KnowledgeFeedbackResult {
-    const warnings: string[] = [];
     const warningItems: KnowledgeFeedbackResult["warningItems"] = [];
-    const warn = (id: string, code: KnowledgeFeedbackWarningCode, sentence: string) => {
-      warnings.push(`${id}: ${sentence}`);
+    const warn = (id: string, code: KnowledgeFeedbackWarningCode) => {
       warningItems.push({ id, code });
     };
     const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
@@ -827,7 +505,7 @@ export class KnowledgeService {
       ...[...new Set(input.appliedKnowledgeIds ?? [])]
         .filter((id) => {
           if (contradicted.has(id)) {
-            warn(id, "in_both_lists", "listed as both applied and contradicted; kept as contradicted.");
+            warn(id, "in_both_lists");
             return false;
           }
           return true;
@@ -835,108 +513,99 @@ export class KnowledgeService {
         .map((id) => ({ id, applied: true })),
       ...[...contradicted].map((id) => ({ id, applied: false })),
     ];
-    if (feedback.length === 0) return { warnings, warningItems };
+    if (feedback.length === 0) return { warningItems };
 
-    const rows = this.db
-      .prepare(
-        `SELECT ${knowledgeColumns("k")}, p.name AS project_name,
-           EXISTS (SELECT 1 FROM knowledge_feedback f
-                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'applied'
-                     AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_applied,
-           EXISTS (SELECT 1 FROM knowledge_feedback f
-                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'contradicted'
-                     AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_contradicted
+    const rows = prepared(
+      this.db,
+      `SELECT ${knowledgeColumns("k")}, p.name AS project_name
          FROM json_each(@ids) ids
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = +k.project_id
          WHERE k.project_id = @projectId`,
-      )
-      .all({
-        sessionId,
-        projectId,
-        ids: idListJson(feedback.map(({ id }) => id)),
-      }) as unknown as FeedbackTargetRow[];
+    ).all({ projectId, ids: idListJson(feedback.map(({ id }) => id)) }) as unknown as KnowledgeRow[];
     const rowsById = new Map(rows.map((row) => [row.id, row]));
     const counts: KnowledgeFeedbackCounts = { applied: 0, contradicted: 0 };
     for (const { id, applied } of feedback) {
       const row = rowsById.get(id);
+      const kind = applied ? "applied" : "contradicted";
       if (!row) {
-        warn(id, applied ? "applied_not_found" : "contradicted_not_found", "Knowledge was not found in this project.");
+        warn(id, `${kind}_not_found`);
         continue;
       }
-      counts[applied ? "applied" : "contradicted"] += 1;
-      if (applied ? row.reported_applied : row.reported_contradicted) continue;
-      const before = toKnowledge(row);
-      // A backfilled Session can predate the last confirmation: the feedback is recorded, but the baseline only moves
-      // forward and an older contradiction does not put the Knowledge in doubt; on a tie the confirmation stands.
-      const confirmationMoves = applied && (!before.lastConfirmedAt || completedAt > before.lastConfirmedAt);
-      const reviewClears = applied && before.review !== undefined && completedAt >= before.review.at;
-      const reviewMoves =
-        !applied &&
-        (!before.lastConfirmedAt || completedAt > before.lastConfirmedAt) &&
-        (!before.review || completedAt >= before.review.at);
-      const after: KnowledgeRecord = {
-        ...before,
-        ...(confirmationMoves ? { lastConfirmedAt: completedAt, lastConfirmedSessionId: sessionId } : {}),
-        ...(reviewMoves ? { review: { reason: "contradicted" as const, sessionId, at: completedAt } } : {}),
-      };
-      if (reviewClears) {
-        delete after.review;
+      const auditId = randomUUID();
+      const said = recordSessionReport(this.db, {
+        id: auditId,
+        knowledgeId: id,
+        projectId,
+        sessionId,
+        kind,
+        at: completedAt,
+        now: nowIso(),
+      });
+      if (said === "used") {
+        warn(id, `${kind}_already_corrected`);
+        continue;
       }
-      const conventionWithdrawn = reviewMoves && withdrawConvention(after, "needs_review", "system", completedAt);
-      // A change another machine must see needs a higher rank; a confirmation time past the old rank gives it one.
-      const changed = confirmationMoves || reviewClears || reviewMoves;
-      const written = this.db
-        .prepare(
-          `UPDATE knowledge SET updated_at = CASE
-               WHEN @changed AND NOT COALESCE(@confirmedAt > ${rankSql("knowledge")}, 0)
-               THEN ${advancedAtSql("knowledge", "@now")} ELSE updated_at END,
-             last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
-             convention_confirmed_at = ?, convention_withdrawal_json = ?
-           WHERE id = ? RETURNING updated_at`,
-        )
-        .get(
-          { now: nowIso(), changed: changed ? 1 : 0, confirmedAt: after.lastConfirmedAt ?? null },
-          after.lastConfirmedAt ?? null,
-          after.lastConfirmedSessionId ?? null,
-          after.review ? JSON.stringify(after.review) : null,
-          after.conventionConfirmedAt ?? null,
-          after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-          id,
-        ) as { updated_at: string };
-      after.updatedAt = written.updated_at;
-      const auditId = this.insertKnowledgeAudit({
+      counts[kind] += 1;
+      if (said === "repeated") continue;
+      if (said === "corrected") {
+        warn(id, applied ? "applied_replaced_contradiction" : "contradicted_replaced_application");
+      }
+      const before = toKnowledge(row);
+      const after = toKnowledge(knowledgeRowById(this.db, id)!);
+      const conventionWithdrawn =
+        after.review !== undefined && withdrawConvention(after, "needs_review", "system", completedAt);
+      if (conventionWithdrawn) writeConventionMark(this.db, after);
+      this.insertKnowledgeAudit({
+        id: auditId,
         knowledge: after,
         before,
         action: "updated",
         changedFields: [
-          ...(confirmationMoves ? ["lastConfirmedAt"] : []),
-          ...(reviewClears || reviewMoves ? ["review"] : []),
+          ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
+          ...(isDeepStrictEqual(before.review, after.review) ? [] : ["review"]),
           ...(conventionWithdrawn ? ["convention"] : []),
         ],
         occurredAt: completedAt,
       });
-      this.insertFeedback(auditId, after, applied ? "applied" : "contradicted", completedAt, sessionId);
     }
-    return { warnings, warningItems, counts };
+    return { warningItems, counts };
+  }
+
+  /** One statement for the whole list, none for an empty one. */
+  public namedKnowledge(projectId: string, sessionId: string, ids: readonly string[]): NamedKnowledge {
+    if (ids.length === 0) return { done: new Set(), blocked: new Map() };
+    const rows = this.db
+      .prepare(
+        `SELECT k.id, EXISTS (SELECT 1 FROM knowledge_feedback f
+                              WHERE f.knowledge_id = k.id AND f.session_id = @sessionId) AS reported
+         FROM json_each(@ids) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         WHERE k.project_id = @projectId`,
+      )
+      .all({ projectId, sessionId, ids: idListJson(ids) }) as Array<{ id: string; reported: number }>;
+    const found = new Set(rows.map(({ id }) => id));
+    return {
+      done: new Set(rows.filter(({ reported }) => reported === 1).map(({ id }) => id)),
+      blocked: new Map(ids.filter((id) => !found.has(id)).map((id) => [id, "not_found"])),
+    };
   }
 
   public appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]> {
     const uniqueSessionIds = [...new Set(sessionIds)];
     if (uniqueSessionIds.length === 0) return new Map();
 
-    const rows = this.db
-      .prepare(
-        `SELECT DISTINCT f.session_id, f.knowledge_id
+    const rows = prepared(
+      this.db,
+      `SELECT DISTINCT f.session_id, f.knowledge_id
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
          CROSS JOIN ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} ON f.session_id = +s.id
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
          WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND f.project_id = s.project_id
-           AND f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL("f")} AND k.project_id = f.project_id AND k.status = 'active'
+           AND f.kind = 'applied' AND ${COUNTED_FEEDBACK_SQL("f")} AND k.project_id = f.project_id AND k.status = 'active'
            AND NOT EXISTS (${ACTIVE_SUCCESSOR_SQL("k")})
          ORDER BY f.session_id, f.occurred_at DESC, f.knowledge_id ASC`,
-      )
-      .all(JSON.stringify(uniqueSessionIds)) as unknown as AppliedKnowledgeRow[];
+    ).all(JSON.stringify(uniqueSessionIds)) as unknown as AppliedKnowledgeRow[];
     const knowledgeBySession = new Map<string, string[]>();
     for (const row of rows) {
       const knowledgeIds = knowledgeBySession.get(row.session_id);
@@ -946,521 +615,291 @@ export class KnowledgeService {
     return knowledgeBySession;
   }
 
-  public withKnowledgeTrust(knowledge: KnowledgeRecord): KnowledgeRecord {
-    return this.withKnowledgeTrustMany([knowledge])[0] ?? knowledge;
-  }
-
-  public withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[] {
-    const evidence = this.evidenceFor(items.map((item) => item.id));
-    const staleness = this.stalenessOf(groupByProject(items.filter((item) => item.appliesTo.length > 0)));
+  /**
+   * Each record with its evidence and whether later work put it in doubt, the newest change alone. While that cannot be
+   * told nothing is flagged, and `scans` takes why; without `scans` the caller answers for it otherwise. `staleness` is the
+   * state of the items' projects in the caller's snapshot.
+   */
+  public withKnowledgeTrustMany(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    staleness?: StalenessOnce,
+  ): KnowledgeRecord[] {
+    const forks = forkMarksOf(this.db, items);
+    const evidence = this.evidenceFor(items);
+    const stale = this.staleOf(items, scans, staleness);
     return items.map((item) => {
-      const result = staleness.get(item.id);
+      const possiblyStale = stale.get(item.id);
       const counts = evidence.get(item.id);
+      const forkedWith = forks.get(item.id);
       return {
         ...item,
-        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : (result ?? {})),
+        ...(possiblyStale ? { possiblyStale } : {}),
         ...(counts ? { evidence: counts } : {}),
+        ...(forkedWith ? { forkedWith } : {}),
       };
     });
   }
 
-  /** Active Knowledge of tracked projects that needs a person: a pending review, or Sessions that changed its appliesTo. */
-  public inDoubt(projectId?: string): InDoubtResult {
-    const limits = stalenessUnitLimits();
-    return this.inDoubtResults.get(
-      `${limits.history}:${limits.match}:${projectId ?? "*"}`,
-      () => this.readInDoubt(projectId),
-      (result) => result.unchecked === 0,
+  private staleOf(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    staleness?: StalenessOnce,
+  ): ReadonlyMap<string, KnowledgeStaleness> {
+    const compared = items.filter((item) => item.appliesTo.length > 0);
+    if (compared.length === 0) return new Map();
+    const read = ({ pending, told }: StalenessState): ReadonlyMap<string, KnowledgeStaleness> => {
+      if (pending) scans.push(pending);
+      if (!told) return new Map();
+      const ids = compared.map(({ id }) => id);
+      const changes = () => newestChanges(this.db, ids, this.breadthWindows);
+      return pending ? changes() : this.newestChanges.get(JSON.stringify(ids), changes);
+    };
+    return staleness
+      ? read(staleness())
+      : readStaleness(this.db, [...new Set(compared.map((item) => item.projectId))], read);
+  }
+
+  /** What later work says against a record opened by itself: also how many Sessions, and how direct their changes are. */
+  private stalenessOfOne(knowledge: KnowledgeRecord): Omit<TrustedKnowledge, "knowledge"> & StalenessSignals {
+    if (knowledge.appliesTo.length === 0) return {};
+    const { id, projectId } = knowledge;
+    catchUpStaleness(this.db, this.readOnly);
+    return readStaleness(this.db, [projectId], ({ pending, told }) => {
+      const state = pending ? { completeness: pending } : {};
+      if (!told) return state;
+      const newest = newestChanges(this.db, [id], this.breadthWindows).get(id);
+      const later = countLaterSessions(this.db, id);
+      const broad = broadChangesSince(this.db, id);
+      return {
+        ...state,
+        ...(newest && later ? { possiblyStale: { ...newest, ...countsOf(later) } } : {}),
+        ...(broad > 0 ? { broadChangesSince: broad } : {}),
+      };
+    });
+  }
+
+  /**
+   * With what the records themselves say: its evidence, from `totals` when its reports are read already, and the other
+   * rules that replaced the same item.
+   */
+  private withStanding(knowledge: KnowledgeRecord, totals?: ReportTotals): KnowledgeRecord {
+    const evidence = totals ? evidenceOf(knowledge, totals) : this.evidenceFor([knowledge]).get(knowledge.id);
+    const forkedWith = forkMarksOf(this.db, [knowledge]).get(knowledge.id);
+    return { ...knowledge, ...(evidence ? { evidence } : {}), ...(forkedWith ? { forkedWith } : {}) };
+  }
+
+  /** A record opened by itself. */
+  private withKnowledgeTrust(knowledge: KnowledgeRecord, totals?: ReportTotals): TrustedKnowledge {
+    const { completeness, ...signals } = this.stalenessOfOne(knowledge);
+    return {
+      knowledge: { ...this.withStanding(knowledge, totals), ...signals },
+      ...(completeness ? { completeness } : {}),
+    };
+  }
+
+  /**
+   * The answer of a write: the path projection takes the write in only after the commit, so what later work says is
+   * added then, the newest change alone. A failed read must not fail a committed write; the answer then says it could
+   * not tell.
+   */
+  public trustedOnceCommitted<Answer extends TrustedKnowledge>(answer: Answer): Answer {
+    answer.knowledge = this.withStanding(answer.knowledge);
+    runAfterImmediateTransaction(this.db, () => {
+      const scans: PendingCompleteness[] = [];
+      try {
+        catchUpStaleness(this.db, this.readOnly);
+        const possiblyStale = this.staleOf([answer.knowledge], scans).get(answer.knowledge.id);
+        if (possiblyStale) answer.knowledge.possiblyStale = possiblyStale;
+      } catch {
+        scans.push({ state: "pending", projection: SESSION_PATHS.name, reason: "behind" });
+      }
+      if (scans[0]) answer.completeness = scans[0];
+    });
+    return answer;
+  }
+
+  /**
+   * What later work changed under each stale record of a few, with `shown` Sessions of each in full when that is given.
+   * While it cannot be told there is none, and `scans` takes why. `staleness` as in `withKnowledgeTrustMany`.
+   */
+  public laterSessionsOf(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    staleness: StalenessOnce,
+    shown?: number,
+  ): Map<string, LaterSessions> {
+    const compared = items.filter((item) => item.appliesTo.length > 0);
+    if (compared.length === 0) return new Map();
+    const ids = compared.map((item) => item.id);
+    const { pending, told } = staleness();
+    if (pending) scans.push(pending);
+    if (!told) return new Map();
+    if (shown === undefined) return new Map([...laterChanges(this.db, ids)].map(([id, changes]) => [id, { changes }]));
+    return new Map(
+      [...shownChanges(this.db, ids, shown)].map(([id, { changes, direct, newest }]) => [
+        id,
+        { changes, shown: { sessions: newest, counts: countsOf({ sessions: changes.length, direct }) } },
+      ]),
     );
   }
 
-  public inDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${IN_DOUBT_COLUMNS} FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
-         WHERE k.id = ? AND k.project_id = ? AND k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")}`,
-      )
-      .get(id, projectId) as InDoubtRow | undefined;
-    if (!row) return undefined;
-    const candidate = toInDoubtCandidate(row);
-    const staleness =
-      candidate.appliesTo.length > 0 ? this.stalenessOf(new Map([[projectId, [candidate]]])).get(id) : undefined;
-    return inDoubtWith(candidate, staleness);
-  }
-
-  public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]> {
-    const byProject = groupByProject(items.filter((item) => item.appliesTo.length > 0));
-    const revision = this.readScope.active && byProject.size > 0 ? this.stalenessResults.currentRevision() : undefined;
-    return this.withLaterIndexes(revision, (load) => this.compareLaterSessions(byProject, limit, load)).result;
-  }
-
-  private compareLaterSessions(
-    byProject: Map<string, KnowledgeRecord[]>,
-    limit: number,
-    load: LaterIndexLoader,
-  ): { result: Map<string, AgentReviewLaterSession[]>; complete: boolean } {
-    const result = new Map<string, AgentReviewLaterSession[]>();
-    const limits = stalenessUnitLimits();
-    const history = createAppliesToBudget(limits.history);
-    const budget = createAppliesToBudget(limits.match);
-    const labelBudget = createAppliesToBudget(limits.match);
-    for (const [projectId, group] of byProject) {
-      const project = this.dependencies.getProjectById(projectId);
-      const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
-      const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
-      const later = load(projectId, earliest, contexts, history);
-      if (!later) continue;
-      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
-      later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
-      group.forEach((item, index) => {
-        const { patterns } = prepared[index]!;
-        if (budget.exhausted || patterns.length === 0) return;
-        const changes = laterChanges(item, patterns, later, budget);
-        if (!changes) return;
-        const newest = [...changes.touched]
-          .filter((at) => !later.isBroad(at))
-          .sort((left, right) => right - left)
-          .slice(0, limit);
-        const sessions: AgentReviewLaterSession[] = [];
-        for (const at of newest) {
-          const paths = coveredPaths(later, at, changes.coverage, budget);
-          if (!paths) return;
-          const session = later.sessions[at]!;
-          sessions.push({
-            id: session.id,
-            title: session.title,
-            completedAt: session.completedAt,
-            paths: paths.slice(0, 5),
-          });
-        }
-        const split = splitLaterSessions(changes, patterns, item, later, contexts, labelBudget);
-        if (split) {
-          newest.forEach((at, position) => {
-            sessions[position]!.scope = split.direct.has(at) ? "direct" : "area";
-          });
-        }
-        result.set(item.id, sessions);
-      });
-    }
-    return { result, complete: !history.exhausted && !budget.exhausted && !labelBudget.exhausted };
-  }
-
-  /** Nothing is remembered from a call whose budget ran out: such answers depend on which records shared the budget. */
-  private stalenessOf(byProject: Map<string, StalenessSubject[]>): Map<string, StalenessSignals | "unchecked"> {
-    const limits = stalenessUnitLimits();
-    const keyOf = (id: string): string => `${limits.history}:${limits.match}:${id}`;
-    const items = new Map<string, StalenessSubject>();
-    for (const group of byProject.values()) for (const item of group) items.set(keyOf(item.id), item);
-    const results = this.stalenessResults.getMany([...items.keys()], (missing, revision) => {
-      const byMissingProject = groupByProject(missing.map((key) => items.get(key)!));
-      const computed = this.withLaterIndexes(revision, (load) => this.computeStaleness(byMissingProject, limits, load));
-      const values = new Map<string, StalenessSignals | null>();
-      for (const key of missing) {
-        const result = computed.results.get(items.get(key)!.id);
-        if (result !== "unchecked") values.set(key, result ?? null);
-      }
-      return { values, cacheable: computed.complete };
-    });
-    const staleness = new Map<string, StalenessSignals | "unchecked">();
-    for (const item of items.values()) {
-      const result = results.get(keyOf(item.id));
-      if (result) staleness.set(item.id, result);
-      else if (result === undefined) staleness.set(item.id, "unchecked");
-    }
-    return staleness;
-  }
-
-  private computeStaleness(
-    byProject: Map<string, StalenessSubject[]>,
-    limits: ReturnType<typeof stalenessUnitLimits>,
-    load: LaterIndexLoader,
-  ): {
-    results: Map<string, StalenessSignals | "unchecked">;
-    complete: boolean;
-  } {
-    const staleness = new Map<string, StalenessSignals | "unchecked">();
-    const history = createAppliesToBudget(limits.history);
-    const budget = createAppliesToBudget(limits.match);
-    const labelBudget = createAppliesToBudget(limits.match);
-    for (const [projectId, group] of byProject) {
-      const project = this.dependencies.getProjectById(projectId);
-      const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
-      const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
-      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
-      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
-      const later = load(projectId, earliest, contexts, history);
-      if (!later) {
-        for (const item of group) staleness.set(item.id, "unchecked");
-        continue;
-      }
-      const window = breadthWindowOf(later);
-      later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
-      group.forEach((item, index) => {
-        const result = knowledgeStaleness(item, prepared[index]!, later, window, budget);
-        if (result) {
-          staleness.set(item.id, result);
-        }
-      });
-      this.labelStaleness(group, prepared, staleness, later, contexts, labelBudget);
-    }
-    const complete =
-      !history.exhausted &&
-      !budget.exhausted &&
-      !labelBudget.exhausted &&
-      ![...staleness.values()].includes("unchecked");
-    return { results: staleness, complete };
-  }
-
-  /**
-   * The indexes of the later Sessions a read scope holds are reused: same data revision, and built from a time no later
-   * than the one asked, so it holds every Session a fresh one would, and each Knowledge still compares from its own
-   * time. A built index keeps the history budget of the call that built it. An answer that reused one and ran out of
-   * any budget is computed again with none reused, so only complete answers can differ from building every time.
-   */
-  private withLaterIndexes<T extends { complete: boolean }>(
-    revision: string | undefined,
-    compute: (load: LaterIndexLoader) => T,
-  ): T {
-    const fresh: LaterIndexLoader = (projectId, since, contexts, history) =>
-      this.loadLaterSessions(projectId, since, contexts, history);
-    const shared = revision === undefined ? undefined : this.readScope.mapOf<SharedLaterIndex>(LATER_INDEXES);
-    if (!shared) return compute(fresh);
-    const reused: AppliesToBudget[] = [];
-    const answer = compute((projectId, since, contexts, history) => {
-      const held = shared.get(projectId);
-      if (
-        held &&
-        held.revision === revision &&
-        held.since <= since &&
-        held.history.limit === history.limit &&
-        !held.history.exhausted
-      ) {
-        reused.push(held.history);
-        return held.index;
-      }
-      // Dropped before the next is built, so two of one project are never held at once.
-      shared.delete(projectId);
-      const index = fresh(projectId, since, contexts, history);
-      if (index) shared.set(projectId, { revision: revision!, since, history, index });
-      return index;
-    });
-    if (reused.length === 0 || (answer.complete && !reused.some((history) => history.exhausted))) return answer;
-    return compute(fresh);
-  }
-
-  /** Adds the direct and area counts to what is already flagged; the flags themselves are never touched. */
-  private labelStaleness(
-    group: readonly StalenessSubject[],
-    prepared: readonly ItemPatterns[],
-    staleness: Map<string, StalenessSignals | "unchecked">,
-    later: LaterChangeIndex,
-    contexts: PathContext[],
-    budget: AppliesToBudget,
-  ): void {
-    const flagged = group.filter((item) => {
-      const signals = staleness.get(item.id);
-      return signals !== undefined && signals !== "unchecked" && signals.possiblyStale !== undefined;
-    });
-    if (flagged.length === 0) return;
-    const texts = new Map<string, KnowledgeText>();
-    for (const row of knowledgeTextRows(
-      this.db,
-      flagged.map((item) => item.id),
-    ))
-      texts.set(row.id, row);
-    group.forEach((item, index) => {
-      const signals = staleness.get(item.id);
-      const text = texts.get(item.id);
-      if (!signals || signals === "unchecked" || !signals.possiblyStale || !text) return;
-      const changes = laterChanges(item, prepared[index]!.patterns, later, budget);
-      const split = changes && splitLaterSessions(changes, prepared[index]!.patterns, text, later, contexts, budget);
-      if (!split) return;
-      staleness.set(item.id, {
-        ...signals,
-        possiblyStale: {
-          ...signals.possiblyStale,
-          directSessions: split.direct.size,
-          areaSessions: split.focused.length - split.direct.size,
-        },
-      });
-    });
-  }
-
-  /**
-   * One project is checked once and read as one table, its active Knowledge by their index and then sorted (the read
-   * has no LIMIT, so an index order would save nothing); a joined `projects` was read first or per row as the planner
-   * statistics decided (docs/architecture.md, "資料庫沒有規劃器統計").
-   */
-  private inDoubtRowsOf(projectId: string): { available: number; rows: InDoubtRow[] } {
-    const project = this.db.prepare("SELECT name FROM projects WHERE id = ? AND status = 'tracked'").get(projectId) as
-      { name: string } | undefined;
-    if (!project) return { available: 0, rows: [] };
-    const { available } = this.db
-      .prepare(
-        `SELECT COUNT(*) AS available FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active'`,
-      )
-      .get(projectId) as { available: number };
-    const rows = this.db
-      .prepare(
-        `SELECT ${inDoubtColumns("?")} FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND (${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL)
-         ORDER BY k.created_at ASC, k.id ASC`,
-      )
-      .all(project.name, projectId) as InDoubtRow[];
-    return { available, rows };
-  }
-
-  private inDoubtRowsAcross(): { available: number; rows: InDoubtRow[] } {
-    const { available } = this.db.prepare(`SELECT COUNT(*) AS available FROM ${ACTIVE_TRACKED_FROM}`).get() as {
-      available: number;
-    };
-    const rows = this.db
-      .prepare(
-        `SELECT ${inDoubtColumns("tracked_project.name")}
-         FROM ${perTrackedProjectRow("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'
-         WHERE ${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL
-         ORDER BY k.created_at ASC, k.id ASC`,
-      )
-      .all() as InDoubtRow[];
-    return { available, rows };
-  }
-
-  private readInDoubt(projectId: string | undefined): InDoubtResult {
-    const { available, rows } = projectId ? this.inDoubtRowsOf(projectId) : this.inDoubtRowsAcross();
-    const candidates = rows.map(toInDoubtCandidate);
-    // Through the per-item cache, so a page of these items in the same request reads its staleness from here.
-    const results = this.stalenessOf(groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)));
-    const items: InDoubtKnowledge[] = [];
-    let unchecked = 0;
-    for (const candidate of candidates) {
-      const staleness = results.get(candidate.id);
-      if (staleness === "unchecked") {
-        unchecked += 1;
-      }
-      const item = inDoubtWith(candidate, staleness);
-      if (item) items.push(item);
-    }
-    return { items, available, unchecked };
-  }
-
-  /**
-   * Live confirmations and contradictions of each listed Knowledge: one range of the feedback index per ID, in list
-   * order. With `IN (...)` and statistics of different ages on the table, the planner scanned all feedback and grouped
-   * it in a temporary B-tree.
-   */
-  public evidenceFor(knowledgeIds: readonly string[]): Map<string, KnowledgeEvidence> {
+  /** The evidence of each listed Knowledge that has any: one range of the feedback index per ID. */
+  private evidenceFor(items: readonly KnowledgeRecord[]): Map<string, KnowledgeEvidence> {
     const evidence = new Map<string, KnowledgeEvidence>();
-    if (knowledgeIds.length === 0) {
-      return evidence;
-    }
-    const rows = this.db
-      .prepare(
-        `SELECT knowledge_id,
-                SUM(kind <> 'contradicted') AS confirmed,
-                SUM(kind = 'contradicted') AS contradicted,
-                MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
-                MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
-         WHERE ${LIVE_FEEDBACK_SQL("f")}
-         GROUP BY f.knowledge_id`,
-      )
-      .all(JSON.stringify([...new Set(knowledgeIds)])) as unknown as EvidenceRow[];
-    for (const row of rows) {
-      evidence.set(row.knowledge_id, {
-        confirmed: row.confirmed,
-        contradicted: row.contradicted,
-        ...(row.last_confirmed_at ? { lastConfirmedAt: row.last_confirmed_at } : {}),
-        ...(row.last_contradicted_at ? { lastContradictedAt: row.last_contradicted_at } : {}),
-      });
+    if (items.length === 0) return evidence;
+    const records = new Map(items.map((item) => [item.id, item]));
+    const rows = prepared(
+      this.db,
+      `SELECT ids.value AS knowledge_id, ${REPORT_TOTALS_SQL("ids.value")} AS totals
+         FROM json_each(?) AS ids
+         WHERE EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "any_report")}
+                       WHERE any_report.knowledge_id = ids.value)`,
+    ).all(idListJson([...records.keys()])) as Array<{ knowledge_id: string; totals: string }>;
+    for (const { knowledge_id: id, totals } of rows) {
+      const counted = evidenceOf(records.get(id)!, parseReportTotals(totals));
+      if (counted) evidence.set(id, counted);
     }
     return evidence;
   }
 
-  /**
-   * The project's live Sessions completed after `since`, and its newest `BREADTH_SCAN_LIMIT` focused ones, oldest first.
-   * Both sets lie at or after the older of `since` and the oldest of those focused Sessions (`floor`), so the walk is one
-   * range of the project's live-Session index from there: its cost is the Sessions after that bound, not the project's
-   * history. The two conditions only filter that range (the hint leaves the walk one index): as an `OR` of two ranges,
-   * the planner statistics chose between reading every live Session of the project and a `MULTI-INDEX OR` that sorted
-   * every match with its changed files (docs/architecture.md, "資料庫沒有規劃器統計"). Read one row at a time: one .all()
-   * of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB.
-   */
-  private loadLaterSessions(
-    projectId: string,
-    since: string,
-    contexts: PathContext[],
-    history: AppliesToBudget,
-  ): LaterChangeIndex | undefined {
-    const live = throughIndex("idx_sessions_project_voided_completed", "s");
-    const floor = this.db
-      .prepare(
-        `SELECT s.completed_at, s.walk_seq FROM ${live}
-         WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
-         ORDER BY s.completed_at DESC, s.walk_seq DESC
-         LIMIT 1 OFFSET ?`,
-      )
-      .get(projectId, BREADTH_SCAN_LIMIT - 1) as { completed_at: string; walk_seq: number } | undefined;
-    // With fewer focused Sessions than the limit, every focused one is read: the floor is the start of the index.
-    const floorKey = floor ?? { completed_at: "", walk_seq: 0 };
-    const lower = floorKey.completed_at < since ? floorKey.completed_at : since;
-    const rows = this.db
-      .prepare(
-        `SELECT s.id, s.title, s.completed_at,
-                CASE WHEN octet_length(s.changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                     THEN s.changed_files_json END AS changed_files_json
-         FROM ${live}
-         WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
-           AND (s.completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (s.completed_at, s.walk_seq) >= (?, ?)))
-         ORDER BY s.completed_at ASC, s.walk_seq ASC`,
-      )
-      .iterate(projectId, lower, since, floorKey.completed_at, floorKey.walk_seq) as Iterable<{
-      id: string;
-      title: string;
-      completed_at: string;
-      changed_files_json: string | null;
-    }>;
-    const index = new LaterChangeIndex(contexts, history);
-    for (const row of rows) {
-      if (!index.add(row.id, row.title, row.completed_at, row.changed_files_json)) return undefined;
-    }
-    return index;
-  }
-
-  public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
-    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+  /** `decision` is that of the input's folder, from a caller whose transaction has asked for it. */
+  public recordKnowledge(
+    input: RecordKnowledgeInput,
+    decision = this.dependencies.checkProjectRoot(input.projectRoot),
+  ): RecordKnowledgeResult {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
     const project = decision.project;
-    const write = (): RecordKnowledgeResult => {
-      const sanitizedContent = redactFields({
-        title: input.title.trim(),
-        body: input.body.trim(),
-        tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
-        references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
-        appliesTo: cleanList(input.appliesTo),
-      });
-      return runImmediateSqlTransaction(this.db, () => {
-        if (input.sessionId) {
-          const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-            { project_id?: string } | undefined;
-          if (!session || session.project_id !== project.id) {
-            return { outcome: "not_found", sessionId: input.sessionId };
-          }
-        }
+    const sanitizedContent = sanitizedKnowledge(input);
+    const { sessionId } = input;
+    /** The Session the request names and this project does not hold. */
+    const readForeign = () => {
+      if (!sessionId) return undefined;
+      const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
+        { project_id: string } | undefined;
+      return session?.project_id === project.id ? undefined : sessionId;
+    };
+    const admit = () => admitting(this.db, forFolder(decision), readForeign);
+    const replay = ({ read: foreign }: { read: string | undefined }) =>
+      foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
+    return writeAdmitted(this.db, admit, replay, ({ read: foreign }): RecordKnowledgeResult => {
+      if (foreign !== undefined) return { outcome: "not_found", sessionId: foreign };
+      const createdAt = nowIso();
+      const knowledge: KnowledgeRecord = {
+        id: randomUUID(),
+        projectId: project.id,
+        projectName: project.name,
+        sessionId: input.sessionId,
+        idempotencyKey: input.idempotencyKey,
+        kind: input.kind,
+        title: sanitizedContent.value.title,
+        body: sanitizedContent.value.body,
+        tags: sanitizedContent.value.tags,
+        references: sanitizedContent.value.references,
+        status: "active",
+        createdAt,
+        updatedAt: createdAt,
+        appliesTo: sanitizedContent.value.appliesTo,
+      };
+      const warnings: Array<CodedWarning<KnowledgeWarningCode>> = [];
+      const superseded = input.supersedesId
+        ? (this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.supersedesId, project.id) as KnowledgeRow | undefined)
+        : undefined;
+      if (input.supersedesId && !superseded) {
+        warnings.push(["supersedes_not_found", `supersedesId ${input.supersedesId} was not found in this project.`]);
+      }
+      if (superseded) {
+        knowledge.supersedesId = superseded.id;
+      }
 
-        const existing = this.db
-          .prepare(
-            `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
-           FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
-           WHERE k.project_id = ? AND k.idempotency_key = ?`,
-          )
-          .get(project.id, input.idempotencyKey) as KnowledgeRow | undefined;
-        if (existing) {
-          const asked = { ...sanitizedContent.value, sessionId: input.sessionId, kind: input.kind };
-          if (!this.asksAsCreated(existing.id, project.id, asked, input.supersedesId)) {
-            return {
-              outcome: "idempotency_conflict",
-              reason:
-                "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
-            };
-          }
-          return {
-            outcome: "knowledge_recorded",
-            duplicate: true,
-            knowledge: this.withKnowledgeTrust(toKnowledge(existing)),
-            redactions: sanitizedContent.redactions,
-          };
-        }
-
-        const createdAt = nowIso();
-        const knowledge: KnowledgeRecord = {
-          id: randomUUID(),
-          projectId: project.id,
-          projectName: project.name,
-          sessionId: input.sessionId,
-          idempotencyKey: input.idempotencyKey,
-          kind: input.kind,
-          title: sanitizedContent.value.title,
-          body: sanitizedContent.value.body,
-          tags: sanitizedContent.value.tags,
-          references: sanitizedContent.value.references,
-          status: "active",
-          createdAt,
-          updatedAt: createdAt,
-          appliesTo: sanitizedContent.value.appliesTo,
-        };
-        const warnings: Array<CodedWarning<KnowledgeWarningCode>> = [];
-        const superseded = input.supersedesId
-          ? (this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.supersedesId, project.id) as KnowledgeRow | undefined)
-          : undefined;
-        if (input.supersedesId && !superseded) {
-          warnings.push(["supersedes_not_found", `supersedesId ${input.supersedesId} was not found in this project.`]);
-        }
-        if (superseded) {
-          knowledge.supersedesId = superseded.id;
-        }
-
-        this.db
-          .prepare(
-            `INSERT INTO knowledge (
+      this.db
+        .prepare(
+          `INSERT INTO knowledge (
              id, project_id, session_id, idempotency_key, kind, title, body,
              tags_json, references_json, status, created_at, updated_at, applies_to_json, supersedes_id
            ) VALUES (
              @id, @projectId, @sessionId, @idempotencyKey, @kind, @title, @body,
              @tags, @references, @status, @createdAt, @updatedAt, @appliesTo, @supersedesId
            )`,
-          )
-          .run({
-            id: knowledge.id,
-            projectId: knowledge.projectId,
-            sessionId: knowledge.sessionId ?? null,
-            idempotencyKey: knowledge.idempotencyKey,
-            kind: knowledge.kind,
-            title: knowledge.title,
-            body: knowledge.body,
-            tags: JSON.stringify(knowledge.tags),
-            references: JSON.stringify(knowledge.references),
-            status: knowledge.status,
-            createdAt: knowledge.createdAt,
-            updatedAt: knowledge.updatedAt,
-            appliesTo: JSON.stringify(knowledge.appliesTo),
-            supersedesId: knowledge.supersedesId ?? null,
-          });
-        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, project.id);
-        this.insertKnowledgeAudit({
-          knowledge,
-          action: "created",
-          changedFields: [
-            "kind",
-            "title",
-            "body",
-            "tags",
-            "references",
-            "status",
-            ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
-            ...(knowledge.supersedesId ? ["supersedesId"] : []),
-          ],
-          occurredAt: createdAt,
+        )
+        .run({
+          id: knowledge.id,
+          projectId: knowledge.projectId,
+          sessionId: knowledge.sessionId ?? null,
+          idempotencyKey: knowledge.idempotencyKey,
+          kind: knowledge.kind,
+          title: knowledge.title,
+          body: knowledge.body,
+          tags: JSON.stringify(knowledge.tags),
+          references: JSON.stringify(knowledge.references),
+          status: knowledge.status,
+          createdAt: knowledge.createdAt,
+          updatedAt: knowledge.updatedAt,
+          appliesTo: JSON.stringify(knowledge.appliesTo),
+          supersedesId: knowledge.supersedesId ?? null,
         });
-        if (superseded) {
-          const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
-          if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
-        }
-
-        const recorded: RecordedKnowledgeResult = {
-          outcome: "knowledge_recorded",
-          duplicate: false,
-          knowledge: this.withKnowledgeTrust(knowledge),
-          ...codedWarnings(warnings),
-          redactions: sanitizedContent.redactions,
-        };
-        this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
-        return recorded;
+      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, project.id);
+      this.insertKnowledgeAudit({
+        knowledge,
+        action: "created",
+        changedFields: [
+          "kind",
+          "title",
+          "body",
+          "tags",
+          "references",
+          "status",
+          ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
+          ...(knowledge.supersedesId ? ["supersedesId"] : []),
+        ],
+        occurredAt: createdAt,
       });
-    };
-    return writeFor(this.db, decision, write);
+      if (superseded) {
+        const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
+        if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
+      }
+
+      const recorded = this.trustedOnceCommitted<RecordedKnowledgeResult>({
+        outcome: "knowledge_recorded",
+        duplicate: false,
+        knowledge,
+        ...codedWarnings(warnings),
+        redactions: sanitizedContent.redactions,
+      });
+      this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
+      return recorded;
+    });
+  }
+
+  /** What a record under this key already answers: the record it made, or a conflict when it holds other content. */
+  private repeatedRecord(
+    input: RecordKnowledgeInput,
+    projectId: string,
+    sanitizedContent: SanitizedKnowledge,
+  ): RecordKnowledgeResult | undefined {
+    const existing = this.db
+      .prepare(
+        `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+           FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
+           WHERE k.project_id = ? AND k.idempotency_key = ?`,
+      )
+      .get(projectId, input.idempotencyKey) as KnowledgeRow | undefined;
+    if (!existing) return undefined;
+    const asked = { ...sanitizedContent.value, sessionId: input.sessionId, kind: input.kind };
+    if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
+      return {
+        outcome: "idempotency_conflict",
+        reason: "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+      };
+    }
+    return this.trustedOnceCommitted({
+      outcome: "knowledge_recorded" as const,
+      duplicate: true,
+      knowledge: toKnowledge(existing),
+      redactions: sanitizedContent.redactions,
+    });
   }
 
   /**
@@ -1505,6 +944,73 @@ export class KnowledgeService {
     );
   }
 
+  /** The Knowledge in force that replaced this one, directly or through others. */
+  private successorInForce(knowledgeId: string, projectId: string): { id: string } | undefined {
+    return this.db
+      .prepare(
+        `${SUCCESSORS_CTE}
+         SELECT later.id FROM later CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = later.id
+         WHERE k.status = 'active' AND k.id <> @knowledgeId LIMIT 1`,
+      )
+      .get({ knowledgeId, projectId }) as { id: string } | undefined;
+  }
+
+  /** Stores what a person or an Agent edited, and gives `next` the time the row took. */
+  private storeEdited(next: KnowledgeRecord): void {
+    const written = this.db
+      .prepare(
+        `UPDATE knowledge
+         SET kind = @kind,
+             title = @title,
+             body = @body,
+             tags_json = @tags,
+             references_json = @references,
+             status = @status,
+             updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
+             applies_to_json = @appliesTo,
+             convention_confirmed_at = @conventionConfirmedAt,
+             convention_withdrawal_json = @conventionWithdrawal
+         WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
+      )
+      .get({
+        id: next.id,
+        projectId: next.projectId,
+        kind: next.kind,
+        title: next.title,
+        body: next.body,
+        tags: JSON.stringify(next.tags),
+        references: JSON.stringify(next.references),
+        status: next.status,
+        updatedAt: next.updatedAt,
+        appliesTo: JSON.stringify(next.appliesTo),
+        conventionConfirmedAt: next.conventionConfirmedAt ?? null,
+        conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+      }) as { updated_at: string };
+    next.updatedAt = written.updated_at;
+  }
+
+  /** The person's own confirmation of the text they saved, with what the record says of itself after it. */
+  private confirmEdited(next: KnowledgeRecord, auditId: string, updatedAt: string): void {
+    insertPersonsReport(this.db, {
+      id: auditId,
+      knowledgeId: next.id,
+      projectId: next.projectId,
+      at: personsReportTime(this.db, next.id, updatedAt),
+    });
+    const confirmed = toKnowledge(knowledgeRowById(this.db, next.id)!);
+    delete next.lastConfirmedSessionId;
+    delete next.review;
+    if (confirmed.lastConfirmedSessionId) next.lastConfirmedSessionId = confirmed.lastConfirmedSessionId;
+    if (confirmed.lastConfirmedAt) next.lastConfirmedAt = confirmed.lastConfirmedAt;
+    if (confirmed.review) next.review = confirmed.review;
+  }
+
+  /** Archives again what a restored record replaced; how many conventions that ends. */
+  private archiveReplaced(current: KnowledgeRecord, next: KnowledgeRecord, updatedAt: string): number {
+    if (current.status === "active" || next.status !== "active") return 0;
+    return archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn;
+  }
+
   public updateKnowledge(
     input: UpdateKnowledgeInput,
     actor: KnowledgeConventionActor = "agent",
@@ -1515,161 +1021,66 @@ export class KnowledgeService {
     }
     const project = decision.project;
     const write = (): UpdateKnowledgeResult => {
-      return runImmediateSqlTransaction(this.db, (): UpdateKnowledgeResult => {
-        const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
-          KnowledgeRow | undefined;
-        if (!row) {
-          return { outcome: "not_found", knowledgeId: input.knowledgeId };
-        }
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
+        KnowledgeRow | undefined;
+      if (!row) {
+        return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      }
 
-        // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
-        // because the successor may have been recorded since the caller last looked.
-        if (input.status === "active" && row.status !== "active") {
-          const successor = this.db
-            .prepare(
-              `${SUCCESSORS_CTE}
-             SELECT later.id FROM later CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = later.id
-             WHERE k.status = 'active' AND k.id <> @knowledgeId LIMIT 1`,
-            )
-            .get({ knowledgeId: input.knowledgeId, projectId: project.id }) as { id: string } | undefined;
-          if (successor) {
-            return {
-              outcome: "rejected",
-              reason: "superseded_by_active",
-              knowledgeId: input.knowledgeId,
-              successorId: successor.id,
-            };
-          }
+      // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
+      // because the successor may have been recorded since the caller last looked.
+      if (input.status === "active" && row.status !== "active") {
+        const successor = this.successorInForce(input.knowledgeId, project.id);
+        if (successor) {
+          return {
+            outcome: "rejected",
+            reason: "superseded_by_active",
+            knowledgeId: input.knowledgeId,
+            successorId: successor.id,
+          };
         }
+      }
 
-        const current = toKnowledge(row);
-        const currentSanitized = redactFields({
-          title: current.title,
-          body: current.body,
-          tags: current.tags,
-          references: current.references,
-          appliesTo: current.appliesTo,
-        });
-        const inputSanitized = redactFields({
-          title: input.title?.trim(),
-          body: input.body?.trim(),
-          tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
-          references: input.references?.map((reference) => reference.trim()).filter(Boolean),
-          appliesTo: input.appliesTo ? cleanList(input.appliesTo) : undefined,
-        });
-        const redactions = combineRedactionSummaries(currentSanitized.redactions, inputSanitized.redactions);
-        const cleanCurrent = { ...current, ...currentSanitized.value };
-        const updatedAt = nowIso();
-        const next: KnowledgeRecord = {
-          ...cleanCurrent,
-          kind: input.kind ?? current.kind,
-          title: inputSanitized.value.title || cleanCurrent.title,
-          body: inputSanitized.value.body || cleanCurrent.body,
-          tags: input.tags ? [...new Set(inputSanitized.value.tags ?? [])] : cleanCurrent.tags,
-          references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : cleanCurrent.references,
-          status: input.status ?? current.status,
-          updatedAt,
-          appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : cleanCurrent.appliesTo,
-          ...(input.confirm ? { lastConfirmedAt: updatedAt } : {}),
-        };
-        if (input.confirm) {
-          delete next.lastConfirmedSessionId;
-          delete next.review;
-        }
-        const textEdited =
-          (input.title !== undefined && next.title !== cleanCurrent.title) ||
-          (input.body !== undefined && next.body !== cleanCurrent.body);
-        const conventionReason: KnowledgeConventionWithdrawalReason | undefined =
-          next.status === "archived" && current.status !== "archived"
-            ? "archived"
-            : actor === "agent" && textEdited
-              ? "agent_edit"
-              : undefined;
-        const conventionWithdrawn = conventionReason
-          ? withdrawConvention(next, conventionReason, actor, updatedAt)
-          : false;
-        const changedFields = [
-          ...(current.kind !== next.kind ? ["kind"] : []),
-          ...(current.title !== next.title ? ["title"] : []),
-          ...(current.body !== next.body ? ["body"] : []),
-          ...(JSON.stringify(current.tags) !== JSON.stringify(next.tags) ? ["tags"] : []),
-          ...(JSON.stringify(current.references) !== JSON.stringify(next.references) ? ["references"] : []),
-          ...(current.status !== next.status ? ["status"] : []),
-          ...(JSON.stringify(current.appliesTo) !== JSON.stringify(next.appliesTo) ? ["appliesTo"] : []),
-          ...(input.confirm ? ["lastConfirmedAt"] : []),
-          ...(input.confirm && current.review ? ["review"] : []),
-          ...(conventionWithdrawn ? ["convention"] : []),
-        ];
-        const action: KnowledgeAuditAction =
-          current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
+      const current = toKnowledge(row);
+      const updatedAt = nowIso();
+      const { next, before: cleanCurrent, redactions } = editedKnowledge(current, input, updatedAt);
+      const conventionWithdrawn = withdrawnByEdit(next, cleanCurrent, input, actor);
+      const changedFields = [
+        ...EDITED_FIELDS.filter((field) => !isDeepStrictEqual(current[field], next[field])),
+        ...(conventionWithdrawn ? ["convention"] : []),
+      ];
 
-        const written = this.db
-          .prepare(
-            `UPDATE knowledge
-           SET kind = @kind,
-               title = @title,
-               body = @body,
-               tags_json = @tags,
-               references_json = @references,
-               status = @status,
-               updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
-               applies_to_json = @appliesTo,
-               last_confirmed_at = @lastConfirmedAt,
-               last_confirmed_session_id = @lastConfirmedSessionId,
-               review_json = @review,
-               convention_confirmed_at = @conventionConfirmedAt,
-               convention_withdrawal_json = @conventionWithdrawal
-           WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
-          )
-          .get({
-            id: next.id,
-            projectId: next.projectId,
-            kind: next.kind,
-            title: next.title,
-            body: next.body,
-            tags: JSON.stringify(next.tags),
-            references: JSON.stringify(next.references),
-            status: next.status,
-            updatedAt: next.updatedAt,
-            appliesTo: JSON.stringify(next.appliesTo),
-            lastConfirmedAt: next.lastConfirmedAt ?? null,
-            lastConfirmedSessionId: next.lastConfirmedSessionId ?? null,
-            review: next.review ? JSON.stringify(next.review) : null,
-            conventionConfirmedAt: next.conventionConfirmedAt ?? null,
-            conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-          }) as { updated_at: string };
-        next.updatedAt = written.updated_at;
-        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-        const auditId = this.insertKnowledgeAudit({
-          knowledge: next,
-          before: cleanCurrent,
-          action,
-          changedFields,
-          occurredAt: updatedAt,
-        });
-        if (input.confirm) {
-          this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
-        }
-        const restored = current.status !== "active" && next.status === "active";
-        const predecessorConventions = restored
-          ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
-          : 0;
-
-        const updated: UpdatedKnowledgeResult = {
-          outcome: "knowledge_updated",
-          knowledge: this.withKnowledgeTrust(next),
-          redactions,
-          ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
-            ? codedWarnings<KnowledgeWarningCode>([["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]])
-            : {}),
-        };
-        if (changedFields.includes("appliesTo") && next.status === "active") {
-          this.addBreadthAfterCommit(updated, project, next.appliesTo);
-        }
-        return updated;
+      this.storeEdited(next);
+      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
+      const auditId = randomUUID();
+      if (input.confirm) {
+        this.confirmEdited(next, auditId, updatedAt);
+        changedFields.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
+      }
+      this.insertKnowledgeAudit({
+        id: auditId,
+        knowledge: next,
+        before: cleanCurrent,
+        action: actionOf(current, next),
+        changedFields,
+        occurredAt: updatedAt,
       });
+      const predecessorConventions = this.archiveReplaced(current, next, updatedAt);
+
+      const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
+        outcome: "knowledge_updated",
+        knowledge: next,
+        redactions,
+        ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
+          ? codedWarnings<KnowledgeWarningCode>([["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]])
+          : {}),
+      });
+      if (changedFields.includes("appliesTo") && next.status === "active") {
+        this.addBreadthAfterCommit(updated, project, next.appliesTo);
+      }
+      return updated;
     };
-    return writeFor(this.db, decision, write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   public setKnowledgeConvention(input: {
@@ -1683,126 +1094,206 @@ export class KnowledgeService {
     }
     const project = decision.project;
     const write = (): SetKnowledgeConventionResult => {
-      return runImmediateSqlTransaction(this.db, (): Exclude<SetKnowledgeConventionResult, KnowledgeSkippedResult> => {
-        const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
-          KnowledgeRow | undefined;
-        if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
+        KnowledgeRow | undefined;
+      if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
 
-        const before = toKnowledge(row);
-        const countConventions = () =>
-          (
-            this.db
-              .prepare(
-                `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+      const before = toKnowledge(row);
+      const countConventions = () =>
+        (
+          this.db
+            .prepare(
+              `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
                WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
-                 AND k.convention_confirmed_at <> '' AND k.review_json IS NULL`,
-              )
-              .get(project.id) as { total: number }
-          ).total;
-        if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
-          return {
-            outcome: "knowledge_updated",
-            knowledge: this.withKnowledgeTrust(before),
-            conventionCount: countConventions(),
-          };
-        }
-        if (input.confirmed) {
-          if (before.status !== "active") {
-            return { outcome: "rejected", reason: "not_active", knowledgeId: before.id };
-          }
-          if (before.review) {
-            return { outcome: "rejected", reason: "needs_review", knowledgeId: before.id };
-          }
-          if (countConventions() >= KNOWLEDGE_CONVENTION_LIMIT) {
-            return { outcome: "rejected", reason: "convention_limit_reached", knowledgeId: before.id };
-          }
-        }
-
-        const at = nowIso();
-        const after: KnowledgeRecord = { ...before };
-        if (input.confirmed) {
-          after.conventionConfirmedAt = at;
-          delete after.conventionWithdrawal;
-        } else {
-          withdrawConvention(after, "unmarked", "user", at);
-        }
-        this.db
-          .prepare(
-            "UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ? AND project_id = ?",
-          )
-          .run(
-            after.conventionConfirmedAt ?? null,
-            after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-            after.id,
-            project.id,
-          );
-        this.insertKnowledgeAudit({
-          knowledge: after,
-          before,
-          action: "updated",
-          changedFields: ["convention"],
-          occurredAt: at,
-        });
-        return {
-          outcome: "knowledge_updated",
-          knowledge: this.withKnowledgeTrust(after),
+                 AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}`,
+            )
+            .get(project.id) as { total: number }
+        ).total;
+      if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
+        return this.trustedOnceCommitted({
+          outcome: "knowledge_updated" as const,
+          knowledge: before,
           conventionCount: countConventions(),
-        };
+        });
+      }
+      if (input.confirmed) {
+        if (before.status !== "active") {
+          return { outcome: "rejected", reason: "not_active", knowledgeId: before.id };
+        }
+        if (before.review) {
+          return { outcome: "rejected", reason: "needs_review", knowledgeId: before.id };
+        }
+        if (countConventions() >= KNOWLEDGE_CONVENTION_LIMIT) {
+          return { outcome: "rejected", reason: "convention_limit_reached", knowledgeId: before.id };
+        }
+      }
+
+      const at = nowIso();
+      const after: KnowledgeRecord = { ...before };
+      if (input.confirmed) {
+        after.conventionConfirmedAt = at;
+        delete after.conventionWithdrawal;
+      } else {
+        withdrawConvention(after, "unmarked", "user", at);
+      }
+      this.db
+        .prepare(
+          "UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ? AND project_id = ?",
+        )
+        .run(
+          after.conventionConfirmedAt ?? null,
+          after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
+          after.id,
+          project.id,
+        );
+      this.insertKnowledgeAudit({
+        knowledge: after,
+        before,
+        action: "updated",
+        changedFields: ["convention"],
+        occurredAt: at,
+      });
+      return this.trustedOnceCommitted({
+        outcome: "knowledge_updated" as const,
+        knowledge: after,
+        conventionCount: countConventions(),
       });
     };
-    return writeFor(this.db, decision, write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
-  public listConventionPointers(projectId: string): Array<{ id: string; title: string }> {
-    return this.db
-      .prepare(
-        `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+  public getKnowledgeFork(input: { projectRoot: string; knowledgeId: string }): KnowledgeForkQueryResult {
+    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+    if (!decision.allowed || !decision.project) {
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
+    }
+    const { id: projectId } = decision.project;
+    catchUpStaleness(this.db, this.readOnly);
+    return runReadTransaction(this.db, (): KnowledgeForkQueryResult => {
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, projectId) as
+        KnowledgeRow | undefined;
+      if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      const fork = forkOf(this.db, row.id)!;
+      const ruleIds = rulesOf(fork);
+      const rules = this.db
+        .prepare(KNOWLEDGE_BY_IDS_SQL)
+        .all(idListJson(ruleIds.slice(0, FORK_RULES_LIMIT))) as KnowledgeRow[];
+      const scans: PendingCompleteness[] = [];
+      const [replaced, ...records] = this.withKnowledgeTrustMany([row, ...rules].map(toKnowledge), scans);
+      return {
+        outcome: "knowledge_fork",
+        replaced: replaced!,
+        open: fork.open,
+        branches: fork.branches,
+        ruleIds,
+        rules: records,
+        ...(ruleIds.length > FORK_RULES_LIMIT ? { rulesTruncated: true as const } : {}),
+        ...(scans[0] ? { completeness: scans[0] } : {}),
+      };
+    });
+  }
+
+  /**
+   * The user's decision that every replacement of an item holds. It names the active items the user was shown and is
+   * refused when they are not the ones that are active now; what it covers is what was shown, at this item and below, so
+   * a later version of one of them asks nothing again and a new rule on a branch of its own does.
+   */
+  public keepKnowledgeFork(input: {
+    projectRoot: string;
+    knowledgeId: string;
+    ruleIds: readonly string[];
+  }): KeepKnowledgeForkResult {
+    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+    if (!decision.allowed || !decision.project) {
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
+    }
+    const { id: projectId } = decision.project;
+    const write = (): KeepKnowledgeForkResult => {
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, projectId) as
+        KnowledgeRow | undefined;
+      if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      const fork = forkOf(this.db, row.id)!;
+      const ruleIds = rulesOf(fork);
+      const seen = new Set(input.ruleIds);
+      if (fork.branches.length < 2 || seen.size !== ruleIds.length || !ruleIds.every((id) => seen.has(id))) {
+        return { outcome: "rejected", reason: "fork_changed", knowledgeId: row.id, ruleIds };
+      }
+      const kept = { outcome: "knowledge_fork_kept", knowledgeId: row.id, ruleIds } as const;
+      if (!fork.open) return { ...kept, duplicate: true };
+      const before = toKnowledge(row);
+      this.insertKnowledgeAudit({
+        knowledge: {
+          ...before,
+          [KEPT_BRANCHES_FIELD]: [...new Set([...fork.branches.map(({ id }) => id), ...ruleIds])],
+        } as KnowledgeRecord,
+        before,
+        action: "updated",
+        changedFields: [KEPT_BRANCHES_FIELD],
+        occurredAt: nowIso(),
+      });
+      return { ...kept, duplicate: false };
+    };
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+  }
+
+  public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {
+    const items = prepared(
+      this.db,
+      `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
          WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
-           AND k.convention_confirmed_at <> '' AND k.review_json IS NULL
+           AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}
          ORDER BY k.convention_confirmed_at ASC, k.id ASC LIMIT ?`,
-      )
-      .all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
+    ).all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
+    const forks = forkMarks(
+      this.db,
+      items.map(({ id }) => id),
+    );
+    return items.map((item) => (forks.has(item.id) ? { ...item, forked: true } : item));
   }
 
-  /** Only while it is still the record's latest confirmation: a later one by a person or a Session stands. */
+  /**
+   * In the caller's write transaction. Only while it is still the record's latest confirmation: a later one by a person
+   * or a Session stands.
+   */
   public withdrawConfirmation(
     projectId: string,
     knowledgeId: string,
     confirmedSince: string,
   ): WithdrawnConfirmation | undefined {
-    return runImmediateSqlTransaction(this.db, (): WithdrawnConfirmation | undefined => {
-      const row = knowledgeRowById(this.db, knowledgeId);
-      if (row?.project_id !== projectId) return undefined;
-      const current = toKnowledge(row);
-      const confirmation = this.db
-        .prepare(
-          `SELECT f.id, f.occurred_at, a.before_json,
-                  EXISTS (SELECT 1 FROM knowledge_feedback later
-                          WHERE later.knowledge_id = f.knowledge_id AND later.kind = 'manual_confirm'
-                            AND (later.occurred_at > f.occurred_at
-                                 OR (later.occurred_at = f.occurred_at AND later.id > f.id))
-                            AND ${LIVE_FEEDBACK_SQL("later")}) AS confirmed_again
-           FROM knowledge_feedback f JOIN knowledge_audit a ON a.id = f.id
-           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND ${LIVE_FEEDBACK_SQL("f")}
+    const row = knowledgeRowById(this.db, knowledgeId);
+    if (row?.project_id !== projectId) return undefined;
+    const current = toKnowledge(row);
+    const confirmation = this.db
+      .prepare(
+        `SELECT f.id, f.occurred_at FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND f.reversed_at IS NULL
            ORDER BY f.occurred_at ASC, f.id ASC LIMIT 1`,
-        )
-        .get(knowledgeId, confirmedSince) as
-        { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
-      const before = priorConfirmation(confirmation?.before_json);
-      const stillLatest =
-        confirmation !== undefined &&
-        !confirmation.confirmed_again &&
-        !current.lastConfirmedSessionId &&
-        current.lastConfirmedAt === confirmation.occurred_at;
-      if (!before || !stillLatest) {
-        return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
-      }
-      const updatedAt = nowIso();
-      const next = revertConfirmation(this.db, current, before, updatedAt);
-      // The row stays as reversed so an import from another computer cannot bring the confirmation back.
-      this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
-      return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };
+      )
+      .get(knowledgeId, confirmedSince) as { id: string; occurred_at: string } | undefined;
+    // The latest confirmation is this one only when no later one, by a person or a Session, stands.
+    if (current.lastConfirmedSessionId || current.lastConfirmedAt !== confirmation?.occurred_at || !confirmation) {
+      return { withdrawn: false };
+    }
+    const updatedAt = nowIso();
+    // The row stays as withdrawn so an import from another computer cannot bring the confirmation back.
+    this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
+    const next = toKnowledge(knowledgeRowById(this.db, knowledgeId)!);
+    const conventionWithdrawn =
+      next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
+    if (conventionWithdrawn) writeConventionMark(this.db, next);
+    this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
+    this.insertKnowledgeAudit({
+      knowledge: next,
+      before: current,
+      action: "updated",
+      changedFields: [
+        "lastConfirmedAt",
+        ...(isDeepStrictEqual(current.review, next.review) ? [] : ["review"]),
+        ...(conventionWithdrawn ? ["convention"] : []),
+      ],
+      occurredAt: updatedAt,
     });
+    return { withdrawn: true };
   }
 
   public getKnowledgeHistory(input: KnowledgeHistoryQuery): KnowledgeHistoryResult {
@@ -1846,7 +1337,7 @@ export class KnowledgeService {
       return {
         outcome: "knowledge_current",
         project: { id, name },
-        knowledge: this.withKnowledgeTrust(toKnowledge(row)),
+        ...this.withKnowledgeTrust(toKnowledge(row)),
       };
     }
 
@@ -1863,21 +1354,27 @@ export class KnowledgeService {
     }
     const history = readAuditPage(this.db, input.knowledgeId, decision.project.id, { limit: input.limit }, scope);
     if ("outcome" in history) return history;
-    const feedback = readFeedbackPage(this.db, input.knowledgeId, { limit: input.limit }, scope);
-    if ("outcome" in feedback) return feedback;
+    const reports = readFeedbackWithTotals(this.db, input.knowledgeId, { limit: input.limit }, scope);
+    if ("outcome" in reports) return reports;
 
     return {
       outcome: "knowledge_history",
       project: projectAsAsked(decision.project, decision),
-      knowledge: this.withKnowledgeTrust(toKnowledge(row)),
+      ...this.withKnowledgeTrust(toKnowledge(row), reports.totals),
       history,
-      feedback,
+      feedback: reports.page,
     };
   }
 
   public searchKnowledge(options: KnowledgeQuery = {}): KnowledgeQueryResult | KnowledgeSkippedResult {
-    const result = this.dependencies.searchKnowledge(options);
-    return result.outcome === "knowledge" ? { ...result, items: this.withKnowledgeTrustMany(result.items) } : result;
+    return this.listing(() => {
+      const result = this.dependencies.searchKnowledge(options);
+      if (result.outcome !== "knowledge") return result;
+      const scans: PendingCompleteness[] = [];
+      const items = this.withKnowledgeTrustMany(result.items, scans);
+      const pending = result.completeness ?? scans[0];
+      return { ...result, items, ...(pending ? { completeness: pending } : {}) };
+    });
   }
 
   /**
@@ -1886,25 +1383,39 @@ export class KnowledgeService {
    * (`KeysetBudget.exact`, filter and refine), and that trust is the one the page returns.
    */
   public searchKnowledgeByCursor(options: KnowledgeCursorQuery = {}): KnowledgeCursorQueryResult {
-    const trusted = new Map<string, KnowledgeRecord>();
-    const withTrust = (items: readonly KnowledgeRecord[]): KnowledgeRecord[] => {
-      for (const item of this.withKnowledgeTrustMany(items.filter((each) => !trusted.has(each.id))))
-        trusted.set(item.id, item);
-      return items.map((item) => trusted.get(item.id)!);
-    };
-    const { budget } = options;
-    const result = this.dependencies.searchKnowledgeByCursor({
-      ...options,
-      ...(budget
-        ? {
-            budget: {
-              ...budget,
-              exact: (items) => (budget.exact ? budget.exact(withTrust(items)) : withTrust(items).map(budget.weigh)),
-            },
-          }
-        : {}),
+    return this.listing(() => {
+      const trusted = new Map<string, KnowledgeRecord>();
+      const scans: PendingCompleteness[] = [];
+      const withTrust = (items: readonly KnowledgeRecord[]): KnowledgeRecord[] => {
+        for (const item of this.withKnowledgeTrustMany(
+          items.filter((each) => !trusted.has(each.id)),
+          scans,
+        ))
+          trusted.set(item.id, item);
+        return items.map((item) => trusted.get(item.id)!);
+      };
+      const { budget } = options;
+      const result = this.dependencies.searchKnowledgeByCursor({
+        ...options,
+        ...(budget
+          ? {
+              budget: {
+                ...budget,
+                exact: (items) => (budget.exact ? budget.exact(withTrust(items)) : withTrust(items).map(budget.weigh)),
+              },
+            }
+          : {}),
+      });
+      if (result.outcome !== "knowledge") return result;
+      const items = withTrust(result.items);
+      return { ...result, items, completeness: combineCompleteness(result.completeness, scans) };
     });
-    return result.outcome === "knowledge" ? { ...result, items: withTrust(result.items) } : result;
+  }
+
+  /** The records a list picks and what it says of each are of one snapshot, so none is picked as stale and not marked. */
+  private listing<T>(read: () => T): T {
+    catchUpStaleness(this.db, this.readOnly);
+    return runReadTransaction(this.db, read);
   }
 
   /** After the commit and outside the write lock; any failure leaves the result as it is. */
@@ -1919,8 +1430,9 @@ export class KnowledgeService {
         const scan = scanAppliesToBreadth(
           this.db,
           project.id,
-          [{ name: project.name, rootPath: project.rootPath }],
+          { name: project.name, rootPath: project.rootPath },
           appliesTo,
+          this.breadthWindows,
         );
         if (scan.breadth) result.appliesToBreadth = scan.breadth;
         const warn = (code: KnowledgeWarningCode, text: string) => {
@@ -1942,20 +1454,5 @@ export class KnowledgeService {
 
   private insertKnowledgeAudit(input: KnowledgeAuditInput): string {
     return insertKnowledgeAuditRow(this.db, input);
-  }
-
-  private insertFeedback(
-    auditId: string,
-    knowledge: KnowledgeRecord,
-    kind: KnowledgeFeedbackKind,
-    occurredAt: string,
-    sessionId?: string,
-  ): void {
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(auditId, knowledge.id, knowledge.projectId, sessionId ?? null, kind, occurredAt);
   }
 }

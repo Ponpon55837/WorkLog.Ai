@@ -69,8 +69,12 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("normalizes roots and resolves their parent directory", () => {
-    const root = canonicalizeProjectRoot("  ./work/project///  ");
+    const root = canonicalizeProjectRoot("./work/project///");
     expect(root.endsWith(`${join("work", "project")}`)).toBe(true);
+    // A folder's name may end with a space, so it is another folder; a person's input is trimmed where it is read.
+    expect(canonicalizeProjectRoot("./work/project ///", "linux")).toBe(
+      `${canonicalizeProjectRoot("./work/project", "linux")} `,
+    );
     expect(projectParentPath(root)).toBe(dirname(root));
     const filesystemRoot = resolve("/");
     expect(canonicalizeProjectRoot(filesystemRoot)).toBe(filesystemRoot.toLowerCase());

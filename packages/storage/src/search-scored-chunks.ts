@@ -1,6 +1,7 @@
 /* The chunks a full-text match hits, with what the ranking reads of each. */
 import type { DatabaseSync } from "node:sqlite";
 import { byRowid, throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
 import type { DocType } from "./search-documents.js";
 import { chunkKind, ENTRY_BYTES, ORDINAL_BITS, type ChunkKind } from "./search-entries.js";
 
@@ -97,7 +98,7 @@ export function scoredChunks(
   projectId?: string,
 ): ScoredChunk[] {
   const sql = scoredChunksSql(scope.clause, projectId !== undefined);
-  const rows = db.prepare(sql).all(match, ...scope.parameters) as unknown as ScoredRow[];
+  const rows = prepared(db, sql).all(match, ...scope.parameters) as unknown as ScoredRow[];
   const first = firstCopies(db, new Set(rows.map((row) => row.content_hash).filter((hash) => hash !== "")));
   return rows.map((row) => {
     const kind = chunkKind(row.doc_type, Number.parseInt(row.column, 16));

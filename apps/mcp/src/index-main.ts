@@ -5,6 +5,7 @@ import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { MCP_SELFTEST_ENVIRONMENT } from "@work-intelligence/shared/mcp-contract-fingerprint";
 import {
   getMcpRestartStatus,
+  type McpBuildCheck,
   type McpProcessRegistration,
   type McpRestartStatus,
   mcpKeepsLease,
@@ -42,11 +43,12 @@ function runningBuildFrom({ distHash, compatibilityId }: McpBuildConstants) {
 }
 type RunningBuild = ReturnType<typeof runningBuildFrom>;
 
-function restartStatusReader(runningBuild: RunningBuild): () => McpRestartStatus {
+function restartStatusReader(runningBuild: RunningBuild): (check: McpBuildCheck) => McpRestartStatus {
   const launcher = readLauncherIdentity();
-  if (!launcher) return () => getMcpRestartStatus(repositoryRoot, runningBuild);
+  if (!launcher) return (check) => getMcpRestartStatus(repositoryRoot, runningBuild, check);
   const launcherUpdated = createLauncherUpdateCheck(launcher);
-  return () => supervisedRestartStatus(getMcpRestartStatus(repositoryRoot, runningBuild), launcher, launcherUpdated());
+  return (check) =>
+    supervisedRestartStatus(getMcpRestartStatus(repositoryRoot, runningBuild, check), launcher, launcherUpdated());
 }
 
 /** The desktop self-test must not migrate, back up or write the user's database: no store is opened and every tool answers this startup failure. */
@@ -62,8 +64,12 @@ async function startSelfTestServer(): Promise<void> {
 
 async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
   const storeAccess = new McpStoreAccess(
-    () => {
-      const store = new WorkIntelligenceStore(databasePath, { backup: backupOptionsFromEnvironment(databasePath) });
+    databasePath,
+    (opening) => {
+      const store = new WorkIntelligenceStore(databasePath, {
+        backup: backupOptionsFromEnvironment(databasePath),
+        ...opening,
+      });
       store.startProjectionSweep();
       return store;
     },

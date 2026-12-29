@@ -50,10 +50,10 @@ import {
 
 /**
  * The phase of the 1.8 redesign (#659) in progress. A known violation or listed growth attributed to an earlier phase
- * has outlived the phase that was to remove it and fails (scale.bench.mjs, read-budgets.test.ts); raise this in the
+ * has outlived the phase that was to remove it and fails (scale.bench.mjs, window-registry.test.ts); raise this in the
  * commit that closes a phase.
  */
-export const CURRENT_PHASE = 3;
+export const CURRENT_PHASE = 4;
 
 /**
  * The last phase of the redesign (#659 names phases 0 to 5). A phase is in CURRENT_PHASE..LAST_PHASE: an entry

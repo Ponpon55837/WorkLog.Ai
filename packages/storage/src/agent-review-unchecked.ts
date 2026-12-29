@@ -1,23 +1,23 @@
-import type { AgentReviewUnchecked } from "@work-intelligence/core";
-import type { InDoubtResult } from "./knowledge-service.js";
+import type { AgentReviewUnchecked, PendingCompleteness } from "@work-intelligence/core";
+import { flagsTold } from "./knowledge-staleness.js";
 
 /**
- * What to do about Knowledge whose staleness was not computed: the one place this text is written. The request's
- * `unchecked.reason` is built from it, and the MCP completeness resource lists it as it is.
- * `work_request_agent_review` takes only the project, so nothing narrows the history comparison.
+ * What to do when the Knowledge that later work put in doubt could not be told in full: the one place this text is
+ * written. The request's `unchecked.reason` is one of them, and the MCP completeness resource lists all. A project has
+ * one open request at a time, and opening again answers with it: only a request opened after it ended has the rest.
  */
 export const AGENT_REVIEW_UNCHECKED_GUIDANCE = {
-  comparisonBudget:
-    "與之後 Session 的變更比對超過預算，這次無法比對完。這個請求沒有能縮小比對範圍的參數，再開請求結果相同；使用者在 Web 的 Knowledge 會看到同樣的「過時未檢查」標示。",
-  noRetry: "不要用相同參數重試或翻頁，結果不會改變。",
+  notReady:
+    "哪些 Knowledge 之後又有相關變更的索引還沒跟上，沒有放進這類 Knowledge。等索引跟上，目前的請求每項都有判決或已取消後，用新的 key 再開才會納入。",
+  newerVersion:
+    "索引由較新版本的 App 建立，沒有放進之後又有變更的 Knowledge。請使用者更新 App；目前的請求每項都有判決或已取消後，用新的 key 再開才會納入。",
+  skipped:
+    "有記錄無法放進索引，之後又有相關變更的 Knowledge 可能有遺漏。再開請求結果相同，不要用相同參數重試；請告訴使用者。",
 } as const;
 
-/** Unchecked Knowledge; another identical request does not change it, so none of it is a snapshot leftover. */
-export function uncheckedOf({ unchecked }: Pick<InDoubtResult, "unchecked">): AgentReviewUnchecked | undefined {
-  if (unchecked === 0) return undefined;
-  const guidance = AGENT_REVIEW_UNCHECKED_GUIDANCE;
-  return {
-    comparisonBudget: unchecked,
-    reason: `有 ${unchecked} 筆 Knowledge 沒有算出是否過時，不在快照裡。${guidance.comparisonBudget}${guidance.noRetry}`,
-  };
+export function uncheckedOf(completeness: PendingCompleteness | undefined): AgentReviewUnchecked | undefined {
+  if (!completeness) return undefined;
+  const { notReady, newerVersion, skipped } = AGENT_REVIEW_UNCHECKED_GUIDANCE;
+  if (flagsTold(completeness)) return { completeness, reason: skipped };
+  return { completeness, reason: completeness.reason === "newer_version" ? newerVersion : notReady };
 }

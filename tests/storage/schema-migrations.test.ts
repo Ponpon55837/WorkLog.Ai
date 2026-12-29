@@ -252,6 +252,39 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (79, 'session-text', 'fixture')",
   ).run();
+  // Migration 81 reads `sessions.content_updated_at`, which these stubs lack; session-content-time.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (81, 'attention-seen-records', 'fixture')",
+  ).run();
+  // Migration 82 indexes `sessions` columns these stubs lack; session-time-indexes.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (82, 'session-time-indexes', 'fixture')",
+  ).run();
+  // Migration 83 indexes `sessions` by columns these stubs lack; session-list-plans.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (83, 'session-list-keys', 'fixture')",
+  ).run();
+  // Migration 84 generates the triggers of `knowledge_feedback` again and indexes a table of 77, which these stubs lack;
+  // knowledge-waiting.test.ts and record-changes.test.ts cover it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (84, 'knowledge-waiting', 'fixture')",
+  ).run();
+  // Migration 85 makes the queue triggers again, which an older schema has not.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (85, 'knowledge-page-state', 'fixture')",
+  ).run();
+  // Migration 86 stamps `attention_preferences` and reads columns these stubs lack; open-sessions.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (86, 'attention-streams', 'fixture')",
+  ).run();
+  // Migration 87 indexes tables and columns these stubs lack; foreign-key-indexes.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (87, 'foreign-key-child-indexes', 'fixture')",
+  ).run();
+  // Migration 88 adds a column to a table of 30; file-rewrite-debt.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (88, 'file-rewrite-debt', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1083,8 +1116,9 @@ describe("database change revision migration", () => {
       const changeRevisionsSql = db
         .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='change_revisions'")
         .get() as { sql: string } | undefined;
+      // Migration 88 adds the last column.
       expect(normalizeSql(changeRevisionsSql?.sql)).toBe(
-        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) )",
+        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) , rewrite_owed_revision INTEGER)",
       );
       const laterSql = Array.from(
         { length: LATEST_SCHEMA_VERSION - 31 },
@@ -1263,10 +1297,10 @@ describe("knowledge page Session coverage migration", () => {
         covered_through_completed_at: "2026-11-02T00:00:00.000Z",
         covered_through_session_id: null,
       });
-      // Migration 77 numbers the one project.
+      // Migration 77 numbers the one project and migration 85 stamps the one page.
       expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual({
         ...revisions,
-        data_revision: Number(revisions.data_revision) + 1,
+        data_revision: Number(revisions.data_revision) + 2,
       });
     } finally {
       db.close();
@@ -1683,17 +1717,20 @@ describe("agent review knowledge items migration", () => {
       db.exec(`INSERT INTO evidence (id, session_id, project_id, kind, reference, captured_at)
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
+      // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it.
+      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (81, 'held', 'fixture')").run();
       applyRuntimeMigrations(db, { timeHashes: null });
 
-      const contentTimes = Object.fromEntries(
-        (
-          db.prepare("SELECT id, content_updated_at, updated_at FROM sessions").all() as Array<{
-            id: string;
-            content_updated_at: string;
-          }>
-        ).map((row) => [row.id, row.content_updated_at]),
-      );
-      expect(contentTimes).toEqual({
+      const read = () =>
+        Object.fromEntries(
+          (
+            db.prepare("SELECT id, content_updated_at FROM sessions").all() as Array<{
+              id: string;
+              content_updated_at: string;
+            }>
+          ).map((row) => [row.id, row.content_updated_at]),
+        );
+      expect(read()).toEqual({
         linked: "2030-01-01T03:00:00.000Z",
         edited: null,
         child: "2030-01-01T05:00:00.000Z",
@@ -1707,6 +1744,11 @@ describe("agent review knowledge items migration", () => {
       expect(db.prepare("SELECT updated_at FROM sessions WHERE id = 'linked'").get()).toEqual({
         updated_at: "2030-01-01T05:00:00.000Z",
       });
+
+      db.exec("DELETE FROM schema_migrations WHERE version = 81");
+      applyRuntimeMigrations(db, { timeHashes: null });
+      // No release before it can vouch for a content time, whatever the last touch was.
+      expect(Object.values(read())).toEqual(Array(9).fill(null));
     } finally {
       db.close();
     }

@@ -310,7 +310,7 @@ describe("reporting Knowledge after the save", () => {
     expect(first).toMatchObject({
       outcome: "updated",
       knowledgeFeedback: { applied: 1, contradicted: 1 },
-      knowledgeWarnings: ["missing-knowledge: Knowledge was not found in this project."],
+      knowledgeWarningItems: [{ id: "missing-knowledge", code: "applied_not_found" }],
     });
     const historyCount = (id: string) => {
       const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: id });
@@ -349,6 +349,6 @@ describe("reporting Knowledge after the save", () => {
     const saved = finalize("plain-update", { startedAt: now() });
     const result = store.updateSessionMetadata({ sessionId: saved.session.id, startedAt: saved.session.startedAt });
     expect(result).not.toHaveProperty("knowledgeFeedback");
-    expect(result).not.toHaveProperty("knowledgeWarnings");
+    expect(result).not.toHaveProperty("knowledgeWarningItems");
   });
 });

@@ -27,6 +27,10 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
+import { landSourceMarks } from "./knowledge-page-source-landing.js";
+import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
+import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -142,13 +146,13 @@ function projectDataRevisionTriggersSql(tables: readonly string[]): string {
     .join("\n");
 }
 
-const CURRENT_REVISION_SQL = "(SELECT data_revision FROM change_revisions WHERE singleton = 1)";
-
 /**
  * Which entities a write of each project-data table changes, as migration 76 made its triggers (`record_changes`). The
  * key is a table, `type` the entity queued and `id` the column of the table that holds its ID; an entry with `columns`
  * is an input group, queued only by an UPDATE that changes one of them. Frozen: a change to the map is a new migration
  * with a new constant, and `change-map.ts` then points at it.
+ *
+ * @internal test-only (exported)
  */
 export const MIGRATION_76_CHANGES = {
   projects: [
@@ -194,26 +198,89 @@ export const MIGRATION_76_CHANGES = {
   report_summary_replacements: [],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
+/** The map from migration 84 on: a report also changes the Knowledge it is on, whose stored reason to wait reads it. */
+const MIGRATION_84_CHANGES = {
+  ...MIGRATION_76_CHANGES,
+  knowledge_feedback: [
+    { type: "feedback", id: "id" },
+    { type: "knowledge", id: "knowledge_id", of: "knowledge" },
+  ],
+} as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
+
+/** A page of the row's project has a position at or after the row's completion, so the row is or was in its past. */
+const REACHED_BY_A_PAGE = (row: "NEW" | "OLD") => `EXISTS (
+        SELECT 1 FROM knowledge_pages reached
+        WHERE reached.project_id = ${row}.project_id AND reached.covered_through_completed_at >= ${row}.completed_at)`;
+
+/** A page whose state is derived cites the Session `column` names; one not derived yet reads the facts when it is. */
+const CITED_BY_A_PAGE = (column: string) => (row: "NEW" | "OLD") => `EXISTS (
+        SELECT 1 FROM knowledge_page_sources cited
+        WHERE cited.session_id = ${row}.${column})`;
+
+/**
+ * Migration 85 adds what the state of a Knowledge page depends on. `page_project`: the number of readable Sessions of a
+ * project. `page_inputs`: every page of a project, when a Session some page's position has passed changes. `page_source`:
+ * the pages that cite a Session, when it or a link of it changes. A version of a page dates its last save. Frozen, as
+ * `MIGRATION_84_CHANGES`.
+ */
+export const MIGRATION_85_CHANGES = {
+  ...MIGRATION_84_CHANGES,
+  projects: [...MIGRATION_84_CHANGES.projects, { type: "page_project", id: "id" }],
+  sessions: [
+    ...MIGRATION_84_CHANGES.sessions,
+    { type: "page_project", id: "project_id", of: "projects" },
+    {
+      type: "page_inputs",
+      id: "project_id",
+      columns: [
+        "project_id",
+        "completed_at",
+        "voided_at",
+        "verification_json",
+        "changed_files_json",
+        "changed_files_confirmed",
+        "receipt_revision",
+      ],
+      when: REACHED_BY_A_PAGE,
+    },
+    { type: "page_source", id: "id", when: CITED_BY_A_PAGE("id") },
+  ],
+  session_links: [
+    ...MIGRATION_84_CHANGES.session_links,
+    { type: "page_source", id: "session_id", when: CITED_BY_A_PAGE("session_id") },
+    { type: "page_source", id: "related_session_id", when: CITED_BY_A_PAGE("related_session_id") },
+  ],
+  knowledge_page_versions: [{ type: "knowledge_page", id: "page_id", of: "knowledge_pages" }],
+} as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
+
 /**
  * The queue writes of one row event of `table`, after the counter has moved: one row per entity, keyed `(type, id)`, so
  * a later write replaces its revision and op. An entry that names the table's own primary key owns the entity, and only
- * its DELETE is a `delete`; every other entry says the entity changed. An UPDATE that moves a row from one entity to
- * another queues both. Cost: at most two primary-key upserts per entry, O(log n) each.
+ * its DELETE is a `delete`; every other entry says the entity changed, or with `of` that it is gone. An UPDATE that
+ * moves a row from one entity to another queues both. Cost: at most two primary-key upserts per entry, O(log n) each.
  */
 function queueSql(
   entries: readonly ChangeEntry[],
   primaryKey: string,
   operation: "INSERT" | "UPDATE" | "DELETE",
 ): string[] {
-  return entries.flatMap(({ type, id, columns }) => {
+  return entries.flatMap(({ type, id, columns, when, of }) => {
+    const opSql = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input") =>
+      of ? `CASE WHEN EXISTS (SELECT 1 FROM ${of} WHERE id = ${row}.${id}) THEN 'upsert' ELSE 'delete' END` : `'${op}'`;
     const upsert = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input", condition = "") =>
       `INSERT INTO record_changes (entity_type, entity_id, revision, op)
-      SELECT '${type}', ${row}.${id}, ${CURRENT_REVISION_SQL}, '${op}' WHERE ${row}.${id} IS NOT NULL${condition}
+      SELECT '${type}', ${row}.${id}, ${CURRENT_REVISION_SQL}, ${opSql(row, op)} WHERE ${row}.${id} IS NOT NULL${condition}
       ON CONFLICT (entity_type, entity_id) DO UPDATE SET revision = excluded.revision, op = excluded.op;`;
-    if (columns) {
-      const changed = columns.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(" OR ");
-      return operation === "UPDATE" ? [upsert("NEW", "input", ` AND (${changed})`)] : [];
+    const changed = columns
+      ? ` AND (${columns.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(" OR ")})`
+      : "";
+    if (when) {
+      // What a row was and what it is are judged apart: the queue keeps no old value, so a later look could not.
+      const rows = { INSERT: ["NEW"], UPDATE: ["NEW", "OLD"], DELETE: ["OLD"] } as const;
+      const moved = operation === "UPDATE" ? changed : "";
+      return rows[operation].map((row) => upsert(row, "input", `${moved} AND ${when(row)}`));
     }
+    if (columns) return operation === "UPDATE" ? [upsert("NEW", "input", changed)] : [];
     if (operation === "INSERT") return [upsert("NEW", "upsert")];
     if (operation === "DELETE") return [upsert("OLD", id === primaryKey ? "delete" : "upsert")];
     return [upsert("NEW", "upsert"), upsert("OLD", "upsert", ` AND OLD.${id} IS NOT NEW.${id}`)];
@@ -847,7 +914,7 @@ export function addMissingListRows(db: DatabaseSync): void {
 function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   const pending = pendingStoredTimes.get(db)!;
   pendingStoredTimes.delete(db);
-  // Before the held triggers are back, so neither step stamps a revision.
+  // Before the held triggers are back, so the carry stamps no revision.
   pending.hashes?.carrier.carry(db, pending.hashes.current);
   for (const trigger of pending.held) db.exec(trigger.sql);
   return {
@@ -888,6 +955,9 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
     rows.map((row) => row.id),
   );
 }
+
+/** The migration from which Knowledge answers are computed from the reports. */
+const DERIVED_ANSWERS_VERSION = 81;
 
 const MIGRATIONS: SchemaMigration[] = [
   {
@@ -2241,7 +2311,7 @@ const MIGRATIONS: SchemaMigration[] = [
       DROP INDEX idx_sessions_project_voided_completed;
       CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC);
       DROP INDEX idx_sessions_created_id;
-      DROP INDEX idx_sessions_completed;
+      DROP INDEX IF EXISTS idx_sessions_completed;
       CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC);
       DROP INDEX idx_knowledge_feedback_knowledge_occurred_id;
       CREATE INDEX idx_knowledge_feedback_knowledge_occurred_walk ON knowledge_feedback(knowledge_id, occurred_at DESC, walk_seq DESC);
@@ -2958,7 +3028,269 @@ const MIGRATIONS: SchemaMigration[] = [
       ) WITHOUT ROWID;
       CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project);`,
   },
+  {
+    version: 81,
+    name: "attention-seen-records",
+    // First each page section is landed by the released rules (`knowledge-page-source-landing.ts`), which read the stored
+    // content times; only then is every content time cleared: 1.7.x did not move it for every edit, and migration 42
+    // filled some from a completion time. From here on the column has a value <=> this schema or a later one wrote the
+    // content, and the upgraded rows are ordered among themselves by `updated_at`, as 1.7.x did (`compareVersions`).
+    // Both are written with the triggers off: they move no data revision, stamp or queue.
+    // Last, the partial index of the pages with an update request, with the request time: the waiting list reads them
+    // without reading a page's sections.
+    sql: `ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;
+      ALTER TABLE knowledge_feedback ADD COLUMN seen_json TEXT CHECK (seen_json IS NULL OR json_valid(seen_json));`,
+    after: (db) => {
+      withoutTableTriggers(db, "knowledge_pages", () => landSourceMarks(db));
+      withoutTableTriggers(db, "sessions", () =>
+        db.exec("UPDATE sessions SET content_updated_at = NULL WHERE content_updated_at IS NOT NULL"),
+      );
+      deriveKnowledgeAnswers(db);
+      db.exec(
+        `CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
+        WHERE update_requested_at IS NOT NULL`,
+      );
+    },
+  },
+  {
+    version: 82,
+    name: "session-time-indexes",
+    // Indexes only: the completion index also holds the verification state, and the live Sessions of a day or longer
+    // have an index of their own, by length class (under 2, 4, 8, 16 and 32 days, and the rest). The text is
+    // written out here: a later change of a definition is a later migration, and this step stays what was released.
+    sql: `DROP INDEX IF EXISTS idx_sessions_project_voided_completed;
+      CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC,
+        CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END
+        WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+        WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+        ELSE 'not_supplied' END);
+      CREATE INDEX idx_sessions_long_completed ON sessions(project_id,
+        CASE WHEN unixepoch(completed_at) - unixepoch(started_at) < 172800 THEN 0
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 345600 THEN 1
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 691200 THEN 2
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 1382400 THEN 3
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 2764800 THEN 4
+        ELSE 5 END,
+        completed_at DESC, walk_seq DESC, started_at)
+        WHERE voided_at IS NULL AND started_at < completed_at AND COALESCE(unixepoch(completed_at) - unixepoch(started_at), 86400) >= 86400;`,
+  },
+  {
+    version: 83,
+    name: "session-list-keys",
+    // Every equality of the Sessions list leads an index that ends in the list's order (`sessionsInOrder`). An Agent's
+    // Sessions: the index of the filter's options and counts, with live or voided as a value (`voided_at IS NULL`, an
+    // equality for both) and the order after it. The voided Sessions of a project: their own index, which holds no live
+    // row. No list walks every project's Sessions by completion time any more, so that index goes.
+    sql: `DROP INDEX IF EXISTS idx_sessions_agent_client_project;
+      CREATE INDEX idx_sessions_agent_client_project
+        ON sessions(agent_client, project_id, (voided_at IS NULL), completed_at DESC, walk_seq DESC);
+      CREATE INDEX idx_sessions_project_voided_only ON sessions(project_id, completed_at DESC, walk_seq DESC)
+        WHERE voided_at IS NOT NULL;
+      DROP INDEX IF EXISTS idx_sessions_completed;`,
+  },
+  {
+    version: 84,
+    name: "knowledge-waiting",
+    // Why a Knowledge waits for a person, and the newest change of a file it applies to (#659). Derived
+    // (`DERIVED_TABLES`): the path projection builds it from the facts. `reason` and `at` are generated, so they cannot
+    // differ from the columns they follow from; the reasons are exclusive and the least number is the first. A rule
+    // replaced twice over (`forked`, which wins over both) is read from the replacements and never stored here. The row's
+    // key is the Knowledge's `walk_seq`, a project and a Session are theirs; the id of the Knowledge is kept because the
+    // facts no longer give it once it is deleted. `context` is a hash of the project's name and root, only to tell that
+    // the row was derived under another; NULL: it is to be found again (`contextNow`).
+    sql: (db) => `CREATE TABLE knowledge_waiting (
+        walk_seq INTEGER PRIMARY KEY,
+        knowledge_id TEXT NOT NULL UNIQUE,
+        project INTEGER NOT NULL,
+        active INTEGER NOT NULL CHECK (active IN (0, 1)),
+        own_walk_seq INTEGER,
+        context BLOB,
+        patterns_json TEXT NOT NULL,
+        baseline_at INTEGER NOT NULL,
+        doubted_at INTEGER,
+        latest_at INTEGER,
+        latest_walk_seq INTEGER,
+        previous_at INTEGER,
+        previous_walk_seq INTEGER,
+        reason INTEGER GENERATED ALWAYS AS (
+          CASE WHEN active = 0 THEN NULL WHEN doubted_at IS NOT NULL THEN 1 WHEN latest_at > baseline_at THEN 2 END
+        ) VIRTUAL,
+        at INTEGER GENERATED ALWAYS AS (
+          CASE WHEN active = 0 THEN NULL WHEN doubted_at IS NOT NULL THEN doubted_at
+            WHEN latest_at > baseline_at THEN latest_at END
+        ) VIRTUAL
+      );
+      CREATE INDEX idx_knowledge_waiting_reason ON knowledge_waiting(project, reason, at)
+        WHERE reason IS NOT NULL;
+      CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq, previous_at)
+        WHERE latest_walk_seq IS NOT NULL;
+      CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
+        WHERE previous_walk_seq IS NOT NULL;
+      CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, context);
+      CREATE INDEX idx_path_stats_newest ON path_stats(project, last_changed_at);
+      ${stampedTableSql(db, {
+        table: "knowledge_feedback",
+        stamps: ["walk_seq"],
+        previous: ["walk_seq"],
+        changes: MIGRATION_84_CHANGES.knowledge_feedback,
+      })}`,
+  },
+  {
+    version: 85,
+    name: "knowledge-page-state",
+    // The state of each Knowledge page (`projector/knowledge-page-state.ts`), derived: no row is filled in here. The
+    // page gets a `walk_seq`, the integer tail of its lists' keys.
+    sql: (db) => `
+      ${stampedTableSql(db, {
+        table: "knowledge_pages",
+        stamps: ["walk_seq"],
+        previous: [],
+        order: "created_at, id",
+        changes: MIGRATION_85_CHANGES.knowledge_pages,
+      })}
+      CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
+        WHERE voided_at IS NULL AND CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END
+          WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+          WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+          ELSE 'not_supplied' END <> 'in_progress';
+      -- The triggers of sessions ask by it whether a page has a position at or after a Session (REACHED_BY_A_PAGE).
+      CREATE INDEX idx_knowledge_pages_position
+        ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id);
+      CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id);
+      CREATE TABLE knowledge_page_state (
+        walk_seq INTEGER PRIMARY KEY,
+        page_id TEXT NOT NULL UNIQUE,
+        project INTEGER NOT NULL,
+        seen INTEGER,
+        late INTEGER NOT NULL,
+        apart INTEGER NOT NULL,
+        stale INTEGER NOT NULL CHECK (stale IN (0, 1)),
+        requested_at INTEGER,
+        saved_at INTEGER NOT NULL,
+        reason INTEGER CHECK (reason IN (0, 3, 4)),
+        at INTEGER AS (COALESCE(requested_at, saved_at)) VIRTUAL
+      );
+      CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project, seen);
+      CREATE INDEX idx_knowledge_page_state_project_saved ON knowledge_page_state(project, saved_at);
+      CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at);
+      CREATE INDEX idx_knowledge_page_state_project_waiting ON knowledge_page_state(project, reason, at)
+        WHERE reason IS NOT NULL;
+      CREATE INDEX idx_knowledge_page_state_waiting ON knowledge_page_state(reason, at)
+        WHERE reason IS NOT NULL;
+      CREATE TABLE knowledge_page_sources (
+        page_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        PRIMARY KEY (page_id, session_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id);
+      CREATE TABLE knowledge_page_projects (
+        project INTEGER PRIMARY KEY,
+        project_id TEXT NOT NULL UNIQUE,
+        readable INTEGER NOT NULL
+      );
+      CREATE TABLE knowledge_page_counts (
+        project INTEGER PRIMARY KEY,
+        pages INTEGER NOT NULL,
+        waiting INTEGER NOT NULL
+      );
+      ${changeTriggersSql(db, {
+        projects: MIGRATION_85_CHANGES.projects,
+        sessions: MIGRATION_85_CHANGES.sessions,
+        session_links: MIGRATION_85_CHANGES.session_links,
+        knowledge_page_versions: MIGRATION_85_CHANGES.knowledge_page_versions,
+      })}`,
+  },
+  {
+    version: 86,
+    name: "attention-streams",
+    // What lets the waiting list be read in key order a page at a time. A choice of a person is stamped, so the list of
+    // what was put away has an order of its own; the report requests are kept in the order of their groups.
+    sql: (db) => `
+      ${stampedTableSql(db, { table: "attention_preferences", stamps: ["walk_seq"], previous: [], order: "updated_at, rowid" })}
+      DROP INDEX IF EXISTS idx_report_synthesis_requests_scope;
+      CREATE INDEX idx_report_synthesis_requests_scope
+        ON report_synthesis_requests(project_id, period, range_from, range_to, calendar_key, requested_at, id);
+      ${OPEN_SESSIONS_SQL}`,
+  },
+  {
+    version: 87,
+    name: "foreign-key-child-indexes",
+    // Deleting a row looks for its children by each foreign key: without an index the whole child table is read per
+    // deleted row. `tests/storage/foreign-key-indexes.test.ts` derives which keys need one and names the ones left out.
+    sql: `CREATE INDEX idx_agent_review_items_knowledge ON agent_review_request_items(knowledge_id)
+        WHERE knowledge_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_candidates_request ON knowledge_candidates(request_id);
+      CREATE INDEX idx_knowledge_candidates_session ON knowledge_candidates(session_id) WHERE session_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_candidates_knowledge ON knowledge_candidates(knowledge_id)
+        WHERE knowledge_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_candidates_review ON knowledge_candidates(review_request_id)
+        WHERE review_request_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_pages_checked_through ON knowledge_pages(checked_through_session_id)
+        WHERE checked_through_session_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_page_versions_project ON knowledge_page_versions(project_id);
+      CREATE INDEX idx_outstanding_cleanup_items_session ON outstanding_cleanup_request_items(source_session_id);
+      CREATE INDEX idx_outstanding_cleanup_items_item ON outstanding_cleanup_request_items(item_id);
+      CREATE INDEX idx_outstanding_cleanup_items_examined ON outstanding_cleanup_request_items(examined_submission_id)
+        WHERE examined_submission_id IS NOT NULL;
+      CREATE INDEX idx_outstanding_cleanup_proposals_submission ON outstanding_cleanup_proposals(submission_id);
+      CREATE INDEX idx_outstanding_item_events_cleanup_request ON outstanding_item_events(cleanup_request_id)
+        WHERE cleanup_request_id IS NOT NULL;
+      CREATE INDEX idx_outstanding_item_events_cleanup_proposal ON outstanding_item_events(cleanup_proposal_id)
+        WHERE cleanup_proposal_id IS NOT NULL;
+      CREATE INDEX idx_raw_snapshots_project ON raw_snapshots(project_id);
+      CREATE INDEX idx_session_decisions_knowledge ON session_decisions(knowledge_id) WHERE knowledge_id IS NOT NULL;
+      CREATE INDEX idx_session_decisions_review ON session_decisions(review_request_id)
+        WHERE review_request_id IS NOT NULL;
+      CREATE INDEX idx_session_diagrams_project ON session_diagrams(project_id);`,
+  },
+  {
+    version: 88,
+    name: "file-rewrite-debt",
+    // The data revision of the last permanent deletion that the file still holds the content of (`file-rewrite.ts`).
+    sql: "ALTER TABLE change_revisions ADD COLUMN rewrite_owed_revision INTEGER",
+  },
 ];
+
+/**
+ * Knowledge stops storing its answers (`knowledge-feedback.ts`): what the columns and reports say becomes reports, one
+ * per natural key, the columns are emptied, and a record left in doubt loses its convention mark. The guard of a stamp
+ * names every column, so the report table's triggers are generated again with the new one.
+ */
+function deriveKnowledgeAnswers(db: DatabaseSync): void {
+  db.exec(
+    stampedTableSql(db, {
+      table: "knowledge_feedback",
+      stamps: ["walk_seq"],
+      previous: ["walk_seq"],
+      changes: MIGRATION_76_CHANGES.knowledge_feedback,
+    }),
+  );
+  convertStoredReports(db);
+  db.exec(
+    `CREATE UNIQUE INDEX idx_knowledge_feedback_person ON knowledge_feedback(knowledge_id, occurred_at)
+       WHERE session_id IS NULL;
+     CREATE INDEX idx_knowledge_feedback_against ON knowledge_feedback(knowledge_id, session_id)
+       WHERE kind = 'contradicted' AND reversed_at IS NULL`,
+  );
+  withoutTableTriggers(db, "knowledge", () =>
+    db.exec(
+      `UPDATE knowledge SET last_confirmed_at = NULL, last_confirmed_session_id = NULL, review_json = NULL
+       WHERE last_confirmed_at IS NOT NULL OR last_confirmed_session_id IS NOT NULL OR review_json IS NOT NULL`,
+    ),
+  );
+  const marked = db.prepare("SELECT id FROM knowledge WHERE convention_confirmed_at <> ''").all() as Array<{
+    id: string;
+  }>;
+  const withdrawal = JSON.stringify({ at: nowIso(), by: "system", reason: "needs_review" });
+  const withdraw = db.prepare(
+    "UPDATE knowledge SET convention_confirmed_at = NULL, convention_withdrawal_json = ? WHERE id = ?",
+  );
+  for (const id of markedInDoubtIds(
+    db,
+    marked.map((row) => row.id),
+  ))
+    withdraw.run(withdrawal, id);
+}
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
 
@@ -3003,9 +3335,12 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
     if (applied.has(migration.version)) {
       continue;
     }
-    migration.before?.(db, context);
-    db.exec(typeof migration.sql === "function" ? migration.sql(db) : migration.sql);
-    const report = migration.after?.(db, context);
+    const apply = () => {
+      migration.before?.(db, context);
+      db.exec(typeof migration.sql === "function" ? migration.sql(db) : migration.sql);
+      return migration.after?.(db, context);
+    };
+    const report = migration.version < DERIVED_ANSWERS_VERSION ? readingStoredAnswers(apply) : apply();
     record.run(migration.version, migration.name, nowIso());
     if (report) {
       db.prepare("UPDATE schema_migrations SET report = ? WHERE version = ?").run(

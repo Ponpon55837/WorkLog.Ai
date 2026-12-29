@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import {
   applySchemaMigrations,
+  changeTriggersSql,
   MIGRATION_76_CHANGES,
   schemaMigrationSql,
   stampedTableSql,
@@ -10,6 +11,13 @@ import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 82) {
+    db.exec(`DROP INDEX idx_sessions_long_completed;
+    DROP INDEX idx_sessions_project_voided_completed;
+    CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC);`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 27) {
     db.exec(`CREATE TABLE session_diagrams_v26 (
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -92,6 +100,71 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 84) {
+    // The generator drops the queue triggers it makes again, so nothing stands in for them.
+    db.exec(`DROP INDEX idx_path_stats_newest; DROP TABLE knowledge_waiting;
+    ${stampedTableSql(db, {
+      table: "knowledge_feedback",
+      stamps: ["walk_seq"],
+      previous: ["walk_seq"],
+      changes: MIGRATION_76_CHANGES.knowledge_feedback,
+    })}`);
+    // The path projection of schema 83 is an earlier version.
+    db.exec("UPDATE projection_state SET version = 3 WHERE name = 'session_paths' AND version > 3");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 85) {
+    // The pages had no stamp before, one table had no queue trigger, and four were made again with more entries.
+    const { projects, sessions, session_links, knowledge_pages } = MIGRATION_76_CHANGES;
+    const changes = { projects, sessions, session_links, knowledge_pages };
+    for (const table of [...Object.keys(changes), "knowledge_page_versions"]) {
+      for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
+    }
+    for (const name of ["given", "alone"]) db.exec(`DROP TRIGGER trg_stamp_knowledge_pages_${name}`);
+    db.exec(`DROP INDEX idx_sessions_readable;
+    DROP INDEX ux_knowledge_pages_walk_seq;
+    DROP INDEX idx_knowledge_pages_position;
+    DROP INDEX idx_knowledge_pages_project_walk;
+    DROP TABLE knowledge_page_state;
+    DROP TABLE knowledge_page_sources;
+    DROP TABLE knowledge_page_projects;
+    DROP TABLE knowledge_page_counts;
+    ALTER TABLE knowledge_pages DROP COLUMN walk_seq;`);
+    // Generated from the tables as they are now.
+    db.exec(changeTriggersSql(db, changes));
+    for (const operation of ["insert", "update"])
+      db.exec(
+        `CREATE TRIGGER trg_stamp_knowledge_page_versions_${operation} BEFORE INSERT ON knowledge_page_versions BEGIN SELECT 1; END;`,
+      );
+    db.exec(stampedTableSql(db, { table: "knowledge_page_versions", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    db.exec(earlierDefinitionSql(db, version, "TRIGGER", "trg_data_revision_knowledge_page_versions_delete"));
+    db.exec(`UPDATE projection_state SET version = 4 WHERE name = 'session_paths' AND version > 4;
+    UPDATE projection_state SET version = 2 WHERE name = 'search' AND version > 2;`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 86) {
+    // The choices had no stamp before; the triggers on other tables go by name, the table's own with it.
+    for (const name of ["given", "alone", "insert", "update"])
+      db.exec(`DROP TRIGGER trg_stamp_attention_preferences_${name}`);
+    const triggers = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_open_%'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of triggers) db.exec(`DROP TRIGGER ${name}`);
+    db.exec(`DROP TABLE open_sessions;
+    DROP INDEX idx_session_decisions_open;
+    DROP INDEX idx_sessions_missing_details;
+    DROP INDEX idx_attention_preferences_put_away;
+    DROP INDEX ux_attention_preferences_walk_seq;
+    ALTER TABLE attention_preferences DROP COLUMN walk_seq;`);
+    for (const operation of ["insert", "update"])
+      db.exec(earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_attention_preferences_${operation}`));
+    db.exec("DROP INDEX idx_report_synthesis_requests_scope");
+    db.exec(earlierDefinitionSql(db, version, "INDEX", "idx_report_synthesis_requests_scope"));
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 78) {
     db.exec(
       "DROP TABLE graph_file_totals; DROP INDEX idx_session_paths_spelling; ALTER TABLE session_paths DROP COLUMN stored_as;",
@@ -111,6 +184,26 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
         INSERT INTO related_work_dirty VALUES (NEW.id,NEW.project_id) ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id;
       END;
     ${schemaMigrationSql(60, db)!.replace("DROP TRIGGER trg_related_work_project_update;", "")}`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 81) {
+    db.exec(`DROP INDEX IF EXISTS idx_knowledge_pages_update_requested;
+    ALTER TABLE knowledge_pages DROP COLUMN source_marks_json;`);
+    // The guard names the column; the empty one is the stand-in for the generator's own first DROP.
+    db.exec(`DROP INDEX idx_knowledge_feedback_person;
+    DROP INDEX idx_knowledge_feedback_against;
+    DROP TRIGGER trg_stamp_knowledge_feedback_alone;
+    ALTER TABLE knowledge_feedback DROP COLUMN seen_json;
+    CREATE TRIGGER trg_stamp_knowledge_feedback_alone BEFORE UPDATE OF walk_seq ON knowledge_feedback BEGIN SELECT 1; END;`);
+    db.exec(
+      stampedTableSql(db, {
+        table: "knowledge_feedback",
+        stamps: ["walk_seq"],
+        previous: ["walk_seq"],
+        changes: MIGRATION_76_CHANGES.knowledge_feedback,
+      }),
+    );
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
@@ -306,6 +399,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
  */
 const RETIRED_BASE_SCHEMA = `
 CREATE INDEX IF NOT EXISTS idx_sessions_project_completed ON sessions(project_id, completed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_completed ON sessions(completed_at DESC, id DESC);
 `;
 
 /** The newest definition of a trigger or index in the migrations before `version`, to restore one `version` dropped. */

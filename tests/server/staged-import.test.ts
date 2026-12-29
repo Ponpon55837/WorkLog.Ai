@@ -127,6 +127,7 @@ function sharedSessionExports(root: string): SharedSessionExports {
   const session = v2.tables.sessions[0]!;
   session.summary = "Second version of the summary.";
   session.updated_at = new Date(Date.parse(String(session.updated_at)) + 3_600_000).toISOString();
+  session.content_updated_at = session.updated_at;
   return { projectOnly, v1, v2 };
 }
 

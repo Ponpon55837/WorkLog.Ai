@@ -17,6 +17,7 @@ import {
 } from "./receipt-blocks.js";
 import {
   BOOL,
+  TRUE,
   COUNT,
   ID,
   INSTANT,
@@ -28,6 +29,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 // The receipts of the operations that write one item of a Session or a project: evidence, a diagram, a Knowledge item.
@@ -181,6 +183,7 @@ const WRITTEN_KNOWLEDGE = {
     createdAt: INSTANT,
     updatedAt: INSTANT,
     lastConfirmedAt: INSTANT,
+    forked: TRUE,
   },
   warnings: subsetOf(...KNOWLEDGE_WARNING_CODES),
   appliesToBreadth: { share: SHARE, sessions: COUNT, truncated: BOOL, broad: BOOL },
@@ -199,7 +202,9 @@ const UPDATE_KNOWLEDGE_SHAPES = {
   knowledge_updated: { outcome: oneOf("knowledge_updated"), ...WRITTEN_KNOWLEDGE },
   rejected: {
     outcome: oneOf("rejected"),
-    reason: oneOf("superseded_by_active"),
+    reason: oneOf(
+      ...everyCode<Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"]>({ superseded_by_active: true }),
+    ),
     successorId: ID,
     successorIdOmitted: TOO_WIDE,
     server: SERVER,
@@ -222,6 +227,7 @@ function putWrittenKnowledge(
   receipt.put("knowledge.createdAt", storedInstant(knowledge.createdAt));
   receipt.put("knowledge.updatedAt", storedInstant(knowledge.updatedAt));
   receipt.put("knowledge.lastConfirmedAt", storedInstant(knowledge.lastConfirmedAt));
+  if (knowledge.forkedWith) receipt.put("knowledge.forked", true);
   const said = new Set(result.warningCodes);
   const warnings = KNOWLEDGE_WARNING_CODES.filter((code) =>
     code === "supersedes_not_found" ? unknownSupersedes : said.has(code),

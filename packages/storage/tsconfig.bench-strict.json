@@ -7,6 +7,7 @@
     "bench/lib/answer-controls.mjs",
     "bench/lib/answer-costs.mjs",
     "bench/lib/answer-facts.mjs",
+    "bench/lib/answers/judgements.mjs",
     "bench/lib/ledger.mjs",
     "bench/lib/ledger-history.mjs",
     "bench/lib/work-gates.mjs",
@@ -20,6 +21,12 @@
     "bench/equivalence/endpoint.mjs",
     "bench/equivalence/guards.mjs",
     "bench/equivalence/printer.mjs",
+    "bench/call-sites.mjs",
+    "bench/lib/call-sites.mjs",
+    "bench/lib/call-site-lists.mjs",
+    "bench/lib/call-site-observer.mjs",
+    "bench/lib/daily-cases.mjs",
+    "bench/lib/point-reads.mjs",
     "../../scripts/check-work-baseline.mjs"
   ]
 }

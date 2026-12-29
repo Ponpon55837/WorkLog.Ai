@@ -20,7 +20,7 @@ import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { pathHash, CHANGED_PATHS } from "./projector/session-paths.js";
 import { linkedSessionRows } from "./query/link-candidates.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
-import { normalizePath, type PathContext } from "./search-text.js";
+import { pathKeys, type PathContext } from "./search-text.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { parseChangedFiles } from "./stored-json.js";
@@ -62,12 +62,7 @@ const NO_FILE = /^(?:\.{0,2}(?:\/\.{1,2})*$|\/|[a-z]:\/)/;
 
 /** The files of a stored list as one project names them. */
 function fileReader(context: PathContext): (listed: readonly string[]) => Set<string> {
-  const known = new Map<string, string>();
-  const nameOf = (path: string): string => {
-    let name = known.get(path);
-    if (name === undefined) known.set(path, (name = normalizePath(path, [context])));
-    return name;
-  };
+  const nameOf = pathKeys([context]);
   return (listed) => new Set(listed.map(nameOf).filter((path) => !NO_FILE.test(path)));
 }
 
@@ -82,21 +77,26 @@ const LEADING_SPACE: readonly KeyRange[] = [
   ["\ufeff", "\uff00"],
 ];
 
+/** What `pathExact` drops from the end of a path, so what the cut of a line or white space can leave there. */
+const DROPPED_ENDS = ["", "/", "/."];
+
 /**
- * Ranges of `path_key` that hold every spelling `normalizePath` reads as `file`, and few others: below the root, the
- * project's name or neither, then nothing or what it cuts from the end (a slash, white space, `#L5`, `:12`).
+ * Ranges of `path_key` that hold every spelling `normalizePath` reads as `file`, and few others. Such a key starts with
+ * white space or is S D E:
+ *   S = `file` below the root, the project's name or neither
+ *   D = one of `DROPPED_ENDS`, as a stored key holds no `//` and no `.` segment to make it longer
+ *   E = nothing, or what starts with white space, `#` or `:`, the only characters `normalizePath` cuts from
  */
 function spellingRanges(file: string, { name, rootPath }: PathContext): KeyRange[] {
-  // `pathExact` leaves a root written after `./` without its first slash.
-  const prefixes = [name, rootPath, `./${rootPath}`];
-  const spellings = [file, ...prefixes.map((prefix) => `${prefix}/${file}`)];
+  const spellings = [file, `${name}/${file}`, `${rootPath}/${file}`];
   const bases = new Set(spellings.map(pathExact).filter((exact) => exact !== undefined));
-  const cutAfter = (base: string): KeyRange[] => [
-    [base, `${base}$`],
-    [`${base}:`, `${base};`],
-    [`${base}\x80`, `${base}\u{10ffff}`],
+  const uncut = [...bases].map(pathKey).flatMap((base) => DROPPED_ENDS.map((end) => base + end));
+  const cutAfter = (start: string): KeyRange[] => [
+    [start, `${start}$`],
+    [`${start}:`, `${start};`],
+    [`${start}\x80`, `${start}\u{10ffff}`],
   ];
-  return [...LEADING_SPACE, ...[...bases].map(pathKey).flatMap((base) => [...cutAfter(base), ...cutAfter(`${base}/`)])];
+  return [...LEADING_SPACE, ...uncut.flatMap(cutAfter)];
 }
 
 export class RelatedWorkService {

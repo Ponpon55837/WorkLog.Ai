@@ -12,6 +12,7 @@ import type {
   KnowledgePageDigest,
   KnowledgePageRecord,
   KnowledgePageReviewSection,
+  KnowledgePageSection,
   KnowledgeDigest,
   KnowledgeQuery,
   KnowledgeQueryResult,
@@ -41,6 +42,7 @@ import type {
   SkippedResult,
   WorkSessionRecord,
   Completeness,
+  PendingCompleteness,
   ScanCompleteness,
 } from "@work-intelligence/core";
 import {
@@ -65,6 +67,7 @@ import {
 import type { SessionListOptions } from "./session-repository.js";
 import type { RankedMatches, RecallComputation, SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
+import { parseJson } from "./stored-json.js";
 import {
   LINK_READ_RANGES,
   linkCandidates,
@@ -73,12 +76,15 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
-import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { throughIndex } from "./database-schema.js";
+import { GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
+import { newestTested } from "./query/session-order.js";
+import { listedItemIds, openItemsShownUnder, PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
-import { limitKnowledgePageReviewSections } from "./knowledge-page-service.js";
+import type { KnowledgePageText } from "./knowledge-context-pages.js";
+import { limitKnowledgePageReviewSections, type KnowledgePageDigests } from "./knowledge-page-digest.js";
+import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
 const RECENT_DECISION_LIMIT = 12;
@@ -121,11 +127,15 @@ const MATCHED_LISTS = [
   { type: "session", section: "relevant.sessions", readWith: matchedReadWith("session") },
   { type: "knowledge", section: "relevant.knowledge", readWith: matchedReadWith("knowledge") },
 ] as const;
+/** Lists the fit only takes whole items from: an item's length is worked out once, not at every step. */
+const WHOLE_ITEM_LISTS = ["knowledgePages", "recentDecisions"] as const;
+const itemLengths = new WeakMap<object, number>();
 const DUPLICATE_REASON_PREFIX = "已列於";
 const CONTEXT_RECENT_SESSION_FLOOR = 3;
 const CONTEXT_PAGE_SECTION_LIMIT = 5;
 const CONTEXT_REVIEW_SOURCE_LIMIT = 8;
 const CONTEXT_SOURCE_SESSION_LIMIT = 8;
+const PAGE_BUDGET_REASON = "預算限制：較低優先頁面";
 const CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH = 500;
 const CONTEXT_PAGE_SECTION_CHARS = 500;
 const CONTEXT_EXCERPT_CHARS = 240;
@@ -145,7 +155,7 @@ interface OmittedItem {
   reason: string;
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
-  broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
 }
@@ -157,7 +167,7 @@ interface PathKnowledge {
   rank: number;
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
-  broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
 }
 
@@ -169,7 +179,7 @@ interface ContextRecallStoreReader {
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
   appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]>;
-  getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
+  getKnowledgeWithTrustMany(knowledgeIds: string[], scans: PendingCompleteness[]): Map<string, KnowledgeRecord>;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
   listOpenReportSynthesisRequests(projectId: string | undefined, limit: number): ReportSynthesisRequest[];
   listOpenMetadataBackfillRequests(projectId: string | undefined, limit: number): MetadataBackfillRequest[];
@@ -179,10 +189,11 @@ interface ContextRecallStoreReader {
   openKnowledgeCandidateRequests(projectId?: string): KnowledgeCandidateRequest[];
   knowledgeCandidateBacklog(projectId: string): { uncoveredSessions: number; highValueSessions: number } | undefined;
   countPendingAgentDecisions(projectId?: string): number;
-  projectConventions(projectId: string): Array<{ id: string; title: string }>;
-  knowledgePageDigests(projectId: string): KnowledgePageDigest[];
-  knowledgePagesForContext(projectId?: string): KnowledgePageRecord[];
-  pendingKnowledgePages(projectId?: string): ContextResult["pendingRequests"]["knowledgePages"];
+  projectConventions(projectId: string): Array<{ id: string; title: string; forked?: true }>;
+  knowledgePageDigests(projectId: string): KnowledgePageDigests;
+  knowledgePageTexts(projectId?: string): KnowledgePageText[];
+  knowledgePageRecords(ids: readonly string[]): ReadonlyMap<string, KnowledgePageRecord>;
+  pendingKnowledgePages(projectId?: string): ReturnType<KnowledgePageList["pendingRequests"]>;
   listOutstandingItems(input: {
     projectId?: string;
     status: "pending";
@@ -198,17 +209,6 @@ interface ContextRecallStoreReader {
   };
   hotspotHints(projectId: string, paths: readonly string[]): BesideRead<HintAnswer>;
   withSharedReads<T>(read: () => T): T;
-}
-
-function parseJson<T>(value: string | null, fallback: T): T {
-  if (!value) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
 }
 
 function truncateAtSentenceBoundary(text: string, limit: number): { text: string; truncated: boolean } {
@@ -391,7 +391,12 @@ function countMatched(context: ContextResult): void {
   }
 }
 
+/** The pages the focus matched, by the digests made of them: more pages can match than the digests hold. */
+const matchedPagesByDigests = new WeakMap<RelevantKnowledgePageDigest[], ReadonlySet<string>>();
+
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
+/** The pending items of each relevant Session, by Session id. */
+const pendingByRelevant = new WeakMap<RelevantContext, Map<string, OutstandingItem[]>>();
 interface InferredKnowledge {
   id: string;
   title: string;
@@ -399,7 +404,7 @@ interface InferredKnowledge {
   sourceSessionIds: string[];
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
-  broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
 }
 
@@ -491,7 +496,7 @@ function demotePathEntry(omission: ContextOmission, id: string): void {
   delete entry.title;
   delete entry.path;
   pathEntryRanks.get(omission)?.delete(id);
-  if (!entry.possiblyStale && !entry.needsReview) {
+  if (!entry.possiblyStale && !entry.forked && !entry.needsReview) {
     omission.entries = omission.entries!.filter((candidate) => candidate !== entry);
     if (omission.entries.length === 0) delete omission.entries;
     const ids = (omission.ids ??= []);
@@ -523,7 +528,7 @@ function addPathEntry(omission: ContextOmission, item: OmittedItem): boolean {
   }
   entry.title = title;
   entry.path = path;
-  if (item.possiblyStale) Object.assign(entry, staleFlags(item));
+  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
   if (item.needsReview) entry.needsReview = true;
   ranks.set(item.id, rank);
   entries.sort((left, right) => {
@@ -535,6 +540,20 @@ function addPathEntry(omission: ContextOmission, item: OmittedItem): boolean {
   if (omission.ids?.length === 0) delete omission.ids;
   omission.readWith = PATH_KNOWLEDGE_READ_WITH;
   return true;
+}
+
+/** An item with a warning is listed as an entry that says so, no longer as a bare id. */
+function addFlaggedEntry(omission: ContextOmission, item: OmittedItem): void {
+  const entries = (omission.entries ??= []);
+  let entry = entries.find((candidate) => candidate.id === item.id);
+  if (!entry) {
+    entry = { id: item.id };
+    entries.push(entry);
+  }
+  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
+  if (item.needsReview) entry.needsReview = true;
+  omission.ids = omission.ids?.filter((id) => id !== item.id);
+  if (omission.ids?.length === 0) delete omission.ids;
 }
 
 function addOmission(context: ContextResult, section: string, item: OmittedItem, readWith: string): void {
@@ -558,17 +577,8 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   const reasons = (omission.reasons ??= []);
   if (!reasons.includes(item.reason)) reasons.push(item.reason);
   if (item.pathKnowledge && addPathEntry(omission, item)) return;
-  if (item.possiblyStale || item.needsReview) {
-    const entries = (omission.entries ??= []);
-    let entry = entries.find((candidate) => candidate.id === item.id);
-    if (!entry) {
-      entry = { id: item.id };
-      entries.push(entry);
-    }
-    if (item.possiblyStale) Object.assign(entry, staleFlags(item));
-    if (item.needsReview) entry.needsReview = true;
-    omission.ids = omission.ids?.filter((id) => id !== item.id);
-    if (omission.ids?.length === 0) delete omission.ids;
+  if (item.possiblyStale || item.forked || item.needsReview) {
+    addFlaggedEntry(omission, item);
     return;
   }
   if (omission.entries?.some((entry) => entry.id === item.id)) return;
@@ -576,6 +586,19 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   if (ids.includes(item.id)) return;
   if (ids.length < CONTEXT_OMITTED_ID_LIMIT) ids.push(item.id);
   else omission.moreIds = (omission.moreIds ?? 0) + 1;
+}
+
+function omitKnowledgePage(
+  context: ContextResult,
+  page: { slug: string; needsReview?: boolean },
+  reason: string,
+): void {
+  addOmission(
+    context,
+    "knowledgePages",
+    { id: page.slug, reason, ...(page.needsReview ? { needsReview: true } : {}) },
+    "work_get_knowledge_page_context",
+  );
 }
 
 /**
@@ -626,12 +649,22 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
 }
 
 /**
- * The length of the longest form any caller receives: REST sends this object as compact JSON, and the Agent form MCP sends
- * only leaves out complete completeness fields, so it is never longer. Every field is counted, including ones whose length
- * depends on the machine (the project root, the zone name).
+ * `JSON.stringify(context).length`, the length of the longest form any caller receives: REST sends this object as compact
+ * JSON, and the Agent form MCP sends only leaves out complete completeness fields, so it is never longer. Every field is
+ * counted, including ones whose length depends on the machine (the project root, the zone name).
+ * @internal test-only outside this module.
  */
-function servedLength(context: ContextResult): number {
-  return JSON.stringify(context).length;
+export function servedLength(context: ContextResult): number {
+  let length = JSON.stringify({ ...context, knowledgePages: [], recentDecisions: [] }).length;
+  for (const list of WHOLE_ITEM_LISTS) {
+    for (const item of context[list]) {
+      const known = itemLengths.get(item) ?? JSON.stringify(item).length;
+      itemLengths.set(item, known);
+      length += known;
+    }
+    length += Math.max(0, context[list].length - 1);
+  }
+  return length;
 }
 
 /** The open calendar range of a recall or search, resolved in its reading zone; none when the read has no dates. */
@@ -674,24 +707,15 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const outstandingResult = this.store.listOutstandingItems({
-      status: "pending",
-      page: 1,
-      pageSize: 5,
-    });
-    const pendingOutstandingItems = outstandingResult.outcome === "outstanding_items" ? outstandingResult.items : [];
-    const pendingOutstandingItemsTotal =
-      outstandingResult.outcome === "outstanding_items" ? outstandingResult.pageInfo.total : 0;
+    const pending = this.pendingColumn(recentSessions, pendingBySession, relevant);
     const context: ContextResult = {
       outcome: "context",
       clock: serverClock(),
       projects,
-      pendingOutstandingItems: pendingOutstandingItems.map((item) => this.boundOutstandingItem(item)),
-      pendingOutstandingItemsTotal,
-      pendingOutstandingItemsOmitted: Math.max(0, pendingOutstandingItemsTotal - pendingOutstandingItems.length),
-      pendingOutstandingItemsTruncated: pendingOutstandingItems.filter(
-        (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
-      ).length,
+      pendingOutstandingItems: [],
+      pendingOutstandingItemsTotal: 0,
+      pendingOutstandingItemsOmitted: 0,
+      pendingOutstandingItemsTruncated: 0,
       ...(relevant ? { relevant } : {}),
       completeness,
       pendingRequests: this.getPendingRequests(),
@@ -700,11 +724,12 @@ export class ContextRecallService {
         this.contextSessionDigest(session, pendingBySession.get(session.id) ?? []),
       ),
       recentDecisions: this.getRecentDecisions(),
-      recentKnowledge: this.getRecentKnowledge(),
+      recentKnowledge: [],
       knowledgePages: [],
     };
-    this.annotateOutstandingItemOmission(context);
-    return this.fitContextBudget(this.deduplicateContext(context, focus), focus);
+    context.recentKnowledge = this.getRecentKnowledge(context);
+    pending.show(context);
+    return this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus);
   }
 
   public recall(input: RecallInput): RecallQueryResult {
@@ -726,12 +751,18 @@ export class ContextRecallService {
       range,
       limit: Math.min(Math.max(input.limit ?? RECALL_DEFAULT_LIMIT, 1), RECALL_MAX_LIMIT),
     });
+    const scans: PendingCompleteness[] = [];
+    const trusted = this.store.getKnowledgeWithTrustMany(
+      result.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
+      scans,
+    );
     return {
       outcome: "recall",
       ...(project ? { project } : {}),
       ...(range ? { timeZone: range.timeZone } : {}),
       ...result,
-      hits: this.withTrust(result.hits).map((hit) => this.compactRecallHit(hit)),
+      completeness: combineCompleteness(result.completeness, scans),
+      hits: this.withTrust(result.hits, trusted).map((hit) => this.compactRecallHit(hit)),
       ...this.recallOmitted(matches, result),
     };
   }
@@ -779,10 +810,7 @@ export class ContextRecallService {
     return bounded.truncated ? { ...hit, excerpt: bounded.text, truncated: true } : hit;
   }
 
-  private withTrust(
-    hits: RecallHit[],
-    trusted = this.store.getKnowledgeWithTrustMany(hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id)),
-  ): RecallHit[] {
+  private withTrust(hits: readonly RecallHit[], trusted: ReadonlyMap<string, KnowledgeRecord>): RecallHit[] {
     return hits.map((hit) => {
       if (hit.type !== "knowledge") return hit;
       const knowledge = trusted.get(hit.id);
@@ -889,15 +917,11 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const outstandingResult = this.store.listOutstandingItems({
-      projectId: project.id,
-      status: "pending",
-      page: 1,
-      pageSize: 5,
-    });
-    const pendingOutstandingItems = outstandingResult.outcome === "outstanding_items" ? outstandingResult.items : [];
-    const pendingOutstandingItemsTotal =
-      outstandingResult.outcome === "outstanding_items" ? outstandingResult.pageInfo.total : 0;
+    const pending = this.pendingColumn(recentSessions, pendingBySession, relevant, project.id);
+    // With a focus the matching pages are listed instead, and every page is named as left out.
+    const pages: KnowledgePageDigests = hasFocus(focus)
+      ? { pages: [], leftOut: [] }
+      : this.store.knowledgePageDigests(project.id);
     // The policy decision that admitted this call doubles as the tracking check.
     const context: ContextResult = {
       outcome: "context",
@@ -906,14 +930,10 @@ export class ContextRecallService {
       clock: serverClock(),
       project: decision ? projectAsAsked(project, decision) : project,
       projects: [],
-      pendingOutstandingItems: pendingOutstandingItems.map((item) =>
-        withoutProjectFields(this.boundOutstandingItem(item)),
-      ),
-      pendingOutstandingItemsTotal,
-      pendingOutstandingItemsOmitted: Math.max(0, pendingOutstandingItemsTotal - pendingOutstandingItems.length),
-      pendingOutstandingItemsTruncated: pendingOutstandingItems.filter(
-        (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
-      ).length,
+      pendingOutstandingItems: [],
+      pendingOutstandingItemsTotal: 0,
+      pendingOutstandingItemsOmitted: 0,
+      pendingOutstandingItemsTruncated: 0,
       ...(relevant ? { relevant } : {}),
       completeness,
       pendingRequests: this.getPendingRequests(project.id),
@@ -922,19 +942,39 @@ export class ContextRecallService {
         withoutProjectFields(this.contextSessionDigest(session, pendingBySession.get(session.id) ?? [])),
       ),
       recentDecisions: this.getRecentDecisions(project.id),
-      recentKnowledge: this.getRecentKnowledge(project.id),
-      knowledgePages:
-        focus.task?.trim() || (focus.paths ?? []).some((path) => path.trim())
-          ? []
-          : this.store.knowledgePageDigests(project.id),
+      recentKnowledge: [],
+      knowledgePages: pages.pages,
     };
-    this.annotateOutstandingItemOmission(context);
-    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), focus, conventions?.items);
+    for (const page of pages.leftOut) omitKnowledgePage(context, page, PAGE_BUDGET_REASON);
+    context.recentKnowledge = this.getRecentKnowledge(context, project.id);
+    pending.show(context);
+    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus, conventions?.items);
     if (conventions) {
       attachConventions(fitted, conventions);
       countMatched(fitted);
     }
     return fitted;
+  }
+
+  /** The fixed column of one project, or of every tracked project, beside the Session summaries of the answer. */
+  private pendingColumn(
+    recentSessions: readonly WorkSessionRecord[],
+    pendingByRecent: ReadonlyMap<string, OutstandingItem[]>,
+    relevant: RelevantContext | undefined,
+    projectId?: string,
+  ): PendingColumn {
+    const pendingBySession = new Map([...pendingByRecent, ...((relevant && pendingByRelevant.get(relevant)) ?? [])]);
+    const listed = listedItemIds([...recentSessions, ...(relevant?.sessions ?? [])], pendingBySession);
+    const result = this.store.listOutstandingItems({
+      projectId,
+      status: "pending",
+      page: 1,
+      pageSize: PENDING_COLUMN_SIZE + listed.size,
+    });
+    if (result.outcome !== "outstanding_items") return new PendingColumn([], 0);
+    const items = result.items.map((item) => this.boundOutstandingItem(item));
+    const candidates = projectId ? items.map(withoutProjectFields) : items;
+    return new PendingColumn(candidates, result.pageInfo.total, pendingBySession);
   }
 
   private deduplicateContext(context: ContextResult, focus: ContextFocus): ContextResult {
@@ -1011,17 +1051,14 @@ export class ContextRecallService {
     context.recentDecisions = rehead(remainingDecisions, decisionHeaders);
 
     const selectedPageIds = new Set((context.relevant.knowledgePages ?? []).map((page) => page.id));
-    for (const page of this.store.knowledgePagesForContext(context.project?.id)) {
-      addOmission(
-        context,
-        "knowledgePages",
-        {
-          id: page.slug,
-          reason: selectedPageIds.has(page.id) ? "已列於 relevant.knowledgePages" : "本次不相關",
-          ...(page.needsReview ? { needsReview: true } : {}),
-        },
-        "work_get_knowledge_page_context",
-      );
+    const matchedPageIds =
+      context.relevant.knowledgePages && matchedPagesByDigests.get(context.relevant.knowledgePages);
+    const reasonOf = (pageId: string): string => {
+      if (selectedPageIds.has(pageId)) return "已列於 relevant.knowledgePages";
+      return matchedPageIds?.has(pageId) ? PAGE_BUDGET_REASON : "本次不相關";
+    };
+    for (const page of this.store.knowledgePageTexts(context.project?.id)) {
+      omitKnowledgePage(context, page, reasonOf(page.id));
     }
     context.knowledgePages = [];
     return context;
@@ -1029,6 +1066,7 @@ export class ContextRecallService {
 
   private fitContextBudget(
     context: ContextResult,
+    pending: PendingColumn,
     focus: ContextFocus,
     conventions: ReadonlyArray<{ id: string }> = [],
   ): ContextResult {
@@ -1041,6 +1079,7 @@ export class ContextRecallService {
             CONTEXT_DEFAULT_BUDGET_CHARS - dedupedDecisionHeaderChars(context.recentDecisions),
           );
     const responseLength = () => {
+      pending.show(context);
       countMatched(context);
       return servedLength(context);
     };
@@ -1154,7 +1193,12 @@ export class ContextRecallService {
           },
           DEFAULT_KNOWLEDGE_READ_WITH,
         );
-        if (!pathKnowledge.pathKnowledge && !recentKnowledge.possiblyStale && !recentKnowledge.needsReview) {
+        if (
+          !pathKnowledge.pathKnowledge &&
+          !recentKnowledge.possiblyStale &&
+          !recentKnowledge.forked &&
+          !recentKnowledge.needsReview
+        ) {
           const budgetOmitted = budgetOmittedRecentByContext.get(context) ?? new Set<string>();
           budgetOmittedRecentByContext.set(context, budgetOmitted);
           budgetOmitted.add(recentKnowledge.id);
@@ -1173,12 +1217,7 @@ export class ContextRecallService {
       }
       const page = context.knowledgePages.pop();
       if (page) {
-        addOmission(
-          context,
-          "knowledgePages",
-          { id: page.slug, reason: "預算限制：較低優先頁面", ...(page.needsReview ? { needsReview: true } : {}) },
-          "work_get_knowledge_page_context",
-        );
+        omitKnowledgePage(context, page, PAGE_BUDGET_REASON);
         return true;
       }
       if (trimRecentSession(0)) return true;
@@ -1193,19 +1232,14 @@ export class ContextRecallService {
         return true;
       }
       if (trimFloor()) return true;
-      const outstandingItem = context.pendingOutstandingItems.pop();
+      const outstandingItem = pending.giveUpLast(context);
       if (outstandingItem) {
-        if (outstandingItem.textTruncated) {
-          context.pendingOutstandingItemsTruncated = Math.max(0, context.pendingOutstandingItemsTruncated - 1);
-        }
-        context.pendingOutstandingItemsOmitted += 1;
         addOmission(
           context,
           "pendingOutstandingItems",
           { id: outstandingItem.id, reason: "預算限制：較舊的待結項" },
           "work_list_outstanding_items",
         );
-        this.annotateOutstandingItemOmission(context);
         return true;
       }
       return false;
@@ -1339,11 +1373,7 @@ export class ContextRecallService {
       for (const item of context.pendingOutstandingItems) {
         if (item.text.length > CONTEXT_EXCERPT_CHARS) {
           item.text = truncateAtSentenceBoundary(item.text, CONTEXT_EXCERPT_CHARS).text;
-          if (!item.textTruncated) {
-            item.textTruncated = true;
-            context.pendingOutstandingItemsTruncated += 1;
-          }
-          this.annotateOutstandingItemOmission(context);
+          item.textTruncated = true;
           return true;
         }
       }
@@ -1386,27 +1416,29 @@ export class ContextRecallService {
     // a cut read's partial completeness is part of the text the fit measures, and stays as it is.
     const supplementRead = context.relevant ? this.readSupplementSources(context) : undefined;
     let trimmed = false;
-    while (responseLength() > limit() && (shortenPathTitles() || trimNext() || shortenNext() || trimLast())) {
+    let length = responseLength();
+    while (length > limit() && (shortenPathTitles() || trimNext() || shortenNext() || trimLast())) {
       trimmed = true;
+      length = responseLength();
     }
 
     // The unmodified main response is fitted first; optional indicators never change its selection.
-    if (supplementRead) {
-      const supplements = this.contextSupplementsFor(context, supplementRead);
-      if (supplements.length > 0 && responseLength() <= limit()) this.fitSupplements(context, supplements, limit());
+    const supplements = supplementRead ? this.contextSupplementsFor(context, supplementRead) : [];
+    if (supplements.length > 0 && length <= limit()) {
+      this.fitSupplements(context, supplements, limit());
+      length = responseLength();
     }
-    if (responseLength() <= limit()) this.nameMatched(context, limit(), conventions);
 
-    if (responseLength() > limit()) {
+    if (length <= limit()) this.nameMatched(context, limit(), conventions);
+    else {
       addOmission(
         context,
         "budget",
         { id: "critical-metadata", reason: "必要的來源、可信度標記或待處理請求本身超出整份回應預算，因此完整保留" },
         "work_get_context",
       );
-    } else if (!trimmed && !context.omitted?.length) {
-      delete context.omitted;
     }
+    if (!trimmed && !context.omitted?.length) delete context.omitted;
     return context;
   }
 
@@ -1434,10 +1466,14 @@ export class ContextRecallService {
     );
     const termHits = recalled.termHits;
     const extraPathKnowledge = recalled.extraPathKnowledge ?? [];
-    const trusted = this.store.getKnowledgeWithTrustMany([
-      ...recalled.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
-      ...extraPathKnowledge.map((item) => item.id),
-    ]);
+    const scans: PendingCompleteness[] = [];
+    const trusted = this.store.getKnowledgeWithTrustMany(
+      [
+        ...recalled.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
+        ...extraPathKnowledge.map((item) => item.id),
+      ],
+      scans,
+    );
     const hits = this.withTrust(recalled.hits, trusted).map((hit) => this.contextHit(hit));
     const knowledgeHits = hits.filter((hit) => hit.type === "knowledge");
     const knowledge = knowledgeHits.slice(0, RELEVANT_LIMIT);
@@ -1542,13 +1578,12 @@ export class ContextRecallService {
         ? { fileHistoryReadWith: "work_get_file_history" as const }
         : {}),
     };
+    pendingByRelevant.set(relevant, pendingBySession);
     if (pathKnowledge.length > 0) pathKnowledgeByRelevant.set(relevant, pathKnowledge);
     if (recalled.matches) {
       matchedByRelevant.set(relevant, { matches: recalled.matches, approximate: isApproximate(recalled) });
     }
-    let scanned = recalled.beside
-      ? combineCompleteness(recalled.completeness, [recalled.beside.completeness as ScanCompleteness])
-      : recalled.completeness;
+    const beside: ScanCompleteness[] = recalled.beside ? [recalled.beside.completeness as ScanCompleteness] : [];
     if (task && paths.length === 0 && projectId && this.inferTaskPaths) {
       const inferred = this.inferredKnowledge(
         sessions.map(({ hit, record }) => ({ id: record.id, score: hit.score, changedFiles: record.changedFiles })),
@@ -1556,9 +1591,9 @@ export class ContextRecallService {
         new Set(knowledgeHits.map((hit) => hit.id)),
       );
       if (inferred.matches.matchedIds.size > 0) inferredKnowledgeByRelevant.set(relevant, inferred.matches);
-      scanned = combineCompleteness(scanned, inferred.scans);
+      beside.push(...inferred.scans);
     }
-    return { relevant, completeness: scanned };
+    return { relevant, completeness: combineCompleteness(recalled.completeness, [...beside, ...scans]) };
   }
 
   /** Never changes first-round content (relevant.*); when nothing fits, the response stays exactly as it was. */
@@ -1684,7 +1719,8 @@ export class ContextRecallService {
       const title = this.searchIndex.titlesOf(type, [id]).get(id);
       return title === undefined ? undefined : { id, title: shortened(title) };
     }
-    const record = this.store.getKnowledgeWithTrustMany([id]).get(id);
+    // The scans of the first read of this record are in the completeness already.
+    const record = this.store.getKnowledgeWithTrustMany([id], []).get(id);
     return (
       record && {
         id,
@@ -1737,7 +1773,12 @@ export class ContextRecallService {
       )
       .slice(0, INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT);
     if (matched.length === 0) return { matches: { items: [], matchedIds }, scans };
-    const trusted = this.store.getKnowledgeWithTrustMany(matched.map((item) => item.id));
+    const pending: PendingCompleteness[] = [];
+    const trusted = this.store.getKnowledgeWithTrustMany(
+      matched.map((item) => item.id),
+      pending,
+    );
+    scans.push(...pending);
     const items = matched.flatMap((item): InferredKnowledge[] => {
       const record = trusted.get(item.id);
       if (!record || record.status !== "active" || record.projectId !== projectId) return [];
@@ -1790,7 +1831,11 @@ export class ContextRecallService {
       sources.length > 0
         ? this.store.appliedKnowledgeIdsBySessions(sources.map((record) => record.id))
         : new Map<string, string[]>();
-    const appliedKnowledge = this.store.getKnowledgeWithTrustMany([...new Set([...appliedBySession.values()].flat())]);
+    const scans: PendingCompleteness[] = [];
+    const appliedKnowledge = this.store.getKnowledgeWithTrustMany(
+      [...new Set([...appliedBySession.values()].flat())],
+      scans,
+    );
     const limit = CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE;
     const readLinks = (sourceSessionId: string, read: "parents" | "related"): SupplementLinkRead => {
       const meter: ReadMeter = { remaining: (limit + known.size) * LINK_READ_RANGES[read] };
@@ -1818,7 +1863,7 @@ export class ContextRecallService {
       related: readLinks(record.id, "related"),
     }));
     const marker = supplementLinksMarker(reads);
-    if (marker) context.completeness = combineCompleteness(context.completeness, [marker]);
+    context.completeness = combineCompleteness(context.completeness, [...(marker ? [marker] : []), ...scans]);
     return { reads, appliedBySession, appliedKnowledge };
   }
 
@@ -1932,8 +1977,8 @@ export class ContextRecallService {
     const pairTerms = taskPairTerms(focus, exactTerms);
     const terms = [...exactTerms, ...pairTerms];
     if (terms.length === 0) return [];
-    const pages = this.store.knowledgePagesForContext(projectId);
-    const matches = pages
+    const texts = this.store.knowledgePageTexts(projectId);
+    const matches = texts
       .flatMap((page) =>
         page.sections.flatMap((section) => {
           const text = `${page.title} ${page.question} ${section.heading} ${section.content}`;
@@ -1949,31 +1994,30 @@ export class ContextRecallService {
           left.page.slug.localeCompare(right.page.slug) ||
           left.section.heading.localeCompare(right.section.heading),
       );
-    const uniqueMatches: typeof matches = [];
+    const uniqueMatches: Array<{ pageId: string; section: KnowledgePageSection }> = [];
     const sectionKeys = new Set<string>();
     for (const match of matches) {
       const key = `${match.section.heading}\u0000${match.section.content}\u0000${[...match.section.sourceSessionIds].sort().join("\u0000")}`;
       if (sectionKeys.has(key)) continue;
       sectionKeys.add(key);
-      uniqueMatches.push(match);
+      uniqueMatches.push({ pageId: match.page.id, section: match.section });
       if (uniqueMatches.length >= CONTEXT_PAGE_SECTION_LIMIT) break;
     }
-    const matchedPageIds = new Set(uniqueMatches.map((match) => match.page.id));
-    for (const page of pages) {
-      if (!matchedPageIds.has(page.id) || !page.needsReview) continue;
+    const records = this.store.knowledgePageRecords(uniqueMatches.map(({ pageId }) => pageId));
+    const pagesToReview = texts.flatMap(({ id }) => records.get(id) ?? []).filter((page) => page.needsReview);
+    for (const page of pagesToReview) {
       for (const reviewSection of page.reviewSections ?? []) {
         const section = page.sections.find((item) => item.heading === reviewSection.heading);
         if (!section) continue;
         const key = `${section.heading}\u0000${section.content}\u0000${[...section.sourceSessionIds].sort().join("\u0000")}`;
         if (sectionKeys.has(key)) continue;
         sectionKeys.add(key);
-        uniqueMatches.push({ page, section, score: 0 });
+        uniqueMatches.push({ pageId: page.id, section });
       }
     }
     const reviewSectionsByPage = new Map<string, KnowledgePageReviewSection[]>();
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
-    for (const page of pages) {
-      if (!matchedPageIds.has(page.id) || !page.needsReview) continue;
+    for (const page of pagesToReview) {
       const reviewSections = limitKnowledgePageReviewSections(page.reviewSections ?? [], remainingReviewSources);
       remainingReviewSources -= reviewSections.reduce((count, section) => count + section.sources.length, 0);
       reviewSectionsByPage.set(page.id, reviewSections);
@@ -1981,24 +2025,24 @@ export class ContextRecallService {
     const pageDigests = new Map<string, RelevantKnowledgePageDigest>();
     let remainingSourceIds = CONTEXT_SOURCE_SESSION_LIMIT;
     for (const match of uniqueMatches) {
-      let digest = pageDigests.get(match.page.id);
+      const page = records.get(match.pageId);
+      if (!page) continue;
+      let digest = pageDigests.get(page.id);
       if (!digest) {
         digest = {
-          id: match.page.id,
-          ...(projectId ? {} : { projectId: match.page.projectId }),
-          slug: match.page.slug,
-          title: match.page.title,
-          status: match.page.status,
-          newSessionCount: match.page.newSessionCount,
-          ...(match.page.needsReview ? { needsReview: true } : {}),
+          id: page.id,
+          ...(projectId ? {} : { projectId: page.projectId }),
+          slug: page.slug,
+          title: page.title,
+          status: page.status,
+          newSessionCount: page.newSessionCount,
+          ...(page.needsReview ? { needsReview: true } : {}),
           sections: [],
         };
-        pageDigests.set(match.page.id, digest);
+        pageDigests.set(page.id, digest);
       }
       const bounded = windowExcerpt(match.section.content, terms, CONTEXT_PAGE_SECTION_CHARS);
-      const reviewSection = reviewSectionsByPage
-        .get(match.page.id)
-        ?.find((item) => item.heading === match.section.heading);
+      const reviewSection = reviewSectionsByPage.get(page.id)?.find((item) => item.heading === match.section.heading);
       const sourceSessionIds = match.section.sourceSessionIds.slice(0, remainingSourceIds);
       remainingSourceIds -= sourceSessionIds.length;
       digest.sections.push({
@@ -2020,7 +2064,9 @@ export class ContextRecallService {
           : {}),
       });
     }
-    return [...pageDigests.values()];
+    const digests = [...pageDigests.values()];
+    matchedPagesByDigests.set(digests, new Set(matches.map(({ page }) => page.id)));
+    return digests;
   }
 
   private getPendingRequests(projectId?: string): ContextResult["pendingRequests"] {
@@ -2053,7 +2099,7 @@ export class ContextRecallService {
           }
         : {}),
       agentDecisions: this.store.countPendingAgentDecisions(projectId),
-      knowledgePages: this.store.pendingKnowledgePages(projectId),
+      ...this.store.pendingKnowledgePages(projectId),
     };
   }
 
@@ -2073,9 +2119,10 @@ export class ContextRecallService {
     const items = this.store
       .projectConventions(projectId)
       .filter(({ id }) => JSON.stringify(id).length - 2 <= CONTEXT_CONVENTION_ID_CHARS)
-      .map(({ id, title }) => ({
+      .map(({ id, title, forked }) => ({
         id,
         title: shortenTitle(title.replace(/\s+/gu, " ").trim(), CONTEXT_PATH_ENTRY_TITLE_CHARS),
+        ...(forked ? { forked } : {}),
       }));
     if (items.length === 0) return undefined;
     const conventions = { readWith: CONTEXT_CONVENTIONS_READ_WITH, items } as const;
@@ -2098,9 +2145,15 @@ export class ContextRecallService {
     return conventions;
   }
 
-  private getRecentKnowledge(projectId?: string): ProjectScopedItem<KnowledgeDigest>[] {
+  /** The newest active Knowledge, with what could not be told of it in the completeness of `context`. */
+  private getRecentKnowledge(
+    context: Pick<ContextResult, "completeness">,
+    projectId?: string,
+  ): ProjectScopedItem<KnowledgeDigest>[] {
     const result = this.store.searchKnowledge({ projectId, status: "active", limit: RECENT_KNOWLEDGE_LIMIT });
     if (result.outcome !== "knowledge") return [];
+    if (result.completeness)
+      context.completeness = combineCompleteness(context.completeness, [result.completeness as ScanCompleteness]);
     const digests = result.items.map((knowledge) => this.contextKnowledgeDigest(knowledge));
     return projectId ? digests.map(withoutProjectFields) : digests;
   }
@@ -2119,10 +2172,9 @@ export class ContextRecallService {
   }
 
   private openItemsForSession(session: WorkSessionRecord, pendingItems: OutstandingItem[]): string[] {
-    return pendingItems
-      .filter((item) => item.sourceSessionId === session.id)
-      .slice(0, 3)
-      .map((item) => truncateAtSentenceBoundary(item.text, DIGEST_ITEM_LENGTH).text);
+    return openItemsShownUnder(session.id, pendingItems).map(
+      (item) => truncateAtSentenceBoundary(item.text, DIGEST_ITEM_LENGTH).text,
+    );
   }
 
   private groupOutstandingItems(items: OutstandingItem[]): Map<string, OutstandingItem[]> {
@@ -2213,20 +2265,6 @@ export class ContextRecallService {
     return { ...item, text: bounded.text, ...(bounded.truncated ? { textTruncated: true } : {}) };
   }
 
-  private annotateOutstandingItemOmission(context: ContextResult): void {
-    if (context.pendingOutstandingItemsOmitted === 0 && context.pendingOutstandingItemsTruncated === 0) return;
-    context.omitted ??= [];
-    let omission = context.omitted.find((item) => item.section === "pendingOutstandingItems");
-    if (!omission) {
-      omission = { section: "pendingOutstandingItems", count: 0, readWith: "work_list_outstanding_items" };
-      context.omitted.push(omission);
-    }
-    omission.count = context.pendingOutstandingItemsOmitted + context.pendingOutstandingItemsTruncated;
-    const reason = `待結項省略 ${context.pendingOutstandingItemsOmitted} 筆，文字截短 ${context.pendingOutstandingItemsTruncated} 筆`;
-    omission.reasons = (omission.reasons ?? []).filter((entry) => !entry.startsWith("待結項省略 "));
-    if (!omission.reasons.includes(reason)) omission.reasons.push(reason);
-  }
-
   private contextKnowledgeDigest(knowledge: KnowledgeRecord): KnowledgeDigest {
     const digest = toKnowledgeDigest(knowledge);
     const bounded = truncateAtSentenceBoundary(knowledge.body, DIGEST_KNOWLEDGE_LENGTH);
@@ -2239,31 +2277,30 @@ export class ContextRecallService {
 
   /** From workSummary.decisions only: note/closing events mostly record process state, not decisions. */
   private getRecentDecisions(projectId?: string): RelevantDecisionDigest[] {
-    const rows = this.db
-      .prepare(
-        // Newest first through a completion index, stopping at the limit: one project's live Sessions, its tracked check
-        // a constant tested before the walk (`GIVEN_PROJECT_TRACKED_SQL`), or every Session checked against the tracked
-        // projects (docs/architecture.md, "資料庫沒有規劃器統計").
-        `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
-         FROM ${
-           projectId
-             ? throughIndex("idx_sessions_project_voided_completed", "s")
-             : throughIndex("idx_sessions_completed", "s")
-         }
-         WHERE ${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND s.project_id = ?` : TRACKED_PROJECT_SQL("s")}
-           AND s.voided_at IS NULL
-           AND json_valid(s.work_summary_json)
-           AND json_type(s.work_summary_json, '$.decisions') = 'array'
-           AND json_array_length(s.work_summary_json, '$.decisions') > 0
-         ORDER BY s.completed_at DESC, s.walk_seq DESC
-         LIMIT ${RECENT_DECISION_LIMIT}`,
-      )
-      .all(...(projectId ? [projectId, projectId] : [])) as Array<{
+    // One project's live Sessions, its tracked check a constant (`GIVEN_PROJECT_TRACKED_SQL`), or the tracked
+    // projects' merged; newest first, stopping at the limit, however far back the decisions are.
+    const rows = newestTested<{
       id: string;
       title: string;
       completed_at: string;
+      walk_seq: number;
       decisions_json: string;
-    }>;
+    }>(
+      this.db,
+      { projects: projectId ? { id: projectId } : "tracked", voided: "exclude" },
+      {
+        columns: `s.id, s.title, s.completed_at, s.walk_seq,
+          json_extract(s.work_summary_json, '$.decisions') AS decisions_json`,
+        tests: {
+          sql: `${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND` : ""}
+            json_valid(s.work_summary_json)
+            AND json_type(s.work_summary_json, '$.decisions') = 'array'
+            AND json_array_length(s.work_summary_json, '$.decisions') > 0`,
+          parameters: projectId ? [projectId] : [],
+        },
+        limit: RECENT_DECISION_LIMIT,
+      },
+    );
     return rows
       .flatMap((row) =>
         parseJson<unknown[]>(row.decisions_json, [])

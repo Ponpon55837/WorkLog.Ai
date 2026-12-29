@@ -283,3 +283,57 @@ describe("context budget", () => {
     }
   });
 });
+
+/** A project whose only Knowledge pages are these. */
+function pagesOnly(pages: ReadonlyArray<readonly [slug: string, content: string]>) {
+  const root = longRoot(0);
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  stores.push(store);
+  store.updateProject(store.addProject("Osprey", root).id, { status: "tracked" });
+  const source = store.finalizeSession({
+    projectRoot: root,
+    idempotencyKey: "osprey-source",
+    title: "Source",
+    summary: "A fictional source.",
+    verification: { status: "passed" },
+  });
+  if (source.outcome !== "finalized") throw new Error(source.outcome);
+  for (const [slug, content] of pages) {
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug, title: `Title ${slug}`, question: "What of it?" });
+    const read = store.getKnowledgePageContext({ projectRoot: root, slug });
+    if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+    const saved = store.saveKnowledgePage({
+      projectRoot: root,
+      slug,
+      idempotencyKey: `osprey-${slug}`,
+      reviewToken: read.reviewToken,
+      sections: [{ heading: slug, content, sourceSessionIds: [source.session.id] }],
+    });
+    expect(saved.outcome).toBe("knowledge_page_saved");
+  }
+  return { store, root };
+}
+
+describe("Knowledge pages a focus matches beyond the sections it shows", () => {
+  const matching = Array.from(
+    { length: 7 },
+    (_, index) => [`osprey-${index}`, `The fictional osprey latch ${index}.`] as const,
+  );
+  const reasonsFor = (pages: ReadonlyArray<readonly [string, string]>) => {
+    const { store, root } = pagesOnly(pages);
+    const context = store.getContext(root, { task: "osprey latch" });
+    if (context.outcome !== "context") throw new Error(context.outcome);
+    const row = context.omitted?.find((omission) => omission.section === "knowledgePages");
+    return { count: row?.count, duplicates: row?.duplicates, reasons: row?.reasons };
+  };
+
+  it("says a matched page had no room, and only an unmatched one is not relevant", () => {
+    expect(reasonsFor(matching.slice(0, 5))).toEqual({ count: 5, duplicates: 5 });
+    expect(reasonsFor(matching)).toEqual({ count: 7, duplicates: 5, reasons: ["預算限制：較低優先頁面"] });
+    expect(reasonsFor([...matching, ["lantern", "A fictional lantern."]])).toEqual({
+      count: 8,
+      duplicates: 5,
+      reasons: expect.arrayContaining(["預算限制：較低優先頁面", "本次不相關"]),
+    });
+  });
+});

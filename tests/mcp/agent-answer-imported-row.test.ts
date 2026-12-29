@@ -138,8 +138,6 @@ const every =
     for (const row of tables[table]!) row[column] = value(row[column]);
   };
 const json = (merge: Json) => (stored: unknown) => JSON.stringify({ ...JSON.parse(String(stored ?? "{}")), ...merge });
-const review = (merge: Json) => () =>
-  JSON.stringify({ reason: "contradicted", at: "2026-01-02T00:00:00.000Z", ...merge });
 
 /** One record's id, wherever the file names it. */
 const wideId =
@@ -181,8 +179,6 @@ const FIELDS: ReadonlyArray<readonly [string, ReadonlyArray<keyof typeof LISTS>,
   ],
   ["knowledge.title", ["full", "compact"], every("knowledge", "title")],
   ["knowledge.idempotency_key", ["full"], every("knowledge", "idempotency_key", (key) => `${String(key)}${WIDE}`)],
-  ["knowledge.review_json at", ["full"], every("knowledge", "review_json", review({ at: WIDE }))],
-  ["knowledge.review_json sessionId", ["full"], every("knowledge", "review_json", review({ sessionId: WIDE }))],
   [
     "metadata_backfill_requests.idempotency_key",
     ["backfill"],
@@ -227,6 +223,63 @@ describe("an imported text wider than an answer is cut and marked", () => {
 
 /** A page without its rows. */
 const frameOf = ({ items: _items, sessions: _sessions, existingKnowledge: _titles, ...frame }: Json) => frame;
+
+describe("an imported doubt, computed from the file's reports and Sessions", () => {
+  const AT = "2026-01-02T00:00:00.000Z";
+  /** Every Knowledge of the file is in doubt by a Session of its own, in a report or in the column older files carry. */
+  const doubted =
+    (form: "report" | "column", at: string) =>
+    (tables: Tables): void => {
+      tables.knowledge!.forEach((row, index) => {
+        const session = tables.sessions![index]!;
+        if (form === "column") {
+          row.review_json = JSON.stringify({ reason: "contradicted", at, sessionId: session.id });
+          return;
+        }
+        tables.knowledge_feedback!.push({
+          id: `00000000-0000-4000-8000-00000000000${index}`,
+          knowledge_id: row.id,
+          project_id: row.project_id,
+          session_id: session.id,
+          kind: "contradicted",
+          occurred_at: at,
+          reversed_at: null,
+          seen_json: null,
+        });
+      });
+    };
+
+  it.each(["report", "column"] as const)("cuts and marks the wide id of its Session, from a %s", async (form) => {
+    const client = await imported((tables) => {
+      doubted(form, AT)(tables);
+      wideId("sessions")(tables);
+    });
+    const rows = await walk(client, "work_search_knowledge");
+    expect(rows).toHaveLength(SESSIONS);
+    for (const row of rows) {
+      expect(row.textTruncated).toBe(true);
+      expect(row.review).toMatchObject({
+        reason: "contradicted",
+        at: expect.stringMatching(/^.{24}$/),
+        sessionId: expect.stringMatching(/^\dw+…$/),
+      });
+    }
+  });
+
+  it("says the completion of its Session for a wide time in the column", async () => {
+    const completed = new Map<unknown, unknown>();
+    const client = await imported((tables) => {
+      doubted("column", WIDE)(tables);
+      for (const session of tables.sessions!) completed.set(session.id, session.completed_at);
+    });
+    const rows = await walk(client, "work_search_knowledge");
+    expect(rows).toHaveLength(SESSIONS);
+    for (const { review } of rows as Array<{ review: Json }>) {
+      expect(review.at).toBe(completed.get(review.sessionId));
+    }
+    expect(JSON.stringify(rows)).not.toMatch(/Truncated|…|ww/);
+  });
+});
 
 describe("an imported text wider than an answer in the frame", () => {
   const projectOf = (tables: Tables) => String(tables.projects![0]!.id);

@@ -157,7 +157,7 @@ describe("verification gaps storage", () => {
 
     const replay = finalize("hint-empty", { status: "passed", gaps: ["實機未測"] });
     expect(replay.duplicate).toBe(true);
-    expect(replay.verificationGapsHint).toBeUndefined();
+    expect(replay.verificationGapsHint).toBe(empty.verificationGapsHint);
   });
 
   it("suggests listing gaps when a passed record's verification text mentions unrun work", () => {

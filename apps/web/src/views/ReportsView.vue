@@ -21,6 +21,7 @@ import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
 import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
 import { useReportsView } from "../composables/useReportsView";
+import { reportScopeId } from "../utils/report";
 import { t } from "../i18n";
 
 const {
@@ -171,6 +172,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
       v-else-if="tab === 'raw'"
       v-model:page-size="reportSessionPageSize"
       :items="reportSessionItems"
+      :scope-id="reportScopeId(report)"
       :loading="reportSessionLoading"
       :page-info="reportSessionPageInfo"
       @page="changeRawPage"

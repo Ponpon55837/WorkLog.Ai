@@ -107,8 +107,10 @@ describe("keyset callers", () => {
         "KNOWLEDGE_BY_WALK",
         "KNOWLEDGE_FEEDBACK_BY_OCCURRED",
         "OUTSTANDING_BY_WALK",
+        "PAGES_BY_SAVED",
         "PAGE_VERSIONS_BY_VERSION",
         "PRESENTATION_HISTORY_BY_REVISION",
+        "PUT_AWAY",
         "REPORT_REQUEST_SOURCES",
         "REVIEWED_KNOWLEDGE",
         "REVIEW_CONTEXT_ITEMS",
@@ -120,6 +122,7 @@ describe("keyset callers", () => {
         "THREAD_SEGMENT_BY_COMPLETED",
         "THREADS_BY_LATEST",
         "TIMELINE_STREAM",
+        "WAITING",
       ].sort(),
     );
   });

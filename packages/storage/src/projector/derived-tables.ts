@@ -20,6 +20,7 @@ export const DERIVED_TABLES = [
   "path_stats",
   "graph_file_totals",
   "knowledge_applies",
+  "knowledge_waiting",
   "search_documents",
   "search_raw_chunks",
   "search_paths",
@@ -27,6 +28,10 @@ export const DERIVED_TABLES = [
   "search_fts",
   "session_texts",
   "session_text_fts",
+  "knowledge_page_state",
+  "knowledge_page_sources",
+  "knowledge_page_projects",
+  "knowledge_page_counts",
 ] as const;
 
 /**

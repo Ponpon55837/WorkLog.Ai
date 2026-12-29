@@ -7,19 +7,29 @@ import {
   METADATA_BACKFILL_FAILURE_CODES,
   METADATA_BACKFILL_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  PENDING_REASONS,
   REFUSAL_CAUSES,
   TIMESTAMP_WARNING_CODES,
-  type AgentReviewRejectedReason,
+  PROJECT_STATUSES,
+  type AgentReviewSubmitRejectedReason,
   type AgentReviewVerdict,
   type AgentReviewVerdictResult,
   type HandoffImportReason,
   type KnowledgeCandidate,
+  type KnowledgeCandidateOverlap,
+  type KnowledgeCandidateStatus,
+  type PrivateTagWarnings,
+  type SkippedKnowledgeCandidate,
+  type UpdateKnowledgeResult,
   type MetadataBackfillApplyInput,
   type MetadataBackfillNotice,
+  type MetadataBackfillRequest,
   type OutstandingCleanupEvidenceIssueCode,
-  type OutstandingCleanupRejectedResult,
+  type OutstandingCleanupSubmitRejectedReason,
+  type OutstandingItemList,
   type OutstandingItemRejectionCode,
   type RedactionSummary,
+  type ScanCompleteness,
   type SubmitAgentReviewVerdictsInput,
   type SubmitOutstandingCleanupProposalsInput,
 } from "@work-intelligence/core";
@@ -48,6 +58,7 @@ import {
   UNKNOWN_CODE,
   codeOf,
   count,
+  everyCode,
   groupBy,
   groupsOf,
   oneOf,
@@ -100,22 +111,27 @@ const byPosition = <Entry extends Leaf | Shape>(max: number, entry: Entry): { re
 
 const TOO_WIDE = oneOf("too_wide");
 
-const REJECTION_CODES = [
-  "not_found",
-  "other_project",
-  "not_pending",
-  "source_voided",
-  "held_by_cleanup",
-  "not_earlier",
-  "no_next_steps",
-  "both_lists",
-] as const satisfies readonly OutstandingItemRejectionCode[];
+const REJECTION_CODES = everyCode<OutstandingItemRejectionCode>({
+  not_found: true,
+  other_project: true,
+  not_pending: true,
+  source_voided: true,
+  held_by_cleanup: true,
+  not_earlier: true,
+  no_next_steps: true,
+  both_lists: true,
+});
 
 const UNCHANGED = groupsOf(
   [...REJECTION_CODES, UNKNOWN_CODE],
   position(BATCH_LIMITS.outstandingItemIds),
   BATCH_LIMITS.outstandingItemIds,
 );
+
+const SESSION_REFUSALS = everyCode<NonNullable<Extract<ResolveResult, { outcome: "skipped" }>["code"]>>({
+  session_voided: true,
+  session_not_finalized: true,
+});
 
 const RESOLVE_SHAPES = {
   outstanding_items_resolved: {
@@ -131,7 +147,7 @@ const RESOLVE_SHAPES = {
     server: SERVER,
   },
   not_found: NOT_FOUND,
-  skipped: { ...SKIPPED, code: oneOf("session_voided", "session_not_finalized") },
+  skipped: { ...SKIPPED, code: oneOf(...SESSION_REFUSALS) },
 } as const satisfies Record<ResolveResult["outcome"], Shape>;
 
 /** Every sent id is counted as moved or already applied, or is at its position under exactly one code. */
@@ -150,14 +166,10 @@ export function toOutstandingItemsReceipt(
   const receipt = new Receipt(RESOLVE_SHAPES.outstanding_items_resolved);
   const reasons = result.outstandingItemWarnings?.reasons ?? [];
   const applied = result.alreadyAppliedIds ?? [];
-  const unchanged = (
-    sent: readonly string[] | undefined,
-    list: "resolved" | "superseded",
-    moved: readonly string[],
-  ) => {
+  const unchanged = (list: OutstandingItemList, moved: readonly string[]) => {
     const done = new Set([...moved, ...applied]);
     const codes = new Map(reasons.filter((reason) => reason.list === list).map(({ id, code }) => [id, code]));
-    return (sent ?? []).flatMap((id, index): Position[] =>
+    return (input[list] ?? []).flatMap((id, index): Position[] =>
       done.has(id) ? [] : [[codes.get(id) ?? UNKNOWN_CODE, index]],
     );
   };
@@ -169,11 +181,11 @@ export function toOutstandingItemsReceipt(
   receipt.put("alreadyApplied", count(applied.length));
   receipt.put(
     "unchanged.resolvedOutstandingItemIds",
-    groupBy(UNCHANGED, unchanged(input.resolvedOutstandingItemIds, "resolved", resolved)),
+    groupBy(UNCHANGED, unchanged("resolvedOutstandingItemIds", resolved)),
   );
   receipt.put(
     "unchanged.supersededOutstandingItemIds",
-    groupBy(UNCHANGED, unchanged(input.supersededOutstandingItemIds, "superseded", superseded)),
+    groupBy(UNCHANGED, unchanged("supersededOutstandingItemIds", superseded)),
   );
   const holding = [...new Set(reasons.flatMap(({ requestId }) => (requestId === undefined ? [] : [requestId])))];
   const named = holding.filter((id) => within(id, ID) !== undefined).slice(0, HOLDING_REQUESTS);
@@ -184,24 +196,24 @@ export function toOutstandingItemsReceipt(
   return receipt.value;
 }
 
-const CLEANUP_REASONS = [
-  "invalid_items",
-  "invalid_proposals",
-  "invalid_evidence",
-  "stale_proposal",
-  "already_examined",
-  "idempotency_conflict",
-  "request_closed",
-] as const satisfies readonly OutstandingCleanupRejectedResult["reason"][];
+const CLEANUP_REASONS = everyCode<OutstandingCleanupSubmitRejectedReason>({
+  invalid_items: true,
+  invalid_proposals: true,
+  invalid_evidence: true,
+  stale_proposal: true,
+  already_examined: true,
+  idempotency_conflict: true,
+  request_closed: true,
+});
 
-const EVIDENCE_CODES = [
-  "not_found_or_other_project",
-  "voided",
-  "not_finalized",
-  "not_completed",
-  "not_later_than_source",
-  "completed_in_future",
-] as const satisfies readonly OutstandingCleanupEvidenceIssueCode[];
+const EVIDENCE_CODES = everyCode<OutstandingCleanupEvidenceIssueCode>({
+  not_found_or_other_project: true,
+  voided: true,
+  not_finalized: true,
+  not_completed: true,
+  not_later_than_source: true,
+  completed_in_future: true,
+});
 
 const CLEANUP_SHAPES = {
   outstanding_cleanup_proposals_submitted: {
@@ -294,6 +306,20 @@ const SLUG: Leaf = { width: 42 };
 const verdictGroups = (codes: readonly string[]): Leaf =>
   groupsOf(codes, position(BATCH_LIMITS.verdicts), BATCH_LIMITS.verdicts);
 
+/** The codes a refused Knowledge write gives; its other refusals answer with a sentence, which reads as unknown. */
+const KNOWLEDGE_REASONS = everyCode<
+  Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"] | "source_voided"
+>({
+  superseded_by_active: true,
+  source_voided: true,
+});
+
+const VERDICT_REFUSALS = everyCode<AgentReviewSubmitRejectedReason>({
+  idempotency_conflict: true,
+  request_not_open: true,
+  index_behind: true,
+});
+
 const VERDICT_SHAPES = {
   agent_review_verdicts_submitted: {
     outcome: oneOf("agent_review_verdicts_submitted"),
@@ -310,7 +336,7 @@ const VERDICT_SHAPES = {
     knowledgeIds: byPosition(BATCH_LIMITS.verdicts, ID),
     knowledgeIdsOmitted: COUNT,
     knowledgeOutcome: verdictGroups([...AGENT_REVIEW_KNOWLEDGE_OUTCOMES, UNKNOWN_CODE]),
-    knowledgeReason: verdictGroups(["superseded_by_active", "source_voided", UNKNOWN_CODE]),
+    knowledgeReason: verdictGroups([...KNOWLEDGE_REASONS, UNKNOWN_CODE]),
     warnings: verdictGroups(["convention_withdrawn"]),
     completion: {
       // A page is at most once under each code.
@@ -319,7 +345,8 @@ const VERDICT_SHAPES = {
         SLUG,
         BATCH_LIMITS.completionPages * (AGENT_REVIEW_PAGE_REASONS.length + 1),
       ),
-      knowledgePagesOmitted: COUNT,
+      morePagesWaiting: COUNT,
+      completeness: { state: oneOf("pending"), reason: oneOf(...PENDING_REASONS) },
     },
     redactions: REDACTIONS,
     idRule: oneOf(ID_RULE),
@@ -327,9 +354,8 @@ const VERDICT_SHAPES = {
   },
   rejected: {
     outcome: oneOf("rejected"),
-    reason: oneOf(
-      ...(["idempotency_conflict", "request_not_open"] as const satisfies readonly AgentReviewRejectedReason[]),
-    ),
+    reason: oneOf(...VERDICT_REFUSALS),
+    completeness: { state: oneOf("pending"), reason: oneOf(...PENDING_REASONS) },
     server: SERVER,
   },
   not_found: NOT_FOUND,
@@ -370,6 +396,10 @@ export function toAgentReviewVerdictsReceipt(
     const refused = new Receipt(VERDICT_SHAPES.rejected);
     refused.put("outcome", result.outcome);
     refused.put("reason", result.reason);
+    if (result.completeness) {
+      refused.put("completeness.state", result.completeness.state);
+      refused.put("completeness.reason", result.completeness.reason);
+    }
     putServer(refused, around.server);
     return refused.value;
   }
@@ -379,7 +409,7 @@ export function toAgentReviewVerdictsReceipt(
   const positions = (codeAt: (result: AgentReviewVerdictResult | undefined) => string | undefined): Position[] =>
     matched.flatMap((entry, index): Position[] => {
       const code = codeAt(entry.result);
-      return code === undefined ? [] : [[code, index]];
+      return code ? [[code, index]] : [];
     });
   const outcomes = positions((entry) => entry?.outcome ?? UNKNOWN_CODE);
   receipt.put("outcome", result.outcome);
@@ -393,7 +423,7 @@ export function toAgentReviewVerdictsReceipt(
   receipt.put("results", groupBy(shape.results, outcomes));
   let idsOmitted = 0;
   matched.forEach(({ result: entry }, index) => {
-    if (entry?.knowledgeId === undefined) return;
+    if (!entry?.knowledgeId) return;
     const id = within(entry.knowledgeId, ID);
     if (id) receipt.put(`knowledgeIds.${index}`, id);
     else idsOmitted += 1;
@@ -431,7 +461,12 @@ export function toAgentReviewVerdictsReceipt(
     );
     receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
     if (pages.length > listed.length) {
-      receipt.put("completion.knowledgePagesOmitted", count(pages.length - listed.length));
+      receipt.put("completion.morePagesWaiting", count(pages.length - listed.length));
+    }
+    const { completeness } = result.completion;
+    if (completeness?.state === "pending") {
+      receipt.put("completion.completeness.state", completeness.state);
+      receipt.put("completion.completeness.reason", completeness.reason);
     }
   }
   // The store counts while it writes and keeps no count, so a replay has none.
@@ -442,11 +477,24 @@ export function toAgentReviewVerdictsReceipt(
 }
 
 const OVERLAP = {
-  relation: oneOf("possible_duplicate", "overlaps_archived", "overlaps_rejected"),
-  type: oneOf("knowledge", "candidate"),
+  relation: oneOf(
+    ...everyCode<KnowledgeCandidateOverlap["relation"]>({
+      possible_duplicate: true,
+      overlaps_archived: true,
+      overlaps_rejected: true,
+    }),
+  ),
+  type: oneOf(...everyCode<KnowledgeCandidateOverlap["type"]>({ knowledge: true, candidate: true })),
   id: ID,
   idOmitted: TOO_WIDE,
-  status: oneOf("active", "archived", "proposed", "rejected"),
+  status: oneOf(
+    ...everyCode<KnowledgeCandidateOverlap["status"]>({
+      active: true,
+      archived: true,
+      proposed: true,
+      rejected: true,
+    }),
+  ),
   // 0 to 1 in hundredths.
   score: { width: 4 } as Leaf,
 } as const satisfies Shape;
@@ -454,9 +502,13 @@ const OVERLAP = {
 const CANDIDATE = {
   id: ID,
   idOmitted: TOO_WIDE,
-  status: oneOf("proposed", "accepted", "rejected"),
+  status: oneOf(...everyCode<KnowledgeCandidateStatus>({ proposed: true, accepted: true, rejected: true })),
   overlaps: byPosition(BATCH_LIMITS.overlapsPerCandidate, OVERLAP),
 } as const satisfies Shape;
+
+const CANDIDATE_REFUSALS = everyCode<Extract<CandidatesResult, { outcome: "invalid_candidates" }>["code"]>({
+  source_not_in_request: true,
+});
 
 const CANDIDATE_SHAPES = {
   knowledge_candidates_submitted: {
@@ -464,11 +516,20 @@ const CANDIDATE_SHAPES = {
     duplicate: BOOL,
     request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES), candidateCount: COUNT },
     candidates: byPosition(BATCH_LIMITS.candidates, CANDIDATE),
-    skippedCandidates: groupsOf(["skipped_source_voided"], position(BATCH_LIMITS.candidates), BATCH_LIMITS.candidates),
+    skippedCandidates: groupsOf(
+      everyCode<SkippedKnowledgeCandidate["outcome"]>({ skipped_source_voided: true }),
+      position(BATCH_LIMITS.candidates),
+      BATCH_LIMITS.candidates,
+    ),
     overlapsOmitted: COUNT,
     completeness: {
-      state: oneOf("partial", "pending"),
-      reason: oneOf("scan_window", "work_budget"),
+      state: oneOf(...everyCode<Exclude<ScanCompleteness["state"], "complete">>({ partial: true, pending: true })),
+      reason: oneOf(
+        ...everyCode<Extract<ScanCompleteness, { state: "partial" }>["reason"]>({
+          scan_window: true,
+          work_budget: true,
+        }),
+      ),
       unresumable: { window: oneOf("candidates.overlap"), examined: COUNT, limit: COUNT },
     },
     redactions: REDACTIONS,
@@ -483,7 +544,7 @@ const CANDIDATE_SHAPES = {
   invalid_candidates: {
     outcome: oneOf("invalid_candidates"),
     candidates: groupsOf(
-      ["source_not_in_request", UNKNOWN_CODE],
+      [...CANDIDATE_REFUSALS, UNKNOWN_CODE],
       position(BATCH_LIMITS.candidates),
       BATCH_LIMITS.candidates,
     ),
@@ -598,7 +659,10 @@ const oneUpdate = (codes: readonly string[]): Leaf => groupsOf(codes, UPDATE_POS
 const eachUpdate = (codes: readonly string[]): Leaf =>
   groupsOf(codes, UPDATE_POSITION, codes.length * BATCH_LIMITS.backfillUpdates);
 
-const PRIVATE_TAG_COUNTS = ["unclosed", "stray"] as const;
+const PRIVATE_TAG_COUNTS = everyCode<Exclude<keyof PrivateTagWarnings, "fields" | "message">>({
+  unclosed: true,
+  stray: true,
+});
 const FOLLOW_UP = "change_status_missing";
 
 /**
@@ -617,7 +681,6 @@ export const NOTICE_KEYS = {
   // The sentences of timestampWarningCodes.
   timestampWarnings: "restated",
   // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
-  knowledgeWarnings: "unreachable",
   knowledgeWarningItems: "unreachable",
   knowledgeFeedback: "unreachable",
 } as const satisfies Record<keyof MetadataBackfillNotice, "written" | "restated" | "unreachable">;
@@ -636,7 +699,7 @@ const BACKFILL_SHAPES = {
     updated: COUNT,
     failures: oneUpdate([...METADATA_BACKFILL_FAILURE_CODES, UNKNOWN_CODE]),
     // The cause of a refusal where the store gives one, else the project's status.
-    skipped: oneUpdate([...REFUSAL_CAUSES, "paused", "ignored", "unregistered", "tracked", UNKNOWN_CODE]),
+    skipped: oneUpdate([...REFUSAL_CAUSES, ...PROJECT_STATUSES, UNKNOWN_CODE]),
     timestampWarnings: eachUpdate(TIMESTAMP_WARNING_CODES),
     gitOmitted: oneUpdate([...GIT_OMITTED_CODES, UNKNOWN_CODE]),
     privateTagWarnings: eachUpdate(PRIVATE_TAG_COUNTS),
@@ -652,17 +715,30 @@ const BACKFILL_SHAPES = {
     request: BACKFILL_REQUEST_AFTER,
     server: SERVER,
   },
+  skipped: SKIPPED,
 } as const satisfies Record<BackfillApplyResult["outcome"], Shape>;
 
 function putRequestAfter(
   receipt: Pick<Receipt<{ readonly request: typeof BACKFILL_REQUEST_AFTER }>, "put">,
-  request: NonNullable<BackfillApplyResult["request"]>,
+  request: MetadataBackfillRequest,
 ): void {
   const id = within(request.id, ID);
   receipt.put("request.id", id);
   if (!id) receipt.put("request.idOmitted", "too_wide");
   receipt.put("request.status", request.status);
   receipt.put("request.completedAt", storedInstant(request.completedAt));
+}
+
+/** The answer to a batch whose request takes no updates now: what the request is, and none of the updates. */
+function requestNotReadyReceipt(
+  result: Extract<BackfillApplyResult, { outcome: "metadata_backfill_request_not_ready" }>,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
+  receipt.put("outcome", result.outcome);
+  putRequestAfter(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
 }
 
 /**
@@ -676,13 +752,8 @@ export function toBackfillApplyReceipt(
   result: BackfillApplyResult,
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
-  if (result.outcome === "metadata_backfill_request_not_ready") {
-    const refused = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
-    refused.put("outcome", result.outcome);
-    putRequestAfter(refused, result.request);
-    putServer(refused, around.server);
-    return refused.value;
-  }
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "metadata_backfill_request_not_ready") return requestNotReadyReceipt(result, around);
   const shape = BACKFILL_SHAPES.backfill_applied;
   const receipt = new Receipt(shape);
   const sessionIds = input.updates.map((update) => update.sessionId);
@@ -763,6 +834,11 @@ const HANDOFF_REASONS = {
   import_failed: "failed",
 } as const satisfies Record<HandoffImportReason, "skipped" | "not_found" | "failed">;
 
+const HANDOFF_FAILURES = everyCode<Exclude<(typeof HANDOFF_REASONS)[HandoffImportReason], "skipped">>({
+  not_found: true,
+  failed: true,
+});
+
 /** The reasons a file of the preview is left unimported for. @internal test-only */
 export const HANDOFF_SKIP_CODES = Object.entries(HANDOFF_REASONS).flatMap(([reason, list]) =>
   list === "skipped" ? [reason] : [],
@@ -784,7 +860,7 @@ const HANDOFF_SHAPES = {
     skipped: eachPath([...HANDOFF_SKIP_CODES, UNKNOWN_CODE]),
     existingSessionIds: SESSION_IDS,
     existingSessionIdsOmitted: COUNT,
-    failures: eachPath(["not_found", "failed"]),
+    failures: eachPath(HANDOFF_FAILURES),
     server: SERVER,
   },
   skipped: SKIPPED,

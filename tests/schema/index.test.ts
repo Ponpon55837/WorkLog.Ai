@@ -685,6 +685,19 @@ describe("Knowledge page schemas", () => {
     }
   });
 
+  it("accepts a Knowledge page read's cursor alone only", () => {
+    const read = { projectRoot: "/workspace/orchard", slug: "architecture", cursor: "kpr3.abc" };
+    expect(knowledgePageContextQuerySchema.safeParse(read).success).toBe(true);
+    for (const other of [
+      { query: "hive" },
+      { headings: ["Hive"] },
+      { reviewOnly: true },
+      { sessionsSeenIn: "kpr3.a" },
+    ]) {
+      expect(knowledgePageContextQuerySchema.safeParse({ ...read, ...other }).success).toBe(false);
+    }
+  });
+
   it("accepts sessionsSeenIn as a bounded string, with or without reviewOnly", () => {
     const read = { projectRoot: "/tmp/apiary", slug: "pitfalls" };
     expect(knowledgePageContextQuerySchema.safeParse({ ...read, sessionsSeenIn: "kpr1.abc" }).success).toBe(true);

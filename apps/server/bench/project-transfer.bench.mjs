@@ -14,7 +14,8 @@ const scriptPath = fileURLToPath(import.meta.url);
 const BACKEND_FLAGS = ["--max-old-space-size=1024", "--max-semi-space-size=2"];
 // Measured: 2,120 synthetic Sessions make 17.5 MiB.
 const SESSIONS_PER_MIB = 2120 / 17.5;
-const RSS_GROWTH_LIMIT_MIB = Number(process.env.WI_TRANSFER_RSS_GROWTH_MIB ?? 160);
+// Measured from 10 to 100 MiB: 99 to 126 as written, 148 to 164 with every Session's text read back into memory once.
+const RSS_GROWTH_LIMIT_MIB = Number(process.env.WI_TRANSFER_RSS_GROWTH_MIB ?? 140);
 // The backend's heap is 1 GiB.
 const RSS_LIMIT_MIB = Number(process.env.WI_TRANSFER_RSS_LIMIT_MIB ?? 400);
 

@@ -218,7 +218,9 @@ describe("linking Sessions", () => {
     if (build.outcome !== "finalized") {
       throw new Error("Expected finalize");
     }
-    expect(build.linkWarnings).toEqual(["missing-session: The related Session does not exist."]);
+    expect(build.referenceWarnings).toEqual([
+      { id: "missing-session", list: "relatedSessionIds", code: "related_not_found" },
+    ]);
 
     expect(store.getSessionDetail(build.session.id)?.links.items).toEqual([
       expect.objectContaining({ sessionId: plan, relation: "continues" }),
@@ -607,8 +609,9 @@ describe("Session start and update times", () => {
 
     const database = new DatabaseSync(databasePath);
     // Migration 57's stored-time triggers and migration 55's stamp guard name both columns; both are applied again
-    // after version 6. Migrations 58 and 59 index the `walk_seq` column migration 55 adds, so they go first.
-    for (const version of [79, 78, 77]) undoSchemaMigration(database, version);
+    // after version 6. Migrations 58, 59, 83 and 86 index the `walk_seq` column migration 55 adds, so they go first, and
+    // migration 82 indexes `started_at`.
+    for (const version of [86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(database, version);
     undoSchemaMigration(database, 76);
     undoSchemaMigration(database, 59);
     undoSchemaMigration(database, 58);

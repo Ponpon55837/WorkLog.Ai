@@ -212,6 +212,7 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
     strategy: "newer-wins",
     openRequestsNotCarried: { agent_review_requests: 1 },
     conventionsWithdrawn: 1,
+    knowledgeForks: 1,
     knowledgeSessionCleared: 1,
     autoRemaps: [{ from: "/a", to: "/b", snapshots: 1 }],
     conflictGroups: (

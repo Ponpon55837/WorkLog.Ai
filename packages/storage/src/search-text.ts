@@ -1,4 +1,5 @@
-import { lowercaseSpans } from "@work-intelligence/core";
+import { lowercaseSpans, pathExact, pathKey } from "@work-intelligence/core";
+import { COMMIT_PREFIX_SOURCE, isCommitPrefix } from "@work-intelligence/schema";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 /** The scripts indexed as character pairs. The long vowel mark `ー` belongs to none, so it is listed by itself. */
@@ -9,6 +10,8 @@ const SYMBOL_LANGUAGE = `(?<!${NON_CJK_LETTER}|(?![${CJK_CLASS}])\\p{N}|[+#])(?:
 // A word starts with a letter or digit and keeps the combining marks that follow (Thai, Devanagari and the like).
 const WORD = `(?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])(?:(?![${CJK_CLASS}])[\\p{L}\\p{N}\\p{M}])*`;
 const TOKEN_RUN = new RegExp(`(${SYMBOL_LANGUAGE})|([${CJK_CLASS}]+)|(${WORD})`, "giu");
+/** Enough for a word, not needed for one: NFKC keeps two ASCII letters or digits side by side and a CJK character CJK. */
+const SURE_WORD = new RegExp(`[A-Za-z0-9]{2}|[${CJK_CLASS}]`, "u");
 
 // Dropped from queries only; the index keeps them so document statistics stay honest.
 const QUERY_STOPWORDS = new Set([
@@ -108,7 +111,7 @@ export function tokenize(text: string): string[] {
 
 /** Whether `tokenize` finds a word in the text. */
 export function hasWord(text: string): boolean {
-  return firstTokens(text, 1).length > 0;
+  return SURE_WORD.test(text) || firstTokens(text, 1).length > 0;
 }
 
 export interface QueryWord {
@@ -162,32 +165,26 @@ export function fenceAfter(open: string, line: string): string {
   return fence.startsWith(open) && /^[ \t]*$/.test(rest) ? "" : open;
 }
 
-export function splitMarkdownSections(markdown: string): MarkdownSection[] {
-  const sections: MarkdownSection[] = [];
+/** The lines that can be a heading or a fence, by how they begin: no other line decides where a section starts. */
+const MARKED_LINE = /(?:^|\n)([^\S\n]{0,3}[#`~][^\n]*?)(?=\r?\n|$)/g;
+
+/** The sections in order, each cut when it is asked for: the text is read no further than the heading that ends it. */
+export function* splitMarkdownSections(markdown: string): Generator<MarkdownSection> {
   let heading = "";
-  let lines: string[] = [];
+  let start = 0;
   let fence = "";
-  const flush = () => {
-    const content = lines.join("\n").trim();
-    if (content.length > 0) {
-      sections.push({ heading, content });
-    }
-  };
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s{0,3}[`~]/.test(line)) {
-      fence = fenceAfter(fence, line);
-    }
+  const contentTo = (end?: number) => markdown.slice(start, end).replaceAll("\r\n", "\n").trim();
+  for (const { 1: line = "", index } of markdown.matchAll(MARKED_LINE)) {
+    fence = fenceAfter(fence, line);
     const headingMatch = fence ? null : /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(line);
-    if (headingMatch) {
-      flush();
-      heading = headingMatch[1] ?? "";
-      lines = [line];
-    } else {
-      lines.push(line);
-    }
+    if (!headingMatch) continue;
+    const content = contentTo(index);
+    if (content) yield { heading, content };
+    heading = headingMatch[1] ?? "";
+    start = index;
   }
-  flush();
-  return sections;
+  const content = contentTo();
+  if (content) yield { heading, content };
 }
 
 /**
@@ -228,26 +225,29 @@ export interface PathContext {
   rootPath: string;
 }
 
-const COMMIT_SHA = /^[0-9a-f]{7,40}$/i;
+// Whitespace, brackets, commas, and the "@" of `file@commit`.
+const REFERENCE_SEPARATOR = new RegExp(`\\s+|[(),]|@(?=${COMMIT_PREFIX_SOURCE}\\b)`);
 const URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
-const LOWERED_ROOT_LIMIT = 64;
-const loweredRoots = new Map<string, string>();
+const PREFIX_KEY_LIMIT = 64;
+const prefixKeys = new Map<string, string>();
 
-/** Not a RegExp: `/\/+$/` retries from every slash of a run (quadratic). */
-function trimTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
-  return end === value.length ? value : value.slice(0, end);
+/** The key of a project's root or name, which its paths are cut by; empty when it is no path (`/`), which cuts nothing. */
+export function prefixKey(prefix: string): string {
+  let key = prefixKeys.get(prefix);
+  if (key === undefined) {
+    if (prefixKeys.size >= PREFIX_KEY_LIMIT) prefixKeys.clear();
+    const exact = pathExact(prefix);
+    key = exact === undefined ? "" : pathKey(exact);
+    prefixKeys.set(prefix, key);
+  }
+  return key;
 }
 
-function loweredRoot(rootPath: string): string {
-  let root = loweredRoots.get(rootPath);
-  if (root === undefined) {
-    if (loweredRoots.size >= LOWERED_ROOT_LIMIT) loweredRoots.clear();
-    root = trimTrailingSlashes(rootPath.replace(/\\/g, "/")).toLowerCase();
-    loweredRoots.set(rootPath, root);
-  }
-  return root;
+/** What follows a prefix in a path, both as keys: empty for the prefix itself, undefined for a path not below it. */
+export function belowPrefix(key: string, prefix: string): string | undefined {
+  if (prefix === "" || !key.startsWith(prefix)) return undefined;
+  if (key.length === prefix.length) return "";
+  return key[prefix.length] === "/" ? key.slice(prefix.length + 1) : undefined;
 }
 
 function isLineTerminatorCode(code: number): boolean {
@@ -280,37 +280,54 @@ export function afterPrefix(value: string, prefix: string): string | undefined {
   return value.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase() ? value.slice(prefix.length) : undefined;
 }
 
-export function normalizePath(raw: string, projects: PathContext[] = []): string {
-  let value = raw.trim();
-  if (value.includes("\\")) value = value.replace(/\\/g, "/");
-  if (value.startsWith("./")) value = value.slice(2);
-  value = stripLineAnchor(value);
+function withoutLine(path: string): string {
+  const value = stripLineAnchor(path);
   const last = value.charCodeAt(value.length - 1);
-  if (last >= 48 && last <= 57) value = value.replace(/:\d+(?::\d+)?$/, "");
-  const lower = value.toLowerCase();
-  for (const project of projects) {
-    const root = loweredRoot(project.rootPath);
-    if (root && (lower === root || lower.startsWith(`${root}/`))) {
-      return trimTrailingSlashes(lower.slice(root.length + 1));
-    }
+  return last >= 48 && last <= 57 ? value.replace(/:\d+(?::\d+)?$/, "") : value;
+}
+
+/**
+ * The key of a path among the files of its project, empty for no path. Two spellings name one file exactly when their
+ * keys are equal, for every reader:
+ *   key(p) = cut(pathKey(pathExact(withoutLine(pathExact(trim(p))))))
+ * where `cut` removes a leading project root or, without one, a leading `<project name>/`. `pathKey` maps each segment
+ * by itself, so cutting the key gives the key of the path below, and the key of a stored `path_key` is that of its path.
+ */
+export function normalizePath(raw: string, projects: readonly PathContext[] = []): string {
+  const exact = pathExact(raw.trim());
+  // Cutting the line suffix can bare a trailing "/" or "." segment.
+  const path = exact === undefined ? undefined : pathExact(withoutLine(exact));
+  if (path === undefined) return "";
+  const key = pathKey(path);
+  for (const { rootPath } of projects) {
+    const below = belowPrefix(key, prefixKey(rootPath));
+    if (below !== undefined) return below;
   }
-  for (const project of projects) {
-    const name = project.name.toLowerCase();
-    if (name && lower.startsWith(`${name}/`)) {
-      return trimTrailingSlashes(lower.slice(name.length + 1));
-    }
+  for (const { name } of projects) {
+    const below = belowPrefix(key, prefixKey(name));
+    if (below) return below;
   }
-  return trimTrailingSlashes(lower);
+  return key;
+}
+
+/** `normalizePath` for the projects, worked out once for each spelling. */
+export function pathKeys(projects: readonly PathContext[]): (path: string) => string {
+  const known = new Map<string, string>();
+  return (path) => {
+    let key = known.get(path);
+    if (key === undefined) known.set(path, (key = normalizePath(path, projects)));
+    return key;
+  };
 }
 
 export function normalizeReference(reference: string, projects: PathContext[] = []): NormalizedReference[] {
   const results: NormalizedReference[] = [];
-  for (const part of reference.split(/\s+|[(),]|@(?=[0-9a-f]{7,40}\b)/i)) {
+  for (const part of reference.split(REFERENCE_SEPARATOR)) {
     const value = part.trim();
     if (!value) {
       continue;
     }
-    if (COMMIT_SHA.test(value)) {
+    if (isCommitPrefix(value)) {
       results.push({ kind: "commit", value: value.toLowerCase() });
     } else if (URL_PATTERN.test(value)) {
       results.push({ kind: "url", value });

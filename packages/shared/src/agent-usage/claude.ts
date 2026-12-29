@@ -6,6 +6,9 @@ import { inRange, parseTimestamp, recordUsageEvent, sessionFor, type ScanState }
 import { classifyTool, filePathOf, projectRootOf } from "./tools.js";
 import type { ClaudeRecord, ClaudeToolResultRecord, ClaudeToolUseRecord } from "./types.js";
 
+/** A transcript line `isClaudeLine` accepted: only its message is known to be an object. */
+type ClaudeLine = Record<string, unknown> & { message: Record<string, unknown> };
+
 function toolResultLength(content: unknown): number {
   if (typeof content === "string") return content.length;
   if (!Array.isArray(content)) return 0;
@@ -16,7 +19,7 @@ function toolResultLength(content: unknown): number {
   return total;
 }
 
-function isHumanTurn(line: Record<string, any>): boolean {
+function isHumanTurn(line: ClaudeLine): boolean {
   if (line.isSidechain === true || line.isMeta === true) return false;
   const content = line.message.content;
   if (typeof content === "string") return true;
@@ -31,15 +34,11 @@ function positiveNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-export function isClaudeLine(line: Record<string, any>): boolean {
+export function isClaudeLine(line: Record<string, unknown>): line is ClaudeLine {
   return (line.type === "assistant" || line.type === "user") && isRecord(line.message);
 }
 
-export function extractClaudeLine(
-  line: Record<string, any>,
-  intern: (value: string) => string,
-  evidence = false,
-): ClaudeRecord {
+export function extractClaudeLine(line: ClaudeLine, intern: (value: string) => string, evidence = false): ClaudeRecord {
   const message = line.message;
   const record: ClaudeRecord = {
     s: intern(typeof line.sessionId === "string" && line.sessionId !== "" ? line.sessionId : "(unknown)"),
@@ -51,13 +50,9 @@ export function extractClaudeLine(
       record.m = message.id;
       const model = safeModelId(message.model);
       if (model !== "") record.md = model;
-      if (isRecord(message.usage)) {
-        const usage = TOKEN_FIELDS.map(([, key]) => positiveNumber(message.usage[key])) as [
-          number,
-          number,
-          number,
-          number,
-        ];
+      const counts = message.usage;
+      if (isRecord(counts)) {
+        const usage = TOKEN_FIELDS.map(([, key]) => positiveNumber(counts[key])) as [number, number, number, number];
         if (usage.some((value) => value > 0)) record.u = usage;
       }
     }

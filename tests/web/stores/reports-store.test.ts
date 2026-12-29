@@ -110,7 +110,8 @@ function reportResponder({ url, method }: StoreRequest): unknown {
     return { outcome: "report_synthesis_request_cancelled", request: synthesisRequest() };
   }
   if (url.pathname === "/api/reports/summaries/old" && method === "DELETE") {
-    return { outcome: "report_summary_deleted", summaryId: "old" };
+    const stored = summaryRows.some((row) => row.id === "old");
+    return { outcome: stored ? "report_summary_deleted" : "not_found", summaryId: "old" };
   }
   if (url.pathname === "/api/reports/export") {
     return exportStatus === "success"
@@ -281,6 +282,16 @@ describe("reports store", () => {
     expect(harness.count("/api/reports/summaries/current", "DELETE")).toBe(1);
     await store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
     expect(harness.count("/api/reports/summaries/old", "DELETE")).toBe(1);
+  });
+
+  it("drops a version from the list that another window has removed already", async () => {
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(2));
+    summaryRows = summaryRows.filter((row) => row.id !== "old");
+    await store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
+    expect(store.reportSynthesisError).toBe(t("reports.thisReportVersionCannotBe"));
+    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
   });
 
   it("shows the server's not-recorded version when the viewer's group has none, and offers its failed request", async () => {

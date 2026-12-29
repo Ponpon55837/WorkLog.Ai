@@ -152,7 +152,16 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "occurred_at",
     "sequence",
   ],
-  knowledge_feedback: ["id", "knowledge_id", "project_id", "session_id", "kind", "occurred_at", "reversed_at"],
+  knowledge_feedback: [
+    "id",
+    "knowledge_id",
+    "project_id",
+    "session_id",
+    "kind",
+    "occurred_at",
+    "reversed_at",
+    "seen_json",
+  ],
   knowledge_candidate_requests: [
     "id",
     "project_id",
@@ -402,12 +411,13 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   // Where this machine saw the commit and branch (`main`, `linked:<name>`): a file from another machine cannot say it, and the
   // import clears it when the file replaces the commit or the branch (`UPDATE` in `importProjectData`). Older files that
   // carry the column are read and the value is dropped (`PROJECT_DATA_LEGACY_COLUMNS`).
-  // `request_fingerprint` is what a repeat of a call to this database is compared with.
+  // `request_fingerprint` is what a repeat of a call to this database is compared with, and what that call left out.
   sessions: ["change_seq", "checkout", "content_seq", "receipt_revision", "request_fingerprint", "walk_seq"],
   knowledge: ["change_seq", "walk_seq"],
   evidence: ["walk_seq"],
   session_links: ["walk_seq"],
-  knowledge_pages: ["reviewed_through_revision", "review_basis_json"],
+  // `source_marks_json` is what this database's write order says of each section's sources.
+  knowledge_pages: ["reviewed_through_revision", "review_basis_json", "source_marks_json", "walk_seq"],
   knowledge_candidates: ["walk_seq"],
   agent_review_request_items: ["walk_seq"],
   knowledge_audit: ["walk_seq"],
@@ -417,4 +427,5 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   outstanding_cleanup_requests: ["walk_seq"],
   report_synthesis_requests: ["read_revision", "walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
+  attention_preferences: ["walk_seq"],
 };

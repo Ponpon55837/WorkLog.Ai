@@ -20,8 +20,8 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "sessions.searchRowBytes":
     "A record above the stored-size limits was skipped by the text search; nothing to do, the answer may miss it.",
   "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
-  "outstanding.relatedPending":
-    "Only the newest 2,000 pending items (or what the ranking budget allowed) were ranked; total counts those. List every pending item with work_list_outstanding_items.",
+  "outstanding.changedFiles":
+    "Every pending item was ranked, but some source Sessions store too long a list of changed files to compare: their items were ranked without paths, and total may miss them. List every pending item with work_list_outstanding_items.",
   "report.sessions":
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
   "voidImpact.reports": "No MCP answer has it; only the web preview before a Session void.",
@@ -37,11 +37,16 @@ export function completenessResource(): string {
     "",
     ...Object.entries(COMPLETENESS_WINDOW_ACTIONS).map(([window, action]) => `- ${window}: ${action}`),
     "",
+    "## Pending projections",
+    "",
+    "projection names the index furthest behind, alsoPending any others. session_paths in either: whether later work changed what Knowledge covers was not told in full, so check Knowledge without possiblyStale against the code too.",
+    "",
     "## Agent review: unchecked",
     "",
-    "work_request_agent_review's unchecked counts Knowledge whose staleness was not computed (never in omittedCount); its reason is built from these lines:",
+    "work_request_agent_review's unchecked says that Knowledge later work put in doubt could not be told in full (never in omittedCount); by its completeness.reason, its reason is:",
     "",
-    `- comparisonBudget: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}`,
-    `- ${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`,
+    `- behind, rebuilding: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady}`,
+    `- newer_version: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.newerVersion}`,
+    `- skipped: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.skipped}`,
   ].join("\n");
 }

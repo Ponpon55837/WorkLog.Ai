@@ -213,7 +213,7 @@ describe("finalize receipt", () => {
       finalized({ session: noStart }),
     );
 
-    // The sentence ("Never estimate") and the call are the tool description's, one line for the code.
+    // The call is the tool description's, one line for the code; "never estimate" is the field's own.
     expect(missing.next).toEqual(["started_at_missing"]);
     expect(missing).not.toHaveProperty("startedAtFollowUp");
     expect(missing).not.toHaveProperty("suggestedCall");

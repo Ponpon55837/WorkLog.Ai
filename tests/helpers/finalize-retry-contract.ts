@@ -16,6 +16,7 @@ import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tab
 import { buildProjections } from "./build-projections.js";
 import { fingerprintConnection, type DatabaseFingerprint } from "./database-fingerprint.js";
 import { RetryBase, SHAPES, type Shape } from "./finalize-retry-world.js";
+import { holdClock } from "./held-clock.js";
 import { expectProjectionsMatchFacts } from "./projection-truth.js";
 import { sequentialIds } from "./sequential-ids.js";
 import { FAULTS, watchWrites, type Fault } from "./write-faults.js";
@@ -34,7 +35,7 @@ const FIRST = Date.UTC(2031, 0, 1);
 const AGAIN = FIRST + 60_000;
 const QUEUE = "record_changes";
 /** What only the call that wrote can say; everything else of its answer comes back when it is sent again. */
-const SAID_ONCE = new Set(["startedAtSource", "knowledgeFeedback", "knowledgePagesAcknowledged"]);
+const SAID_ONCE = new Set(["startedAtSource"]);
 
 /** Every table of the facts and the bookkeeping, and the change queue unless a sweep may have drained it. */
 export function factsOf(store: WorkIntelligenceStore, { queue = true } = {}): DatabaseFingerprint {
@@ -153,7 +154,7 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
   });
   afterAll(() => base.remove());
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    holdClock();
   });
   afterEach(async () => {
     vi.useRealTimers();

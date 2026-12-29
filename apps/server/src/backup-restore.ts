@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import {
   backupOptionsFromEnvironment,
   DatabaseInitializationError,
+  databaseUnavailableReason,
   compareBackup,
   defaultBackupDirectory,
   initializeWorkIntelligenceDatabase,
@@ -96,19 +97,6 @@ export function inspectBackups(request: {
   return { items, directoryReadable: true };
 }
 
-function errnoOf(error: unknown): string | undefined {
-  const { code } = (error ?? {}) as { code?: unknown };
-  return typeof code === "string" ? code : undefined;
-}
-
-function outOfSpace(error: unknown): boolean {
-  const { errcode, message } = (error ?? {}) as { errcode?: unknown; message?: unknown };
-  const code = errnoOf(error);
-  if (code === "ENOSPC" || code === "EDQUOT") return true;
-  if (typeof errcode === "number" && (errcode & 0xff) === 13) return true;
-  return typeof message === "string" && /database or disk is full|no space left/i.test(message);
-}
-
 export type RestoreFailureStatus = Exclude<DesktopRestoreResultMessage["status"], "ok">;
 
 type RestoreFailure =
@@ -124,6 +112,8 @@ const STOPS_WITH_A_STATUS: Partial<Record<DatabaseInitializationErrorCode, Exclu
     DATABASE_DISK_FULL: "no-space",
     DATABASE_FILE_MISSING: "missing",
   };
+
+const LOCKED_CODES: ReadonlySet<unknown> = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY", "NAME_LOCK_NOT_WRITABLE"]);
 
 function failureOf(error: unknown): RestoreFailure {
   if (error instanceof DatabaseInitializationError) {
@@ -156,16 +146,8 @@ function failureOf(error: unknown): RestoreFailure {
         return { status: "preview-changed" };
     }
   }
-  const code = errnoOf(error);
-  if (
-    code === "EBUSY" ||
-    code === "EPERM" ||
-    code === "EACCES" ||
-    code === "ENOTEMPTY" ||
-    code === "NAME_LOCK_NOT_WRITABLE"
-  )
-    return { status: "locked" };
-  if (outOfSpace(error)) return { status: "no-space" };
+  if (LOCKED_CODES.has((error as { code?: unknown } | null)?.code)) return { status: "locked" };
+  if (databaseUnavailableReason(error) === "disk_full") return { status: "no-space" };
   return { status: "failed" };
 }
 

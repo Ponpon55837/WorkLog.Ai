@@ -60,7 +60,7 @@ const state = (db: DatabaseSync, projections: ProjectionDefinition[], projects: 
 
 const pending = (projection: string, reason: string) => ({ state: "pending", projection, reason });
 
-const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number): void =>
+const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number) =>
   catchUpForRead(db, whole(projections), { readOnly: false, ...(now ? { now } : {}) });
 
 const stateRows = (db: DatabaseSync) => all(db, "SELECT name, version FROM projection_state ORDER BY name");
@@ -121,19 +121,23 @@ describe("projectionReadState", () => {
     expect(state(db, [F])).toEqual({ readable: false, completeness: pending("f", "rebuilding") });
   });
 
-  it("answers for several projections with the most severe of them", () => {
+  it("answers for several projections with the most severe of them, then the others", () => {
     const { db } = toy(F, S);
     skip(db, "mine");
     addGroup(db, "g", "one");
     run(db, "UPDATE toy_groups SET label = 'two' WHERE id = 'g'");
-    expect(state(db, [F, S]).completeness).toEqual(pending("s", "behind"));
-    expect(state(db, [F, { ...S, version: 2 }])).toEqual({ readable: false, completeness: pending("s", "rebuilding") });
+    const also = (projection: string, reason: string) => ({ alsoPending: [{ projection, reason }] });
+    expect(state(db, [F, S]).completeness).toEqual({ ...pending("s", "behind"), ...also("f", "skipped") });
+    expect(state(db, [F, { ...S, version: 2 }])).toEqual({
+      readable: false,
+      completeness: { ...pending("s", "rebuilding"), ...also("f", "skipped") },
+    });
     expect(
       state(db, [
         { ...F, version: 0 },
         { ...S, version: 2 },
       ]).completeness,
-    ).toEqual(pending("f", "newer_version"));
+    ).toEqual({ ...pending("f", "newer_version"), ...also("s", "rebuilding") });
   });
 
   it("refuses to be asked outside a transaction", () => {
@@ -284,19 +288,24 @@ describe("catchUpForRead", () => {
     expect(stateRows(db)).toEqual([]);
   });
 
-  it("ends when what is left is a group walk", () => {
+  it("takes a group walk once no change is queued", () => {
     const { db } = toy(S);
     run(db, "INSERT INTO projection_walks (name, entity_type, entity_id) VALUES ('s', 'toy_group_label', 'g')");
-    catchUp(db, [S]);
     expect(state(db, [S]).completeness).toEqual(pending("s", "behind"));
+    catchUp(db, [S]);
+    expect(state(db, [S]).completeness).toEqual({ state: "complete" });
   });
 
-  it("does nothing inside a read or a write transaction", () => {
-    const { db } = toy(F);
+  it("throws inside a read or a write transaction, where no snapshot could show what it did", () => {
+    const { db, path } = toy(F);
     write(db, 1);
-    runReadTransaction(db, () => catchUp(db, [F]));
-    runImmediateTransaction(db, () => catchUp(db, [F]));
+    expect(() => runReadTransaction(db, () => catchUp(db, [F]))).toThrow("before the transaction");
+    expect(() => runImmediateTransaction(db, () => catchUp(db, [F]))).toThrow("before the transaction");
     expect(state(db, [F]).completeness).toEqual(pending("f", "behind"));
+    const reader = keep(new DatabaseSync(path, { readOnly: true }));
+    expect(() =>
+      runReadTransaction(reader, () => catchUpForRead(reader, whole([F]), { readOnly: true })),
+    ).not.toThrow();
   });
 
   it("does nothing on a read-only connection", () => {

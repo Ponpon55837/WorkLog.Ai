@@ -83,14 +83,14 @@ export interface Truth {
 const bytes = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
 const keyOf = (path: string): string => path.normalize("NFC").toLowerCase().normalize("NFC");
 
-/** Backslashes to `/`, runs of `/` to one, a leading `./` and a trailing `/` off. */
+/** Backslashes to `/`, runs of `/` to one, every `.` segment and a trailing `/` off. */
 function spelled(path: string): string {
   return path
     .split("\\")
     .join("/")
     .split(/\/+/)
+    .filter((part) => part !== ".")
     .join("/")
-    .replace(/^(\.\/)+/, "")
     .replace(/\/$/, "");
 }
 

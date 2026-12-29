@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const SLUG = "architecture";
@@ -18,6 +18,9 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.close();
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
+
+const revision = (db: DatabaseSync) =>
+  Number(db.prepare("SELECT data_revision FROM change_revisions").get()!.data_revision);
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "wi-page-position-"));
@@ -74,9 +77,13 @@ function setup() {
       .get(SLUG) as { at: string | null; id: string | null; label: string | null };
   const upgradeAgain = () => {
     undoMigrationsAfter(db, 71);
+    // Migration 85 stamps the pages, which moves the revision by design, so the revision is read before it.
+    applyMigrationsThrough(db, 84);
+    const stamped = revision(db);
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
+    return stamped;
   };
   return { store, projectRoot, db, finalize, read, newIds, write, stored, upgradeAgain };
 }
@@ -127,9 +134,6 @@ describe("migration 72 fills in the positions", () => {
            checked_through_session_id = ?`,
       )
       .run(label);
-  const revision = (db: DatabaseSync) =>
-    Number(db.prepare("SELECT data_revision FROM change_revisions").get()!.data_revision);
-
   it("gives a page without a position its save time, leaving the pending Sessions as they were", () => {
     const { db, finalize, newIds, write, stored, upgradeAgain } = setup();
     write(finalize());
@@ -139,11 +143,11 @@ describe("migration 72 fills in the positions", () => {
       .sourced_through;
     const before = revision(db);
 
-    upgradeAgain();
+    const upgraded = upgradeAgain();
 
     expect(stored()).toEqual({ at: saved, id: null, label: null });
     // Migration 77 numbers the one project; nothing else moves it.
-    expect(revision(db)).toBe(before + 1);
+    expect(upgraded).toBe(before + 1);
     expect(newIds()).toEqual(pending);
   });
 

@@ -48,7 +48,6 @@ const LEDGER: Record<string, Classification[]> = {
   "agent-review-service.ts session_decisions review_status": [advances("overturn decision"), now("submit verdicts")],
   "agent-review-service.ts knowledge_candidates status": [advances("overturn candidate"), now("submit verdicts")],
   "attention-service.ts attention_preferences source_revision": [now("hide pointer", "restore pointer")],
-  "backup.ts ${table} $": [MASKING],
   "database-redaction.ts ${read.table} $": [MASKING],
   "database-redaction.ts ${table} $": [MASKING],
   "database-redaction.ts ${table} text": [MASKING],
@@ -70,19 +69,17 @@ const LEDGER: Record<string, Classification[]> = {
   "knowledge-page-import.ts knowledge_pages covered_through_completed_at": [IMPORT],
   "knowledge-page-import.ts knowledge_pages reviewed_through_revision": [IMPORT],
   "knowledge-page-progress.ts knowledge_pages review_basis_json": [DELETION],
+  "knowledge-page-import.ts knowledge_pages source_marks_json": [LOCAL],
+  "knowledge-page-source-landing.ts knowledge_pages source_marks_json": [LOCAL],
+  "knowledge-page-source-marks.ts knowledge_pages source_marks_json": [DELETION],
   "knowledge-page-service.ts knowledge_pages covered_through_completed_at": [CURSOR],
   "knowledge-service.ts knowledge status": [advances("supersede")],
-  "knowledge-service.ts knowledge updated_at": [
-    advances("overturn Knowledge"),
-    advances("feedback contradicted", "feedback applied"),
-  ],
   "knowledge-service.ts knowledge kind": [advances("edit", "archive", "restore", "confirm")],
-  "knowledge-service.ts knowledge convention_confirmed_at": [LOCAL],
+  "knowledge-service.ts knowledge convention_confirmed_at": [LOCAL, LOCAL],
   "metadata-backfill-service.ts metadata_backfill_requests status": [
     advances("cancel backfill"),
     now("read backfill"),
-    now("apply backfill"),
-    now("apply backfill"),
+    now("read backfill", "apply backfill"),
   ],
   "outstanding-cleanup-service.ts outstanding_items status": [advances("submit cleanup")],
   "outstanding-cleanup-service.ts outstanding_cleanup_requests status": [now("cancel cleanup"), now("submit cleanup")],
@@ -107,6 +104,9 @@ const LEDGER: Record<string, Classification[]> = {
     now("read report"),
     now("save report"),
   ],
+  "stalled-requests.ts ${table} started_at": [
+    exempt("when the Agent last acted on a request in process: no import takes such a request"),
+  ],
   "stalled-requests.ts ${table} status": [STALE],
   "schema-migrations.ts ${table} walk_seq": [UPGRADE],
   "schema-migrations.ts ${table} $": [UPGRADE],
@@ -115,7 +115,7 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts sessions started_at": [UPGRADE],
   "schema-migrations.ts sessions updated_at": [UPGRADE],
   "schema-migrations.ts sessions changed_files_confirmed": [UPGRADE],
-  "schema-migrations.ts sessions content_updated_at": [UPGRADE],
+  "schema-migrations.ts sessions content_updated_at": times(2, UPGRADE),
   "schema-migrations.ts outstanding_cleanup_proposals review_status": [UPGRADE],
   // Two of the three are migration 74: completion from the items, and no items left.
   "schema-migrations.ts outstanding_cleanup_requests status": times(3, UPGRADE),
@@ -134,39 +134,43 @@ const LEDGER: Record<string, Classification[]> = {
   "project-data-transfer.ts sessions receipt_revision": [LOCAL],
   "projector/projector.ts ${table} $": [exempt("a projection's own tables: derived from the facts and never exported")],
   "schema-migrations.ts agent_review_request_items decision_sequence": [UPGRADE],
+  "schema-migrations.ts knowledge convention_confirmed_at": [UPGRADE],
+  "schema-migrations.ts knowledge last_confirmed_at": [UPGRADE],
   "schema-migrations.ts knowledge session_id": [UPGRADE],
   "schema-migrations.ts knowledge_pages checked_through_session_id": [UPGRADE],
   "schema-migrations.ts knowledge_pages covered_through_completed_at": times(2, UPGRADE),
+  // The one statement that moves a stored Session's version, for every write below that changes its content.
+  "session-content-time.ts sessions content_updated_at": [
+    advances("title", "summary", "reword", "verification", "metadata", "void Session", "finalize in place"),
+  ],
   "session-decision-service.ts session_decisions position": times(2, DECISION_PLACE),
   "session-decision-service.ts session_decisions text": [DECISION_PLACE],
   "session-decision-service.ts session_decisions review_status": [now("review decision")],
-  "session-deletion-service.ts knowledge last_confirmed_session_id": [DELETION],
   "session-deletion-service.ts knowledge session_id": [DELETION],
   "session-deletion-service.ts knowledge_candidates session_id": [DELETION],
   "session-deletion-service.ts knowledge_pages checked_through_session_id": [DELETION],
-  "session-record-service.ts sessions verification_json": [now("verification")],
+  "session-record-service.ts sessions verification_json": [advances("verification")],
   "session-record-service.ts session_links removed_at": [now("unlink")],
   "session-record-service.ts session_links relation": [now("relink"), now("link")],
-  "session-record-service.ts sessions updated_at": [now("title", "summary", "verification", "metadata")],
-  "session-record-service.ts sessions content_updated_at": [now("link", "void diagram", "void evidence")],
-  "session-record-service.ts sessions changed_files_json": [now("metadata")],
-  "session-record-service.ts sessions commit_sha": [now("git metadata")],
+  // Only `updated_at`: no version of the Session, which the writes beside it leave as it is.
+  "session-record-service.ts sessions updated_at": [now("link", "void diagram", "void evidence")],
+  "session-record-service.ts sessions changed_files_json": [advances("metadata")],
+  "session-record-service.ts sessions commit_sha": [advances("git metadata")],
   "session-record-service.ts sessions receipt_revision": times(4, LOCAL),
-  "session-record-service.ts sessions completed_at": [now("git metadata")],
-  "session-record-service.ts sessions started_at": [now("git metadata")],
-  "session-record-service.ts sessions summary": [now("summary")],
-  "session-record-service.ts sessions title": [now("title")],
-  "session-record-service.ts sessions work_summary_json": [now("reword")],
-  "session-record-service.ts sessions voided_at": [now("void Session", "restore Session")],
+  "session-record-service.ts sessions completed_at": [advances("git metadata")],
+  "session-record-service.ts sessions started_at": [advances("git metadata")],
+  "session-record-service.ts sessions summary": [advances("summary")],
+  "session-record-service.ts sessions title": [advances("title")],
+  "session-record-service.ts sessions work_summary_json": [advances("reword")],
+  "session-record-service.ts sessions voided_at": [advances("void Session", "restore Session")],
   "session-record-service.ts evidence summary": [advances("correct evidence")],
   "session-record-service.ts evidence voided_at": [advances("void evidence", "restore evidence")],
   "session-record-service.ts sessions redaction_count": times(2, LOCAL),
   "store.ts sessions receipt_revision": [LOCAL],
   "store.ts sessions redaction_count": [LOCAL],
-  "store.ts sessions title": [now("finalize in place")],
-  "stored-time-hashes.ts attention_preferences source_revision": [MASKING],
+  "store.ts sessions request_fingerprint": [LOCAL],
+  "store.ts sessions title": [advances("finalize in place")],
   "stored-time-hashes.ts agent_review_request_items fingerprint": [MASKING],
-  "stored-time-hashes.ts ${quoteIdentifier(table)} $": [MASKING],
   "stored-times.ts ${quoteIdentifier(copy.table)} $": [MASKING],
   "stored-times.ts ${target} $": [MASKING],
   "stored-times.ts ${quoteIdentifier(table)} $": [MASKING],
@@ -202,6 +206,19 @@ describe("every statement that changes an exported row", () => {
     expect(statements()).toEqual(
       Object.fromEntries(Object.entries(LEDGER).map(([key, classifications]) => [key, classifications.length])),
     );
+  });
+
+  // The ledger names the first column a statement sets; this one also sees the column behind another. Written directly, it
+  // moves the version of a Session whose content did not change, or passes a last touch off as the time of the content.
+  it("sets a stored Session's content time in one place, and in the upgrades", () => {
+    const setters = pathsUnder(STORAGE)
+      .filter((file) => file.endsWith(".ts"))
+      .flatMap((file) =>
+        Array<string>(
+          readFileSync(join(STORAGE, file), "utf8").match(/(?<!")\bcontent_updated_at\s*=(?!=)/g)?.length ?? 0,
+        ).fill(file),
+      );
+    expect(setters).toEqual(["schema-migrations.ts", "schema-migrations.ts", "session-content-time.ts"]);
   });
 
   it("names property-table steps that exist", () => {

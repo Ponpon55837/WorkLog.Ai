@@ -14,13 +14,14 @@ import type {
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
+import { prepared } from "./prepared-statements.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
-import { movedOn } from "./observation-stamp.js";
+import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
+import { openStatusSql } from "./request-statuses.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -61,7 +62,7 @@ export function DECISION_VERDICT_SQL(alias: string): string {
     OR EXISTS (SELECT 1 FROM ${throughIndex("idx_agent_review_requests_open_project", "r")}
                CROSS JOIN ${throughIndex("sqlite_autoindex_agent_review_request_items_2", "i")}
                  ON i.request_id = r.id AND i.item_kind = 'decision' AND i.item_id = ${alias}.id
-               WHERE r.project_id = ${alias}.project_id AND r.status IN ('pending', 'processing', 'failed')))`;
+               WHERE r.project_id = ${alias}.project_id AND r.status IN ${openStatusSql("agent_review_requests")}))`;
 }
 
 type VerdictValue = string | number | null | undefined;
@@ -165,13 +166,12 @@ function keptReviewStatus(row: DecisionRow, origin: SessionDecisionRecord["origi
 }
 
 function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
-  return db
-    .prepare(
-      `SELECT d.id, d.text, d.origin, d.position, d.retired_at, d.review_status, d.reviewed_at, d.knowledge_id,
+  return prepared(
+    db,
+    `SELECT d.id, d.text, d.origin, d.position, d.retired_at, d.review_status, d.reviewed_at, d.knowledge_id,
          d.review_request_id, ${DECISION_VERDICT_SQL("d")} AS verdict
        FROM session_decisions d WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
-    )
-    .all(sessionId) as DecisionRow[];
+  ).all(sessionId) as DecisionRow[];
 }
 
 /** Among rows of one kind (live or retired) a shorter list keeps those that carry a verdict. */
@@ -236,13 +236,16 @@ export function replaceSessionDecisions(
     kept.map((row) => row.id),
     [...existing.map((row) => row.position), ...Array(decisions.length + retired.length).keys()],
   );
-  const keep = db.prepare(
+  const keep = prepared(
+    db,
     "UPDATE session_decisions SET position = ?, text = ?, origin = ?, review_status = ?, retired_at = NULL WHERE id = ?",
   );
-  const retire = db.prepare(
+  const retire = prepared(
+    db,
     "UPDATE session_decisions SET position = ?, retired_at = COALESCE(retired_at, ?) WHERE id = ?",
   );
-  const insert = db.prepare(
+  const insert = prepared(
+    db,
     `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
@@ -321,9 +324,9 @@ export class SessionDecisionService {
           ? `AND NOT ${LIVE_DECISION_SQL("d")}`
           : "";
     const pendingCount = (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`)
-        .get(...scopeParams) as { count: number }
+      prepared(this.db, `SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`).get(
+        ...scopeParams,
+      ) as { count: number }
     ).count;
     const status = input.status ?? "pending";
     const rows = this.db
@@ -345,9 +348,9 @@ export class SessionDecisionService {
 
   public countPending(projectId?: string): number {
     return (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`)
-        .get(...(projectId ? [projectId] : [])) as { count: number }
+      prepared(this.db, `SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`).get(
+        ...(projectId ? [projectId] : []),
+      ) as { count: number }
     ).count;
   }
 
@@ -357,9 +360,8 @@ export class SessionDecisionService {
       return refusal(policy, { decisionId: input.decisionId });
     }
     const projectId = policy.project.id;
-    return runImmediateTransaction(this.db, () => {
-      const moved = movedOn(this.db, policy);
-      if (moved) return refusal(moved, { decisionId: input.decisionId });
+    const asked = { decision: policy, identity: { decisionId: input.decisionId } };
+    return writeFor(this.db, asked, UNDER_LOCK, () => {
       const row = this.db
         .prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?")
         .get(input.decisionId, projectId) as SessionDecisionRow | undefined;

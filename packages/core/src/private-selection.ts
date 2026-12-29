@@ -119,25 +119,49 @@ export function isPrivateBlock(text: string, start: number, end: number): boolea
 }
 
 /**
- * Every whole private block of `text`, outermost only and in order: what an editor offers to hide. Tags pair as
- * brackets; a tag that pairs with nothing is no block. Each range passes `isPrivateBlock`.
+ * How the private tags of `text` pair, as brackets: the outermost blocks in order, where the last closing tag that pairs
+ * with nothing ends, and where the first opening tag left open begins.
  */
-export function privateBlocksOf(text: string): Array<{ start: number; end: number }> {
+function readPrivateTags(text: string) {
   const blocks: Array<{ start: number; end: number }> = [];
   const opens: number[] = [];
+  let strayEnd = 0;
   TAG.lastIndex = 0;
   for (let match = TAG.exec(text); match; match = TAG.exec(text)) {
     if (match[1] !== "/") {
       opens.push(match.index);
       continue;
     }
+    const end = match.index + match[0].length;
     const start = opens.pop();
-    if (start === undefined) continue;
     // A block is pushed only when no tag is open, so every later open lies past its end: a pair never encloses an
     // earlier block, and the blocks stay the outermost ones, in order.
-    if (opens.length === 0) blocks.push({ start, end: match.index + match[0].length });
+    if (start === undefined) strayEnd = end;
+    else if (opens.length === 0) blocks.push({ start, end });
   }
-  return blocks;
+  return { blocks, strayEnd, openStart: opens[0] ?? text.length };
+}
+
+/**
+ * Every whole private block of `text`, outermost only and in order: what an editor offers to hide. Tags pair as
+ * brackets; a tag that pairs with nothing is no block. Each range passes `isPrivateBlock`.
+ */
+export function privateBlocksOf(text: string): Array<{ start: number; end: number }> {
+  return readPrivateTags(text).blocks;
+}
+
+/**
+ * The stretches of `text` that its private tags may have been meant to cover, apart and in order: its blocks, and for a
+ * tag that pairs with nothing the text up to it (a closing one) or from it on (an opening one). Every tag of `text`, and
+ * so every range `isPrivateBlock` takes, lies in one of them.
+ */
+export function privateStretchesOf(text: string): Array<{ start: number; end: number }> {
+  const { blocks, strayEnd, openStart } = readPrivateTags(text);
+  return [
+    ...(strayEnd > 0 ? [{ start: 0, end: strayEnd }] : []),
+    ...blocks.filter(({ start }) => start >= strayEnd),
+    ...(openStart < text.length ? [{ start: openStart, end: text.length }] : []),
+  ];
 }
 
 /**

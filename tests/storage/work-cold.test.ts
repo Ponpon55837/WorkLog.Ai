@@ -3,7 +3,7 @@
 // keyed by the data revision is found. Fictional fixtures only.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inspect, isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +26,10 @@ import {
   readConnectionDatabaseId,
 } from "../../packages/storage/src/data-revision-cache.js";
 import { connectionMark, trackConnections, withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import type { KeptWindow } from "../../packages/storage/src/knowledge-breadth.js";
+import { contextHash } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // Before any store is opened: a connection is new when its first prepare comes after the mark (connectionMark).
 trackConnections();
@@ -57,6 +60,7 @@ function seeded(): { path: string; root: string; open: () => WorkIntelligenceSto
     return store;
   };
   const store = open();
+  buildProjections(store);
   const project = store.addProject("cold", root);
   store.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < 30; index += 1)
@@ -100,7 +104,7 @@ function finalizeMore(
 }
 
 /**
- * The six `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * The seven `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
  * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
  */
 const CACHES = [
@@ -109,20 +113,6 @@ const CACHES = [
     field: "followUpCounts",
     read: (store: WorkIntelligenceStore) => store.countMetadataBackfillFollowUps(),
     write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w", { verification: "not_run" }),
-  },
-  {
-    cache: "KnowledgeService.stalenessResults",
-    field: "stalenessResults",
-    read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
-    write: (store: WorkIntelligenceStore, root: string) =>
-      finalizeMore(store, root, "w", { changedFiles: ["src/a3/more.ts", "src/a4/more.ts"] }),
-  },
-  {
-    cache: "KnowledgeService.inDoubtResults",
-    field: "inDoubtResults",
-    read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
-    write: (store: WorkIntelligenceStore, root: string) =>
-      finalizeMore(store, root, "w", { changedFiles: ["src/a3/more.ts", "src/a4/more.ts"] }),
   },
   {
     cache: "KnowledgeCandidates.listedBacklogs",
@@ -149,7 +139,47 @@ const CACHES = [
     write: (store: WorkIntelligenceStore, root: string) =>
       finalizeMore(store, root, "w", { decisions: ["Keep the map."] }),
   },
+  {
+    cache: "AttentionWalk.forks",
+    field: "forks",
+    read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
+    write: (store: WorkIntelligenceStore, root: string) => {
+      const rule = (key: string, supersedesId?: string): string => {
+        const result = store.recordKnowledge({
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "decision",
+          title: `Rule ${key}`,
+          body: `Rule ${key} keeps a map.`,
+          ...(supersedesId ? { supersedesId } : {}),
+        });
+        if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
+        return result.knowledge.id;
+      };
+      const replaced = rule("replaced");
+      rule("first", replaced);
+      rule("second", replaced);
+    },
+  },
+  {
+    cache: "KnowledgeService.breadthWindows",
+    field: "breadthWindows",
+    read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
+    write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w"),
+  },
+  {
+    cache: "KnowledgeService.newestChanges",
+    field: "newestChanges",
+    read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
+    write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w"),
+  },
 ] as const;
+
+/** What of a held value is read from the data: a window also holds what was worked out of it, more with every read. */
+function readOf(value: unknown): unknown {
+  const { window } = (value ?? {}) as Partial<KeptWindow>;
+  return window ? [window.sessions, window.truncated, window.lists.map((list) => list.files())] : value;
+}
 
 const shown = (value: unknown): string => inspect(value, { depth: null, sorted: true });
 
@@ -179,9 +209,10 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
   const computes: Record<string, number> = {};
   const wrong: string[] = [];
   const fresh: Record<string, string[]> = {};
-  const note = (cache: object, served: unknown, truth: unknown) => {
+  const note = (cache: object, ...values: [served: unknown, truth: unknown]) => {
     const name = nameOf.get(cache as never);
     if (name === undefined) return;
+    const [served, truth] = values.map(readOf);
     (fresh[name] ??= []).push(shown(truth));
     if (!isDeepStrictEqual(served, truth)) wrong.push(`${name}: served ${shown(served)}, computed ${shown(truth)}`);
   };
@@ -230,7 +261,7 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
 }
 
 describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
-  it("finds exactly the six caches the rows below name, so a seventh needs its own row", () => {
+  it("finds exactly the seven caches the rows below name, so an eighth needs its own row", () => {
     const { open } = seeded();
     expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
   });
@@ -267,6 +298,7 @@ describe("a value measured after advancing data_revision is cold", () => {
         run,
         probe: withProcessReadProbe,
         connectionMark,
+        identitySql: CONNECTION_IDENTITY_SQL,
         setAppliesToBudgetProbe,
         clearAppliesToCaches,
         advance: () => advanceDataRevision(path),
@@ -373,6 +405,12 @@ describe("result and (fixture) say the same thing on every run", () => {
     );
   });
 
+  it("does not see the temporary directory where it is stored in lower case, the form paths are compared in", () => {
+    const hashOf = (directory: string) =>
+      resultHash({ root_path: `${directory.toLowerCase()}/ppp` }, [[directory, "<fixture>"]]);
+    expect(hashOf("/tmp/wi-Ab1")).toBe(hashOf("/tmp/wi-xY2"));
+  });
+
   it("sees an answer that changed: another item, another order of events, another value, a missing cursor", () => {
     const base = {
       items: [
@@ -403,13 +441,34 @@ describe("result and (fixture) say the same thing on every run", () => {
     ).toBe('"<T1>","<T0>","<T1>","x 2026-12-01"');
   });
 
+  const hashOf = (directory: string): string => fixtureHash(directory, [[directory, "<fixture>"]], contextHash);
+
+  it("hashes a project's root alike in two directories where only the hash of the root is stored, a wrong one not", () => {
+    const [first, second] = [seeded(), seeded()];
+    buildProjections(stores.at(-2)!);
+    for (const store of stores.splice(0)) store.close();
+    copyFileSync(first.path, second.path);
+    const copy = new DatabaseSync(second.path);
+    // The move leaves no other mark: a trigger would count it as a revision.
+    for (const { name } of copy.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'").all())
+      copy.exec(`DROP TRIGGER "${name}"`);
+    copy.prepare("UPDATE projects SET root_path = ?").run(second.root);
+    const moved = hashOf(dirname(second.path));
+    const { changes } = copy
+      .prepare("UPDATE knowledge_waiting SET context = ?")
+      .run(contextHash({ name: "cold", rootPath: second.root }));
+    copy.close();
+    expect(changes).toBe(30);
+    expect(hashOf(dirname(second.path))).toBe(hashOf(dirname(first.path)));
+    expect(moved).not.toBe(hashOf(dirname(first.path)));
+  });
+
   it("hashes the seeded data: the same seed in two directories alike, a project more or a value more not", () => {
     const directoryOf = (): string => {
       const directory = mkdtempSync(join(tmpdir(), "wi-fx-"));
       directories.push(directory);
       return directory;
     };
-    const hashOf = (directory: string): string => fixtureHash(directory, [[directory, "<fixture>"]]);
     const first = directoryOf();
     const store = new WorkIntelligenceStore(join(first, "fixture.sqlite"));
     stores.push(store);

@@ -6,8 +6,10 @@ import {
   KNOWLEDGE_PAGE_WARNING_CODES,
   type KnowledgePageLimits,
   type KnowledgePageRecord,
+  type KnowledgePageLimit,
+  type KnowledgePageSectionChanges,
+  type KnowledgePageStatus,
 } from "@work-intelligence/core";
-import { saveKnowledgePageInputSchemaBase } from "@work-intelligence/schema";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
@@ -36,6 +38,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 // The receipts of the Knowledge page writes. The request holds the sections, headings and source ids, so a receipt names
@@ -68,12 +71,14 @@ const SENT_SOURCES = groupsOf(
   SOURCE_POSITION,
   KNOWLEDGE_PAGE_MAX_SECTIONS * MAX_SENT_SOURCES,
 );
+const SECTION_CHANGE_KINDS = everyCode<keyof KnowledgePageSectionChanges>({
+  replaced: true,
+  added: true,
+  removed: true,
+  unchanged: true,
+});
 /** `replaced`, `added` and `unchanged` are positions in `upsertSections`, `removed` in `removeHeadings`. */
-const SECTION_CHANGES = groupsOf(
-  ["replaced", "added", "removed", "unchanged"],
-  SECTION_POSITION,
-  2 * KNOWLEDGE_PAGE_MAX_SECTIONS,
-);
+const SECTION_CHANGES = groupsOf(SECTION_CHANGE_KINDS, SECTION_POSITION, 2 * KNOWLEDGE_PAGE_MAX_SECTIONS);
 /** The list of the request, to positions in it. */
 const SENT_HEADINGS = groupsOf(
   ["sections", "upsertSections", "removeHeadings"],
@@ -81,17 +86,15 @@ const SENT_HEADINGS = groupsOf(
   2 * KNOWLEDGE_PAGE_MAX_SECTIONS,
 );
 
-/** A token is at most what the input takes back, base64url and a dot, so its JSON text only adds the quotes. */
-const REVIEW_TOKEN: Leaf = { width: saveKnowledgePageInputSchemaBase.shape.reviewToken.unwrap().maxLength! + 2 };
-/** Why an answer that could carry a token has none; either way the page is read again for one. */
-const REVIEW_TOKEN_OMITTED = oneOf("too_wide", "replay");
+/** A save gives no token: a further write or mark starts from another read. */
+const READ_AGAIN = oneOf("work_get_knowledge_page_context");
 
 /** The longest slug the input takes: 40 characters of `a-z0-9-`. */
 const SLUG: Leaf = { width: 42 };
 const PAGE = {
   slug: SLUG,
   version: COUNT,
-  status: oneOf("empty", "fresh", "has_new_data"),
+  status: oneOf(...everyCode<KnowledgePageStatus>({ empty: true, fresh: true, has_new_data: true })),
   newSessionCount: COUNT,
   needsReview: TRUE,
   updateRequestedAt: INSTANT,
@@ -104,7 +107,10 @@ const SIZE = {
   maxContentChars: COUNT,
 } as const satisfies Shape;
 /** `near`: the limits the page is close to; `headings`: how many of its largest sections could move. */
-const SPLIT = { near: subsetOf("sections", "content"), headings: COUNT } as const satisfies Shape;
+const SPLIT = {
+  near: subsetOf(...everyCode<KnowledgePageLimit>({ sections: true, content: true })),
+  headings: COUNT,
+} as const satisfies Shape;
 
 const WARNINGS = subsetOf(...KNOWLEDGE_PAGE_WARNING_CODES);
 
@@ -142,8 +148,7 @@ const SAVE_SHAPES = {
     duplicate: BOOL,
     page: PAGE,
     sectionChanges: SECTION_CHANGES,
-    reviewToken: REVIEW_TOKEN,
-    reviewTokenOmitted: REVIEW_TOKEN_OMITTED,
+    next: READ_AGAIN,
     warnings: WARNINGS,
     unreadHistory: COUNT,
     droppedSources: SENT_SOURCES,
@@ -174,8 +179,7 @@ const SAVE_SHAPES = {
     outcome: oneOf("version_conflict"),
     baseVersion: COUNT,
     currentVersion: COUNT,
-    reviewToken: REVIEW_TOKEN,
-    reviewTokenOmitted: REVIEW_TOKEN_OMITTED,
+    next: READ_AGAIN,
     changed: SENT_HEADINGS,
     changedElsewhere: COUNT,
     server: SERVER,
@@ -225,7 +229,7 @@ const headingPositions = (sent: ReturnType<typeof sentHeadings>) =>
 
 function sectionChangesOf(input: SaveRequest, changes: NonNullable<SavedResult["sectionChanges"]>) {
   const changeOf = new Map(
-    (["replaced", "added", "removed", "unchanged"] as const).flatMap((change) =>
+    SECTION_CHANGE_KINDS.flatMap((change) =>
       (changes[change] ?? []).map((heading) => [headingKey(heading), change] as const),
     ),
   );
@@ -270,18 +274,6 @@ function putPage(receipt: Pick<Receipt<{ readonly page: typeof PAGE }>, "put">, 
   receipt.put("page.newSessionCount", count(page.newSessionCount));
   if (page.needsReview) receipt.put("page.needsReview", true);
   receipt.put("page.updateRequestedAt", storedInstant(page.updateRequestedAt));
-}
-
-function putReviewToken(
-  receipt: Pick<
-    Receipt<{ readonly reviewToken: Leaf; readonly reviewTokenOmitted: typeof REVIEW_TOKEN_OMITTED }>,
-    "put"
-  >,
-  reviewToken: string,
-): void {
-  const token = within(reviewToken, REVIEW_TOKEN);
-  receipt.put("reviewToken", token);
-  if (!token) receipt.put("reviewTokenOmitted", "too_wide");
 }
 
 function putSplit(
@@ -340,9 +332,7 @@ function savedReceipt(input: SaveRequest, result: SavedResult, around: ReceiptSu
   putPage(receipt, result.page);
   if (result.sectionChanges) {
     receipt.put("sectionChanges", sectionChangesOf(input, result.sectionChanges));
-    // The store issues a token with the section update it wrote, and none with a replay.
-    if (result.reviewToken !== undefined) putReviewToken(receipt, result.reviewToken);
-    else receipt.put("reviewTokenOmitted", "replay");
+    receipt.put("next", "work_get_knowledge_page_context");
   }
   const said = new Set(result.warningCodes);
   // A whole save without a token is a fact of the request, so the request sent again says it too.
@@ -437,7 +427,7 @@ export function toKnowledgePageSaveReceipt(
       receipt.put("outcome", result.outcome);
       receipt.put("baseVersion", count(result.baseVersion));
       receipt.put("currentVersion", count(result.currentVersion));
-      if (result.reviewToken !== undefined) putReviewToken(receipt, result.reviewToken);
+      receipt.put("next", "work_get_knowledge_page_context");
       if (result.changedHeadings) {
         const changed = new Set(result.changedHeadings.map(headingKey));
         const sent = sentHeadings(input, changed);

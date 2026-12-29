@@ -1,3 +1,4 @@
+import { forgetStatements, keepStatements, prepared } from "./prepared-statements.js";
 import { readThread, readThreadOwed, readThreadSegment, readThreads } from "./session-threads.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -144,6 +145,8 @@ import type {
   MetadataBackfillRequestContextQueryResult,
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
+  PendingCompleteness,
+  AllowedDecision,
   PolicyDecision,
   ProjectIdSkippedResult,
   FinalizeSessionInput,
@@ -153,6 +156,8 @@ import type {
   ProjectRecord,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkResult,
+  KnowledgeForkQueryResult,
   SetKnowledgeConventionResult,
   ReportExportFormat,
   ReportExportResult,
@@ -208,6 +213,8 @@ import type {
   ResolveOutstandingItemsResult,
   KnowledgePageContextQuery,
   KnowledgePageContextResult,
+  KnowledgePageCursorListQuery,
+  KnowledgePageCursorListResult,
   KnowledgePageListQuery,
   KnowledgePageListResult,
   KnowledgePageSearchQuery,
@@ -259,7 +266,6 @@ import type {
   SessionCursorListQueryResult,
   SessionListFrame,
   AnswerBudget,
-  SessionNotFoundResult,
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import {
@@ -283,6 +289,9 @@ import {
   type ExportOptions,
 } from "./backup.js";
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
+import { finalizeCellOf, readFinalizeCell, type FinalizeLogEntry, type RefusedLink } from "./finalize-log-entry.js";
+import { firstWriteAnswer, leftOut, linksToWrite, listFacts, type LeftOutNow } from "./finalize-first-write.js";
+import { pairedLinks } from "./query/link-candidates.js";
 import {
   HandoffImportService,
   MAX_HANDOFF_FILE_BYTES,
@@ -293,6 +302,7 @@ import { readRegularFileUtf8 } from "./regular-file-read.js";
 import { safeExistingProjectPath } from "./path-safety.js";
 import { createDatabaseFile, tightenDatabaseFiles } from "./database-file-permissions.js";
 import {
+  checkTrackedProject,
   checkTrackedProjectById,
   checkTrackedProjectByRoot,
   skippedByProjectId,
@@ -300,21 +310,33 @@ import {
   refusal,
   projectAsAsked,
 } from "./policy-helper.js";
+import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
-import { atWrite, writeFor } from "./observation-stamp.js";
+import {
+  admitting,
+  type Admission,
+  EVERY_PROJECT,
+  forFolder,
+  forProject,
+  UNDER_LOCK,
+  writeAdmitted,
+  writeFor,
+  type WriteScope,
+} from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
-import { reportSources } from "./report-source-evidence.js";
+import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
 import { reportInLanguage } from "./report-wording.js";
+import { BACKFILL_REQUESTS, failStalledRequests, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import {
   SessionRepository,
@@ -332,14 +354,12 @@ import {
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
+import { owesFileRewrite } from "./file-rewrite.js";
+import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
-import {
-  runAfterImmediateTransaction,
-  runImmediateTransaction as runImmediateSqlTransaction,
-  runReadTransaction,
-  setImmediateTransactionGate,
-} from "./sqlite-transaction.js";
+import { runAfterImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
+import { finishOwedDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { catchUpForRead, hasCaughtUp, passingAnswerCounts } from "./projector/read-gate.js";
 import { SESSION_TEXT } from "./projector/session-text.js";
@@ -356,12 +376,7 @@ import { SearchRepository } from "./search-repository.js";
 import { ContextRecallService, type ContextFocus } from "./context-recall-service.js";
 import { readImportHistory } from "./project-data-import-history.js";
 import { ProjectDataTransferService, ValidatedProjectDataImport } from "./project-data-transfer.js";
-import {
-  SessionAgentReadService,
-  sameSessionRevision,
-  sessionUnchanged,
-  toAgentSessionDetail,
-} from "./session-agent-read-service.js";
+import { SessionAgentReadService } from "./session-agent-read-service.js";
 import {
   completes,
   sessionCompleted,
@@ -371,7 +386,7 @@ import {
   type RecordFolder,
 } from "./session-record-service.js";
 import { SessionDecisionService } from "./session-decision-service.js";
-import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
+import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
 import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
@@ -381,6 +396,8 @@ import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from
 import { AttentionService } from "./attention-service.js";
 import { searchKnowledgePages } from "./knowledge-page-search.js";
 import { ReadScope } from "./read-scope.js";
+import { KnowledgePageList } from "./knowledge-page-list.js";
+import { PAGE_WAITS_HINT, somePageWaits } from "./knowledge-page-reminder.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
 import { findKnowledgeToReview } from "./knowledge-review-hint.js";
@@ -389,6 +406,8 @@ import { KnowledgeSearchService } from "./knowledge-search-service.js";
 import { FileHistoryService } from "./file-history-service.js";
 import { findFinalizeRequestContradiction } from "./finalize-request-checks.js";
 import { KnowledgeService, type KnowledgeFeedbackResult } from "./knowledge-service.js";
+import { KnowledgeDoubtReader } from "./knowledge-doubt.js";
+import { catchUpStaleness } from "./knowledge-staleness.js";
 import { AgentReadAuditService } from "./agent-read-audit-service.js";
 import type {
   AgentReadAuditPage,
@@ -442,7 +461,6 @@ import {
   resolveStartedAtWithSource,
   earliestObservedStart,
   type ObservedStart,
-  type StartedAtSource,
   toKnowledge,
   getVerificationFollowUp,
   getChangedFilesFollowUp,
@@ -487,10 +505,11 @@ import {
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
-import { deleteEventsExceptServerFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
+import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -501,7 +520,7 @@ export type { ContextFocus } from "./context-recall-service.js";
 export type FinalizeObservation =
   | { readonly answer: FinalizeSessionResult }
   | {
-      readonly decision: PolicyDecision;
+      readonly decision: AllowedDecision;
       readonly project: ProjectRecord;
       readonly standing: Standing;
       readonly paths: FinalizePaths;
@@ -561,6 +580,7 @@ type AgentSessionListInput = {
 } & TrackedScopeInput;
 
 type HandoffImportPlan = {
+  decision: AllowedDecision;
   project: ProjectRecord;
   /** ω: the folder the plan reads and the import writes from, carried here so no step takes it from the project. */
   root: string;
@@ -718,8 +738,10 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
-  /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
-  migrationLockTimeoutMs?: number;
+  /** Fail with `DATABASE_BUSY` instead of upgrading a file that needs it; the caller opens it again without this. */
+  deferUpgrade?: boolean;
+  /** How long the open waits for each lock: 5 s unless given, and an upgrade 10 minutes. The opened store waits 5 s. */
+  lockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
   upgradeFence?: () => UpgradeFenceVerdict;
 }
@@ -745,6 +767,55 @@ function maskedSummary(summary: string | null | undefined): ReturnType<typeof re
   return summary?.trim() ? redactText(wellFormed(summary.trim())) : undefined;
 }
 
+/** The record a finalize key holds in its project, if it holds one. */
+type StandingCall = ReturnType<SessionRepository["getByIdempotencyKeyWithCall"]>;
+
+const summaryAsCompared = (summary: string | null | undefined) => maskedSummary(summary)?.value || undefined;
+
+/** The summary a call corrects a voided record with: it names the void it saw and says something else. */
+function correctionOf(input: AttachEvidenceInput, existing: EvidenceRow, summary: string | undefined) {
+  if (!existing.voided_at || summary === undefined) return undefined;
+  // One instant has several spellings; both are read into the stored one before they are compared.
+  const named = parseInstant(input.correctsVoidedAt ?? "");
+  const seen = named !== undefined && named === parseInstant(existing.voided_at);
+  return seen && summary !== summaryAsCompared(existing.summary) ? summary : undefined;
+}
+
+/** What a call under a reference already stored answers, when it corrects nothing. */
+function repeatedEvidence(
+  existing: EvidenceRow,
+  summary: string | undefined,
+  redactions: RedactionSummary,
+): AttachEvidenceResult {
+  if (existing.voided_at) {
+    return {
+      outcome: "evidence_voided",
+      evidence: toEvidence(existing),
+      reason:
+        "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
+    };
+  }
+  // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
+  if (summary !== summaryAsCompared(existing.summary)) {
+    return {
+      outcome: "idempotency_conflict",
+      reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
+    };
+  }
+  return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
+}
+
+/**
+ * What the receipt says of where the request stands: the kind of checkout it names, and whether the record is stored as
+ * having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
+ */
+function placementOf(standing: Standing, stored: string | undefined) {
+  return {
+    position: standing.checkout.kind ?? ("none" as const),
+    ...(stored !== undefined && stored !== standing.checkout.label ? { elsewhere: true as const } : {}),
+  };
+}
+
 export class WorkIntelligenceStore {
   private readonly db: DatabaseSync;
   private readonly schemaWriteGate: SchemaWriteGate;
@@ -759,9 +830,11 @@ export class WorkIntelligenceStore {
   private readonly outstandingCleanup: OutstandingCleanupService;
   private readonly knowledgePages: KnowledgePageService;
   private readonly readScope = new ReadScope();
+  private readonly knowledgePageList: KnowledgePageList;
   private readonly knowledgePageDeletion: KnowledgePageDeletionService;
   private readonly attention: AttentionService;
   private readonly knowledge: KnowledgeRepository;
+  private readonly knowledgeDoubt: KnowledgeDoubtReader;
   private readonly knowledgeService: KnowledgeService;
   private readonly knowledgeSearch: KnowledgeSearchService;
   private readonly graphBuilder: GraphBuilder;
@@ -815,33 +888,31 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    const initialization = {
-      ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
-      ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
-    };
+    const { deferUpgrade, lockTimeoutMs, upgradeFence } = options;
+    const initialization = { deferUpgrade, lockTimeoutMs, upgradeFence };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
       createDatabaseFile(databasePath, initialization, backup.directory);
     }
 
     // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
-    this.db = openDatabaseConnection(
-      databasePath,
-      readOnly
-        ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB }
-        : { backupDirectory: backup.directory },
-    );
+    this.db = openDatabaseConnection(databasePath, {
+      busyTimeoutMs: lockTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS,
+      ...(readOnly ? { readOnly, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : { backupDirectory: backup.directory }),
+    });
     try {
       if (existingOnly) {
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, backup, initialization);
       }
+      this.db.prepare(`PRAGMA busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`).run();
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {
       this.db.close();
       throw error;
     }
+    keepStatements(this.db);
     // Every write transaction checks, under the write lock, that no newer process migrated the file.
     const expectedSchemaVersion = options.expectedSchemaVersion ?? LATEST_SCHEMA_VERSION;
     this.schemaWriteGate = new SchemaWriteGate(this.db, expectedSchemaVersion);
@@ -856,7 +927,7 @@ export class WorkIntelligenceStore {
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at, { content: false }),
+      touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at),
     });
     this.outstandingItems = new OutstandingItemService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
@@ -873,7 +944,7 @@ export class WorkIntelligenceStore {
       observesRecord: (session, projectId, standing) => this.observesRecord(session, projectId, standing),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
-      withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
+      withKnowledgeTrustMany: (knowledge, scans) => this.knowledgeService.withKnowledgeTrustMany(knowledge, scans),
       applyKnowledgeFeedback: (projectId, sessionId, completedAt, input) =>
         this.applyKnowledgeFeedback(projectId, sessionId, completedAt, input),
       listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
@@ -890,30 +961,29 @@ export class WorkIntelligenceStore {
     });
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
-      listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
-      getSessionLinks: (sessionId) => this.sessionRecords.getSessionLinks(sessionId),
-      agentSessionDetail: (sessionId) => {
-        const detail = this.sessionRecords.getSessionDetail(sessionId);
-        return detail ? toAgentSessionDetail(detail) : undefined;
-      },
+      getSessionDetail: (sessionId, admitted) => this.sessionRecords.getSessionDetail(sessionId, admitted),
     });
-    this.reportReader = new ReportReadService(this.db, this);
+    this.reportReader = new ReportReadService(this.db, {
+      getProjectById: (projectId) => this.getProjectById(projectId),
+      // Inside the report's read transaction.
+      listReportSessions: (options, names) => this.sessions.listForReport(options, names),
+    });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      inDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
+      inDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
     });
+    this.knowledgeDoubt = new KnowledgeDoubtReader(this.db);
     this.knowledgeService = new KnowledgeService(
       this.db,
       {
         checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
         checkProjectById: (projectId) => this.checkProjectById(projectId),
-        getProjectById: (projectId) => this.getProjectById(projectId),
         searchKnowledge: (query) => this.knowledge.search(query),
         searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
       },
+      this.readOnly,
       this.readScope,
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
@@ -924,6 +994,7 @@ export class WorkIntelligenceStore {
       {
         checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
         checkProjectById: (projectId) => this.checkProjectById(projectId),
+        catchUp: () => this.knowledgePageList.catchUp(),
       },
       this.readScope,
     );
@@ -931,13 +1002,13 @@ export class WorkIntelligenceStore {
       listTrackedProjects: () => this.projects.listTracked(),
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-      checkProjectById: (projectId) => this.checkProjectById(projectId),
+      checkProject: (project) => this.checkProject(project),
       readOnly: this.readOnly,
     });
     this.reportSynthesis = new ReportSynthesisService(this.db, {
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      getReport: (options) => this.getReport(options),
+      readReport: (options) => this.readReport(options),
       listReportIds: (options) => this.sessions.listReportIds(options),
       walkReportSources: (requestId, ids, options, request) =>
         this.sessions.walkReportSources(requestId, ids, options, request),
@@ -954,10 +1025,14 @@ export class WorkIntelligenceStore {
     this.searchIndex = new SearchRepository(this.db, { readOnly: this.readOnly });
     this.knowledgeSearch = new KnowledgeSearchService({
       searchKnowledgeByCursor: (query) => this.knowledgeService.searchKnowledgeByCursor(query),
-      searchKnowledgeCompactByCursor: (query) => this.knowledge.searchCompactByCursor(query),
+      searchKnowledgeCompactByCursor: (query) => {
+        // The compact items say nothing of later work; only this choice of them is read from it.
+        if (query.possiblyStale) catchUpStaleness(this.db, this.readOnly);
+        return this.knowledge.searchCompactByCursor(query);
+      },
       countKnowledge: (query) => this.knowledge.count(query),
       rankKnowledge: (options) => this.searchIndex.rankKnowledge(options),
-      getKnowledgeWithTrustMany: (knowledgeIds) => this.trackedKnowledgeWithTrust(knowledgeIds),
+      getKnowledgeWithTrustMany: (knowledgeIds, scans) => this.trackedKnowledgeWithTrust(knowledgeIds, scans),
     });
     this.agentReadAudit = new AgentReadAuditService(this.db);
     this.hotspots = new HotspotRepository(this.db);
@@ -983,31 +1058,35 @@ export class WorkIntelligenceStore {
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input) => this.recordKnowledge(input),
+      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, decision),
     });
+    this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       recordKnowledge: (input) => this.recordKnowledge(input),
       updateKnowledge: (input, actor) => this.updateKnowledge(input, actor),
-      pagesCitingSessions: (projectId, sessionIds) => this.knowledgePages.pagesCitingSessions(projectId, sessionIds),
-      pendingPages: (projectId) => this.knowledgePages.pendingForProject(projectId),
-      withKnowledgeTrustMany: (items) => this.knowledgeService.withKnowledgeTrustMany(items),
-      knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
-      laterSessionsOf: (items, limit) => this.knowledgeService.laterSessionsOf(items, limit),
+      pages: this.knowledgePageList,
+      withKnowledgeTrustMany: (items, scans, staleness) =>
+        this.knowledgeService.withKnowledgeTrustMany(items, scans, staleness),
+      trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
+      catchUpStaleness: () => catchUpStaleness(this.db, this.readOnly),
+      doubt: this.knowledgeDoubt,
+      laterSessionsOf: (items, scans, staleness, shown) =>
+        this.knowledgeService.laterSessionsOf(items, scans, staleness, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
     });
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
-      refreshRequests: (kind) => {
-        if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
-        else this.metadataBackfillService.recoverStaleRequests();
+      refreshRequests: (kind, projectId) => {
+        failStalledRequests(this.db, kind === "synthesis" ? SYNTHESIS_REQUESTS : BACKFILL_REQUESTS, { projectId });
       },
-      knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
-      knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
-      pages: (projectId) => this.knowledgePages.attentionPages(projectId),
+      readOnly: this.readOnly,
+      doubt: this.knowledgeDoubt,
+      pages: (revision, kept) => this.knowledgePages.remindersById(revision, kept),
+      explainFailure: (error) => this.explainFailure(error),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -1016,14 +1095,14 @@ export class WorkIntelligenceStore {
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       appliedKnowledgeIdsBySessions: (sessionIds) => this.knowledgeService.appliedKnowledgeIdsBySessions(sessionIds),
-      getKnowledgeWithTrustMany: (knowledgeIds) => {
+      getKnowledgeWithTrustMany: (knowledgeIds, scans) => {
         if (knowledgeIds.length === 0) return new Map();
-        const rows = this.db
-          .prepare(
-            `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
-          )
-          .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
-        const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
+        catchUpStaleness(this.db, this.readOnly);
+        const rows = prepared(
+          this.db,
+          `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+        ).all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
+        const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge), scans);
         return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
       },
       searchKnowledge: (query) => this.searchKnowledge(query),
@@ -1042,12 +1121,10 @@ export class WorkIntelligenceStore {
       hasPendingOutstandingItems: (projectId, excluded) => this.outstandingItems.hasPending(projectId, excluded),
       relatedPendingOutstandingItems: (input) => this.outstandingItems.relatedPending(input),
       projectConventions: (projectId) => this.knowledgeService.listConventionPointers(projectId),
-      knowledgePageDigests: (projectId) => this.knowledgePages.digestsForProject(projectId),
-      knowledgePagesForContext: (projectId) => {
-        const result = this.knowledgePages.listPages(projectId ? { projectId } : {});
-        return result.outcome === "knowledge_pages" ? result.items.filter((page) => page.version > 0) : [];
-      },
-      pendingKnowledgePages: (projectId) => this.knowledgePages.pendingForProject(projectId),
+      knowledgePageDigests: (projectId) => this.knowledgePages.contextPages.digests(projectId),
+      knowledgePageTexts: (projectId) => this.knowledgePages.contextPages.texts(projectId),
+      knowledgePageRecords: (ids) => this.knowledgePages.contextPages.records(ids),
+      pendingKnowledgePages: (projectId) => this.knowledgePageList.pendingRequests(projectId),
       hotspotHints: (projectId, paths) => this.hotspots.hintsBeside(projectId, paths),
       withSharedReads: (read) => this.readScope.run(read),
     });
@@ -1059,6 +1136,10 @@ export class WorkIntelligenceStore {
 
   private checkProjectById(projectId: string): PolicyDecision {
     return checkTrackedProjectById(this.policyGate, this, projectId);
+  }
+
+  private checkProject(project: ProjectRecord): PolicyDecision {
+    return checkTrackedProject(this.policyGate, project);
   }
 
   /**
@@ -1100,14 +1181,25 @@ export class WorkIntelligenceStore {
     return hasCaughtUp(this.db, projection);
   }
 
+  /** The error to answer a failed operation with: `DATABASE_SCHEMA_CHANGED` once a newer build upgraded the file. */
+  public explainFailure(error: unknown): unknown {
+    return this.schemaWriteGate.explain(error);
+  }
+
+  /** Every request that writes runs through here (`enterWrite`); `deadline` on the clock of `performance.now()`. */
+  public enterWrite<T>(write: () => T, deadline = performance.now() + SAVE_WAIT_MS): Promise<Awaited<T>> {
+    return enterWrite(this.db, deadline, write);
+  }
+
+  /**
+   * Runs an MCP write as any other caller runs it, after one comparison of the schema with the one the MCP was built
+   * for. It opens no transaction, so a write can catch up a projection before its own; each write transaction asks its
+   * gate again under the lock (`setImmediateTransactionGate`), and either refusal is told as `MCP_RESTART_REQUIRED`.
+   */
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {
     try {
-      return runImmediateSqlTransaction(this.db, () => {
-        // The registered gate already checked this process's own version right after BEGIN IMMEDIATE.
-        if (schemaVersion !== this.schemaWriteGate.expectedVersion)
-          this.schemaWriteGate.assertCompatible(schemaVersion);
-        return operation();
-      });
+      this.schemaWriteGate.assertCompatible(schemaVersion);
+      return operation();
     } catch (error) {
       if (!isDatabaseSchemaChangedError(error)) throw error;
       throw Object.assign(new Error("資料庫 schema 已更新，請重新連線 Work Intelligence MCP。"), {
@@ -1126,8 +1218,22 @@ export class WorkIntelligenceStore {
     this.stopSweep = startSweep(this.db, projections);
   }
 
+  /** Whether a permanent deletion still owes the rewrite of the file (`finishOwedDeletion`). One statement. */
+  public owesFileRewrite(): boolean {
+    return !this.readOnly && owesFileRewrite(this.db);
+  }
+
+  /**
+   * Finishes what an interrupted permanent deletion left; false when the file still owes its rewrite. O(size of the file)
+   * on the calling thread, so a process that answers others asks another one for it.
+   */
+  public finishOwedDeletion(): boolean {
+    return finishOwedDeletion(this.db, PROJECTIONS);
+  }
+
   public close(): void {
     this.stopSweep?.();
+    forgetStatements(this.db);
     this.db.close();
   }
 
@@ -1396,7 +1502,7 @@ export class WorkIntelligenceStore {
     const items = discovery.candidates.map((candidate) => {
       const existing =
         candidate.decision === "eligible" || candidate.reason === "invalid_date"
-          ? this.sessions.getByIdempotencyKeyWithFingerprint(
+          ? this.sessions.getByIdempotencyKeyWithCall(
               handoffImportIdempotencyKey(project.id, candidate.sourcePath),
               project.id,
             )
@@ -1423,7 +1529,7 @@ export class WorkIntelligenceStore {
       items,
       totals: countHandoffPreviewItems(items),
     };
-    return { project, root, discovery, candidates: discovery.candidates, items, preview };
+    return { decision, project, root, discovery, candidates: discovery.candidates, items, preview };
   }
 
   public previewHandoffImport(options: HandoffImportOptions): HandoffImportPreviewResult {
@@ -1496,9 +1602,9 @@ export class WorkIntelligenceStore {
 
     const imported: WorkSessionRecord[] = [];
     const skipped: HandoffImportPreviewItem[] = [];
-    // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
-    // can hold the write lock longer than another writer waits for it.
-    runImmediateSqlTransaction(this.db, () => {
+    // One transaction for the batch: a call that throws stored nothing of it. Five hundred of the longest kept (200,000
+    // characters each) held the write lock for 3 to 4.5 seconds where measured; another writer waits for it for 5.
+    const refused = writeFor(this.db, forFolder(plan.decision), UNDER_LOCK, () => {
       for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
         const places = [...observation.places.get(selectedPath)!];
@@ -1552,6 +1658,7 @@ export class WorkIntelligenceStore {
         }
       }
     });
+    if (refused) return refused;
 
     return {
       outcome: "imported",
@@ -1613,44 +1720,42 @@ export class WorkIntelligenceStore {
     const finalizedSessions = this.db
       .prepare(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE s.voided_at IS NULL`)
       .get() as { count: number };
-    const recordedEvents = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM ${liveSessions} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = s.id
-         WHERE s.voided_at IS NULL`,
-      )
-      .get() as { count: number };
 
     return {
       trackedProjects: trackedProjects.count,
       activeProjects: activeProjects.count,
       finalizedSessions: finalizedSessions.count,
-      recordedEvents: recordedEvents.count,
       recentSessions: this.listSessions({ limit: 6, trackedOnly: true }),
     };
   }
 
   public getReport(options: ReportReadOptions): ReportQueryResult {
     this.hotspots.catchUp(this.readOnly);
+    return this.readReport(options).report;
+  }
+
+  private readReport(options: ReportReadOptions): { report: ReportQueryResult; evidenceRows?: ReportEvidenceRows } {
     return runReadTransaction(this.db, () => {
-      const { report, range, risks = [] } = this.reportReader.readReport(options);
-      if (report.outcome !== "report") return report;
+      const { report, range, risks = [], evidenceRows } = this.reportReader.readReport(options);
+      if (report.outcome !== "report") return { report };
       const { language } = options;
-      return this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
+      return {
+        report: this.withHotspotRisks(reportInLanguage(report, risks, language), range, language),
+        evidenceRows,
+      };
     });
   }
 
   /**
-   * `report` with the period's hotspots among its risks, in the caller's read transaction, after it tried to catch the
-   * path index up. While the index is not current the report says so; unreadable, it adds no hotspot risk.
+   * `report` with the period's hotspots among its risks, counted from its finished Sessions as its totals are, in the
+   * caller's read transaction, after it tried to catch the path index up. While the index is not current the report says
+   * so; unreadable, it adds no hotspot risk.
    */
   private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
-    const hotspots = this.hotspots.hotspots({
-      projectId: report.project?.id,
-      range,
-      limit: REPORT_HOTSPOT_LIMIT,
-      groupBy: "file",
-    });
+    const hotspots = this.hotspots.hotspots(
+      { projectId: report.project?.id, range, limit: REPORT_HOTSPOT_LIMIT, groupBy: "file", finishedOnly: true },
+      new Map(report.projects.map((project) => [project.projectId, project.projectName])),
+    );
     const risks = hotspots.items
       .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
       .map((hotspot): ReportInsight => ({
@@ -1701,17 +1806,20 @@ export class WorkIntelligenceStore {
     const scope = this.reportReader.reportScope(options);
     if ("outcome" in scope) return scope;
     let report: WorkReport | undefined;
+    let evidenceRows: ReportEvidenceRows | undefined;
     if (options.cursor === undefined) {
       const period = this.reportReader.readReport(options);
       if (period.report.outcome !== "report") return period.report;
       report = this.withHotspotRisks(period.report, period.range, "zh-TW");
+      ({ evidenceRows } = period);
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
       const missing = sessions.filter((session) => !sources.has(session.id));
-      for (const source of reportSources(this.db, missing, filter)) sources.set(source.session.id, source);
+      for (const source of reportSources(this.db, missing, evidenceRows, filter))
+        sources.set(source.session.id, source);
       return sessions.map((session) => sources.get(session.id)!);
     };
     const { budget } = options;
@@ -1793,6 +1901,7 @@ export class WorkIntelligenceStore {
   }
 
   public getReportSynthesisContext(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult {
+    if (options.cursor === undefined) this.hotspots.catchUp(this.readOnly);
     return this.reportSynthesis.getReportSynthesisContext(options);
   }
 
@@ -2053,6 +2162,7 @@ export class WorkIntelligenceStore {
 
   /** The detail the Web reads. The Agent reads build on `sessionRecords`, so they carry no item status. */
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
+    catchUpStaleness(this.db, this.readOnly);
     const detail = this.sessionRecords.getSessionDetail(sessionId);
     if (!detail) return undefined;
     const nextSteps = detail.session.workSummary?.nextSteps ?? [];
@@ -2152,6 +2262,16 @@ export class WorkIntelligenceStore {
     return this.knowledgePages.listPages(query);
   }
 
+  /** The pages of tracked projects by their last save, without their text, with the totals of the whole scope. */
+  public listKnowledgePagesByCursor(query: KnowledgePageCursorListQuery = {}): KnowledgePageCursorListResult {
+    const { projectRoot, projectId, ...paging } = query;
+    if (!projectRoot && !projectId) return this.knowledgePageList.page(undefined, paging);
+    const decision = projectRoot ? this.checkProjectRoot(projectRoot) : this.checkProjectById(projectId!);
+    return decision.allowed && decision.project
+      ? this.knowledgePageList.page(decision.project.id, paging)
+      : refusal(decision, { projectRoot: decision.canonicalRoot });
+  }
+
   public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
     return this.knowledgePages.requestUpdate(input);
   }
@@ -2196,14 +2316,16 @@ export class WorkIntelligenceStore {
   }
 
   public getSessionVoidImpact(sessionId: string, budget?: VoidImpactBudget): SessionVoidImpactResult {
-    const reports = new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id));
+    const reports = new ReportPresentationService(this.db, (id, current) =>
+      this.reportSynthesis.getReportSummaryById(id, current),
+    );
     return readSessionVoidImpact(
       this.db,
       {
-        voidAdmission: (id) => this.sessionRecords.voidAdmission(id),
+        writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
-        reportBase: (id) => reports.base(id),
+        reportBase: (id, current) => reports.base(id, current),
       },
       sessionId,
       budget,
@@ -2233,6 +2355,18 @@ export class WorkIntelligenceStore {
     return this.knowledgeService.setKnowledgeConvention(input);
   }
 
+  public getKnowledgeFork(input: { projectRoot: string; knowledgeId: string }): KnowledgeForkQueryResult {
+    return this.knowledgeService.getKnowledgeFork(input);
+  }
+
+  public keepKnowledgeFork(input: {
+    projectRoot: string;
+    knowledgeId: string;
+    ruleIds: readonly string[];
+  }): KeepKnowledgeForkResult {
+    return this.knowledgeService.keepKnowledgeFork(input);
+  }
+
   public getKnowledgeHistory(input: KnowledgeHistoryQuery): KnowledgeHistoryResult {
     return this.knowledgeService.getKnowledgeHistory(input);
   }
@@ -2252,7 +2386,11 @@ export class WorkIntelligenceStore {
     return this.knowledgeSearch.searchCompact(options);
   }
 
-  private trackedKnowledgeWithTrust(knowledgeIds: string[]): Map<string, KnowledgeRecord> {
+  /** The search that ranked the IDs has caught the paths up. */
+  private trackedKnowledgeWithTrust(
+    knowledgeIds: string[],
+    scans: PendingCompleteness[],
+  ): Map<string, KnowledgeRecord> {
     if (knowledgeIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
@@ -2261,7 +2399,7 @@ export class WorkIntelligenceStore {
          WHERE p.status = 'tracked'`,
       )
       .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
-    const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
+    const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge), scans);
     return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
   }
 
@@ -2432,63 +2570,38 @@ export class WorkIntelligenceStore {
     );
     const kind = kindResult.value;
     const reference = referenceResult.value;
-    return runImmediateSqlTransaction(this.db, () => {
-      // Read again under the write lock: the Session or the project may have changed since the read above.
-      const session = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
+    const { sessionId } = input;
+    // Read again: the Session or the project may have changed since the read above.
+    const admit = (): Admission<
+      { project: ProjectRecord; existing: EvidenceRow | undefined },
+      AttachEvidenceResult
+    > => {
+      const session = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(sessionId) as
         { voided_at: string | null } | undefined;
-      if (!session) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
+      if (!session) return { refused: { outcome: "not_found", sessionId } };
       const current = this.checkProjectById(row.project_id);
-      if (!current.allowed || !current.project) {
-        return refusal(current, { sessionId: input.sessionId });
-      }
-      const project = current.project;
+      if (!current.allowed) return { refused: refusal(current, { sessionId }) };
+      const { project } = current;
       if (session.voided_at) {
-        return refusal(
-          {
-            projectStatus: project.status,
-            reason: "已作廢的 Session 不可附加證據；請先還原。",
-            cause: "session_voided",
-          },
-          { sessionId: input.sessionId },
-        );
+        const reason = "已作廢的 Session 不可附加證據；請先還原。";
+        const voided = { projectStatus: project.status, reason, cause: "session_voided" } as const;
+        return { refused: refusal(voided, { sessionId }) };
       }
       const existing = this.db
         .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
-        .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
-      if (existing) {
-        const summary = summaryResult?.value || undefined;
-        // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
-        const sameSummary = summary === (maskedSummary(existing.summary)?.value || undefined);
-        if (existing.voided_at) {
-          // A summary left out or blank is not a wish for an empty one.
-          // One instant has several spellings; both are read into the stored one before they are compared.
-          const named = parseInstant(input.correctsVoidedAt ?? "");
-          if (
-            named !== undefined &&
-            named === parseInstant(existing.voided_at) &&
-            summary !== undefined &&
-            !sameSummary
-          ) {
-            const evidence = this.sessionRecords.correctVoidedEvidence(existing, summary, redactions);
-            return { outcome: "evidence_attached", duplicate: false, evidence, redactions };
-          }
-          return {
-            outcome: "evidence_voided",
-            evidence: toEvidence(existing),
-            reason:
-              "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
-          };
-        }
-        // The same reference with another summary is another observation.
-        if (!sameSummary) {
-          return {
-            outcome: "idempotency_conflict",
-            reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
-          };
-        }
-        return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
+        .get(sessionId, kind, reference) as EvidenceRow | undefined;
+      return { found: { project, existing } };
+    };
+    const summary = summaryResult?.value || undefined;
+    const replay = ({ existing }: { existing: EvidenceRow | undefined }) =>
+      existing && correctionOf(input, existing, summary) === undefined
+        ? repeatedEvidence(existing, summary, redactions)
+        : undefined;
+    return writeAdmitted(this.db, admit, replay, ({ project, existing }): AttachEvidenceResult => {
+      const correction = existing && correctionOf(input, existing, summary);
+      if (existing && correction !== undefined) {
+        const evidence = this.sessionRecords.correctVoidedEvidence(existing, correction, redactions);
+        return { outcome: "evidence_attached", duplicate: false, evidence, redactions };
       }
       // A correction names a record that must be here: a new one under the reference would never merge with it.
       if (input.correctsVoidedAt !== undefined) {
@@ -2505,7 +2618,7 @@ export class WorkIntelligenceStore {
         projectId: project.id,
         kind,
         reference,
-        summary: summaryResult?.value || undefined,
+        summary,
         capturedAt: nowIso(),
       };
       this.db
@@ -2522,7 +2635,7 @@ export class WorkIntelligenceStore {
           summary: evidence.summary ?? null,
           capturedAt: evidence.capturedAt,
         });
-      this.sessionRecords.touchSession(evidence.sessionId, evidence.capturedAt, { content: false });
+      this.sessionRecords.touchSession(evidence.sessionId, evidence.capturedAt);
       this.db
         .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
         .run(redactions.total, evidence.sessionId);
@@ -2546,7 +2659,7 @@ export class WorkIntelligenceStore {
     if (!scope) return undefined;
     const existing = this.db
       .prepare(
-        `SELECT s.id, s.checkout, COALESCE(json_extract(s.verification_json, '$.status'), '') AS status FROM ${SESSION_BY_KEY}
+        `SELECT s.id, s.checkout, ${SESSION_VERIFICATION_SQL("s")} AS status FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
       .get(input.idempotencyKey, decision.project.id) as
@@ -2641,10 +2754,10 @@ export class WorkIntelligenceStore {
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
     const existing = this.db
       .prepare(
-        `SELECT s.id, json_extract(s.verification_json, '$.status') AS status FROM ${SESSION_BY_KEY}
+        `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
-      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string | null } | undefined;
+      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
     const stored = existing ? readBaselineFingerprint(this.db, existing.id) : undefined;
     if (startRecord ? stored : !stored) return undefined;
@@ -2787,12 +2900,6 @@ export class WorkIntelligenceStore {
             }),
           );
     };
-    // What the receipt says of where this request stands: the kind of checkout it names, and whether the record is
-    // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
-    const placement = (stored: string | undefined) => ({
-      position: standing.checkout.kind ?? ("none" as const),
-      ...(stored !== undefined && stored !== standing.checkout.label ? { elsewhere: true as const } : {}),
-    });
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
     const completedAt = given ?? createdAt;
@@ -2804,33 +2911,17 @@ export class WorkIntelligenceStore {
       },
     ];
 
-    let linkedIds: string[] = [];
-    const result = runImmediateSqlTransaction<FinalizeSessionResult>(this.db, () => {
-      // Git ran since the gate: whether the project still takes this write is asked before anything else.
-      const gate = atWrite(this.db, { ...decision, project });
-      if ("moved" in gate) return refusal(gate.moved, { projectRoot: root });
-      const { holds } = gate;
-      const stored = this.sessions.getByIdempotencyKeyWithFingerprint(input.idempotencyKey, project.id);
-      const existing = stored?.record;
-      if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
-        // The column is unique across projects: say the key is taken, and nothing about whose it is.
-        return {
-          outcome: "idempotency_conflict",
-          idempotencyKey: input.idempotencyKey,
-          reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
-        };
-      }
-      // What the call is to the record, told again from the row this transaction holds and before anything is masked
-      // for storing. A replay is answered with the masking under which the record holds it.
-      const asNew = this.maskSessionText(input, text, "new");
-      const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
-      const verdict = this.callVerdict(
-        fingerprint,
-        stored && { fingerprint: stored.fingerprint, verification: stored.record.verification },
+    // Git ran since the gate: whether the project still takes this write is asked before anything else.
+    const admit = () =>
+      admitting(this.db, forFolder(decision), () =>
+        this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id),
       );
-      const storedAs = verdict === "replay" ? this.sameSummaryText(input, text, existing!.summary) : undefined;
-      const rewritten = verdict === "rewrite" ? existing : undefined;
-      useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
+    const replay = ({ read }: { read: StandingCall }) => this.repeatedCall(input, text, observed, read);
+    const result = writeAdmitted(this.db, admit, replay, ({ holds, read: stored }): FinalizeSessionResult => {
+      // Past those answers a record under the key is a start record, which this call completes in place.
+      const rewritten = stored?.record;
+      const asNew = this.maskSessionText(input, text, "new");
+      const asUpdate = rewritten ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !given && !input.startedAt
           ? {
@@ -2843,44 +2934,7 @@ export class WorkIntelligenceStore {
           ? undefined
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
-      if (existing && !rewritten) {
-        if (verdict === "differs") {
-          const unconfirmed = stored?.fingerprint === null;
-          return {
-            outcome: "idempotency_conflict",
-            idempotencyKey: input.idempotencyKey,
-            sessionId: existing.id,
-            existingSummary: existing.summary,
-            ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
-            reason: unconfirmed
-              ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
-              : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
-            // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
-            ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
-              ? {}
-              : { suggestedTool: "work_update_session_summary" as const }),
-          };
-        }
-        const notNeeded = this.outstandingItems.notNeededByActorSession(existing.id);
-        return {
-          outcome: "finalized",
-          duplicate: true,
-          session: existing,
-          ...placement(existing.checkout),
-          ...(decision.member ? { attributed: true as const } : {}),
-          redactions,
-          verificationFollowUp: getVerificationFollowUp(existing),
-          ...(this.hasConfirmedChangedFilesForSession(existing.id)
-            ? {}
-            : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
-          ...changedFileChangesFollowUpEntry(existing),
-          workSummaryFollowUp: getWorkSummaryFollowUp(existing),
-          resolvedOutstandingItemIds: this.outstandingItems.resolvedByActorSession(existing.id),
-          supersededOutstandingItemIds: notNeeded.supersededIds,
-          ...(notNeeded.rewrittenIds.length > 0 ? { nextStepsRewrite: nextStepsRewrite(notNeeded.rewrittenIds) } : {}),
-        };
-      }
-
+      useSessionText(rewritten ? asUpdate! : asNew);
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
       // A selection is made against a revision of the start record it completes. A new record has none to match.
@@ -3019,7 +3073,7 @@ export class WorkIntelligenceStore {
       // request names; `ref` and `headCommit` are one observation, and `local` is the identity of the checkout named now.
       const claimedSegmentBase =
         startRecordInput &&
-        !existing &&
+        !rewritten &&
         segmentHead?.commitSha !== undefined &&
         isCommitSha(segmentHead.commitSha) &&
         isConfirmedLocation(standing.checkout) &&
@@ -3039,6 +3093,23 @@ export class WorkIntelligenceStore {
       // Normalizing reorders and merges references, so the document to be stored is masked as well.
       const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
+      const written: FinalizeLogEntry = {
+        fingerprint,
+        redactions: writtenRedactions,
+        warnings: privateTagWarnings,
+        first: {
+          gitOmitted: facts.omitted,
+          observedChanges: observedApplication?.applied.length,
+          baseline:
+            baselineChangedFileIdentities.size > 0
+              ? {
+                  excluded: baselineChangedFileIdentities.size - reattributedIdentities.size,
+                  reattributed: reattributedIdentities.size,
+                }
+              : undefined,
+          times: timestampWarnings,
+        },
+      };
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
@@ -3057,8 +3128,9 @@ export class WorkIntelligenceStore {
         agentClient: keptClient ?? null,
         agentModel: keptModel ?? null,
         externalSessionId: input.externalSessionId ?? rewritten?.externalSessionId ?? null,
-        requestFingerprint: fingerprint,
+        requestFingerprint: finalizeCellOf(written),
       };
+      const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
       if (rewritten) {
         sessionId = rewritten.id;
         this.db
@@ -3068,7 +3140,7 @@ export class WorkIntelligenceStore {
                commit_sha = @commitSha, git_branch = @gitBranch, checkout = @checkout, changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed, changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges, verification_json = @verification,
-               started_at = @startedAt, updated_at = @updatedAt, content_updated_at = @updatedAt, redaction_count = @redactionCount,
+               started_at = @startedAt, updated_at = @updatedAt, redaction_count = @redactionCount,
                agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
                request_fingerprint = @requestFingerprint,
                ${receiptRevisionAssignment("voided_at IS NULL AND @becomesVisible = 1", "@completedAt", {
@@ -3089,12 +3161,8 @@ export class WorkIntelligenceStore {
           ...(preservesSegmentBase ? [SEGMENT_BASE_FIELD] : []),
           // Where the work began is said once and kept: completing the record does not rewrite it.
           START_SOURCE_FIELD,
-          // So is what an earlier completion or correction replaced.
-          "git",
-          EVIDENCE_SUMMARY_FIELD,
         ];
-        // Only a fact the server wrote is kept: an event of the same field that an Agent sent is replaced like the rest.
-        deleteEventsExceptServerFacts(this.db, sessionId, keptEventFields);
+        deleteReplacedEvents(this.db, sessionId, keptEventFields);
         if (completes(rewritten.verification, sanitizedVerification?.value)) {
           // G as the record held it before the update above.
           const held = {
@@ -3114,9 +3182,9 @@ export class WorkIntelligenceStore {
           );
         }
       } else {
-        this.db
-          .prepare(
-            `INSERT INTO sessions (
+        prepared(
+          this.db,
+          `INSERT INTO sessions (
                id, project_id, external_session_id, idempotency_key, title, summary,
                work_summary_json, status, execution_status, completed_at, created_at, commit_sha, git_branch, checkout,
                changed_files_json, changed_files_confirmed, changed_files_provenance_json, changed_file_changes_json, verification_json,
@@ -3129,14 +3197,13 @@ export class WorkIntelligenceStore {
                @startedAt, @createdAt, @createdAt, @redactionCount, @agentClient, @agentModel, ${NEXT_RECEIPT_REVISION_SQL},
                @requestFingerprint
              )`,
-          )
-          .run({
-            ...sessionColumns,
-            id: sessionId,
-            projectId: project.id,
-            idempotencyKey: input.idempotencyKey,
-            createdAt,
-          });
+        ).run({
+          ...sessionColumns,
+          id: sessionId,
+          projectId: project.id,
+          idempotencyKey: input.idempotencyKey,
+          createdAt,
+        });
       }
 
       const sanitizedDecisionTexts = normalizedWorkSummary
@@ -3163,7 +3230,7 @@ export class WorkIntelligenceStore {
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
-      const outstanding = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
+      const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
       this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
@@ -3224,60 +3291,67 @@ export class WorkIntelligenceStore {
         if (rewritten) {
           this.db.prepare("DELETE FROM raw_snapshots WHERE session_id = ? AND kind = 'handoff'").run(sessionId);
         }
-        this.db
-          .prepare(
-            `INSERT INTO raw_snapshots (id, session_id, project_id, kind, source_path, content, captured_at)
+        prepared(
+          this.db,
+          `INSERT INTO raw_snapshots (id, session_id, project_id, kind, source_path, content, captured_at)
              VALUES (@id, @sessionId, @projectId, 'handoff', @sourcePath, @content, @capturedAt)`,
-          )
-          .run({
-            id: randomUUID(),
-            sessionId,
-            projectId: project.id,
-            sourcePath: capturedHandoff.sourcePath ?? null,
-            content: sanitizedHandoff.value,
-            capturedAt: createdAt,
-          });
+        ).run({
+          id: randomUUID(),
+          sessionId,
+          projectId: project.id,
+          sourcePath: capturedHandoff.sourcePath ?? null,
+          content: sanitizedHandoff.value,
+          capturedAt: createdAt,
+        });
       }
 
-      this.db
-        .prepare("UPDATE projects SET last_ingested_at = ?, updated_at = ? WHERE id = ?")
-        .run(createdAt, createdAt, project.id);
+      prepared(this.db, "UPDATE projects SET last_ingested_at = ?, updated_at = ? WHERE id = ?").run(
+        createdAt,
+        createdAt,
+        project.id,
+      );
 
-      const linkedSessionIds = new Set<string>();
-      const linkWarnings = [
-        ...(input.parentSessionId ? [{ id: input.parentSessionId, relation: "continues" as const }] : []),
-        ...(input.relatedSessionIds ?? []).map((id) => ({ id, relation: "related" as const })),
-      ].flatMap(({ id, relation }) => {
+      const links = linksToWrite(input).flatMap(({ id, relation, position }): RefusedLink[] => {
         const problem = this.linkProblem(sessionId, id);
-        if (problem) {
-          return [`${id}: ${problem.reason}`];
-        }
+        if (problem) return [[position, problem.code]];
         // A finalize that reports the same Session again does not undo a person's unlink.
         if (this.sessionRecords.linkRemovedByPerson(sessionId, id)) {
-          return [`${id}: The link was removed by a person and was not restored.`];
+          return [[position, "removed_by_person"]];
         }
         this.writeSessionLink(sessionId, id, relation, "agent", createdAt);
-        linkedSessionIds.add(id);
+        this.sessionRecords.touchSession(id, createdAt);
         return [];
       });
-      for (const linkedSessionId of linkedSessionIds) {
-        this.sessionRecords.touchSession(linkedSessionId, createdAt, { content: false });
-      }
 
-      linkedIds = [...linkedSessionIds];
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
       // A start record rewritten in place holds the diagrams of this request, as a new record of it would.
       const diagramRedactions =
-        rewritten && input.diagrams
+        input.diagrams &&
+        (rewritten
           ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
-          : input.diagrams?.length
-            ? this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
-            : undefined;
+          : this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt));
 
       const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
+      dateContent?.(createdAt);
+      const entry = this.keepFirstWrite(sessionId, written, {
+        ...written,
+        redactions: diagramRedactions
+          ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
+          : writtenRedactions,
+        first: {
+          ...written.first,
+          ...listFacts(input, {
+            links,
+            items,
+            notNeeded,
+            knowledge: knowledgeFeedback.warningItems,
+            pages: knowledgePagesAcknowledged,
+          }),
+        },
+      });
       const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");
@@ -3287,62 +3361,35 @@ export class WorkIntelligenceStore {
         outcome: "finalized",
         duplicate: false,
         session,
-        ...placement(session.checkout),
+        ...placementOf(standing, session.checkout),
         ...(decision.member ? { attributed: true as const } : {}),
-        ...(facts.omitted ? { gitOmitted: facts.omitted } : {}),
-        ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
-        redactions: diagramRedactions
-          ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
-          : writtenRedactions,
+        ...firstWriteAnswer(input, entry, session, undefined, { startedAtSource: effectiveStart?.source }),
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
-        ...(observedApplication
-          ? { changedFileChangesSource: { serverObservedGit: observedApplication.applied.length } }
-          : {}),
-        ...(baselineChangedFileIdentities.size > 0
-          ? {
-              baselineChangedFiles: {
-                excluded: baselineChangedFileIdentities.size - reattributedIdentities.size,
-                reattributed: reattributedIdentities.size,
-              },
-            }
-          : {}),
         workSummaryFollowUp: getWorkSummaryFollowUp(session),
-        ...(linkWarnings.length > 0 ? { linkWarnings } : {}),
-        ...(knowledgeFeedback.warnings.length > 0 ? { knowledgeWarnings: knowledgeFeedback.warnings } : {}),
-        ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
-        ...(timestampWarnings.length > 0 ? { timestampWarnings } : {}),
-        ...(privateTagWarnings ? { privateTagWarnings } : {}),
-        ...(knowledgePagesAcknowledged.length > 0 ? { knowledgePagesAcknowledged } : {}),
-        resolvedOutstandingItemIds: outstanding.resolvedIds,
-        supersededOutstandingItemIds: notNeeded.supersededIds,
-        ...(outstanding.warnings ? { outstandingItemWarnings: outstanding.warnings } : {}),
-        ...(notNeeded.rewrittenIds.length > 0 ? { nextStepsRewrite: nextStepsRewrite(notNeeded.rewrittenIds) } : {}),
       };
     });
     if (result.outcome === "finalized") {
       const { session } = result;
-      if (!result.duplicate) {
-        const nextStepsWarnings = findTransientNextSteps(session.workSummary?.nextSteps ?? []);
-        if (nextStepsWarnings) result.nextStepsWarnings = nextStepsWarnings;
-        const verificationGapsHint = findVerificationGapsHint(session);
-        if (verificationGapsHint) result.verificationGapsHint = verificationGapsHint;
-      }
+      const nextStepsWarnings = findTransientNextSteps(session.workSummary?.nextSteps ?? []);
+      if (nextStepsWarnings) result.nextStepsWarnings = nextStepsWarnings;
+      const verificationGapsHint = findVerificationGapsHint(session);
+      if (verificationGapsHint) result.verificationGapsHint = verificationGapsHint;
       // Read-only reminders after the commit, outside the write lock; a failed lookup only omits its reminder. The
       // answer does not tell "none" from "could not be looked up": the write stands either way, and a reminder is a
       // function of the committed rows, so the same request sent again with its idempotencyKey (a duplicate, which
-      // writes nothing) looks them up again. A duplicate writes no links, so the pending items of the linked Sessions
-      // come back under relatedOutstandingItems instead of continuedOutstandingItems.
+      // writes no fact; derived data is caught up at most once) looks them up again.
       runAfterImmediateTransaction(this.db, () => {
         try {
-          const knowledgePageMaintenanceHint = this.knowledgePages.maintenanceHintForProject(session.projectId);
-          if (knowledgePageMaintenanceHint) result.knowledgePageMaintenanceHint = knowledgePageMaintenanceHint;
+          if (somePageWaits(this.knowledgePageList, session.projectId))
+            result.knowledgePageMaintenanceHint = PAGE_WAITS_HINT;
         } catch {
           delete result.knowledgePageMaintenanceHint;
         }
         let continuedIds: string[] = [];
         try {
+          const linkedIds = this.namedAndLinked(session.id, input);
           if (linkedIds.length > 0) {
             const continued = this.contextRecallService.continuedOutstandingItems(session.projectId, linkedIds);
             continuedIds = continued.allIds;
@@ -3373,7 +3420,6 @@ export class WorkIntelligenceStore {
             ? findKnowledgeToReview(this.db, {
                 projectId: project.id,
                 sessionId: session.id,
-                completedAt: session.completedAt,
                 changedFiles: session.changedFiles,
                 project: { name: project.name, rootPath: project.rootPath },
               })
@@ -3460,9 +3506,8 @@ export class WorkIntelligenceStore {
       sessionDetailQuerySchema.parse(query);
       return runReadTransaction(this.db, () => this.readSessionLinksForAgent(query.sessionId, query.linksCursor!));
     }
-    if (query.view !== undefined || query.select !== undefined) return this.sessionAgentReads.read(query);
-    if (query.knownRevision !== undefined) sessionDetailQuerySchema.parse(query);
-    return runReadTransaction(this.db, () => this.readFullSessionForAgent(query));
+    catchUpStaleness(this.db, this.readOnly);
+    return this.sessionAgentReads.read(query);
   }
 
   /**
@@ -3560,15 +3605,12 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    const { decision } = scope;
-    return writeFor(this.db, decision, () =>
-      this.createReportSynthesisRequest({
-        period: input.period,
-        ...(input.date ? { date: input.date } : {}),
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-        ...(scope.projectId ? { projectId: scope.projectId } : {}),
-      }),
-    );
+    return this.reportSynthesis.createRequestFor(scope.write, {
+      period: input.period,
+      ...(input.date ? { date: input.date } : {}),
+      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      ...(scope.projectId ? { projectId: scope.projectId } : {}),
+    });
   }
 
   public requestMetadataBackfill(
@@ -3578,13 +3620,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    const { decision } = scope;
-    return writeFor(this.db, decision, () =>
-      this.createMetadataBackfillRequest({
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-        ...(scope.projectId ? { projectId: scope.projectId } : {}),
-      }),
-    );
+    return this.metadataBackfillService.createRequestFor(scope.write, input.idempotencyKey);
   }
 
   /** A cursor read answers with the list it continues: the next page of the Session's links alone. */
@@ -3598,34 +3634,12 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.listSessionLinks({ sessionId, cursor });
   }
 
-  private readFullSessionForAgent(query: SessionAgentReadQuery): SessionAgentReadResult {
-    const notFound: SessionNotFoundResult = {
-      outcome: "not_found",
-      sessionId: query.sessionId,
-      reason: "Session does not exist.",
-    };
-    const session = this.getSessionById(query.sessionId);
-    if (!session) {
-      return notFound;
-    }
-    const decision = this.checkProjectById(session.projectId);
-    if (!decision.allowed || !decision.project) {
-      return refusal(decision, { sessionId: query.sessionId });
-    }
-    const detail = this.sessionRecords.getSessionDetail(query.sessionId);
-    if (!detail) {
-      return notFound;
-    }
-    const result = toAgentSessionDetail(detail);
-    const { revision } = result.session;
-    if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(result.session, revision);
-    return query.includeRawSnapshots ? { ...result, rawSnapshots: detail.rawSnapshots } : result;
-  }
-
-  private resolveTrackedScope(
-    scope: TrackedScopeInput,
-  ):
-    | { projectId?: string; project?: ProjectRecord; decision?: PolicyDecision }
+  private resolveTrackedScope(scope: TrackedScopeInput):
+    | {
+        projectId?: string;
+        project?: ProjectRecord;
+        write: WriteScope<{ projectId: string } | { projectRoot: string }>;
+      }
     | SkippedResult
     | ProjectIdSkippedResult {
     if (scope.projectRoot) {
@@ -3639,16 +3653,16 @@ export class WorkIntelligenceStore {
           { projectId: scope.projectId },
         );
       }
-      return { projectId: decision.project.id, project: decision.project, decision };
+      return { projectId: decision.project.id, project: decision.project, write: forFolder(decision) };
     }
     if (scope.projectId) {
       const decision = this.checkProjectById(scope.projectId);
       if (!decision.allowed || !decision.project) {
         return skippedByProjectId(scope.projectId, decision);
       }
-      return { projectId: decision.project.id, project: decision.project };
+      return { projectId: decision.project.id, project: decision.project, write: forProject(decision) };
     }
-    return {};
+    return { write: EVERY_PROJECT };
   }
 
   private finalizePaths(input: FinalizeSessionInput, root: string): FinalizePaths {
@@ -3744,6 +3758,64 @@ export class WorkIntelligenceStore {
     return { title, summary, workSummary, verification, tags };
   }
 
+  /**
+   * continuedOutstandingItems = pending(L), L = the ids the request names as links ∩ the ids a live link joins to the
+   * Session, either way; in the request's order. The writing call and a repeat of it read L the same way.
+   */
+  private namedAndLinked(sessionId: string, request: FinalizeSessionInput): string[] {
+    const named = linksToWrite(request).map(({ id }) => id);
+    if (named.length === 0) return [];
+    const linked = pairedLinks(this.db, JSON.stringify([sessionId]), JSON.stringify(named));
+    const joined = new Set(linked.map((link) => link.cited_id));
+    return named.filter((id) => joined.has(id));
+  }
+
+  /** Reads how what the first call left out stands now; nothing left out, nothing read. */
+  private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
+    const { resolved, superseded, links, knowledge } = leftOut(input, entry.first, record);
+    const items = this.outstandingItems.explainRejections(record.projectId, {
+      unresolvedIds: resolved.ids,
+      unsupersededIds: superseded.ids,
+      ambiguous: new Set(),
+      // Asked as if there were next steps, so that a closed item is told as closed; the answer adds the lack of them.
+      hasNextSteps: true,
+      later: { actorSessionId: record.id, actorCompletedAt: record.completedAt },
+    });
+    const linked = new Set(links.length > 0 ? this.namedAndLinked(record.id, input) : []);
+    const blocked = new Map(
+      links.flatMap(({ id }) => {
+        if (linked.has(id)) return [];
+        const code =
+          this.linkProblem(record.id, id)?.code ??
+          (this.sessionRecords.linkRemovedByPerson(record.id, id) ? "removed_by_person" : undefined);
+        return code ? [[id, code] as const] : [];
+      }),
+    );
+    return {
+      items,
+      hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0,
+      links: { done: linked, blocked },
+      knowledge: this.knowledgeService.namedKnowledge(
+        record.projectId,
+        record.id,
+        knowledge.map(({ id }) => id),
+      ),
+    };
+  }
+
+  /**
+   * Completes the entry the Session's row was written with, once the outcomes of its lists are known, and gives it back
+   * as a repeat will read it. With more to say it writes that one cell again, which also takes a change sequence
+   * number; otherwise it writes nothing.
+   */
+  private keepFirstWrite(sessionId: string, written: FinalizeLogEntry, entry: FinalizeLogEntry): FinalizeLogEntry {
+    const cell = finalizeCellOf(entry);
+    if (cell !== finalizeCellOf(written)) {
+      prepared(this.db, "UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(cell, sessionId);
+    }
+    return readFinalizeCell(cell).entry!;
+  }
+
   /** What the request of a handoff file is to the record already imported from it. */
   private handoffVerdict(
     input: FinalizeSessionInput,
@@ -3752,6 +3824,64 @@ export class WorkIntelligenceStore {
     const text = this.finalizeText(input);
     if ("reason" in text.selection) throw new Error("A handoff request selects no private text.");
     return this.callVerdict(this.fingerprintOf(input, text, text.selection.blocks), stored);
+  }
+
+  /**
+   * What the record under the key already answers: the call is one it stored, or another one the key cannot hold;
+   * undefined when it makes a new record or completes a start record. It writes nothing.
+   */
+  private repeatedCall(
+    input: FinalizeSessionInput,
+    text: FinalizeText,
+    { decision, project, standing, fingerprint }: Exclude<FinalizeObservation, { answer: unknown }>,
+    stored: StandingCall,
+  ): FinalizeSessionResult | undefined {
+    if (!stored) {
+      if (!this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) return undefined;
+      // The column is unique across projects: say the key is taken, and nothing about whose it is.
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: input.idempotencyKey,
+        reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
+      };
+    }
+    const { record: existing, entry } = stored;
+    const verdict = this.callVerdict(fingerprint, {
+      fingerprint: stored.fingerprint,
+      verification: existing.verification,
+    });
+    if (verdict === "rewrite") return undefined;
+    if (verdict === "differs") {
+      const unconfirmed = stored.fingerprint === null;
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: input.idempotencyKey,
+        sessionId: existing.id,
+        existingSummary: existing.summary,
+        ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
+        reason: unconfirmed
+          ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
+          : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
+        // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
+        ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
+          ? {}
+          : { suggestedTool: "work_update_session_summary" as const }),
+      };
+    }
+    return {
+      outcome: "finalized",
+      duplicate: true,
+      session: existing,
+      ...placementOf(standing, existing.checkout),
+      ...(decision.member ? { attributed: true as const } : {}),
+      ...firstWriteAnswer(input, entry!, existing, this.leftOutNow(input, entry!, existing)),
+      verificationFollowUp: getVerificationFollowUp(existing),
+      ...(this.hasConfirmedChangedFilesForSession(existing.id)
+        ? {}
+        : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
+      ...changedFileChangesFollowUpEntry(existing),
+      workSummaryFollowUp: getWorkSummaryFollowUp(existing),
+    };
   }
 
   /**

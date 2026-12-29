@@ -2,13 +2,22 @@ import { fork, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  KnowledgePageDeletionError,
   LATEST_SCHEMA_VERSION,
   ProjectDataTransferError,
+  ProjectDeletionError,
+  SessionDeletionError,
+  type KnowledgePageDeletionErrorCode,
   type ProjectDataTransferErrorCode,
+  type ProjectDeletionErrorCode,
+  type SessionDeletionErrorCode,
 } from "@work-intelligence/storage";
 import type {
   DatabaseBackupCreated,
   DatabaseBackupUnavailable,
+  DeleteKnowledgePageResult,
+  DeleteProjectResult,
+  DeleteSessionResult,
   ProjectDataExportScope,
   ProjectDataImportResult,
 } from "@work-intelligence/core";
@@ -30,7 +39,11 @@ export type BackupWorkerOperation =
   | { type: "exportProjectData"; scope: ProjectDataExportScope; target: string; maxBytes?: number }
   | { type: "previewProjectDataImport"; upload: ProjectDataImportUpload }
   | { type: "importProjectData"; upload: ProjectDataImportUpload }
-  | { type: "inspectStagedProjectDataImport"; upload: ProjectDataImportUpload };
+  | { type: "inspectStagedProjectDataImport"; upload: ProjectDataImportUpload }
+  | { type: "deleteProject"; projectId: string; confirmationName: string }
+  | { type: "deleteSession"; sessionId: string }
+  | { type: "deleteKnowledgePage"; pageId: string; expected: { versionCount?: number } }
+  | { type: "finishOwedDeletion" };
 
 export interface BackupWorkerRequest {
   id: number;
@@ -86,6 +99,14 @@ export interface BackupWorkerClientOptions {
   idleTimeoutMs?: number;
   heapMb?: number;
   operationTimeoutMs?: number;
+  deletions?: DeletionObserver;
+}
+
+/** Told of every permanent deletion the worker is asked for. */
+export interface DeletionObserver {
+  deletionStarted(): void;
+  /** In any way, also when the worker died: it may have left a rewrite owed. */
+  deletionEnded(): void;
 }
 
 /**
@@ -142,22 +163,44 @@ export function createOutOfMemoryScanner(): OutOfMemoryScanner {
     },
   };
 }
-const ACTIVITY_OF_OPERATION: Readonly<Record<BackupWorkerOperation["type"], DesktopBackendActivity>> = {
-  createBackup: "backup",
-  backupIfDue: "backup",
-  exportTo: "export",
-  exportProjectData: "export",
-  previewProjectDataImport: "import",
-  importProjectData: "import",
-  inspectStagedProjectDataImport: "import",
+/** One row per operation, so that a new one does not compile until both are decided. */
+const OPERATION_TRAITS: Readonly<
+  Record<
+    BackupWorkerOperation["type"],
+    {
+      /** What closing the App would break off; the rewrite a deletion owes is taken up again, so it is none. */
+      activity: DesktopBackendActivity | undefined;
+      /** Leaves a heap worth giving back soon (`HEAVY_IDLE_TIMEOUT_MS`). */
+      heavy: boolean;
+    }
+  >
+> = {
+  createBackup: { activity: "backup", heavy: false },
+  backupIfDue: { activity: "backup", heavy: false },
+  exportTo: { activity: "export", heavy: true },
+  exportProjectData: { activity: "export", heavy: true },
+  previewProjectDataImport: { activity: "import", heavy: true },
+  importProjectData: { activity: "import", heavy: true },
+  inspectStagedProjectDataImport: { activity: "import", heavy: true },
+  deleteProject: { activity: "deletion", heavy: true },
+  deleteSession: { activity: "deletion", heavy: true },
+  deleteKnowledgePage: { activity: "deletion", heavy: true },
+  finishOwedDeletion: { activity: undefined, heavy: false },
 };
 
-const HEAVY_OPERATIONS: ReadonlySet<BackupWorkerOperation["type"]> = new Set([
-  "exportTo",
-  "exportProjectData",
-  "previewProjectDataImport",
-  "importProjectData",
-  "inspectStagedProjectDataImport",
+/** By name: the errors a route tells apart by class, made again from what the worker sent. */
+const RESTORED_ERRORS = new Map<string, (error: SerializedWorkerError) => Error>([
+  [
+    "RequestBodyError",
+    ({ statusCode, message }) => new RequestBodyError(statusCode as RequestBodyError["statusCode"], message),
+  ],
+  [
+    "ProjectDataTransferError",
+    ({ code, message, limit }) => new ProjectDataTransferError(code as ProjectDataTransferErrorCode, message, limit),
+  ],
+  ["ProjectDeletionError", ({ code }) => new ProjectDeletionError(code as ProjectDeletionErrorCode)],
+  ["SessionDeletionError", ({ code }) => new SessionDeletionError(code as SessionDeletionErrorCode)],
+  ["KnowledgePageDeletionError", ({ code }) => new KnowledgePageDeletionError(code as KnowledgePageDeletionErrorCode)],
 ]);
 
 function workerEntryPath(): string {
@@ -193,24 +236,8 @@ function startWorkerProcess(
 }
 
 function restoredError(error: SerializedWorkerError): Error {
-  if (
-    error.name === "RequestBodyError" &&
-    (error.statusCode === 400 || error.statusCode === 413 || error.statusCode === 415)
-  ) {
-    return new RequestBodyError(error.statusCode, error.message);
-  }
-  const transferCodes: ProjectDataTransferErrorCode[] = [
-    "invalid_input",
-    "invalid_bundle",
-    "unsupported_schema",
-    "project_not_found",
-    "project_backup_failed",
-    "import_plan_changed",
-    "export_too_large",
-  ];
-  if (transferCodes.includes(error.code as ProjectDataTransferErrorCode)) {
-    return new ProjectDataTransferError(error.code as ProjectDataTransferErrorCode, error.message, error.limit);
-  }
+  const restore = RESTORED_ERRORS.get(error.name);
+  if (restore) return restore(error);
   const cause = error.cause ? restoredError(error.cause) : undefined;
   return Object.assign(new Error(error.message, cause ? { cause } : undefined), {
     name: error.name,
@@ -274,9 +301,31 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     return this.run({ type: "inspectStagedProjectDataImport", upload });
   }
 
+  public deleteProject(projectId: string, confirmationName: string): Promise<DeleteProjectResult> {
+    return this.run({ type: "deleteProject", projectId, confirmationName });
+  }
+
+  public deleteSession(sessionId: string): Promise<DeleteSessionResult> {
+    return this.run({ type: "deleteSession", sessionId });
+  }
+
+  public deleteKnowledgePage(
+    pageId: string,
+    expected: { versionCount?: number } = {},
+  ): Promise<DeleteKnowledgePageResult> {
+    return this.run({ type: "deleteKnowledgePage", pageId, expected });
+  }
+
+  public finishOwedDeletion(): Promise<boolean> {
+    return this.run({ type: "finishOwedDeletion" });
+  }
+
   public activity(): DesktopBackendActivity[] {
     const kinds = new Set<DesktopBackendActivity>();
-    for (const [type, count] of this.inFlight) if (count > 0) kinds.add(ACTIVITY_OF_OPERATION[type]);
+    for (const [type, count] of this.inFlight) {
+      const kind = OPERATION_TRAITS[type].activity;
+      if (count > 0 && kind) kinds.add(kind);
+    }
     return [...kinds];
   }
 
@@ -291,12 +340,29 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     return this.closePromise;
   }
 
+  /** Ends the worker in the middle of its work, for work that can be taken up again; what waited for it fails. */
+  public interrupt(): void {
+    this.lifetime?.child.kill("SIGKILL");
+  }
+
+  /** `interrupt`, and takes no more work. Ends once the worker has: until then it may still hold the database file. */
+  public async stopNow(): Promise<void> {
+    this.accepting = false;
+    clearTimeout(this.idleTimer);
+    const lifetime = this.lifetime;
+    lifetime?.child.ref();
+    this.interrupt();
+    await Promise.allSettled([...this.active, lifetime?.exited]);
+  }
+
   private run<T>(operation: BackupWorkerOperation): Promise<T> {
     if (!this.accepting) {
       return Promise.reject(new Error("The backup worker is closing."));
     }
     clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
+    const deletions = OPERATION_TRAITS[operation.type].activity === "deletion" ? this.options.deletions : undefined;
+    deletions?.deletionStarted();
     const promise = this.send<T>(operation);
     this.active.add(promise);
     this.inFlight.set(operation.type, (this.inFlight.get(operation.type) ?? 0) + 1);
@@ -305,6 +371,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
         this.active.delete(promise);
         this.inFlight.set(operation.type, (this.inFlight.get(operation.type) ?? 1) - 1);
         this.scheduleIdleClose();
+        deletions?.deletionEnded();
       })
       .catch(() => undefined);
     return promise;
@@ -313,7 +380,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
   private async send<T>(operation: BackupWorkerOperation): Promise<T> {
     const lifetime = await this.startWorker();
     if (lifetime.failure !== undefined) throw lifetime.failure;
-    if (HEAVY_OPERATIONS.has(operation.type)) lifetime.heavy = true;
+    if (OPERATION_TRAITS[operation.type].heavy) lifetime.heavy = true;
     const id = this.nextId++;
     const timeoutMs = this.options.operationTimeoutMs ?? OPERATION_WATCHDOG_MS;
     return new Promise<T>((resolve, reject) => {

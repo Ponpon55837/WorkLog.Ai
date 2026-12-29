@@ -10,10 +10,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stagingDirectoryNameFor } from "../../packages/shared/src/database-path.js";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { databaseName, holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
@@ -403,7 +403,7 @@ describe("D2 and rule R2: a connection in any journal mode holds S; the stable s
     "E2/E3 %s: a file in this process's own staging folder, or a name it holds X on, is read without S",
     (mode) => {
       const sandbox = place();
-      const staging = join(sandbox.root, `.wi-${process.pid}-${randomUUID()}.tmp`);
+      const staging = join(sandbox.root, stagingDirectoryNameFor("0".repeat(32)));
       mkdirSync(staging);
       const staged = inMode(rollbackDatabase(join(staging, "work-intelligence.sqlite")), mode);
       openAttached(staged, { readOnly: true }).close();

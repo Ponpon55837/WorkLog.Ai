@@ -37,6 +37,7 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 - Rows: leading status icon, title (600), one meta line. Trailing Labels ≤ 2 (hide the less important one below 640px).
 - Group by date with `UiGroupLabel` where time ordering matters (Sessions).
 - Footer: `UiPagination`. Use `VirtualList` only when page size is "all".
+- `VirtualList` keeps the first row in view in place when a height or the items change, except at its top, where a new first row shows; do not correct its scroll position from outside. Pass `list-id` (the filters, page or record the items were asked for) wherever those can change while the list stays mounted: a new value starts at the top, a re-read stays where it is.
 - Timestamps: relative in the list, absolute in tooltip and in panels.
 
 ## Detail views
@@ -58,7 +59,7 @@ The section order of the dashboard is set in `views/DashboardView.vue`; change i
 - The Verification StatCard uses `VerificationBreakdown` ("21 / 24 通過" and a four-state meter), never a bare percentage, so missing verification is never folded into pass/fail. The completed-Sessions card carries the foot 不等同 Git commit.
 - 需要處理 moves above the numbers when attention items exist, so it is seen first. Keep the healthy empty state (with a success check) and the all-suppressed reminder state distinct.
 - The dashboard only reads existing request state; it must not trigger a metadata scan.
-- 需要處理 never scrolls inside itself; server pagination (10 per page) limits the rows. The 待處理 StatCard is a button (`action-title` + `@select`) that scrolls to and focuses it.
+- 需要處理 never scrolls inside itself; it lists 50 rows at a time with 載入更多 and 已顯示 n 筆，共 N 筆, where a group row counts all its members. The server defines the rows (`AttentionEntry`: a reminder, or a group with its count and first 3); never fold, count or deduplicate them on the client. A page that lists nothing and has a next one is read on from by itself, never shown as an empty queue. The 待處理 StatCard is a button (`action-title` + `@select`) that scrolls to and focuses it.
 
 ## Filters and URL
 
