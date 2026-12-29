@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeForkMark, ProjectDataRow } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { ChainRow } from "./knowledge-service.js";
+import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
 import { prepared } from "./prepared-statements.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -121,7 +122,8 @@ const FAMILIES_OF_SQL = `WITH RECURSIVE above(id, project_id) AS (
     FROM above CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = above.id
     WHERE p.project_id = above.project_id AND (p.id IN (SELECT value FROM json_each(?)) OR ${REPLACED_MORE_THAN_ONCE})`)}`;
 
-const FAMILIES_IN_SQL = `SELECT k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId
+const FAMILIES_IN_SQL = `SELECT k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId,
+    k.status_overridden AS overridden
   FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value`;
 
 /** Every item of a tracked project that more than one item replaced: a walk of the index of replacements only. */
@@ -443,6 +445,8 @@ function fileDecision(row: ProjectDataRow): Decision | undefined {
   return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after[KEPT_BRANCHES_FIELD] ?? null)) };
 }
 
+type StoredChain = ChainRow & StoredStatus;
+
 interface Side {
   tree: boolean;
   below: boolean;
@@ -456,7 +460,7 @@ interface Judged extends Linked<Judged> {
   root?: Judged;
 }
 
-/** The rows of the projects concerned here (L), in the file (F) and after the row rules (M). */
+/** The rows of the projects concerned here (L), in the file (F) and after the row rules (M), each with its own status. */
 interface Sides {
   here: ReadonlyMap<string, ChainRow>;
   there: ReadonlyMap<string, ChainRow>;
@@ -541,14 +545,25 @@ function projectsConcerned({ planned, file, storedStatus }: ImportedKnowledge): 
   return projects;
 }
 
-/** The rows of the projects as the plan leaves them. */
-function rowsAfter(
+/** The rows of the projects with the planned ones in their place. */
+function withPlanned(
   stored: readonly ChainRow[],
-  { planned, archived, released }: ImportedKnowledge,
+  { planned }: ImportedKnowledge,
   projects: ReadonlySet<string>,
 ): Map<string, ChainRow> {
   const after = new Map(stored.map((row) => [row.id, row]));
   for (const row of planned.values()) if (projects.has(row.projectId)) after.set(row.id, row);
+  return after;
+}
+
+/** The rows of the projects as the plan leaves them shown. */
+function rowsAfter(
+  stored: readonly ChainRow[],
+  imported: ImportedKnowledge,
+  projects: ReadonlySet<string>,
+): Map<string, ChainRow> {
+  const { archived, released } = imported;
+  const after = withPlanned(stored, imported, projects);
   for (const [ids, status] of [
     [archived, "archived"],
     [released, "active"],
@@ -562,6 +577,28 @@ function rowsAfter(
 }
 
 /**
+ * The items an import leaves alone (`opposedGroups`). All three sides are read by the own status of each item: that a
+ * newer version hides one is nobody's decision, and says nothing against the other computer's.
+ */
+function opposedTo(
+  db: DatabaseSync,
+  imported: ImportedKnowledge,
+  stored: readonly StoredChain[],
+  projects: ReadonlySet<string>,
+): Set<string> {
+  const owned = stored.map((row) => ({ ...row, status: ownStatus(row) }));
+  const offered = imported.file.filter((row) => projects.has(row.projectId));
+  const merged = withPlanned(owned, imported, projects);
+  // A unit that dies has an item that was active on a side, and only replacements are units.
+  const dying = [...owned, ...offered].flatMap((row) =>
+    row.supersedesId !== null && row.status === "active" && merged.get(row.id)?.status !== "active" ? [row.id] : [],
+  );
+  if (dying.length === 0) return new Set();
+  const byId = (rows: readonly ChainRow[]) => new Map(rows.map((row) => [row.id, row]));
+  return opposedGroups(db, imported.history, { here: byId(owned), there: byId(offered), merged }, dying);
+}
+
+/**
  * What an import does to the forks, read before the write: one scan of the Knowledge of the projects concerned, and only
  * when a written row replaces another or a replacement active in the file is not active after the plan. `judge` is off
  * for a plan that already leaves the held groups out.
@@ -570,23 +607,13 @@ export function importForks(db: DatabaseSync, imported: ImportedKnowledge, judge
   const none = { held: new Set<string>(), opened: new Set<string>() };
   const projects = projectsConcerned(imported);
   if (projects.size === 0) return none;
-  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as ChainRow[];
-  const after = rowsAfter(stored, imported, projects);
-
+  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as StoredChain[];
   if (judge) {
-    const here = new Map(stored.map((row) => [row.id, row]));
-    const offered = imported.file.filter((row) => projects.has(row.projectId));
-    // A unit that dies has an item that was active on a side, and only replacements are units.
-    const dying = [...here.values(), ...offered].flatMap((row) =>
-      row.supersedesId !== null && row.status === "active" && after.get(row.id)?.status !== "active" ? [row.id] : [],
-    );
-    if (dying.length > 0) {
-      const there = new Map(offered.map((row) => [row.id, row]));
-      const held = opposedGroups(db, imported.history, { here, there, merged: after }, dying);
-      if (held.size > 0) return { ...none, held };
-    }
+    const held = opposedTo(db, imported, stored, projects);
+    if (held.size > 0) return { ...none, held };
   }
 
+  const after = rowsAfter(stored, imported, projects);
   const forks = new KnowledgeFamilies(after.values(), (ids) => {
     const decisions = keptDecisions(db, ids);
     const listed = new Set(ids);

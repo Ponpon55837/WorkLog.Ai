@@ -164,6 +164,15 @@ function heldBy(
   return new Set([...union.keys()].filter((id) => opposed.has(first(id))));
 }
 
+/** Everything stored of some items: until a person answers, an import leaves all of it as it is. */
+function storedOf(c: Computer, ids: ReadonlySet<string>): unknown[] {
+  const list = JSON.stringify([...ids]);
+  return ["knowledge WHERE id", "knowledge_audit WHERE knowledge_id", "knowledge_feedback WHERE knowledge_id"].map(
+    (from) =>
+      c.store.databaseHandle.prepare(`SELECT * FROM ${from} IN (SELECT value FROM json_each(?)) ORDER BY id`).all(list),
+  );
+}
+
 const undecided = (items: Map<string, Item>, decisions: readonly Decision[]) =>
   new Map(
     [...items.keys()].flatMap((id) => {
@@ -245,6 +254,7 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
   const seen = undecided(here, to.decisions);
   const held = heldBy(here, there, to.decisions, from.decisions, strategy);
   if (held.size > 0) heldImports += 1;
+  const untouched = storedOf(to, held);
   const input = () =>
     importInputThrough(path, from.store.exportProjectData({ projectIds: [from.projectId] }), {
       strategy,
@@ -252,6 +262,7 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
     });
   const preview = to.store.previewProjectDataImport(input());
   const result = to.store.importProjectData(input());
+  expect(storedOf(to, held)).toEqual(untouched);
   const listed = result.conflictDetails
     .filter(({ table, reason }) => table === "knowledge" && reason.startsWith("兩台電腦"))
     .map(({ id }) => id);

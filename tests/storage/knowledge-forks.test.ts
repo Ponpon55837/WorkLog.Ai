@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { onCircle } from "../../packages/storage/src/knowledge-forks.js";
+import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 import { everyReminder } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
@@ -12,6 +13,7 @@ import {
   othersOf,
   record,
   setStatus,
+  type Machine,
 } from "../helpers/knowledge-machines.js";
 import { asRead } from "../helpers/submit-as-read.js";
 
@@ -536,4 +538,37 @@ describe("two replacements of one Knowledge item", () => {
     expect([touched.updates.knowledge, touched.knowledgeForks]).toEqual([1, undefined]);
     expect(activeRules(a)).not.toContainEqual([x, "active"]);
   });
+
+  it.each(IMPORT_PATHS)(
+    "leaves the whole group as it is, reports and history too, until a person answers opposite decisions (%s)",
+    (path) => {
+      const [a, b] = [machine(), machine()];
+      const first = record(a, "First rule");
+      const rule = record(a, "Old rule", first);
+      const [x, y] = [record(a, "X", rule), record(a, "Y", rule)];
+      carry(a, b, path);
+      setStatus(a, x, "archived");
+      setStatus(b, y, "archived");
+      contradictDirectly(b.store, b.store.databaseHandle, b.root, x);
+      const group = [first, rule, x, y].sort();
+      const stored = (m: Machine) =>
+        ["knowledge WHERE id", "knowledge_audit WHERE knowledge_id", "knowledge_feedback WHERE knowledge_id"].map(
+          (from) =>
+            m.store.databaseHandle
+              .prepare(`SELECT * FROM ${from} IN (SELECT value FROM json_each(?)) ORDER BY id`)
+              .all(JSON.stringify(group)),
+        );
+      const before = stored(a);
+      for (const _again of [1, 2]) {
+        const { conflictDetails } = carry(b, a, path);
+        const told = conflictDetails.filter(({ table }) => table === "knowledge").map(({ id }) => id);
+        expect(told.sort()).toEqual(group);
+        expect(stored(a)).toEqual(before);
+      }
+      setStatus(b, y, "active");
+      carry(b, a, path);
+      expect(activeRules(a)).toContainEqual([y, "active"]);
+      expect(stored(a)[2]).toHaveLength(1);
+    },
+  );
 });
