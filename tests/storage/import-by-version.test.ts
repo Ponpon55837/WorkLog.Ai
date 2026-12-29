@@ -156,7 +156,7 @@ function exchange(to: Machine, from: Machine, path: ImportPath, histories: Map<M
     const take = file[table] !== here[table] && covers(theirs, ours);
     if (file[table] === here[table] || take) histories.get(to)!.set(table, new Set([...theirs, ...ours]));
     const asked = file[table] !== here[table] && !take && !covers(ours, theirs);
-    return [table, take ? file[table] : here[table], asked ? "diverged" : undefined];
+    return [table, take ? file[table] : here[table], asked ? "both_changed" : undefined];
   });
   const after = saidBy(to);
   expect(TABLES.map((table) => [table, after[table], listed[table]])).toEqual(expected);
@@ -235,6 +235,39 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     expect(saidBy(b)).toEqual(before);
     expect(bring(b, a, path, { bundle })).toMatchObject({ changed: false, conflictDetails });
   });
+
+  it.each(["the rejection", "the correction"])(
+    "tells of a decision rejected on one computer and given another source on the other, %s taken first",
+    (order) => {
+      const c = first();
+      const o = machine(c.projectId);
+      bring(o, c, path);
+      const decision = (m: Machine) => m.db.prepare("SELECT origin, review_status FROM session_decisions").get();
+      CHANGES.session_decisions(c, 1);
+      o.store.updateSessionWorkSummary({
+        sessionId: idOf(o, "sessions"),
+        idempotencyKey: "source",
+        mode: "patch",
+        workSummary: { decisions: [{ text: "Keep it dry.", origin: "user_requested" }] },
+      });
+      const [rejected, corrected] = [decision(c), decision(o)];
+      expect(rejected).toMatchObject({ origin: "agent_autonomous", review_status: "rejected" });
+      expect(corrected).toMatchObject({ origin: "user_requested" });
+
+      const [last, early] = order === "the rejection" ? [c, o] : [o, c];
+      const turns = [
+        [early, last],
+        [last, early],
+      ] as const;
+      for (const [to, from] of [...turns, ...turns]) {
+        const { conflictDetails } = bring(to, from, path);
+        expect(conflictDetails).toContainEqual(
+          expect.objectContaining({ table: "session_decisions", category: "both_changed" }),
+        );
+      }
+      expect([decision(c), decision(o)]).toEqual([rejected, corrected]);
+    },
+  );
 
   it("does not take a newer copy with text that is masked here, and says so", () => {
     const a = first();

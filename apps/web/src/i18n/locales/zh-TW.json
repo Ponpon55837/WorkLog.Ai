@@ -1340,7 +1340,7 @@
     "conflictCategoryPath": "路徑",
     "conflictCategoryNewerContent": "匯入資料較新",
     "conflictCategoryContent": "內容不同",
-    "conflictCategoryDiverged": "兩台各自改過",
+    "conflictCategoryBothChanged": "兩台各自改過",
     "conflictCategoryOrderUnknown": "順序未知",
     "conflictCategoryBlocked": "含有會遮蔽的文字",
     "conflictCategoryUnique": "唯一識別值",

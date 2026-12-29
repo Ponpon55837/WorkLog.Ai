@@ -181,7 +181,7 @@ const importConflictCategoryLabels: Record<ProjectDataImportConflictCategory, st
   path: t("projects.conflictCategoryPath"),
   newer_content: t("projects.conflictCategoryNewerContent"),
   content: t("projects.conflictCategoryContent"),
-  diverged: t("projects.conflictCategoryDiverged"),
+  both_changed: t("projects.conflictCategoryBothChanged"),
   order_unknown: t("projects.conflictCategoryOrderUnknown"),
   blocked: t("projects.conflictCategoryBlocked"),
   unique: t("projects.conflictCategoryUnique"),

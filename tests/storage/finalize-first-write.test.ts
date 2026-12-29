@@ -771,15 +771,20 @@ describe("a Session named as the parent and as related", () => {
     ]);
   });
 
-  it("stays related when the completion of a start record that only related it names it as the parent", () => {
+  it("becomes the parent when the completion of a start record that only related it names it so, in the same row", () => {
     const { here, owner, parent, relationsOf } = parented();
     const start = { verification: { status: "in_progress" }, relatedSessionIds: [parent] } as const;
     const { session } = send(here.store, request(owner, start as never));
     expect(relationsOf(session.id)).toEqual(["related"]);
-    send(here.store, request(owner, { parentSessionId: parent, relatedSessionIds: [parent] }));
-    expect(relationsOf(session.id)).toEqual(["related"]);
-    here.store.linkSessions({ sessionId: session.id, relatedSessionId: parent, relation: "continues", linked: true });
+    const linkRow = () => here.db.prepare("SELECT * FROM session_links").all();
+    const [{ id, created_at }] = linkRow() as [Record<string, unknown>];
+    const completion = request(owner, { parentSessionId: parent, relatedSessionIds: [parent] });
+    expect(send(here.store, completion).referenceWarnings).toBeUndefined();
     expect(relationsOf(session.id)).toEqual(["continues"]);
+    const upgraded = linkRow();
+    expect(upgraded).toMatchObject([{ id, created_at, changed_at: null }]);
+    send(here.store, completion);
+    expect(linkRow()).toEqual(upgraded);
   });
 
   it("keeps the request as it was sent: the same key without the second naming is another request", () => {
@@ -791,8 +796,9 @@ describe("a Session named as the parent and as related", () => {
 
   it("tells the relation the pair has now when a person links it another way, and nothing once it is as asked", () => {
     const { here, owner, parent } = parented();
-    const start = { verification: { status: "in_progress" }, relatedSessionIds: [parent] } as const;
+    const start = { verification: { status: "in_progress" } } as const;
     const { session } = send(here.store, request(owner, start as never));
+    here.store.linkSessions({ sessionId: session.id, relatedSessionId: parent, relation: "related", linked: true });
     const input = request(owner, { parentSessionId: parent });
     const first = send(here.store, input);
     const told = { id: parent, list: "parentSessionId", code: "linked_otherwise" } as const;

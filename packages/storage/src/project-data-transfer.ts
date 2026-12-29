@@ -1496,7 +1496,7 @@ function planLink(
   }
   const standing = standingOf(String(row.vv ?? ""), String(stored.vv ?? ""));
   const disposition = linkDisposition(here, file, standing, strategy);
-  if (disposition === "diverged" || disposition === "order_unknown") {
+  if (disposition === "both_changed" || disposition === "order_unknown") {
     addPlan("session_links", row, "conflict", UNPROVED_REASONS[disposition], disposition);
   } else if (disposition === "newer") {
     addPlan("session_links", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
@@ -2601,9 +2601,9 @@ function laterSide(
   file: ProjectDataRow,
   here: ProjectDataRow | undefined,
 ): ProjectDataImportConflict["newer"] {
-  const order = (versionRank(table, file) ?? 0) - (here ? (versionRank(table, here) ?? 0) : 0);
-  // Two copies without any time subtract to NaN.
-  return order > 0 ? "file" : order < 0 ? "local" : undefined;
+  const [local, imported] = [here, file].map((row) => (row && versionRank(table, row)) ?? Number.NaN);
+  if (!Number.isFinite(local) || !Number.isFinite(imported) || local === imported) return null;
+  return imported! > local! ? "file" : "local";
 }
 
 function conflictReport(
@@ -2616,7 +2616,7 @@ function conflictReport(
     const reason = entry.reason ?? "資料衝突。";
     const category = entry.category!;
     if (conflicts.length < CONFLICT_DETAIL_LIMIT)
-      conflicts.push({ table, id, reason, category, ...(entry.newer ? { newer: entry.newer } : {}) });
+      conflicts.push({ table, id, reason, category, ...(entry.newer !== undefined ? { newer: entry.newer } : {}) });
     const groupKey = JSON.stringify([table, category, reason]);
     const group = groups.get(groupKey);
     if (group) {

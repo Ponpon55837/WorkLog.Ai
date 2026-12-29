@@ -5761,7 +5761,7 @@ export type ProjectDataImportConflictCategory =
   | "newer_content"
   | "content"
   /** Both computers changed the row, each without knowing the other's change; the local one stays. */
-  | "diverged"
+  | "both_changed"
   /** The file does not count the changes of the row, so neither copy can be shown to come after the other. */
   | "order_unknown"
   /** The file's copy comes after the local one but holds text that is masked here. */
@@ -5776,8 +5776,8 @@ export interface ProjectDataImportConflict {
   id: string;
   reason: string;
   category?: ProjectDataImportConflictCategory;
-  /** Of `diverged`, `order_unknown` and `blocked`: the copy with the later time. Left out where the times are equal. */
-  newer?: "file" | "local";
+  /** Of `both_changed`, `order_unknown` and `blocked`: the copy with the later time; `null` where the times say nothing. */
+  newer?: "file" | "local" | null;
 }
 
 export interface ProjectDataImportConflictGroup {

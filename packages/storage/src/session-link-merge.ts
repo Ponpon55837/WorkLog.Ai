@@ -47,7 +47,8 @@ const rankOf = (link: LinkRow): number => versionRank("session_links", link)!;
 /**
  * The total order of a pair's rows; the pair keeps max(stored, candidate), so no order of writes or imports matters:
  *
- *   decided > automatic; decided: later > earlier; automatic: earlier > later; at one time: removed > live; TIE_COLUMNS
+ *   decided > automatic; decided: later > earlier; automatic: continues > related, then earlier > later; at one time:
+ *   removed > live; TIE_COLUMNS
  *
  * @internal test-only (exported for the model's comparison)
  */
@@ -55,7 +56,10 @@ export function compareLinks(left: LinkRow, right: LinkRow): number {
   const decided = isDecidedLink(left);
   return (
     Number(decided) - Number(isDecidedLink(right)) ||
-    (decided ? rankOf(left) - rankOf(right) : rankOf(right) - rankOf(left)) ||
+    (decided
+      ? rankOf(left) - rankOf(right)
+      : Number(left.relation === "continues") - Number(right.relation === "continues") ||
+        rankOf(right) - rankOf(left)) ||
     Number(isLiveLink(right)) - Number(isLiveLink(left)) ||
     TIE_COLUMNS.reduce((order, column) => order || compareSqlText(left[column], right[column]), 0)
   );
@@ -132,8 +136,14 @@ export function removedLink(stored: LinkRow, now: string): LinkRow {
   return { ...stored, removed_at: at, changed_at: at };
 }
 
-/** The candidate of a finalize: automatic and dated after what is stored, so it takes only a pair that has no row. */
+/**
+ * The candidate of a finalize: automatic and dated after what is stored, so it takes only a pair that has no row. An
+ * automatic related link it says more of becomes that row.
+ */
 export function automaticLink(stored: LinkRow | undefined, link: LinkRequest, now: string): LinkRow {
+  if (stored && !isDecidedLink(stored) && stored.relation === "related" && link.relation === "continues") {
+    return { ...stored, ...link };
+  }
   return { id: randomUUID(), created_at: laterThan(stored, now), ...link, removed_at: null, changed_at: null };
 }
 
@@ -205,14 +215,16 @@ export function linkDisposition(
   file: LinkRow,
   standing: VersionStanding,
   strategy: ProjectDataImportStrategy,
-): "skip" | "keep" | "update" | "newer" | "diverged" | "order_unknown" {
+): "skip" | "keep" | "update" | "newer" | "both_changed" | "order_unknown" {
   const alike = (["session_id", "relation"] as const).every((column) => stored[column] === file[column]);
   const same = alike && isLiveLink(stored) === isLiveLink(file);
   if (!same && standing === "older") return "keep";
   if (!same && standing !== "newer" && isDecidedLink(stored) && isDecidedLink(file)) {
-    return standing === "unknown" ? "order_unknown" : "diverged";
+    return standing === "unknown" ? "order_unknown" : "both_changed";
   }
   if ((same || standing !== "newer") && mergeLink(stored, file) === stored) return same ? "skip" : "keep";
-  if (strategy === "newer-wins" || rankOf(stored) === rankOf(file)) return "update";
+  // An automatic link that a finalize said more of keeps its time, and is newer content all the same.
+  const oneTime = rankOf(stored) === rankOf(file) && (standing !== "newer" || isDecidedLink(file));
+  if (strategy === "newer-wins" || oneTime) return "update";
   return same ? "skip" : "newer";
 }

@@ -102,7 +102,7 @@ describe("the diagrams of one record written on two computers", () => {
     const files = [exportOf(a), exportOf(b)] as const;
     for (const [on, file] of [[a, files[1]] as const, [b, files[0]] as const]) {
       const { conflictGroups } = bringIn(on, file);
-      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([["sessions", "diverged"]]);
+      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([["sessions", "both_changed"]]);
       // The history of the other one came along the first time.
       expect(bringIn(on, file).writesData).toBe(false);
     }

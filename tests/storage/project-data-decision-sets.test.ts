@@ -945,7 +945,7 @@ describe("decision sets on import", () => {
           const preview = machines.a.previewProjectDataImport(input);
           // The list was changed there and the review here.
           expect(preview.conflictDetails).toEqual([
-            expect.objectContaining({ table: "session_decisions", id: "o1", category: "diverged", newer: "local" }),
+            expect.objectContaining({ table: "session_decisions", id: "o1", category: "both_changed", newer: "local" }),
           ]);
           expect(preview.updates.session_decisions).toBe(1);
           machines.a.importProjectData(input);

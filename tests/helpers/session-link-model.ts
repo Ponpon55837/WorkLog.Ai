@@ -67,14 +67,20 @@ type Order = (left: ModelLink, right: ModelLink) => number;
 const removedFirst: Order = (left, right) => Number(left.removed) - Number(right.removed) || byText(left, right);
 const later: Order = (left, right) => left.at - right.at || removedFirst(left, right);
 
+const moreSpecific: Order = (left, right) =>
+  Number(left.relation === "continues") - Number(right.relation === "continues");
+const decidedFirst: Order = (left, right) => Number(left.decided) - Number(right.decided);
 /** decided > automatic; decided: the later; automatic: the earlier; then removed. */
+const byTime: Order = (left, right) =>
+  decidedFirst(left, right) || (left.decided ? left.at - right.at : right.at - left.at) || removedFirst(left, right);
+/** As `byTime`, and of two automatic links the one that continues comes before the earlier. */
 const inForce: Order = (left, right) =>
-  Number(left.decided) - Number(right.decided) ||
-  (left.decided ? left.at - right.at : right.at - left.at) ||
-  removedFirst(left, right);
+  decidedFirst(left, right) || (left.decided ? 0 : moreSpecific(left, right)) || byTime(left, right);
+const specificFirst: Order = (left, right) => moreSpecific(left, right) || byTime(left, right);
 const webOverAgent: Order = (left, right) =>
   Number(left.source === "web") - Number(right.source === "web") || later(left, right);
-const laterAutomatic: Order = (left, right) => Number(left.decided) - Number(right.decided) || later(left, right);
+const laterAutomatic: Order = (left, right) =>
+  decidedFirst(left, right) || (left.decided ? 0 : moreSpecific(left, right)) || later(left, right);
 
 /** One row per pair, kept as the maximum of `order`. `advance`: a decision is dated after the row it replaces. */
 function keyedByPair(order: Order, { advance = true, automaticAdvances = true } = {}): Rule {
@@ -91,7 +97,9 @@ function keyedByPair(order: Order, { advance = true, automaticAdvances = true } 
       const { direction, relation } = write;
       if (write.kind === "finalize") {
         const source = "agent";
-        const time = automaticAdvances ? next : now;
+        // Saying more of an automatic link makes no new one: the row keeps its time.
+        const upgrades = stored && !stored.decided && stored.relation === "related" && relation === "continues";
+        const time = upgrades ? stored.at : automaticAdvances ? next : now;
         const counts = stored?.counts ?? NONE;
         return max(rows, { direction, relation, source, decided: false, removed: false, at: time, counts });
       }
@@ -169,6 +177,8 @@ export const RULES = {
   "R3 later automatic wins": keyedByPair(laterAutomatic),
   "R5 no advanced time": keyedByPair(inForce, { advance: false }),
   "R6 no counts": keyedByPair(inForce),
+  "R7 specific over decided": countedFirst(specificFirst),
+  "R8 first automatic stays": countedFirst(byTime),
 } satisfies Record<string, Rule>;
 
 const DIRECTIONS: readonly Direction[] = ["PS", "SP"];
@@ -228,6 +238,11 @@ function violation(rule: Rule, before: World, step: Step, after: World): string 
     if (link?.direction !== step.direction || link.relation !== step.relation) return "a decision did not take effect";
   }
   if (step.kind === "remove" && live(own).length > 0) return "a decision did not take effect";
+  const [stored] = had;
+  if (step.kind === "finalize" && step.relation === "continues" && stored && !stored.decided) {
+    if (own[0]!.relation !== "continues") return "a finalize did not say more of an automatic link";
+    if (stored.relation === "related") return undefined;
+  }
   if (step.kind === "finalize" && had.length > 0 && meaning(own) !== meaning(had)) {
     return had[0]!.decided ? "a finalize changed a decision" : "a finalize sent again changed the link";
   }

@@ -496,7 +496,7 @@ describe("two replacements of one Knowledge item", () => {
       record(on, `${title}, replaced`, rule);
     }
     const [conflict] = carry(b, a).conflictGroups.filter(({ table }) => table === "knowledge");
-    expect(conflict).toMatchObject({ count: 1, sampleIds: [rule], category: "diverged" });
+    expect(conflict).toMatchObject({ count: 1, sampleIds: [rule], category: "both_changed" });
     expect(conflict?.reason).toContain("都保留有效");
   });
 

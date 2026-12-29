@@ -74,7 +74,8 @@ describe("migration 89: one link per pair", () => {
 
     const settled = [
       "1-web a>b related web 05 - 05",
-      "2-agent-earlier d>c related agent 06 - -",
+      // The one that says more stays, though a plain link was made earlier.
+      "2-agent c>d continues agent 10 - -",
       "3-web e>f continues web 05 - 05",
       "4-agent g>h continues agent 10 - -",
     ];

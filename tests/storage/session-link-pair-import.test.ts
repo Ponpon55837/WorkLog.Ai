@@ -70,7 +70,7 @@ function twoComputers(path: ImportPath = "bundle") {
     if (result.outcome !== "finalized") throw new Error(`Expected a saved Session, got ${result.outcome}.`);
     return result.session.id;
   };
-  return { a, b, one, two, third, send, file, finalizeWithParent };
+  return { a, b, owner, one, two, third, send, file, finalizeWithParent };
 }
 
 describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s path)", (path) => {
@@ -88,7 +88,7 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     ].map(([from, to]) => [from!, to!, to === a ? "file" : "local"] as const)) {
       const result = send(from, to);
       expect(result).toMatchObject({ changed: false, conflicts: { session_links: 1 } });
-      expect(result.conflictDetails).toMatchObject([{ table: "session_links", category: "diverged", newer }]);
+      expect(result.conflictDetails).toMatchObject([{ table: "session_links", category: "both_changed", newer }]);
     }
     expect([links(a), links(b)]).toEqual([onA, onB]);
 
@@ -151,6 +151,40 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
 
     expect(portable(a)).toEqual([decision]);
     expect(portable(b)).toEqual([decision]);
+  });
+
+  it.each(["a first", "b first"])("leaves both computers with the automatic link that says more, %s", (order) => {
+    const { a, b, owner, one, send } = twoComputers(path);
+    const started = { title: "child", summary: "Fictional.", projectRoot: owner.root };
+    const start = a.store.finalizeSession({
+      ...started,
+      idempotencyKey: "child",
+      relatedSessionIds: [one],
+      verification: { status: "in_progress" },
+    });
+    if (start.outcome !== "finalized") throw new Error(start.outcome);
+    const child = start.session.id;
+    send(a, b);
+    tick();
+    const done = b.store.finalizeSession({
+      ...started,
+      idempotencyKey: b.store.getSessionById(child)!.idempotencyKey,
+      parentSessionId: one,
+      verification: { status: "passed" },
+    });
+    expect(done.outcome).toBe("finalized");
+    const [first, second] = order === "a first" ? [a, b] : [b, a];
+    if (order === "b first") {
+      expect(send(b, a, "merge").conflictGroups).toContainEqual(
+        expect.objectContaining({ table: "session_links", category: "newer_content" }),
+      );
+    }
+    send(first, second);
+    send(second, first);
+    send(first, second);
+    expect(portable(a)).toMatchObject([{ relation: "continues", session_id: child, changed_at: null }]);
+    expect(portable(a)).toEqual(portable(b));
+    expect(send(second, first).changed).toBe(false);
   });
 
   it("turns the row around in its place, and every reader follows", () => {

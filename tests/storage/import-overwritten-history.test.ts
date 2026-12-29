@@ -343,6 +343,7 @@ describe("a value an import replaced", () => {
     ["a note", "work_events", "json_extract(NEW.details_json, '$.source') = 'import'"],
   ])("is written with the import or not at all: a failure to write %s", (_, table, when) => {
     const { here, there } = finishedTwice();
+    countByTime(here.store);
     const before = everything(here);
     const db = new DatabaseSync(here.path);
     db.exec(`CREATE TRIGGER late_failure BEFORE INSERT ON ${table} WHEN ${when}
