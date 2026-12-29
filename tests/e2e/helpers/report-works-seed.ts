@@ -2,6 +2,8 @@ import { expect, type APIRequestContext } from "@playwright/test";
 
 /** The week every fictional report of this file covers. */
 export const REPORT_DATE = "2026-09-10";
+/** The titles a test looks for. */
+export const TITLES = { mailWork: "到貨通知", mailAfter: "到貨通知改用新網域", cardRecord: "舊會員卡轉換" };
 const OTHERS = 52;
 
 type Response = Awaited<ReturnType<APIRequestContext["get"]>>;
@@ -114,7 +116,7 @@ export async function seedWorkReport(request: APIRequestContext, name: string, r
   const mail = await add("到貨通知寄不出去", 10, "failed");
   const label = await add("標籤印表機連不上", 10, "failed");
   const poster = await add("換上秋季海報", 10, "not_run");
-  const lost = await add("舊會員卡轉換", 11, "passed");
+  const lost = await add(TITLES.cardRecord, 11, "passed");
   for (let index = 0; index < OTHERS; index += 1)
     await add(`零星整理 ${index + 1}`, 11, "passed", { items: [`整理第 ${index + 1} 櫃的書標`] });
   const mistaken = await add("重複登記的一筆", 11, "passed");
@@ -127,10 +129,10 @@ export async function seedWorkReport(request: APIRequestContext, name: string, r
       block("退貨頁", "客人可以自己選要退的書。表單寫好了，還差退貨原因和確認信。", page),
       block("盤點改用條碼", "手動輸入一直對不起來，改成掃條碼。", stock, recount),
       block("書名可以用注音搜尋", "客人常常只記得讀音，所以加上注音比對。", search),
-      block("到貨通知", "寄信服務換了網域，原本的設定被拒絕。", mail),
+      block(TITLES.mailWork, "寄信服務換了網域，原本的設定被拒絕。", mail),
       block("標籤印表機", "換了三條線都連不上，先借隔壁的印表機。", label),
       block("秋季海報", "櫥窗和首頁一起換。", poster),
-      block("舊會員卡轉換", "點數照一比一轉過去。", lost),
+      block(TITLES.cardRecord, "點數照一比一轉過去。", lost),
     ],
     decisions: [
       block("退款一律走原付款方式", "現金退款會讓帳對不起來。", refund),
@@ -139,7 +141,7 @@ export async function seedWorkReport(request: APIRequestContext, name: string, r
     risks: [block("標籤印表機可能要換新", "還不知道是線還是機器的問題。", label)],
   });
   await add("退貨頁第二版", 15, "in_progress", { continues: page });
-  await add("到貨通知改用新網域", 15, "passed", { continues: mail });
+  await add(TITLES.mailAfter, 15, "passed", { continues: mail });
   for (const sessionId of [lost, mistaken])
     await ok(await request.patch(`/api/sessions/${sessionId}/void`, { data: { voided: true, reason: "重複登記" } }));
   return { projectId, summaryId };

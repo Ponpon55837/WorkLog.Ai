@@ -7,7 +7,13 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { ReportPresentation, ReportPresentationExport } from "../../packages/core/dist/index.js";
 import { textIn, tt, type Locale, type MessageKey } from "./helpers/i18n.js";
-import { REPORT_DATE, seedSectionReport, seedWorkReport, type SeededReport } from "./helpers/report-works-seed.js";
+import {
+  REPORT_DATE,
+  TITLES,
+  seedSectionReport,
+  seedWorkReport,
+  type SeededReport,
+} from "./helpers/report-works-seed.js";
 
 const LOCALES = ["zh-TW", "en-US"] as const;
 const WIDTHS = [1280, 390] as const;
@@ -161,15 +167,15 @@ test("expands each work and reaches its sources with the keyboard", async ({ pag
   await last.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/[?&]session=/);
-  await expect(page.locator(".ui-side-panel").getByRole("heading", { level: 2, name: "舊會員卡轉換" })).toBeVisible();
+  await expect(
+    page.locator(".ui-side-panel").getByRole("heading", { level: 2, name: TITLES.cardRecord }),
+  ).toBeVisible();
 });
 
 test("opens a record made after the report, and the way on from what is left", async ({ page }) => {
   const box = await openReport(page, works);
-  await box.getByTestId("report-later").getByText("到貨通知改用新網域").click();
-  await expect(
-    page.locator(".ui-side-panel").getByRole("heading", { level: 2, name: "到貨通知改用新網域" }),
-  ).toBeVisible();
+  await box.getByTestId("report-later").getByText(TITLES.mailAfter).click();
+  await expect(page.locator(".ui-side-panel").getByRole("heading", { level: 2, name: TITLES.mailAfter })).toBeVisible();
   await page.keyboard.press("Escape");
   await box
     .getByTestId("report-unhandled")
@@ -180,15 +186,16 @@ test("opens a record made after the report, and the way on from what is left", a
 });
 
 test("edits, pins, hides and restores a report by work", async ({ page }) => {
+  const edited = `${TITLES.mailWork}（已修好）`;
   const box = await openReport(page, works);
-  await choose(page, highlights(box), "presentation.edit", { title: "到貨通知" });
+  await choose(page, highlights(box), "presentation.edit", { title: TITLES.mailWork });
   const dialog = page.getByRole("dialog", { name: tt("presentation.editTitle"), exact: true });
-  await dialog.getByRole("textbox", { name: tt("presentation.blockTitle"), exact: true }).fill("到貨通知（已修好）");
+  await dialog.getByRole("textbox", { name: tt("presentation.blockTitle"), exact: true }).fill(edited);
   await dialog.getByRole("button", { name: tt("common.saveChanges"), exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(workItems(box).nth(4)).toContainText("到貨通知（已修好）");
+  await expect(workItems(box).nth(4)).toContainText(edited);
   await expect(workItems(box).nth(4)).toContainText(tt("presentation.edited"));
-  await expect(box.getByTestId("report-works-top")).toContainText("到貨通知（已修好）");
+  await expect(box.getByTestId("report-works-top")).toContainText(edited);
 
   await choose(page, box.locator('[data-section="risks"]'), "presentation.pin");
   await expect(box.getByTestId("synthesis-block").first()).toHaveAttribute("data-section", "risks");
@@ -199,9 +206,9 @@ test("edits, pins, hides and restores a report by work", async ({ page }) => {
   await box
     .getByRole("button", { name: tt("presentation.restore", { title: tt("reports.keyOutcomes") }), exact: true })
     .click();
-  await expect(workItems(box).nth(4)).toContainText("到貨通知（已修好）");
-  await choose(page, highlights(box), "presentation.restoreOriginal", { title: "到貨通知（已修好）" });
-  await expect(workItems(box).nth(4).locator("h3")).toHaveText("到貨通知");
+  await expect(workItems(box).nth(4)).toContainText(edited);
+  await choose(page, highlights(box), "presentation.restoreOriginal", { title: edited });
+  await expect(workItems(box).nth(4).locator("h3")).toHaveText(TITLES.mailWork);
 });
 
 test.describe("screenshots for review", () => {
