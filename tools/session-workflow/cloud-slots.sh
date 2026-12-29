@@ -8,7 +8,8 @@
 # 使用者 12-26 20:1x：「現在已經晚上 可以先把雲端平行上限調到8 避免我休息時你有很多問題需要我馬上處理」⟹ 晚上從 20:00 算起
 # 使用者 12-26 21:3x：「先調回上限15 先做好第二階段收尾」、「晚上12點後調回上限8」⟹ 00:00-08:59 是 8，其餘 15；取代上面 20:00 起算
 # 使用者 12-27 22:4x：「我怕我明天上班用量稍微不足 晚上開始上限調整成6個好了 白天也先不用調回來 我看狀況跟你說」⟹ 12-28 00:00 起固定 6，到使用者說為止
-d=${DAY:-$(TZ=Asia/Taipei date +%Y%m%d)}; TOTAL=$((d < 20261228 ? 15 : 6))
+# 使用者 12-29 15:4x：「今天晚上6點就可以把平行上限調回15」⟹ 12-29 18:00 起 15，到使用者說為止（沒有提半夜要降，所以整天都是 15）
+t=${NOW:-$(TZ=Asia/Taipei date +%Y%m%d%H)}; TOTAL=$((t < 2026122918 ? 6 : 15))
 # open = child sessions created and not archived, one file per id in $CLOUD. An idle one counts: its report is still to be read.
 #   |open| < TOTAL for an acceptance session (title 「雲端驗收…」); any other leaves min(2, acceptance briefs waiting in gates/accept-queue.txt) free
 # ~/.claude/hooks/cloud.sh calls check before create_session, add after it, drop after archive_session.
