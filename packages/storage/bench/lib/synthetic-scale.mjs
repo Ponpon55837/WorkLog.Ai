@@ -98,10 +98,11 @@ export function mulberry32(seed) {
 }
 
 /**
- * A page seeded without a read keeps each section's baseline unknown (#697). The benches measure pages checked at
- * their save time, so the seeded sections drop that baseline and take the page's `sourced_through`.
+ * A page seeded without a read keeps each section's baseline unknown (#697) and its update request waiting. The benches
+ * measure pages an Agent had read when it saved them, so the seeded sections drop that baseline and take the page's
+ * `sourced_through`, and the request that opened the page is answered by its save.
  */
-export function sectionsCheckedAtSave(databasePath, pageId) {
+export function pageReadAtSave(databasePath, pageId) {
   const database = new DatabaseSync(databasePath);
   try {
     database
@@ -109,6 +110,13 @@ export function sectionsCheckedAtSave(databasePath, pageId) {
         `UPDATE knowledge_pages SET sections_json = replace(sections_json, ',"sourcedThrough":null', '') WHERE id = ?`,
       )
       .run(pageId);
+    database
+      .prepare(
+        `UPDATE knowledge_page_update_requests
+         SET answered_by = (SELECT id FROM knowledge_page_versions WHERE page_id = ? ORDER BY version DESC LIMIT 1)
+         WHERE page_id = ? AND answered_by IS NULL`,
+      )
+      .run(pageId, pageId);
   } finally {
     database.close();
   }
@@ -370,7 +378,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, v
       ],
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not seed a page for project ${index}`);
-    sectionsCheckedAtSave(databasePath, saved.page.id);
+    pageReadAtSave(databasePath, saved.page.id);
     if (index === 0)
       store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
     projects.push({ id: project.id, root, name: `Synthetic project ${index}` });
