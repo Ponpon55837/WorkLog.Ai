@@ -131,14 +131,17 @@ describe("a value a write stores, copied from an answer into the next read", () 
 
   it("does not give an old name that no read takes", async () => {
     const { world, project } = newWorld();
-    // The write keeps this POSIX name as `a/../b`; Git's own rename list has no bound on a name.
-    const changes = [{ path: "new.ts", status: "renamed", previousPath: "a\\..\\b" }];
-    world.session(project.root, "Parent segment", { changedFiles: ["new.ts"], changedFileChanges: changes });
-    const id = world.session(project.root, "Too long", { changedFiles: ["long.ts"] });
-    const long = [{ path: "long.ts", status: "renamed", previousPath: "l".repeat(PATH_BOUND + 1) }];
-    world.store.databaseHandle
-      .prepare("UPDATE sessions SET changed_file_changes_json = ? WHERE id = ?")
-      .run(JSON.stringify(long), id);
+    // POSIX writes the name `a\..\b` as `a/../b`, and Windows takes it for the path `b`; Git's own rename list has no
+    // bound on a name. So both are stored as they would be, not written.
+    for (const [path, previousPath] of [
+      ["new.ts", "a/../b"],
+      ["long.ts", "l".repeat(PATH_BOUND + 1)],
+    ]) {
+      const id = world.session(project.root, `Renamed to ${path}`, { changedFiles: [path] });
+      world.store.databaseHandle
+        .prepare("UPDATE sessions SET changed_file_changes_json = ? WHERE id = ?")
+        .run(JSON.stringify([{ path, status: "renamed", previousPath }]), id);
+    }
     const { read } = await connect(world);
     for (const path of ["new.ts", "long.ts"]) {
       const answer = await read("work_get_file_history", { projectRoot: project.root, paths: [path] });

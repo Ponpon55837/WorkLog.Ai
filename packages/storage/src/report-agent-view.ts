@@ -40,6 +40,7 @@ import {
 import { truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { withoutRepeatedUpdate } from "./digest.js";
 import { sessionSource, withSource, type Sourced, type SessionSources } from "./session-source.js";
+import { recordedVerification } from "./session-verification.js";
 
 /*
  * The Agent's report reads (`work_get_report` with view agent, `work_get_report_context`). A read is a keyset walk over
@@ -205,7 +206,7 @@ function preview(session: WorkSessionRecord & Pick<ReportSourcePreview, "continu
     summary: sliceWholeCharacters(session.summary, 0, 240),
     completedAt: session.completedAt,
     checkout: sessionSource(session.checkout),
-    verificationStatus: session.verification?.status ?? "not_supplied",
+    ...recordedVerification(session.verification),
     truncatedFields: [session.title.length > 120 ? "title" : "", session.summary.length > 240 ? "summary" : ""].filter(
       Boolean,
     ),

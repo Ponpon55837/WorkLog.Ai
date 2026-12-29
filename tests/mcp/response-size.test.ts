@@ -716,6 +716,7 @@ describe("synthetic MCP response-size baseline", () => {
     if (!supersededItem) throw new Error("Expected a long pending item to supersede in the finalize fixture.");
 
     const newNextStep = `${phrase} new follow-up for the next verification pass.`;
+    vi.setSystemTime(Date.now() + 60_000);
     const finalized = await serializedFinalizePayload(client, {
       projectRoot,
       idempotencyKey: "response-size-finalize-with-related-outstanding-items",

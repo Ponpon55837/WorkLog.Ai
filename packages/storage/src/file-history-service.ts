@@ -21,6 +21,7 @@ import {
   answerRecordId,
   combineCompleteness,
   pathKey,
+  shownProject,
 } from "@work-intelligence/core";
 import { FILE_HISTORY_SESSION_LIMIT, repositoryPathSchema } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
@@ -39,6 +40,7 @@ import {
 import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
@@ -54,6 +56,7 @@ import {
   rowsOfSpelling,
   spellingTag,
 } from "./session-path-rows.js";
+import { markedVerification } from "./session-verification.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
@@ -108,6 +111,8 @@ interface SessionTextRow {
   title: string;
   checkout: string | null;
   work_summary_json: string | null;
+  /** Its verification is a pass with gaps. */
+  gaps: number;
   /** The rename list is above `HINT_BYTES` and was not loaded. */
   changes_over: number;
   /** NULL when the list is above the bound or holds nothing ("[]"). */
@@ -270,10 +275,12 @@ export class FileHistoryService {
       return skippedByRoot(decision);
     }
     const project = decision.project;
-    // A path the request writes in full is written under the folder it names, which a followed worktree is not the
-    // registered root of; the stored paths are relative to whichever folder made them.
+    // A path the request writes in full is written under the folder it names, which need not be the registered root (a
+    // followed worktree, another name of the folder); the stored paths are relative to whichever folder made them.
     const contexts: PathContext[] = [
-      ...(decision.member ? [{ name: project.name, rootPath: decision.canonicalRoot }] : []),
+      ...(decision.canonicalRoot !== project.rootPath
+        ? [{ name: project.name, rootPath: decision.canonicalRoot }]
+        : []),
       { name: project.name, rootPath: project.rootPath },
     ];
     // One bounded try outside the transaction, so a read right after a write holds it; the state is judged inside.
@@ -314,7 +321,7 @@ export class FileHistoryService {
     let pathWidth = PATH_WIDTH;
     const render = (level: TextLevel): FileHistoryResult => ({
       outcome: "file_history",
-      project: { id: project.id, name: project.name },
+      project: shownProject({ id: project.id, name: project.name }),
       relation: "changed_files",
       files: histories.map((history) =>
         this.entry(history, pathWidth, level, texts, pending, state.completeness, scope),
@@ -666,7 +673,7 @@ export class FileHistoryService {
       ...answerRecordId("id", text.id),
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
-      verificationStatus: STATUS_NAMES[row.status]!,
+      ...markedVerification(STATUS_NAMES[row.status]!, text.gaps > 0),
       checkout: storedSource(text.checkout),
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
@@ -752,6 +759,7 @@ export class FileHistoryService {
     const texts = this.db
       .prepare(
         `SELECT s.id, s.completed_at, s.title, s.checkout, s.work_summary_json,
+           ${SESSION_VERIFICATION_SQL("s")} = 'partial' AS gaps,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
              THEN s.changed_file_changes_json END AS changes

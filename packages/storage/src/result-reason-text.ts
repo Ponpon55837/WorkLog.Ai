@@ -21,6 +21,8 @@ export const REASON_ZH = {
   candidateKeyTaken: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
   knowledgeKeyTaken:
     "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+  knowledgeSourceVoided:
+    "來源 Session 已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。",
   backfillKeyTaken: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
   backfillNotNeeded: "目前沒有需要回補的 metadata。",
   backfillNotCancellable: "只有等待 Agent 處理或 Agent 處理中的 metadata 回補可以取消。",
@@ -80,6 +82,8 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "Knowledge with different content already uses this candidate's internal key. Nothing was written, and the candidate still awaits review.",
   knowledgeKeyTaken:
     "This idempotencyKey already recorded Knowledge with different content. Nothing was written. Use another idempotencyKey to record it separately.",
+  knowledgeSourceVoided:
+    "The source Session is voided. Nothing was written. Restore it first if the void was a mistake, or record the Knowledge again without sessionId if it still holds on its own.",
   backfillKeyTaken:
     "A request for another scope already uses this idempotencyKey, so no request was created. Use a new idempotencyKey.",
   backfillNotNeeded: "No metadata needs to be backfilled now.",
@@ -165,6 +169,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   session_edits_idempotency_conflict: ["editsKeyTaken", "updateKeyUnconfirmed"],
   // The other reasons of `skipped` are the policy's, in English.
   skipped: [
+    "knowledgeSourceVoided",
     "voidedTakesNoEvidence",
     "voidedTakesNoDiagram",
     "voidedTakesNoTitle",

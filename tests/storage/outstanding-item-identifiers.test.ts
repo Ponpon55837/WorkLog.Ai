@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   identifiersIn,
   issueSpansIn,
+  mergedIssueSpansIn,
   sharesIdentifier,
   spansOverlap,
 } from "../../packages/storage/src/outstanding-item-relevance.js";
@@ -81,10 +82,10 @@ describe("issue spans", () => {
       [483, 490],
     ]);
     expect(issueSpansIn("#9~#3")).not.toContainEqual([9, 3]);
-    expect(spansOverlap(issueSpansIn("UX #485"), issueSpansIn("issue #483–#490"))).toBe(true);
-    expect(spansOverlap(issueSpansIn("UX #491"), issueSpansIn("issue #483–#490"))).toBe(false);
-    expect(spansOverlap(issueSpansIn("#48"), issueSpansIn("#481"))).toBe(false);
-    expect(spansOverlap([], issueSpansIn("#48"))).toBe(false);
+    expect(spansOverlap(mergedIssueSpansIn("UX #485"), mergedIssueSpansIn("issue #483–#490"))).toBe(true);
+    expect(spansOverlap(mergedIssueSpansIn("UX #491"), mergedIssueSpansIn("issue #483–#490"))).toBe(false);
+    expect(spansOverlap(mergedIssueSpansIn("#48"), mergedIssueSpansIn("#481"))).toBe(false);
+    expect(spansOverlap([], mergedIssueSpansIn("#48"))).toBe(false);
   });
 });
 

@@ -50,6 +50,7 @@ export {
 } from "./database-redaction.js";
 export { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 export { weighTaskPaths, type InferredPathSource, type WeightedTaskPath } from "./inferred-task-paths.js";
+export { recordedState, recordedVerification } from "./session-verification.js";
 export {
   DIGEST_ITEM_LENGTH,
   DIGEST_OPEN_ITEMS,

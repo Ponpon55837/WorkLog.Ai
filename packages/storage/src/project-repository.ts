@@ -86,6 +86,12 @@ export class ProjectRepository {
     return rows.map(toGrantedProject);
   }
 
+  /** Every registered root, from the index that keeps them apart. */
+  public rootPaths(): string[] {
+    const rows = prepared(this.db, "SELECT root_path FROM projects").all() as Array<{ root_path: string }>;
+    return rows.map((row) => row.root_path);
+  }
+
   public getById(projectId: string): ProjectRecord | undefined {
     const row = prepared(this.db, `SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(projectId) as
       ProjectRow | undefined;

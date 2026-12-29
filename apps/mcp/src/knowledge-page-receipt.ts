@@ -97,7 +97,7 @@ const PAGE = {
   status: oneOf(...everyCode<KnowledgePageStatus>({ empty: true, fresh: true, has_new_data: true })),
   newSessionCount: COUNT,
   needsReview: TRUE,
-  updateRequestedAt: INSTANT,
+  updateRequestsWaiting: COUNT,
 } as const satisfies Shape;
 
 const SIZE = {
@@ -273,7 +273,7 @@ function putPage(receipt: Pick<Receipt<{ readonly page: typeof PAGE }>, "put">, 
   receipt.put("page.status", page.status);
   receipt.put("page.newSessionCount", count(page.newSessionCount));
   if (page.needsReview) receipt.put("page.needsReview", true);
-  receipt.put("page.updateRequestedAt", storedInstant(page.updateRequestedAt));
+  if (page.updateRequestsWaiting) receipt.put("page.updateRequestsWaiting", count(page.updateRequestsWaiting));
 }
 
 function putSplit(

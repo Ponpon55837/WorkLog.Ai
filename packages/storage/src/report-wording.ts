@@ -10,6 +10,7 @@ import {
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT } from "./report-summary-text.js";
 import type { ReportPeriodSession } from "./report-utils.js";
+import { listsGaps } from "./session-verification.js";
 
 export interface ReportRiskFact {
   code: ReportRiskCode;
@@ -52,8 +53,6 @@ export function reportRiskFacts(
 ): ReportRiskFact[] {
   const status = (session: WorkSessionRecord) =>
     VERIFICATION_STATUSES.find((known) => known === session.verification?.status) ?? "not_supplied";
-  const listsGaps = ({ verification }: WorkSessionRecord) =>
-    Array.isArray(verification?.gaps) && verification.gaps.length > 0;
   const of = (code: ReportRiskCode, holds: (session: WorkSessionRecord) => boolean): ReportRiskFact => ({
     code,
     count: counts[code],
@@ -63,7 +62,7 @@ export function reportRiskFacts(
     of("not_supplied", (session) => status(session) === "not_supplied"),
     of("not_run", (session) => status(session) === "not_run"),
     of("failed", (session) => status(session) === "failed"),
-    of("gaps", (session) => status(session) === "passed" && listsGaps(session)),
+    of("gaps", (session) => status(session) === "passed" && listsGaps(session.verification)),
     of("no_handoff", (session) => !hasSnapshot(session.id)),
     of("no_files", (session) => session.changedFiles.length === 0),
   ].filter((risk) => risk.count > 0);
