@@ -145,7 +145,6 @@ import {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
-  toFullReport,
   StoredValueTooLargeError,
   WIDEST_LATER_CHANGE_PENDING,
   type AgentStore,
@@ -1870,7 +1869,7 @@ export function createWorkIntelligenceMcpServer(
       // Text an Agent reads stays in one language, whatever the screen shows.
       const language = "zh-TW";
       if (input.view === "full") {
-        return toFullReport(store.getReport({ ...input, includeAllEvidence: true, language }));
+        return store.getReport({ ...input, language });
       }
       const result = store.getReportSources({
         ...input,

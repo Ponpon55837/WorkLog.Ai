@@ -91,7 +91,8 @@ export const queryKeys = {
   },
   reports: {
     report: [...reportsViewKey, "report"] as const,
-    evidence: [...reportsViewKey, "evidence"] as const,
+    // Under the report's own prefix: whatever changes its numbers changes its lists.
+    lists: [...reportsViewKey, "report", "list"] as const,
     sessions: [...reportsViewKey, "sessions"] as const,
     synthesis: [...reportsViewKey, "synthesis"] as const,
   },

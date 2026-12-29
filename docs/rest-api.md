@@ -207,8 +207,9 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/imports/handoffs/preview`                  | 唯讀預覽 tracked 專案的歷史 handoff：`projectRoot`（必填）、`handoffDirectory`（預設 `.openspec/handoffs`）、可重複的 `excludePath`、`maxFiles`（1–500，預設 100）；列出每個檔案能否匯入與原因（具名管道等非一般檔案為 `excluded`／`not_regular_file`，不會被讀取；記錄的日期不在日曆上，或沒有日期而檔案修改時間超出 UTC 0000–9999 年時為 `excluded`／`invalid_date`，`detail` 引用那個日期或時間），不寫入資料 |
 | POST     | `/api/imports/handoffs`                          | 匯入預覽中勾選的 handoff：body 同預覽參數（`excludePaths` 為陣列），另加 `sourcePaths`（最多 500 個）；每個來源檔案以穩定 idempotency key 建立 Session，重試回傳 `already_imported`；`positions` 與 `imported`、`skipped`、`failures` 逐項對應，是該項在 `sourcePaths` 裡的位置（從 0 起算），指到同一檔案的路徑併成一項 |
 | POST     | `/api/backfill/metadata`                         | Agent 回寫已確認的 Session metadata；`failures[].code`（`duplicate_session`、`not_found`、`invalid_path`、`commit_unconfirmed`、`failed`，`reason` 是原句）、`skipped[].cause`、`notices[]`（寫入成功的 Session 的提醒）；帶 `requestId` 而請求的專案已不能寫入（例如暫停或忽略）時，整批回 `outcome: "skipped"` 與原因，什麼都沒寫入 |
-| GET      | `/api/reports?period=week&date=YYYY-MM-DD`       | 日/週/月/季/年工作報告，可加 `projectId`、`knowledgeCounts=true`                                               |
+| GET      | `/api/reports?period=week&date=YYYY-MM-DD`       | 日/週/月/季/年工作報告，可加 `projectId`、`knowledgeCounts=true`；形狀見下方「報告頁的讀取」 |
 | GET      | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD`     | 自訂期間工作報告（最長 366 天，`period` 為 `custom`）；`/api/reports/export` 同樣接受 |
+| GET      | `/api/reports/lists/:list`                       | 逐頁讀報告的一張清單（`sessions`、`unverified`、`startedEarlier`、`continuedLater`、`updatedInPeriod`、`inProgress`、`pendingDecisions`、`decidedDecisions`、`evidence`）：期間與篩選同 `/api/reports`，另可帶 `cursor`；見下方「報告頁的讀取」（1.8.0 起） |
 | GET/POST | `/api/reports/synthesis-requests`                | 建立或查詢 Agent 報告提煉請求                                                          |
 | GET      | `/api/reports/synthesis-state`                   | 一段日期在檢視者日曆下的報告提煉狀態：`period`、`date` 或 `from`／`to`、`projectId`（省略為全部專案）、`timeZone`（檢視者時區，不帶時為 server 時區）；見下方說明（1.8.0 起） |
 | POST     | `/api/reports/synthesis-requests/:id/cancel`     | 取消 pending／processing 報告提煉請求                                                  |
@@ -327,6 +328,16 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - 同一批次重複 sessionId 會回報 failure；paused、ignored、unregistered 專案會安靜 skipped。
 - 以 `projectId` 建立或查詢 project-scoped 回補時，policy skip 回應會保留 `projectId`；unknown id 也不會被錯誤放進 `projectRoot` 欄位。
 
+## 報告頁的讀取
+
+`GET /api/reports` 的每個數字都對整個期間計算，不受列出幾筆影響。清單只帶前幾筆與總數，其餘用游標往下讀，期間有多少 Session 都可以讀到最後一筆。
+
+- `lists` 對 `sessions`、`startedEarlier`、`continuedLater`、`updatedInPeriod`、`inProgress` 各給 `{ total, nextCursor? }`；沒有 `nextCursor` 就是已經列完。`sessions` 前幾筆在頂層，跨期三張在 `spanning`，進行中在 `inProgress.sessions`。
+- 其餘清單不在報告裡，直接讀 `GET /api/reports/lists/:list`：`unverified`（改了檔案但沒有完整驗證的 Session）、`pendingDecisions`（等待確認的 Agent 自主決策）、`decidedDecisions`（其他決策）、`evidence`（有來源證據的 Session，各附它的證據）。`evidenceKind` 與 `evidenceQuery` 只篩選 `evidence` 這張清單。
+- 每一頁是 `{ outcome: "report_list", list, items, total?, completeness }`。`total` 只在第一頁（沒帶 `cursor`）出現；`evidence` 的 `total` 是證據筆數，不是 Session 數。`completeness.nextCursor` 讀下一頁，篩選很少命中時一頁可以是空的而仍有下一頁。
+- 游標記著它讀到的資料：期間、專案或篩選不同時回 `{ outcome: "invalid_cursor", reason: "other_query" }`，資料在兩頁之間變了回 `reason: "data_changed"`，兩者都從第一頁重讀。Web 遇到後者會連報告一起重讀，並讀回原本顯示的筆數。
+- `risks[]` 每筆有 `code`（`failed`、`not_run`、`not_supplied`、`gaps`、`no_handoff`、`no_files`、`hotspot`）、`sourceSessionCount`、`newestSessionId`，不帶 Session id 清單；驗證類風險另有 `withoutFiles`（其中沒有改檔案的 Session 數），熱點另有 `failedCount`。`projects[]` 同樣只有數量。`days` 是期間內有完成工作的日子，各附驗證狀態的數量。
+
 ## 報告匯出
 
 報告頁可以下載目前選定範圍的 Markdown 或 JSON。匯出內容與報告頁使用同一份 deterministic report data，不會重新推測或修改任何 Session。
@@ -336,9 +347,9 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - MCP：透過 `work_read` 執行 `work_export_report` operation，format 可填 markdown 或 json
 - markdown 會包含期間摘要、上一期比較、主要完成事項、Verification、風險、決策、跨期工作、「進行中（未計入完成）」、趨勢、專案分布與來源證據。
 - markdown 的標題、欄位、狀態、風險與來源證據文字依請求的語言（`?locale=zh-TW|en-US`，沒帶時依語言標頭、記錄的語言、系統語言）；專案名稱、Session 標題與摘要、檔案路徑、來源引用與 Agent 寫入的內容照原文。json 與回應的 `report` 只有 `periodSummary` 依語言，風險與來源證據固定是繁體中文。
-- `GET /api/reports` 的 `risks`（含熱點）與 `evidence` 的固定文字也依請求的語言；`evidenceQuery` 比對繁體中文原文（使用者寫的內容照原文），所以兩種語言留下相同的列。
-- json 會保留完整的 WorkReport 結構，適合後續自動化或外部保存。`inProgress` 為 `{ total, sessions }`：Verification 為 `in_progress` 的開工記錄不計入 `totals`，改列在這裡（`sessions` 最多 20 筆）；`totals.verification.in_progress` 固定為 0。
-- `completeness`（1.8.0 起）：本期超過 200 個 Session 時為 `partial`，`unresumable.window` 為 `report.sessions`；`sessionTruncation.currentPeriod` 由它推得（上一期只比較數量，不列明細，所以沒有對應的欄位）。為 `true` 時，來源明細、決策與來源證據只涵蓋最新 200 筆；totals、verification 數量、風險的數量（`risks[].sourceSessionCount`）、專案分布、期間比較、`trends` 與 `timeSlots` 仍以完整期間的每個 Session 計算，各桶加總等於 `totals`。`sessions` 的長度與 `totals.sessions` 之差就是明細未列出的數量；`risks[].sourceSessionIds` 與 `projects[].sourceSessionIds` 只列出其中在明細裡的 Session，完整數量看 `risks[].sourceSessionCount` 與 `projects[].sessionCount`。Web 與 Markdown 以「顯示 N／共 M」標示。`timeSlots` 只在日報（`period` 為 `day`）回傳六個四小時時段，各含 `startHour`（0、4、…、20）、`sessions` 與 `events`，依 Session 完成時間的伺服器本機時間計算；其他期間為空陣列。Markdown 匯出會附上來源截短提醒，日報另有「時段分布」表。
+- `GET /api/reports` 的 `risks`（含熱點）的固定文字也依請求的語言；`evidenceQuery` 比對繁體中文原文（使用者寫的內容照原文），所以兩種語言留下相同的列。
+- json 會保留完整的 WorkReport 結構，適合後續自動化或外部保存。`inProgress` 為 `{ total, sessions }`：Verification 為 `in_progress` 的開工記錄不計入 `totals`，改列在這裡；`totals.verification.in_progress` 固定為 0。
+- 匯出列出期間的每一個 Session、證據、跨期與進行中的工作，沒有筆數上限；檔案大小隨期間增加。totals、verification、風險、專案分布、期間比較、`trends` 與 `timeSlots` 以每個 Session 計算，各桶加總等於 `totals`。`decisions` 是最新 8 筆紀錄的摘錄。`timeSlots` 只在日報（`period` 為 `day`）回傳六個四小時時段，各含 `startHour`（0、4、…、20）、`sessions` 與 `events`，依 Session 完成時間的伺服器本機時間計算；其他期間為空陣列。Markdown 的日報另有「時段分布」表。
 - 專案範圍仍遵守 tracked-only policy；unregistered、paused、ignored 會安靜回傳 skipped。
 - 可加 `evidenceKind`、`evidenceQuery` 只匯出部分來源證據（期間、專案與 `totals` 不變）。有篩選時 markdown 在「來源證據」下多一行（依 `locale`）註明列出幾筆，json 與回應的 `report` 多一個 `evidenceFilter`（`{ kind?, query? }`）；沒有篩選時兩者都不出現。篩選後的筆數可能多於未篩選：沒有關鍵字時，事件只列每個 Session 的第一筆。
 

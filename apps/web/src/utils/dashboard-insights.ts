@@ -1,4 +1,4 @@
-import type { WorkReport } from "@work-intelligence/core";
+import type { ReportPage } from "@work-intelligence/core";
 
 export interface DashboardInsights {
   sessions: number;
@@ -14,11 +14,11 @@ export interface DashboardInsights {
 
 /** Uses full-period SQL aggregates, never the bounded source list or daily trends. */
 export function dashboardInsights(
-  report: Pick<WorkReport, "totals" | "comparison" | "projects" | "inProgress">,
+  report: Pick<ReportPage, "totals" | "comparison" | "projects" | "inProgress">,
 ): DashboardInsights {
   const v = report.totals.verification;
   const inProgress = report.inProgress.total;
-  let top: WorkReport["projects"][number] | undefined;
+  let top: ReportPage["projects"][number] | undefined;
   for (const project of report.projects) {
     if (
       !top ||

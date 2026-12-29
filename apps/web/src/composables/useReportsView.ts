@@ -38,10 +38,6 @@ function createReportsViewModel() {
     reportLoading,
     reportError,
     reportExportLoading,
-    reportEvidenceLoading,
-    reportEvidenceUnavailable,
-    reportEvidencePage,
-    reportEvidencePageSize,
     reportEvidenceKind,
     reportEvidenceQuery,
     reportSessionItems,
@@ -56,7 +52,7 @@ function createReportsViewModel() {
     linkedSummaryId,
   } = storeToRefs(reportsStore);
 
-  const { loadReport, loadReportEvidence, clearEvidenceFilter, exportReport } = reportsStore;
+  const { loadReport, applyEvidenceQuery, clearEvidenceFilter, exportReport, reportLists } = reportsStore;
 
   const sessionsStore = useSessionsStore();
   const { openSessionDetail } = sessionsStore;
@@ -257,27 +253,15 @@ function createReportsViewModel() {
     reportSessionPage.value = page;
   }
 
-  function changeEvidencePage(page: number): void {
-    reportEvidencePage.value = page;
-    void loadReportEvidence();
-  }
-
-  function reloadEvidenceFromFirstPage(): void {
-    reportEvidencePage.value = 1;
-    void loadReportEvidence();
-  }
-
   watch(reportSessionPageSize, () => {
     reportSessionPage.value = 1;
   });
-
-  watch([reportEvidencePageSize, reportEvidenceKind], reloadEvidenceFromFirstPage);
 
   let evidenceTimer: number | undefined;
 
   watch(reportEvidenceQuery, () => {
     window.clearTimeout(evidenceTimer);
-    evidenceTimer = window.setTimeout(reloadEvidenceFromFirstPage, 300);
+    evidenceTimer = window.setTimeout(applyEvidenceQuery, 300);
   });
 
   onBeforeUnmount(() => {
@@ -289,6 +273,7 @@ function createReportsViewModel() {
     kicker,
     rangeText,
     report,
+    reportLists,
     reportPeriod,
     periodOptions,
     reportRange,
@@ -311,11 +296,7 @@ function createReportsViewModel() {
     openRange,
     listScope,
     reportPage: reportSessionPage,
-    reportEvidencePage,
     reportEvidenceQuery,
-    reportEvidenceLoading,
-    reportEvidenceUnavailable,
-    reportEvidencePageSize,
     reportEvidenceKind,
     reportSessionLoading,
     reportSessionItems,
@@ -326,7 +307,6 @@ function createReportsViewModel() {
     openReportSession,
     openReportEvidence,
     changeRawPage,
-    changeEvidencePage,
     appliedEvidenceFilter,
     evidenceFilterChips,
     evidenceExportNote,

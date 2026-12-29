@@ -120,9 +120,6 @@ type ReportReaderOptions = {
   timeZone?: string;
   calendar?: StoredReportCalendar;
   projectId?: string;
-  evidencePage?: number;
-  evidencePageSize?: number;
-  includeAllEvidence?: boolean;
   language: DisplayLanguage;
 };
 
@@ -1432,8 +1429,6 @@ export class ReportSynthesisService {
       sessions: _sessions,
       completedWork: _completed,
       evidence: _evidence,
-      evidencePageInfo: _evidencePage,
-      sessionTruncation: _truncation,
       ...report
     } = reportResult;
     const requestedSessions = new Set(request.sourceSessionIds).size;

@@ -6,7 +6,6 @@ export {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
-  toFullReport,
 } from "./report-agent-view.js";
 export { AttentionPreferenceError } from "./attention-service.js";
 export { ReportPresentationError } from "./report-presentation-service.js";

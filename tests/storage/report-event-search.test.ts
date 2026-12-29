@@ -63,7 +63,7 @@ function record(
 }
 
 function events(store: WorkIntelligenceStore, filter: Filter = {}): ReportEvidence[] {
-  const report = store.getReport({ ...DAY, ...filter, includeAllEvidence: true });
+  const report = store.getReport({ ...DAY, ...filter });
   if (report.outcome !== "report") throw new Error(report.outcome);
   return report.evidence.filter((item) => item.kind === "event");
 }
@@ -230,7 +230,7 @@ describe("a report's search of a Session's events", () => {
     record(store, root, "a", [...HIVE, { type: "execution", summary: "canary execution" }]);
     add("Orchard", join(root, "orchard"));
     record(store, join(root, "orchard"), "b", [{ type: "note", summary: "canary elsewhere" }]);
-    const report = store.getReport({ ...DAY, projectId, evidenceQuery: "CANARY", includeAllEvidence: true });
+    const report = store.getReport({ ...DAY, projectId, evidenceQuery: "CANARY" });
     if (report.outcome !== "report") throw new Error(report.outcome);
     expect(summaries(report.evidence)).toEqual(["canary matrix retry", "canary follow-up", "canary closed"]);
     expect(events(store, { evidenceQuery: "no such words" })).toEqual([]);
@@ -276,7 +276,6 @@ describe("a report's search of a Session's events", () => {
         ...DAY,
         evidenceKind: "changed-files",
         evidenceQuery,
-        includeAllEvidence: true,
       });
       if (report.outcome !== "report") throw new Error(report.outcome);
       return report.evidence.map((item) => item.reference);
@@ -289,19 +288,16 @@ describe("a report's search of a Session's events", () => {
     expect(referencesFor("seventh")).toEqual([]);
   });
 
-  it("pages the matching events into exactly what the export holds", () => {
+  it("lists the matching events as exactly what the export holds", () => {
     const { store, root } = setup();
     record(store, root, "a", HIVE, { hour: 12 });
     record(store, root, "b", HIVE, { hour: 13 });
     const filter = { evidenceKind: "event", evidenceQuery: "canary" } as const;
-    const paged: ReportEvidence[] = [];
-    for (let page = 1; page <= 3; page++) {
-      const report = store.getReport({ ...DAY, ...filter, evidencePage: page, evidencePageSize: 2 });
-      if (report.outcome !== "report") throw new Error(report.outcome);
-      expect(report.evidencePageInfo).toMatchObject({ total: 6, totalPages: 3 });
-      paged.push(...report.evidence);
-    }
-    const exported = store.exportReport({ ...DAY, ...filter, format: "json", evidencePage: 2, evidencePageSize: 2 });
+    const listed = store.getReportList("evidence", { ...DAY, ...filter });
+    if (listed.outcome !== "report_list") throw new Error(listed.outcome);
+    expect(listed.total).toBe(6);
+    const paged = listed.items.flatMap(({ evidence }) => evidence);
+    const exported = store.exportReport({ ...DAY, ...filter, format: "json" });
     if (exported.outcome !== "report_export") throw new Error(exported.outcome);
     expect(paged).toEqual(JSON.parse(exported.content).evidence);
     expect(paged).toHaveLength(6);
@@ -316,11 +312,6 @@ describe("a report's search of a Session's events", () => {
       Array.from({ length: 1_000 }, (_, index) => ({ type: "note" as const, summary: `canary ${index}` })),
     );
     const filter = { evidenceKind: "event", evidenceQuery: "canary" } as const;
-
-    const web = store.getReport({ ...DAY, ...filter, evidencePageSize: 0 });
-    if (web.outcome !== "report") throw new Error(web.outcome);
-    expect(web.evidence).toHaveLength(100);
-    expect(web.evidencePageInfo).toMatchObject({ total: 1_000, totalPages: 10, truncated: true });
 
     const maxCharacters = 24_000;
     const sources = store.getReportSources({
@@ -372,7 +363,7 @@ describe("a report's source evidence without a query", () => {
       store.attachEvidence({ sessionId: first, kind: "test", reference: "artifacts/run.txt", summary: "Run." });
 
       const report = (filter: Filter) => {
-        const result = store.getReport({ ...DAY, ...filter, includeAllEvidence: true });
+        const result = store.getReport({ ...DAY, ...filter });
         if (result.outcome !== "report") throw new Error(result.outcome);
         return result;
       };

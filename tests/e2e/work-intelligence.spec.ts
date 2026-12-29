@@ -2074,10 +2074,6 @@ test.describe("Work Intelligence browser regression", () => {
     await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
 
     await page.getByRole("tab", { name: tt("labels.evidence") }).click();
-    const reportEvidencePageSize = page.getByLabel(tt("reports.reportEvidencePerPage"));
-    await expect(reportEvidencePageSize).toHaveValue("10");
-    await expect(reportEvidencePageSize.locator("option")).toHaveCount(5);
-    await reportEvidencePageSize.selectOption("all");
     await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
   });
 
@@ -4343,15 +4339,18 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(synthesis).toContainText("自訂日期範圍已取得來源工作並完成整理。", { timeout: 15_000 });
   });
 
-  test("reports session truncation through the API and warns in the report page", async ({ page, request }) => {
-    const truncationProjectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-report-truncation-"));
+  test("a report of more than 200 Sessions reads on to its last one, and its numbers count them all", async ({
+    page,
+    request,
+  }) => {
+    const longReportRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-report-"));
     const from = "2099-01-01";
     const to = "2099-01-01";
 
     try {
       const project = await postJson<ProjectRecord>(request, "/api/projects", {
-        name: "Report truncation fixture",
-        rootPath: truncationProjectRoot,
+        name: "Long report fixture",
+        rootPath: longReportRoot,
       });
       const tracked = await request.patch(`/api/projects/${project.id}`, { data: { status: "tracked" } });
       expect(tracked.ok()).toBeTruthy();
@@ -4359,11 +4358,13 @@ test.describe("Work Intelligence browser regression", () => {
       withAgentStore((store) => {
         for (let index = 0; index < 201; index += 1) {
           const finalized = store.finalizeSession({
-            projectRoot: truncationProjectRoot,
-            idempotencyKey: `browser-report-truncation-${process.pid}-${index}`,
-            title: `Report truncation fixture ${index}`,
-            summary: "Isolated fixture for the report session limit.",
+            projectRoot: longReportRoot,
+            idempotencyKey: `browser-report-read-on-${process.pid}-${index}`,
+            title: `Long report fixture ${index}`,
+            summary: "Isolated fixture for a long report.",
             completedAt: "2099-01-01T12:00:00.000Z",
+            changedFiles: ["src/fixture.ts"],
+            verification: { status: "failed", summary: "Synthetic failure." },
           });
           if (finalized.outcome !== "finalized") {
             throw new Error(`Expected a finalized report fixture, got ${finalized.outcome}`);
@@ -4371,20 +4372,27 @@ test.describe("Work Intelligence browser regression", () => {
         }
       });
 
-      const reportResponse = await request.get(`/api/reports?from=${from}&to=${to}`);
-      expect(reportResponse.ok()).toBeTruthy();
-      const report = (await reportResponse.json()) as {
-        sessionTruncation: { currentPeriod: boolean };
-      };
-      expect(report.sessionTruncation).toEqual({ currentPeriod: true });
+      await page.goto(`/reports/work?period=custom&from=${from}&to=${to}&project=${project.id}`);
+      const panel = page.getByRole("tabpanel");
+      const shownOf = (shown: number) => tt("attention.shownOf", { shown, count: 201 });
+      await expect(panel.getByTestId("work-shown")).toHaveText(shownOf(200));
+      const done = panel.getByRole("list", {
+        name: tt("reports.outcomesOfStatus", { status: tt("reports.groupFailed") }),
+      });
+      await expect(done.getByRole("listitem")).toHaveCount(200);
+      await panel.getByTestId("work-more").click();
+      await expect(done.getByRole("listitem")).toHaveCount(201);
+      await expect(panel.getByTestId("work-shown")).toHaveText(shownOf(201));
+      await expect(panel.getByTestId("work-more")).toHaveCount(0);
 
-      await page.goto(`/reports?period=custom&from=${from}&to=${to}`);
-      const notice = page.getByTestId("report-session-truncation");
-      await expect(notice).toBeVisible();
-      await expect(notice).toContainText(tt("reports.thisPeriodExceedsTheReport"));
-      await expect(notice).toContainText(tt("reports.summariesTrendsProjectSharesAnd"));
+      await page.goto(`/reports/risks?period=custom&from=${from}&to=${to}&project=${project.id}`);
+      for (const shown of [100, 200]) {
+        await expect(panel.getByTestId("unverified-shown")).toHaveText(shownOf(shown));
+        await panel.getByTestId("unverified-more").click();
+      }
+      await expect(panel.getByTestId("unverified-shown")).toHaveText(shownOf(201));
     } finally {
-      rmSync(truncationProjectRoot, { recursive: true, force: true });
+      rmSync(longReportRoot, { recursive: true, force: true });
     }
   });
 
@@ -4669,7 +4677,6 @@ test.describe("Work Intelligence browser regression", () => {
 
       await openChapter(tt("labels.evidence"));
       await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
-      await expectPaginationReachable(page, tt("reports.reportEvidencePerPage"));
       await expectNoHorizontalOverflow(page);
 
       await page.goto(`/sessions?session=${detailSessionId}`);
@@ -4789,8 +4796,8 @@ test.describe("Work Intelligence browser regression", () => {
     expect(report.inProgress.sessions.some((session: { id: string }) => session.id === id)).toBeTruthy();
     expect(
       report.risks.some(
-        (risk: { kind: string; sourceSessionIds: string[] }) =>
-          risk.kind === "verification" && risk.sourceSessionIds.includes(id),
+        (risk: { kind: string; newestSessionId?: string }) =>
+          risk.kind === "verification" && risk.newestSessionId === id,
       ),
     ).toBeFalsy();
     for (const [width, locale] of [

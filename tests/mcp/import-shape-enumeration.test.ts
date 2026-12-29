@@ -12,6 +12,7 @@ import { createApiHandler } from "../../apps/server/src/server.js";
 import {
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
+  REPORT_LISTS,
   type ProjectDataCarriedTable,
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
@@ -73,6 +74,7 @@ const PATH_PARAMETERS: Record<string, (tables: Tables, pattern: string) => strin
   summaryId: () => [],
   requestId: (tables, pattern) =>
     pattern.includes("/outstanding-cleanup/") ? ids(tables, "outstanding_cleanup_requests") : [],
+  list: () => [...REPORT_LISTS],
 };
 
 /** The project that has a row in every table. */
@@ -109,6 +111,7 @@ const QUERIES: Record<string, (tables: Tables) => string[]> = {
   "/api/knowledge-pages": () => ["", "limit=50"],
   "/api/knowledge-pages/search": () => ["q=Fictional"],
   "/api/reports": () => [REPORT, `${REPORT}&view=full`],
+  "/api/reports/lists/:list": () => [REPORT],
   "/api/reports/export": () => [`${REPORT}&format=markdown`],
   "/api/reports/synthesis-state": () => [REPORT],
   "/api/reports/summaries": () => ["", "currentOnly=false"],

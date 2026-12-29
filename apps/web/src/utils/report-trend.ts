@@ -1,5 +1,4 @@
-import type { TimelineDayTotal, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
-import { partiallyVerifiedStatus, sessionVerificationVisual, verificationStatus } from "./status";
+import type { TimelineDayTotal, ReportPage } from "@work-intelligence/core";
 
 export interface TrendPeriod {
   from: string;
@@ -33,7 +32,7 @@ function dateOf(time: number): string {
   return new Date(time).toISOString().slice(0, 10);
 }
 
-function periodBefore(kind: WorkReport["period"], range: TrendPeriod, steps: number): TrendPeriod {
+function periodBefore(kind: ReportPage["period"], range: TrendPeriod, steps: number): TrendPeriod {
   const from = timeOf(range.from);
   if (kind === "month" || kind === "quarter" || kind === "year") {
     const months = calendarMonths[kind];
@@ -48,7 +47,7 @@ function periodBefore(kind: WorkReport["period"], range: TrendPeriod, steps: num
 }
 
 /** The eight periods ending with the one on screen, oldest first. */
-export function trendPeriods(kind: WorkReport["period"], range: TrendPeriod): TrendPeriod[] {
+export function trendPeriods(kind: ReportPage["period"], range: TrendPeriod): TrendPeriod[] {
   return Array.from({ length: TREND_PERIODS }, (_, place) => {
     const steps = TREND_PERIODS - 1 - place;
     return steps === 0 ? { from: range.from, to: range.to } : periodBefore(kind, range, steps);
@@ -88,35 +87,6 @@ export function trendBars(
       // Work still in progress is not finished, so it is in no column, as in the report's own days.
       counts.none += day.sessions - day.passed - day.failed - (day.inProgress ?? 0);
     }
-    return { from, to, counts };
-  });
-}
-
-/** The calendar day of an instant in `timeZone`. */
-function dayIn(instant: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
-    new Date(instant),
-  );
-}
-
-/** The same stacks from Sessions already at hand, each counted on the day it completed. */
-export function sessionBars(
-  periods: readonly TrendPeriod[],
-  sessions: readonly WorkSessionRecord[],
-  timeZone: string,
-): TrendBar[] {
-  const kinds = new Map<string, keyof TrendCounts>([
-    [verificationStatus.passed.label, "passed"],
-    [partiallyVerifiedStatus.label, "partial"],
-    [verificationStatus.failed.label, "failed"],
-  ]);
-  const dated = sessions.map((session) => ({
-    date: dayIn(session.completedAt, timeZone),
-    kind: kinds.get(sessionVerificationVisual(session).label) ?? "none",
-  }));
-  return periods.map(({ from, to }) => {
-    const counts: TrendCounts = { passed: 0, partial: 0, failed: 0, none: 0 };
-    for (const { date, kind } of dated) if (date >= from && date <= to) counts[kind] += 1;
     return { from, to, counts };
   });
 }
