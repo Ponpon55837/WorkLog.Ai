@@ -1,7 +1,7 @@
 /*
  * What each draft saves: node measure-draft.mjs --work=<run.mjs work dir> --base=<sha> --head=<sha> --draft=<root>
  * <root> is a build of <head> with draft.patch applied. Variants base, head and the draft with one switch or all of them,
- * interleaved, on the data run.mjs made. Round 0 counts and keeps the resulting database, which is compared with head's.
+ * interleaved (--variants=, --only= and --runs= narrow or repeat them), on the data run.mjs made. Round 0 counts and keeps the resulting database, which is compared with head's.
  * Results: <work>/draft-results.jsonl, resumable.
  */
 import { execFileSync } from "node:child_process";
@@ -43,6 +43,14 @@ const IMPORTS = {
 const cases = new Map();
 for (const [name, input] of Object.entries(IMPORTS))
   cases.set(`import M full ${name} object`, { command: "import", ...input, args: { path: "object" } });
+// The one small import that was over the time limit; short enough for many repeats.
+cases.set("import M small fresh stream", {
+  command: "import",
+  target: "empty.sqlite",
+  bundle: "small.json",
+  strategy: "merge",
+  args: { path: "stream" },
+});
 for (const kind of ["finalize", "item", "knowledge"])
   cases.set(`writes M ${kind}`, { command: "writes", target: "upgraded.sqlite", args: { kind, n: 1000 } });
 
@@ -132,7 +140,8 @@ const started = new Date().toISOString();
 
 for (const name of [...cases.keys()].filter((n) => only.test(n))) {
   // Everyday writes only change with the drafted triggers.
-  const labels = name.startsWith("writes") ? ["base", "head", "vv"] : Object.keys(VARIANTS);
+  const all = name.startsWith("writes") ? ["base", "head", "vv"] : Object.keys(VARIANTS);
+  const labels = option.variants ? all.filter((label) => option.variants.split(",").includes(label)) : all;
   let reference;
   for (let round = 0; round <= runs; round += 1) {
     const shift = round % labels.length;
