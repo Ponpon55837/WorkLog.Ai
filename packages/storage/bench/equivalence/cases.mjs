@@ -1398,7 +1398,12 @@ const coverageCases = [
     const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug }));
     // The base build says a cut by `truncated`.
     const cut = result.truncated ? 1 : partialOf(result);
-    return { ids: result.sessions.map((session) => session.id), facts: { truncated: cut } };
+    return {
+      ids: result.sessions.map((session) => session.id),
+      facts: { truncated: cut },
+      // The budget cuts the list from its end, and the page counts the Sessions that wait.
+      omitted: { "": { named: [], more: result.page.newSessionCount - result.sessions.length } },
+    };
   }),
   both("getKnowledgePageContext (review only)", 4, "set", knowledgePageTarget, (store, input) => {
     const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug, reviewOnly: true }));
