@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ProjectDataImportPreview } from "../../packages/core/src/index.js";
 import { carry, entryComputer, tick, type Answered, type EntryComputer } from "../helpers/entry-computer.js";
+import { choicesOf } from "../helpers/import-choices.js";
 
 const FIELDS = ["importedAt", "additions", "skipped", "conflicts", "updates", "keptLocal", "strategy", "changed"];
 
@@ -28,8 +30,10 @@ describe("the last imports of a computer (#575)", () => {
     await from.finalize("two");
     tick();
     const merge = { bundle: await from.file(), remap, strategy: "merge" };
-    const mixed = await to.person("POST", "/import", merge);
-    expect([mixed.additions.sessions, mixed.conflicts.sessions]).toEqual([1, 1]);
+    expect((await to.person("POST", "/import", merge)).code).toBe("import_choices_required");
+    const preview = (await to.person("POST", "/import/preview", merge)) as unknown as ProjectDataImportPreview;
+    const mixed = await to.person("POST", "/import", { ...merge, choices: choicesOf(preview, "undecided") });
+    expect([mixed.additions.sessions, mixed.taken]).toEqual([1, { file: 0, local: 0, undecided: 1 }]);
 
     const { items, hasOlder } = await listed(to);
     expect(hasOlder).toBe(false);
