@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ProjectDataExport } from "../../packages/core/src/index.js";
+import type { ProjectDataCounts, ProjectDataExport } from "../../packages/core/src/index.js";
 import { REFERENCES } from "../../packages/storage/src/deletion-record.js";
 import { FIELD_TARGETS } from "../../packages/storage/src/project-data-fields.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -82,6 +82,7 @@ const has = (on: Machine, table: string, id: string) =>
   on.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined;
 const cell = (on: Machine, table: string, column: string, id: string) =>
   on.db.prepare(`SELECT ${column} AS value FROM ${table} WHERE id = ?`).get(id)?.value;
+const sum = (counts: ProjectDataCounts) => Object.values(counts).reduce((total, count) => total + count, 0);
 const kept = (on: Machine) => on.db.prepare("SELECT tbl, id, col, value FROM cleared_refs ORDER BY 1, 2, 3").all();
 
 function deleteSession(on: Machine, sessionId: string): void {
@@ -124,8 +125,9 @@ describe("deletion record", () => {
     const refused = take(b, file);
     expect(refused.changed).toBe(false);
     expect(refused.selectedProjects.map(({ resolution }) => resolution)).toEqual(["conflict"]);
-    expect(refused.selectedProjects.map(({ deletedHere }) => deletedHere)).toEqual([true]);
-    expect(refused.conflicts).toMatchObject({ projects: 1, sessions: 1, knowledge: 1 });
+    const [{ deletedHere }] = refused.selectedProjects as [(typeof refused.selectedProjects)[number]];
+    expect(deletedHere).toMatchObject({ projects: 1, sessions: 1, knowledge: 1 });
+    expect([refused.deletedAlone, refused.conflictGroups]).toEqual([{}, []]);
     expect(has(b, "projects", hive.id)).toBe(false);
 
     const options = { bundle: file, strategy: "newer-wins", takeBack: [hive.id] } as const;
@@ -149,6 +151,64 @@ describe("deletion record", () => {
     b.store.deleteProject(hive.id, "hive");
     take(b, file, hive.id);
     expect([has(b, "sessions", gone), has(b, "sessions", stays)]).toEqual([false, true]);
+  });
+
+  it("tells what went with each project from what was deleted by itself, whichever is put back", () => {
+    const a = machine();
+    const b = machine();
+    const [hive, orchard] = [project(a, "hive"), project(a, "orchard")];
+    const gone = session(a, hive.root, "gone");
+    for (const [{ root }, key] of [
+      [hive, "stays"],
+      [orchard, "one"],
+      [orchard, "two"],
+    ] as const)
+      session(a, root, key);
+    const file = all(a);
+    const rows = sum(take(b, file).additions);
+    deleteSession(b, gone);
+    b.store.deleteProject(hive.id, "hive");
+    b.store.deleteProject(orchard.id, "orchard");
+
+    const choices = [[], [hive.id], [orchard.id], [hive.id, orchard.id]];
+    const previews = choices.map((takeBack) =>
+      b.store.previewProjectDataImport({ bundle: structuredClone(file), takeBack }),
+    );
+    const sessions = ({ selectedProjects }: (typeof previews)[number], { id }: { id: string }) =>
+      selectedProjects.find((item) => item.id === id)?.deletedHere?.sessions;
+    expect(previews.map((preview) => [sessions(preview, hive), sessions(preview, orchard)])).toEqual([
+      [1, 2],
+      [undefined, 2],
+      [1, undefined],
+      [undefined, undefined],
+    ]);
+    for (const { deletedAlone, selectedProjects, additions, conflicts } of previews) {
+      expect(deletedAlone).toEqual(previews[0]!.deletedAlone);
+      expect(deletedAlone.sessions).toBe(1);
+      expect(sum(conflicts)).toBe(0);
+      const withProjects = selectedProjects.reduce((total, { deletedHere = {} }) => total + sum(deletedHere), 0);
+      expect(sum(additions) + withProjects + sum(deletedAlone)).toBe(rows);
+    }
+  });
+
+  it("offers no project back for a row that another project's deletion took along", () => {
+    const a = machine();
+    const b = machine();
+    const [hive, orchard] = [project(a, "hive"), project(a, "orchard")];
+    session(a, hive.root, "one");
+    session(a, orchard.root, "two");
+    const file = all(a);
+    take(b, file);
+    b.store.deleteProject(orchard.id, "orchard");
+    const { id } = b.db.prepare("SELECT id FROM raw_snapshots WHERE project_id = ?").get(hive.id) as { id: string };
+    b.db.exec(`DELETE FROM raw_snapshots WHERE id = '${id}';
+      INSERT INTO deletion_record (tbl, id, with_project) VALUES ('raw_snapshots', '${id}', '${orchard.id}');`);
+
+    const { selectedProjects } = take(b, file);
+    expect(selectedProjects.find((item) => item.id === hive.id)).not.toHaveProperty("deletedHere");
+    expect(selectedProjects.find((item) => item.id === orchard.id)?.deletedHere?.raw_snapshots).toBe(2);
+    take(b, file, orchard.id);
+    expect(has(b, "raw_snapshots", id)).toBe(true);
   });
 
   it("keeps out at a second deletion only what was here then", () => {
@@ -272,10 +332,30 @@ describe("deletion record", () => {
     expect(cell(b, "sessions", "project_id", sessionId)).toBe(mine.id);
     b.store.deleteProject(mine.id, "apiary");
 
-    expect(again([]).selectedProjects.map(({ id, deletedHere }) => [id, deletedHere])).toEqual([[theirs.id, true]]);
+    expect(again([]).selectedProjects).toMatchObject([{ id: theirs.id, deletedHere: { projects: 1, sessions: 1 } }]);
     expect(has(b, "sessions", sessionId)).toBe(false);
     again([theirs.id]);
     expect(has(b, "sessions", sessionId)).toBe(true);
+  });
+
+  it("creates no project for one whose rows were deleted here under another id, until it is taken back", () => {
+    const a = machine();
+    const b = machine();
+    const theirs = project(a, "hive");
+    session(a, theirs.root, "one");
+    const mine = project(b, "apiary");
+    const remap = [{ from: theirs.root, to: mine.root }];
+    b.store.importProjectData({ bundle: all(a), remap: structuredClone(remap) });
+    b.store.deleteProject(mine.id, "apiary");
+    const later = session(a, theirs.root, "later");
+    const file = all(a);
+
+    const refused = take(b, file);
+    expect(refused).toMatchObject({ changed: false, additions: {}, selectedProjects: [{ resolution: "conflict" }] });
+    expect(b.store.listProjects()).toEqual([]);
+
+    expect(take(b, file, theirs.id).additions).toMatchObject({ projects: 1, sessions: 2 });
+    expect(has(b, "sessions", later)).toBe(true);
   });
 
   it("applies only the choice that was previewed", () => {
@@ -380,7 +460,7 @@ describe("deletion record", () => {
 
       expect(b.store.previewProjectDataImport({ bundle: structuredClone(file) })).toMatchObject({
         writesData: false,
-        selectedProjects: [{ id, deletedHere: true }],
+        selectedProjects: [{ id, deletedHere: { projects: 1 } }],
       });
       take(b, file);
       expect(has(b, "projects", id)).toBe(false);

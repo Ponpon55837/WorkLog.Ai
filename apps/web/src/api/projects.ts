@@ -1,6 +1,8 @@
 import type {
   DeleteProjectResult,
   DashboardSummary,
+  ImportDifferencesPage,
+  ImportDifferencesQuery,
   ProjectDeletionAuditRecord,
   ProjectRecord,
   ProjectListRecord,
@@ -39,6 +41,11 @@ export interface ProjectsApi {
     options: ProjectDataStagedImportOptions,
     signal?: AbortSignal,
   ): Promise<ProjectDataImportPreview>;
+  listImportDifferences(
+    stagingId: string,
+    query: ImportDifferencesQuery,
+    signal?: AbortSignal,
+  ): Promise<ImportDifferencesPage>;
   importStagedProjectDataImport(
     stagingId: string,
     options: ProjectDataStagedImportOptions,
@@ -104,6 +111,14 @@ export function createProjectsApi(client: ApiTransport): ProjectsApi {
       signal?: AbortSignal,
     ): Promise<ProjectDataImportPreview> {
       return client.write<ProjectDataImportPreview>(stagedPath(stagingId, "/preview"), "POST", options, signal);
+    },
+
+    listImportDifferences(
+      stagingId: string,
+      query: ImportDifferencesQuery,
+      signal?: AbortSignal,
+    ): Promise<ImportDifferencesPage> {
+      return client.write<ImportDifferencesPage>(stagedPath(stagingId, "/differences"), "POST", query, signal);
     },
 
     importStagedProjectDataImport(

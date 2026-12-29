@@ -79,9 +79,7 @@ export class Machine {
   public receive(bundle: ReturnType<Machine["file"]>): void {
     tick();
     const result = this.store.importProjectData({ bundle, strategy: "newer-wins" });
-    const refused = result.conflictDetails.filter(
-      ({ category }) => category !== "deleted" && category !== "dependency",
-    );
+    const refused = result.conflictDetails.filter(({ category }) => category !== "dependency");
     if (refused.length > 0) throw new Error(`Import conflicts: ${JSON.stringify(refused).slice(0, 400)}`);
   }
 

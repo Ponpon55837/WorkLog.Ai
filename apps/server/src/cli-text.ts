@@ -31,7 +31,6 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     unique: "唯一識別值",
     dependency: "依賴連帶",
     missing_parent: "匯入檔缺少上層資料",
-    deleted: "已在本機刪除",
   },
   "en-US": {
     path: "Path",
@@ -40,7 +39,6 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     unique: "Unique identifier",
     dependency: "Dependent data",
     missing_parent: "Parent data missing from the import file",
-    deleted: "Deleted on this machine",
   },
 };
 
@@ -249,10 +247,16 @@ The repair also updates the database, and this is not a place to update one: it 
       `Location: ${name} | exported path ${source} | applied path ${target} | ${status}`,
   },
   projectDeletedHere: {
-    "zh-TW": (name: string, id: string) =>
-      `「${name}」已在這台永久刪除，不會匯入。要放回來，請加上 --take-back ${id}；單獨刪除的紀錄不會一起回來。`,
-    "en-US": (name: string, id: string) =>
-      `“${name}” was permanently deleted here and is not imported. To put it back, add --take-back ${id}; records deleted by themselves stay out.`,
+    "zh-TW": (name: string, id: string, count: number) =>
+      `「${name}」已在這台永久刪除，${count} 筆不會匯入。要放回來，請加上 --take-back ${id}；單獨刪除的紀錄不會一起回來。`,
+    "en-US": (name: string, id: string, count: number) =>
+      `“${name}” was permanently deleted here; ${count} record(s) are not imported. To put it back, add --take-back ${id}; records deleted by themselves stay out.`,
+  },
+  deletedAlone: {
+    "zh-TW": (count: number, kinds: readonly string[]) =>
+      `單獨永久刪除的 ${count} 筆不會匯入，也不能放回：${kinds.join("、")}。`,
+    "en-US": (count: number, kinds: readonly string[]) =>
+      `${count} record(s) permanently deleted by themselves are not imported and cannot be put back: ${kinds.join(", ")}.`,
   },
   importCounts: {
     "zh-TW": (added: number, skipped: number, conflicts: number) =>

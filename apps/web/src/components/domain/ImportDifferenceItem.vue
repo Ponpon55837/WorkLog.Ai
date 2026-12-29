@@ -1,0 +1,165 @@
+<script setup lang="ts">
+import { computed, useId } from "vue";
+import type { ImportDifferenceRow, ImportSide } from "@work-intelligence/core";
+import { formatDate } from "../../utils/format";
+import { importDifferenceFieldLabels, projectDataTableLabels } from "../../utils/labels";
+import UiButton from "../ui/UiButton.vue";
+import UiLabel from "../ui/UiLabel.vue";
+import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
+import ImportDifferenceField from "./ImportDifferenceField.vue";
+import { t } from "../../i18n";
+
+/** One record that differs on each side: what differs, and which copy the import takes. */
+const props = defineProps<{
+  row: ImportDifferenceRow;
+  projectName: string;
+  side: ImportSide | "undecided";
+  /** Chosen by the user on this row, not by time or for all. */
+  picked: boolean;
+  disabled: boolean;
+}>();
+const emit = defineEmits<{ choose: [side: ImportSide] }>();
+const open = defineModel<boolean>("open", { required: true });
+
+const panelId = useId();
+
+const sides = computed((): Array<{ value: ImportSide | "undecided"; label: string }> => [
+  { value: "local", label: t("importDifferences.local") },
+  { value: "file", label: t("importDifferences.file") },
+]);
+const facts = computed(() => [
+  props.projectName,
+  props.row.origin === "both_changed"
+    ? t("importDifferences.origin.bothChanged")
+    : t("importDifferences.origin.orderUnknown"),
+]);
+const times = computed(() => [
+  changedAt("local", props.row.localChangedAt),
+  changedAt("file", props.row.fileChangedAt),
+]);
+const standing = computed(() => {
+  if (props.side === "undecided") return t("importDifferences.why.undecided");
+  return props.picked ? t("importDifferences.why.picked") : "";
+});
+const fieldNames = computed(() =>
+  props.row.fields.map(({ field }) => importDifferenceFieldLabels[field]).join(t("common.listSeparator")),
+);
+
+function changedAt(side: ImportSide, at: string | null): string {
+  const time = at ? formatDate(at) : t("importDifferences.timeUnknown");
+  const mark = props.row.newer === side ? t("importDifferences.newerMark") : "";
+  return `${t("importDifferences.changedAt", { side: t(`importDifferences.${side}`), time })}${mark}`;
+}
+</script>
+
+<template>
+  <article class="import-difference" data-testid="import-difference">
+    <div class="import-difference__text">
+      <div class="import-difference__title">
+        <UiLabel>{{ projectDataTableLabels[row.table] }}</UiLabel>
+        <span class="import-difference__name">{{ row.name }}</span>
+      </div>
+      <span class="import-difference__meta">{{ facts.join(" · ") }}</span>
+      <span class="import-difference__meta import-difference__times">
+        <span v-for="time in times" :key="time">{{ time }}</span>
+      </span>
+      <span class="import-difference__meta">
+        {{ t("importDifferences.differsIn", { fields: fieldNames }) }}
+        <UiButton
+          variant="link"
+          size="sm"
+          :aria-expanded="open"
+          :aria-controls="open ? panelId : undefined"
+          :aria-label="t('importDifferences.showDifferenceOf', { name: row.name })"
+          @click="open = !open"
+          >{{ open ? t("importDifferences.hideDifference") : t("importDifferences.showDifference") }}</UiButton
+        >
+      </span>
+    </div>
+    <fieldset class="import-difference__choice" :disabled="disabled">
+      <UiSegmentedControl
+        size="sm"
+        :model-value="side"
+        :options="sides"
+        :label="t('importDifferences.chooseFor', { name: row.name })"
+        @update:model-value="$event !== 'undecided' && emit('choose', $event)"
+      />
+      <span class="import-difference__meta">{{ standing }}</span>
+    </fieldset>
+    <div v-if="open" :id="panelId" class="import-difference__fields">
+      <ImportDifferenceField v-for="entry in row.fields" :key="entry.field" :entry="entry" :side="side" />
+    </div>
+  </article>
+</template>
+
+<style scoped>
+.import-difference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.import-difference__text {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.import-difference__title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.import-difference__title > :first-child {
+  flex: none;
+}
+
+.import-difference__name {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.import-difference__meta {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.import-difference__times {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+}
+
+.import-difference__choice {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.import-difference__fields {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-3);
+}
+
+@media (max-width: 639px) {
+  .import-difference {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-difference__choice {
+    justify-items: start;
+  }
+}
+</style>

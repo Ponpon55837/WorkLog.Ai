@@ -465,7 +465,10 @@ describe("database maintenance CLI", () => {
     const messages = { log: [] as string[], error: [] as string[] };
     const deps = dependencies(destination, root, messages, async () => true);
     expect(await runDatabaseCli(["import", "portable.json", "--dry-run"], deps)).toBe(0);
-    expect(messages.log.join("\n")).toContain(`--take-back ${project.id}`);
+    const left = destination.previewProjectDataImport({ bundle }).selectedProjects[0]?.deletedHere ?? {};
+    const count = Object.values(left).reduce((total, rows) => total + rows, 0);
+    expect(messages.log.join("\n")).toContain(`${count} 筆不會匯入。要放回來，請加上 --take-back ${project.id}`);
+    expect(messages.log.join("\n")).toContain("衝突 0 筆");
     expect(await runDatabaseCli(["import", "portable.json", "--take-back", "no such project"], deps)).toBe(1);
     expect(destination.listProjects()).toEqual([]);
     expect(await runDatabaseCli(["import", "portable.json", "--take-back", project.name], deps)).toBe(0);

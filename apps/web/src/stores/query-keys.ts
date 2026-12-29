@@ -39,6 +39,7 @@ export const queryKeys = {
     dataExport: ["projects", "data-export"] as const,
     exportCounts: ["projects", "data-export", "counts"] as const,
     exportPreview: ["projects", "data-export", "preview"] as const,
+    importDifferences: ["projects", "import-differences"] as const,
     importHistory: ["import-history"] as const,
     metadataBackfillView: ["projects", "metadata-backfill-view"] as const,
     metadataBackfillPreview: ["projects", "metadata-backfill-preview"] as const,

@@ -164,6 +164,7 @@ function expectAgreement(result: ReturnType<typeof previewAndApply>): void {
   expect(result.applied.additions).toEqual(result.preview.additions);
   expect(result.applied.updates).toEqual(result.preview.updates);
   expect(result.applied.conflicts).toEqual(result.preview.conflicts);
+  expect(result.applied.deletedAlone).toEqual(result.preview.deletedAlone);
   expect(result.applied.conflictGroups).toEqual(result.preview.conflictGroups);
 }
 
@@ -184,23 +185,17 @@ describe("importing between two independent databases after a Session was perman
 
       expect(totalAdditions(result)).toBe(0);
       expect(preview.writesData).toBe(false);
-      expect(preview.conflicts).toMatchObject({
+      expect(preview.deletedAlone).toMatchObject({
         sessions: 1,
         session_decisions: 1,
         agent_review_request_items: 1,
         outstanding_items: 1,
+        outstanding_item_events: 1,
       });
-      expect(preview.conflicts.knowledge ?? 0).toBe(0);
-      expect(preview.conflicts.knowledge_candidates ?? 0).toBe(0);
-      expect(preview.conflicts.knowledge_pages ?? 0).toBe(0);
-      expect(preview.conflicts.outstanding_item_events ?? 0).toBe(1);
-      expect(preview.conflictGroups).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ table: "sessions", category: "deleted", count: 1, sampleIds: [sessionId] }),
-          expect.objectContaining({ table: "agent_review_request_items", category: "deleted" }),
-          expect.objectContaining({ table: "session_decisions", category: "deleted" }),
-        ]),
-      );
+      expect(preview.deletedAlone).not.toHaveProperty("knowledge");
+      expect(preview.deletedAlone).not.toHaveProperty("knowledge_candidates");
+      expect(preview.deletedAlone).not.toHaveProperty("knowledge_pages");
+      expect(preview.conflictGroups).toEqual([]);
       expectAgreement(result);
       expect(sessionIds(a)).toEqual([keptId]);
     },
@@ -219,9 +214,7 @@ describe("importing between two independent databases after a Session was perman
     const result = previewAndApply(a, exportFile(b, projectId, "newer-wins", "from-b"));
 
     expect(totalAdditions(result)).toBe(0);
-    expect(result.preview.conflictGroups).toEqual(
-      expect.arrayContaining([expect.objectContaining({ table: "sessions", category: "deleted" })]),
-    );
+    expect(result.preview.deletedAlone).toMatchObject({ sessions: 1 });
     expectAgreement(result);
     expect(sessionIds(a)).toEqual([keptId]);
   });
@@ -265,9 +258,8 @@ describe("importing between two independent databases after a Session was perman
 
     const result = previewAndApply(a, exportFile(b, projectId, "merge", "from-b"));
 
-    const eventConflicts = result.preview.conflictGroups.filter((group) => group.table === "outstanding_item_events");
-    expect(eventConflicts).toEqual([expect.objectContaining({ category: "deleted", count: 1 })]);
-    expect(eventConflicts[0]?.sampleIds).not.toContain("actor-event");
+    // The Session's own event alone: the one it acted in belongs to another item.
+    expect(result.preview.deletedAlone.outstanding_item_events).toBe(1);
     expect(result.preview.skipped.outstanding_item_events).toBeGreaterThan(0);
     expectAgreement(result);
   });
@@ -280,7 +272,7 @@ describe("importing between two independent databases after a Session was perman
     const result = previewAndApply(a, exportFile(b, projectId, "merge", "from-b"));
 
     expect(result.preview.additions.sessions).toBe(1);
-    expect(result.preview.conflicts.sessions).toBe(1);
+    expect(result.preview.deletedAlone.sessions).toBe(1);
     expectAgreement(result);
     expect(sessionIds(a)).toEqual([keptId, otherId].sort());
   });
@@ -292,7 +284,7 @@ describe("importing between two independent databases after a Session was perman
     const result = previewAndApply(a, exportFile(b, projectId, "merge", "from-b"));
 
     expect(result.preview.additions.sessions).toBe(1);
-    expect(result.preview.conflictGroups.filter((group) => group.category === "deleted")).toEqual([]);
+    expect(result.preview.deletedAlone).toEqual({});
     expectAgreement(result);
     expect(sessionIds(a)).toEqual([sessionId, keptId, otherId].sort());
   });
@@ -307,7 +299,7 @@ describe("importing between two independent databases after a Session was perman
 
     const result = previewAndApply(a, exportFile(b, projectId, "merge", "from-b"));
 
-    expect(result.preview.conflictGroups.filter((group) => group.category === "deleted")).toEqual([]);
+    expect(result.preview.deletedAlone).toEqual({});
     expect(result.preview.writesData).toBe(false);
     expectAgreement(result);
     expect(sessionIds(a)).toContain(sessionId);
