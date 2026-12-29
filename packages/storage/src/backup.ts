@@ -1066,22 +1066,21 @@ export function backupDatabaseBeforeMigration(
     discardStaged(staged);
     throw error;
   }
-  if (same !== undefined) return reusedMigrationBackup(databasePath, directory, same, options, lineage);
+  const upgrade = { databasePath, directory, schemaVersion, lineage };
+  if (same !== undefined) return reusedMigrationBackup(upgrade, same, options);
   const prefix = migrationFilePrefix(schemaVersion);
   const written = writeBackupFile(db, databasePath, { ...options, kind: "manual", staged }, prefix, "migration");
   return {
     ...pendingBackup(databasePath, written),
-    isSpare: () => hasEnoughOthers({ databasePath, directory, schemaVersion, lineage }, basename(written.target)),
+    isSpare: () => hasEnoughOthers(upgrade, basename(written.target)),
   };
 }
 
 /** The backup `fileName`, found to be the one this attempt needs: it stays, and the others are ranked beside it. */
 function reusedMigrationBackup(
-  databasePath: string,
-  directory: string,
+  { databasePath, directory, lineage }: BackedUpUpgrade,
   fileName: string,
   options: BackupRetentionOptions,
-  lineage: string | null,
 ): MigrationBackup {
   const target = join(directory, fileName);
   const room = MIGRATION_BACKUP_KEEP - 1;

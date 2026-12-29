@@ -1062,6 +1062,60 @@ export class KnowledgeService {
     if (confirmed.review) next.review = confirmed.review;
   }
 
+  /**
+   * Restoring a replaced item would leave two active versions of one rule. Asked under the write lock, because the
+   * successor may have been recorded since the caller last looked.
+   */
+  private restoreRefused(row: KnowledgeRow, input: UpdateKnowledgeInput): UpdateKnowledgeResult | undefined {
+    if (input.status !== "active" || row.status === "active") return undefined;
+    const successor = this.successorInForce(row.id, row.project_id);
+    if (!successor) return undefined;
+    return {
+      outcome: "rejected",
+      reason: "superseded_by_active",
+      knowledgeId: row.id,
+      successorId: successor.id,
+    };
+  }
+
+  /** Writes what an update leaves behind: the confirmation it carries, its audit entry and the verdict it was. */
+  private auditEdited(
+    input: UpdateKnowledgeInput,
+    judged: JudgedWrite,
+    edit: {
+      current: KnowledgeRecord;
+      /** `current` as the audit stores it: masked. */
+      before: KnowledgeRecord;
+      next: KnowledgeRecord;
+      changedFields: string[];
+      updatedAt: string;
+    },
+  ): void {
+    const { current, before, next, changedFields, updatedAt } = edit;
+    const id = judged.verdictId ?? randomUUID();
+    const confirmed: string[] = [];
+    if (input.confirm) {
+      this.confirmEdited(next, id, updatedAt);
+      confirmed.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
+    }
+    this.insertKnowledgeAudit({
+      id,
+      knowledge: next,
+      before,
+      action: actionOf(current, next),
+      changedFields: [...changedFields, ...confirmed],
+      occurredAt: updatedAt,
+    });
+    this.recordVerdictOf(judged, {
+      projectId: next.projectId,
+      knowledgeId: next.id,
+      verdict: input.confirm ? "confirm" : "archive",
+      seen: input.review?.seen,
+      reason: input.review && redactText(input.review.reason.trim()).value,
+      at: updatedAt,
+    });
+  }
+
   /** Archives again what a restored record replaced; how many conventions that ends. */
   private archiveReplaced(current: KnowledgeRecord, next: KnowledgeRecord, updatedAt: string): number {
     if (current.status === "active" || next.status !== "active") return 0;
@@ -1086,19 +1140,8 @@ export class KnowledgeService {
         return { outcome: "not_found", knowledgeId: input.knowledgeId };
       }
 
-      // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
-      // because the successor may have been recorded since the caller last looked.
-      if (input.status === "active" && row.status !== "active") {
-        const successor = this.successorInForce(input.knowledgeId, project.id);
-        if (successor) {
-          return {
-            outcome: "rejected",
-            reason: "superseded_by_active",
-            knowledgeId: input.knowledgeId,
-            successorId: successor.id,
-          };
-        }
-      }
+      const refused = this.restoreRefused(row, input);
+      if (refused) return refused;
 
       const current = toKnowledge(row);
       const updatedAt = nowIso();
@@ -1115,27 +1158,7 @@ export class KnowledgeService {
 
       this.storeEdited(next);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      const auditId = judged.verdictId ?? randomUUID();
-      if (input.confirm) {
-        this.confirmEdited(next, auditId, updatedAt);
-        changedFields.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
-      }
-      this.insertKnowledgeAudit({
-        id: auditId,
-        knowledge: next,
-        before: cleanCurrent,
-        action: actionOf(current, next),
-        changedFields,
-        occurredAt: updatedAt,
-      });
-      this.recordVerdictOf(judged, {
-        projectId: project.id,
-        knowledgeId: next.id,
-        verdict: input.confirm ? "confirm" : "archive",
-        seen: input.review?.seen,
-        reason: input.review && redactText(input.review.reason.trim()).value,
-        at: updatedAt,
-      });
+      this.auditEdited(input, judged, { current, before: cleanCurrent, next, changedFields, updatedAt });
       const predecessorConventions = this.archiveReplaced(current, next, updatedAt);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
