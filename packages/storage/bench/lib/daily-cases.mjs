@@ -452,6 +452,15 @@ export function dailyCases({ open, projectRoot, settle }) {
         text.outcome,
       ];
     },
+    "daily: what a period did to Knowledge": () => {
+      record("counted-again", { supersedesId: record("counted") });
+      const date = new Date().toISOString().slice(0, 10);
+      const report = store.getReport({ period: "month", date, projectId, language: "zh-TW", knowledgeCounts: true });
+      const { knowledge } = expectOutcome(report, "report");
+      if (!knowledge?.created || !knowledge.revised)
+        throw new Error(`Expected Knowledge added and revised: ${JSON.stringify(knowledge)}`);
+      return knowledge;
+    },
   };
 
   return {

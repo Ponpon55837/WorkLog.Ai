@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { hookResponseForUnsupportedNode as gate } from "../../plugins/work-intelligence/scripts/node-range.mjs";
+import { hookResponseForUnsupportedNode as gate } from "../../scripts/entry/node-range.mjs";
 
 const RANGE = (
   JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { engines: { node: string } }

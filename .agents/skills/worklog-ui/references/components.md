@@ -2,13 +2,15 @@
 
 Location: `apps/web/src/components/ui/` (generic, `Ui*`), `components/layout/` (shell), `components/domain/` (Work Intelligence specific). Props, slots and emits are in the source (read the component's `defineProps`) and every component is browsable in the dev-only `/__ui` route (`views/UiShowcaseView.vue`). This file keeps only what the source does not say: which component to pick, and rules that span components.
 
-**Prop naming:** the accessible name of a control is the `label` prop. The exceptions are `UiActionMenu` and `ProjectFilterMenu`, which take an optional `ariaLabel` (see `worklog-web-code-style` §2). Two-way state uses `v-model` (`defineModel`).
+**Prop naming:** the accessible name of a control is the `label` prop. The exceptions are `UiActionMenu`, which takes an optional `ariaLabel` (see `worklog-web-code-style` §2). Two-way state uses `v-model` (`defineModel`).
 
 ## Which component
 
 - One component per concept: `UiDateRangeMenu` is the only date-range picker, `UiPagination` the only pagination, `UiFilterChips` the active-filter pills, `StatusLabel` plus `utils/status.ts` the only status label.
-- Buttons: `UiButton` for text actions, `UiIconButton` for icon-only ones. `variant="link"` is the inline text link that runs a command; never hand-roll a link-styled `<button>`.
-- `UiSelect` (native) for forms and toolbars, and anything e2e selects by label; `UiActionMenu` for filters and action menus; `UiSegmentedControl` for a few exclusive options; `UiUnderlineNav` for tabs.
+- Buttons: `UiButton` for text actions, `UiIconButton` for icon-only ones. `variant="link"` is the inline text link that runs a command; never hand-roll a link-styled `<button>`. A loading button keeps the focus (`aria-disabled`, presses refused), so never add `disabled` just because it is loading. `UiStepButtons` is the previous/next pair.
+- `UiSelect` (native) for forms, toolbars and list filters (`ProjectFilterSelect` for projects); `UiActionMenu` for menus that run an action; `UiSegmentedControl` for a few exclusive options, and for tabs when given `idPrefix`.
+- A page of columns is `Workbench` (list, reader, the reader's side). The reader's toolbar is `ReaderBar` for a list of chapters and `ReaderFrame` for one record of a list; both end in `ReaderFullButton` (F). A management section is `ManagePage`. A record's facts (`RecordFacts`) stand in the reader's side column where there is room and after the text where there is not. What a record leads to (Knowledge, pages, linked work) is `RelationTree`, filled by `useSessionRelations`.
+- The eight main screens are held to the agreed file by `tests/e2e/agreed-text.spec.ts`, text by text. A difference that is meant is one entry with its reason in `tests/e2e/agreed/rulings.mjs`; the agreed file and the tolerance are never edited to make it pass.
 - `UiField` wraps one control. Pass `group` around a SegmentedControl or other button set: it renders a labelled `role="group"` instead of a `<label>`, which would name only the first button.
 - `UiSelectionBar` is the select-all row for bulk actions. Pair it with `useRowSelection` (selection state) and `useFocusRestore` (focus after rows leave the list).
 - Charts: use `UiStackedBarChart` instead of `UiBarChart` whenever series must share one scale. Meter and chart tones are the status tones plus `diagram-5` / `diagram-6`, which are categorical, never status.

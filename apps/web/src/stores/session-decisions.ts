@@ -88,6 +88,12 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
   const pendingCount = computed(() =>
     listQuery.data.value?.outcome === "session_decisions" ? listQuery.data.value.pendingCount : 0,
   );
+  /** The list answers with its newest `MAX_LISTED_DECISIONS` and nothing reads one by its id: more may be waiting. */
+  const decisionsPartial = computed(
+    () =>
+      decisions.value.length >= MAX_LISTED_DECISIONS &&
+      (status.value === "agent_reviewed" || pendingCount.value > decisions.value.length),
+  );
   const decisionsLoading = computed(() => listQuery.isLoading.value);
   const decisionsLoaded = computed(() => listQuery.data.value !== undefined);
   const decisionsError = computed(() => {
@@ -138,6 +144,7 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
   return {
     decisions,
     pendingCount,
+    decisionsPartial,
     decisionsLoading,
     decisionsLoaded,
     decisionsError,

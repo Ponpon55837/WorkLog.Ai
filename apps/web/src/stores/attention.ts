@@ -15,7 +15,7 @@ import {
 } from "@work-intelligence/core";
 import { expectAnnouncedChange } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
-import { useCursorPages } from "../composables/useCursorPages";
+import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { remindersIn } from "../utils/attention";
 import { errorMessage } from "../utils/format";
@@ -81,7 +81,6 @@ export const useAttentionStore = defineStore("attention", () => {
       return { message: t(page.outcome === "skipped" ? "attention.scopeSkipped" : "attention.loadFailed") };
     },
     failureMessage: () => t("attention.loadFailed"),
-    keepPlace: true,
   });
   /** The first page shown: the one the pages after it were read from. */
   const result = computed(() => later.first.value ?? null);
@@ -97,7 +96,7 @@ export const useAttentionStore = defineStore("attention", () => {
     return requestedAt;
   });
   /** The rows shown: a reminder, or a group of them. */
-  const entries = computed(() => [...(result.value?.items ?? []), ...later.more.value]);
+  const entries = later.items;
   const shownCount = computed(() => remindersIn(entries.value));
   /** A kind any page read could not read is missing from the list, however complete the first page found it. */
   const groups = computed(() => {
@@ -171,6 +170,29 @@ export const useAttentionStore = defineStore("attention", () => {
   async function setPreference(input: UpdateAttentionPreference): Promise<void> {
     await preferenceMutation.mutateAsync(input);
   }
+  /**
+   * Snoozes the reminder that points at one record, found by reading on through its kind in its project, a list that
+   * groups nothing; false when no reminder is listed for it, as after it was snoozed or hidden.
+   */
+  async function snoozeSource(kind: AttentionKind, project: string, sourceId: string): Promise<boolean> {
+    let cursor: string | undefined;
+    do {
+      const page = await useApi().client.getAttention({ projectId: project, kind, cursor, limit: BATCH });
+      if (page.outcome === "skipped") return false;
+      if (page.outcome !== "attention") throw new Error(t("attention.loadFailed"));
+      const item = page.items.find(
+        (entry): entry is AttentionItem => !isAttentionItemGroup(entry) && entry.sourceId === sourceId,
+      );
+      if (item) {
+        const { sourceRevision, preference } = item;
+        const expectedRevision = preference?.revision ?? 0;
+        await setPreference({ projectId: project, kind, sourceId, sourceRevision, expectedRevision, action: "snooze" });
+        return true;
+      }
+      cursor = nextCursorOf(page.completeness);
+    } while (cursor);
+    return false;
+  }
   function setActive(value: boolean): void {
     active.value = value;
     // Read for the sidebar already, so showing the page asks again only for an answer that has grown old.
@@ -199,6 +221,7 @@ export const useAttentionStore = defineStore("attention", () => {
     view,
     saving,
     setPreference,
+    snoozeSource,
     result,
     entries,
     shownCount,

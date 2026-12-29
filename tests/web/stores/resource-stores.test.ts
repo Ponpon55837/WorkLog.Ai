@@ -166,11 +166,12 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
     if (knowledgeListMode === "error") return jsonResponse({ code: "service_unavailable", error: "unavailable" }, 503);
     const page = Number(url.searchParams.get("page") ?? 1);
     const pageSize = Number(url.searchParams.get("pageSize") ?? 10);
+    const total = url.searchParams.get("kind") ? 3 : pageSize === 1 ? 7 : 1;
     return {
       outcome: "knowledge",
       items: [{ id: "knowledge-1", title: "Pattern" }],
       projects: [],
-      pageInfo: { page, pageSize, total: 1, totalPages: 1 },
+      pageInfo: { page, pageSize, total, totalPages: 1 },
     };
   }
   if (url.pathname === "/api/knowledge/knowledge-1/history") {
@@ -360,15 +361,17 @@ describe("resource stores", () => {
     store.setKnowledgeListActive(true);
     await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBe(1));
     expect(baselineCalls()).toHaveLength(0);
-    expect(store.knowledgeBaselineTotal).toBeUndefined();
+    await vi.waitFor(() => expect(store.knowledgeTotals).toEqual({ total: 1 }));
 
     store.knowledgeKind = "gotcha";
     store.knowledgeStatus = "archived";
+    // Until both numbers of the new question are in, the pair of the rows still on show stays.
+    expect(store.knowledgeTotals).toEqual({ total: 1 });
     await vi.waitFor(() => expect(baselineCalls()).toHaveLength(1));
     const baseline = baselineCalls()[0]?.url.searchParams;
     expect(baseline?.get("status")).toBe("archived");
     expect(baseline?.get("kind")).toBeNull();
-    await vi.waitFor(() => expect(store.knowledgeBaselineTotal).toBeDefined());
+    await vi.waitFor(() => expect(store.knowledgeTotals).toEqual({ total: 7, matched: 3 }));
   });
 
   it("loads backup records, creates a snapshot, and reports a localized load error", async () => {
@@ -513,6 +516,24 @@ describe("resource stores", () => {
     void useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
     expect((await loading)?.id).toBe("knowledge-1");
     expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2);
+  });
+
+  it("keeps the history on screen while it is read again in the background", async () => {
+    const store = useKnowledgeStore();
+    await store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
+    let answer = (): void => {};
+    harness.setResponder((request) =>
+      request.url.pathname === "/api/knowledge/knowledge-1/history"
+        ? new Promise((resolve) => (answer = () => resolve(resourceResponder(request))))
+        : resourceResponder(request),
+    );
+    const reread = useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
+    await vi.waitFor(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2));
+    // Loading would take the open sections away, and they would come back closed.
+    expect(store.knowledgeHistoryLoading).toBe(false);
+    expect(store.knowledgeHistory).toHaveLength(1);
+    answer();
+    await reread;
   });
 
   it("loads Knowledge, history, and candidates, then refreshes the active list after an edit", async () => {

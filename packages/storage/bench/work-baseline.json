@@ -2914,6 +2914,15 @@
       },
       "issue": "#659",
       "reason": "380650ed3 keeps the state of every page as it is written: a read after many writes also catches that projection up, slice by slice in short transactions of its own, and in exchange no list walks the project's Sessions to find what waits (+293 statements, +10,288 rows, +323,705 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+5,000 statements, +80,116 steps); a86109424 reads a record's project in the statement that reads the record (−5,000 statements, −5,000 rows, −20,000 steps); ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−2 statements, −2 rows, −20 steps); the segments the full-text index is left in follow the order in which its rows were written (01576ac60)"
+    },
+    {
+      "to": {
+        "bytes": 8455238,
+        "vmSteps": 3781765,
+        "lockVmSteps": 3612810
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (about 35 bytes less a Session), which the file hotspots of the Relations screen are counted from. SQL works the state out in 18 steps a Session, 90,000 for the 5,000 of this case, and JavaScript parses it no more; the statements, rows and writes are unchanged"
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -4743,6 +4752,13 @@
       },
       "issue": "#659",
       "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−6 statements, −2,507 rows, −142,940 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+11 statements, −2,444 rows, −74,628 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,015 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+1 statement, +5 rows, −3,590 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −297 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +265 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+1 statement, +21 rows, +354 steps); the statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+1 statement, +13 rows, +386 steps); the paths of a Session are counted by the path key all readers share (f46374f86) (−1 row, −334 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+2 statements, +2 rows, +24 steps); 1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +40 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
+    },
+    {
+      "to": {
+        "bytes": 128471
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for the one Session this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -6869,6 +6885,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 196,031 -> 20,500, executions 48 -> 50, rows 109 -> 111, bytes 13,084 -> 13,148. Moved by keeping every derived fact once: vmSteps 20,500 -> 19,827 (the file total is one stored row and no longer a sum over the files)."
+    },
+    {
+      "to": {
+        "bytes": 11576,
+        "vmSteps": 20405
+      },
+      "issue": "#659",
+      "reason": "The graph of the Relations screen shows a Session that passed with gaps as such: the state is worked out in SQL (578 steps) and only its name is read back, in place of the whole stored verification (1,572 bytes less); the statements and rows are unchanged"
     }
   ],
   "getGraph (with derived)": [
@@ -6947,6 +6971,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 196,031 -> 20,500, executions 48 -> 50, rows 109 -> 111, bytes 13,084 -> 13,148. Moved by keeping every derived fact once: vmSteps 20,500 -> 19,827 (the file total is one stored row and no longer a sum over the files)."
+    },
+    {
+      "to": {
+        "bytes": 11576,
+        "vmSteps": 20405
+      },
+      "issue": "#659",
+      "reason": "The graph of the Relations screen shows a Session that passed with gaps as such: the state is worked out in SQL (578 steps) and only its name is read back, in place of the whole stored verification (1,572 bytes less); the statements and rows are unchanged"
     }
   ],
   "getGraphPath (500 nodes)": [
@@ -7050,6 +7082,13 @@
       },
       "issue": "#659",
       "reason": "9867c9869 counts a path from path_stats and stops a count at the budget that is left, and 776ae3f51 reads each Session of a path once (+1 statement, +1 row, −9,049 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−5 statements, −6 rows, −775 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (+1 statement, +57 rows, +294 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+1 statement, +1 row, +26 steps)"
+    },
+    {
+      "to": {
+        "bytes": 7347
+      },
+      "issue": "#659",
+      "reason": "The path view of the Relations screen shows a Session that passed with gaps as such: the state is worked out in SQL and only its name is read back, in place of the whole stored verification (35 bytes less)"
     }
   ],
   "getTimeline (month)": [
@@ -7105,6 +7144,14 @@
       },
       "issue": "#659",
       "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−34,153 steps)"
+    },
+    {
+      "to": {
+        "bytes": 64766,
+        "result": "f06c781cf8ad4ef5d4e4cb9ae28902e6"
+      },
+      "issue": "#659",
+      "reason": "The timeline of the Relations screen has a segment for the Sessions still in progress: the answer has one more field, inProgress, on the days that have any, which is one number more in each row of the totals; the statements and rows are unchanged"
     }
   ],
   "getTimeline (year)": [
@@ -7160,6 +7207,15 @@
       },
       "issue": "#659",
       "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−57,279 steps)"
+    },
+    {
+      "to": {
+        "bytes": 92634,
+        "vmSteps": 225447,
+        "result": "2fac49e4e065c77972309c58b3f5ac2a"
+      },
+      "issue": "#659",
+      "reason": "The timeline of the Relations screen has a segment for the Sessions still in progress: the answer has one more field, inProgress, on the days that have any. It is one count more over the Sessions of the year (about 2 steps each) and one number more in each row of the totals; the statements and rows are unchanged"
     }
   ],
   "getActivity (year)": [
@@ -7225,6 +7281,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 3,206 -> 5,445, bytes 19,241 -> 19,006, executions 26 -> 25, rows 236 -> 216. Moved by keeping every derived fact once: vmSteps 5,445 -> 6,934, bytes 19,006 -> 17,124 (the ranked rows hold numbers and short keys, turned back into the project and the Session)."
+    },
+    {
+      "to": {
+        "bytes": 17878,
+        "vmSteps": 8782
+      },
+      "issue": "#659",
+      "reason": "The file hotspots of the Relations screen show beside each listed Session its verification (passed with gaps apart) and what it did to the file: two more columns in the one read of the shown Sessions (1,848 steps, 754 bytes). The counts of all time are unchanged, and so are the statements and rows"
     }
   ],
   "getHotspots (directories, month)": [
@@ -7266,6 +7330,15 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 104,635 -> 104,648. Moved by keeping every derived fact once: vmSteps 104,648 -> 117,351, bytes 24,045 -> 22,148 (the ranked rows hold numbers and short keys, turned back into the project and the Session)."
+    },
+    {
+      "to": {
+        "bytes": 23503,
+        "vmSteps": 124532,
+        "result": "c43135a9bcb07fa9a2b0b85fe61fc35a"
+      },
+      "issue": "#659",
+      "reason": "The file hotspots of the Relations screen show how many of a folder's Sessions passed and passed with gaps: the answer has two more fields an item, passedCount and partialCount, and a Session of the preview says partial for a pass with gaps. Each Session's state is read once for the range; the statements and rows are unchanged"
     }
   ],
   "getFileHistory (3 paths)": [
@@ -8503,6 +8576,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 196,031 -> 20,500, executions 48 -> 50, rows 109 -> 111, bytes 13,084 -> 13,148. Moved by keeping every derived fact once: vmSteps 20,500 -> 19,827 (the file total is one stored row and no longer a sum over the files)."
+    },
+    {
+      "to": {
+        "bytes": 11576,
+        "vmSteps": 20405
+      },
+      "issue": "#659",
+      "reason": "The graph of the Relations screen shows a Session that passed with gaps as such: the state is worked out in SQL (578 steps) and only its name is read back, in place of the whole stored verification (1,572 bytes less); the statements and rows are unchanged"
     }
   ],
   "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": [
@@ -8574,6 +8655,13 @@
       },
       "issue": "#659",
       "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +121 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−1 statement, −1 row, −19 steps)"
+    },
+    {
+      "to": {
+        "bytes": 2403
+      },
+      "issue": "#659",
+      "reason": "The graph of the Relations screen reads a Session's state by name, and the one Session of this page has no verification: not_supplied (12 bytes) comes back where NULL did"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": [
@@ -8623,6 +8711,13 @@
       },
       "issue": "#659",
       "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +2,713 steps)"
+    },
+    {
+      "to": {
+        "bytes": 108495
+      },
+      "issue": "#659",
+      "reason": "The graph of the Relations screen reads a Session's state by name, and the one Session of this page has no verification: not_supplied (12 bytes) comes back where NULL did"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": [
@@ -9770,6 +9865,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 787 -> 792. Moved by keeping every derived fact once: vmSteps 792 -> 1,042, bytes 4,611 -> 4,036 (the ranked rows hold numbers and short keys, turned back into the project and the Session)."
+    },
+    {
+      "to": {
+        "bytes": 4216,
+        "vmSteps": 1450
+      },
+      "issue": "#659",
+      "reason": "The Sessions of a file, opened from the file hotspots of the Relations screen, show their verification (passed with gaps apart) and what each did to the file: two more columns in the read of the page; the statements and rows are unchanged"
     }
   ],
   "searchKnowledgePages (words in page text)": [
@@ -9882,6 +9985,13 @@
       },
       "issue": "#659",
       "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+963 steps)"
+    },
+    {
+      "to": {
+        "result": "ecc0c4ec185347f1b6bee853eafe5d81"
+      },
+      "issue": "#659",
+      "reason": "The thread list of the History screen shows the verification of each thread's latest Session: the answer has one more field an item, latestVerificationStatus, and what a thread owes counts what that Session left unverified. The work is inside the band"
     }
   ],
   "getThread (30 Sessions)": [
@@ -9904,6 +10014,13 @@
       },
       "issue": "#659",
       "reason": "C43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+279 steps)"
+    },
+    {
+      "to": {
+        "result": "59754175ae6d0b698f9abde81aa2e984"
+      },
+      "issue": "#659",
+      "reason": "The thread view of the History screen shows the verification of the latest Session and what it left unverified: the answer has latestVerificationStatus on the thread, a member says partial for a pass with gaps, and the owed list can hold the kind gap. The work is inside the band"
     }
   ],
   "listThreadOwed (30 Sessions)": [
@@ -10038,6 +10155,13 @@
       },
       "issue": "#659",
       "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−3 statements, −2,894 rows, −153,006 steps); the finalize brings the path rows of its own files up to date in a short transaction right after its commit (de6d0de84, 63f9f2975), one row of session_paths and one of path_stats a file, so that the Knowledge it affects comes from stored rows and the next read finds nothing to catch up (+100 statements, +57 rows, +8,033 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, +1,006 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −309 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +253 steps); the paths of a Session are counted by the path key all readers share (f46374f86) (−340 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
+    },
+    {
+      "to": {
+        "bytes": 124527
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for the one Session this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "listKnowledgePagesByCursor (all projects)": [
@@ -10087,6 +10211,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: a Session is saved, linked, corrected, reviewed and voided and restored (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 37183
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for each of the 5 Sessions this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: evidence and diagrams": [
@@ -10125,6 +10256,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: Knowledge is recorded, replaced twice, applied, confirmed, archived and opened (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 43886
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for each of the 2 Sessions this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: Knowledge candidates": [
@@ -10144,6 +10282,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: a candidate request is read, answered, accepted and rejected (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 21822
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for the one Session this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: Agent review": [
@@ -10163,6 +10308,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: an Agent review is requested, submitted, listed and overturned (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 21859
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for the one Session this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: next steps and their cleanup": [
@@ -10208,6 +10360,13 @@
       },
       "issue": "#659",
       "reason": "Less work for the same answer: the dashboard summary no longer counts every event, which no screen shows (edade8c11), and a Knowledge page reads the changed files of a cited Session only where a page's basis is asked for (81527ed8e). Every value goes down. Accepted by the coordinating session under the user's standing decision of 2026-12-28 that improvements need no question"
+    },
+    {
+      "to": {
+        "bytes": 91561
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for each of the 4 Sessions this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: context of more Knowledge pages than it shows": [
@@ -10249,6 +10408,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: a report is requested, written, read, checked against a void and deleted (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 49783
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for the one Session this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: metadata backfill": [
@@ -10287,6 +10453,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: a reminder is put away and brought back (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 8398
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for the one Session this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: Session continued and read by an Agent": [
@@ -10306,6 +10479,13 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: a Session is continued and read by an Agent, and the read is recorded (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 25841
+      },
+      "issue": "#659",
+      "reason": "The path index takes a Session's state from the one SQL rule every screen uses, so that a pass with gaps is told apart in one place: it reads the state's name in place of the stored verification text (passed in place of {\"status\":\"passed\"}: 13 bytes less for each of the 4 Sessions this case indexes), which the file hotspots of the Relations screen are counted from"
     }
   ],
   "daily: projects and Sessions around a Session": [
@@ -10325,6 +10505,32 @@
       },
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: projects and the Sessions around a Session are read, linked and deleted (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    },
+    {
+      "to": {
+        "bytes": 83424
+      },
+      "issue": "#659",
+      "reason": "It reads the timeline, whose totals hold one number more a row for the Relations screen's segment of the Sessions still in progress (16 bytes)"
+    }
+  ],
+  "daily: what a period did to Knowledge": [
+    {
+      "to": {
+        "executions": 121,
+        "rows": 216,
+        "bytes": 25057,
+        "vmSteps": 19359,
+        "changes": 38,
+        "appliesToUnits": 2012,
+        "ftsSegments": 1,
+        "lockTransactions": 4,
+        "lockExecutions": 73,
+        "lockVmSteps": 6176,
+        "result": "061b4c4fb51ec7117591e91a69cf25a0"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the read behind the Knowledge numbers of the report's overview: what one project's period created and what it revised"
     }
   ],
   "listProjectDataCounts (each project's Sessions, Knowledge and pages)": [

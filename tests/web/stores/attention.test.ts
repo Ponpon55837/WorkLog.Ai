@@ -378,6 +378,14 @@ describe("attention view state", () => {
       expect(harness.count("/api/attention") - before).toBe(3);
     });
 
+    it("lets go of the rows of the filter before as soon as another is set", async () => {
+      listServer(["a", "b", "c"]);
+      const store = await shownInFull();
+      store.kind = "decision";
+      // A view that sets the filter and then reads the list in one go would act on a row that is not of it.
+      expect(store.entries).toEqual([]);
+    });
+
     it("starts from the first page for another filter", async () => {
       listServer(["a", "b", "c", "d", "e"]);
       const store = await shownInFull();

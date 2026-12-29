@@ -274,6 +274,7 @@ export const READ_PATHS_COVERAGE = {
   "daily: reminder hidden and shown again": { write: true },
   "daily: Session continued and read by an Agent": { write: true },
   "daily: projects and Sessions around a Session": { write: true },
+  "daily: what a period did to Knowledge": { write: true },
 };
 
 /**

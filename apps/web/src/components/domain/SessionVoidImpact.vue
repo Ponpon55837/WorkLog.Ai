@@ -29,7 +29,14 @@ function reportLocation(report: VoidImpactReport) {
     report.period === "custom" ? { from: report.rangeFrom, to: report.rangeTo } : { date: report.rangeFrom };
   return {
     name: "reports",
-    query: { period: report.period, ...range, ...(report.projectId ? { project: report.projectId } : {}) },
+    // Named, or a narrow screen shows the chapter list instead of the report.
+    params: { tab: "overview" },
+    query: {
+      period: report.period,
+      ...range,
+      ...(report.projectId ? { project: report.projectId } : {}),
+      report: report.id,
+    },
   };
 }
 </script>
@@ -96,6 +103,6 @@ function reportLocation(report: VoidImpactReport) {
 
 .void-impact__meta {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

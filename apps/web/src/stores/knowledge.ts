@@ -52,6 +52,8 @@ type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projec
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
 type KnowledgeHistoryList = "history" | "feedback";
 
+const STALE_LISTED = 50;
+
 export const useKnowledgeStore = defineStore("knowledge", () => {
   const queryCache = useQueryCache();
   const listEnabled = ref(false);
@@ -80,6 +82,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const candidateProjectRoot = ref<string | undefined>();
   const candidatesEnabled = ref(false);
   const candidatesQuietRefresh = ref(false);
+  const staleEnabled = ref(false);
+  const staleProjectId = ref("");
   const knowledgeNarrowed = computed(() =>
     Boolean(
       knowledgeQuery.value ||
@@ -111,6 +115,22 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     placeholderData: (previousData) => previousData,
     query: ({ signal }): Promise<KnowledgeSearchResult> =>
       useApi().client.searchKnowledge(knowledgeListScope(), signal),
+  });
+  /** Knowledge that may be out of date waits for a decision like a candidate does; the newest page of it. */
+  const staleQuery = useQuery<KnowledgeSearchResult>({
+    key: () => [...queryKeys.knowledge.list, "may-be-stale", staleProjectId.value],
+    enabled: staleEnabled,
+    query: ({ signal }): Promise<KnowledgeSearchResult> =>
+      useApi().client.searchKnowledge(
+        {
+          projectId: staleProjectId.value || undefined,
+          status: "active",
+          possiblyStale: true,
+          page: 1,
+          pageSize: STALE_LISTED,
+        },
+        signal,
+      ),
   });
   const conventionsQuery = useQuery<KnowledgeSearchResult>({
     key: () => queryKeys.knowledge.conventions,
@@ -256,7 +276,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     },
   });
 
-  const knowledgeListId = computed(() => JSON.stringify(knowledgeListScope()));
   const knowledgeItems = computed(() =>
     listQuery.data.value?.outcome === "knowledge" ? listQuery.data.value.items : [],
   );
@@ -265,12 +284,17 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       ? listQuery.data.value.pageInfo
       : { ...emptyPageInfo, pageSize: pageSizeToQuery(knowledgePageSize.value) },
   );
-  /** The status-scoped total with no other filter, shown beside the filtered count; undefined until it is known. */
-  const knowledgeBaselineTotal = computed(() =>
-    knowledgeNarrowed.value && baselineQuery.data.value?.outcome === "knowledge"
-      ? baselineQuery.data.value.pageInfo.total
-      : undefined,
-  );
+  /**
+   * How many records the list holds and, while a filter is on, how many of the status's records it leaves. The last
+   * known pair stays, like the rows do, until both numbers of the new question are known.
+   */
+  const knowledgeTotals = computed<{ total: number; matched?: number } | undefined>((previous) => {
+    if (listQuery.isPlaceholderData.value || listQuery.data.value?.outcome !== "knowledge") return previous;
+    const listed = listQuery.data.value.pageInfo.total;
+    if (!knowledgeNarrowed.value) return { total: listed };
+    const all = baselineQuery.data.value;
+    return all?.outcome === "knowledge" ? { total: all.pageInfo.total, matched: listed } : previous;
+  });
   const knowledgeLoading = computed(() => listQuery.isLoading.value);
   const knowledgeLoaded = computed(() => listQuery.data.value !== undefined);
   const knowledgeSkippedRecords = computed(() => {
@@ -286,6 +310,20 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     const result = listQuery.data.value;
     return result?.outcome === "skipped" ? result.reason : "";
   });
+  const staleKnowledge = computed(() =>
+    staleQuery.data.value?.outcome === "knowledge" ? staleQuery.data.value.items : [],
+  );
+  const staleKnowledgeTotal = computed(() =>
+    staleQuery.data.value?.outcome === "knowledge" ? staleQuery.data.value.pageInfo.total : 0,
+  );
+  const staleKnowledgeSettled = computed(() => staleQuery.data.value !== undefined || Boolean(staleQuery.error.value));
+  const staleKnowledgeError = computed(() =>
+    staleQuery.error.value ? errorMessage(staleQuery.error.value, t("knowledge.couldNotLoadKnowledge")) : "",
+  );
+  /** Why the possibly stale records may not all be listed yet. */
+  const staleKnowledgePending = computed<PendingReason | undefined>(() =>
+    staleQuery.data.value?.outcome === "knowledge" ? staleQuery.data.value.completeness?.reason : undefined,
+  );
   const conventionCounts = computed<Record<string, number>>(() => {
     const counts: Record<string, number> = {};
     const result = conventionsQuery.data.value;
@@ -321,7 +359,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const knowledgeFeedbackHasMore = computed(() => Boolean(historyFeedbackCursor.value));
   const knowledgeHistoryPageLoading = computed(() => historyPageLoading.value);
   const knowledgeHistoryPageError = computed(() => historyPageError.value);
-  const knowledgeHistoryLoading = computed(() => historyQuery.isLoading.value);
+  /** Only the first read: a background one must not take the sections away, or the ones a person opened close. */
+  const knowledgeHistoryLoading = computed(() => historyQuery.isLoading.value && historyQuery.data.value === undefined);
   const knowledgeHistoryError = computed(() => {
     if (historyQuery.error.value)
       return errorMessage(historyQuery.error.value, t("knowledge.couldNotLoadTheKnowledge"));
@@ -329,11 +368,9 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     if (result?.outcome === "skipped") return result.reason;
     return result?.outcome === "not_found" ? t("knowledge.knowledgeGone") : "";
   });
-  const candidates = computed<KnowledgeCandidate[]>(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates"
-      ? [...candidatesQuery.data.value.items, ...candidatePages.more.value]
-      : [],
-  );
+  /** The history could not be read, which says nothing about whether the record exists. */
+  const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
+  const candidates = candidatePages.items;
   /** Every pending candidate the list holds, beyond the pages loaded so far. */
   const candidateTotal = computed(() =>
     candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.total ?? 0) : 0,
@@ -398,6 +435,11 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   function setKnowledgeListActive(active: boolean): void {
     listEnabled.value = active;
     if (active) appliedKnowledgeQuery.value = knowledgeQuery.value.trim();
+  }
+
+  function setStaleKnowledgeActive(active: boolean, projectId = ""): void {
+    staleEnabled.value = active;
+    staleProjectId.value = projectId;
   }
 
   function setConventionsActive(active: boolean): void {
@@ -519,7 +561,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
 
   return {
     knowledgeItems,
-    knowledgeListId,
     knowledgePage,
     knowledgePageSize,
     knowledgePageInfo,
@@ -531,7 +572,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgePossiblyStale,
     knowledgeUnreported,
     conventionCounts,
-    knowledgeBaselineTotal,
+    knowledgeTotals,
     knowledgeLoading,
     knowledgeLoaded,
     knowledgeSkippedRecords,
@@ -540,6 +581,12 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     setKnowledgeListActive,
     setCandidatesActive,
     setConventionsActive,
+    staleKnowledge,
+    staleKnowledgeTotal,
+    staleKnowledgeSettled,
+    staleKnowledgeError,
+    staleKnowledgePending,
+    setStaleKnowledgeActive,
     loadKnowledge,
     retryKnowledge,
     updateKnowledge,
@@ -557,6 +604,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadMoreKnowledgeHistory,
     knowledgeHistoryLoading,
     knowledgeHistoryError,
+    knowledgeHistoryUnread,
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,

@@ -1004,8 +1004,7 @@ describe("pnpm doctor read-only checks", () => {
     expect(findings.find((finding) => finding.title === "Claude 全域 hook")).toMatchObject({
       severity: "ok",
       detail: expect.stringContaining("未設定 PreToolUse hook（保存前提示開始時間）"),
-      recommendation:
-        "執行 pnpm setup:agents，預覽後確認即可補上 PreToolUse hook（保存前提示開始時間），或更新 plugin。",
+      recommendation: "執行 pnpm setup:agents，預覽後確認即可補上 PreToolUse hook（保存前提示開始時間）。",
     });
     expect(findings.find((finding) => finding.title === "Codex 全域 hook")).toMatchObject({
       severity: "ok",
@@ -1166,41 +1165,6 @@ describe("pnpm doctor read-only checks", () => {
         claudeCompactionConfigured: true,
         claudeStartGuardConfigured: true,
       });
-    });
-
-    it("names what to delete from the Codex plugin duplicate by where the hook points", async () => {
-      const home = agentHome();
-      const shim = join(home.directory, "app", "bin", "work-intelligence-launcher");
-      const script = resolve(home.repositoryRoot, "apps/mcp/dist/codex-finalize-reminder.js");
-      mkdirSync(join(shim, ".."), { recursive: true });
-      writeFileSync(shim, "#!/bin/sh\n");
-      writeFileSync(script, "// fixture\n");
-      writeFileSync(
-        join(home.codexHomeDirectory, "config.toml"),
-        '[plugins."work-intelligence@fixture"]\nenabled = true\n',
-      );
-      const recommendationFor = async (command: string): Promise<string | undefined> => {
-        const handler = [{ type: "command", command }];
-        writeFileSync(
-          join(home.codexHomeDirectory, "hooks.json"),
-          JSON.stringify({
-            hooks: {
-              Stop: [{ hooks: handler }],
-              PostToolUse: [{ matcher: CODEX_POST_TOOL_USE_MATCHER, hooks: handler }],
-            },
-          }),
-        );
-        const findings = await collectDoctorFindings(home);
-        return findings.find((finding) => finding.title === "Codex plugin")?.recommendation;
-      };
-      const launcher = await recommendationFor(
-        commandForLauncherHook(shim, "codex-finalize-reminder", "codex", process.platform).command,
-      );
-      expect(launcher).toContain("指向桌面 App 啟動器");
-      expect(launcher).not.toContain("codex-finalize-reminder.js");
-      const checkout = await recommendationFor(commandForAgentHook(script, process.platform));
-      expect(checkout).toContain("指向 apps/mcp/dist/codex-finalize-reminder.js");
-      expect(checkout).not.toContain("啟動器");
     });
   });
 
@@ -1508,12 +1472,12 @@ describe("pnpm doctor read-only checks", () => {
       });
     });
 
-    it("counts the enabled Claude plugin as installed by the plugin", () => {
+    it("does not count a former plugin's enabled entry as a hook", () => {
       const home = agentHome();
       home.writeClaude({ enabledPlugins: { "work-intelligence@fixture": true } });
       expect(inspectAgentConnections(home.options).claudeCode).toMatchObject({
-        hook: "installed",
-        hookSource: "plugin",
+        hook: "missing",
+        hookSource: null,
       });
     });
 

@@ -1,5 +1,5 @@
 import type { ActivityDay } from "@work-intelligence/core";
-import { toDateInputValue } from "./format";
+import { mondayOf, toDateInputValue } from "./format";
 
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -28,10 +28,6 @@ const MIN_LABEL_GAP = 3;
 
 function addDays(value: Date, days: number): Date {
   return new Date(value.getFullYear(), value.getMonth(), value.getDate() + days);
-}
-
-function mondayOf(value: Date): Date {
-  return addDays(value, -((value.getDay() + 6) % 7));
 }
 
 export function activityRange(today: Date): { from: string; to: string } {

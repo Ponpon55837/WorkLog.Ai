@@ -21,3 +21,6 @@ tests/fixtures/release-export/*.json
 packages/storage/bench/path-search-baseline-*.json
 # Written by packages/storage/bench/call-sites.mjs --update, kept as it writes them.
 packages/storage/bench/call-sites/*.json
+
+# The agreed screens, kept as they were agreed.
+tests/fixtures/agreed/*.html

@@ -1,4 +1,4 @@
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 let language: DisplayLanguage | undefined;
 

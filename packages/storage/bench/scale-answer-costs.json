@@ -254,7 +254,7 @@
         "perRow": [
           {
             "fact": "changes",
-            "steps": 38
+            "steps": 43
           },
           {
             "fact": "leftOutChanges",
@@ -266,20 +266,20 @@
           },
           {
             "fact": "sessions",
-            "steps": 10
+            "steps": 18
           },
           {
             "fact": "files",
-            "steps": 23,
+            "steps": 26,
             "counted": "rows"
           },
           {
             "fact": "listedFiles",
-            "steps": 9
+            "steps": 12
           },
           {
             "fact": "rankChanges",
-            "steps": 4
+            "steps": 5
           },
           {
             "fact": "projects",
@@ -291,8 +291,8 @@
             "counted": "aggregatedRows"
           }
         ],
-        "fixedSteps": 38,
-        "reason": "A row per change of the range, sorted into a group per file, a seek per Session and per tracked project. The changes of a Session of over 20 files are read and left out. A file that enters a full list pushes one out (rankChanges). A file's Sessions are one list, whose changes the probe counts (listedChanges); they cost no step beside the change's own."
+        "fixedSteps": 42,
+        "reason": "A row per change of the range, sorted into a group per file, a seek per Session and per tracked project. The changes of a Session of over 20 files are read and left out. A file that enters a full list pushes one out (rankChanges). A file's Sessions are one list, whose changes the probe counts (listedChanges); they cost no step beside the change's own. The file hotspots of the Relations screen show how many of a file's Sessions passed and passed with gaps: each Session's state is read once (8 of its 18 steps), and 5 of a change's 43 steps and 3 of a file's 26 are the two counts."
       },
       {
         "statement": "newest Sessions of a listed file",
@@ -318,16 +318,16 @@
       },
       {
         "statement": "titles of the shown Sessions",
-        "match": ["SELECT s.id, s.walk_seq, s.project_id, s.title, s.completed_at FROM json_each(?) ids"],
+        "match": ["SELECT s.id, s.walk_seq, s.project_id, s.title, s.completed_at", "FROM json_each(?) ids"],
         "perRow": [
           {
             "fact": "previewedSessions",
-            "steps": 14,
+            "steps": 34,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 11,
-        "reason": "A seek per distinct Session the listed files show, at most 5 per listed file."
+        "fixedSteps": 19,
+        "reason": "A seek per distinct Session the listed files show, at most 5 per listed file. 20 of the 34 steps are its verification and what it did to the file, which the file hotspots of the Relations screen show beside its title."
       }
     ]
   },
@@ -1030,7 +1030,7 @@
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 31,
+            "steps": 33,
             "counted": "aggregatedRows"
           },
           {
@@ -1043,12 +1043,12 @@
           },
           {
             "fact": "dataDays",
-            "steps": 18,
+            "steps": 19,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 38,
-        "reason": "The timeline shows the exact number of Sessions of every day: 31 steps a Session are its index row, its day and its place in that day's group and in the total of its project; 14 a day of each project are the seek of that day; 18 a day with work are the row returned."
+        "fixedSteps": 40,
+        "reason": "The timeline shows the exact number of Sessions of every day: 33 steps a Session are its index row, its day and its place in that day's group and in the total of its project; 14 a day of each project are the seek of that day; 19 a day with work are the row returned. The timeline of the Relations screen has a segment for the Sessions still in progress: that count is 2 of the 33 steps, 1 of the 19 and 2 of the fixed ones."
       },
       {
         "statement": "Sessions of each project",
@@ -1323,7 +1323,7 @@
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 31,
+            "steps": 33,
             "counted": "aggregatedRows"
           },
           {
@@ -1336,12 +1336,12 @@
           },
           {
             "fact": "dataDays",
-            "steps": 18,
+            "steps": 19,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 38,
-        "reason": "The timeline shows the exact number of Sessions of every day: 31 steps a Session are its index row, its day and its place in that day's group and in the total of its project; 14 a day of each project are the seek of that day; 18 a day with work are the row returned."
+        "fixedSteps": 40,
+        "reason": "The timeline shows the exact number of Sessions of every day: 33 steps a Session are its index row, its day and its place in that day's group and in the total of its project; 14 a day of each project are the seek of that day; 19 a day with work are the row returned. The timeline of the Relations screen has a segment for the Sessions still in progress: that count is 2 of the 33 steps, 1 of the 19 and 2 of the fixed ones."
       },
       {
         "statement": "Sessions of each project",

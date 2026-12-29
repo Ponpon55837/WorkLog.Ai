@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from "vue";
-import { Search } from "lucide-vue-next";
+import { PhMagnifyingGlass } from "@phosphor-icons/vue";
 import { useSessionLinks } from "../../composables/useSessionLinks";
 import { formatRelative } from "../../utils/format";
 import { sessionLinkOptions } from "../../utils/labels";
@@ -49,7 +49,7 @@ onBeforeUnmount(() => window.clearTimeout(timer));
       <UiTextInput
         v-model="linkQuery"
         type="search"
-        :icon="Search"
+        :icon="PhMagnifyingGlass"
         :label="t('session.searchForASessionTo')"
         :placeholder="t('common.searchTitleSummaryOrEvent')"
         autofocus
@@ -122,11 +122,11 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 }
 
 .session-link__candidate:hover {
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
 }
 
 .session-link__candidate:has(input:checked) {
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .session-link__candidate input {
@@ -149,6 +149,6 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 
 .session-link__candidate-text span {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

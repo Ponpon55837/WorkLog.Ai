@@ -1,5 +1,5 @@
 import { classifyHostObservation } from "@work-intelligence/shared/agent-observations";
-export type AgentRegistrationSource = "desktop-managed" | "manual" | "plugin" | "mcpb" | "unknown";
+export type AgentRegistrationSource = "desktop-managed" | "manual" | "unknown";
 
 export type AgentHookTrust = "not-applicable" | "trusted" | "needs-trust";
 export type AgentRuntimeCompatibility = "compatible" | "incompatible" | "unknown";
@@ -56,8 +56,6 @@ export interface AgentStatus {
   readonly nextStep: AgentNextStep;
 }
 
-const EXTERNAL_SOURCES: ReadonlySet<AgentRegistrationSource> = new Set(["plugin", "mcpb", "manual"]);
-
 function hostObservation(facts: AgentStatusFacts): AgentResultLevels["hostObservation"] {
   return classifyHostObservation(facts.observation, facts.currentContractFingerprint);
 }
@@ -81,7 +79,7 @@ export function classifyAgentStatus(facts: AgentStatusFacts): AgentStatus {
   if (facts.conflict) return status("conflict", "resolve-conflict");
   if (facts.runtime === "incompatible") return status("runtime-incompatible", "fix-runtime");
 
-  const external = EXTERNAL_SOURCES.has(facts.source) || (facts.source === "unknown" && observation !== "none");
+  const external = facts.source === "manual" || (facts.source === "unknown" && observation !== "none");
   if (external) return status("externally-managed", observation === "stale" ? "reconnect-agent" : "none");
 
   if (!facts.configWritten) return status("not-configured", "set-up-agent");

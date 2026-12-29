@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { HotspotGroup, HotspotQuery, HotspotResult, PendingReason } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
@@ -9,6 +9,9 @@ import { useTodayStore } from "./today";
 import { t } from "../i18n";
 
 export type HotspotPeriod = "30" | "90" | "365" | "all";
+
+/** How long typing has to pause before the search is asked. */
+const SEARCH_WAIT_MS = 300;
 
 function periodStart(period: HotspotPeriod, today: string): string | undefined {
   if (period === "all") return undefined;
@@ -23,12 +26,16 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   const projectId = ref("");
   const groupBy = ref<HotspotGroup>("file");
   const period = ref<HotspotPeriod>("90");
+  const searchText = ref("");
+  const search = ref("");
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   function scope(): HotspotQuery {
     return {
       projectId: projectId.value || undefined,
       groupBy: groupBy.value,
       from: periodStart(period.value, todayStore.today),
+      q: search.value || undefined,
       limit: 50,
     };
   }
@@ -64,15 +71,31 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     enabled.value = active;
   }
 
+  /** Asked once typing pauses; emptying the box asks at once. */
+  function setSearch(value: string): void {
+    searchText.value = value;
+    clearTimeout(searchTimer);
+    if (!value.trim()) search.value = "";
+    else searchTimer = setTimeout(() => (search.value = value.trim()), SEARCH_WAIT_MS);
+  }
+
+  // The search needs a start date, which all of time does not have.
+  watch(period, (value) => {
+    if (value === "all") setSearch("");
+  });
+
   return {
     projectId,
     groupBy,
     period,
+    searchText,
+    search,
     hotspots,
     hotspotsPeriod,
     hotspotsPending,
     hotspotsLoading,
     hotspotsError,
     setActive,
+    setSearch,
   };
 });

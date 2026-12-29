@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { filterMenu } from "./helpers/filter-menu.js";
-import { LANGUAGE_NAMES, textIn, type Locale, type MessageKey } from "./helpers/i18n.js";
-import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
+import { navMenu } from "./helpers/nav.js";
+import { filterSelect } from "./helpers/filter-select.js";
+import { textIn, type Locale, type MessageKey } from "./helpers/i18n.js";
 
 // Unique per module load: a failed test restarts the worker and re-runs beforeAll against the same server, so fixed names would be seeded twice.
 const runId = randomUUID().slice(0, 8);
@@ -14,14 +14,16 @@ const projectName = `Accessibility States Orchard ${runId}`;
 const sessionTitle = `Accessibility states fictional pruning work ${runId}`;
 const knowledgeTitle = `Accessibility states fictional rule ${runId}`;
 const locales: readonly Locale[] = ["zh-TW", "en-US"];
+// Design change: the first page is headed by today's date ("今天，…"), not "工作總覽".
 const pages: ReadonlyArray<readonly [string, MessageKey]> = [
-  ["/dashboard", "nav.workOverview"],
+  ["/dashboard", "dashboard.todayHeading"],
   ["/sessions", "common.workHistory"],
-  ["/knowledge", "common.workKnowledge"],
-  ["/reports", "nav.workReports"],
+  ["/knowledge", "nav.knowledge"],
+  ["/reports", "nav.reports"],
   ["/graph", "nav.workGraph"],
   ["/projects", "common.project"],
-  ["/system-status", "nav.systemStatus"],
+  // Design change: the status page is titled with its conclusion; its first section names the page's content.
+  ["/system-status", "manage.currentState"],
 ];
 
 let root = "";
@@ -103,7 +105,9 @@ test("has no critical or serious axe violations on primary pages in English @acc
 
   for (const [path, heading] of pages) {
     await page.goto(path);
-    await expect(page.getByRole("heading", { name: textIn("en-US", heading) }).first()).toBeVisible();
+    // The heading's date is filled in, so only the words before it are matched there.
+    const name = textIn("en-US", heading).split("{date}")[0]!;
+    await expect(page.getByRole("heading", { name }).first()).toBeVisible();
     failures.push(...(await seriousViolations(page, `en-US ${path}`)));
   }
 
@@ -119,6 +123,7 @@ test("searches Sessions from a palette that mounts already open", async ({ page 
     await route.continue();
   });
   await page.goto("/dashboard");
+  await expect(page.locator(".workbench__find")).toBeVisible();
   await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();
   releaseOverlays();
   const palette = page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") });
@@ -142,6 +147,7 @@ for (const locale of locales) {
       // state made this test four whole-page scans long.
       const paletteScope = ".palette__backdrop";
       await page.goto("/dashboard");
+      await expect(page.locator(".workbench__find")).toBeVisible();
       const searchName = textIn(locale, "layout.searchSessionsKnowledgeOrJump");
       await page.getByRole("button", { name: searchName }).click();
       // Scoped to the palette dialog: the Sessions "per page" select is a combobox too.
@@ -169,9 +175,15 @@ for (const locale of locales) {
       page,
     }) => {
       await page.goto(`/sessions?session=${sessionId}`);
-      const panel = page.getByRole("dialog", { name: textIn(locale, "session.sessionDetails") });
+      // Beside the list on a wide screen, the panel is a region rather than a dialog.
+      const panel = page.getByRole("region", { name: textIn(locale, "session.sessionDetails") });
       await expect(panel).toBeVisible();
       await expect(panel.getByText(sessionTitle).first()).toBeVisible();
+      // The files are folded with their count; opened, so that the check covers the list too.
+      await panel
+        .locator("summary")
+        .filter({ hasText: textIn(locale, "session.sectionChangedFiles") })
+        .click();
       await expect(panel.getByText("src/irrigation/schedule.ts").first()).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} Session side panel`);
     });
@@ -195,8 +207,12 @@ for (const locale of locales) {
       await page.goto(`/knowledge/list?q=${encodeURIComponent(knowledgeTitle)}`);
       const row = page.getByTestId("knowledge-row").filter({ hasText: knowledgeTitle }).first();
       await expect(row).toBeVisible();
-      await row.getByRole("button", { name: textIn(locale, "knowledge.more") }).click();
-      await page.getByRole("menuitem", { name: textIn(locale, "knowledge.edit") }).click();
+      // Design change: a row opens the record beside the list, and editing is a button of its toolbar.
+      await row.getByRole("button").click();
+      await page
+        .getByTestId("knowledge-reader")
+        .getByRole("button", { name: textIn(locale, "knowledge.edit") })
+        .click();
       const dialog = page.getByRole("dialog", { name: textIn(locale, "knowledge.editKnowledge") });
       await expect(dialog).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} Knowledge editor dialog`);
@@ -208,12 +224,16 @@ for (const locale of locales) {
       page,
     }) => {
       await page.goto("/projects");
-      const list = page.getByRole("list", { name: textIn(locale, "projects.projectList") });
-      const trigger = list.getByRole("button", {
+      // Design change: a project's actions are in the reader, so the project is chosen from the list first.
+      await page
+        .getByRole("list", { name: textIn(locale, "projects.projectList") })
+        .getByRole("button", { name: projectName, exact: true })
+        .click();
+      const trigger = page.getByRole("button", {
         name: textIn(locale, "projects.permanentlyDelete", { name: projectName }),
         exact: true,
       });
-      await (await scrollVirtualListToRow(list, trigger)).click();
+      await trigger.click();
       const dialog = page.getByRole("dialog", { name: textIn(locale, "projects.permanentlyDeleteProjectData") });
       await expect(dialog).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} delete-project dialog`);
@@ -227,20 +247,25 @@ for (const locale of locales) {
       const actionMenuScope = '.ui-action-menu__panel, .ui-action-menu__trigger[aria-expanded="true"]';
       const dateMenuScope = '.ui-date-range__panel, .ui-date-range__trigger[aria-expanded="true"]';
       await page.goto("/dashboard");
-      await page.getByRole("banner").getByRole("button", { name: LANGUAGE_NAMES[locale] }).click();
-      await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} language menu`, actionMenuScope);
+      // The language menu left with the top bar; the Manage menu of the navigation is the one every page has.
+      await navMenu(page, locale, "nav.manage").click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await expectNoSeriousViolations(page, `${locale} manage menu`, actionMenuScope);
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("menuitemradio").first()).toBeHidden();
+      await expect(page.getByRole("menuitem").first()).toBeHidden();
 
       await page.goto("/sessions");
       const filters = page.getByRole("main");
-      await filterMenu(filters, textIn(locale, "common.project")).click();
-      await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Sessions project filter menu`, actionMenuScope);
+      const projectFilter = filterSelect(filters, textIn(locale, "common.project"));
+      await projectFilter.click();
+      // Only a browser with the styled list puts it in the page; elsewhere the system draws it, out of axe's reach.
+      if (await page.evaluate(() => CSS.supports("appearance", "base-select"))) {
+        await expect(projectFilter.locator("option").first()).toBeVisible();
+      }
+      await expectNoSeriousViolations(page, `${locale} Sessions project filter list`, ".ui-select");
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("menuitemradio").first()).toBeHidden();
 
+      await filters.getByRole("button", { name: textIn(locale, "sessions.moreFilters") }).click();
       await filters.locator('button[aria-haspopup="dialog"]').click();
       await expect(page.getByRole("button", { name: textIn(locale, "ui.previousMonth") })).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} Sessions date range menu`, dateMenuScope);
@@ -252,15 +277,16 @@ for (const locale of locales) {
       await expectNoSeriousViolations(page, `${locale} Reports date menu`, dateMenuScope);
     });
 
-    test(`has no critical or serious axe violations in the mobile sidebar drawer ${locale} @accessibility`, async ({
+    test(`has no critical or serious axe violations in the mobile bottom navigation ${locale} @accessibility`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/dashboard");
-      await page.getByRole("button", { name: textIn(locale, "layout.openMainMenu") }).click();
       const navigation = page.getByRole("navigation", { name: textIn(locale, "layout.mainMenu") });
       await expect(navigation).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} mobile sidebar drawer`);
+      await navMenu(page, locale, "nav.more").click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await expectNoSeriousViolations(page, `${locale} mobile bottom navigation`);
     });
   });
 }
@@ -271,6 +297,7 @@ for (const locale of locales) {
     // Never answered, so the palette stays in the searching state for the scan.
     await page.route("**/api/sessions?*q=*", () => undefined);
     await page.goto("/dashboard");
+    await expect(page.locator(".workbench__find")).toBeVisible();
     await page.getByRole("button", { name: textIn(locale, "layout.searchSessionsKnowledgeOrJump") }).click();
     const palette = page.getByRole("dialog", { name: textIn(locale, "common.searchOrJumpToA") });
     await palette.getByRole("combobox").fill("orchard");

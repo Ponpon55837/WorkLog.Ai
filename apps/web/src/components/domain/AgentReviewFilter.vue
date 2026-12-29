@@ -14,5 +14,5 @@ const options = computed(() => [
 </script>
 
 <template>
-  <UiSegmentedControl v-model="model" size="sm" :options="options" :label="t('knowledge.reviewFilterLabel')" />
+  <UiSegmentedControl v-model="model" :options="options" :label="t('knowledge.reviewFilterLabel')" />
 </template>

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
-import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 
 let base = "";
 let repository = "";
@@ -64,9 +63,21 @@ test.afterAll(() => {
   if (base) rmSync(base, { recursive: true, force: true });
 });
 
+/** Opens the project from the management list and returns the reader that holds its actions. */
 async function rowOf(page: Page, name: string): Promise<Locator> {
+  // On a phone an open project covers the list.
+  const back = page.getByRole("button", { name: tt("manage.list") });
+  if (await back.isVisible()) await back.click();
   const list = page.getByRole("list", { name: tt("projects.projectList") });
-  return scrollVirtualListToRow(list, list.getByTestId("project-row").filter({ hasText: name }));
+  await list.getByRole("button", { name, exact: true }).click();
+  const detail = page.getByTestId("project-detail");
+  await expect(detail.getByRole("heading", { level: 1, name })).toBeVisible();
+  return detail;
+}
+
+/** A save keeps the dialog busy until the list is read again, and a busy dialog ignores Esc. */
+async function expectSaved(dialog: Locator): Promise<void> {
+  await expect(dialog.getByRole("button", { name: tt("common.close"), exact: true }).last()).toBeEnabled();
 }
 
 async function openGitSource(page: Page, name: string): Promise<{ button: Locator; dialog: Locator }> {
@@ -142,6 +153,7 @@ for (const width of [1280, 375]) {
 
     await dialog.getByRole("button", { name: tt("projects.gitClearFolder") }).click();
     await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitStateNone"));
+    await expectSaved(dialog);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(button).toBeFocused();
@@ -161,6 +173,9 @@ test("a checkout project follows worktrees from the keyboard", async ({ page }) 
   await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitFollowOn"));
   await expect(follow).toBeChecked();
   await expect(follow).toBeFocused();
+  // "Not following" contains "following", so the status line above also passes before the save has finished.
+  await expect(dialog.getByTestId("git-source-status")).not.toContainText(tt("projects.gitFollowOff"));
+  await expectSaved(dialog);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect((await rowOf(page, names.own)).getByTestId("project-git-source")).toContainText(
@@ -240,6 +255,8 @@ test("a folder picked before the add project dialog closed is dropped", async ({
 });
 
 test("a project removed while its dialog is open does not reopen it when it comes back", async ({ page }) => {
+  // No news of other tests' writes, which would have the page read again as this one ends.
+  await page.route("**/api/events", () => undefined);
   await page.goto("/projects");
   const { dialog } = await openGitSource(page, names.own);
   let removed = true;
@@ -342,6 +359,8 @@ async function attentionColor(page: Page): Promise<string> {
 }
 
 test("a checkout that cannot be used is highlighted in the row and in the dialog", async ({ page }) => {
+  // No news of other tests' writes, which would have the page read again as this one ends.
+  await page.route("**/api/events", () => undefined);
   await page.route("**/api/projects", async (route) => {
     const response = await route.fetch();
     const list = (await response.json()) as { name: string; gitSource: object }[];

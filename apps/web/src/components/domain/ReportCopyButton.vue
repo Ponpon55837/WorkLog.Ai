@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Check, Copy, Download } from "lucide-vue-next";
+import { PhCheck, PhClipboardText, PhCopy, PhDotsThreeVertical, PhDownloadSimple } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
@@ -14,10 +16,8 @@ import { downloadText } from "../../utils/download";
 import { errorMessage } from "../../utils/format";
 import { locale, t } from "../../i18n";
 
-const props = withDefaults(
-  defineProps<{ summaryId?: string; revision?: number; disabled?: boolean; size?: "md" | "sm" }>(),
-  { size: "md" },
-);
+/** `menu` puts the copy in a kebab menu, for the toolbar action the agreed screen does not show. */
+const props = defineProps<{ summaryId?: string; revision?: number; disabled?: boolean; menu?: boolean }>();
 const presentation = useReportPresentationStore();
 const reports = useReportsStore();
 const { report, reportPeriod, reportDate, reportRange, reportProjectId, appliedEvidenceFilter, evidenceExportNote } =
@@ -103,7 +103,16 @@ watch(
 onBeforeUnmount(close);
 </script>
 <template>
-  <UiButton :size="size" :icon="Copy" :disabled="unavailable" @click="prepare">{{ title }}</UiButton>
+  <UiActionMenu
+    v-if="menu"
+    :label="t('reports.moreActions')"
+    :icon="PhDotsThreeVertical"
+    icon-only
+    align="end"
+    :items="[{ value: 'copy', label: title, icon: PhClipboardText, disabled: unavailable }]"
+    @select="prepare"
+  />
+  <UiIconButton v-else :icon="PhCopy" :label="title" :disabled="unavailable" @click="prepare" />
   <UiDialog :open="open" :title="title" :description="t('reportCopy.description')" size="lg" @close="close">
     <UiSkeleton v-if="loading" variant="text" :count="3" :label="t('reportCopy.loading')" />
     <UiFlash v-else-if="error" tone="danger"
@@ -125,10 +134,10 @@ onBeforeUnmount(close);
     </template>
     <template #footer>
       <UiButton @click="close">{{ t("common.cancel") }}</UiButton>
-      <UiButton v-if="content" :icon="Download" @click="downloadText(content, filename)">{{
+      <UiButton v-if="content" :icon="PhDownloadSimple" @click="downloadText(content, filename)">{{
         t("reports.downloadMarkdown")
       }}</UiButton>
-      <UiButton v-if="content" variant="primary" :icon="copied ? Check : Copy" :disabled="copying" @click="copy">{{
+      <UiButton v-if="content" variant="primary" :icon="copied ? PhCheck : PhCopy" :disabled="copying" @click="copy">{{
         t(copied ? "reportCopy.copied" : "ui.copy")
       }}</UiButton>
     </template>

@@ -31,6 +31,8 @@ export const useProjectsStore = defineStore("projects", () => {
   const dashboardEnabled = ref(false);
   const projectsEnabled = ref(false);
   const deletionAuditsEnabled = ref(false);
+  /** Kept until dismissed or the next deletion, so leaving the page does not lose it. */
+  const deletionNotice = ref<ProjectDeletionNotice | null>(null);
 
   const dashboardQuery = useQuery({
     key: queryKeys.dashboard.summary,
@@ -42,6 +44,29 @@ export const useProjectsStore = defineStore("projects", () => {
     enabled: projectsEnabled,
     query: ({ signal }) => useApi().client.listProjects(signal),
   });
+  const projects = computed(() => projectsQuery.data.value ?? []);
+  /** The project whose own page is open: its recorded work is counted while it is. */
+  const countedProjectId = ref("");
+  // Under the Session list prefix, so whatever adds or removes a Session counts again.
+  const projectSessionsQuery = useQuery({
+    key: () => [...queryKeys.sessions.list, "count", countedProjectId.value],
+    enabled: () => countedProjectId.value !== "",
+    query: ({ signal }) => useApi().client.listSessions({ projectId: countedProjectId.value, pageSize: 1 }, signal),
+  });
+  const projectSessionCount = computed(() => projectSessionsQuery.data.value?.pageInfo.total);
+  const countedProject = computed(() =>
+    projects.value.find((project) => project.id === countedProjectId.value && project.status === "tracked"),
+  );
+  const projectGapsQuery = useQuery({
+    key: () => [...queryKeys.sessions.list, "gaps", countedProjectId.value],
+    enabled: () => countedProject.value !== undefined,
+    query: ({ signal }) => useApi().client.previewMetadataBackfill(1, signal, countedProject.value?.rootPath),
+  });
+  /** How many of its Sessions miss their changed files or their verification. */
+  const projectGapCount = computed(() => {
+    const preview = projectGapsQuery.data.value;
+    return preview?.outcome === "backfill_preview" ? preview.totals.needsBackfill : undefined;
+  });
   const projectDeletionAuditsQuery = useQuery({
     key: queryKeys.projects.deletionAudits,
     enabled: deletionAuditsEnabled,
@@ -49,7 +74,6 @@ export const useProjectsStore = defineStore("projects", () => {
   });
 
   const dashboard = computed(() => dashboardQuery.data.value ?? emptyDashboard);
-  const projects = computed(() => projectsQuery.data.value ?? []);
   const dashboardLoaded = computed(() => dashboardQuery.data.value !== undefined);
   const projectsLoaded = computed(() => projectsQuery.data.value !== undefined);
   const initialDataReady = computed(() => dashboardLoaded.value && projectsLoaded.value);
@@ -328,17 +352,23 @@ export const useProjectsStore = defineStore("projects", () => {
     }
   }
 
+  function dismissDeletionNotice(): void {
+    deletionNotice.value = null;
+  }
+
   async function deleteProject(
     project: ProjectRecord,
     confirmationName: string,
   ): Promise<ProjectDeletionNotice | null> {
     const { showToast } = useToast();
+    deletionNotice.value = null;
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
       const { backupFileName, fileRewritten } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
-      showToast(withRewriteNote(message, fileRewritten), "success");
-      return { projectName: project.name, backupFileName, fileRewritten };
+      showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
+      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten };
+      return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");
       return null;
@@ -346,6 +376,9 @@ export const useProjectsStore = defineStore("projects", () => {
   }
 
   return {
+    countedProjectId,
+    projectSessionCount,
+    projectGapCount,
     dashboard,
     projects,
     dashboardLoaded,
@@ -370,5 +403,7 @@ export const useProjectsStore = defineStore("projects", () => {
     updateProjectLocation,
     updateProjectGitSource,
     deleteProject,
+    deletionNotice,
+    dismissDeletionNotice,
   };
 });

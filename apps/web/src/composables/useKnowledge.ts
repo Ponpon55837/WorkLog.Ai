@@ -234,9 +234,10 @@ async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus
   useToast().showToast(status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored"));
 }
 
-async function confirmKnowledge(item: KnowledgeRecord): Promise<void> {
-  if (!(await patchKnowledge(item, { confirm: true }))) return;
+async function confirmKnowledge(item: KnowledgeRecord): Promise<boolean> {
+  if (!(await patchKnowledge(item, { confirm: true }))) return false;
   useToast().showToast(t("knowledge.confirmedThatThisKnowledgeStill"));
+  return true;
 }
 
 async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean): Promise<void> {
@@ -260,21 +261,6 @@ async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean)
   } catch (error) {
     showToast(errorMessage(error, t("knowledge.couldNotUpdateConvention")));
   }
-}
-
-async function openKnowledgeHistory(item: KnowledgeRecord): Promise<void> {
-  const project = knowledgeProject(item);
-  if (!project) {
-    useToast().showToast(t("knowledge.knowledgeProjectNotFound"));
-    return;
-  }
-  useKnowledgeEditorStore().knowledgeHistoryItem = item;
-  await useKnowledgeStore().loadKnowledgeHistory(item.id, project.rootPath);
-}
-
-function closeKnowledgeHistory(): void {
-  useKnowledgeEditorStore().knowledgeHistoryItem = null;
-  useKnowledgeStore().closeKnowledgeHistory();
 }
 
 function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
@@ -315,7 +301,6 @@ export function useKnowledgeActions() {
     knowledgeEditorCreating,
     agentDecisionDraft,
     knowledgeEditorOpen,
-    knowledgeHistoryItem,
   } = storeToRefs(useKnowledgeEditorStore());
   return {
     setKnowledgeStatus,
@@ -333,12 +318,9 @@ export function useKnowledgeActions() {
     openAgentDecisionEditor,
     closeKnowledgeEditor,
     saveKnowledge,
-    knowledgeHistoryItem,
-    openKnowledgeHistory,
     confirmKnowledge,
     setKnowledgeConvention,
     openKnowledgeStaleSession,
-    closeKnowledgeHistory,
     knowledgeAuditFields,
   };
 }

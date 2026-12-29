@@ -54,9 +54,19 @@ function row(page: Page, text: string) {
   return page.getByTestId("agent-decision-item").filter({ hasText: text });
 }
 
+/** Design change: a row opens the decision beside the list, where its actions are. */
+async function open(page: Page, text: string) {
+  await row(page, text).getByRole("button").click();
+  const reader = page.getByTestId("agent-decision-reader");
+  await expect(reader).toContainText(text);
+  return reader;
+}
+
 function rejectDialog(page: Page, count: number) {
   return page.getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count }) });
 }
+
+const entriesTab = new RegExp(`^${tt("knowledge.entries")}`);
 
 test.describe("Agent decision review", () => {
   // The shared e2e database also feeds the Reports page, which lists only a few decisions.
@@ -78,15 +88,15 @@ test.describe("Agent decision review", () => {
   }) => {
     const fixture = await seed(request, 1);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
-    const item = row(page, fixture.texts[0]!);
+    const item = await open(page, fixture.texts[0]!);
     const confirm = item.getByRole("button", { name: tt("common.confirm") });
-    const reject = item.getByRole("button", { name: tt("knowledge.reject") });
+    const reject = item.getByRole("button", { name: tt("knowledge.overturnDecision") });
     await expect(confirm).toBeVisible();
 
     const background = (locator: typeof confirm) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(await background(confirm)).not.toBe(await background(reject));
-    await expect(item.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(0);
-
+    // Saving it as Knowledge is one button of the toolbar, and also in the menu with what else it can be done with.
+    await expect(item.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(1);
     await item.getByRole("button", { name: tt("knowledge.more") }).click();
     await expect(page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") })).toBeVisible();
   });
@@ -95,12 +105,15 @@ test.describe("Agent decision review", () => {
     const fixture = await seed(request, 2);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
     const first = row(page, fixture.texts[0]!);
-    await first.getByRole("button", { name: tt("common.confirm") }).click();
+    const reader = await open(page, fixture.texts[0]!);
+    await reader.getByRole("button", { name: tt("common.confirm") }).click();
 
     await expect(first).toHaveCount(0);
     await expect(page.getByText(tt("knowledge.agentAutonomousDecisionConfirmed"))).toBeVisible();
     await expect(page.getByRole("button", { name: tt("common.undo") })).toHaveCount(0);
-    await expect(row(page, fixture.texts[1]!).getByRole("button", { name: tt("common.confirm") })).toBeFocused();
+    // Design change: the next decision opens beside the list, with focus on its Confirm.
+    await expect(reader).toContainText(fixture.texts[1]!);
+    await expect(reader.getByRole("button", { name: tt("common.confirm") })).toBeFocused();
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("confirmed");
   });
 
@@ -108,17 +121,18 @@ test.describe("Agent decision review", () => {
     const fixture = await seed(request, 1);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
     const item = row(page, fixture.texts[0]!);
+    const reader = await open(page, fixture.texts[0]!);
 
-    await item.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await rejectDialog(page, 1)
       .getByRole("button", { name: tt("common.cancel") })
       .click();
     await expect(item).toBeVisible();
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("pending");
 
-    await item.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await rejectDialog(page, 1)
-      .getByRole("button", { name: tt("knowledge.reject") })
+      .getByRole("button", { name: tt("knowledge.overturnDecision") })
       .click();
     await expect(item).toHaveCount(0);
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("rejected");
@@ -131,7 +145,8 @@ test.describe("Agent decision review", () => {
     const fixture = await seed(request, 2);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
     const item = row(page, fixture.texts[0]!);
-    await item.getByRole("button", { name: tt("knowledge.reject") }).click();
+    const reader = await open(page, fixture.texts[0]!);
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     const dialog = rejectDialog(page, 1);
     await expect(dialog).toBeVisible();
 
@@ -145,7 +160,7 @@ test.describe("Agent decision review", () => {
     expect(confirmed.ok()).toBeTruthy();
     await expect(item).toHaveCount(0);
 
-    await dialog.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await dialog.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await expect(page.getByText(tt("knowledge.decisionNoLongerPending"))).toBeVisible();
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("confirmed");
   });
@@ -158,9 +173,9 @@ test.describe("Agent decision review", () => {
     const [reviewedId, focusedId] = await Promise.all(
       [0, 2].map(async (index) => (await items.nth(index).getAttribute("data-decision-id"))!),
     );
-    const confirm = page
-      .locator(`[data-decision-id="${focusedId}"]`)
-      .getByRole("button", { name: tt("common.confirm") });
+    // Design change: Confirm belongs to the decision open beside the list.
+    await page.locator(`[data-decision-id="${focusedId}"]`).getByRole("button").click();
+    const confirm = page.getByTestId("agent-decision-reader").getByRole("button", { name: tt("common.confirm") });
     await confirm.focus();
 
     const reviewed = await request.patch(`/api/session-decisions/${reviewedId}/review`, {
@@ -174,14 +189,14 @@ test.describe("Agent decision review", () => {
   test("keeps focus inside the list box when a batch empties it", async ({ page, request }) => {
     const fixture = await seed(request, 2);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
+    // Design change: selecting several is turned on first.
+    await page.getByRole("button", { name: tt("knowledge.batchSelect") }).click();
     await page.getByRole("checkbox", { name: tt("knowledge.selectAllDecisionsInList") }).check();
     await page.getByRole("button", { name: tt("knowledge.confirmSelected") }).click();
 
     await expect(page.getByText(tt("knowledge.noDecisionsToConfirm"))).toBeVisible();
     await expect
-      .poll(() =>
-        page.evaluate(() => document.activeElement?.closest("[data-testid='agent-decision-review']") !== null),
-      )
+      .poll(() => page.evaluate(() => document.activeElement?.closest("[data-testid='knowledge-pending']") !== null))
       .toBe(true);
   });
 
@@ -191,6 +206,8 @@ test.describe("Agent decision review", () => {
     await expect(row(page, fixture.texts[0]!)).toBeVisible();
     await expect(page.getByTestId("decision-batch-toolbar")).toHaveCount(0);
 
+    // Design change: selecting several is turned on first.
+    await page.getByRole("button", { name: tt("knowledge.batchSelect") }).click();
     await page.getByRole("checkbox", { name: tt("knowledge.selectAllDecisionsInList") }).check();
     const summary = page.getByTestId("decision-selection-summary");
     await expect(summary).toHaveText(tt("knowledge.decisionsSelected", { count: 5 }));
@@ -207,7 +224,7 @@ test.describe("Agent decision review", () => {
     await page.getByRole("checkbox", { name: tt("knowledge.selectDecision", { text: fixture.texts[4]! }) }).check();
     await page.getByRole("button", { name: tt("knowledge.rejectSelected") }).click();
     await rejectDialog(page, 1)
-      .getByRole("button", { name: tt("knowledge.reject") })
+      .getByRole("button", { name: tt("knowledge.overturnDecision") })
       .click();
     await expect(row(page, fixture.texts[4]!)).toHaveCount(0);
 
@@ -219,6 +236,8 @@ test.describe("Agent decision review", () => {
   test("leaves every decision pending when the batch reject question is declined", async ({ page, request }) => {
     const fixture = await seed(request, 3);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
+    // Design change: selecting several is turned on first.
+    await page.getByRole("button", { name: tt("knowledge.batchSelect") }).click();
     await page.getByRole("checkbox", { name: tt("knowledge.selectAllDecisionsInList") }).check();
     await page.getByRole("button", { name: tt("knowledge.rejectSelected") }).click();
     await rejectDialog(page, 3)
@@ -237,10 +256,11 @@ test.describe("Agent decision review", () => {
   }) => {
     const fixture = await seed(request, 1);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
-    await row(page, fixture.texts[0]!)
-      .getByRole("button", { name: tt("knowledge.more") })
+    await (
+      await open(page, fixture.texts[0]!)
+    )
+      .getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })
       .click();
-    await page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") }).click();
 
     const dialog = page.getByRole("dialog", { name: tt("knowledge.turnAgentDecisionIntoKnowledge") });
     await expect(dialog.getByLabel(tt("knowledge.title"))).toHaveValue("");
@@ -261,15 +281,12 @@ test.describe("Work knowledge entry", () => {
     await page.goto("/");
     await page.getByTestId("nav-knowledge").click();
 
-    await expect(page.getByRole("tab", { name: tt("knowledge.decisionsToConfirm") })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(page.getByRole("tab", { name: tt("knowledge.pendingTab") })).toHaveAttribute("aria-selected", "true");
     await expect(page).toHaveURL(/\/knowledge$/);
 
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page).toHaveURL(/\/knowledge\/list/);
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
   });
 
   test("sends an older bare /knowledge link with list filters to the Knowledge tab", async ({ page, request }) => {
@@ -277,7 +294,7 @@ test.describe("Work knowledge entry", () => {
     await page.goto("/knowledge?q=registry&kind=decision");
 
     await expect(page).toHaveURL(/\/knowledge\/list\?q=registry&kind=decision/);
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("searchbox", { name: tt("knowledge.searchKnowledge") })).toHaveValue("registry");
   });
 
@@ -287,7 +304,7 @@ test.describe("Work knowledge entry", () => {
     );
     await page.goto("/knowledge");
 
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
   });
 
   test("opens Knowledge when nothing waits for review", async ({ page }) => {
@@ -299,7 +316,7 @@ test.describe("Work knowledge entry", () => {
     );
     await page.goto("/knowledge");
 
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     await expect(page).toHaveURL(/\/knowledge$/);
   });
 

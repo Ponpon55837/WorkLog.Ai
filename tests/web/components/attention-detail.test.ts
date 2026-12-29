@@ -1,0 +1,107 @@
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { getActivePinia } from "pinia";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttentionItem } from "../../../packages/core/src/index.js";
+import AttentionReader from "../../../apps/web/src/components/domain/AttentionReader.vue";
+import { useAttentionDetailStore } from "../../../apps/web/src/stores/attention-detail.js";
+import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { createStoreHarness } from "../helpers/store-harness.js";
+import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+
+const RouterLinkStub = defineComponent({
+  props: { to: { type: Object, required: true } },
+  setup:
+    (props, { slots }) =>
+    () =>
+      h("a", { "data-to": JSON.stringify(props.to) }, slots.default?.()),
+});
+
+let harness: ReturnType<typeof createStoreHarness>;
+
+const pointer = (reason: "forked" | "stale"): AttentionItem => ({
+  id: "knowledge:k1",
+  kind: "knowledge",
+  sourceId: "k1",
+  projectId: "p1",
+  projectName: "Orchard",
+  title: "Retry three times",
+  reason,
+  count: 2,
+  updatedAt: "2026-11-01T00:00:00Z",
+  sourceRevision: "revision",
+  preference: { revision: 0, state: "visible" },
+  target: { kind: "knowledge", sourceId: "k1", projectId: "p1" },
+});
+
+async function read(item: AttentionItem, status: "active" | "archived"): Promise<string> {
+  harness.setResponder(({ url }) =>
+    url.pathname === "/api/projects"
+      ? [{ id: "p1", name: "Orchard", rootPath: "/work/orchard", status: "tracked" }]
+      : {
+          outcome: "knowledge_history",
+          knowledge: {
+            id: "k1",
+            projectId: "p1",
+            title: "Retry three times",
+            body: "Wait a second between tries.",
+            status,
+          },
+          items: [],
+        },
+  );
+  await useProjectsStore().loadProjects();
+  const store = useAttentionDetailStore();
+  store.show(item);
+  await vi.waitFor(() => expect(store.answer).toBeDefined());
+  const app = createSSRApp({
+    render: () =>
+      h(AttentionReader, {
+        item,
+        view: "visible",
+        waiting: false,
+        saving: false,
+        reviewing: false,
+        position: 1,
+        total: 1,
+      }),
+  });
+  app.use(getActivePinia()!);
+  app.component("RouterLink", RouterLinkStub);
+  return renderToString(app);
+}
+
+beforeAll(async () => {
+  await loadCatalog("en-US");
+  locale.value = "en-US";
+});
+
+beforeEach(() => {
+  harness = createStoreHarness();
+});
+
+afterEach(async () => {
+  useAttentionDetailStore().show(null);
+  await harness.cleanup();
+});
+
+describe("a rule that several others replaced", () => {
+  it("shows what was replaced and the way to it, and nothing that settles an archived record", async () => {
+    const html = await read(pointer("forked"), "archived");
+    expect(html).toContain(t("attention.reasons.forked"));
+    expect(html).toContain("Wait a second between tries.");
+    expect(html).toContain(`>${t("attention.detail.openKnowledge")}<`);
+    expect(html).not.toContain(t("attention.detail.gone"));
+    expect(html).not.toContain(t("attention.stillHolds"));
+    expect(html).not.toContain(t("attention.updateContent"));
+  });
+
+  it("is not how an archived record that was in doubt reads: that one is no longer there to confirm", async () => {
+    expect(await read(pointer("stale"), "archived")).toContain(t("attention.detail.gone"));
+  });
+
+  it("keeps the answers of one record by the reason it is listed for", async () => {
+    expect(await read(pointer("stale"), "active")).toContain(t("attention.stillHolds"));
+    expect(await read(pointer("forked"), "archived")).not.toContain(t("attention.stillHolds"));
+  });
+});

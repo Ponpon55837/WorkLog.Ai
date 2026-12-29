@@ -14,8 +14,8 @@ export interface CursorPages<Item, Page extends CursorPage<Item> = CursorPage<It
   first: Ref<Page | undefined>;
   /** The pages after the first, in order. */
   pages: Ref<Page[]>;
-  /** Their items. */
-  more: ComputedRef<Item[]>;
+  /** The items of `first` and `pages`: what the list shows. A newer first page joins them with the pages read after it. */
+  items: ComputedRef<Item[]>;
   hasMore: ComputedRef<boolean>;
   /** The last page read (the first page, before any "load more") listed no rows and has a cursor: the rows the server checked held nothing to list, and the same "load more" continues. */
   checkedNothing: ComputedRef<boolean>;
@@ -32,15 +32,15 @@ export function nextCursorOf(completeness: Completeness | undefined): string | u
 
 /**
  * "Load more" for a list whose first page comes from its own query. Later pages are read by cursor through a page
- * query that only runs on request, and appended; a new first page (a refresh, another filter or the server's change
- * event) starts over. One action of the person is one request: the server bounds the work of a request (rows listed and
- * candidates examined), so a page may list nothing and still carry a cursor; the list then says so and the next action
- * continues from there. The cursor moves only when a response arrives, so a request aborted in flight leaves it where
- * it was and the next action sends it again.
+ * query that only runs on request, and appended; a first page under another key (another filter or record) starts over.
+ * One action of the person is one request: the server bounds the work of a request (rows listed and candidates
+ * examined), so a page may list nothing and still carry a cursor; the list then says so and the next action continues
+ * from there. The cursor moves only when a response arrives, so a request aborted in flight leaves it where it was and
+ * the next action sends it again.
  *
- * With `keepPlace`, a new first page of the same key keeps the place: the pages after it are read again from it, one
- * request each (a page holds at most the server's limit), until as many items are read as were shown, and what was
- * shown stays until all of them arrived. A "load more" meanwhile asks for one item more than that.
+ * A new first page of the same key (a refresh or the server's change event) keeps the place: the pages after it are
+ * read again from it, one request each (a page holds at most the server's limit), until as many items are read as were
+ * shown, and what was shown stays until all of them arrived. A "load more" meanwhile asks for one item more than that.
  */
 export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<Item>>(options: {
   /** The first page's query key; the page query adds its cursor to it. */
@@ -48,7 +48,6 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
   firstPage: () => Page | undefined;
   loadPage: (cursor: string, signal: AbortSignal) => Promise<Page | { message: string }>;
   failureMessage: () => string;
-  keepPlace?: boolean;
 }): CursorPages<Item, Page> {
   const first = shallowRef<Page | undefined>();
   const pages = ref<Page[]>([]) as Ref<Page[]>;
@@ -71,14 +70,13 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
       return options.loadPage(requested.value, signal);
     },
   });
-  const more = computed(() => pages.value.flatMap(({ items }) => items));
+  const items = computed(() => [...(first.value?.items ?? []), ...pages.value.flatMap((page) => page.items)]);
   const hasMore = computed(() => Boolean(cursor.value) || (newer.value !== undefined && pageError.value !== ""));
   const checkedNothing = computed(
     () => Boolean(cursor.value) && !newer.value && (pages.value.at(-1) ?? first.value)?.items.length === 0,
   );
   const loading = computed(() => loadingMore.value);
   const error = computed(() => pageError.value);
-  const shownCount = () => (first.value?.items.length ?? 0) + more.value.length;
 
   /** The page after `sent`, or nothing when it failed or what asked for it is gone; the failure is the list's error. */
   async function readPage(sent: string, started: number): Promise<Page | undefined> {
@@ -142,7 +140,7 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     if (loadingMore.value || !hasMore.value) return;
     loadingMore.value = true;
     if (newer.value) {
-      target = Math.max(target, shownCount() + 1);
+      target = Math.max(target, items.value.length + 1);
       return reading ?? startReading(newer.value);
     }
     const started = generation;
@@ -158,14 +156,14 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     options.firstPage,
     (head) => {
       const key = JSON.stringify(options.key());
-      const keeps = options.keepPlace && key === heldKey && (pages.value.length > 0 || loadingMore.value);
+      const keeps = key === heldKey && (pages.value.length > 0 || loadingMore.value);
       heldKey = key;
       generation += 1;
       requested.value = undefined;
       pageError.value = "";
       if (keeps && head) {
         // A page asked for and not yet read is one more than is shown.
-        if (!newer.value) target = shownCount() + (loadingMore.value ? 1 : 0);
+        if (!newer.value) target = items.value.length + (loadingMore.value ? 1 : 0);
         newer.value = head;
         void startReading(head);
         return;
@@ -174,8 +172,9 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
       loadingMore.value = false;
       show(head, []);
     },
-    { immediate: true },
+    // A later flush would leave the rows of the filter before for whoever sets one and reads the list in the same tick.
+    { immediate: true, flush: "sync" },
   );
 
-  return { first, pages, more, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
+  return { first, pages, items, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
 }

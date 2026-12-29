@@ -39,10 +39,9 @@ describe("desktop-managed pages show no command", () => {
     expect(dashboard).toContain(':desktop-managed="systemStatus?.desktop?.managed === true"');
   });
 
-  it("the page subtitle, the maintenance hint and the restore steps each have a command-free desktop branch", () => {
-    expect(statusView).toMatch(
-      /status\?\.desktop\?\.managed\s*\?\s*'systemStatus\.localServiceStatusDesktop'\s*:\s*'systemStatus\.localServiceDatabaseBackupMaintenance'/,
-    );
+  it("the page lead, the maintenance hint and the restore steps each have a command-free desktop branch", () => {
+    // Design change: the page's lead is its conclusion now, so there is no subtitle with a command at all.
+    expect(statusView).not.toContain("localServiceDatabaseBackupMaintenance");
     expect(statusView).toMatch(
       /status\.desktop\?\.managed\s*\?\s*'systemStatus\.recentResultsAppearAfterMaintenance'\s*:\s*'systemStatus\.recentResultsAppearAfterRunning'/,
     );
@@ -86,11 +85,7 @@ const COMMAND_SPOTS = new Set([
   "views/SystemStatusView.vue",
   "views/UiShowcaseView.vue",
 ]);
-const COMMAND_KEYS = new Set([
-  "projects.pnpmDbRestoreExportFile",
-  "systemStatus.localServiceDatabaseBackupMaintenance",
-  "systemStatus.recentResultsAppearAfterRunning",
-]);
+const COMMAND_KEYS = new Set(["projects.pnpmDbRestoreExportFile", "systemStatus.recentResultsAppearAfterRunning"]);
 
 function flatten(value: unknown, prefix = ""): [string, string][] {
   if (typeof value === "string") return [[prefix, value]];

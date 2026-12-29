@@ -105,6 +105,8 @@ export type ReportRequest = {
   evidencePageSize?: number | "all";
   evidenceKind?: string;
   evidenceQuery?: string;
+  /** Also count what the period did to Knowledge; asked only by the read that shows it. */
+  knowledgeCounts?: true;
   /** The language of the text the server writes into the answer; unset leaves it to the request header. */
   locale?: Locale;
 };

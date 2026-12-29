@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
+import { rebound } from "../prepared-statements.js";
 import {
   prepareSearchFactReads,
   searchDocument,
@@ -117,7 +118,7 @@ function owners(db: DatabaseSync, after: string | null, limit: number, projectId
     const rows = db
       .prepare(
         `SELECT r.id, r.walk_seq FROM ${throughIndex(index, "r")}
-         WHERE r.walk_seq > ? ${projectId === undefined ? "" : "AND r.project_id = ?"} ORDER BY r.walk_seq LIMIT ?`,
+         WHERE r.walk_seq > ? ${projectId === undefined ? "" : `AND r.project_id = ${rebound()}`} ORDER BY r.walk_seq LIMIT ${rebound()}`,
       )
       .all(from, ...(projectId === undefined ? [] : [projectId]), limit) as unknown as Array<{
       id: string;

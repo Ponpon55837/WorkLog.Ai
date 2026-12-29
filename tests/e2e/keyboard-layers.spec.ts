@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 
 // Every name carries a run tag: browser projects and in-place retries share one server database.
@@ -37,13 +38,18 @@ test.afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
+// A wide screen reads the record beside the list; below 768px it covers the page, the layering these two cases are about.
+const covering = { width: 700, height: 800 };
+
 /** Opens the void dialog over one Session, leaves its field, and lets `j` swap the panel underneath and take focus. */
 async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialog: Locator }> {
+  await page.setViewportSize(covering);
   await page.goto(`/sessions?q=${tag}`);
   const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
   await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
   await expect(panel.getByRole("heading", { level: 2, name: titles[1] })).toBeVisible();
-  await panel.getByRole("button", { name: tt("session.voidSession") }).click();
+  await panel.getByRole("button", { name: tt("session.moreActions") }).click();
+  await page.getByRole("menuitem", { name: tt("session.voidSession") }).click();
   const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
   await expect(dialog.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -57,10 +63,13 @@ async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialo
 test("@cross-browser focus moved right after the first dialog of a page opened stays where it went", async ({
   page,
 }) => {
+  await page.setViewportSize(covering);
   await page.goto(`/sessions?q=${tag}`);
   const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
   await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
-  const open = panel.getByRole("button", { name: tt("session.voidSession") });
+  // Voiding is in the panel's more-actions menu.
+  await panel.getByRole("button", { name: tt("session.moreActions") }).click();
+  const open = page.getByRole("menuitem", { name: tt("session.voidSession") });
   await expect(open).toBeVisible();
   // What Tab does, in the task that gave the field focus: the browser draws no frame between the two.
   await page.evaluate((cancel) => {
@@ -105,8 +114,13 @@ test("@cross-browser Tab goes back to the dialog after focus moved into the pane
 });
 
 test("@cross-browser Esc closes the palette over a menu and leaves the menu open", async ({ page }) => {
-  await page.goto("/sessions");
-  const trigger = page.locator('button[aria-haspopup="menu"]').filter({ hasText: tt("common.void") });
+  await page.goto("/knowledge/candidates");
+  // Design change: the synthesize menu is beside the list, behind its row.
+  await page.getByRole("button", { name: tt("knowledge.askCandidatesRow") }).click();
+  // List filters are native selects now, so the menu under the palette is one that runs an action.
+  const trigger = page
+    .locator('button[aria-haspopup="menu"]')
+    .filter({ hasText: tt("knowledge.synthesizeCandidates") });
   await trigger.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toBeVisible();
@@ -125,12 +139,14 @@ test("@cross-browser Esc closes the palette over a menu and leaves the menu open
 
 test("@cross-browser Esc closes the date menu after Tab moved to the next filter", async ({ page }) => {
   await page.goto("/sessions");
+  // The date and void filters sit behind "more filters".
+  await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
   const trigger = page.locator('button[aria-haspopup="dialog"]').filter({ hasText: tt("ui.date") });
   await trigger.focus();
   await page.keyboard.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
-  await expect(page.locator('button[aria-haspopup="menu"]').filter({ hasText: tt("common.void") })).toBeFocused();
+  await expect(filterSelect(page, tt("common.void"))).toBeFocused();
 
   await page.keyboard.press("Escape");
 

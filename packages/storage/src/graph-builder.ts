@@ -14,13 +14,14 @@ import type {
   PartialReason,
   PolicyDecision,
   ProjectRecord,
-  VerificationSummary,
+  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import { rebound } from "./prepared-statements.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { forkMarks } from "./knowledge-forks.js";
@@ -45,6 +46,7 @@ import {
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
@@ -93,7 +95,12 @@ interface GraphPosition {
 }
 
 type SessionKey = { id: string; project_id: string; completed_at: string; walk_seq: number };
-type SessionBody = { anchor: number; title: string; changed_files_json: string; verification_json: string | null };
+type SessionBody = {
+  anchor: number;
+  title: string;
+  changed_files_json: string;
+  verification: SessionVerificationFilter;
+};
 type KnowledgeRow = {
   anchor: number;
   id: string;
@@ -183,8 +190,8 @@ const GRAPH_WALK: KeysetSpec<GraphPosition> = {
 /** One project's live Sessions after `(completed_at, walk_seq)`, newest first. Parameters: project, at, seq, limit. */
 const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-  WHERE s.project_id = ? AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
-  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`;
+  WHERE s.project_id = ${rebound()} AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
+  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ${rebound()}`;
 const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.completed_at = ? AND s.voided_at IS NULL`;
@@ -195,7 +202,7 @@ const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
  * resume point; the Knowledge and Evidence after-keys are pairs, bound as parameters for every anchor, so a non-sentinel
  * key goes with one anchor only.
  */
-const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, s.verification_json
+const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, ${SESSION_VERIFICATION_SQL("s")} AS verification
   FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.id ORDER BY a.pos`;
 const SESSION_KNOWLEDGE_SQL = `SELECT a.pos AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
     k.tags_json, k.updated_at, k.walk_seq
@@ -218,13 +225,13 @@ const SESSION_EVIDENCE_SQL = `SELECT a.pos AS anchor, e.id, e.session_id, e.proj
 const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
   FROM ${throughIndex("idx_knowledge_project_unattached", "k")}
-  WHERE k.project_id = ? AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
-  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`;
+  WHERE k.project_id = ${rebound()} AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
+  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ${rebound()}`;
 /** One project's voided Sessions before `walk_seq`, newest first. Parameters: project, walk_seq, limit. */
 const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("idx_sessions_project_voided_walk", "s")}
-  WHERE s.project_id = ? AND s.voided_at IS NOT NULL AND s.walk_seq < ?
-  ORDER BY s.walk_seq DESC LIMIT ?`;
+  WHERE s.project_id = ${rebound()} AND s.voided_at IS NOT NULL AND s.walk_seq < ?
+  ORDER BY s.walk_seq DESC LIMIT ${rebound()}`;
 const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;
@@ -278,10 +285,6 @@ interface SessionBatch {
   knowledge: AnchoredRows<KnowledgeRow>;
   evidence: AnchoredRows<EvidenceRow>;
   links: AnchoredLinks;
-}
-
-function verificationStatus(json: string | null): string {
-  return parseJson<VerificationSummary | undefined>(json, undefined)?.status ?? "not_supplied";
 }
 
 function projectNode(project: ProjectRecord): GraphNode {
@@ -594,7 +597,7 @@ export class GraphBuilder {
           metadata: {
             completedAt: key.completed_at,
             changedFilesCount: files.length,
-            verification: verificationStatus(body.verification_json),
+            verification: body.verification,
           },
         })
       )

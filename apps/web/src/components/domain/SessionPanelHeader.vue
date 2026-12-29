@@ -1,18 +1,30 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Ban, ChevronDown, ChevronUp, ClipboardCopy, FileDiff, FolderGit2, Link, Pencil } from "lucide-vue-next";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
+import {
+  PhProhibit,
+  PhDotsThreeVertical,
+  PhMarkdownLogo,
+  PhLinkSimple,
+  PhPencilSimple,
+  PhX,
+} from "@phosphor-icons/vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
-import { sessionVerificationVisual } from "../../utils/status";
+import { useMediaQuery } from "../../composables/useMediaQuery";
+import { useReaderDock } from "../../composables/useReaderDock";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
-import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
-import StatusLabel from "./StatusLabel.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
   detail: SessionDetail;
   position: { index: number; total: number };
+  /** Where this record stands in the list it was opened from, in words. */
+  place: string;
+  placeNote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -25,58 +37,79 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const dock = useReaderDock();
+const wide = useMediaQuery("(min-width: 768px)");
+
 const session = computed(() => props.detail.session);
-const verification = computed(() => sessionVerificationVisual(session.value));
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,
   sessionId: session.value.id,
   title: session.value.title,
 }));
+// Rarely used and hard to miss by mistake: voiding sits one click further than the rest of the toolbar.
+const moreItems = computed(() => [
+  { value: "void", label: t("session.voidSession"), icon: PhProhibit, tone: "danger" as const },
+]);
 </script>
 
 <template>
-  <UiSidePanelHeader :title="session.title" :close-label="t('common.close')" @close="emit('close')">
-    <template #actions>
-      <UiIconButton
-        :icon="ChevronUp"
-        :label="t('session.previousK')"
-        size="sm"
-        :disabled="position.index <= 0"
-        @click="emit('previous')"
-      />
-      <UiIconButton
-        :icon="ChevronDown"
-        :label="t('session.nextJ')"
-        size="sm"
-        :disabled="position.index < 0 || position.index >= position.total - 1"
-        @click="emit('next')"
-      />
-      <UiIconButton :icon="Pencil" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
-      <UiIconButton
-        v-if="!session.voided"
-        :icon="Ban"
-        :label="t('session.voidSession')"
-        size="sm"
-        @click="emit('voidRecord', sessionTarget)"
-      />
-      <UiIconButton :icon="Link" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
-      <UiIconButton :icon="ClipboardCopy" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
-    </template>
-    <div class="session-panel__labels">
-      <StatusLabel :status="verification" />
-      <UiLabel class="mono">{{ session.id.slice(0, 8) }}</UiLabel>
-      <UiLabel :icon="FolderGit2">{{ detail.project.name }}</UiLabel>
-      <UiLabel :icon="FileDiff">{{ t("common.files", { value: session.changedFiles.length }) }}</UiLabel>
-      <UiLabel v-if="session.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel>
-    </div>
-  </UiSidePanelHeader>
+  <div class="session-toolbar">
+    <!-- A phone shows the record alone, so it says where going back goes. -->
+    <ReaderBackButton
+      v-if="!wide"
+      class="session-toolbar__back"
+      size="sm"
+      :label="t('session.backToList')"
+      @click="emit('close')"
+    />
+    <span v-if="place && wide" class="session-toolbar__place" :title="placeNote">{{ place }}</span>
+    <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
+    <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
+    <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
+    <UiActionMenu
+      v-if="!session.voided"
+      :label="t('session.moreActions')"
+      :icon="PhDotsThreeVertical"
+      :items="moreItems"
+      icon-only
+      icon-weight="bold"
+      size="sm"
+      align="end"
+      @select="emit('voidRecord', sessionTarget)"
+    />
+    <UiStepButtons
+      :previous-label="t('session.previousK')"
+      :next-label="t('session.nextJ')"
+      :has-previous="position.index > 0"
+      :has-next="position.index >= 0 && position.index < position.total - 1"
+      size="sm"
+      @previous="emit('previous')"
+      @next="emit('next')"
+    />
+    <ReaderFullButton />
+    <!-- Beside its list the record needs no close button: the list is there, and Esc closes it. -->
+    <UiIconButton v-if="wide && !dock" :icon="PhX" :label="t('common.close')" size="sm" @click="emit('close')" />
+  </div>
 </template>
 
 <style scoped>
-.session-panel__labels {
+.session-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.session-toolbar__back {
+  margin-right: auto;
+}
+
+.session-toolbar__place {
+  margin-right: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 </style>

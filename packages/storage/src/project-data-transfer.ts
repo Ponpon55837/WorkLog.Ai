@@ -80,6 +80,7 @@ import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { hideInTitleHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
+import { rebound } from "./prepared-statements.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
@@ -911,7 +912,7 @@ function existingUniqueRow(
     if (missingValue) {
       continue;
     }
-    const where = fields.map((field) => `${field} = ?`).join(" AND ");
+    const where = fields.map((field) => `${field} = ${rebound()}`).join(" AND ");
     const columns = projectDataExportTableColumns[table].join(", ");
     const found = cachedStatement(db, `SELECT ${columns} FROM ${table} WHERE ${where}`).get(...values) as
       ProjectDataRow | undefined;

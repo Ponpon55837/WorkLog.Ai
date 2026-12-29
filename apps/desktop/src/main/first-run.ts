@@ -3,7 +3,7 @@ import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dialog } from "electron";
 import { claudeLocation, findCheckoutRegistrations } from "@work-intelligence/agent-setup";
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import {

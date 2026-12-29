@@ -2,8 +2,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error the bundler options live in a plain .mjs script with no declaration file
-import { bundleOptions } from "../../scripts/build-plugin.mjs";
+import { bundleOptions } from "../../scripts/bundle.mjs";
 
 const ENTRY = fileURLToPath(new URL("../../apps/server/src/desktop-child.ts", import.meta.url));
 const HOLD_VARIABLE = "WORK_INTELLIGENCE_TEST_HOLD_MIGRATION_FILE";

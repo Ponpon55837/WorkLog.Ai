@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionLinkRelation } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { prepared, rowsOf } from "../prepared-statements.js";
+import { prepared, rebound, rowsOf } from "../prepared-statements.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
 import { LIVE_LINK_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
@@ -87,7 +87,7 @@ function range([index, relation]: LinkRange): string {
        (SELECT p.status FROM projects p WHERE p.id = s.project_id) AS project_status
   FROM ${throughIndex(name, "l")}
   LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
- WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
+ WHERE l.${side} = ${rebound()} AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
 }
 
 /**

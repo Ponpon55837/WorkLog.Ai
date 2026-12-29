@@ -26,7 +26,7 @@
 - **下次開啟時顯示「舊的登入服務仍在執行並使用這個資料庫，所以 App 沒有接手服務」**：上次的資料庫更新沒有完成，資料庫仍是更新前的版本。舊的登入服務還在用這個資料庫，所以 App 沒有自動啟動服務。想改由 App 執行服務並更新，先在「狀態」分頁按「停用舊的登入服務…」，再按「重試啟動」。
 - **顯示「另一個程式正在使用資料庫」**：資料庫沒有問題。另一個程式（例如 Agent 的 MCP）在 App 讀取時鎖住了資料庫超過 5 秒。App 會自動再試；也可以稍後在「狀態」分頁重試。
 - **按下更新後顯示「另一個程式鎖住了資料庫，更新已整個取消」**：更新要先取得資料庫的寫入權，最多等 30 秒；舊版的資料庫檔案（rollback-journal 寫入模式）在最後存入時，還會再等最多 5 秒讓其他程式讀完。如果是另一個 1.8.0 以上的程式正在更新同一個資料庫，會等它更新完，最多 10 分鐘。另一個程式（例如 Agent 的 MCP）一直沒有放開，所以 App 取消了整個更新，你的資料沒有被改動。資料庫原本就是新版本、不需要更新時，同樣的情況會顯示「另一個程式正在使用資料庫」。App 不會自己再試這次更新：請等那個程式結束，或先關閉開著 Work Intelligence MCP 的 Agent 對話，再按「先備份再更新資料庫」。
-- **標題以「磁碟空間不夠」開頭**：標題同時寫出資料庫的狀態。「磁碟空間不夠，資料庫更新已整個取消」表示 App 確認資料庫仍是更新前的版本，你的資料沒有被改動；「磁碟空間不夠，無法確認資料庫更新是否已還原」表示 App 無法確認，請按「重試啟動」，SQLite 會先還原沒有完成的變更；「磁碟空間不夠，資料庫已是新版本但還沒完成最後一步」表示資料庫已經是新版本（見本段最後）。只有第一種會提供「先備份再更新資料庫」。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在 SQLite 暫存資料夾（通常是系統的暫存資料夾）的暫存檔（後兩者在更新完成或取消後歸還）。所以要釋放空間的，可能是資料庫、備份資料夾或 SQLite 暫存資料夾所在的磁碟。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「專案 → 資料備份」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本；這次若有寫出更新前備份，它同樣保留。釋放空間後再開啟，App 只做這個切換。
+- **標題以「磁碟空間不夠」開頭**：標題同時寫出資料庫的狀態。「磁碟空間不夠，資料庫更新已整個取消」表示 App 確認資料庫仍是更新前的版本，你的資料沒有被改動；「磁碟空間不夠，無法確認資料庫更新是否已還原」表示 App 無法確認，請按「重試啟動」，SQLite 會先還原沒有完成的變更；「磁碟空間不夠，資料庫已是新版本但還沒完成最後一步」表示資料庫已經是新版本（見本段最後）。只有第一種會提供「先備份再更新資料庫」。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在 SQLite 暫存資料夾（通常是系統的暫存資料夾）的暫存檔（後兩者在更新完成或取消後歸還）。所以要釋放空間的，可能是資料庫、備份資料夾或 SQLite 暫存資料夾所在的磁碟。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁右上角三個點裡的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「管理 → 備份與還原」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本；這次若有寫出更新前備份，它同樣保留。釋放空間後再開啟，App 只做這個切換。
 - **顯示「資料庫旁有一筆沒有完成的變更」**：資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的（例如更新進行到一半時電腦關機）。在撤銷這筆變更之前，App 讀不到資料庫的內容；App 檢查資料庫時只讀，不會動它，也不會自己撤銷它。SQLite 無法確認這個檔案屬於旁邊的資料庫：如果你在那之後手動換過資料庫檔案（例如把備份複製到原位），撤銷會把別的檔案的內容寫進現在的資料庫。所以由你決定。「資料庫」卡片會說是哪一種情況：
   - 可以撤銷：按「撤銷沒有完成的變更」，SQLite 會把資料庫恢復到那次寫入開始之前的狀態，接著 App 啟動服務。如果你手動換過資料庫檔案，不要撤銷，改按「從備份還原」。
   - 資料庫旁同時有「-journal」和「-wal」：SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於現在的資料庫，App 不提供撤銷。請按「從備份還原」。
@@ -36,18 +36,18 @@
 
   1. 看 Agent 或命令列回報的訊息：「停下的資料庫」下一行是那個資料庫的完整路徑；備份資料夾裡有更新前備份時，「最新的更新前備份」下一行是最新一份的完整路徑。路徑各占一行，後面沒有標點，整行複製就是路徑。這份備份是某一次更新開始前寫出的，不一定是這次停下之前的狀態：如果「-journal」是其他程式（例如 SQLite 編輯工具）留下的，這份備份可能是更早一次更新寫的，那之後的資料不在裡面。
   2. 想選別的備份時，`db:backups` 會列出備份資料夾裡的備份。它只讀備份資料夾，不開資料庫，所以這時也能用。
-  3. 關閉開著 Work Intelligence MCP 的 Agent 對話，把環境變數 `WORK_INTELLIGENCE_DB` 設成「停下的資料庫」那一行的路徑，再執行 `db:restore`，後面接要還原的備份路徑（checkout 在 checkout 的根目錄執行 `pnpm db:restore`，獨立安裝版是 `work-intelligence db restore`）。`db:restore` 沒有選擇資料庫的選項，它還原的是 `WORK_INTELLIGENCE_DB` 指向的資料庫，沒有設定時是預設位置的資料庫；Agent 的 MCP 設定裡設了 `WORK_INTELLIGENCE_DB`、終端機沒有時，不設就會還原到別的資料庫。只安裝 plugin 或 `.mcpb` 時沒有命令列，請用桌面 App。目前的資料庫和它的「-journal」會原樣改名保留，不會被撤銷或刪除。
+  3. 關閉開著 Work Intelligence MCP 的 Agent 對話，把環境變數 `WORK_INTELLIGENCE_DB` 設成「停下的資料庫」那一行的路徑，再執行 `db:restore`，後面接要還原的備份路徑（checkout 在 checkout 的根目錄執行 `pnpm db:restore`，獨立安裝版是 `work-intelligence db restore`）。`db:restore` 沒有選擇資料庫的選項，它還原的是 `WORK_INTELLIGENCE_DB` 指向的資料庫，沒有設定時是預設位置的資料庫；Agent 的 MCP 設定裡設了 `WORK_INTELLIGENCE_DB`、終端機沒有時，不設就會還原到別的資料庫。目前的資料庫和它的「-journal」會原樣改名保留，不會被撤銷或刪除。
 
   Work Intelligence 建立新的資料庫時，先在旁邊的暫存資料夾（名稱像 `.wi-<數字>-<數字>-<亂碼>.tmp`）裡建好、已經是 WAL 模式，才放到資料庫的位置，所以建立途中被中斷不會在資料庫的位置留下任何東西；被中斷時留下的暫存資料夾，下一次建立資料庫時會自動清掉。這種情況通常來自從備份或匯出複製來的檔案（還不是 WAL 模式）第一次開啟時被中斷、1.7 的資料庫檔案更新到一半被中斷，或其他程式寫過的檔案。資料庫的位置沒有資料庫檔案、只留著「-journal」等檔案、還原改名保留的檔案（名稱含「.replaced-」），或舊版還原留下的暫存檔（名稱含「.restoring」）時，Agent 與命令列同樣停下，不會在那裡建立新的資料庫；要找回資料時，請照上面的步驟從備份還原。如果你確定不需要那些檔案、要從空的資料庫重新開始，可以自己把它們移到別的資料夾（Agent 不會替你移動它們），下一次開啟就會建立新的資料庫。這段期間「資料」分頁的「整理資料庫…」與「檢查完整性」會停用，因為整理要以寫入方式開啟資料庫。「從備份還原」不會備份讀不出來的資料庫，而是把它連同「-journal」原樣改名（名稱含「.replaced-」）留在同一個資料夾。還原失敗、這些檔案又沒能改回原本的名稱時，它們通常會一起留在那個名稱下，App 會寫出那個名稱；連把它們搬到一起也失敗時（例如防毒軟體一直鎖住檔案），App 會分別寫出主檔的名稱和還留在原名的側檔。請不要刪除或移動名稱以資料庫檔名開頭的檔案，關閉鎖住它們的程式後再還原一次。
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
 - **更新資料庫、匯入大量資料、專案改名或搬移專案位置後，資料庫旁的 `-wal` 檔很大**：這是那次寫入的暫存。之後的寫入（例如 Agent 存入一個 Session）會讓檔案縮回 16 MiB 以內，不需要結束 App 或 Agent。更新後的第一次寫入通常是重建搜尋索引，它本身可能比 16 MiB 大，這時檔案只縮到那次寫入的大小，要到再下一次寫入才回到 16 MiB 以內。備份、匯出或其他程式正在讀取資料庫時，檔案不會縮小，要等讀取結束後的第二次寫入。
 - **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
-- **刪除專案前的備份**：和手動備份分開保留，份數相同（預設 3 份）。手動備份不會把它擠掉；它仍含有被刪除專案的資料，只有之後再刪除專案時才會被較新的取代，要提早移除請在「資料備份」刪除。
+- **刪除專案前的備份**：和手動備份分開保留，份數相同（預設 3 份）。手動備份不會把它擠掉；它仍含有被刪除專案的資料，只有之後再刪除專案時才會被較新的取代，要提早移除請在「備份與還原」刪除。
 
 - **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
 - **更新停下時的標題**：標題寫出資料庫現在的狀態，說明會寫出這次的備份是否保留，以及下一步要按哪個按鈕。只有確認資料庫仍是更新前的版本時，App 才會提供「先備份再更新資料庫」；無法確認或已經更新時，App 只提供「重試啟動」。
   - 「資料庫需要更新」：更新還沒有開始，資料沒有被改動。按「先備份再更新資料庫」。
-  - 「更新前的備份沒有寫成」：App 沒有更新資料庫。在「資料」分頁按「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠，或在「設定」分頁更換備份位置，再按「先備份再更新資料庫」。
+  - 「更新前的備份沒有寫成」：App 沒有更新資料庫。在「資料」分頁按右上角的三個點，選「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠，或在「設定」分頁更換備份位置，再按「先備份再更新資料庫」。
   - 「資料庫更新失敗，已整個取消」：更新出錯並已整個取消，資料沒有被改動。確認磁碟正常、檔案沒有被防毒軟體等程式鎖住，再按「先備份再更新資料庫」。
   - 「資料庫更新失敗，無法確認是否已還原」：App 無法確認資料庫是否仍是更新前的版本，所以不提供更新。按「重試啟動」。資料庫旁若還留著沒有完成的變更，App 會顯示「資料庫旁有一筆沒有完成的變更」，由你決定要不要撤銷（見上面）。仍然無法開啟時，到「資料」分頁按「從備份還原」。
   - 「資料庫已是新版本，還沒完成最後一步」：資料庫已經是新版本，只差切換寫入模式。按「重試啟動」，App 會接著完成，不會再更新一次。這次若有寫出更新前備份，它會留在備份資料夾；資料庫原本就是新版本、只差切換寫入模式時（例如從新版的備份還原後），不會寫出備份。
@@ -56,7 +56,7 @@
   - 「這個版本不支援這份資料庫的文字編碼」：資料庫的文字不是以 UTF-8 儲存，這個版本無法更新它，資料沒有被改動。App 不提供更新；請在「資料」分頁選擇其他資料庫，或在「診斷」分頁匯出診斷資訊回報。
 - **想回到舊版 App**：到「資料」分頁按「從備份還原」，選更新前備份。還原會先把目前的資料庫整份存成一份安全備份，再整檔取代，所以較新版本寫入的資料也還留在那份備份裡。這是舊版程式唯一會變更較新版本資料庫的操作。
 - **顯示「版本不支援」**：資料庫是較新版本的 App 建立的，請先把 App 更新到最新版。
-- 若要改用其他資料庫檔案，仍可按「選擇資料庫…」，再選「同意更新資料庫結構，使用這個資料庫並重試」。
+- 若要改用其他資料庫檔案，仍可按右上角的三個點，選「選擇資料庫…」，再選「同意更新資料庫結構，使用這個資料庫並重試」。
 
 **English summary.** After upgrading the desktop App (for example 1.6.63 to 1.6.64, schema 34 to 35), the Status tab and the Data tab show "Needs update": "The database needs an update before this version can use it. It is backed up automatically before the update." Press "Back up and update database". The App checks the file again, saves a pre-migration backup in the backups folder, updates the database and starts. "Retry start" is secondary because retrying alone cannot update.
 
@@ -77,12 +77,12 @@
 
   1. Read the message the Agent or the command line reports: the line after "停下的資料庫" (the stopped database) is that database's full path, and when the backups folder holds a pre-update backup, the line after "最新的更新前備份" (the newest pre-update backup) is the newest one's full path. Each path is on a line of its own with nothing after it, so the whole line is the path. That backup was written before some update began, not necessarily right before this stop: if the "-journal" was left by another program (an SQLite editor, for example), the backup may come from an earlier update and lack what was added since.
   2. To pick another backup, `db:backups` lists the backups folder. It reads only that folder and does not open the database, so it works at this point.
-  3. Close the Agent conversations that run the Work Intelligence MCP, set the environment variable `WORK_INTELLIGENCE_DB` to the path on the stopped-database line, then run `db:restore` followed by the backup's path (`pnpm db:restore` from the root of a checkout, `work-intelligence db restore` in the standalone package). `db:restore` has no option that picks the database: it restores the one `WORK_INTELLIGENCE_DB` names, or the default location's when it is not set, so when your Agent's MCP settings set `WORK_INTELLIGENCE_DB` and your terminal does not, leaving it unset restores another database. A plugin or `.mcpb` install has no command line; use the desktop App. The current database and its "-journal" are kept, unchanged, under a new name; nothing is undone or deleted.
+  3. Close the Agent conversations that run the Work Intelligence MCP, set the environment variable `WORK_INTELLIGENCE_DB` to the path on the stopped-database line, then run `db:restore` followed by the backup's path (`pnpm db:restore` from the root of a checkout, `work-intelligence db restore` in the standalone package). `db:restore` has no option that picks the database: it restores the one `WORK_INTELLIGENCE_DB` names, or the default location's when it is not set, so when your Agent's MCP settings set `WORK_INTELLIGENCE_DB` and your terminal does not, leaving it unset restores another database. The current database and its "-journal" are kept, unchanged, under a new name; nothing is undone or deleted.
 
   Work Intelligence builds a new database in a staging folder beside it (named like `.wi-<number>-<number>-<letters>.tmp`), already in WAL mode, and only then puts it at the database's location, so a creation cut off leaves nothing at that location; a staging folder left by one is removed by the next creation. So this usually comes from a file copied from a backup or an export (not yet in WAL mode) whose first open was cut off, a 1.7 database file whose update was cut off, or a file another program wrote. When there is no database file at its location, only a "-journal" or similar file, files a restore kept (names containing ".replaced-"), or a staging copy left by an older version's restore (a name containing ".restoring"), Agents and the command line stop the same way and do not create a new database there; to get your data back, restore from a backup as above. If you are sure you do not need those files and want to start from an empty database, you can move them to another folder yourself (an Agent does not move them for you); the next open then creates a new database. Meanwhile "Maintain the database…" and "Check integrity" on the Data tab are off, because maintenance opens the database for writing. "Restore from backup" does not back up a database it cannot read; it renames it, with its "-journal", unchanged, to a name containing ".replaced-" in the same folder. If a failed restore cannot rename those files back, they usually stay together under that name, and the App gives the name; if even moving them together fails (an antivirus scanner keeps holding a file, for example), the App gives the database file's name and the side files still under the old name separately; do not delete or move the files whose names start with the database's file name, and restore again once the program holding them is closed.
 - "Not enough disk space" can mean the disk that holds the database, the backups folder or SQLite's temporary folder (usually the system's temporary folder).
 - Pre-migration backups keep their own last 2 copies, so retrying the update does not push out manual, pre-delete or pre-maintenance backups.
-- Backups made before a project deletion are kept apart from manual backups, the same number of them (3 by default). A manual backup does not push one out; it still holds the deleted project's data and is replaced only by a later project deletion's backup, so delete it under Data backup to remove it sooner.
+- Backups made before a project deletion are kept apart from manual backups, the same number of them (3 by default). A manual backup does not push one out; it still holds the deleted project's data and is replaced only by a later project deletion's backup, so delete it under Backup and restore to remove it sooner.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
 - "Unsupported version" means the database was made by a newer App. Update the App.
 
@@ -189,7 +189,7 @@ App 無法安全地改寫其中某個項目。按「預覽變更」會在「因�
 - **「……mcp_servers.work-intelligence 用 url 連線」**：這個伺服器設成透過網路位址連線，不是 App 設定的本機程序。App 不會覆蓋。若要改回由 App 管理，刪掉 `url` 這一行（或整段 `[mcp_servers.work-intelligence]`），再預覽並套用。
 - **「……env.WORK_INTELLIGENCE_DB（或 WORK_INTELLIGENCE_HOME、WORK_INTELLIGENCE_CONFIG_DIR）讓 MCP 不使用 App 的資料庫」**：這個伺服器的 `env` 指定了別的資料庫或設定位置，MCP 會讀寫那裡，hook 仍然寫進 App 的資料庫。若要由 App 管理，刪掉訊息指出的那一行，再預覽並套用；MCP 之後跟隨 App 的資料庫。App 管理的 MCP 與 hook 一律使用 App 的資料庫，不支援只讓 MCP 換到另一個資料庫。`WORK_INTELLIGENCE_DB` 若是 App 自己的值，App 會自己刪掉這一行，不會出現這則訊息：指向 App 目前的資料庫，或是 1.6.54 到 1.6.60 接手手動註冊時寫入、安裝紀錄留有原值的那一行（即使 App 之後換了資料庫或舊檔案已刪除）。
 - **「……mcp_servers.work-intelligence 不是表格」**：`mcp_servers.work-intelligence` 被寫成一般的值或 `[[mcp_servers.work-intelligence]]`，不是一張表。把它改成 `[mcp_servers.work-intelligence]` 表格，或整段刪掉，再預覽並套用。
-- **「……寫法無法安全移除」**：「移除 Agent 設定」找不到可以只刪掉這個伺服器的位置，例如整個 `mcp_servers` 寫在同一行的 `{ … }` 裡。把它改寫成 `[mcp_servers.work-intelligence]` 表格後再移除，或自己刪掉這個伺服器。
+- **「……寫法無法安全移除」**：三個點裡的「移除 Agent 設定」找不到可以只刪掉這個伺服器的位置，例如整個 `mcp_servers` 寫在同一行的 `{ … }` 裡。把它改寫成 `[mcp_servers.work-intelligence]` 表格後再移除，或自己刪掉這個伺服器。
 - **「Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取」**：家目錄的 `.work-intelligence-agent-setup.json` 被改壞，App 讀不出它當初寫進 `config.toml` 的值，所以不修改任何設定。從備份還原這個檔案；或刪掉這個檔案裡 `codexMcp` 那一項，App 之後會把 `config.toml` 裡的註冊當成手動寫的處理。
 - **「Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。」**：這是 1.7.29 以前的訊息。那些版本用註解標記判斷這段設定，Codex 改寫檔案時刪掉標記就會誤報。更新到 1.7.30 以上後重新預覽即可，`config.toml` 不需要手動修改。
 
@@ -209,7 +209,7 @@ App 已寫入設定，但 Agent 還沒有實際使用過 MCP 工具。在 Agent 
 2. 在「Agent」分頁按「預覽變更」，確認後按「套用變更」。
 3. 關閉並重新開啟 Claude Code。
 
-套用後卡片仍顯示「需要更新」，而且預覽沒有變更時，這些 hook 是你以「改由桌面 App 管理…」接手的項目：按「移除 Agent 設定」，再重新預覽並套用；重新套用的 hook 不會保留你原本設定的 `timeout`。預覽列出衝突時，是手動寫的舊 hook：刪掉衝突訊息指出的項目，再預覽並套用。
+套用後卡片仍顯示「需要更新」，而且預覽沒有變更時，這些 hook 是你以「改由桌面 App 管理…」接手的項目：按右上角三個點裡的「移除 Agent 設定」，再重新預覽並套用；重新套用的 hook 不會保留你原本設定的 `timeout`。預覽列出衝突時，是手動寫的舊 hook：刪掉衝突訊息指出的項目，再預覽並套用。
 
 仍然沒有出現時，請確認 Claude Code 是 2.1.84 以上，並更新到最新版。舊版可能顯示的情況：
 
@@ -323,7 +323,7 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 | --- | --- | --- |
 | `database_busy` | 另一個程序（另一個 Agent 的 MCP 或維護）正在寫入 | 稍候再試；持續發生時在「診斷」分頁查看 |
 | `database_read_only` | 資料庫檔案、資料夾或磁碟目前唯讀，或被同步工具鎖定 | 讓檔案與資料夾恢復可寫入後重試；讀取仍可使用 |
-| `database_disk_full` | 資料庫所在磁碟沒有空間 | 釋放空間後重試；也可以到 Web 的「專案 → 資料備份」處理較舊的備份 |
+| `database_disk_full` | 資料庫所在磁碟沒有空間 | 釋放空間後重試；也可以到 Web 的「管理 → 備份與還原」處理較舊的備份 |
 
 ### 匯入有衝突
 

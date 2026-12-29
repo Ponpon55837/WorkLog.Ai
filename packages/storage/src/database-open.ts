@@ -16,7 +16,7 @@ export { type DatabaseName, databaseName };
 /*
  * How a SQLite file is opened and how a database's name is locked (#659 M-r2): every `new DatabaseSync` of a file in
  * product code is in this module (tests/storage/sqlite-connection-boundary.test.ts). A leaf: node:fs, node:path,
- * node:sqlite, two leaf modules of `shared` and `sqlite-errors.ts`, so the plugin's hook that reads the database
+ * node:sqlite, two leaf modules of `shared` and `sqlite-errors.ts`, so the hook that reads the database
  * (`finalize-reminder.ts`) bundles this and nothing of the backup or migration modules. What an open refuses
  * beforehand (an unfinished change, the version) is `database-connection.ts`'s.
  *

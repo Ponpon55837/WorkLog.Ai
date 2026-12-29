@@ -96,3 +96,17 @@ export function projectReportSummary(summary: ReportSummary, state: ReportPresen
       }),
     }));
 }
+
+/**
+ * What a report's notices say of the sources one block cites: `known ∩ S_b`, in the block's order, each source once.
+ * `unknown` is left out because it is said of the whole report, never of a block: without the order the report was read
+ * at, every source still here, tracked and live has it, so a block without a notice is then not one without changes.
+ */
+export function blockSourceNoticesOf(
+  sources: readonly ReportSourceNotice[],
+): (block: Pick<ReportSummaryBlock, "sourceSessionIds">) => ReportSourceNotice[] {
+  const known = new Map(
+    sources.filter(({ reason }) => reason !== "unknown").map((notice) => [notice.sessionId, notice]),
+  );
+  return (block) => (known.size === 0 ? [] : [...new Set(block.sourceSessionIds)].flatMap((id) => known.get(id) ?? []));
+}

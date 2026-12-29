@@ -23,7 +23,6 @@ import {
   MCP_SERVER_RELATIVE_PATH,
 } from "./constants.js";
 import { JSON_OBJECT } from "./files.js";
-import { claudePluginEnabled } from "./plugins.js";
 
 export type HookCommandKind = "launcher" | "checkout" | "other";
 
@@ -46,7 +45,7 @@ export type HookAgent = "claude-code" | "codex";
 
 export type HookInstallState = "installed" | "stale" | "missing" | "disabled" | "unknown";
 
-export type HookInstallSource = "app" | "checkout" | "plugin";
+export type HookInstallSource = "app" | "checkout";
 
 export type HookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated" | "shell-outdated";
 
@@ -67,7 +66,6 @@ export interface HookInstallation {
 }
 
 export interface HookInspectionContext extends HookCommandOptions {
-  pluginEnabled?: boolean;
   hooksDisabled?: boolean;
   isFile?: (path: string) => boolean;
 }
@@ -370,22 +368,11 @@ export function inspectHookInstallation(
   if (disabled) return uniformInstallation(agent, requirements, "disabled");
 
   const isFile = context.isFile ?? defaultIsFile;
-  const pluginEnabled = context.pluginEnabled ?? (agent === "claude-code" && claudePluginEnabled(root));
   const events: HookEventInspection[] = [];
   for (const requirement of requirements) {
     const inspected = inspectEvent(hooks, requirement, agent, context, isFile);
     if (inspected === "malformed") return uniformInstallation(agent, requirements, "unknown");
-    events.push(
-      pluginEnabled && inspected.state !== "installed"
-        ? {
-            event: inspected.event,
-            matcher: inspected.matcher,
-            required: inspected.required,
-            state: "installed",
-            source: "plugin",
-          }
-        : inspected,
-    );
+    events.push(inspected);
   }
   const state = overallState(events);
   return {

@@ -4,11 +4,11 @@ import type { ShellLocale } from "./i18n.js";
 export const SETUP_AGENT_IDS = ["codex", "claude-code"] as const;
 export type SetupAgentId = (typeof SETUP_AGENT_IDS)[number];
 
-export type AgentRegistrationOwner = "desktop-managed" | "manual" | "plugin" | "mcpb" | "unknown" | "none";
+export type AgentRegistrationOwner = "desktop-managed" | "manual" | "unknown" | "none";
 
 export type AgentHookState = "installed" | "stale" | "missing" | "disabled" | "unknown";
 
-export type AgentHookSource = "app" | "checkout" | "plugin";
+export type AgentHookSource = "app" | "checkout";
 
 export interface AgentCardView {
   readonly id: SetupAgentId;
@@ -20,7 +20,6 @@ export interface AgentCardView {
   readonly hookSource?: AgentHookSource | null;
   readonly duplicateOldHook?: true;
   readonly projectHooksNote?: true;
-  readonly pluginHooksDuplicate?: true;
   /** The Agent now reads another folder than the one the last setup wrote; the preview says the same. */
   readonly movedNotice?: string;
   readonly checkoutDisplay?: string;

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { Layers } from "lucide-vue-next";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import { useUsageStore } from "../../stores/usage";
 import { formatCount, formatMultiple, formatPercent, formatTokens } from "../../utils/format";
@@ -62,8 +60,7 @@ const cacheMultiple = computed(() =>
 </script>
 
 <template>
-  <UiBox padded data-testid="usage-composition">
-    <template #header><UiBoxTitle :icon="Layers" :title="t('usage.compositionTitle')" /></template>
+  <UiDisclosure flat :title="t('usage.compositionTitle')" :count="rows.length" data-testid="usage-composition">
     <template v-for="(row, index) in rows" :key="row.id">
       <p v-if="index === 1 && cacheMultiple" class="usage-composition__multiple">{{ cacheMultiple }}</p>
       <section class="usage-composition__row">
@@ -96,7 +93,7 @@ const cacheMultiple = computed(() =>
       </section>
     </template>
     <p class="usage-composition__note">{{ t("usage.reasoningNote") }}</p>
-  </UiBox>
+  </UiDisclosure>
 </template>
 
 <style scoped>
@@ -127,7 +124,7 @@ const cacheMultiple = computed(() =>
 .usage-composition__note {
   margin: var(--space-4) 0 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 /* Contains the sr-only header so it cannot reach past <main> and scroll the whole document. */
@@ -164,12 +161,12 @@ const cacheMultiple = computed(() =>
   border-radius: var(--radius-xs);
 }
 
-.usage-composition__swatch--accent {
-  background: var(--accent);
+.usage-composition__swatch--neutral {
+  background: var(--fg-muted);
 }
 
-.usage-composition__swatch--done {
-  background: var(--done);
+.usage-composition__swatch--neutral-soft {
+  background: color-mix(in srgb, var(--fg-muted) 45%, var(--bg-surface));
 }
 
 .usage-composition__swatch--diagram-5 {

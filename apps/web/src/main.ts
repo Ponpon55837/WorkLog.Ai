@@ -7,12 +7,17 @@ import { z } from "zod";
 import App from "./App.vue";
 import { router } from "./router";
 import { usePreferencesStore } from "./stores/preferences";
+import { ignoreComposingKeys } from "./utils/composing-keys";
 import { gateHandoffRoute } from "./utils/port-handoff";
 import { localeReady } from "./i18n";
 import "@work-intelligence/ui-tokens/tokens.css";
 import "./styles/base.css";
+import "./styles/reader.css";
+import "./styles/list-rows.css";
 
 z.config({ jitless: true });
+
+ignoreComposingKeys();
 
 const pinia = createPinia();
 
@@ -21,6 +26,8 @@ const pinia = createPinia();
 usePreferencesStore(pinia);
 void localeReady().then(async () => {
   const app = createApp(App).use(pinia).use(PiniaColada).use(router);
+  // Every Phosphor icon reads this; the approved screens use the bold set.
+  app.provide("weight", "bold");
   if (handoffRoute !== undefined)
     await router.replace(gateHandoffRoute(handoffRoute, (route) => router.resolve(route)));
   app.mount("#app");

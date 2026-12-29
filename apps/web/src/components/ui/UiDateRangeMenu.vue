@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { PhCalendarBlank, PhCaretDown, PhCaretLeft, PhCaretRight } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { usePopover } from "../../composables/usePopover";
 import { useTodayStore } from "../../stores/today";
 import { datePresetRange, type DatePresetKey } from "../../utils/date-presets";
 import {
+  formatCalendar,
   formatDateRangeText,
   formatFullDate,
   localDate,
+  mondayOf,
   startOfMonth,
   toDateInputValue,
   weekdayLabel,
 } from "../../utils/format";
 import type { DateRange } from "./types";
-import { intlLocale, t, type MessageKey } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +26,8 @@ const props = withDefaults(
     allowAllDates?: boolean;
     selectionMode?: "range" | "single";
     dialogLabel?: string;
+    /** Only the calendar until a range is applied; the label stays the button's name. */
+    iconOnly?: boolean;
   }>(),
   {
     variant: "filter",
@@ -54,9 +58,9 @@ const dialogLabel = computed(
   () => props.dialogLabel ?? (props.selectionMode === "single" ? label.value : t("ui.chooseDateRange")),
 );
 
-// 2024-01-07 is a Sunday; the calendar grid starts its weeks on Sunday.
+// 2024-01-01 is a Monday, the day the grid starts its weeks on.
 const weekdays = computed(() =>
-  Array.from({ length: 7 }, (_, day) => weekdayLabel(new Date(2024, 0, 7 + day), false, "narrow")),
+  Array.from({ length: 7 }, (_, day) => weekdayLabel(new Date(2024, 0, 1 + day), false, "narrow")),
 );
 
 const presets = computed(() => {
@@ -86,11 +90,9 @@ const triggerText = computed(() => {
 });
 const highlighted = computed(() => applied.value && props.selectionMode === "range" && props.allowAllDates);
 
-const monthLabel = computed(() =>
-  new Intl.DateTimeFormat(intlLocale(), { year: "numeric", month: "long" }).format(month.value),
-);
+const monthLabel = computed(() => formatCalendar(month.value, { year: "numeric", month: "long" }));
 const days = computed(() => {
-  const start = shift(month.value, -month.value.getDay());
+  const start = mondayOf(month.value);
   const from = draftFrom.value || model.value.from;
   const to = draftFrom.value ? "" : model.value.to;
   return Array.from({ length: 42 }, (_, index) => {
@@ -154,16 +156,21 @@ watch(open, (value) => {
     :class="[
       'ui-date-range__trigger',
       `ui-date-range__trigger--${variant}`,
-      { 'is-applied': applied, 'is-highlighted': highlighted, 'is-open': open },
+      {
+        'is-applied': applied,
+        'is-highlighted': highlighted,
+        'is-open': open,
+        'is-icon-only': iconOnly && !applied,
+      },
     ]"
     aria-haspopup="dialog"
     :aria-expanded="open"
-    :title="applied ? triggerText : undefined"
+    :title="applied || iconOnly ? triggerText : undefined"
     @click="toggle"
   >
-    <Calendar v-if="variant === 'button'" :size="16" :stroke-width="1.75" aria-hidden="true" />
-    <span>{{ triggerText }}</span>
-    <ChevronDown :size="14" :stroke-width="1.75" aria-hidden="true" />
+    <PhCalendarBlank v-if="variant === 'button'" :size="18" aria-hidden="true" />
+    <span :class="{ 'sr-only': iconOnly && !applied }">{{ triggerText }}</span>
+    <PhCaretDown v-if="!iconOnly || applied" :size="16" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div v-if="open" ref="panel" class="ui-date-range__panel" :style="style" role="dialog" :aria-label="dialogLabel">
@@ -185,7 +192,7 @@ watch(open, (value) => {
             :aria-label="t('ui.previousMonth')"
             @click="month = new Date(month.getFullYear(), month.getMonth() - 1, 1)"
           >
-            <ChevronLeft :size="16" :stroke-width="1.75" aria-hidden="true" />
+            <PhCaretLeft :size="18" aria-hidden="true" />
           </button>
           <strong>{{ monthLabel }}</strong>
           <button
@@ -193,7 +200,7 @@ watch(open, (value) => {
             :aria-label="t('ui.nextMonth')"
             @click="month = new Date(month.getFullYear(), month.getMonth() + 1, 1)"
           >
-            <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+            <PhCaretRight :size="18" aria-hidden="true" />
           </button>
         </div>
         <div class="ui-date-range__weekdays" aria-hidden="true">
@@ -248,7 +255,7 @@ watch(open, (value) => {
 
 .ui-date-range__trigger:hover,
 .ui-date-range__trigger.is-open {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -261,26 +268,43 @@ watch(open, (value) => {
   color: var(--accent);
 }
 
-.ui-date-range__trigger--button.is-highlighted {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-
 .ui-date-range__trigger--button {
   height: var(--control-height);
   padding: 0 var(--space-3);
-  border-color: var(--border);
-  background: var(--bg-surface);
+  background: var(--bg-muted);
   color: var(--fg);
   font-size: var(--text-md);
-  font-weight: 500;
 }
 
-.ui-date-range__trigger :deep(.lucide) {
+.ui-date-range__trigger--button:hover,
+.ui-date-range__trigger--button.is-open {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-muted));
+}
+
+.ui-date-range__trigger--button.is-highlighted {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* An icon among a list's other icon buttons is bare like them. */
+.ui-date-range__trigger--button.is-icon-only {
+  justify-content: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  background: none;
+}
+
+.ui-date-range__trigger--button.is-icon-only:hover,
+.ui-date-range__trigger--button.is-icon-only.is-open {
+  background: var(--bg-muted);
+}
+
+.ui-date-range__trigger :deep(svg) {
   color: var(--fg-muted);
 }
 
-.ui-date-range__trigger.is-highlighted :deep(.lucide) {
+.ui-date-range__trigger.is-highlighted :deep(svg) {
   color: var(--accent);
 }
 
@@ -309,7 +333,7 @@ watch(open, (value) => {
   border-radius: var(--radius-pill);
   background: none;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-date-range__presets button:hover {
@@ -344,7 +368,7 @@ watch(open, (value) => {
 }
 
 .ui-date-range__toolbar button:hover {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -358,7 +382,7 @@ watch(open, (value) => {
 .ui-date-range__weekdays span {
   padding: var(--space-1) 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-date-range__grid button {
@@ -371,7 +395,7 @@ watch(open, (value) => {
 }
 
 .ui-date-range__grid button:hover {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 /* --fg-muted already reads as secondary and meets AA in both themes; an extra opacity would dim it below 4.5:1. */
@@ -386,14 +410,14 @@ watch(open, (value) => {
   background: var(--accent-soft);
 }
 .ui-date-range__grid .is-edge {
-  background: var(--accent-emphasis);
-  color: var(--fg-on-emphasis);
+  background: var(--accent);
+  color: var(--fg-on-accent);
   font-weight: 600;
 }
 
 .ui-date-range__hint {
   margin-top: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

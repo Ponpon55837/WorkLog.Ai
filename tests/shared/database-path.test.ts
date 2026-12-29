@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertNotDriveRelativePath,
   databaseName,
@@ -14,6 +14,15 @@ import {
   stagingDirectoryInUse,
   stagingDirectoryNameFor,
 } from "../../packages/shared/src/database-path.js";
+import type * as processStart from "../../packages/shared/src/process-start.js";
+
+// The rule, not the system: a busy machine may not say in time when a process started, and it then counts as in use
+// (process-start.test.ts). Linux reads that from a file, with no limit to run into.
+vi.mock("../../packages/shared/src/process-start.js", async (importOriginal) => {
+  const real = await importOriginal<typeof processStart>();
+  const told = process.platform === "win32" ? "1798390219" : "2026-12-27 16:50:19";
+  return { ...real, isProcessFrom: (id: number, start: number) => real.isProcessFrom(id, start, () => told) };
+});
 
 const posixOptions = {
   baseDirectory: "/fixture/repo",

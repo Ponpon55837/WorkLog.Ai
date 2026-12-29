@@ -30,13 +30,10 @@ export function createMcpRuntimeFixture(repositoryRoot: string): string {
     join(repositoryRoot, "packages/shared/dist/mcp-runtime.js"),
     'export const runtime = "shared-mcp-runtime";\n',
   );
-  mkdirSync(join(repositoryRoot, "plugins/work-intelligence/scripts"), { recursive: true });
-  writeFileSync(
-    join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs"),
-    'export const runtime = "node-range";\n',
-  );
+  mkdirSync(join(repositoryRoot, "scripts/entry"), { recursive: true });
+  writeFileSync(join(repositoryRoot, "scripts/entry/node-range.mjs"), 'export const runtime = "node-range";\n');
   for (const module of ["display-language.mjs", "desktop-integration.mjs"])
-    writeFileSync(join(repositoryRoot, "plugins/work-intelligence/scripts", module), "export const fixture = true;\n");
+    writeFileSync(join(repositoryRoot, "scripts/entry", module), "export const fixture = true;\n");
   finalizeMcpRuntimeFixture(repositoryRoot);
   return repositoryRoot;
 }

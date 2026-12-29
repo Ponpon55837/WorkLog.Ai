@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import type { GraphEdge, GraphNode, GraphResult } from "../../packages/core/src/index.js";
+import type {
+  GraphEdge,
+  GraphNode,
+  GraphResult,
+  SessionVerificationFilter,
+  VerificationSummary,
+} from "../../packages/core/src/index.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildWorld, mulberry32, randomShape } from "../helpers/graph-world.js";
 
@@ -31,6 +37,13 @@ const edgeText = (edge: Pick<GraphEdge, "id" | "from" | "to" | "kind">) =>
   `${edge.id}|${edge.from}|${edge.to}|${edge.kind}`;
 const newestFirst = (a: [string, number], b: [string, number]) =>
   a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : b[1] - a[1];
+
+/** A pass that lists something not verified is a partial one. */
+function verificationOf(json: string | null): SessionVerificationFilter {
+  const verification = JSON.parse(json ?? "null") as VerificationSummary | null;
+  if (!verification) return "not_supplied";
+  return verification.status === "passed" && verification.gaps?.length ? "partial" : verification.status;
+}
 
 function parseFiles(json: string | null): string[] {
   try {
@@ -140,8 +153,7 @@ function model(db: DatabaseSync, store: WorkIntelligenceStore, projectId: string
       metadata: {
         completedAt: session.completed_at,
         changedFilesCount: files.length,
-        verification:
-          (JSON.parse(session.verification_json ?? "null") as { status?: string } | null)?.status ?? "not_supplied",
+        verification: verificationOf(session.verification_json),
       },
     });
     edge({

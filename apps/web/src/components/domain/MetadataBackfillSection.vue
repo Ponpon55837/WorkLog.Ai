@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { CircleCheckBig, FolderGit2, ScanSearch } from "lucide-vue-next";
+import { PhCheckCircle, PhFolder } from "@phosphor-icons/vue";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { metadataBackfillInstruction, useMetadataBackfillStore } from "../../stores/metadata-backfill";
-import { formatDate, formatRelative } from "../../utils/format";
-import { metadataGapsOf, metadataGapStatus, requestStatus, verificationVisual } from "../../utils/status";
+import { formatDate, formatDayTime } from "../../utils/format";
+import { metadataGapsOf, metadataGapStatus, requestStatus, sessionVerificationVisual } from "../../utils/status";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -18,7 +18,7 @@ import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
@@ -75,13 +75,16 @@ const requestMessage = computed(() => {
 
 <template>
   <UiStack class="backfill">
-    <ProjectFilterMenu
-      v-model="projectId"
-      :icon="FolderGit2"
-      variant="button"
-      :header="t('common.project')"
-      @update:model-value="requestId = ''"
-    />
+    <ProjectFilterSelect v-model="projectId" :icon="PhFolder" @update:model-value="requestId = ''" />
+    <div class="backfill__scan">
+      <UiButton
+        :variant="preview?.items.length ? 'default' : 'primary'"
+        :loading="metadataBackfillLoading"
+        @click="previewMetadataBackfill"
+        >{{ preview ? t("projects.rescan") : t("projects.scanMetadataGaps") }}</UiButton
+      >
+    </div>
+    <p v-if="!preview" class="manage-note">{{ t("projects.theScanReadsOnlySession") }}</p>
     <UiFlash v-if="metadataBackfillError" tone="danger">{{ metadataBackfillError }}</UiFlash>
     <UiFlash v-if="metadataBackfillRequestError" tone="danger">{{ metadataBackfillRequestError }}</UiFlash>
 
@@ -115,21 +118,11 @@ const requestMessage = computed(() => {
       >
     </UiFlash>
 
-    <UiBox sticky-header>
+    <UiBox v-if="preview" sticky-header>
       <template #header>
-        <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="preview?.items.length" />
-        <UiButton size="sm" :icon="ScanSearch" :loading="metadataBackfillLoading" @click="previewMetadataBackfill">{{
-          preview ? t("projects.rescan") : t("projects.scanMetadataGaps")
-        }}</UiButton>
+        <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="preview.items.length" />
       </template>
-      <UiEmptyState
-        v-if="!preview"
-        compact
-        :icon="ScanSearch"
-        :title="t('projects.notScannedYet')"
-        :description="t('projects.theScanReadsOnlySession')"
-      />
-      <template v-else>
+      <template v-if="preview">
         <UiStatGrid class="backfill__stats">
           <UiStatCard
             :label="t('projects.needsBackfill')"
@@ -155,7 +148,7 @@ const requestMessage = computed(() => {
         <UiEmptyState
           v-if="!preview.items.length"
           compact
-          :icon="CircleCheckBig"
+          :icon="PhCheckCircle"
           :title="t('projects.nothingAwaitingBackfill')"
           :description="t('projects.everyTrackedSessionHasThe')"
         />
@@ -176,7 +169,7 @@ const requestMessage = computed(() => {
               </template>
               <template #meta>
                 {{ item.projectName }} ·
-                <time :title="formatDate(item.completedAt)">{{ formatRelative(item.completedAt) }}</time>
+                <time :title="formatDate(item.completedAt)">{{ formatDayTime(item.completedAt) }}</time>
                 {{
                   t("projects.filesHandoffSnapshots", {
                     changedFilesCount: item.changedFilesCount,
@@ -185,7 +178,7 @@ const requestMessage = computed(() => {
                 }}
               </template>
               <template #trailing
-                ><StatusLabel class="hide-sm" :status="verificationVisual(item.verificationStatus)" :show-icon="false"
+                ><StatusLabel class="hide-sm" :status="sessionVerificationVisual(item)" :show-icon="false"
               /></template>
             </UiBoxRow>
           </template>
@@ -199,6 +192,10 @@ const requestMessage = computed(() => {
 </template>
 
 <style scoped>
+.backfill__scan {
+  display: flex;
+}
+
 .backfill__stats {
   padding: var(--space-4);
   border-bottom: 1px solid var(--border-muted);

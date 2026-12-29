@@ -98,7 +98,7 @@ export class BarrierSandbox {
   public readonly databasePath = join(this.root, "work-intelligence.sqlite");
   public readonly projectRoot = join(this.root, "apiary");
   public readonly snapshotPath = join(this.root, "snapshot-before-migration.sqlite");
-  private readonly children: ChildProcess[] = [];
+  private readonly children: Array<{ child: ChildProcess; ended: Promise<unknown> }> = [];
   private readonly tsconfigPath: string;
   /** The tsx loader a child takes with `--import` to run the repository's TypeScript. */
   public readonly loaderUrl = tsxLoaderUrl();
@@ -142,7 +142,7 @@ export class BarrierSandbox {
       env: this.environment(extraEnvironment),
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
-    this.children.push(child);
+    this.keep(child);
     const received: Array<{ type: string }> = [];
     const pending: Array<{ type: string; resolve: (message: never) => void }> = [];
     let stderr = "";
@@ -199,7 +199,7 @@ export class BarrierSandbox {
       env: this.environment(extraEnvironment),
       stdio: ["pipe", "pipe", "pipe"],
     });
-    this.children.push(child);
+    this.keep(child);
     let stderr = "";
     let stdout = "";
     const watchers: Array<{ pattern: RegExp; resolve: (line: string) => void }> = [];
@@ -238,10 +238,22 @@ export class BarrierSandbox {
     };
   }
 
+  /**
+   * Waits for the end of each child's output too, not only for its exit: a process it started (the API's background
+   * worker) holds the same stdout, and while it lives it holds files here, which Windows then refuses to delete.
+   */
   public async stopAll(): Promise<void> {
-    const running = this.children.filter((child) => child.exitCode === null && child.signalCode === null);
-    for (const child of running) child.kill("SIGKILL");
-    await Promise.all(running.map((child) => new Promise<void>((done) => child.once("exit", () => done()))));
+    for (const { child } of this.children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    await Promise.all(this.children.map(({ ended }) => ended));
+  }
+
+  private keep(child: ChildProcess): void {
+    // Not the child's own "close": Node.js never sends it to a parent that disconnected the IPC channel itself.
+    const exited = new Promise((done) => child.once("exit", done));
+    const silent = [child.stdout, child.stderr].map((output) => new Promise((done) => output?.once("close", done)));
+    this.children.push({ child, ended: Promise.all([exited, ...silent]) });
   }
 }
 

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { ProjectRecord } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
 import {

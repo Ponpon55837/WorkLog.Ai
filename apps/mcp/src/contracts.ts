@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 /**
  * The language a report or a Knowledge page is written in. It completes the sentence of its contract below, so an entry
@@ -29,7 +29,7 @@ export const QUOTED_TEXT = {
     "zh-TW": () => " (未實測, 只在 … 上驗證)",
     "en-US": () => "",
   },
-  agentFilterLabel: { "zh-TW": () => "由 Agent 處理", "en-US": () => "Processed by Agent" },
+  agentFilterLabel: { "zh-TW": () => "Agent 處理過", "en-US": () => "Processed by Agent" },
   newDataLabel: { "zh-TW": () => "有新資料", "en-US": () => "New data available" },
   cleanupRequest: { "zh-TW": () => "整理未結項", "en-US": () => '"Tidy open items"' },
   cleanupAsk: {

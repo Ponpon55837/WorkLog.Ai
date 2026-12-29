@@ -3,8 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { filterMenu } from "./helpers/filter-menu.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
+
+// Design change: the page names the generated verification evidence with its result.
+const verificationPassed = textIn("zh-TW", "reports.groupPassed");
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -52,8 +55,7 @@ async function sessionWithTwoAttachments(request: APIRequestContext, tag: string
 async function openReportEvidence(page: Page, project: string): Promise<void> {
   await page.goto("/reports");
   await expect(page.getByTestId("page-view")).toHaveAttribute("data-page", "reports");
-  await filterMenu(page, textIn("zh-TW", "common.project")).click();
-  await page.getByRole("menuitemradio", { name: project, exact: true }).click();
+  await filterSelect(page, textIn("zh-TW", "common.project")).selectOption({ label: project });
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
 }
 
@@ -63,8 +65,13 @@ function reportEvidenceLink(page: Page, text: string) {
   return page.getByRole("tabpanel").locator(".ui-box-row", { hasText: text }).getByRole("button");
 }
 
+// Design change: from 768px the Session opens beside the report, as a region of the page instead of a dialog over it.
+function sessionPanel(page: Page) {
+  return page.locator(".ui-side-panel");
+}
+
 function focusedEvidence(page: Page) {
-  return page.getByRole("dialog").locator('[data-testid="session-evidence"][aria-current="true"]');
+  return sessionPanel(page).locator('[data-testid="session-evidence"][aria-current="true"]');
 }
 
 test("an attachment chosen in a report opens its Session at that attachment, from either one @cross-browser", async ({
@@ -74,9 +81,9 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
   const tag = runTag();
   const { project, before, after } = await sessionWithTwoAttachments(request, tag);
   await openReportEvidence(page, project);
-  const evidenceSection = page
-    .getByRole("dialog")
-    .locator("details", { hasText: textIn("zh-TW", "session.sectionEvidence") });
+  const evidenceSection = sessionPanel(page).locator("details", {
+    hasText: textIn("zh-TW", "session.sectionEvidence"),
+  });
 
   // 1. The first attachment: the Session opens with its Evidence section open, at that attachment.
   await reportEvidenceLink(page, `Before the fix ${tag}.`).click();
@@ -103,12 +110,10 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
   // Other source evidence still opens its Session, with no attachment marked and none in the address.
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&](?:session|evidence)=/);
-  await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
+  await page.getByRole("tabpanel").getByText(verificationPassed).first().click();
   await expect(page).toHaveURL(/[?&]session=/);
   await expect(page).not.toHaveURL(/[?&]evidence=/);
-  await expect(
-    page.getByRole("dialog").getByRole("heading", { level: 2, name: `Boundary check ${tag}` }),
-  ).toBeVisible();
+  await expect(sessionPanel(page).getByRole("heading", { level: 2, name: `Boundary check ${tag}` })).toBeVisible();
   await expect(focusedEvidence(page)).toHaveCount(0);
 });
 
@@ -118,7 +123,7 @@ test("an attachment voided or removed since is said so, and its Session still op
 }) => {
   const tag = runTag();
   const { sessionId, before, after } = await sessionWithTwoAttachments(request, tag);
-  const heading = page.getByRole("dialog").getByRole("heading", { level: 2, name: `Boundary check ${tag}` });
+  const heading = sessionPanel(page).getByRole("heading", { level: 2, name: `Boundary check ${tag}` });
   // Another tab or an Agent marks one wrong after the report or a copied link named it; reports drop it from then on,
   // so the address is how it is still reached.
   const voided = await request.patch(`/api/evidence/${after}/void`, {

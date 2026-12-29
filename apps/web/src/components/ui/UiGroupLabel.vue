@@ -17,7 +17,7 @@ defineProps<{ summary?: string }>();
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-2);
   padding: 6px var(--space-4);
   border-top: 1px solid var(--border-muted);
   background: var(--bg-canvas);
@@ -28,8 +28,8 @@ defineProps<{ summary?: string }>();
 
 .ui-group-label__summary {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
-  font-weight: 400;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .ui-group-label:first-child {

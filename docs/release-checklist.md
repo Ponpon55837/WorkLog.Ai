@@ -24,7 +24,7 @@
 
 ## 驗收前準備
 
-1. 在目標電腦取得已合併的版本，確認 UI 側欄與 `pnpm check` 顯示預期版本；記下版本及 commit。
+1. 在目標電腦取得已合併的版本，確認 UI 系統狀態頁與 `pnpm check` 顯示預期版本；記下版本及 commit。
 2. 建立只供驗收使用的資料庫、備份目錄與測試專案。還原測試會取代目前設定的整份資料庫，請勿以唯一的正式資料庫作為還原目標。
 3. 需要設定 Agent 或登入服務時，先閱讀預覽的完整路徑與設定內容；只有本人確認後才套用。完成後記下保留或移除的選擇。
 
@@ -73,7 +73,7 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 ```
 
 1. 在驗收資料庫建立一個測試專案和一筆容易辨認的測試 Session。執行 `pnpm db:backup`，再執行 `pnpm db:backups`，確認備份清單列出剛建立的備份。
-2. 執行 `pnpm db:export <快照.sqlite>` 另存整份 SQLite 快照；另以 Web「專案 → 資料備份」或 `pnpm db:export --project <測試專案名稱> --out <專案.json>` 匯出可攜式 JSON。
+2. 執行 `pnpm db:export <快照.sqlite>` 另存整份 SQLite 快照；另以 Web「管理 → 備份與還原」或 `pnpm db:export --project <測試專案名稱> --out <專案.json>` 匯出可攜式 JSON。
 3. 在快照完成後再新增一筆辨識用 Session，停止 server，並關閉會啟動 MCP 的 Codex／Claude 工作階段。執行 `pnpm db:restore <快照.sqlite>`；還原完成後重新啟動，確認快照內的測試 Session 存在，而快照之後新增的 Session 不存在。確認還原前的目標資料庫備份仍可在備份清單中找到。
 4. 為匯入準備乾淨的驗收資料庫及另一個測試專案。先執行 `pnpm db:import <專案.json> --dry-run`，確認預覽列出預期新增項目且沒有寫入；再依互動提示確認匯入。
 5. 確認匯入的測試專案與 Session 可讀取、找不到的專案路徑依預覽重新指定或略過後以暫停狀態加入，且目標資料庫原有的測試記錄未被覆寫。
@@ -127,12 +127,12 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 ## Windows：pnpm bootstrap 互動安裝與更新
 
 1. 在乾淨的 clone（或另一個使用者帳號）執行 `pnpm bootstrap`。確認 Node.js／pnpm 版本預檢通過，並印出 ①～⑤ 的計畫；確認後依序完成 ① 安裝依賴與 ② 建置，且這兩步只寫入此 repo。
-2. 在 ③ 閱讀 `pnpm setup:agents` 的預覽，由使用者本人決定是否輸入 `yes`。已啟用 Work Intelligence plugin 的 Agent 應顯示「略過手動註冊」，不會寫入重複的 MCP、skill 或 hook。
+2. 在 ③ 閱讀 `pnpm setup:agents` 的預覽，由使用者本人決定是否輸入 `yes`。
 3. ④ 登入自動啟動：尚未安裝服務時會詢問是否設定；已安裝時不再詢問，只提醒執行 `pnpm service:restart` 重啟服務。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），會說明要執行 `pnpm service:install` 重新寫入，互動終端並詢問是否現在重新寫入。
 4. ⑤ 執行 `pnpm check` 並顯示下一步；診斷有警告時不影響 bootstrap 結果。
 5. `git pull` 取得新版後重跑 `pnpm bootstrap`，確認行為等同更新：重新安裝、建置、同步 Agent 設定，且不會要求重新做已完成的選擇。
 
-**預期結果：** 版本預檢與計畫內容正確；全域 Agent 與服務設定只在使用者本人確認後變更；plugin 已啟用的 Agent 不會重複註冊；已安裝的服務只提醒重啟；`pnpm check` 與下一步訊息正常；更新後重跑與首次安裝行為一致。
+**預期結果：** 版本預檢與計畫內容正確；全域 Agent 與服務設定只在使用者本人確認後變更；已安裝的服務只提醒重啟；`pnpm check` 與下一步訊息正常；更新後重跑與首次安裝行為一致。
 
 - Windows／日期：＿＿＿＿
 - ①②（版本預檢、安裝與建置）：＿＿＿＿
@@ -144,8 +144,8 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 
 ## macOS Safari：主要頁面、圖表與時間軸
 
-1. 使用支援版本的 macOS Safari 開啟 Work Intelligence，逐一檢查 Dashboard、專案、工作歷程／Session、報告、Knowledge 與工作圖譜頁。
-2. 在有合成或可分享測試資料的環境中檢查主要圖表、篩選、縮放與日期選擇；在工作圖譜切換到時間軸，檢查專案泳道、Session、Knowledge 標記、縮放／期間選擇、清單檢視及點選 Session。
+1. 使用支援版本的 macOS Safari 開啟 Work Intelligence，逐一檢查 Dashboard、專案、工作歷程／Session、報告、Knowledge 與關聯頁。
+2. 在有合成或可分享測試資料的環境中檢查主要圖表、篩選、縮放與日期選擇；在「關聯」切換到時間軸，檢查每天的堆疊長條、期間選擇、圖與表切換，以及按某一天列出工作。
 3. 檢查窄視窗下沒有遮住主要操作的版面問題；開啟 Safari Web Inspector，確認頁面沒有阻止主要操作的 JavaScript 錯誤。
 
 **預期結果：** 主要頁面可載入及操作；圖表標籤和資料可讀；時間軸縮放、選取期間、切換清單與開啟 Session 正常，沒有阻止操作的錯誤。
@@ -189,23 +189,6 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 - setup 預覽與衝突數：＿＿＿＿
 - 開工、驗證、finalize 與回讀結果：＿＿＿＿
 - 確認未讀取 WorkLog.Ai repository：＿＿＿＿
-- 問題或備註：＿＿＿＿
-
-## Claude Code／Codex plugin
-
-依 [plugin 指南](plugins.md) 在一台尚未手動註冊（或已先 `pnpm setup:agents --uninstall`）的電腦上進行。
-
-1. 在 WorkLog.Ai 根目錄執行 `pnpm build` 與 `pnpm plugin:link`，確認只多出 `~/.work-intelligence/plugin-link.json`。
-2. Claude Code：`claude plugin marketplace add <repo>`、`claude plugin install work-intelligence@worklog-ai`，重新開啟工作階段；在 `/mcp` 確認 server 已連線，並在另一個追蹤中的專案改檔後結束一輪，確認保存提醒出現一次。
-3. Codex：從 `/plugins` 安裝 `work-intelligence`，重新開啟工作階段，確認 MCP 已連線且 skill 可用。
-4. 執行 `pnpm check`，確認 Claude Code plugin 顯示正常、沒有要求手動註冊；Web UI、CLI 與既有資料庫照常可用。
-
-**預期結果：** 兩個 Agent 透過 plugin 讀寫同一個 `data/work-intelligence.sqlite`，原有使用方式不受影響。
-
-- Agent 版本／作業系統／日期：＿＿＿＿
-- Claude Code 連線與保存提醒結果：＿＿＿＿
-- Codex 連線與 skill 結果：＿＿＿＿
-- doctor 結果：＿＿＿＿
 - 問題或備註：＿＿＿＿
 
 ## 文件同步（每次發行都檢查）

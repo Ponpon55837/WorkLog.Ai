@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";

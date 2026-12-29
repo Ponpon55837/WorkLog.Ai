@@ -129,20 +129,12 @@ describe("setup:agents golden output", () => {
     );
   });
 
-  it("pins the conflict, plugin, declined and bad-argument transcripts with their exit codes", async () => {
+  it("pins the conflict, declined and bad-argument transcripts with their exit codes", async () => {
     const fixture = createGoldenFixture();
     rmSync(join(fixture.dependencies.repositoryRoot, "apps", "mcp", "dist", "launcher.js"));
     expect(await runAgentSetupCli([], fixture.dependencies)).toBe(1);
     const transcripts = [normalize(fixture.output.join("\n"), fixture)];
     expect(existsSync(join(fixture.temporaryRoot, "home", ".work-intelligence-agent-setup.json"))).toBe(false);
-
-    const plugin = createGoldenFixture();
-    writeFileSync(
-      join(plugin.temporaryRoot, "home", ".claude", "settings.json"),
-      JSON.stringify({ enabledPlugins: { "work-intelligence@fixture": true } }),
-    );
-    expect(await runAgentSetupCli([], plugin.dependencies)).toBe(0);
-    transcripts.push(normalize(plugin.output.join("\n"), plugin));
 
     const declined = createGoldenFixture();
     expect(await runAgentSetupCli([], { ...declined.dependencies, confirm: async () => false })).toBe(0);

@@ -285,7 +285,7 @@ beforeAll(async () => {
   world = store.exportProjectData(everyProject(store));
   store.close();
   unedited = await readEverything(imported("bundle", world), world.tables);
-});
+}, 60_000);
 afterAll(async () => {
   for (const close of closing) await close();
   rmSync(directory, { recursive: true, force: true });

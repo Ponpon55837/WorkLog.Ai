@@ -177,11 +177,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     return error ? errorMessage(error, t("knowledge.couldNotLoadAgentReview")) : "";
   });
   const skipped = computed(() => latestQuery.data.value?.outcome === "skipped");
-  const reviewedCandidates = computed<KnowledgeCandidate[]>(() =>
-    reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
-      ? [...reviewedCandidatesQuery.data.value.items, ...reviewedCandidatePages.more.value]
-      : [],
-  );
+  const reviewedCandidates = reviewedCandidatePages.items;
   const reviewedCandidateTotal = computed(() =>
     reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
       ? reviewedCandidatesQuery.data.value.total
@@ -198,11 +194,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
       ? errorMessage(reviewedCandidatesQuery.error.value, t("knowledge.couldNotLoadKnowledgeCandidates"))
       : "",
   );
-  const reviewedKnowledge = computed<AgentReviewedKnowledge[]>(() =>
-    reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
-      ? [...reviewedKnowledgeQuery.data.value.items, ...reviewedKnowledgePages.more.value]
-      : [],
-  );
+  const reviewedKnowledge = reviewedKnowledgePages.items;
   const reviewedKnowledgeTotal = computed(() =>
     reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
       ? (reviewedKnowledgeQuery.data.value.total ?? 0)

@@ -4,11 +4,15 @@ import {
   errorMessage,
   formatBytes,
   formatDateRangeText,
+  formatCalendar,
   formatDate,
   formatDayGroup,
+  formatShortDay,
+  formatDayTime,
   formatDuration,
   formatFullDate,
   formatMilliseconds,
+  formatMonthDay,
   formatReadableSummary,
   formatRelative,
   formatReportTrendLabel,
@@ -29,6 +33,12 @@ describe("formatBytes", () => {
     expect(formatBytes(1024)).toBe("1.0 KB");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(1024 ** 3)).toBe("1.0 GB");
+  });
+
+  it("moves to the next unit when the shown figure would reach 1024", () => {
+    expect(formatBytes(1024 ** 2 - 1)).toBe("1.0 MB");
+    expect(formatBytes(1024 ** 3 - 1)).toBe("1.0 GB");
+    expect(formatBytes(1024 ** 4)).toBe("1.0 TB");
   });
 });
 
@@ -111,11 +121,25 @@ describe("date and summary formatting", () => {
     expect(formatDate("2026-09-27T12:00:00.000Z")).not.toBe("");
     expect(formatReadableSummary("  ")).toBe("");
     expect(formatReadableSummary("# Title | blockedWork\n\n\nStatus signals: ready")).toBe(
-      "Title\nblocked\nWork\n\nStatus signals:\n ready",
+      "# Title | blockedWork\n\nStatus signals:\n ready",
     );
     expect(toDateInputValue(new Date(2026, 8, 7))).toBe("2026-09-07");
     const month = startOfMonth(new Date(2026, 8, 27, 16));
     expect([month.getFullYear(), month.getMonth(), month.getDate()]).toEqual([2026, 8, 1]);
+  });
+
+  it("sets a month's number off from its word, like every other date", () => {
+    expect(formatCalendar(new Date(2026, 11, 1), { month: "short" })).toBe(t("common.monthName", { month: 12 }));
+  });
+
+  it("shows a summary's own words, bars and number signs as they were written", () => {
+    for (const summary of [
+      "The completed task is pending review; blockedness was not reverted.",
+      "Run `a || b` and compare the | separated columns.",
+      "#123 is fixed. # not a heading",
+    ]) {
+      expect(formatReadableSummary(summary)).toBe(summary);
+    }
   });
 
   it("formats trend labels and truncates graph labels using CJK display width", () => {
@@ -154,6 +178,26 @@ describe("formatTimeOfDay", () => {
   });
 });
 
+describe("formatShortDay", () => {
+  const now = new Date(2026, 11, 25, 18, 0);
+
+  it("says today and yesterday, and writes the year only when it is another one", () => {
+    expect(formatShortDay(new Date(2026, 11, 25, 9).toISOString(), now)).toBe(t("common.today"));
+    expect(formatShortDay(new Date(2026, 11, 24, 23).toISOString(), now)).toBe(t("common.yesterday"));
+    expect(formatShortDay(new Date(2026, 11, 23).toISOString(), now)).not.toContain("2026");
+    expect(formatShortDay(new Date(2025, 11, 23).toISOString(), now)).toContain("2025");
+  });
+});
+
+describe("formatMonthDay", () => {
+  const now = new Date(2026, 11, 25, 18, 0);
+
+  it("writes the date without a weekday, also for today, and the year only when it is another one", () => {
+    expect(formatMonthDay(new Date(2026, 11, 25, 9).toISOString(), now)).toBe("12 月 25 日");
+    expect(formatMonthDay(new Date(2025, 11, 3).toISOString(), now)).toBe("2025 年 12 月 3 日");
+  });
+});
+
 describe("formatWeekdayTime", () => {
   it("shows the day, weekday and time without the year", () => {
     const value = new Date(2031, 2, 5, 18, 7).toISOString();
@@ -166,11 +210,31 @@ describe("formatWeekdayTime", () => {
 describe("formatFullDate", () => {
   it("spells out the day in the current locale and keeps the unpadded day number", async () => {
     const value = new Date(2026, 10, 5);
-    expect(formatFullDate(value)).toBe("2026年11月5日");
+    expect(formatFullDate(value)).toBe("2026 年 11 月 5 日");
     locale.value = "en-US";
     await localeReady();
     expect(formatFullDate(value)).toBe("November 5, 2026");
     locale.value = "zh-TW";
     await localeReady();
+  });
+});
+
+describe("formatDayTime", () => {
+  const now = new Date(2026, 11, 25, 12, 0);
+
+  it("names today and yesterday, then the date, with the year only when it differs", () => {
+    expect(formatDayTime(new Date(2026, 11, 25, 9, 5).toISOString(), now)).toBe("今天 09:05");
+    expect(formatDayTime(new Date(2026, 11, 24, 17, 20).toISOString(), now)).toBe("昨天 17:20");
+    expect(formatDayTime(new Date(2026, 11, 19, 8, 0).toISOString(), now)).toBe("12 月 19 日 08:00");
+    expect(formatDayTime(new Date(2025, 0, 3, 8, 0).toISOString(), now)).toBe("2025 年 1 月 3 日 08:00");
+  });
+});
+
+describe("formatCalendar", () => {
+  it("sets the numbers of a Chinese date off from its words", () => {
+    const value = new Date(2026, 11, 25, 15, 5);
+    expect(formatCalendar(value, { year: "numeric", month: "long" })).toBe("2026 年 12 月");
+    expect(formatCalendar(value, { month: "long", day: "numeric", weekday: "short" })).toBe("12 月 25 日 週五");
+    expect(formatDate(value.toISOString())).toBe("2026 年 12 月 25 日 下午3:05");
   });
 });

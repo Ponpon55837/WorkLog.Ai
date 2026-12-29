@@ -2,13 +2,13 @@
 
 > **對象：維護者。** 本頁說明版本、tag 與 GitHub Release 的流程。一般使用者的安裝與升級請見 [README](../README.zh-TW.md) 與[使用手冊](user-guide.md#更新-work-intelligence)；桌面 App 會在「設定」分頁的「更新」卡片中檢查新版（只在按下時查詢）。
 
-Work Intelligence 使用 Semantic Versioning。根目錄 `package.json` 是應用程式版本的唯一來源；`/api/health`、MCP metadata／instructions 與 Web 側欄都由它讀取。Schema 版本獨立由 storage migrations 管理，只有資料結構變更時才遞增。
+Work Intelligence 使用 Semantic Versioning。根目錄 `package.json` 是應用程式版本的唯一來源；`/api/health`、MCP metadata／instructions 與 Web 的系統狀態頁都由它讀取。Schema 版本獨立由 storage migrations 管理，只有資料結構變更時才遞增。
 
 需要實體作業系統、瀏覽器或私人資料才能確認的項目，請依[發行實機驗收清單](release-checklist.md)由使用者操作並填寫結果；CI 不代表這些驗收已完成。
 
 ## 發行前檢查
 
-每次發行都先開一般 PR，完成審查與合併，再由維護者決定何時推送 tag。PR 本身不建立 Release。tag workflow 只接受 `v*` tag，並會確認 tag、根目錄版本與 CHANGELOG 版本段落一致；版本不一致或找不到對應段落時會停止。完整檢查通過後才會建立 GitHub Release，並附上 ZIP 與 tar.gz 原始碼封存檔，以及 `pnpm build:plugin` 產生的自帶 MCP plugin（`work-intelligence-plugin-<版本>.zip`）與 Claude Desktop 擴充（`work-intelligence-<版本>.mcpb`）；見 [plugin 指南](plugins.md#不用-checkout-的版本release-附件)。發佈前也會 `pnpm build` 與 `pnpm build:standalone`，用 `node scripts/smoke-standalone.mjs --tarball` 驗證要上傳的獨立套件 `work-intelligence-<版本>.tgz`（見 [獨立套件](standalone.md)），再把所有附件的 SHA-256 寫進 `SHA256SUMS.txt` 一起上傳；smoke test 失敗就不建立 Release。
+每次發行都先開一般 PR，完成審查與合併，再由維護者決定何時推送 tag。PR 本身不建立 Release。tag workflow 只接受 `v*` tag，並會確認 tag、根目錄版本與 CHANGELOG 版本段落一致；版本不一致或找不到對應段落時會停止。完整檢查通過後才會建立 GitHub Release，並附上 ZIP 與 tar.gz 原始碼封存檔。發佈前也會 `pnpm build` 與 `pnpm build:standalone`，用 `node scripts/smoke-standalone.mjs --tarball` 驗證要上傳的獨立套件 `work-intelligence-<版本>.tgz`（見 [獨立套件](standalone.md)），再把所有附件的 SHA-256 寫進 `SHA256SUMS.txt` 一起上傳；smoke test 失敗就不建立 Release。
 
 合併發行 PR 前，逐項確認以下八項本機檢查成功，且 PR 最新 head 的 Quality（Ubuntu、Windows、macOS）與 E2E 四項 CI 都是 success：
 
@@ -59,7 +59,7 @@ git push origin v1.0.0
 
 推送 tag 後，GitHub Actions 會跑完整發行檢查；全部通過後才建立 GitHub Release。發行 workflow（`.github/workflows/release.yml`）的結構比照 CI：Quality（Ubuntu、Windows、macOS）與 E2E（Chromium、Firefox、WebKit 各一個 job，只安裝該瀏覽器）同時開始，每個 OS 的單元與整合測試只跑一次（Ubuntu 為 lint＋format:check＋coverage，Windows 與 macOS 為 `pnpm test`），檢查項目與門檻不變；`Publish GitHub Release` 要等 Quality 三個 OS 與三個瀏覽器 job 全部成功才會開始。這些 job 的顯示名稱是 `Release quality (<OS>)` 與 `Release E2E (<瀏覽器>)`，刻意不同於 CI 的必要檢查 `Quality (<OS>)` 與 `E2E (<瀏覽器>)`：它們在 CI 已驗證時會被略過，略過的 job 回報 success，若與必要檢查同名，GitHub 對這個名稱的結果不明確。`tests/scripts/scale-bench-triggers.test.ts` 對 `.github/workflows` 下每個檔案斷言：沒有任何 job 名稱與 ci.yml、scale-bench.yml、equivalence.yml 的 job 名稱相同（含 matrix 展開後的相交），這三個檔的 job 不會被條件略過，有 `needs` 的 job 一律是 `always()`。
 
-另外，workflow 一開始的 `Detect verified commit` job（只有 `actions: read` 權限）會查詢 tag 指向的 commit 是否已在 `main` 有成功的 CI run：必須是同一個 commit SHA、`ci.yml` 的 push 事件、分支為 `main`，其中最新一次（run 編號最大）已完成且 conclusion 為 success，且 Quality 三個 OS、三個瀏覽器 E2E 與彙總 E2E 共七個 job 都是 success。符合時略過重複的 Quality 與 E2E，只重跑生產依賴稽核（`pnpm audit --prod --audit-level high`，因為安全公告會在 CI 之後更新），再執行發行步驟；tag、版本與 CHANGELOG 一致性、封存檔與 plugin 打包仍照常在 Publish job 執行。沒有任何 CI run，或最新一次 run 已成功但七個 job 不齊（或 job 清單查不到）時，改跑完整檢查；其他情況見下方[放行條件](#放行條件)。例外：判定腳本本身出錯，或這個 job 的 checkout、setup-node 步驟失敗時，`Detect verified commit` 會失敗、發行停下，不會回到完整檢查；恢復方法是在該次執行頁按 `Re-run failed jobs`。略過重複檢查只對「先合併到 `main`、再對該合併 commit 推 tag」的標準流程生效；在 `main` 上沒有任何 CI run 的 commit 上推 tag，會跑完整檢查。E2E 失敗時以 `release-playwright-results-<瀏覽器>` 上傳 `test-results/`。若 workflow 失敗，先修正問題、合併修正，再依修正後的 `main` 建立新的版本 tag；不要把既有 tag 移到不同 commit。
+另外，workflow 一開始的 `Detect verified commit` job（只有 `actions: read` 權限）會查詢 tag 指向的 commit 是否已在 `main` 有成功的 CI run：必須是同一個 commit SHA、`ci.yml` 的 push 事件、分支為 `main`，其中最新一次（run 編號最大）已完成且 conclusion 為 success，且 Quality 三個 OS、三個瀏覽器 E2E 與彙總 E2E 共七個 job 都是 success。符合時略過重複的 Quality 與 E2E，只重跑生產依賴稽核（`pnpm audit --prod --audit-level high`，因為安全公告會在 CI 之後更新），再執行發行步驟；tag、版本與 CHANGELOG 一致性、封存檔仍照常在 Publish job 執行。沒有任何 CI run，或最新一次 run 已成功但七個 job 不齊（或 job 清單查不到）時，改跑完整檢查；其他情況見下方[放行條件](#放行條件)。例外：判定腳本本身出錯，或這個 job 的 checkout、setup-node 步驟失敗時，`Detect verified commit` 會失敗、發行停下，不會回到完整檢查；恢復方法是在該次執行頁按 `Re-run failed jobs`。略過重複檢查只對「先合併到 `main`、再對該合併 commit 推 tag」的標準流程生效；在 `main` 上沒有任何 CI run 的 commit 上推 tag，會跑完整檢查。E2E 失敗時以 `release-playwright-results-<瀏覽器>` 上傳 `test-results/`。若 workflow 失敗，先修正問題、合併修正，再依修正後的 `main` 建立新的版本 tag；不要把既有 tag 移到不同 commit。
 
 ### 放行條件
 

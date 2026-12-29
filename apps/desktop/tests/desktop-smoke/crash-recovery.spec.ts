@@ -18,6 +18,7 @@ import {
   shellText,
   waitForManagedSnapshot,
   type Sandbox,
+  chooseFromMenu,
 } from "./helpers.js";
 
 interface JournalRecord {
@@ -182,7 +183,7 @@ test("a crash in the middle of a database switch keeps the previous database, cl
       filePaths: [picked],
     })) as typeof dialog.showOpenDialog;
   }, otherDatabase);
-  await window.locator('[data-id="choose-database"]').click();
+  await chooseFromMenu(window, "choose-database");
   const confirm = window.locator('[data-id^="candidate:"]');
   await expect(confirm).toHaveCount(1, { timeout: 30_000 });
   await confirm.click();

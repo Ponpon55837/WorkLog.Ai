@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { byRowid } from "../database-schema.js";
 import { PATH_HASH_BYTES, pathHash } from "../search-path-keys.js";
+import { rebound } from "../prepared-statements.js";
 import type { ProjectionRow } from "./projector.js";
 
 const DIGEST_BYTES = 8;
@@ -56,9 +57,9 @@ const placeOf = (row: ProjectionRow): Place => ({
 function heldPaths(db: DatabaseSync, { knowledge, project, walkSeq }: Place, packed: Uint8Array): HeldPath[] {
   const ofHash = db.prepare(
     `SELECT sp.path, sp.path_hash, sp.n FROM ${byRowid("search_paths", "sp")}
-     CROSS JOIN ${byRowid("search_path_refs", "ref")} ON ref.knowledge = ? AND ref.project = sp.project
-       AND ref.path_hash = sp.path_hash AND ref.n = sp.n AND ref.walk_seq = ?
-     WHERE sp.project = ? AND sp.path_hash = ?`,
+     CROSS JOIN ${byRowid("search_path_refs", "ref")} ON ref.knowledge = ${rebound()} AND ref.project = sp.project
+       AND ref.path_hash = sp.path_hash AND ref.n = sp.n AND ref.walk_seq = ${rebound()}
+     WHERE sp.project = ${rebound()} AND sp.path_hash = ${rebound()}`,
   );
   return [...packedHashes(packed)].flatMap(
     (hash) => ofHash.all(knowledge, walkSeq, project, hash) as unknown as HeldPath[],
@@ -77,7 +78,9 @@ function removePaths(db: DatabaseSync, { knowledge, project, walkSeq }: Place, h
 
 /** Finds a path's number among those of its hash: its own, or the first free one, which it is then written with. */
 function pathNumbers(db: DatabaseSync, project: number): (hash: number, path: string) => number {
-  const ofHash = db.prepare("SELECT n, path FROM search_paths WHERE project = ? AND path_hash = ? ORDER BY n");
+  const ofHash = db.prepare(
+    `SELECT n, path FROM search_paths WHERE project = ${rebound()} AND path_hash = ${rebound()} ORDER BY n`,
+  );
   const addPath = db.prepare("INSERT INTO search_paths (project, path_hash, n, path) VALUES (?, ?, ?, ?)");
   return (hash, path) => {
     const sharing = ofHash.all(project, hash) as unknown as Array<{ n: number; path: string }>;

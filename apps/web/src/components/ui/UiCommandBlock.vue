@@ -22,7 +22,7 @@ defineProps<{ text: string; successMessage?: string }>();
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
 }
 
 .ui-command-block__text {
@@ -30,7 +30,7 @@ defineProps<{ text: string; successMessage?: string }>();
   min-width: 0;
   color: var(--fg);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 </style>

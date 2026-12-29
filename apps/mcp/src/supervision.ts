@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import type { McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
-// Types only: importing launcher.ts at runtime would bundle its entry point into the server (pnpm build:plugin).
+// Types only: importing launcher.ts at runtime would bundle its entry point into the server's bundle.
 import type { McpLauncherIdentity } from "./launcher.js";
 import { PROCESS_TEXT } from "./process-text.js";
 import { serverLanguage } from "./server-language.js";

@@ -1,0 +1,99 @@
+import { computed, nextTick, ref, watch, type Ref, type WatchSource } from "vue";
+import { useMediaQuery } from "./useMediaQuery";
+import { useRecordKeys } from "./useRecordKeys";
+import { watchKeyHints } from "./useShellKeys";
+
+/**
+ * The record a list-and-reader page shows: the chosen one, or on a wide screen the first of the list. The first one is
+ * held by id, so a refetch that puts a new record above it leaves the reader where it is. A record that was named and
+ * cannot be opened is never stood in for: nothing is shown until a record is picked or the list's scope changes.
+ */
+export function useSelectedRecord(options: {
+  chosenId: Ref<string>;
+  /** Ids in the order the list shows them. */
+  ids: () => string[];
+  /** Changing what is listed starts over from the first record. */
+  scope: WatchSource[];
+  /** The attribute that carries the id on the element holding a row's button. */
+  rowAttribute: string;
+  /** Falls back to the first record when the held one is no longer listed, for a list that holds every record. */
+  dropMissing?: boolean;
+}) {
+  const wide = useMediaQuery("(min-width: 768px)");
+  const heldId = ref("");
+  const list = ref<HTMLElement | null>(null);
+  /** Why the named record is not shown. */
+  const refusal = ref("");
+
+  const shownId = computed(() => options.chosenId.value || (wide.value && !refusal.value ? heldId.value : ""));
+  const index = computed(() => options.ids().indexOf(shownId.value));
+  const hasPrevious = computed(() => index.value > 0);
+  const hasNext = computed(() => index.value >= 0 && index.value < options.ids().length - 1);
+
+  function rowButton(id: string): HTMLElement | null | undefined {
+    return list.value?.querySelector<HTMLElement>(`[${options.rowAttribute}="${CSS.escape(id)}"] button`);
+  }
+
+  function refuse(reason: string): void {
+    refusal.value = reason;
+    options.chosenId.value = "";
+  }
+
+  function choose(id: string): void {
+    refusal.value = "";
+    heldId.value = id;
+    options.chosenId.value = id;
+  }
+
+  async function step(direction: 1 | -1): Promise<void> {
+    const id = options.ids()[index.value < 0 ? 0 : index.value + direction];
+    if (!id) return;
+    choose(id);
+    await nextTick();
+    rowButton(id)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Back to the list, with focus on the row that was open. */
+  async function back(): Promise<void> {
+    const id = shownId.value;
+    if (!wide.value) {
+      heldId.value = "";
+      options.chosenId.value = "";
+    }
+    await nextTick();
+    rowButton(id)?.focus();
+    rowButton(id)?.scrollIntoView({ block: "nearest" });
+  }
+
+  // In the same tick as the change, so a refusal that follows a change of scope outlasts it.
+  watch(
+    options.scope,
+    () => {
+      refusal.value = "";
+      heldId.value = "";
+      // Before the new list has answered, so a scroll made while waiting is kept.
+      list.value?.closest(".workbench__body")?.scrollTo?.({ top: 0 });
+    },
+    { flush: "sync" },
+  );
+  // A new name, from the address or the command palette, is tried afresh.
+  watch(options.chosenId, (id) => {
+    if (id) refusal.value = "";
+  });
+  watch(
+    () => {
+      const ids = options.ids();
+      const gone = options.dropMissing && !ids.includes(heldId.value);
+      return [gone ? "" : heldId.value, ids[0] ?? ""] as const;
+    },
+    ([held, first]) => {
+      if (!held && first) heldId.value = first;
+    },
+    { immediate: true },
+  );
+
+  useRecordKeys({ step: (direction) => void step(direction), back: () => void back() });
+  watchKeyHints(() => (options.ids().length > 0 ? ["step", "read", "back"] : []));
+
+  return { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back };
+}

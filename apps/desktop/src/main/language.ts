@@ -6,10 +6,7 @@ import {
   type RepairLanguageSection,
 } from "@work-intelligence/desktop-core";
 import type { DesktopFacts, ShellLanguagePreference } from "@work-intelligence/schema";
-import {
-  writeDisplayLanguage,
-  type DisplayLanguage,
-} from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage, type DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import type { DesktopPaths } from "./config.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";

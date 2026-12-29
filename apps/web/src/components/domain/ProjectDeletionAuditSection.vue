@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import type { ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
-import { History, RefreshCw } from "lucide-vue-next";
+import { PhArrowsClockwise } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDayTime } from "../../utils/format";
 import { projectDeletionCountLabels } from "../../utils/labels";
 import { t } from "../../i18n";
 
@@ -33,26 +31,15 @@ function countEntries(
 </script>
 
 <template>
-  <UiBox sticky-header data-testid="project-deletion-audit">
-    <template #header>
-      <UiBoxTitle :title="t('projects.deletedProjectRecords')" :icon="History" :count="items.length" />
-      <span class="project-deletion-audit__note">{{ t("projects.keepsOnlyTheTimeProject") }}</span>
-    </template>
-
+  <UiBox data-testid="project-deletion-audit">
     <UiFlash v-if="error" tone="danger" :title="t('projects.couldNotLoadDeletionHistory')">
       {{ error }}
       <template #actions>
-        <UiButton size="sm" :icon="RefreshCw" @click="emit('retry')">{{ t("common.retry") }}</UiButton>
+        <UiButton size="sm" :icon="PhArrowsClockwise" @click="emit('retry')">{{ t("common.retry") }}</UiButton>
       </template>
     </UiFlash>
     <UiSkeleton v-if="loading && items.length === 0" variant="row" :count="2" />
-    <UiEmptyState
-      v-else-if="items.length === 0 && !error"
-      compact
-      :icon="History"
-      :title="t('projects.noDeletionHistory')"
-      :description="t('projects.afterAProjectIsPermanently')"
-    />
+    <p v-else-if="items.length === 0 && !error" class="manage-note">{{ t("projects.noDeletionHistory") }}</p>
     <VirtualList
       v-else-if="items.length > 0"
       :items="items"
@@ -65,14 +52,12 @@ function countEntries(
     >
       <template #default="{ item }">
         <UiBoxRow>
-          <template #title
+          <template #title>
+            <time :datetime="item.deletedAt" :title="item.deletedAt">{{ formatDayTime(item.deletedAt) }}</time>
+          </template>
+          <template #meta
             ><code>{{ item.projectId }}</code></template
           >
-          <template #meta>
-            <time :datetime="item.deletedAt" :title="item.deletedAt">
-              {{ formatDate(item.deletedAt) }} · {{ formatRelative(item.deletedAt) }}
-            </time>
-          </template>
           <dl class="project-deletion-audit__counts">
             <div
               v-for="entry in countEntries(item.deletedCounts)"
@@ -90,11 +75,6 @@ function countEntries(
 </template>
 
 <style scoped>
-.project-deletion-audit__note {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .project-deletion-audit__counts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -109,7 +89,7 @@ function countEntries(
 .project-deletion-audit__count dt {
   overflow-wrap: anywhere;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .project-deletion-audit__count dd {

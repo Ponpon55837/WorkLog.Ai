@@ -4,11 +4,7 @@ import {
   changedFileSourceLabels,
   databaseBackupKindLabels,
   evidenceKindLabels,
-  graphEdgeKindLabels,
-  graphMetadataLabels,
   graphNodeKindLabels,
-  graphNodeKindOrder,
-  insightKindLabels,
   knowledgeAuditActionLabels,
   knowledgeKindLabels,
   knowledgeStatusLabels,
@@ -16,11 +12,10 @@ import {
   outstandingItemStatusLabels,
   pageSizeToQuery,
   projectDeletionCountLabels,
-  reportPeriodLabels,
+  reportPeriodNames,
   reportTabOptions,
   sessionLinkDirectionLabels,
   sessionLinkOptions,
-  statusDescriptions,
   statusLabels,
   voidedFilterOptions,
   workSummarySectionLabels,
@@ -34,7 +29,6 @@ import {
   databaseInspectionStatus,
   databaseMaintenanceStatus,
   executionStatusVisual,
-  hotspotRiskVisual,
   knowledgeKindVisual,
   knowledgeStatusVisual,
   knowledgeTrustVisual,
@@ -43,6 +37,7 @@ import {
   mcpReconnectStatusVisual,
   agentSeenLeaseNoteKey,
   mcpRuntimeStatusVisual,
+  decisionVerdictKind,
   outstandingItemStatusVisual,
   requestStatus,
   trackingStatus,
@@ -82,7 +77,7 @@ describe("status and label maps", () => {
     expect(voidedFilterOptions.map(({ value }) => value)).toEqual(["exclude", "include", "only"]);
     expect(listPageSizeOptions).toHaveLength(5);
     expect(outstandingItemStatusLabels).toEqual({
-      pending: t("common.pending"),
+      pending: t("outstanding.notDone"),
       completed: t("common.completedStatus"),
       not_needed: t("common.noLongerNeeded"),
     });
@@ -90,17 +85,12 @@ describe("status and label maps", () => {
     expect(pageSizeToQuery(50)).toBe(50);
     expect(reportTabOptions.find(({ id }) => id === "raw")?.shortLabel).toBe(t("labels.rawRecords"));
     expect(workSummarySectionLabels).toHaveLength(5);
-    expect(statusDescriptions.tracked).toBe(t("labels.explicitlyAuthorizedHandoffsCanBe"));
     expect(changedFileSourceLabels.worktree).toBe(t("labels.worktree"));
     expect(changedFileChangeStatusLabels.renamed).toBe(t("labels.renamed"));
-    expect(reportPeriodLabels.custom).toBe(t("common.customRange"));
-    expect(insightKindLabels.metadata).toBe("Metadata");
+    expect(reportPeriodNames.custom).toBe(t("reports.periodCustom"));
     expect(evidenceKindLabels.attached).toBe("Attached evidence");
     expect(knowledgeAuditActionLabels.restored).toBe(t("labels.restored"));
-    expect(graphNodeKindOrder).toEqual(["project", "session", "knowledge", "evidence", "file"]);
     expect(graphNodeKindLabels.file).toBe(t("labels.changedFiles"));
-    expect(graphEdgeKindLabels.session_link).toBe(t("labels.sessionLinks"));
-    expect(graphMetadataLabels.rootPath).toBe(t("labels.projectRoot"));
   });
 
   it("maps domain states to visuals and distinguishes missing from not-run verification", () => {
@@ -115,7 +105,7 @@ describe("status and label maps", () => {
     expect(trackingStatus.tracked.label).toBe(t("status.tracked"));
     expect(requestStatus.cancelled.label).toBe(t("common.cancelled"));
     expect(outstandingItemStatusVisual).toMatchObject({
-      pending: { tone: "attention", label: t("common.pending") },
+      pending: { tone: "attention", label: t("outstanding.notDone") },
       completed: { tone: "success", label: t("common.completedStatus") },
       not_needed: { tone: "neutral", label: t("common.noLongerNeeded") },
     });
@@ -187,7 +177,7 @@ describe("status and label maps", () => {
         outdatedProcesses: 0,
         updateAvailableProcesses: 0,
       }),
-    ).toMatchObject({ tone: "attention", label: t("status.noConnectionsToConfirmYet") });
+    ).toMatchObject({ tone: "neutral", label: t("status.noConnectionsToConfirmYet") });
     expect(
       mcpReconnectStatusVisual({
         restartRequired: false,
@@ -270,23 +260,7 @@ describe("agentSeenLeaseNoteKey", () => {
   });
 });
 
-describe("hotspotRiskVisual", () => {
-  it("labels the failure share so the meaning never depends on color alone", () => {
-    expect(hotspotRiskVisual({ sessionCount: 10, failedCount: 3 })).toMatchObject({
-      tone: "danger",
-      label: t("status.highFailureRate"),
-    });
-    expect(hotspotRiskVisual({ sessionCount: 10, failedCount: 1 })).toMatchObject({
-      tone: "attention",
-      label: t("status.hasFailedVerification"),
-    });
-    expect(hotspotRiskVisual({ sessionCount: 10, failedCount: 0 })).toMatchObject({
-      tone: "success",
-      label: t("status.neverFailed"),
-    });
-    expect(hotspotRiskVisual({ sessionCount: 0, failedCount: 0 })).toMatchObject({ tone: "success" });
-  });
-
+describe("agent connection rows", () => {
   it("groups Agent setup rows per Agent and marks only healthy or deliberately disabled parts as ok", () => {
     const groups = agentConnectionGroups({
       codex: { mcpRegistered: "registered", canonicalSkill: "missing", legacySkill: "stale", hook: "stale" },
@@ -296,20 +270,40 @@ describe("hotspotRiskVisual", () => {
     expect(groups.map((group) => group.agent)).toEqual(["Codex", "Claude Code"]);
     expect(groups[0]?.rows.map((row) => [row.title, row.ok, row.status.label])).toEqual([
       [t("status.mcpRegistration"), true, t("status.registered")],
-      ["Skill", false, t("status.notInstalled")],
+      [t("status.usageGuide"), false, t("status.notInstalled")],
       [t("status.compatibilitySkill"), false, t("status.updateNeeded")],
       [t("status.globalHook"), false, t("status.updateNeeded")],
     ]);
     expect(groups[1]?.rows.map((row) => [row.title, row.ok])).toEqual([
       [t("status.mcpRegistration"), false],
-      ["Skill", true],
+      [t("status.usageGuide"), true],
       [t("status.globalHook"), true],
     ]);
     expect(agentHookInstallStatus.stale).toMatchObject({ tone: "attention", label: t("status.updateNeeded") });
   });
 
+  it("says each part's state in words, with a second line for a missing guide", () => {
+    const [codex, claudeCode] = agentConnectionGroups({
+      codex: { mcpRegistered: "direct", canonicalSkill: "missing", legacySkill: "stale", hook: "missing" },
+      claudeCode: { mcpRegistered: "registered", skill: "current", hook: "installed" },
+    });
+    const lines = (group: typeof codex) => group?.rows.map((row) => [row.kind, row.text, row.note]);
+
+    expect(lines(codex)).toEqual([
+      ["registration", t("status.agentRegisteredDirectly"), undefined],
+      ["guide", t("status.agentPartMissing", { part: t("status.usageGuide") }), t("status.agentGuideMissingNote")],
+      ["compatibilityGuide", t("status.agentPartStale", { part: t("status.compatibilitySkill") }), undefined],
+      ["reminder", t("status.agentPartMissing", { part: t("status.globalHook") }), undefined],
+    ]);
+    expect(lines(claudeCode)).toEqual([
+      ["registration", t("status.registered"), undefined],
+      ["guide", t("status.agentPartInstalled", { part: t("status.usageGuide") }), undefined],
+      ["reminder", t("status.agentReminderInstalled"), undefined],
+    ]);
+  });
+
   it("names who manages a working hook and explains that a checkout's setup keeps working", () => {
-    const rowsFor = (hookSource: "app" | "checkout" | "plugin") =>
+    const rowsFor = (hookSource: "app" | "checkout") =>
       agentConnectionGroups({
         codex: {
           mcpRegistered: "registered",
@@ -323,10 +317,6 @@ describe("hotspotRiskVisual", () => {
 
     for (const row of rowsFor("app")) {
       expect(row).toMatchObject({ ok: true, status: { tone: "success", label: t("status.installedByApp") } });
-      expect(row?.note).toBeUndefined();
-    }
-    for (const row of rowsFor("plugin")) {
-      expect(row).toMatchObject({ ok: true, status: { label: t("status.installedByPlugin") } });
       expect(row?.note).toBeUndefined();
     }
     for (const row of rowsFor("checkout")) {
@@ -429,5 +419,16 @@ describe("the desktop App's login item status", () => {
     expect(desktopLoginItemStatusVisual(item(true, true, "unknown"))).toMatchObject({ tone: "attention" });
     expect(desktopLoginItemStatusVisual(undefined)).toMatchObject({ tone: "attention" });
     expect(desktopLoginItemStatusVisual(item(false, false, "unknown"))).toMatchObject({ tone: "neutral" });
+  });
+});
+
+describe("decisionVerdictKind", () => {
+  it("shows a rejected decision as overturned, and one still waiting as confirmed", () => {
+    expect((["pending", "confirmed", "rejected", "promoted"] as const).map(decisionVerdictKind)).toEqual([
+      "confirmed",
+      "confirmed",
+      "overturned",
+      "promoted",
+    ]);
   });
 });

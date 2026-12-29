@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { textIn, tt, type MessageKey } from "./helpers/i18n.js";
+import { openOverview } from "./helpers/overview.js";
 
 const runId = randomUUID().slice(0, 8);
 // Midday in Taipei is the same calendar day for a server in any zone from UTC-4 to UTC+8.
@@ -21,8 +22,14 @@ const presets: ReadonlyArray<readonly [MessageKey, string, string]> = [
 ];
 
 // As the overview header writes it, in the zone the page runs in.
-const fullDay = (at: Date) =>
-  new Intl.DateTimeFormat("zh-TW", { dateStyle: "full", timeZone: "Asia/Taipei" }).format(at);
+const monthDay = (at: Date) =>
+  tt("dashboard.todayHeading", {
+    // The app sets numbers off from 月 and 日.
+    date: new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric", timeZone: "Asia/Taipei" })
+      .format(at)
+      .replace(/(\d) ?([月日]) ?/g, "$1 $2 ")
+      .trim(),
+  });
 
 let projectId = "";
 
@@ -58,8 +65,10 @@ test.beforeAll(async ({ request }) => {
 });
 
 async function expectDays(page: Page, from: string, to: string, textOf: (day: string) => string): Promise<void> {
+  // Counted among the rows: the reader beside either list repeats the one it shows.
+  const listed = page.getByTestId(textOf === titleOf ? "session-row" : "outstanding-item");
   for (const day of days) {
-    await expect(page.getByText(textOf(day))).toHaveCount(day >= from && day <= to ? 1 : 0);
+    await expect(listed.getByText(textOf(day))).toHaveCount(day >= from && day <= to ? 1 : 0);
   }
 }
 
@@ -87,6 +96,8 @@ for (const view of views) {
     // The trigger reads as the applied preset once a range is chosen, so it is found by place, not by name.
     const trigger = page.locator(".ui-date-range__trigger");
     const panel = page.getByRole("dialog");
+    // The work history keeps its date filter behind "more filters".
+    if (view.name === "work history") await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
     await expect(trigger).toHaveText(view.trigger);
     await trigger.click();
     await page.keyboard.press("Escape");
@@ -107,6 +118,7 @@ test("a menu left open across midnight applies the new day", async ({ page }) =>
   await page.setViewportSize({ width: 375, height: 800 });
   await page.clock.install({ time: eve });
   await page.goto(`/sessions?project=${projectId}`);
+  await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
   await page.locator(".ui-date-range__trigger").click();
   await page.clock.setFixedTime(morning);
   await page
@@ -154,14 +166,16 @@ test("a report date chosen as yesterday stays in the address after midnight", as
 test("the overview moves to the new day at midnight", async ({ page }) => {
   await page.clock.install({ time: eve });
   await page.goto("/dashboard");
+  // Design change: the calendar is in the overview, and the date is in the page's heading.
+  await openOverview(page);
   const today = page.locator(".activity__cell--today");
   await expect(today).toHaveAttribute("data-date", "2026-11-30");
-  await expect(page.getByText(fullDay(eve))).toBeVisible();
+  await expect(page.getByRole("heading", { name: monthDay(eve), exact: true })).toBeVisible();
   // The new day's counts never arrive, so the calendar has to move on the date alone.
   await page.route("**/api/insights/activity*", () => undefined);
 
   await page.clock.runFor("15:00");
 
   await expect(today).toHaveAttribute("data-date", "2026-12-01");
-  await expect(page.getByText(fullDay(morning))).toBeVisible();
+  await expect(page.getByRole("heading", { name: monthDay(morning), exact: true })).toBeVisible();
 });

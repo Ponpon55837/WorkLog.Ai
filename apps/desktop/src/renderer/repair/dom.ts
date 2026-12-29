@@ -1,6 +1,6 @@
 // Text is always set as text, never as HTML.
 
-export type ButtonVariant = "default" | "primary" | "danger" | "link";
+export type ButtonVariant = "default" | "primary" | "danger" | "link" | "icon" | "menu" | "menu-danger";
 
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,

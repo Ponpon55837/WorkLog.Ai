@@ -17,7 +17,7 @@ import {
   bundleGroups,
   bundleOptions,
   filesUnder,
-} from "./build-plugin.mjs";
+} from "./bundle.mjs";
 import { isMainModule } from "./main-module.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,7 +77,9 @@ async function embedMcpBuildIdentity(libexec, scratchDirectory) {
   }
 }
 
-function packageManifest(version, nodeRange, plugin) {
+const PROJECT_URL = "https://github.com/Ponpon55837/WorkLog.Ai";
+
+function packageManifest(version, nodeRange) {
   return {
     name: "work-intelligence",
     version,
@@ -85,8 +87,8 @@ function packageManifest(version, nodeRange, plugin) {
     license: "MIT",
     private: true,
     type: "module",
-    homepage: plugin.homepage,
-    repository: plugin.repository,
+    homepage: PROJECT_URL,
+    repository: PROJECT_URL,
     bin: { "work-intelligence": "bin/work-intelligence.mjs" },
     engines: { node: nodeRange },
   };
@@ -185,7 +187,6 @@ export async function buildStandalone(
   if (!existsSync(join(webSource, "index.html"))) {
     throw new Error("apps/web/dist is missing; run `pnpm build` first.");
   }
-  const plugin = readJson(join(repositoryRoot, "plugins/work-intelligence/.claude-plugin/plugin.json"));
   const name = `work-intelligence-${version}`;
   const packageDirectory = join(outputDirectory, name);
   const tarball = join(outputDirectory, `${name}.tgz`);
@@ -223,7 +224,7 @@ export async function buildStandalone(
   cpSync(DESKTOP_INTEGRATION_SCRIPT, join(packageDirectory, "bin/desktop-integration.mjs"));
   writeFileSync(
     join(packageDirectory, "package.json"),
-    `${JSON.stringify(packageManifest(version, rootPackage.engines.node, plugin), null, 2)}\n`,
+    `${JSON.stringify(packageManifest(version, rootPackage.engines.node), null, 2)}\n`,
   );
   writeFileSync(join(packageDirectory, "README.md"), packageReadme(version));
   cpSync(join(repositoryRoot, "LICENSE"), join(packageDirectory, "LICENSE"));

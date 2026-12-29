@@ -7,7 +7,7 @@
   },
   "work": {
     "finalizeSession": {
-      "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
+      "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:775c29c03b": 1,
       "packages/storage/src/projector/projector.ts#replaceRows:2a6b78e08d": 1,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1
     },
@@ -18,8 +18,8 @@
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
     },
     "runProjectionSlice()": {
-      "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 2,
-      "packages/storage/src/projector/knowledge-page-state.ts#citedSessions:906575d5ec": 2,
+      "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:775c29c03b": 2,
+      "packages/storage/src/projector/knowledge-page-state.ts#citedSessions:2f112b313b": 2,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 2,
       "packages/storage/src/session-receipt.ts#currentDataRevision:98168d3107": 2
     },

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
-import { tt } from "./helpers/i18n.js";
+import { tt, ttPattern } from "./helpers/i18n.js";
+import { goToPage } from "./helpers/nav.js";
 
 type Fixture = { id: string; name: string; root: string; sourceTitles: string[] };
 
@@ -106,8 +107,11 @@ test.describe("Knowledge reading", () => {
     const rows = page.getByTestId("knowledge-page-row").filter({ hasText: PAGE_TITLE });
     await expect(rows).toHaveCount(2);
 
-    const harborLabel = await page.getByText(harbor.name).boundingBox();
-    const orchardLabel = await page.getByText(orchard.name).boundingBox();
+    // The project names are also options of the native project filter; measure the group headings.
+    // Design change: the group is a heading over its rows.
+    // Design change: project groups sit directly under the page title, so they are second-level headings.
+    const harborLabel = await page.getByRole("heading", { level: 2, name: harbor.name }).boundingBox();
+    const orchardLabel = await page.getByRole("heading", { level: 2, name: orchard.name }).boundingBox();
     const [first, second] = await Promise.all([rows.nth(0).boundingBox(), rows.nth(1).boundingBox()]);
     expect(harborLabel!.y).toBeLessThan(first!.y);
     expect(first!.y).toBeLessThan(orchardLabel!.y);
@@ -122,21 +126,21 @@ test.describe("Knowledge reading", () => {
       exact: true,
     });
     await title.click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText(SECTION_TEXT[0]!);
-    await expect(panel).toContainText(harbor.name);
+    // Design change: the project is named beside the page, and the reader stays; Escape returns to the row.
+    await expect(page.locator(".record-facts:visible")).toContainText(harbor.name);
     await page.keyboard.press("Escape");
-    await expect(panel).toBeHidden();
+    await expect(title).toBeFocused();
 
-    await title.focus();
     await page.keyboard.press("Enter");
-    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(SECTION_TEXT[0]!);
   });
 
   test("shows a page's lines as separate paragraphs and list items", async ({ page }) => {
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await pageRow(page, "").getByRole("button", { name: PAGE_TITLE, exact: true }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
 
     await expect(panel.getByText(SECTION_TEXT[0]!, { exact: true })).toBeVisible();
     await expect(panel.getByText(SECTION_TEXT[1]!, { exact: true })).toBeVisible();
@@ -149,13 +153,12 @@ test.describe("Knowledge reading", () => {
   test("collapses a long source list to three and expands or hides it on demand", async ({ page }) => {
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await pageRow(page, "").getByRole("button", { name: PAGE_TITLE, exact: true }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
-    const summary = panel.getByText(tt("knowledge.sourcesCount", { count: SOURCE_COUNT }), { exact: true });
-    const sources = panel.locator("details").filter({ hasText: tt("knowledge.sourcesCount", { count: SOURCE_COUNT }) });
+    const panel = page.getByTestId("knowledge-page-reader");
+    // The citations are listed under their section, with nothing to open first.
+    const sources = panel.getByRole("list", { name: tt("knowledge.sourcesCount", { count: SOURCE_COUNT }) });
     const source = (index: number) => sources.getByRole("button", { name: harbor.sourceTitles[index]! });
     const toggle = panel.getByRole("button", { name: tt("knowledge.showAllSources", { count: SOURCE_COUNT }) });
 
-    await expect(summary).toBeVisible();
     await expect(source(2)).toBeVisible();
     await expect(source(3)).toHaveCount(0);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -165,12 +168,9 @@ test.describe("Knowledge reading", () => {
     const fewer = panel.getByRole("button", { name: tt("knowledge.showFewerSources", { count: 3 }) });
     await expect(fewer).toHaveAttribute("aria-expanded", "true");
 
-    await summary.click();
-    await expect(source(0)).toBeHidden();
-    await summary.click();
-    await expect(source(0)).toBeVisible();
     await source(0).click();
-    await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(
+    // Design change: on a wide screen the Session docks beside the reader as a region.
+    await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
       harbor.sourceTitles[0]!,
     );
   });
@@ -192,21 +192,16 @@ test.describe("Knowledge reading", () => {
 
     await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    const toggle = row.getByRole("button", { name: tt("knowledge.showDetails") });
+    // Design change: there is no row to expand; tags and paths show in the record beside the list.
     await expect(row).toBeVisible();
-    await expect(row).not.toContainText("#mooring");
     await expect(row).not.toContainText("docks/pier-*.md");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-    await toggle.focus();
+    await row.getByRole("button").focus();
     await page.keyboard.press("Enter");
-    await expect(row).toContainText("#mooring");
-    await expect(row).toContainText(tt("knowledge.appliesTo", { pattern: "docks/pier-*.md" }));
-    const collapse = row.getByRole("button", { name: tt("knowledge.collapse") });
-    await expect(collapse).toHaveAttribute("aria-expanded", "true");
-
-    await collapse.click();
-    await expect(row).not.toContainText("#mooring");
+    const reader = page.getByTestId("knowledge-reader");
+    await expect(reader.getByText("mooring", { exact: true })).toBeVisible();
+    await expect(reader).toContainText("docks/pier-*.md");
+    await expect(row.getByRole("button")).toHaveAttribute("aria-current", "true");
   });
 
   for (const width of [1280, 375]) {
@@ -296,18 +291,26 @@ test.describe("Knowledge reading", () => {
     await page.addInitScript(() => localStorage.setItem("work-intelligence:theme", "dark"));
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await page.getByTestId("knowledge-page-row").getByRole("button", { name: title, exact: true }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
+    // Design change: exporting is an item of the reader's menu.
     const download = (version: number) =>
-      panel.getByRole("button", { name: tt("knowledge.downloadVersionMarkdown", { version }), exact: true });
+      page.getByRole("menuitem", { name: tt("knowledge.downloadVersionMarkdown", { version }), exact: true });
+    const openMenu = () => panel.getByRole("button", { name: tt("knowledge.more"), exact: true }).click();
+    const expectDownloadable = async (version: number) => {
+      await openMenu();
+      await expect(download(version)).toBeEnabled();
+      await page.keyboard.press("Escape");
+    };
     const fileOfClick = async (version: number, meanwhile?: () => Promise<void>) => {
       const event = page.waitForEvent("download");
+      await openMenu();
       await download(version).click();
       await meanwhile?.();
       const file = await event;
       return { name: file.suggestedFilename(), text: readFileSync(await file.path(), "utf8") };
     };
 
-    await expect(download(2)).toBeEnabled();
+    await expectDownloadable(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const current = await fileOfClick(2);
     expect(current.name).toBe("knowledge-page-tide-log-v2.md");
@@ -315,8 +318,11 @@ test.describe("Knowledge reading", () => {
     expect(current.text).toContain(`- \`${second}\` — Fictional tide source 2`);
     expect(current.text).not.toContain(first);
 
+    // Design change: the version history is a fold of the column beside the page.
+    const history = page.getByTestId("knowledge-page-history");
     const versionButton = (version: number) =>
-      panel.getByRole("button", { name: new RegExp(`^${tt("knowledge.version", { version })}`) });
+      history.getByRole("button", { name: new RegExp(`^${tt("knowledge.version", { version })}`) });
+    await history.locator("summary", { hasText: tt("knowledge.versionHistory") }).click();
     await versionButton(1).click();
     const older = await fileOfClick(1);
     expect(older.name).toBe("knowledge-page-tide-log-v1.md");
@@ -326,7 +332,7 @@ test.describe("Knowledge reading", () => {
     expect(older.text).not.toContain(second);
 
     await versionButton(2).click();
-    await expect(download(2)).toBeEnabled();
+    await expectDownloadable(2);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route("**/api/knowledge-pages/*/versions/*", async (route) => {
@@ -344,7 +350,7 @@ test.describe("Knowledge reading", () => {
 
   test("creates a custom page in a project chosen inside the dialog", async ({ page, request }) => {
     await page.goto("/knowledge/pages");
-    const create = page.getByRole("button", { name: tt("knowledge.customKnowledgePage") });
+    const create = page.getByRole("button", { name: tt("knowledge.newPageRow") });
     await expect(create).toBeEnabled();
     await create.click();
     const dialog = page.getByRole("dialog", { name: tt("knowledge.customKnowledgePage") });
@@ -363,4 +369,61 @@ test.describe("Knowledge reading", () => {
     const listed = await request.get("/api/knowledge-pages", { params: { projectRoot: orchard.root } });
     expect(JSON.stringify(await listed.json())).toContain("night-watch");
   });
+
+  test("asks before a navigation drops an unsaved page draft", async ({ page }) => {
+    // Reached through the navigation, so that Back stays inside the app.
+    await page.goto(`/sessions`);
+    await goToPage(page, "zh-TW", "knowledge");
+    await page.getByRole("tab", { name: new RegExp(`^${tt("common.knowledgePages")}`) }).click();
+    await page.getByTestId("knowledge-page-row").filter({ hasText: PAGE_TITLE }).first().getByRole("button").click();
+    const reader = page.getByTestId("knowledge-page-reader");
+    await expect(reader).toContainText(SECTION_TEXT[0]!);
+    await reader.getByRole("button", { name: tt("knowledge.editedByHand") }).click();
+    const draft = page.getByRole("textbox", { name: tt("knowledge.title"), exact: true });
+    await draft.fill("Unsaved mooring title");
+
+    const question = page.getByRole("dialog").filter({ hasText: tt("presentation.discardText") });
+    await page.goBack();
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: tt("presentation.keepEditing") }).click();
+    await expect(draft).toHaveValue("Unsaved mooring title");
+
+    await page.goBack();
+    await question.getByRole("button", { name: tt("presentation.discardButton") }).click();
+    await expect(draft).toHaveCount(0);
+  });
+});
+
+test("lists the reports behind the trust line once they arrive @cross-browser", async ({ page, request }) => {
+  const fixture = await seedProject(request, "early press");
+  const title = `Fictional early press ${fixture.id}`;
+  withAgentStore((store) => {
+    const recorded = store.recordKnowledge({
+      projectRoot: fixture.root,
+      idempotencyKey: `early-press-${fixture.id}`,
+      kind: "pattern",
+      title,
+      body: "Fictional knowledge with one manual confirmation.",
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the fixture Knowledge.");
+    store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: recorded.knowledge.id, confirm: true });
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/knowledge/*/history**", async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  await page.goto(`/knowledge/list?project=${fixture.id}&q=${encodeURIComponent(title)}`);
+  await page.getByTestId("knowledge-row").filter({ hasText: title }).getByRole("button").click();
+  const reader = page.getByTestId("knowledge-reader");
+  await expect(reader.getByText(ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }))).toBeVisible();
+  release();
+
+  await reader
+    .locator("summary")
+    .filter({ hasText: tt("knowledge.confirmationsAndContradictions") })
+    .click();
+  await expect(page.getByTestId("knowledge-feedback").getByRole("listitem")).toHaveCount(1);
 });

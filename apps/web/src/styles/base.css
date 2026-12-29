@@ -1,4 +1,32 @@
 /* Global base: reset, typography, focus and scrollbars. Component styles live in <style scoped>. */
+/*
+ * What the shell takes from the window: the navigation as a row on top or a bar at the bottom, and the row of key hints
+ * wherever there are keys to press.
+ */
+:root {
+  --shell-hints-height: 27.5px;
+  --shell-top-height: 0px;
+  --shell-bottom-height: var(--shell-hints-height);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  :root {
+    --shell-hints-height: 0px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  :root {
+    --shell-top-height: 56px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --shell-bottom-height: 65px;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -16,7 +44,6 @@ body {
   background: var(--bg-canvas);
   color: var(--fg);
   font: var(--text-md) / 1.5 var(--font-sans);
-  font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
@@ -61,12 +88,21 @@ a:hover {
   text-decoration: underline;
 }
 
+/* A relative time is one word: it moves to the next line whole. */
+time {
+  white-space: nowrap;
+}
+
 code,
 kbd,
 pre,
 .mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-family: var(--font-mono), var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+code {
+  font-size: var(--text-md);
 }
 
 /* Keycap: the one shared look for keyboard hints (header search, palette footer, Session panel). */
@@ -78,7 +114,7 @@ kbd {
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -135,8 +171,8 @@ kbd {
   z-index: 100;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
-  background: var(--accent-emphasis);
-  color: var(--fg-on-emphasis);
+  background: var(--accent);
+  color: var(--fg-on-accent);
   font-weight: 600;
   transform: translateY(-160%);
   transition: transform var(--duration-fast) var(--ease-out);
@@ -159,8 +195,8 @@ kbd {
   border: 0;
 }
 
-/* Lucide icons render as inline SVG; keep them aligned and sized by default. */
-.lucide {
+/* The 256 viewBox is what tells an icon apart from a diagram, which must stay free to shrink. */
+svg[viewBox="0 0 256 256"] {
   flex: 0 0 auto;
 }
 
@@ -276,9 +312,30 @@ kbd {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    /* Exactly 0: any longer draws every changed size, not only declared transitions, one frame late. */
+    /* Exactly 0: any longer draws every changed size a frame late, and turns `visibility` over a level at a time, losing focus. */
     transition-duration: 0s !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Verification told apart by shape and shade, as the report draws it: only a failure takes a color. */
+.verify-mark {
+  border-radius: 2px;
+}
+
+.verify-mark--passed {
+  background: var(--fg-muted);
+}
+
+.verify-mark--partial {
+  background: repeating-linear-gradient(135deg, var(--fg-muted) 0 2px, transparent 2px 4px);
+}
+
+.verify-mark--failed {
+  background: var(--danger);
+}
+
+.verify-mark--none {
+  border: 1px solid var(--fg-muted);
 }

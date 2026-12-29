@@ -5,7 +5,7 @@
 
 這是研究，沒有修改任何產品程式碼。以下「需要的修改」都只是建議。
 
-**目前狀態（2026-11-07 盤點）：** 第 8 節的 PR 1–4、6 尚未實作；PR 5 只做了一部分，Release 已附自帶 MCP 的 plugin zip 與 `.mcpb`（見 [plugins.md](../plugins.md#不用-checkout-的版本release-附件)），但沒有完整伺服器／登入服務的獨立套件。要不要做、用哪個管道與套件名稱，等使用者決定。
+**目前狀態（2026-11-07 盤點）：** 第 8 節的 PR 1–4、6 尚未實作；PR 5 只做了一部分，Release 已附自帶 MCP 的 plugin zip 與 `.mcpb`（見 [plugins.md](https://github.com/Ponpon55837/WorkLog.Ai/blob/d599453/docs/plugins.md#不用-checkout-的版本release-附件)），但沒有完整伺服器／登入服務的獨立套件。要不要做、用哪個管道與套件名稱，等使用者決定。
 
 ## 1. 結論與建議
 

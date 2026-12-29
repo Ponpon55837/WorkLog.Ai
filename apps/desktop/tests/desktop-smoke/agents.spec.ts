@@ -24,6 +24,7 @@ import {
   waitForSnapshot,
   windowCount,
   type Sandbox,
+  chooseFromMenu,
 } from "./helpers.js";
 
 const JOURNAL_FILE = ".work-intelligence-agent-setup.journal.json";
@@ -209,11 +210,11 @@ test("the Agent page previews, applies exactly the preview, passes the self-test
   expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain("[mcp_servers.other]");
   expect(JSON.parse(readFileSync(join(home, JOURNAL_FILE), "utf8")).state).toBe("committed");
 
-  await window.locator('[data-id="self-test"]').click();
+  await chooseFromMenu(window, "self-test");
   await expect.poll(async () => (await agentsState(window)).selfTest.outcome, { timeout: 30_000 }).toBe("ok");
 
   const undoStarted = Date.now();
-  await window.locator('[data-id="undo"]').click();
+  await chooseFromMenu(window, "undo");
   // Undo puts everything back, the manifest, the backups and the created files included; only the journal stays, as the
   // record of what was undone, and says so.
   await expect
@@ -316,7 +317,7 @@ async function pageLocale(window: Page) {
 /** Previews the removal and checks it is a removal preview that lists files and has no conflict. */
 async function previewRemoval(window: Page, home: string): Promise<void> {
   const before = tree(home, isAppData);
-  await window.locator('[data-id="remove"]').click();
+  await chooseFromMenu(window, "remove");
   await expect(window.locator("#agents-preview")).toBeVisible();
   await expect(window.locator("#agents-preview")).toContainText(
     agentRemoveMessages(await pageLocale(window)).agentsRemoveApply,
@@ -361,7 +362,7 @@ test("「移除 Agent 設定」 previews what it would remove, removes only what
 
   // The removal is one journaled operation like the install, so it can be undone: the setup is back.
   await expect.poll(async () => (await agentsState(window)).undoAvailable, { timeout: 15_000 }).toBe(true);
-  await window.locator('[data-id="undo"]').click();
+  await chooseFromMenu(window, "undo");
   await expect.poll(() => existsSync(join(home, MANIFEST_FILE)), { timeout: 15_000, intervals: [25] }).toBe(true);
   expect(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers).toHaveProperty("work-intelligence");
 });
@@ -397,7 +398,7 @@ test("after an Agent rewrote its config, 「移除 Agent 設定」 and the undo 
   // Bring the setup back, let the Agent rewrite the file again, and undo that install: only our entry goes.
   await installThroughPage(window, home);
   rewrite();
-  await window.locator('[data-id="undo"]').click();
+  await chooseFromMenu(window, "undo");
   await expect.poll(() => existsSync(join(home, MANIFEST_FILE)), { timeout: 15_000, intervals: [25] }).toBe(false);
   expect(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"))).toEqual(expectedRest);
   const toml = readFileSync(join(home, ".codex", "config.toml"), "utf8");

@@ -1,7 +1,7 @@
 import { basename, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { ProjectRecord, ProjectStatus } from "@work-intelligence/core";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { commandName } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot, isPathWithinProject, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import { cliDashHelp, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";

@@ -24,7 +24,7 @@ Casing and file names follow the neighboring files. What the files do not show:
 | Thing | Convention | Example |
 |---|---|---|
 | Generic primitive | `Ui` prefix, and only in `components/ui/` | `UiBoxRow`, `UiIconButton` |
-| Accessible-name prop | `label`. Exception: `UiActionMenu` and `ProjectFilterMenu` take an optional `ariaLabel` that replaces the visible label as the trigger's accessible name when several menus share one label. | `<UiSelect label="選擇報表區間">` |
+| Accessible-name prop | `label`. Exception: `UiActionMenu` takes an optional `ariaLabel` that replaces the visible label as the trigger's accessible name when several menus share one label. | `<UiSelect label="選擇報表區間">` |
 | data-testid | kebab-case, only when no role/label handle exists | `session-row`, `report-synthesis` |
 
 ## 3. SFC layout
@@ -56,7 +56,7 @@ Template rules:
 
 - Use the `ui/` primitive when one exists; do not hand-roll buttons, labels, lists, dialogs, menus or pagination. Raw `<button>` is allowed only inside `components/ui/` or for a bespoke control that no primitive covers (document why in a comment).
 - Lists: `UiBox` + `UiBoxRow` (`clickable` + `@select` for row navigation). Status: `StatusLabel` + a map from `utils/status.ts`. Overlays: `UiSidePanel` (read) / `UiDialog` (forms, decisions). Pagination: `UiPagination`. Dates: `UiDateRangeMenu`.
-- Icons: import individual lucide components and pass them as `:icon`, or render `<Icon :size="16" :stroke-width="1.75" aria-hidden="true" />`. Icon-only actions use `UiIconButton` with a `label`.
+- Icons: import individual `Ph*` components from `@phosphor-icons/vue` and pass them as `:icon`, or render `<PhX :size="18" aria-hidden="true" />`. Phosphor defaults to `1em`, so always give a size. Icon-only actions use `UiIconButton` with a `label`.
 - Props: typed with `defineProps<{…}>()`; defaults via `withDefaults`. Two-way state uses `defineModel` (`v-model`, `v-model:open`, `v-model:page-size`).
 - Emit domain intent, not DOM events: `@open`, `@action`, `@select` — not `@click-row`.
 - A component that becomes a global overlay (SessionPanel, dialogs, CommandPalette) is mounted once in `App.vue` and controlled by its composable.
@@ -97,9 +97,9 @@ The UI ships in 繁體中文 and English. Every interface string lives in one JS
 
 - `<style scoped>` only; global CSS is limited to `packages/ui-tokens/tokens.css` and `styles/base.css`.
 - Only design tokens (`var(--…)`); raw hex/rgba are allowed only in `tokens.css`.
-- Minimum font size 12px.
+- Minimum font size 13px (`--text-sm`).
 - Viewport breakpoints: `@media (max-width: 1279px)`, `(max-width: 959px)`, `(max-width: 639px)`; a component that adapts to its own width uses `@container`. Mobile rules go last.
-- Style a child component's root through its class from the parent's scoped style; reach inside with `:deep()` only for lucide icons or documented slots.
+- Style a child component's root through its class from the parent's scoped style; reach inside with `:deep()` only for icon SVGs or documented slots.
 - Respect `prefers-reduced-motion` for any animation longer than 150 ms.
 
 ## 9. Before you finish

@@ -71,6 +71,7 @@ export interface ShellMessages {
   readonly tabListLabel: string;
   readonly tabAttentionLabel: string;
   readonly tabBusyLabel: string;
+  readonly moreActions: string;
   readonly statusOpenData: string;
   readonly recoveryHeading: string;
   readonly recoveryNotices: Readonly<Record<RecoveryNoticeKind, string>>;
@@ -209,8 +210,9 @@ const zhTW: ShellMessages = {
   trayLocationOther: "系統匣",
   tabLabels: { setup: "首次設定", status: "狀態", agent: "Agent", settings: "設定", data: "資料", diagnostics: "診斷" },
   tabListLabel: "Work Intelligence 分頁",
-  tabAttentionLabel: "需要處理",
+  tabAttentionLabel: "待處理",
   tabBusyLabel: "進行中",
+  moreActions: "更多操作",
   statusOpenData: "前往「資料」分頁",
   recoveryHeading: "上次被中斷的操作",
   recoveryNotices: {
@@ -275,7 +277,7 @@ const zhTW: ShellMessages = {
   quitUnknownBackup: "無法確認最後成功備份的時間",
   quitConfirm: "退出",
   quitCancel: "取消",
-  notifyTitle: "Work Intelligence 需要處理",
+  notifyTitle: "Work Intelligence 待處理",
   startupFailedTitle: "Work Intelligence 無法啟動",
   startupFailedMessage:
     "找不到這個使用者的應用程式資料夾（Windows 為 AppData），App 必須關閉，資料沒有任何變更。請確認使用者設定檔完整後再開啟。",
@@ -561,7 +563,7 @@ const zhTW: ShellMessages = {
     },
     backup: {
       none: "",
-      kept: "這次寫出的更新前備份留在備份資料夾，大小和資料庫差不多；資料庫可以正常開啟後，可以在 Dashboard 的「專案 → 資料備份」刪除這份「資料庫遷移前」備份。",
+      kept: "這次寫出的更新前備份留在備份資料夾，大小和資料庫差不多；資料庫可以正常開啟後，可以在 Dashboard 的「管理 → 備份與還原」刪除這份「資料庫遷移前」備份。",
     },
     offers: {
       update: "請在「狀態」分頁按「先備份再更新資料庫」；更新前會自動備份。",
@@ -600,6 +602,7 @@ const en: ShellMessages = {
   tabListLabel: "Work Intelligence sections",
   tabAttentionLabel: "Needs attention",
   tabBusyLabel: "In progress",
+  moreActions: "More actions",
   statusOpenData: "Open the Data tab",
   recoveryHeading: "An operation was interrupted last time",
   recoveryNotices: {
@@ -989,7 +992,7 @@ const en: ShellMessages = {
     },
     backup: {
       none: "",
-      kept: "The pre-update backup from this attempt stays in the backups folder and is about as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Projects → Data backup in the Dashboard.",
+      kept: "The pre-update backup from this attempt stays in the backups folder and is about as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Manage → Backup and restore in the Dashboard.",
     },
     offers: {
       update: "Choose “Back up and update database” on the Status tab; a backup is made before the update.",

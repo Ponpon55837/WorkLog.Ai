@@ -2,7 +2,6 @@
 import CommandPalette from "../domain/CommandPalette.vue";
 import HandoffImportDialog from "../domain/HandoffImportDialog.vue";
 import KnowledgeEditorDialog from "../domain/KnowledgeEditorDialog.vue";
-import KnowledgeHistoryPanel from "../domain/KnowledgeHistoryPanel.vue";
 import RecordVoidDialog from "../domain/RecordVoidDialog.vue";
 import SessionDiagramPanel from "../domain/SessionDiagramPanel.vue";
 import SessionLinkDialog from "../domain/SessionLinkDialog.vue";
@@ -18,7 +17,6 @@ const paletteOpen = defineModel<boolean>("paletteOpen", { required: true });
   <!-- Overlay state lives in stores, so remounting them on a language switch keeps what is open. -->
   <SessionPanel :key="`session-panel:${locale}`" />
   <SessionDiagramPanel :key="`session-diagram:${locale}`" />
-  <KnowledgeHistoryPanel :key="`knowledge-history:${locale}`" />
   <KnowledgeEditorDialog :key="`knowledge-editor:${locale}`" />
   <SessionSummaryEditorDialog :key="`session-editor:${locale}`" />
   <RecordVoidDialog :key="`record-void:${locale}`" />

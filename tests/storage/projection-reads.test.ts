@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { findKnowledgeToReview } from "../../packages/storage/src/knowledge-review-hint.js";
 import {
   projectionStanding,
@@ -22,7 +23,13 @@ import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js
 
 const directories: string[] = [];
 const copies: WorkIntelligenceStore[] = [];
+let restoreIds: () => void;
+// The steps pick records in the order of their ids, so with random ones each run covers something else.
+beforeEach(() => {
+  restoreIds = seedRandomUuids();
+});
 afterEach(() => {
+  restoreIds();
   for (const copy of copies.splice(0)) copy.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });

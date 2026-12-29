@@ -42,7 +42,7 @@ function scriptClosure(entries: string[]) {
     for (const [, specifier] of source.matchAll(/(?:from |import\()"(\.[^"]+\.mjs)"/g)) {
       reached.add(posix.join(posix.dirname(file), specifier!));
     }
-    for (const [, path] of source.matchAll(/"((?:scripts|plugins)\/[\w./-]+\.mjs)"/g)) reached.add(path!);
+    for (const [, path] of source.matchAll(/"(scripts\/[\w./-]+\.mjs)"/g)) reached.add(path!);
   }
   return [...reached].filter((path) => existsSync(join(root, path)));
 }
@@ -63,7 +63,6 @@ const inputs = [
   ...packages.flatMap((directory) => [`${directory}/package.json`, `${directory}/src/index.ts`]),
   ...scripts,
   ...files("scripts/standalone/*.mjs"),
-  "plugins/work-intelligence/.claude-plugin/plugin.json",
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
@@ -86,7 +85,7 @@ describe("desktop runtime inputs", () => {
         "packages/ui-tokens/package.json",
         "scripts/build-marker.mjs",
         "scripts/check-sqlite-version.mjs",
-        "plugins/work-intelligence/scripts/node-range.mjs",
+        "scripts/entry/node-range.mjs",
       ]),
     );
   });

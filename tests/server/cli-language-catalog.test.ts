@@ -74,7 +74,7 @@ describe("command line text catalog", () => {
     expect(chinese).toEqual([]);
   });
 
-  // Most of these need a broken database, a failed build or a registered plugin to print, so the transcript cannot
+  // Most of these need a broken database, or a failed build to print, so the transcript cannot
   // reach them. Every Chinese run in the snapshot was checked to exist in the sources before the change.
   it("keeps every zh-TW sentence", async () => {
     const lines = written("zh-TW").map(({ code, text }) => `${code} ${text}`);

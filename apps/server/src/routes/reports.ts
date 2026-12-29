@@ -52,7 +52,10 @@ export const reportRoutes: Route[] = [
     handler: validatedRoute(
       reportQuerySchema,
       "Invalid report query.",
-      ({ url }) => reportQuery(url),
+      ({ url }) => {
+        const counts = url.searchParams.get("knowledgeCounts") ?? undefined;
+        return { ...reportQuery(url), knowledgeCounts: counts === "true" ? true : counts };
+      },
       ({ store, language }, data) => store.getReport({ ...data, language }),
     ),
   },

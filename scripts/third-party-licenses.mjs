@@ -16,7 +16,7 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { SHELL_ENTRIES } from "../apps/desktop/scripts/shell-entries.mjs";
-import { THIRD_PARTY_FILE, bundleOptions } from "./build-plugin.mjs";
+import { THIRD_PARTY_FILE, bundleOptions } from "./bundle.mjs";
 import { MCP_ENTRIES, SERVER_ENTRIES } from "./build-standalone.mjs";
 import { isMainModule } from "./main-module.mjs";
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
-import { ArrowRight, FileCode2, Layers, Maximize2, Minus, Plus, Route, X } from "lucide-vue-next";
+import { PhArrowRight, PhFileCode, PhStack, PhCornersOut, PhMinus, PhPlus, PhPath, PhX } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { parseArchitectureDiagram } from "@work-intelligence/schema/architecture-diagram";
 import UiButton from "../ui/UiButton.vue";
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
 <template>
   <figure class="architecture" data-testid="session-diagram">
     <figcaption>
-      <strong>{{ title }}</strong><UiButton v-if="!interactive" size="sm" :icon="Maximize2" @click="expand">{{
+      <strong>{{ title }}</strong><UiButton v-if="!interactive" size="sm" :icon="PhCornersOut" @click="expand">{{
         t("session.expandDiagram")
       }}</UiButton>
     </figcaption>
@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
           v-model="groupId"
           :options="groupOptions"
           :label="t('session.architectureGroups')"
-          :icon="Layers"
+          :icon="PhStack"
           size="sm"
         />
         <UiSelect
@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
           v-model="pathId"
           :options="pathOptions"
           :label="t('session.authoredPath')"
-          :icon="Route"
+          :icon="PhPath"
           size="sm"
         />
         <UiButton v-if="!inspectorOpen" size="sm" @click="inspectorOpen = true">{{
@@ -285,16 +285,16 @@ onBeforeUnmount(() => {
         }}</UiButton>
         <UiButton v-if="focusId" size="sm" @click="overview">{{ t("session.architectureOverview") }}</UiButton>
         <div class="architecture__zoom" role="group" :aria-label="t('session.diagramControls')">
-          <UiIconButton :icon="Minus" :label="t('session.zoomOut')" @click="zoom(1 / 1.25)" /><output>{{
+          <UiIconButton :icon="PhMinus" :label="t('session.zoomOut')" @click="zoom(1 / 1.25)" /><output>{{
             zoomLabel
           }}</output
           ><UiIconButton
-            :icon="Plus"
+            :icon="PhPlus"
             :label="t('session.zoomIn')"
             :disabled="scale >= 4"
             @click="zoom(1.25)"
           /><UiButton size="sm" @click="zoom(1 / scale)">{{ t("session.actualDiagramSize") }}</UiButton
-          ><UiButton size="sm" :icon="Maximize2" @click="fit">{{ t("session.fitDiagram") }}</UiButton>
+          ><UiButton size="sm" :icon="PhCornersOut" @click="fit">{{ t("session.fitDiagram") }}</UiButton>
         </div>
       </div>
       <div :class="['architecture__workspace', { 'architecture__workspace--interactive': interactive }]">
@@ -439,7 +439,7 @@ onBeforeUnmount(() => {
                     item.node.description || groupLabels.get(item.node.groupId ?? "")
                   }}</span
                   ><small v-if="item.node.source"
-                    ><FileCode2 :size="12" aria-hidden="true" />{{ item.node.source.path.split("/").pop() }}</small
+                    ><PhFileCode :size="14" aria-hidden="true" />{{ item.node.source.path.split("/").pop() }}</small
                   >
                 </button>
               </div>
@@ -450,9 +450,9 @@ onBeforeUnmount(() => {
             <strong>{{ path.label }}</strong><span>{{ t("session.authoredPathNote") }}</span>
             <ol>
               <li v-for="(node, index) in pathNodes" :key="`${node.id}-${index}`">
-                <UiButton variant="link" @click="selectNode(node.id)">{{ node.label }}</UiButton><ArrowRight
+                <UiButton variant="link" @click="selectNode(node.id)">{{ node.label }}</UiButton><PhArrowRight
                   v-if="index < pathNodes.length - 1"
-                  :size="14"
+                  :size="16"
                   aria-hidden="true"
                 />
               </li>
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
           <header>
             <h3>{{ t("session.architectureNodeDetails") }}</h3>
             <UiIconButton
-              :icon="X"
+              :icon="PhX"
               :label="t('session.closeArchitectureInspector')"
               size="sm"
               @click="inspectorOpen = false"
@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
                 t("session.architectureSourceLine", { line: selected.source.line })
               }}</span>
             </div>
-            <UiButton size="sm" :icon="Layers" @click="focusNeighbors">{{
+            <UiButton size="sm" :icon="PhStack" @click="focusNeighbors">{{
               t("session.architectureLocalView")
             }}</UiButton>
             <h4>{{ t("session.architectureRelations") }}</h4>
@@ -571,12 +571,12 @@ onBeforeUnmount(() => {
   padding: var(--space-3);
   border-bottom: 1px solid var(--border-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__groups {
   padding: var(--space-3);
   border-right: 1px solid var(--border);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 .architecture__groups h3,
 .architecture__inspector h3 {
@@ -610,7 +610,7 @@ onBeforeUnmount(() => {
 .architecture__canvas {
   height: 280px;
   overflow: auto;
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
   padding: var(--space-3);
 }
 .architecture__canvas.is-interactive {
@@ -645,12 +645,12 @@ onBeforeUnmount(() => {
   fill: var(--accent);
 }
 .architecture__boundary rect {
-  fill: color-mix(in srgb, var(--tone) 8%, var(--bg-inset));
+  fill: color-mix(in srgb, var(--tone) 8%, var(--bg-canvas));
   stroke: color-mix(in srgb, var(--tone) 45%, transparent);
 }
 .architecture__boundary text {
   fill: var(--tone);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .architecture__edge {
@@ -679,7 +679,7 @@ onBeforeUnmount(() => {
 }
 .architecture__edge-label text {
   fill: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__edge-label.is-emphasized rect {
   stroke: var(--accent);
@@ -724,7 +724,7 @@ onBeforeUnmount(() => {
 .architecture__node span,
 .architecture__node small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__node small {
   display: flex;
@@ -747,7 +747,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__inspector {
   border-left: 1px solid var(--border);
@@ -772,7 +772,7 @@ onBeforeUnmount(() => {
 .architecture__inspector ul {
   list-style: none;
   padding: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__inspector li {
   padding: var(--space-1) 0;
@@ -785,7 +785,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__connections {
   color: var(--fg-muted);
@@ -795,7 +795,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--border);
   display: grid;
   gap: var(--space-2);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__path > span {
   color: var(--fg-muted);
@@ -818,7 +818,7 @@ onBeforeUnmount(() => {
 }
 .architecture__raw summary {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .architecture__raw pre {
@@ -826,8 +826,8 @@ onBeforeUnmount(() => {
   padding: var(--space-3);
   overflow: auto;
   border-radius: var(--radius);
-  background: var(--bg-inset);
-  font-size: var(--text-xs);
+  background: var(--bg-canvas);
+  font-size: var(--text-sm);
 }
 .architecture button:focus-visible,
 .architecture__canvas:focus-visible {

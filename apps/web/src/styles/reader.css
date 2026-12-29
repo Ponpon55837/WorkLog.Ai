@@ -1,0 +1,178 @@
+/* What every reading area is made of: one toolbar height and the same head, headings and body type on all pages. */
+
+/* Controls in a toolbar are one size, so every page's buttons stand on the same line. */
+[data-reader-bar] {
+  --control-height-sm: var(--control-height);
+
+  min-height: calc(var(--space-12) + var(--space-2));
+  padding-block: var(--space-3);
+}
+
+/* Where the record stands in its list. A phone's one row is for what can be done with the record. */
+.reader-position {
+  padding: 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .reader-position {
+    display: none;
+  }
+
+  /* Two worded actions and six icons stand on that row in both languages. */
+  [data-reader-bar] :is(a, button).ui-button {
+    padding-inline: var(--space-1);
+  }
+}
+
+/* A label over the title, then the title. */
+.reader-head {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* What the record says of itself, under its title. */
+.reader-lead {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-lg);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+/* A warning beside the thing it is about: the mark in a column of its own. */
+.reader-caution {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reader-caution > svg {
+  color: var(--attention);
+}
+
+/* One heading and what is under it. */
+.reader-section {
+  margin-top: var(--space-8);
+}
+
+.reader-section > h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--fg);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* What is folded away under the text, one rhythm on every page. */
+.reader-folds {
+  margin-top: var(--space-8);
+}
+
+.reader-folds .ui-disclosure:not(:first-child),
+.reader-folds > * + * {
+  margin-top: var(--space-1);
+}
+
+.reader-section h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+/* The way to the whole record, under what was quoted from it. */
+.reader-section .reader-cite {
+  justify-content: flex-start;
+  max-width: 100%;
+  min-height: var(--control-height);
+  margin: var(--space-1) calc(-1 * var(--space-2)) 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  text-align: start;
+  white-space: normal;
+}
+
+/* Points of a record: a mark in a 20px column, 12px to the text. */
+.reader-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reader-point {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.reader-point > svg {
+  justify-self: center;
+  margin-top: var(--space-2);
+  color: var(--fg-muted);
+}
+
+.reader-point > svg.is-attention {
+  color: var(--attention);
+}
+
+.reader-point > svg.is-danger {
+  color: var(--danger);
+}
+
+.reader-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reader-title {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* A title that asks something of the reader, or heads a report. */
+.reader-title--major {
+  font-size: var(--text-3xl);
+  font-weight: 500;
+}
+
+.reader-text {
+  font-size: var(--text-lg);
+  line-height: 1.8;
+}
+
+@media (max-width: 767px) {
+  .reader-title--major {
+    font-size: var(--text-2xl);
+    font-weight: 600;
+  }
+}
+
+/* A folded section reads like any other section heading. The report's source lists keep their own small style. */
+.workbench__reader .ui-disclosure:not(.synthesis-block__sources) > summary > .ui-disclosure__title {
+  font-size: var(--text-lg);
+}

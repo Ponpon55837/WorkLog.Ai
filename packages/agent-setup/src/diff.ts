@@ -1,5 +1,5 @@
 /** Values that look like secrets are masked on every line shown, before and after. */
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupPlan } from "./types.js";
 

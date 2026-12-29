@@ -215,7 +215,6 @@ describe("Agent hook texts", () => {
     expect(zhSetup.agentHookInstalled).toEqual({
       app: "已安裝（由 App 管理）",
       checkout: "已安裝（由 checkout 管理）",
-      plugin: "已安裝（由 plugin 管理）",
     });
     expect(zhSetup.agentHookNotInstalled).toEqual({
       stale: "需要更新",
@@ -237,15 +236,12 @@ describe("Agent hook texts", () => {
       for (const text of [
         setup.agentsAdoptInstead,
         setup.agentsNotAdoptable,
-        setup.agentsPluginHooksDuplicate,
         setup.agentsDuplicateOldHook,
         setup.agentsProjectHooksNote,
       ]) {
         expect(text).not.toMatch(/pnpm|\bnode\b|`|--dir/);
       }
     }
-    expect(zhSetup.agentsPluginHooksDuplicate).toContain("plugin");
-    expect(enSetup.agentsPluginHooksDuplicate).toContain("plugin");
   });
 
   it("defines the same hook keys in both setup locales", () => {

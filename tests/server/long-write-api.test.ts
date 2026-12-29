@@ -40,6 +40,20 @@ afterEach(async () => {
 });
 
 describe("the API and long writes", () => {
+  it("has stopped paying only once its idle worker has ended and lets go of the file", async () => {
+    const world = owing();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const client = worker(world);
+    const catchUp = new DeletionCatchUp(world.open(), client);
+    catchUp.start();
+    await vi.waitFor(() => expect(owes(world)).toBe(false), 20_000);
+    const { lifetime } = client as unknown as { lifetime?: { child: { pid: number } } };
+    const pid = lifetime!.child.pid;
+    expect(() => process.kill(pid, 0)).not.toThrow();
+    await catchUp.stop();
+    expect(() => process.kill(pid, 0)).toThrow();
+  }, 40_000);
+
   it("answers reads while writes wait, each write at the end of its own wait, and saves nothing of them", async () => {
     const world = new LongWriteWorld();
     worlds.push(world);

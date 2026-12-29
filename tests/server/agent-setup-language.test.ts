@@ -6,7 +6,7 @@ import {
   runAgentSetupCli,
   type AgentSetupCliDependencies,
 } from "../../apps/server/src/agent-setup.js";
-import { processLanguage, writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { createFixture, removeFixtures } from "../agent-setup/fixture.js";
 
 const HAN = /\p{Script=Han}/u;

@@ -9,6 +9,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
+import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { workSummarySectionLabels } from "../../utils/labels";
 import { verificationStatus } from "../../utils/status";
@@ -26,6 +27,11 @@ const {
   saveSessionEditor,
 } = useSessionEditor();
 
+const changed = useDraftBaseline(
+  () => Boolean(sessionEditor.value),
+  () => [sessionEditorForm.value, sessionEditorPrivateChoices.value],
+);
+
 const sectionHints: Record<string, string> = {
   nextSteps: t("session.writeOnlyKnownLimitsUnfinished"),
 };
@@ -41,6 +47,10 @@ const verificationOptions = computed(() => [
 ]);
 const gapsEditable = computed(() => sessionEditorForm.value.verificationStatus !== "not_supplied");
 
+async function requestClose(): Promise<void> {
+  if (!sessionEditorSaving.value && (await mayDiscard(changed()))) closeSessionEditor();
+}
+
 function choosePrivateBlock(key: string, chosen: boolean): void {
   const rest = sessionEditorPrivateChoices.value.filter((item) => item !== key);
   sessionEditorPrivateChoices.value = chosen ? [...rest, key] : rest;
@@ -54,7 +64,7 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
     :description="description"
     size="lg"
     :busy="sessionEditorSaving"
-    @close="closeSessionEditor"
+    @close="requestClose"
   >
     <form id="session-editor-form" class="session-editor" @submit.prevent="saveSessionEditor">
       <UiFlash v-if="sessionEditorError" tone="danger">{{ sessionEditorError }}</UiFlash>
@@ -115,7 +125,7 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
       </UiFlash>
     </form>
     <template #footer>
-      <UiButton :disabled="sessionEditorSaving" @click="closeSessionEditor">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="sessionEditorSaving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="session-editor-form" :loading="sessionEditorSaving">{{
         t("common.saveChanges")
       }}</UiButton>

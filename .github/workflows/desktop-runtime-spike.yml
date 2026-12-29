@@ -44,7 +44,7 @@ jobs:
             echo "No runtime input changed; nothing to build."
           fi
         env:
-          RELEVANT: ^(packages/(agent-setup|core|desktop-core|project-policy|schema|shared|storage|ui-tokens)/|apps/(server|mcp|web)/|plugins/work-intelligence/|scripts/(desktop-runtime-spike/|standalone/|(build|build-marker|build-plugin|build-standalone|check-sqlite-version|clean-dist|finalize-runtime-build|main-module|mcpb-launch|run-pnpm|runtime-build-finalizer|runtime-package-build)\.mjs$)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|LICENSE$|THIRD_PARTY_LICENSES\.txt$|\.github/workflows/desktop-runtime-spike\.yml$)
+          RELEVANT: ^(packages/(agent-setup|core|desktop-core|project-policy|schema|shared|storage|ui-tokens)/|apps/(server|mcp|web)/|scripts/(entry/|desktop-runtime-spike/|standalone/|(build|build-marker|build-standalone|bundle|check-sqlite-version|clean-dist|finalize-runtime-build|main-module|run-pnpm|runtime-build-finalizer|runtime-package-build)\.mjs$)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|LICENSE$|THIRD_PARTY_LICENSES\.txt$|\.github/workflows/desktop-runtime-spike\.yml$)
 
       - if: steps.scope.outputs.relevant == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

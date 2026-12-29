@@ -2,30 +2,14 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 
 const FRAMES = 10;
-/** Words after a project's name: none is lower than the 128px estimate, many are higher. */
-const SIZES: Record<string, readonly number[]> = { lower: [0], higher: [16], mixed: [0, 16, 0, 24, 8] };
+/** How many rows share a day: a row that starts one also holds its heading, the others are as high as estimated. */
+const SIZES: Record<string, number> = { "as estimated": Infinity, higher: 1, mixed: 3 };
 const COUNTS = [1, 100, 2_000];
 
 type Sight = { row: string; offset: number; total: number };
 
-function project(id: number, words: number) {
-  const time = "2026-01-01T00:00:00.000Z";
-  return {
-    id: `fictional-${id}`,
-    name: `Fictional ${id}${" orchard irrigation and pruning record".repeat(words)}`,
-    rootPath: `/tmp/fictional/orchard-${id}`,
-    repositoryUrl: null,
-    status: "tracked",
-    createdAt: time,
-    updatedAt: time,
-    lastIngestedAt: null,
-    folderStatus: "present",
-    gitSource: { state: "own", followWorktrees: false },
-  };
-}
-
-function session(id: number) {
-  const time = "2026-01-01T00:00:00.000Z";
+function session(id: number, daysBack = 0) {
+  const time = new Date(Date.UTC(2026, 0, 1 - daysBack)).toISOString();
   return {
     id: `fictional-${id}`,
     projectId: "fictional-orchard",
@@ -48,23 +32,25 @@ function range(count: number, first = 0): number[] {
   return Array.from({ length: count }, (_, index) => first + index);
 }
 
-/** Opens the project list with the given ids; `read` answers the next readings with others. */
+/** Opens the Session list with the given ids; `read` answers the next readings with others. */
 async function openList(page: Page, ids: readonly number[], size: string) {
   let current = ids;
-  const words = SIZES[size]!;
+  const perDay = SIZES[size]!;
   // Left unanswered, so the only refresh is the one a test asks for.
   await page.route("**/api/events", () => undefined);
-  await page.route(/\/api\/projects(\?.*)?$/, (route) =>
-    route.fulfill({ json: current.map((id) => project(id, words[Math.abs(id) % words.length]!)) }),
-  );
-  await page.goto("/projects");
-  const list = page.getByRole("list", { name: tt("projects.projectList") });
+  await page.route(/\/api\/sessions\?/, async (route) => {
+    const response = await route.fetch();
+    const items = current.map((id) => session(id, Math.floor(Math.abs(id) / perDay)));
+    await route.fulfill({ json: { ...(await response.json()), items } });
+  });
+  await page.goto("/sessions");
+  const list = page.getByRole("list", { name: tt("sessions.workHistoryList") });
   await expect(list.getByRole("listitem").first()).toBeVisible();
   return {
     list,
     read: async (next: readonly number[]) => {
       current = next;
-      const answered = page.waitForResponse(/\/api\/projects(\?.*)?$/);
+      const answered = page.waitForResponse(/\/api\/sessions\?/);
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await answered;
     },
@@ -91,7 +77,7 @@ async function watchFrames(list: Locator, scrollTo?: number): Promise<Sight[]> {
           (item) => item.getBoundingClientRect().bottom > top + 0.5,
         );
         seen.push({
-          row: row?.querySelector("code")?.textContent ?? "nothing",
+          row: row?.querySelector<HTMLElement>("[data-session-id]")?.dataset.sessionId ?? "nothing",
           offset: row ? row.getBoundingClientRect().top - top : 0,
           total: element.scrollHeight,
         });
@@ -154,8 +140,8 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
         const before = (await watchFrames(list, 1_500)).at(-1)!;
         await read(next);
         for (const sight of await watchFrames(list)) expectSameSight(sight, before);
-        const position = next.findIndex((id) => before.row.endsWith(`orchard-${id}`)) + 1;
-        await expect(list.locator(`[aria-posinset="${position}"]`)).toContainText(before.row);
+        const position = next.findIndex((id) => before.row === `fictional-${id}`) + 1;
+        await expect(list.locator(`[aria-posinset="${position}"] [data-session-id="${before.row}"]`)).toHaveCount(1);
       }
     });
   });
@@ -168,9 +154,9 @@ test("a new first row shows at the top, and stays out of view once the list is s
   const { list, read } = await openList(page, ids, "mixed");
   await watchFrames(list);
   await read([-1, ...ids]);
-  await expect(list.locator('[aria-posinset="1"]')).toContainText("orchard--1");
+  await expect(list.locator('[aria-posinset="1"]')).toContainText("Fictional orchard work -1");
   for (const sight of await watchFrames(list)) {
-    expect(sight).toMatchObject({ row: "/tmp/fictional/orchard--1", offset: 0 });
+    expect(sight).toMatchObject({ row: "fictional--1", offset: 0 });
   }
   const before = (await watchFrames(list, 5)).at(-1)!;
   await read([-2, -1, ...ids]);
@@ -178,18 +164,25 @@ test("a new first row shows at the top, and stays out of view once the list is s
   for (const sight of await watchFrames(list)) expectSameSight(sight, before);
 });
 
-test("a wheel turned up into rows never drawn moves the list by just that much @cross-browser", async ({ page }) => {
-  const { list } = await openList(page, range(100), "mixed");
-  await watchFrames(list, 9_000);
-  await list.hover();
-  for (let turn = 0; turn < 8; turn += 1) {
-    const { row } = (await watchFrames(list)).at(-1)!;
-    const rowTop = async () => (await list.getByRole("listitem").filter({ hasText: row }).boundingBox())!.y;
-    const before = await rowTop();
-    await page.mouse.wheel(0, -200);
-    await expect.poll(async () => Math.abs((await rowTop()) - before - 200), `turn ${turn}`).toBeLessThanOrEqual(2);
-  }
-});
+for (const { from, count, size, target } of [
+  { from: "the middle", count: 300, size: "mixed", target: 9_000 },
+  { from: "the end", count: 100, size: "as estimated", target: 1e9 },
+]) {
+  test(`a wheel turned up from ${from} into rows never drawn moves the list by just that much @cross-browser`, async ({
+    page,
+  }) => {
+    const { list } = await openList(page, range(count), size);
+    await watchFrames(list, target);
+    await list.hover();
+    for (let turn = 0; turn < 8; turn += 1) {
+      const { row } = (await watchFrames(list)).at(-1)!;
+      const rowTop = async () => (await list.locator(`[data-session-id="${row}"]`).boundingBox())!.y;
+      const before = await rowTop();
+      await page.mouse.wheel(0, -200);
+      await expect.poll(async () => Math.abs((await rowTop()) - before - 200), `turn ${turn}`).toBeLessThanOrEqual(2);
+    }
+  });
+}
 
 test("a click lands on the button it started on when the list is read again in between @cross-browser", async ({
   page,
@@ -197,33 +190,34 @@ test("a click lands on the button it started on when the list is read again in b
   const ids = range(100);
   const { list, read } = await openList(page, ids, "mixed");
   await watchFrames(list, 1_500);
-  const source = await list.evaluate((element) => {
+  const pressed = await list.evaluate((element) => {
     const top = element.getBoundingClientRect().top;
-    const inView = [...element.querySelectorAll<HTMLElement>("[data-git-source]")].find(
-      (button) => button.getBoundingClientRect().top > top + 60,
+    const inView = [...element.querySelectorAll<HTMLElement>("[data-session-id]")].find(
+      (row) => row.getBoundingClientRect().top > top + 60,
     );
-    return inView!.dataset.gitSource!;
+    return inView!.dataset.sessionId!;
   });
-  const box = (await list.locator(`[data-git-source="${source}"]`).boundingBox())!;
+  const box = (await list.locator(`[data-session-id="${pressed}"]`).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await read([-2, -1, ...ids]);
   await watchFrames(list);
+  const opened = page.waitForRequest((request) => request.url().includes(`/api/sessions/${pressed}`));
   await page.mouse.up();
-  await expect(page.getByRole("dialog")).toContainText(`${source.replace("fictional-", "Fictional ")} `);
+  await opened;
 });
 
 test("focus stays on its row when the list is read again @cross-browser", async ({ page }) => {
   const ids = range(100);
   const { list, read } = await openList(page, ids, "mixed");
   await watchFrames(list, 1_500);
-  const button = list.locator("[data-git-source]").nth(5);
-  const source = await button.getAttribute("data-git-source");
-  await button.evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
+  const row = list.locator("[data-session-id]").nth(5);
+  const focused = await row.getAttribute("data-session-id");
+  await row.getByRole("button").evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
   for (const next of [[-1, ...ids], ids.slice(1)]) {
     await read(next);
     await watchFrames(list);
-    await expect(list.locator(`[data-git-source="${source}"]`)).toBeFocused();
+    await expect(list.locator(`[data-session-id="${focused}"]`).getByRole("button")).toBeFocused();
   }
 });
 
@@ -275,6 +269,7 @@ async function openSessions(page: Page) {
   await expect(list.locator('[aria-setsize="60"]').first()).toBeVisible();
   await list.evaluate((element) => (element.scrollTop = 800));
   await expect(list.locator('[aria-posinset="1"]')).toHaveCount(0);
+  await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
   const search = page.getByRole("searchbox", { name: tt("sessions.searchWorkHistory") });
   return { list, search, answer };
 }
@@ -318,7 +313,8 @@ test("with reduced motion a changed size is drawn at once, and a dialog still op
     });
   });
   expect(heights).toEqual([500, 40, 0]);
-  const button = list.locator("[data-git-source]").first();
+  await page.goto("/projects");
+  const button = page.getByRole("button", { name: tt("common.addProject") }).first();
   await button.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");

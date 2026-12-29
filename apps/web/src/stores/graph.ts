@@ -10,34 +10,8 @@ import { t } from "../i18n";
 
 const ALL_PROJECTS_PARAM = "all";
 
-export type GraphNodeFilter = GraphNode["kind"] | "all";
-
-export const graphLoadPresetOptions = [
-  { value: "180", label: "graph.preset180", maxNodes: 180, maxEdges: 360 },
-  { value: "300", label: "graph.preset300", maxNodes: 300, maxEdges: 720 },
-  { value: "500", label: "graph.preset500", maxNodes: 500, maxEdges: 1_000 },
-] as const;
-
-function graphPreset(value: string) {
-  return graphLoadPresetOptions.find((preset) => preset.value === value) ?? graphLoadPresetOptions[0];
-}
-
-function graphRequestOptions(
-  projectId: string,
-  presetValue: string,
-  includeDerived: boolean,
-  cursor?: string,
-): GraphQuery {
-  const preset = graphPreset(presetValue);
-  return {
-    projectId: projectId || undefined,
-    limit: 200,
-    maxNodes: preset.maxNodes,
-    maxEdges: preset.maxEdges,
-    pageSize: preset.maxNodes,
-    cursor,
-    ...(includeDerived ? { includeDerived } : {}),
-  };
+function graphRequestOptions(projectId: string, cursor?: string): GraphQuery {
+  return { projectId: projectId || undefined, limit: 200, maxNodes: 180, maxEdges: 360, pageSize: 180, cursor };
 }
 
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
@@ -51,55 +25,33 @@ function uniqueById<T extends { id: string }>(items: T[]): T[] {
 export const useGraphStore = defineStore("graph", () => {
   const graphActive = ref(false);
   const graphProjectId = ref("");
-  const graphProjectResolved = ref(false);
-  const graphLastProjectId = ref("");
-  const graphAllChosen = ref(false);
-  const graphNodeFilter = ref<GraphNodeFilter>("all");
-  const graphPreviewLimit = ref(120);
-  const graphLoadPreset = ref("180");
+  /** The project last chosen, `""` for every project; undefined until one was chosen. */
+  const graphLastChoice = ref<string>();
   const graphSearch = ref("");
   const selectedGraphNode = ref<GraphNode | null>(null);
   const graphPanelWidth = ref(460);
+  /** The "how do these two connect" panel: its node lists are read only while it is open. */
+  const pathFinderOpen = ref(false);
   const graphPageCursor = ref<string | undefined>();
   const graphExtraPages = ref<GraphResult[]>([]);
   const graphRequestError = ref("");
   const graphGeneration = ref(0);
-  const graphShowDerived = ref(false);
   const graphPathEnds = ref<{ from: string; to: string } | null>(null);
 
   const graphQuery = useQuery({
-    key: () => [
-      ...queryKeys.views.graph,
-      graphProjectId.value || "all",
-      graphLoadPreset.value,
-      graphShowDerived.value,
-      "first",
-    ],
-    enabled: () => graphActive.value && graphProjectResolved.value,
+    key: () => [...queryKeys.views.graph, graphProjectId.value || "all", "first"],
+    enabled: () => graphActive.value,
     refetchOnMount: "always",
     query: ({ signal }): Promise<GraphQueryResult> =>
-      useApi().client.getGraph(
-        graphRequestOptions(graphProjectId.value, graphLoadPreset.value, graphShowDerived.value),
-        signal,
-      ),
+      useApi().client.getGraph(graphRequestOptions(graphProjectId.value), signal),
   });
   const graphPageQuery = useQuery({
-    key: () => [
-      ...queryKeys.views.graph,
-      graphProjectId.value || "all",
-      graphLoadPreset.value,
-      graphShowDerived.value,
-      "cursor",
-      graphPageCursor.value ?? "none",
-    ],
+    key: () => [...queryKeys.views.graph, graphProjectId.value || "all", "cursor", graphPageCursor.value ?? "none"],
     enabled: false,
     query: ({ signal }): Promise<GraphQueryResult> => {
       const cursor = graphPageCursor.value;
       if (!cursor) throw new Error("A Graph cursor is required before loading another page.");
-      return useApi().client.getGraph(
-        graphRequestOptions(graphProjectId.value, graphLoadPreset.value, graphShowDerived.value, cursor),
-        signal,
-      );
+      return useApi().client.getGraph(graphRequestOptions(graphProjectId.value, cursor), signal);
     },
   });
   const graphPathQuery = useQuery({
@@ -107,7 +59,6 @@ export const useGraphStore = defineStore("graph", () => {
       ...queryKeys.views.graph,
       "path",
       graphProjectId.value || "all",
-      graphShowDerived.value,
       graphPathEnds.value?.from ?? "",
       graphPathEnds.value?.to ?? "",
     ],
@@ -118,7 +69,6 @@ export const useGraphStore = defineStore("graph", () => {
           projectId: graphProjectId.value || undefined,
           from: graphPathEnds.value!.from,
           to: graphPathEnds.value!.to,
-          includeDerived: graphShowDerived.value || undefined,
         },
         signal,
       ),
@@ -162,7 +112,6 @@ export const useGraphStore = defineStore("graph", () => {
     const result = graphPathQuery.data.value;
     return result?.outcome === "skipped" ? result.reason : "";
   });
-  const graphPathEdgeIds = computed(() => new Set(graphPath.value?.steps.map((step) => step.edge.id) ?? []));
   const graphCanLoadMore = computed(() => Boolean(graph.value?.nextCursor));
 
   function resetGraphPages(): void {
@@ -172,7 +121,7 @@ export const useGraphStore = defineStore("graph", () => {
     graphRequestError.value = "";
   }
 
-  watch([graphProjectId, graphLoadPreset, graphShowDerived], resetGraphPages);
+  watch(graphProjectId, resetGraphPages);
   watch(
     () => graphQuery.data.value,
     (page, previousPage) => {
@@ -180,37 +129,18 @@ export const useGraphStore = defineStore("graph", () => {
     },
   );
 
-  /** The `project` URL value: a project id, `all` for every project, or empty when the URL names neither. */
+  /** The `project` URL value: a project id, `all` once every project was chosen, or empty when none was. */
   const graphProjectParam = computed<string>({
-    get: () => {
-      if (!graphProjectResolved.value) return "";
-      return graphProjectId.value || (graphAllChosen.value ? ALL_PROJECTS_PARAM : "");
-    },
+    get: () => graphProjectId.value || (graphLastChoice.value === "" ? ALL_PROJECTS_PARAM : ""),
     set: (value) => {
-      if (value === ALL_PROJECTS_PARAM) {
-        chooseGraphProject("");
-      } else if (value) {
-        chooseGraphProject(value);
-      } else {
-        graphProjectId.value = "";
-        graphProjectResolved.value = false;
-      }
+      if (value) chooseGraphProject(value === ALL_PROJECTS_PARAM ? "" : value);
+      else graphProjectId.value = "";
     },
   });
 
   function chooseGraphProject(projectId: string): void {
     graphProjectId.value = projectId;
-    graphProjectResolved.value = true;
-    graphAllChosen.value = projectId === "";
-    if (projectId) graphLastProjectId.value = projectId;
-  }
-
-  /** Without a project in the URL: the project chosen last, else the default, unless every project was chosen last. */
-  function resolveDefaultGraphProject(defaultProjectId: string | undefined): void {
-    if (graphProjectResolved.value) return;
-    graphProjectResolved.value = true;
-    if (graphAllChosen.value) return;
-    graphProjectId.value = graphLastProjectId.value || defaultProjectId || "";
+    graphLastChoice.value = projectId;
   }
 
   function setGraphActive(active: boolean): void {
@@ -271,24 +201,19 @@ export const useGraphStore = defineStore("graph", () => {
   return {
     graph,
     graphProjectId,
-    graphNodeFilter,
-    graphPreviewLimit,
-    graphLoadPreset,
     graphSearch,
     graphLoading,
     graphError,
     graphCanLoadMore,
     selectedGraphNode,
     graphPanelWidth,
-    graphShowDerived,
+    pathFinderOpen,
     graphPath,
     graphPathLoading,
     graphPathError,
-    graphPathEdgeIds,
-    graphProjectResolved,
+    graphLastChoice,
     graphProjectParam,
     chooseGraphProject,
-    resolveDefaultGraphProject,
     loadGraph,
     loadMoreGraph,
     setGraphActive,

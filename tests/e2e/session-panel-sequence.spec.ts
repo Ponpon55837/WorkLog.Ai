@@ -3,8 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { filterMenu } from "./helpers/filter-menu.js";
+import { goToPage } from "./helpers/nav.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
+
+// Design change: the page names the generated verification evidence with its result.
+const verificationPassed = textIn("zh-TW", "reports.groupPassed");
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -53,14 +57,12 @@ async function deleteSession(request: APIRequestContext, sessionId: string): Pro
 }
 
 function panelHeading(page: Page, title: string) {
-  return page.getByRole("dialog").getByRole("heading", { level: 2, name: title, exact: true });
+  return page.locator(".ui-side-panel").getByRole("heading", { level: 2, name: title, exact: true });
 }
 
 async function openReports(page: Page): Promise<void> {
-  // Below 640px the sidebar is a drawer behind the header's menu button.
-  const menu = page.getByRole("button", { name: textIn("zh-TW", "layout.openMainMenu") });
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole("link", { name: textIn("zh-TW", "nav.workReports") }).click();
+  // A narrow window holds Reports in the "More" menu of the bottom bar.
+  await goToPage(page, "zh-TW", "reports");
   // The Sessions page has a project filter of its own; wait until the report page holds the one to open.
   await expect(page.getByTestId("page-view")).toHaveAttribute("data-page", "reports");
 }
@@ -87,19 +89,23 @@ test("Next from a Session opened in a single-project report stays in that report
     .getByRole("button", { name: `Rollover review beta ${tag}` })
     .click();
   await expect(panelHeading(page, `Rollover review beta ${tag}`)).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(/^[12] \/ 2$/)).toBeVisible();
+  await expect(
+    page
+      .locator(".ui-side-panel")
+      .getByText(new RegExp(`^${textIn("zh-TW", "attention.position", { index: "[12]", total: 2 })}$`)),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]session=/);
   // 2. In the same tab, open project A's report and one Session from the source evidence.
   await openReports(page);
-  await filterMenu(page, textIn("zh-TW", "common.project")).click();
-  await page.getByRole("menuitemradio", { name: `Rollover Alpha ${tag}`, exact: true }).click();
+  await filterSelect(page, textIn("zh-TW", "common.project")).selectOption({ label: `Rollover Alpha ${tag}` });
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
-  await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
-  const detail = page.getByRole("dialog").filter({ hasText: `Rollover review alpha ${tag}` });
+  await page.getByRole("tabpanel").getByText(verificationPassed).first().click();
+  // Design change: beside the report the Session panel is a region of the page, not a dialog over it.
+  const detail = page.locator(".ui-side-panel").filter({ hasText: `Rollover review alpha ${tag}` });
   await expect(detail).toBeVisible();
   // 3. Next and previous must not leave the report.
-  const beta = page.getByRole("dialog").filter({ hasText: `Rollover review beta ${tag}` });
+  const beta = page.locator(".ui-side-panel").filter({ hasText: `Rollover review beta ${tag}` });
   for (const key of ["j", "k"]) {
     await page.keyboard.press(key);
     await page.waitForTimeout(500);
@@ -181,7 +187,7 @@ test("Back to the address of a Session deleted since puts the address back on th
     .click();
   await expect(page).toHaveURL(new RegExp(`[?&]session=${gone}(?:&|$)`));
   // In-app navigation adds a history entry; there the palette opens the other Session. The sidebar link is clicked
-  // through the DOM because on a phone the open panel covers the menu button.
+  // through the DOM because on a phone the open panel covers the navigation.
   await page.locator('nav a[href="/dashboard"]').first().dispatchEvent("click");
   await expect(page).not.toHaveURL(/[?&]session=/);
   await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();
@@ -191,7 +197,10 @@ test("Back to the address of a Session deleted since puts the address back on th
     .getByRole("option", { name: new RegExp(`Back shown ${tag}`) })
     .first()
     .click();
-  await expect(panelHeading(page, `Back shown ${tag}`)).toBeVisible();
+  // Design change: on the first page an opened Session stands in the reader column, not in a dialog over the page.
+  await expect(
+    page.locator(".ui-side-panel").getByRole("heading", { name: `Back shown ${tag}`, exact: true, level: 2 }),
+  ).toBeVisible();
   await deleteSession(request, gone);
 
   await page.goBack();

@@ -1,14 +1,22 @@
 // @vitest-environment node
 import { createPinia } from "pinia";
+import { PiniaColada } from "@pinia/colada";
 import { createSSRApp, h, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { beforeAll, describe, expect, it } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../../packages/core/src/index.js";
 import ChangedFileList from "../../../apps/web/src/components/domain/ChangedFileList.vue";
-import KnowledgeRow from "../../../apps/web/src/components/domain/KnowledgeRow.vue";
+import KnowledgeReader from "../../../apps/web/src/components/domain/KnowledgeReader.vue";
 import SessionRow from "../../../apps/web/src/components/domain/SessionRow.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { edgeEdits, rowsAfterImport, seededExport, type RowEdit } from "../../helpers/imported-rows.mjs";
+
+// The read of the source Session needs a server; these tests are about the rows themselves.
+vi.mock("../../../apps/web/src/composables/useSessionBrief", async () => {
+  const { ref } = await import("vue");
+  return { useSessionBrief: () => ({ session: ref(undefined), detail: ref(undefined), failed: ref(false) }) };
+});
 
 // #659: a row shows whatever an import takes, a name its tables do not have included. Synthetic data only.
 
@@ -43,6 +51,17 @@ beforeAll(async () => {
 function render(component: Component, props: Record<string, unknown>): Promise<string> {
   const app = createSSRApp({ render: () => h(component, props) });
   app.use(createPinia());
+  app.use(PiniaColada);
+  app.use(
+    createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: {} },
+        { name: "knowledge", path: "/knowledge/:tab?", component: {} },
+        { name: "sessions", path: "/sessions/:tab?", component: {} },
+      ],
+    }),
+  );
   return renderToString(app);
 }
 
@@ -52,7 +71,9 @@ async function renderRows(edit: RowEdit): Promise<string> {
   if (sessions.length === 0 || knowledge.length === 0) throw new Error("Expected the Sessions and the Knowledge");
   const pages = await Promise.all([
     ...sessions.flatMap((session) => [render(SessionRow, { session }), render(ChangedFileList, { session })]),
-    ...knowledge.map((item) => render(KnowledgeRow, { item })),
+    ...knowledge.map((item) =>
+      render(KnowledgeReader, { item, position: 1, total: 1, hasPrevious: false, hasNext: false }),
+    ),
   ]);
   return pages.join("\n");
 }

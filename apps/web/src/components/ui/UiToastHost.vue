@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, CircleCheck, Info, X } from "lucide-vue-next";
+import { PhWarningCircle, PhCheckCircle, PhInfo, PhX } from "@phosphor-icons/vue";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiButton from "./UiButton.vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
@@ -7,15 +7,17 @@ import { useToast } from "../../composables/useToast";
 import { t } from "../../i18n";
 import { toastBottomOffset } from "../../utils/toast-offset";
 
-const icons = { default: Info, success: CircleCheck, danger: CircleAlert } as const;
+const icons = { default: PhInfo, success: PhCheckCircle, danger: PhWarningCircle } as const;
 
 const { toasts, dismissToast, holdToast, releaseToast, runToastAction } = useToast();
 const desktop = useMediaQuery("(min-width: 640px)");
 
 const host = ref<HTMLElement | null>(null);
 const bottomOffset = ref<number | null>(null);
+// A dialog that opens while a toast is up puts its buttons under the toast; every dialog is a child of the body.
+const dialogs = new MutationObserver(placeAboveFooters);
 
-function placeAbovePagers(): void {
+function placeAboveFooters(): void {
   const element = host.value;
   if (!element || !desktop.value || toasts.value.length === 0) {
     bottomOffset.value = null;
@@ -25,7 +27,7 @@ function placeAbovePagers(): void {
   const baseOffset = parseFloat(style.getPropertyValue("--space-4")) || 16;
   const gap = parseFloat(style.getPropertyValue("--space-2")) || 8;
   const rect = element.getBoundingClientRect();
-  const obstacles = [...document.querySelectorAll<HTMLElement>(".ui-box__footer")].map((footer) =>
+  const obstacles = [...document.querySelectorAll<HTMLElement>(".ui-box__footer, .ui-dialog__footer")].map((footer) =>
     footer.getBoundingClientRect(),
   );
   const offset = toastBottomOffset({
@@ -38,10 +40,16 @@ function placeAbovePagers(): void {
   bottomOffset.value = offset === baseOffset ? null : offset;
 }
 
-watch([() => toasts.value.length, desktop], () => nextTick(placeAbovePagers));
+watch([() => toasts.value.length, desktop], () => nextTick(placeAboveFooters));
 
-onMounted(() => window.addEventListener("resize", placeAbovePagers));
-onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
+onMounted(() => {
+  window.addEventListener("resize", placeAboveFooters);
+  dialogs.observe(document.body, { childList: true });
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", placeAboveFooters);
+  dialogs.disconnect();
+});
 </script>
 
 <template>
@@ -63,7 +71,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
         @focusin="holdToast(toast.id, 'focus')"
         @focusout="releaseToast(toast.id, 'focus')"
       >
-        <component :is="icons[toast.tone]" :size="16" :stroke-width="1.75" class="ui-toast__icon" aria-hidden="true" />
+        <component :is="icons[toast.tone]" :size="18" class="ui-toast__icon" aria-hidden="true" />
         <span class="ui-toast__message">{{ toast.message }}</span>
         <UiButton v-if="toast.action" class="ui-toast__action" size="sm" @click="runToastAction(toast.id)">{{
           toast.action.label
@@ -74,7 +82,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
           :aria-label="t('ui.dismissNotification')"
           @click="dismissToast(toast.id)"
         >
-          <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          <PhX :size="16" aria-hidden="true" />
         </button>
       </div>
     </TransitionGroup>
@@ -85,7 +93,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
 .ui-toast-host {
   position: fixed;
   right: var(--space-4);
-  bottom: var(--space-4);
+  bottom: calc(var(--shell-bottom-height) + var(--space-4));
   z-index: 80;
   display: grid;
   gap: var(--space-2);

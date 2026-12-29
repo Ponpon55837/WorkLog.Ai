@@ -64,7 +64,6 @@ export const useHotspotSessionsStore = defineStore("hotspot-sessions", () => {
     failureMessage: () => t("graph.couldNotLoadHotspotSessions"),
   });
 
-  const sessions = computed(() => [...(first.value?.items ?? []), ...pages.more.value]);
   const pending = computed<PendingReason | undefined>(() => {
     if (query.error.value || !first.value) return undefined;
     const { completeness } = first.value;
@@ -92,7 +91,7 @@ export const useHotspotSessionsStore = defineStore("hotspot-sessions", () => {
 
   return {
     target,
-    sessions,
+    sessions: pages.items,
     pending,
     loading,
     error,

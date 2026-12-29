@@ -347,12 +347,14 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     this.lifetime?.child.kill("SIGKILL");
   }
 
-  /** `interrupt`, and takes no more work. */
+  /** `interrupt`, and takes no more work. Ends once the worker has: until then it may still hold the database file. */
   public async stopNow(): Promise<void> {
     this.accepting = false;
     clearTimeout(this.idleTimer);
+    const lifetime = this.lifetime;
+    lifetime?.child.ref();
     this.interrupt();
-    await Promise.allSettled([...this.active]);
+    await Promise.allSettled([...this.active, lifetime?.exited]);
   }
 
   private run<T>(operation: BackupWorkerOperation): Promise<T> {

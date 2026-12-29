@@ -299,4 +299,23 @@ describe("domain API factories", () => {
     });
     expect(calls.find((call) => call.url.pathname === "/api/imports/handoffs")).toMatchObject({ method: "POST" });
   });
+
+  it("escapes the Session id in the thread pages and in a synthesis request lookup", async () => {
+    const calls = recordRequests();
+    const api = createApiClient("http://api.test");
+
+    await api.getThreads({ projectId: "p1", q: "harbour" });
+    await api.getThread("session/1");
+    await api.getThreadOwed("session/1", "next");
+    await api.getThreadSegment("session/1", { after: "a", before: "b" });
+    await api.getReportSynthesisRequest("request/1");
+
+    expect(calls.map(({ url }) => `${url.pathname}${url.search}`)).toEqual([
+      "/api/threads?projectId=p1&q=harbour",
+      "/api/threads/session%2F1",
+      "/api/threads/session%2F1/owed?cursor=next",
+      "/api/threads/session%2F1/segment?after=a&before=b",
+      "/api/reports/synthesis-requests/request%2F1",
+    ]);
+  });
 });

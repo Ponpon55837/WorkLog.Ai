@@ -34,26 +34,27 @@ async function change(host: LanguageViewHost, preference: RepairLanguageSection[
 
 export function languageSection(host: LanguageViewHost, language: RepairLanguageSection): HTMLElement {
   const { text } = host;
-  const choices = element("fieldset", { className: "choices" }, [
-    element("legend", { className: "field-label", text: text.label }),
-    ...LANGUAGE_CHOICES.map((choice) => {
-      const input = element("input", { className: "checkbox" });
-      input.type = "radio";
-      input.name = "language";
-      input.value = choice;
-      input.dataset.id = `language-${choice}`;
-      input.checked = language.preference === choice;
-      input.disabled = pending;
-      input.addEventListener("change", () => {
-        if (input.checked) void change(host, choice);
-      });
-      return element("label", { className: "check" }, [
-        input,
-        element("span", { text: languageChoiceLabel(text, choice, language.systemLocale) }),
-      ]);
+  const select = element(
+    "select",
+    { className: "select" },
+    LANGUAGE_CHOICES.map((choice) => {
+      const option = element("option", { text: languageChoiceLabel(text, choice, language.systemLocale) });
+      option.value = choice;
+      option.selected = language.preference === choice;
+      return option;
     }),
+  );
+  select.dataset.id = "language";
+  select.disabled = pending;
+  select.addEventListener("change", () => {
+    const choice = LANGUAGE_CHOICES.find((entry) => entry === select.value);
+    if (choice) void change(host, choice);
+  });
+  const field = element("label", { className: "field" }, [
+    element("span", { className: "field-label", text: text.label }),
+    select,
   ]);
-  const card = section(text.heading, hint(text.intro), choices, ...(failed ? [hint(text.failed)] : []));
+  const card = section(text.heading, hint(text.intro), field, ...(failed ? [hint(text.failed)] : []));
   card.id = "language-section";
   return card;
 }

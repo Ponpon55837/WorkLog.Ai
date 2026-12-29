@@ -89,6 +89,7 @@ export const insightRoutes: Route[] = [
         from: url.searchParams.get("from") || undefined,
         to: url.searchParams.get("to") || undefined,
         groupBy: url.searchParams.get("groupBy") || undefined,
+        q: textParam(url, "q"),
         limit: numberParam(url, "limit"),
         timeZone: textParam(url, "timeZone"),
       }),

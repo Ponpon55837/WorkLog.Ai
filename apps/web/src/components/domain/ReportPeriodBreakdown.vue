@@ -1,34 +1,36 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed } from "vue";
-import { CalendarRange, CircleCheckBig, FolderGit2 } from "lucide-vue-next";
 import type { WorkReport, WorkSessionRecord } from "@work-intelligence/core";
-import UiBarChart from "../ui/UiBarChart.vue";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import ReportStackBars from "./ReportStackBars.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
+import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
-import UiLabel from "../ui/UiLabel.vue";
-import UiMeter from "../ui/UiMeter.vue";
-import UiSplitLayout from "../ui/UiSplitLayout.vue";
-import type { Tone } from "../ui/types";
-import VirtualList from "../VirtualList.vue";
 import SessionRow from "./SessionRow.vue";
 import {
   buildReportBuckets,
   buildReportProjectShares,
   reportBucketMode,
   reportBucketUnits,
-  reportScopeId,
+  type ReportBucket,
 } from "../../utils/report";
+import ReportSection from "./ReportSection.vue";
+import { useReportsStore } from "../../stores/reports";
+import { formatPeriodRange, localDate, weekdayLabel } from "../../utils/format";
+import { sessionBars } from "../../utils/report-trend";
+import { verifyMarks } from "../../utils/verify-marks";
 import { t } from "../../i18n";
 
 const props = defineProps<{ report: WorkReport }>();
-const emit = defineEmits<{ open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]]; showAll: [] }>();
+const emit = defineEmits<{
+  open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
+  showAll: [];
+  openBucket: [period: "day" | "week" | "month" | "quarter", date: string];
+}>();
+
+const { reportBucketBars } = storeToRefs(useReportsStore());
 
 const dayLimit = 8;
-const shareTones: readonly Tone[] = ["accent", "done", "neutral"];
-/** Above this many columns the numbers above the bars would collide; the value table still lists them. */
-const valueLabelLimit = 8;
 
 const unit = computed(() => {
   const mode = reportBucketMode(props.report);
@@ -41,222 +43,206 @@ const busiest = computed(() =>
     null,
   ),
 );
-const bucketSummary = computed(() => {
-  const current = unit.value;
-  const top = busiest.value;
-  if (!current || !top) {
-    return "";
-  }
-  const active = buckets.value.filter((bucket) => bucket.sessions > 0).length;
-  return t("reports.busiestSessionsWorkCompletedIn", {
-    label: top.label,
-    sessions: top.sessions,
-    length: buckets.value.length,
-    unit: current.unit,
-    active,
-  });
+const marks = computed(verifyMarks);
+/** The report's own Sessions unless the period has more than it carries; then the day counts are read. */
+const counted = computed(() => {
+  const ranges = buckets.value.map((bucket) => ({ from: bucket.date, to: bucket.to }));
+  return props.report.sessionTruncation.currentPeriod
+    ? reportBucketBars.value
+    : sessionBars(ranges, props.report.sessions, props.report.timezone);
 });
-const daySessions = computed(() => props.report.sessions.slice(0, dayLimit));
-const shares = computed(() => buildReportProjectShares(props.report));
-const busiestIndex = computed(() => buckets.value.findIndex((bucket) => bucket.key === busiest.value?.key));
-const bucketChart = computed(() => ({
-  labels: buckets.value.map((bucket) => bucket.label),
-  series: [
-    {
-      name: t("reports.seriesSessions"),
-      tone: "accent" as const,
-      values: buckets.value.map((bucket) => bucket.sessions),
-    },
-    { name: t("reports.seriesEvents"), tone: "neutral" as const, values: buckets.value.map((bucket) => bucket.events) },
-  ],
-}));
-const shareSegments = computed(() =>
-  shares.value.slice(0, shareTones.length).map((share, index) => ({
-    value: share.sessions,
-    tone: shareTones[index] ?? "neutral",
-    label: share.label,
+const columns = computed(() =>
+  buckets.value.map((bucket, index) => ({
+    key: bucket.key,
+    short: shortLabel(bucket),
+    name: bucketName(bucket),
+    counts: counted.value?.[index]?.counts ?? null,
+    current: false,
+    sessions: bucket.sessions,
+    events: bucket.events,
   })),
 );
-const shareSummary = computed(() => {
-  const [top] = shares.value;
-  return top && shares.value.length > 1 ? t("reports.mostly", { label: top.label, percent: top.percent }) : "";
-});
+const daySessions = computed(() => props.report.sessions.slice(0, dayLimit));
+const shares = computed(() => buildReportProjectShares(props.report));
+function shortLabel(bucket: ReportBucket): string {
+  const mode = reportBucketMode(props.report);
+  if (mode === "quarter") return bucket.key;
+  if (mode === "month") return bucket.label;
+  if (props.report.period === "week") return weekdayLabel(localDate(bucket.date), false, "narrow");
+  return `${Number(bucket.date.slice(5, 7))}/${Number(bucket.date.slice(8, 10))}`;
+}
 
-function shareSwatch(index: number): string {
-  return shareTones[index] ?? "open";
+/** A day is named with its weekday, a longer column with its range. */
+function bucketName(bucket: ReportBucket): string {
+  const range = formatPeriodRange({ from: bucket.date, to: bucket.to });
+  return reportBucketMode(props.report) === "day" ? `${range} ${weekdayLabel(localDate(bucket.date))}` : range;
+}
+
+/** What the line shows, and the events, in words. */
+function shareDetail(share: (typeof shares.value)[number]): string {
+  const events = props.report.projects.find((project) => project.projectId === share.key)?.eventCount ?? 0;
+  return t("reports.shareDetail", { percent: share.percent, events });
+}
+
+function total(column: (typeof columns.value)[number], key: "passed" | "partial" | "failed" | "none"): string {
+  return column.counts ? String(column.counts[key]) : t("reports.periodUnread");
+}
+
+function openBucket(index: number): void {
+  const mode = reportBucketMode(props.report);
+  const bucket = buckets.value[index];
+  if (mode && bucket) emit("openBucket", mode, bucket.date);
 }
 </script>
 
 <template>
-  <UiSplitLayout data-testid="report-breakdown">
-    <template #main>
-      <UiBox v-if="!unit">
-        <template #header>
-          <UiBoxTitle :title="t('reports.workCompletedThatDay')" :count="report.totals.sessions" />
-        </template>
-        <UiEmptyState
-          v-if="daySessions.length === 0"
-          compact
-          :icon="CircleCheckBig"
-          :title="t('reports.noWorkCompletedThisDay')"
-        />
-        <VirtualList
-          v-else
-          :items="daySessions"
-          :list-id="reportScopeId(report)"
-          :item-key="(item) => item.id"
-          :enabled="daySessions.length > 4"
-          :estimate-item-height="88"
-          max-height="min(56vh, 560px)"
-          :label="t('reports.workCompletedThatDayList')"
-        >
-          <template #default="{ item: session }">
-            <SessionRow :session="session" :show-summary="false" @open="emit('open', $event, report.sessions)" />
-          </template>
-        </VirtualList>
-        <template v-if="report.sessions.length > dayLimit" #footer>
-          <UiButton variant="invisible" size="sm" @click="emit('showAll')">
-            {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
-          </UiButton>
-        </template>
-      </UiBox>
+  <div class="report-breakdown" data-testid="report-breakdown">
+    <ReportSection v-if="!unit" :title="t('reports.workCompletedThatDay')" :count="report.totals.sessions">
+      <p v-if="daySessions.length === 0" class="report-breakdown__muted">
+        {{ t("reports.noWorkCompletedThisDay") }}
+      </p>
+      <div v-else role="list" :aria-label="t('reports.workCompletedThatDayList')">
+        <div v-for="session in daySessions" :key="session.id" role="listitem">
+          <SessionRow :session="session" :show-summary="false" @open="emit('open', $event, report.sessions)" />
+        </div>
+      </div>
+      <div v-if="report.sessions.length > dayLimit">
+        <UiButton variant="invisible" size="sm" @click="emit('showAll')">
+          {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+        </UiButton>
+      </div>
+    </ReportSection>
 
-      <UiBox v-else>
-        <template #header>
-          <UiBoxTitle :icon="CalendarRange" :title="unit.title" />
-          <span v-if="bucketSummary" class="report-breakdown__muted">{{ bucketSummary }}</span>
-        </template>
-        <UiEmptyState v-if="!busiest" compact :icon="CalendarRange" :title="t('reports.noWorkCompletedInThis')" />
-        <UiBarChart
+    <ReportSection v-else :title="unit.title">
+      <p v-if="!busiest" class="report-breakdown__muted">{{ t("reports.noWorkCompletedInThis") }}</p>
+      <template v-else>
+        <UiSkeleton v-if="!counted" variant="text" :count="3" :label="t('reports.loadingTheWorkReport')" />
+        <ReportStackBars
           v-else
-          compact
-          legend
-          :show-values="buckets.length <= valueLabelLimit"
-          :highlight="busiestIndex"
-          :labels="bucketChart.labels"
-          :series="bucketChart.series"
           :label="t('reports.reportPeriodDistributionList')"
+          :bars="columns"
+          @select="openBucket"
         />
-        <p v-if="busiest" class="report-breakdown__busiest">
-          <UiLabel tone="accent">{{ t("reports.busiest") }}</UiLabel>
-          {{ busiest.label }} ·
-          {{ t("reports.sessionsEvents", { sessionCount: busiest.sessions, eventCount: busiest.events }) }}
+        <p class="report-breakdown__muted report-breakdown__busiest">
+          {{ t("reports.busiestColumn", { label: bucketName(busiest) }) }}
         </p>
-      </UiBox>
-    </template>
-
-    <template #aside>
-      <UiBox>
-        <template #header>
-          <UiBoxTitle :icon="FolderGit2" :title="t('reports.projectShare')" :count="shares.length" />
-          <span v-if="shareSummary" class="report-breakdown__muted">{{ shareSummary }}</span>
-        </template>
-        <UiEmptyState v-if="shares.length === 0" compact :icon="FolderGit2" :title="t('reports.noProjectData')" />
-        <template v-else>
-          <div class="report-breakdown__stack">
-            <UiMeter :max="report.totals.sessions" :segments="shareSegments" />
+        <UiDisclosure flat :title="t('reports.asTable')">
+          <div class="report-breakdown__table" role="region" :aria-label="unit.title" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{ t("reports.period") }}</th>
+                  <th scope="col">{{ t("reports.pieces") }}</th>
+                  <th scope="col">{{ t("reports.seriesEvents") }}</th>
+                  <th v-for="mark in marks" :key="mark.key" scope="col">{{ mark.label }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="column in columns" :key="column.key">
+                  <th scope="row">{{ column.name }}</th>
+                  <td>{{ column.sessions }}</td>
+                  <td>{{ column.events }}</td>
+                  <td v-for="mark in marks" :key="mark.key">{{ total(column, mark.key) }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <VirtualList
-            :items="shares"
-            :list-id="reportScopeId(report)"
-            :enabled="true"
-            :estimate-item-height="44"
-            max-height="min(56vh, 560px)"
-            :label="t('reports.reportProjectShareList')"
+        </UiDisclosure>
+      </template>
+    </ReportSection>
+
+    <ReportSection :title="t('reports.projectShare')">
+      <p v-if="shares.length === 0" class="report-breakdown__muted">{{ t("reports.noProjectData") }}</p>
+      <template v-else>
+        <div role="list" :aria-label="t('reports.reportProjectShareList')">
+          <div
+            v-for="share in shares"
+            :key="share.key"
+            role="listitem"
+            class="report-breakdown__share"
+            :title="shareDetail(share)"
           >
-            <template #default="{ item: share, index }">
-              <div class="report-breakdown__share">
-                <i
-                  :class="['report-breakdown__swatch', `report-breakdown__swatch--${shareSwatch(index)}`]"
-                  aria-hidden="true"
-                />
-                <span class="report-breakdown__name" :title="share.label">{{ share.label }}</span>
-                <span class="report-breakdown__figures">{{
-                  t("reports.sessions", { sessions: share.sessions, percent: share.percent })
-                }}</span>
-              </div>
-            </template>
-          </VirtualList>
-        </template>
-      </UiBox>
-    </template>
-  </UiSplitLayout>
+            <div class="report-breakdown__name">
+              {{ share.label }}
+              <span class="report-breakdown__line" aria-hidden="true"
+                ><i :style="{ width: `${(share.sessions / report.totals.sessions) * 100}%` }"></i
+              ></span>
+            </div>
+            <span class="report-breakdown__figures">{{ t("reports.piecesCount", { count: share.sessions }) }}</span>
+            <span class="sr-only">{{ shareDetail(share) }}</span>
+          </div>
+        </div>
+      </template>
+    </ReportSection>
+  </div>
 </template>
 
 <style scoped>
+.report-breakdown {
+  display: grid;
+  gap: var(--space-8);
+}
+
 .report-breakdown__muted {
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-}
-
-.report-breakdown__busiest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
   margin: 0;
-  padding: 0 var(--space-4) var(--space-3);
   color: var(--fg-muted);
+}
+
+/* Right under the days it speaks of. */
+.report-breakdown__busiest {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.report-breakdown__table {
+  overflow-x: auto;
+}
+
+.report-breakdown__table table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
-.report-breakdown__stack {
-  padding: 0 var(--space-4) var(--space-2);
+.report-breakdown__table th,
+.report-breakdown__table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--border-muted);
+  text-align: left;
+  font-weight: 400;
 }
 
-.report-breakdown__stack :deep(.ui-meter) {
-  margin-top: var(--space-3);
-}
-
+/* Name left with a line under it as long as the project's share, count right. */
 .report-breakdown__share {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--border-muted);
-  font-size: var(--text-sm);
-}
-
-.report-breakdown__swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-}
-
-.report-breakdown__swatch--accent {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.report-breakdown__swatch--done {
-  border-color: var(--done);
-  background: var(--done);
-}
-
-.report-breakdown__swatch--neutral {
-  border-color: var(--fg-subtle);
-  background: var(--fg-subtle);
-}
-
-/* Projects past the colored ones fill the unfilled rest of the bar: an open swatch. */
-.report-breakdown__swatch--open {
-  background: transparent;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) 0;
 }
 
 .report-breakdown__name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .report-breakdown__figures {
-  flex: none;
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+.report-breakdown__line {
+  display: block;
+  margin-top: var(--space-1);
+  height: 4px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+}
+
+.report-breakdown__line i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-xs);
+  background: var(--fg-muted);
 }
 </style>

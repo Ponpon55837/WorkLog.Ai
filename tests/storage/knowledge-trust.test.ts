@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,7 +30,7 @@ function setup() {
   stores.push(store);
   const project = store.addProject("Apiary", root);
   store.updateProject(project.id, { status: "tracked" });
-  vi.useFakeTimers({ toFake: ["Date"] });
+  holdClock();
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
   const finalize = (key: string, overrides: Partial<FinalizeSessionInput> = {}) => {

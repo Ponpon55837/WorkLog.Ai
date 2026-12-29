@@ -15,7 +15,7 @@ import {
   processLanguage,
   readEnginesNode,
   type DisplayLanguage,
-} from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+} from "../../../scripts/entry/node-range.mjs";
 
 export interface McpSupervisorOptions {
   entryPath: string;
@@ -51,7 +51,7 @@ interface ServerConnection {
 }
 
 /** Bumped whenever the bytes `tsc` emits for this file change (tests/mcp/launcher-identity.test.ts). */
-export const MCP_LAUNCHER_VERSION = 3;
+export const MCP_LAUNCHER_VERSION = 4;
 /** @internal test-only */
 export const MCP_LAUNCHER_ENVIRONMENT = {
   path: "WORK_INTELLIGENCE_MCP_LAUNCHER_PATH",

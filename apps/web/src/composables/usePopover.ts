@@ -22,15 +22,22 @@ export function usePopover(options: { align?: Ref<Align> | Align; width?: number
       return;
     }
     const width = Math.min(options.width ?? panel.value?.offsetWidth ?? 260, window.innerWidth - gutter * 2);
-    const height = panel.value?.offsetHeight ?? 0;
+    // Its whole height: a panel already held to less than that scrolls inside.
+    const height = panel.value ? panel.value.scrollHeight + panel.value.offsetHeight - panel.value.clientHeight : 0;
     const preferredLeft = align() === "end" ? anchor.right - width : anchor.left;
     const left = Math.min(Math.max(gutter, preferredLeft), window.innerWidth - width - gutter);
     const below = anchor.bottom + 4;
-    const top =
-      below + height > window.innerHeight - gutter && anchor.top - height - 4 > gutter
-        ? anchor.top - height - 4
-        : below;
-    style.value = { left: `${left}px`, top: `${top}px`, width: `${width}px` };
+    const bottom = window.innerHeight - gutter;
+    const preferredTop = below + height > bottom && anchor.top - height - 4 > gutter ? anchor.top - height - 4 : below;
+    // Fitting neither under nor over its trigger, it moves up as far as it needs to, and past that it scrolls.
+    const top = Math.max(gutter, Math.min(preferredTop, bottom - height));
+    style.value = {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      maxHeight: `${bottom - top}px`,
+      overflowY: "auto",
+    };
   }
 
   function handlePointer(event: PointerEvent): void {
