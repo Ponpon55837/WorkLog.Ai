@@ -1170,6 +1170,8 @@ interface PageOrder {
   current?: PageVersionEntry | undefined;
   /** Why it cannot be told. */
   unknown?: string;
+  /** The file has a version that is not here. */
+  brings: boolean;
 }
 
 /**
@@ -1180,15 +1182,16 @@ interface PageOrder {
  */
 function orderOfPage({ local, file }: PageHistory, current: ProjectDataRow, imported: ProjectDataRow): PageOrder {
   const [here, theirs] = [shownVersion(current, local), shownVersion(imported, file)];
+  const held = new Set(local.map(({ id }) => id));
+  const sides = { here, theirs, brings: file.some(({ id }) => !held.has(id)) };
   const later = here && theirs && byCreation(here, theirs) < 0 ? theirs : (here ?? theirs);
   if (pageText(String(current.sections_json)) === pageText(String(imported.sections_json)))
-    return { here, theirs, current: later };
+    return { ...sides, current: later };
   const astray = [inOrder(here, local) ? "" : "這台", inOrder(theirs, file) ? "" : "另一台"].filter(Boolean);
   // A page never written has nothing to lose.
-  if (astray.length === 0 || (local.length === 0 && theirs)) return { here, theirs, current: later };
-  const held = new Set(local.map(({ id }) => id));
-  if (here && file.every(({ id }) => held.has(id) && id !== here.id)) return { here, theirs, current: here };
-  return { here, theirs, unknown: pageOrderUnknown(astray.join("與")) };
+  if (astray.length === 0 || (local.length === 0 && theirs)) return { ...sides, current: later };
+  if (here && !sides.brings && file.every(({ id }) => id !== here.id)) return { ...sides, current: here };
+  return { ...sides, unknown: pageOrderUnknown(astray.join("與")) };
 }
 
 function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDataValue | undefined): boolean {
@@ -1227,10 +1230,9 @@ interface PageBody {
 
 /** Whether the file's body is the one to take. */
 function pageBodyOf(
-  { here, theirs, current: settled }: PageOrder,
+  { here, theirs, current: settled, brings }: PageOrder,
   current: ProjectDataRow,
   imported: ProjectDataRow,
-  brings: boolean,
 ): PageBody {
   const newest = brings ? settled : undefined;
   // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
@@ -1327,14 +1329,12 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
     return;
   }
   const identical = equalRows("knowledge_pages", current, row);
-  const history = pageHistoryOf(db, String(current.id), versions);
-  const order = orderOfPage(history, current, imported);
+  const order = orderOfPage(pageHistoryOf(db, String(current.id), versions), current, imported);
   if (order.unknown !== undefined) {
     addPlan("knowledge_pages", row, "conflict", order.unknown, "content");
     return;
   }
-  const brings = history.file.some(({ id }) => history.local.every((version) => version.id !== id));
-  const body = pageBodyOf(order, current, imported, brings);
+  const body = pageBodyOf(order, current, imported);
   const names = pageNamesOf(current, imported, rules);
   if (!names.take && names.category) {
     addPlan("knowledge_pages", row, "conflict", names.reason, names.category);
