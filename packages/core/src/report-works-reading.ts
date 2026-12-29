@@ -165,6 +165,38 @@ export function reportWorkGroups(
   }));
 }
 
+/** What nothing checked, and what the work still has to do, each kind as one line with how many it leaves out. */
+export function reportWorkLeftovers({ t, line }: ReportWorksReading, work: ReportWork) {
+  const kinds = [
+    { kind: "gaps", lead: t.notChecked, items: work.gaps, separator: t.list, total: work.gapCount },
+    {
+      kind: "earlier-gaps",
+      lead: t.earlierGaps,
+      items: work.earlierGaps,
+      separator: t.list,
+      total: work.earlierGapCount,
+    },
+    {
+      kind: "open-items",
+      lead: t.stillOpen,
+      items: work.openItems,
+      separator: t.clauses,
+      total: work.openItems.length && work.openItems.length + work.openItemsOmitted,
+    },
+  ];
+  return kinds
+    .filter(({ total }) => total > 0)
+    .map(({ kind, lead, items, separator, total }) => {
+      const omitted = total - items.length;
+      return {
+        kind,
+        lead,
+        omitted,
+        text: `${items.map(line).join(separator)}${omitted > 0 ? t.aside(t.moreItems(omitted)) : ""}`,
+      };
+    });
+}
+
 /** The decisions a work's own sources account for. */
 export function reportWorkDecisions(reading: ReportWorksReading, block: Block): readonly Block[] {
   return reading.decisions.filter((decision) => workCiting(reading, decision.sourceSessionIds)?.block === block);

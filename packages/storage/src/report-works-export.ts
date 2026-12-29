@@ -11,6 +11,7 @@ import {
   reportWorkDecisions,
   reportWorkGroups,
   reportWorkLabel,
+  reportWorkLeftovers,
   reportWorkStands,
   reportWorksReading,
   type ProjectedReportSection,
@@ -120,21 +121,6 @@ function laterLines(report: WorksReport): string[] {
   ];
 }
 
-/** What nothing checked, and what the work still has to do. */
-function leftOfWorkLines({ t }: WorksReport, work: ReportWork): string[] {
-  const listed = (lead: string, items: readonly string[], separator: string, omitted: number) => [
-    "",
-    `${lead}${items.map(line).join(separator)}${omitted > 0 ? t.aside(t.moreItems(omitted)) : ""}`,
-  ];
-  return [
-    ...(work.gapCount ? listed(t.notChecked, work.gaps, t.list, work.gapCount - work.gaps.length) : []),
-    ...(work.earlierGapCount
-      ? listed(t.earlierGaps, work.earlierGaps, t.list, work.earlierGapCount - work.earlierGaps.length)
-      : []),
-    ...(work.openItems.length ? listed(t.stillOpen, work.openItems, t.clauses, work.openItemsOmitted) : []),
-  ];
-}
-
 /** The branch and files an unfinished work stopped at. */
 function lastTouchedLines({ t }: WorksReport, work: ReportWork): string[] {
   const stopped = [...(work.branch ? [code(work.branch)] : []), ...work.files.map(code)];
@@ -154,7 +140,7 @@ function workLines(report: WorksReport, { block, work }: ReportWorkEntry, headin
       "",
       `- ${line(decision.title)}${t.colon}${line(decision.detail)}`,
     ]),
-    ...leftOfWorkLines(report, work),
+    ...reportWorkLeftovers(report, work).flatMap(({ lead, text }) => ["", `${lead}${text}`]),
     ...lastTouchedLines(report, work),
     ...sourceIds(report, block.sourceSessionIds),
   ];
