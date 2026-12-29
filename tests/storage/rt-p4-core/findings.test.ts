@@ -129,6 +129,23 @@ describe("H2: the diagrams of a Session whose text is the same", () => {
   });
 });
 
+describe("H2: a diagram left out on B", () => {
+  it.fails("and restored on A is not deleted here without a word", () => {
+    const drawn = (...titles: string[]) => ({
+      verification: { status: "in_progress" },
+      diagrams: titles.map((title) => ({ kind: "architecture", formatVersion: 1, title, source: DIAGRAM(title) })),
+    });
+    const a = first("A", drawn("Valve", "Pump"));
+    const diagramId = String(row(a, "session_diagrams", "title = 'Pump'").id);
+    a.store.setDiagramVoid({ diagramId, voided: true, reason: "x" });
+    const b = twin(a, "B");
+    a.store.setDiagramVoid({ diagramId, voided: false, reason: "Wanted." });
+    finalize(b, { ...drawn("Valve"), idempotencyKey: String(row(b, "sessions", RECORD).idempotency_key) });
+    const told = conflicts(bring(a, fileOf(b)));
+    expect(told.length > 0 || row(a, "session_diagrams", "title = 'Pump'") !== undefined).toBe(true);
+  });
+});
+
 describe("M1: rows alike before the upgrade", () => {
   it.fails("an edit on one computer alone travels when the files only go one way", () => {
     let a = first();
