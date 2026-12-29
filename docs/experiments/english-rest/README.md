@@ -1,6 +1,6 @@
 # 英文補完：盤點、設計與匯入對照表（#724）
 
-基準 `97ad8d1`。這份文件沒有改任何產品程式。
+基準 `97ad8d1`。前三節是動工前的盤點與設計，「做完的樣子」是結果。匯入檔案還沒有改，等第二步照下面的對照表做。
 
 ## 盤點：顯示端 → 文字來源
 
@@ -17,7 +17,7 @@
 | 選資料夾的系統對話框標題 | `apps/server/src/folder-picker.ts` | 中文 | 改後端 |
 | 一般 REST 錯誤 | `routes/*.ts` | 有代碼的由網頁語系檔顯示英文，本文的中文不顯示 | 不改，列進檢查的筆數清單 |
 | `db:maintain`、`db:redact`、`db:projections`、升級與開啟失敗、`db:restore` 驗證失敗 | `database-*.ts`、`projector/maintenance.ts`、`backup.ts` | 實跑：「找不到已建立的資料庫；…」後面接英文用法 | 改後端 |
-| `pnpm eval:recall` | `apps/mcp/src/eval-recall-core.ts` | 實跑：「不支援的選項：--bad」 | 改 |
+| `pnpm eval:recall` | `apps/mcp/src/eval-recall-core.ts` | 實跑：「不支援的選項：--bad」 | 不改：只有開發者會看到 |
 | 請求失敗原因、事件摘要、預設知識頁標題 | 已存進資料庫 | 中文 | 照原文 |
 | MCP 工具回應與說明 | `apps/mcp`、storage 的提示 | 中文 | 既有決定，不改 |
 
@@ -43,6 +43,14 @@
 | 資料庫命令列 | 建構式 `DatabaseInitializationError`、`DatabaseMaintenanceError`、`DatabaseRedactionError`、`RestoreDatabaseError`；`needsRecovery`、`recoveryDetails`、`restoreWithoutApp`、`leftoverJournalNote`、`filledVolume`、`missingParentsBehind`、`describeMissingParents`、`scopeError` | 12 |
 | `eval:recall` | `parseArguments`、`assertFileInput`、`assertOutputIsSeparate`、`describeValidationError` | 4 |
 | 合計 | | 23 |
+
+## 做完的樣子
+
+- 改了 21 個簽名：表中前兩列的 19 個，加上帶參數的句子在產生處選語言所需的 `sendStagedImportError` 與 `StagedImportError` 建構式。`eval:recall` 的 4 個沒有做。
+- 固定的 `reason` 在 `packages/storage/src/result-reason-text.ts`，依 `outcome` 列出；使用者或 Agent 寫的理由照原文。
+- 資料庫停止時的句子在 `database-error-text.ts` 與 `upgrade-stop-text.ts`，錯誤用 `LanguageError` 帶兩種語言。
+- 盤點時漏了一處：知識頁「需確認的來源」把後端的「來源無法存取」當連結文字，現在由網頁語系檔顯示。
+- `tests/scripts/interface-language.test.ts` 擋新增的寫死中文、只有一種語言的字表，以及兩個不同的中文共用一句英文。剩下的中文逐檔列在那裡，並寫明誰看得到。
 
 ## 匯入檔案：句子 → 英文
 
