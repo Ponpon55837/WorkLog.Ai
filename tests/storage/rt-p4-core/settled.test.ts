@@ -55,3 +55,30 @@ describe("an author in common settles the first codes too", () => {
     expect(tellSettled(PROPOSED, ONE_OLD, HIDDEN).lost).toBe(1);
   });
 });
+
+describe("the rule that counts them again once each copy has one alone", () => {
+  const MASKED: Start[] = ["A", "AB", ""].map((old) => ({ old, apart: false, masks: true }));
+  it("loses nothing where a computer masks what it reads", () => {
+    for (const kinds of [
+      ["edit", "back", "secret"],
+      ["back", "secret", "hide"],
+    ])
+      expect(walkSettled(EACH_ALONE, MASKED, kinds, 4).lost).toBe(0);
+    expect(playSettled(EACH_ALONE, 500_001, TIMES, 14, true).lost).toBe(0);
+    expect(playSettled(NOW, 500_001, TIMES, 14, true).lost).toBeGreaterThan(0);
+  });
+  it("passes over no edit of 1.8, undone or not", () => {
+    expect(playSettled(EACH_ALONE, 1, TIMES, 14).counted).toBe(0);
+  });
+});
+
+// `first-codes.mjs` calls an edit lost only where it is a net change since what both knew last.
+describe("a check that looks for net changes only", () => {
+  const PLANTED: Rule = "each alone, and an undone change gives way";
+  it("does not see that a change undone at 1.8 goes without the question it has now", () => {
+    const told = ["B edit", "A edit", "B back", "B>A"];
+    const start: Start = { old: "", apart: false, masks: false };
+    expect(tellSettled(EACH_ALONE, start, told)).toMatchObject({ asked: 1, counted: 0 });
+    expect(tellSettled(PLANTED, start, told)).toMatchObject({ asked: 0, net: 0, counted: 1 });
+  });
+});

@@ -18,6 +18,8 @@ export const RULES = [
   "nothing",
   /** Planted: first codes are never compared. */
   "everything",
+  /** Planted: of two that each changed, the one that says what both began with gives way. */
+  "each alone, and an undone change gives way",
 ] as const;
 export type Rule = (typeof RULES)[number];
 
@@ -50,9 +52,15 @@ export interface Tally {
   /** Asked though one copy was made knowing all of the other. */
   needless: number;
   lost: number;
+  /** Replaced or passed over, with a net change since the last edit both knew: what `first-codes.mjs` calls lost. */
+  net: number;
+  /** `lost` and not `net`. */
+  lostOnly: number;
+  /** As `lost`, for an edit or an answer of 1.8, whatever it says: the counts are there to tell of each. */
+  counted: number;
   /** The answers of one side never come to rest. */
   unsettled: number;
-  shortest: Partial<Record<"lost" | "unsettled" | "needless", string>>;
+  shortest: Partial<Record<"lost" | "net" | "lostOnly" | "counted" | "unsettled" | "needless", string>>;
 }
 
 const NAMES = "ABC";
@@ -72,12 +80,12 @@ export const spellStart = ({ old, apart, masks }: Start) =>
 const codesOf = (row: Row) => row.codes ?? [`${row.text}@${row.at}`];
 
 class World {
-  public made: Array<{ text: string; base: number }> = [{ text: "0", base: 0 }];
+  public made: Array<{ text: string; base: number; counted?: boolean }> = [{ text: "0", base: 0 }];
   public rows: Row[];
   declare private readonly rule: Rule;
   declare private readonly start: Start;
   declare private readonly tally: Tally;
-  declare private readonly note: (kind: "lost" | "needless") => void;
+  declare private readonly note: (kind: "lost" | "net" | "lostOnly" | "counted" | "needless") => void;
   public constructor(rule: Rule, start: Start, tally: Tally, note: World["note"]) {
     Object.assign(this, { rule, start, tally, note });
     const row = (text: string, at: number, knows: number, old: boolean): Row => ({
@@ -121,7 +129,7 @@ class World {
     if (kind === "hide" && !row.codes) return false;
     const text = { edit: `e${now}`, same: "same", back: "0", secret: `!${now}`, hide: `h${now}` }[kind];
     if (text === row.text || (kind === "secret" && this.start.masks && at === 2)) return false;
-    this.made.push({ text, base: row.knows });
+    this.made.push({ text, base: row.knows, counted: row.codes !== undefined });
     this.rows[at] = {
       text,
       at: now,
@@ -148,6 +156,16 @@ class World {
     }
     return missing;
   }
+  /** `row` goes, or stays out, for `other`, and nobody is asked. */
+  private passOver(row: Row, other: Row): void {
+    if (this.unseen(row, other)) this.note("lost");
+    const missing = row.knows & ~other.knows;
+    if (this.made.some(({ counted }, e) => counted && missing & (1 << e))) this.note("counted");
+    const start = this.made.filter((one, e) => one.base >= 0 && row.knows & other.knows & (1 << e)).at(-1);
+    const net = missing !== 0 && start!.text !== row.text.replace(/^x/u, "!");
+    if (net) this.note("net");
+    else if (this.unseen(row, other)) this.note("lostOnly");
+  }
   private covers(left: Row, right: Row): boolean {
     if (right.counts.some((n, i) => n > left.counts[i]!)) return false;
     const [mine, theirs] = [codesOf(left), codesOf(right)];
@@ -161,6 +179,7 @@ class World {
       "a first code, unless each has one alone": code && !each,
       nothing: false,
       everything: true,
+      "each alone, and an undone change gives way": code && !each,
     }[this.rule];
     return settled || theirs.every((one) => mine.includes(one));
   }
@@ -181,20 +200,32 @@ class World {
       const codes =
         text === here && here.hidden ? here.codes! : [...new Set([...here.codes!, ...codesOf(file)])].sort();
       const counts = here.counts.map((n, i) => Math.max(n, file.counts[i]!) + Number(plus && i === to));
-      return { ...text, codes, counts, knows: here.knows | file.knows, at: Math.max(here.at, file.at) };
+      // The counts tell of what 1.8 wrote. What 1.7 wrote is only told by its code, or by the answer to a question.
+      const told = codesOf(file).every((code) => codes.includes(code)) || plus;
+      const knows = this.made.reduce(
+        // Whoever knows an edit knows what it was made knowing.
+        (all, { counted, base }, e) => ((told || counted) && file.knows & (1 << e) ? all | (1 << e) | base : all),
+        0,
+      );
+      return { ...text, codes, counts, knows: here.knows | knows, at: Math.max(here.at, file.at) };
     };
     if (here.text === file.text) {
       if (!masked) this.rows[to] = join(here, false);
       return was !== this.seen();
     }
-    const [newer, older] = [this.covers(file, here), this.covers(here, file)];
+    let [newer, older] = [this.covers(file, here), this.covers(here, file)];
+    if (this.rule === "each alone, and an undone change gives way" && newer === older) {
+      const both = codesOf(file).filter((code) => here.codes!.includes(code));
+      const undone = (row: Row) => both.some((code) => code.startsWith(`${row.text}@`));
+      [newer, older] = [undone(here), undone(file)];
+    }
     if (older && !newer) {
-      if (this.unseen(file, here)) this.note("lost");
+      this.passOver(file, here);
       return false;
     }
     if (newer && !older && !masked) {
       if (how === "只新增") return false;
-      if (this.unseen(here, file)) this.note("lost");
+      this.passOver(here, file);
       this.rows[to] = { ...join(file, false), at: file.at };
       return true;
     }
@@ -204,7 +235,7 @@ class World {
     // An answer is an edit, made knowing both.
     const answer = join(how === "留本機" ? here : file, true);
     this.rows[to] = { ...answer, knows: answer.knows | (1 << this.made.length) };
-    this.made.push({ text: answer.text, base: answer.knows });
+    this.made.push({ text: answer.text, base: answer.knows, counted: true });
     return true;
   }
 }
@@ -226,12 +257,15 @@ const newTally = (): Tally => ({
   asked: 0,
   needless: 0,
   lost: 0,
+  net: 0,
+  lostOnly: 0,
+  counted: 0,
   unsettled: 0,
   shortest: {},
 });
 function noter(tally: Tally, start: Start, path: readonly Letter[]) {
   const kept: Partial<Record<string, number>> = {};
-  return (kind: "lost" | "needless" | "unsettled") => {
+  return (kind: "lost" | "net" | "lostOnly" | "counted" | "needless" | "unsettled") => {
     tally[kind] += 1;
     if (path.length >= (kept[kind] ?? (tally.shortest[kind] ? tally.shortest[kind].split("，").length : Infinity)))
       return;
@@ -290,11 +324,15 @@ export function walkSettled(rule: Rule, starts: readonly Start[], kinds: readonl
   return tally;
 }
 
-export function playSettled(rule: Rule, from: number, histories: number, length: number): Tally {
+export function playSettled(rule: Rule, from: number, histories: number, length: number, masks?: boolean): Tally {
   const tally = newTally();
   for (let seed = from; seed < from + histories; seed += 1) {
     const r = randomOf(seed);
-    const start: Start = { old: ["", "A", "A", "AB", "ABC"][r(5)]!, apart: r(4) === 0, masks: r(4) === 0 };
+    const start: Start = {
+      old: ["", "A", "A", "AB", "ABC"][r(5)]!,
+      apart: r(4) === 0,
+      masks: r(4) === 0 || masks === true,
+    };
     const path: Letter[] = [];
     const note = noter(tally, start, path);
     const world = new World(rule, start, tally, note);
