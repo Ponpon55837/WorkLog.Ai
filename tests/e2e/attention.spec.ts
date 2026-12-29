@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
-import type { AttentionList } from "../../packages/core/src/index.js";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { AttentionItem, AttentionPage } from "../../packages/core/src/index.js";
 import { textIn, tt, type Locale } from "./helpers/i18n.js";
 
 let fixture: { projectId: string; knowledgeId: string; root: string };
@@ -59,12 +59,6 @@ async function seed(request: APIRequestContext) {
   return { projectId: project.id, knowledgeId, root };
 }
 
-async function expandDecisionGroup(box: Locator, locale: Locale = "zh-TW"): Promise<void> {
-  const group = box.getByTestId("attention-group");
-  await group.getByRole("button", { name: textIn(locale, "attention.expandGroup", { count: 3 }) }).click();
-  await expect(group.getByRole("list")).toBeVisible();
-}
-
 test.beforeAll(async ({ request }) => {
   fixture = await seed(request);
 });
@@ -77,7 +71,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     test(`attention wraps and preserves scope ${locale} ${width} @cross-browser`, async ({ page }, testInfo) => {
       await page.addInitScript((locale: Locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
+      await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
       const box = page.getByTestId("attention-box");
       const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
       await expect(list).toBeVisible();
@@ -106,34 +100,6 @@ test("jumps from the pending stat card to the needs-attention box @cross-browser
   await expect(box).toBeFocused();
 });
 
-test("folds one project's decisions per page and states no count the page cannot prove @cross-browser", async ({
-  page,
-}) => {
-  await page.goto(`/dashboard?attentionProject=${fixture.projectId}`);
-  const box = page.getByTestId("attention-box");
-  const group = box.getByTestId("attention-group");
-  await expect(group).toHaveCount(1);
-  await expect(group).toContainText(tt("attention.groupTitlesPartial.decision", { project: "Attention Orchard" }));
-  await expect(group).not.toContainText("40");
-  await expect(box.getByTestId("attention-merged")).toBeVisible();
-  await expect(box.getByRole("button", { name: tt("ui.nextPage"), exact: true })).toBeVisible();
-  await expandDecisionGroup(box);
-  await expect(group.getByRole("listitem")).toHaveCount(4);
-  await expect(group).toContainText(tt("attention.groupMoreUnknown"));
-  await expect(group.getByRole("link", { name: tt("attention.openSource") }).first()).toHaveAttribute(
-    "href",
-    new RegExp(`/knowledge/decisions\\?project=${fixture.projectId}`),
-  );
-});
-
-test("states the group count once the whole result fits on the page @cross-browser", async ({ page }) => {
-  await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionSize=50`);
-  const title = tt("attention.groupTitles.decision", { project: "Attention Orchard", count: 40 });
-  await expect(page.getByTestId("attention-box").getByTestId("attention-group").filter({ hasText: title })).toHaveCount(
-    1,
-  );
-});
-
 test("opens the exact Knowledge source despite duplicate titles, then restores navigation @cross-browser", async ({
   page,
 }) => {
@@ -151,20 +117,22 @@ test("opens the exact Knowledge source despite duplicate titles, then restores n
   await expect(box).toBeVisible();
 });
 
-test("failed or partial coverage never renders a healthy empty queue @cross-browser", async ({ page, request }) => {
+test("a source that failed or may lack some never renders a healthy empty queue @cross-browser", async ({
+  page,
+  request,
+}) => {
   const response = await request.get(`/api/attention?projectId=${fixture.projectId}`);
-  const body = (await response.json()) as AttentionList;
+  const body = (await response.json()) as AttentionPage;
   await page.route("**/api/attention?*", (route) =>
     route.fulfill({
       json: {
         ...body,
         items: [],
-        total: null,
-        minimumTotal: 0,
-        pageInfo: { ...body.pageInfo, total: 0 },
+        completeness: { state: "complete" },
+        total: 0,
         groups: [
-          { kind: "knowledge", state: "partial", total: null, examined: 200, available: 201 },
-          { kind: "decision", state: "failed", total: null, examined: 0, available: 0 },
+          { kind: "knowledge", state: "pending", total: 0 },
+          { kind: "decision", state: "failed" },
         ],
       },
     }),
@@ -174,33 +142,79 @@ test("failed or partial coverage never renders a healthy empty queue @cross-brow
   await expect(box).toContainText(tt("attention.unknownEmpty"));
   await expect(box).not.toContainText(tt("attention.empty"));
   await expect(box.getByRole("button", { name: tt("common.retry") })).toHaveCount(1);
-  await expect(box.getByTestId("attention-partial")).toContainText(
-    tt("attention.partialNotice", { examined: 200, available: 201 }),
+  await expect(box.getByTestId("attention-pending")).toHaveText(
+    tt("attention.sourcePending", { source: tt("attention.kinds.knowledge") }),
   );
-  await expect(box.getByRole("link", { name: tt("attention.viewAllInKnowledge") })).toBeVisible();
 });
 
-test("a partial source outside Knowledge links to its own page @cross-browser", async ({ page, request }) => {
-  const response = await request.get(`/api/attention?projectId=${fixture.projectId}`);
-  const body = (await response.json()) as AttentionList;
+test("while a source is still being prepared, the overview card and the sidebar say the count may be short @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&limit=1`);
+  const body = (await response.json()) as AttentionPage;
+  await page.route("**/api/attention?*", (route) =>
+    route.fulfill({ json: { ...body, total: 2, groups: [{ kind: "knowledge", state: "pending", total: 0 }] } }),
+  );
+  await page.goto("/dashboard");
+
+  const short = tt("attention.waitingForYouIncomplete", { count: 2 });
+  await expect(page.locator("main")).toContainText(short);
+  await expect(page.getByTestId("nav-dashboard")).toHaveAttribute("title", short);
+});
+
+test("a later page that could not read a kind is said so, beside how much of the list is shown @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&limit=1`);
+  const body = (await response.json()) as AttentionPage;
   await page.route("**/api/attention?*", (route) =>
     route.fulfill({
-      json: {
-        ...body,
-        items: [],
-        total: null,
-        minimumTotal: 0,
-        pageInfo: { ...body.pageInfo, total: 0 },
-        groups: [{ kind: "outstanding", state: "partial", total: null, examined: 200, available: 201 }],
-      },
+      json: new URL(route.request().url()).searchParams.has("cursor")
+        ? { ...body, items: [], groups: [{ kind: "decision", state: "failed" }], completeness: { state: "complete" } }
+        : { ...body, total: 3, completeness: { state: "partial", reason: "work_budget", nextCursor: "fictional" } },
     }),
   );
-  await page.goto(`/dashboard?attentionProject=${fixture.projectId}`);
-  const notice = page.getByTestId("attention-partial");
-  await expect(notice).toBeVisible();
-  const own = tt("attention.viewAllOf", { source: tt("attention.kinds.outstanding") });
-  await expect(notice.getByRole("link", { name: own })).toBeVisible();
-  await expect(notice.getByRole("link", { name: tt("attention.viewAllInKnowledge") })).toHaveCount(0);
+  await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
+  const box = page.getByTestId("attention-box");
+  await box.getByTestId("attention-more").click();
+  await expect(box.getByRole("status")).toContainText(
+    tt("attention.sourceFailed", { source: tt("attention.kinds.decision") }),
+  );
+  await expect(box.getByTestId("attention-shown")).toHaveText(tt("attention.shownOf", { shown: 1, count: 3 }));
+});
+
+test("a page that examined only what is put away is read on from, not shown as an empty queue @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&limit=1`);
+  const body = (await response.json()) as AttentionPage;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/attention?*", async (route) => {
+    if (!new URL(route.request().url()).searchParams.has("cursor"))
+      return route.fulfill({
+        json: {
+          ...body,
+          items: [],
+          total: 1,
+          suppressedCount: 5_000,
+          completeness: { state: "partial", reason: "work_budget", nextCursor: "fictional" },
+        },
+      });
+    await held;
+    return route.fulfill({ json: { ...body, completeness: { state: "complete" } } });
+  });
+  await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
+  const box = page.getByTestId("attention-box");
+  await expect(box.getByRole("button", { name: tt("attention.viewPutAway", { count: 5_000 }) })).toBeVisible();
+  await expect(box.locator(".ui-skeleton")).toBeVisible();
+  await expect(box).not.toContainText(tt("attention.empty"));
+  await expect(box).not.toContainText(tt("attention.allSuppressed", { count: 5_000 }));
+  release();
+  await expect(box.getByRole("list", { name: tt("attention.list") }).locator(":scope > li")).toHaveCount(1);
 });
 
 for (const locale of ["zh-TW", "en-US"] as const) {
@@ -211,9 +225,11 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     }, testInfo) => {
       await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
+      await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
       const box = page.getByTestId("attention-box");
       const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
+      const putAway = box.getByRole("button", { name: textIn(locale, "attention.viewPutAway", { count: 1 }) });
+      const anyView = box.getByRole("button", { name: new RegExp(`^${textIn(locale, "attention.view")}`) }).or(putAway);
       await expect(box).toContainText("40");
       await list.scrollIntoViewIfNeeded();
       await box
@@ -221,15 +237,15 @@ for (const locale of ["zh-TW", "en-US"] as const) {
         .first()
         .click();
       await page.getByRole("menuitem", { name: textIn(locale, "attention.hide"), exact: true }).click();
-      await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
+      await expect(putAway).toBeVisible();
       await page.reload();
-      await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
+      await expect(putAway).toBeVisible();
       const source = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
-      ).json()) as AttentionList;
-      expect(source.total).toBe(40);
-      expect(source.items.length).toBe(20);
-      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
+      ).json()) as AttentionPage;
+      expect(source).toMatchObject({ total: 39, suppressedCount: 1 });
+      expect(source.items.length).toBe(39);
+      await anyView.click();
       await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
       await expect(page).toHaveURL(/attentionView=suppressed/);
       await expect(box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(1);
@@ -241,19 +257,19 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await box.screenshot({ path: testInfo.outputPath("preferences.png") });
       await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
-      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
+      await anyView.click();
       await page.getByRole("menuitemradio", { name: textIn(locale, "attention.visibleView"), exact: true }).click();
       await box
         .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
         .first()
         .click();
       await page.getByRole("menuitem", { name: textIn(locale, "attention.snooze"), exact: true }).click();
-      await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
-      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
+      await expect(putAway).toBeVisible();
+      await anyView.click();
       await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
       const hidden = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&view=suppressed`)
-      ).json()) as AttentionList;
+      ).json()) as { items: AttentionItem[] };
       expect(hidden.items[0]?.preference?.state).toBe("snoozed");
       expect(Date.parse(hidden.items[0]!.preference!.snoozedUntil!) - Date.now()).toBeGreaterThan(6 * 86400000);
       await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
@@ -272,11 +288,11 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.setViewportSize({ width, height: 900 });
       const source = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
-      ).json()) as AttentionList;
+      ).json()) as { items: AttentionItem[] };
       await page.route("**/api/attention?*view=suppressed*", async (route) => {
         const preference = { ...source.items[0]!.preference, state: "snoozed", snoozedUntil: "2026-11-30T22:48:00Z" };
         const items = [{ ...source.items[0]!, preference }];
-        await route.fulfill({ json: { ...source, total: 1, items, pageInfo: { ...source.pageInfo, total: 1 } } });
+        await route.fulfill({ json: { ...source, items, suppressedCount: 1, completeness: { state: "complete" } } });
       });
       await page.goto(
         `/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionView=suppressed`,

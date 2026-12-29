@@ -7,6 +7,9 @@
     "paths": {
       "@pinia/colada": ["node_modules/@pinia/colada"],
       "@work-intelligence/core": ["../../packages/core/src/index.ts"],
+      "@work-intelligence/core/day-boundaries": ["../../packages/core/src/day-boundaries.ts"],
+      "@work-intelligence/core/instant": ["../../packages/core/src/instant.ts"],
+      "@work-intelligence/core/whole-characters": ["../../packages/core/src/whole-characters.ts"],
       "pinia": ["node_modules/pinia"],
       "vue": ["node_modules/vue"],
       "vue-router": ["node_modules/vue-router"],

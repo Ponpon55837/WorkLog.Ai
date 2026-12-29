@@ -18,7 +18,9 @@ import { inRange, parseTimestamp, recordUsageEvent, sessionFor, type ScanState }
 import type { UsageEvent } from "./types.js";
 import { operationOf, projectRootOf, SAFE_TOOL_NAME, workOperationKey, type ToolInfo } from "./tools.js";
 
-type Raw = Record<string, any>;
+type Raw = Record<string, unknown>;
+/** A rollout line `isCodexLine` accepted: only its payload is known to be an object. */
+export type CodexLine = Raw & { payload: Raw };
 type Usage = Record<string, number>;
 type Mapped = { input: number; output: number; cacheRead: number; cacheCreation: number; reasoningOutput: number };
 
@@ -563,14 +565,14 @@ function handleCodexResponseItem(
   }
 }
 
-export function isCodexLine(line: Raw): boolean {
+export function isCodexLine(line: Raw): line is CodexLine {
   return typeof line.type === "string" && isRecord(line.payload) && !("message" in line);
 }
 
-export function handleCodexLine(state: ScanState, line: Raw): void {
+export function handleCodexLine(state: ScanState, line: CodexLine): void {
   state.file.codex ??= createCodexContext(state);
   const ctx = state.file.codex;
-  const payload: Raw = line.payload;
+  const payload = line.payload;
   const time = parseTimestamp(line.timestamp);
   const ranged = inRange(state, time);
   if (ranged) {
@@ -750,10 +752,10 @@ export function codexFileId(path: string): string | null {
   return conversationId(CODEX_FILE_ID.exec(basename(path))?.[1]);
 }
 
-export function codexParentProbe(state: ScanState, thread: string): (line: Raw) => void {
+export function codexParentProbe(state: ScanState, thread: string): (line: CodexLine) => void {
   let prev: Usage | null = null;
   return (line) => {
-    const payload: Raw = line.payload;
+    const payload = line.payload;
     const time = parseTimestamp(line.timestamp);
     if (line.type === "token_usage_record" || payload.type === "token_usage_record") {
       const id = payload.response_id;

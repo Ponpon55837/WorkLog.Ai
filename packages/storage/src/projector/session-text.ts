@@ -21,9 +21,18 @@ import type { DatabaseSync } from "node:sqlite";
 import { parseInstant } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
+import { rebound } from "../prepared-statements.js";
 import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import {
+  deletedIds,
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 
 export const PLACE_SEQ_BITS = 28;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -63,16 +72,24 @@ function derive(db: DatabaseSync, { id }: EntityRef): Derived {
   return { rows: { session_texts: [{ ...stored, text }] } };
 }
 
-/** Oldest first, and by rowid within a batch: the full-text index takes rowids that rise in a transaction in one segment. */
+/**
+ * One project after another, each oldest first; within a batch by rowid, as the full-text index takes rowids that rise
+ * in a transaction in one segment. The position is the last Session's key, its project last.
+ */
 function enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
-  const [, walkSeq, completedAt] = after?.match(/^(\d+):(.*)$/s) ?? [null, "-1", ""];
+  const [, walkSeq, completedAt, projectId] = after?.match(/^(\d+)\|([^|]*)\|(.*)$/s) ?? [null, "-1", "", "\u{10ffff}"];
+  const read = (where: string) =>
+    `SELECT id, project_id, completed_at, walk_seq FROM (SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+       FROM ${throughIndex("idx_sessions_project_completed_walk", "s")} WHERE ${where}
+       ORDER BY s.project_id DESC, s.completed_at, s.walk_seq LIMIT ${rebound()})`;
   const rows = db
     .prepare(
-      `SELECT s.id, s.completed_at, s.walk_seq FROM ${throughIndex("idx_sessions_completed", "s")}
-       WHERE (s.completed_at, s.walk_seq) > (?, ?) ORDER BY s.completed_at, s.walk_seq LIMIT ?`,
+      `${read(`s.project_id = ${rebound()} AND (s.completed_at, s.walk_seq) > (?, ?)`)}
+       UNION ALL ${read("s.project_id < ?")} LIMIT ${rebound()}`,
     )
-    .all(completedAt!, Number(walkSeq), limit) as Array<{
+    .all(projectId!, completedAt!, Number(walkSeq), limit, projectId!, limit, limit) as Array<{
     id: string;
+    project_id: string;
     completed_at: string;
     walk_seq: number;
   }>;
@@ -80,7 +97,7 @@ function enumerate(db: DatabaseSync, after: string | null, limit: number): Owner
   const placed = rows.map(({ id, completed_at, walk_seq }) => ({ id, place: textRowid(completed_at, walk_seq) }));
   return {
     owners: placed.sort((a, b) => a.place - b.place).map(({ id }) => ({ type: "session", id })),
-    next: last && rows.length === limit ? `${last.walk_seq}:${last.completed_at}` : null,
+    next: last && rows.length === limit ? `${last.walk_seq}|${last.completed_at}|${last.project_id}` : null,
   };
 }
 
@@ -103,6 +120,16 @@ function indexTexts(
   });
 }
 
+function forgetProject(db: DatabaseSync): void {
+  const ofDeleted = `session_id IN ${deletedIds("session")}`;
+  withFtsWrites(db, () =>
+    runFtsWrite(
+      db.prepare(`DELETE FROM session_text_fts WHERE rowid IN (SELECT place FROM session_texts WHERE ${ofDeleted})`),
+    ),
+  );
+  db.prepare(`DELETE FROM session_texts WHERE ${ofDeleted}`).run();
+}
+
 export const SESSION_TEXT: ProjectionDefinition = {
   name: "session_text",
   version: 1,
@@ -111,6 +138,8 @@ export const SESSION_TEXT: ProjectionDefinition = {
   aggregates: ["session_text_fts"],
   sourceKeys: { session: ["session_id"] },
   derive,
+  projectOf: PROJECT_OF_RECORD,
   enumerate,
   onDifference: indexTexts,
+  forgetProject,
 };

@@ -181,7 +181,7 @@ describe("work_save_knowledge_page receipts", () => {
     });
   });
 
-  it("returns retry material for a stale token", async () => {
+  it("names what changed for a stale token, with no new one", async () => {
     const { call, finalize, readToken, writtenPage } = await connect();
     const first = await writtenPage();
     const stale = readToken();
@@ -202,7 +202,8 @@ describe("work_save_knowledge_page receipts", () => {
       baseVersion: 1,
       currentVersion: 2,
       changedElsewhere: 1,
-      reviewToken: expect.stringMatching(/^kpr3\./),
+      next: "work_get_knowledge_page_context",
     });
+    expect(conflict.body).not.toHaveProperty("reviewToken");
   });
 });

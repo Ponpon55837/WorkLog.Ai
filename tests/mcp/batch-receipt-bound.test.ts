@@ -160,11 +160,12 @@ describe("static bounds", () => {
     // docs/mcp-tools.md and CHANGELOG.md name these.
     expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
-    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_002);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_057);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 4_066,
       metadata_backfill_request_not_ready: 361,
+      skipped: 253,
     });
     expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_966, skipped: 253 });
   });
@@ -238,7 +239,7 @@ describe(RESOLVE, () => {
       "both_lists",
     ];
     const ids = times(200, (index) => wideName(index));
-    const reasons = (["resolved", "superseded"] as const).flatMap((list) =>
+    const reasons = (["resolvedOutstandingItemIds", "supersededOutstandingItemIds"] as const).flatMap((list) =>
       ids.map((id, index) => ({
         id,
         list,
@@ -280,7 +281,7 @@ describe(RESOLVE, () => {
           outstandingItemWarnings: {
             reasons: ids.map((id, index) => ({
               id,
-              list: "resolved",
+              list: "resolvedOutstandingItemIds",
               code: "held_by_cleanup",
               requestId: holding[index],
             })),
@@ -728,7 +729,7 @@ describe(VERDICTS, () => {
       knowledgeIdsOmitted: 1,
       completion: {
         knowledgePages: { other: ["page", "twice"], queued_for_update: ["twice"] },
-        knowledgePagesOmitted: 1,
+        morePagesWaiting: 1,
       },
     });
     expect(receipt.knowledgeIds).not.toHaveProperty("0");
@@ -832,7 +833,7 @@ describe(VERDICTS, () => {
       decisions([...ids, ...times(30, (index) => wideName(index))], wide(2_000)),
       true,
     );
-    expect(again).toMatchObject({ duplicate: true, completion: { knowledgePages: {}, knowledgePagesOmitted: 1 } });
+    expect(again).toMatchObject({ duplicate: true, completion: { knowledgePages: {}, morePagesWaiting: 1 } });
   });
 
   it("each refusal has its own shape", async () => {
@@ -844,6 +845,14 @@ describe(VERDICTS, () => {
     expect(
       made(VERDICTS, toAgentReviewVerdictsReceipt(input, { outcome: "rejected", reason: IMPORTED } as any, AROUND)),
     ).toEqual({ outcome: "rejected", reason: "other", server: SERVER });
+    const completeness = { state: "pending" as const, projection: "session_paths", reason: "behind" as const };
+    const behind = { outcome: "rejected", reason: "index_behind", requestId: WIDE_ID, completeness } as const;
+    expect(made(VERDICTS, toAgentReviewVerdictsReceipt(input, behind, AROUND))).toEqual({
+      outcome: "rejected",
+      reason: "index_behind",
+      completeness: { state: "pending", reason: "behind" },
+      server: SERVER,
+    });
     const { world, ids, submit } = await requested(2);
     expect(
       await call(world, VERDICTS, { requestId: WIDE_ID, idempotencyKey: "k", verdicts: decisions(ids) }),
@@ -1192,6 +1201,20 @@ describe(BACKFILL, () => {
       remainingReadWith: "work_get_metadata_backfill_context",
     });
     expect(positionsOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
+  });
+
+  it("skips the whole call of a request whose project was paused", async () => {
+    const world = await opened();
+    const ids = seedMany(world, 1, () => ({ changedFiles: [], verification: { status: "not_run" } }));
+    const asked = world.store.requestMetadataBackfill({ projectId: world.projectId });
+    if (asked.outcome !== "metadata_backfill_request") throw new Error(asked.outcome);
+    world.store.updateProject(world.projectId, { status: "paused" });
+    const answer = await world.call(BACKFILL, {
+      requestId: asked.request.id,
+      updates: [{ sessionId: ids[0]!, changedFiles: ["src/a.ts"] }],
+    });
+    within(BACKFILL, answer);
+    expect(answer.json).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
   });
 
   it("names a skip by the store's cause, else by the project's status", async () => {

@@ -450,6 +450,7 @@ describe("database maintenance CLI", () => {
     if (!session) throw new Error("Expected the finalized Session in the export.");
     session.summary = "另一台電腦較新的摘要。";
     session.updated_at = new Date(Date.now() + 60_000).toISOString();
+    session.content_updated_at = session.updated_at;
     writeFileSync(bundleFile, JSON.stringify(bundle));
     messages.log.length = 0;
 

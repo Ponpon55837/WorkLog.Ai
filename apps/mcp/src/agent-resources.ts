@@ -143,7 +143,7 @@ function requiredInputKeys(schema: z.ZodType): string[] {
 }
 
 /** The one statement of the completeness rule an Agent reads; per-window actions are in the completeness resource. */
-const COMPLETENESS_RULE = `Completeness: a non-skipped result, or a list { items, completeness } inside it, with no completeness field is complete. nextCursor, in any state: pass it as cursor and read again (that list's next page alone) until there is no cursor; a page may be short or empty. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later (newer_version: after an App update; skipped: never). What to do per window: ${COMPLETENESS_RESOURCE_URI}.`;
+const COMPLETENESS_RULE = `Completeness: a non-skipped result, or list in it, without completeness is complete. nextCursor, in any state: read again with it as cursor (that list's next page alone) until there is none; a page may be short or empty. unresumable: records left unread, so finding none is not proof. pending: read again later (newer_version: after an App update; skipped: never). session_paths pending, or in alsoPending: Knowledge without possiblyStale may be outdated. Per window: ${COMPLETENESS_RESOURCE_URI}.`;
 
 /** The one statement of the read aliases; no contract advertises one. */
 const ALIAS_RULE = "Reads: projectRoot or projectId, and q or query.";
@@ -280,9 +280,9 @@ export function registerToolContractsResource(
   server: McpServer,
   operations: readonly AgentToolContractOperation[],
 ): void {
-  const index = buildToolContractIndex(operations);
-  const contracts = new Map(operations.map((operation) => [operation.name, buildOperationContract(operation)]));
-  const operationNames = [...contracts.keys()];
+  // Converting every schema to JSON Schema costs tens of milliseconds, so it waits for a read of these resources.
+  const byName = new Map(operations.map((operation) => [operation.name, operation]));
+  const operationNames = [...byName.keys()];
 
   server.registerResource(
     "tool-contracts",
@@ -293,7 +293,9 @@ export function registerToolContractsResource(
         "Operation ids with titles; read an operation's full contract at tool-contracts/<operation> before first use.",
       mimeType: "text/markdown",
     },
-    async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: index }] }),
+    async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: buildToolContractIndex(operations) }],
+    }),
   );
 
   server.registerResource(
@@ -311,9 +313,9 @@ export function registerToolContractsResource(
     },
     async (uri, variables) => {
       const operation = variables.operation;
-      const text = typeof operation === "string" ? contracts.get(operation) : undefined;
-      if (!text) throw new Error("Unknown Work Intelligence operation contract.");
-      return { contents: [{ uri: uri.href, mimeType: "text/markdown", text }] };
+      const contract = typeof operation === "string" ? byName.get(operation) : undefined;
+      if (!contract) throw new Error("Unknown Work Intelligence operation contract.");
+      return { contents: [{ uri: uri.href, mimeType: "text/markdown", text: buildOperationContract(contract) }] };
     },
   );
 }

@@ -96,6 +96,8 @@ let harness: ReturnType<typeof createStoreHarness>;
 let gitSource: ProjectGitSource;
 /** When set, the next PATCH is refused with this code and changes nothing. */
 let refusal: ApiErrorCode | undefined;
+/** The PATCH answers once this resolves. */
+let answered: Promise<void> | undefined;
 
 async function mountDialog(initial: ProjectGitSource) {
   gitSource = initial;
@@ -120,6 +122,7 @@ async function mountDialog(initial: ProjectGitSource) {
 
   return {
     onClose,
+    settle,
     text: () => textOf(root),
     button,
     checkbox: () => one("checkbox")!,
@@ -153,9 +156,11 @@ beforeAll(async () => {
 
 beforeEach(() => {
   refusal = undefined;
-  harness = createStoreHarness(({ url, method, body }) => {
+  answered = undefined;
+  harness = createStoreHarness(async ({ url, method, body }) => {
     if (url.pathname === "/api/projects") return [{ ...project, gitSource }];
     if (url.pathname === "/api/projects/project-1/git-source" && method === "PATCH") {
+      await answered;
       if (refusal) return jsonResponse({ error: "refused", code: refusal }, 409);
       const change = body as { checkoutRoot?: string | null; followWorktrees?: boolean };
       if (change.followWorktrees !== undefined) {
@@ -228,6 +233,31 @@ describe("project Git source dialog", () => {
     expect(dialog.error()).toBe(t(message));
     expect(dialog.text()).toContain(t("projects.gitStateNone"));
     expect(dialog.onClose).not.toHaveBeenCalled();
+    dialog.unmount();
+  });
+
+  it.each<[string, ApiErrorCode | undefined, MessageKey | undefined]>([
+    ["closes once saved", undefined, undefined],
+    ["stays open and says why when the save is refused", "git_source_not_checkout", "format.gitSourceNotCheckout"],
+  ])("asked to close while saving, it %s", async (_does, code, message) => {
+    const dialog = await mountDialog({ state: "none", followWorktrees: false });
+    let answer!: () => void;
+    answered = new Promise((resolve) => (answer = resolve));
+    refusal = code;
+    await dialog.useFolder("/work/mono");
+
+    await dialog.click(t("common.close"));
+    expect(dialog.onClose).not.toHaveBeenCalled();
+    answer();
+    await dialog.settle();
+
+    expect(dialog.onClose).toHaveBeenCalledTimes(message ? 0 : 1);
+    expect(dialog.error()).toBe(message ? t(message) : "");
+
+    // The wish ends with the save it was made during.
+    refusal = undefined;
+    await dialog.useFolder("/work/mono");
+    expect(dialog.onClose).toHaveBeenCalledTimes(message ? 0 : 1);
     dialog.unmount();
   });
 

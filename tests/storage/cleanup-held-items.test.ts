@@ -88,7 +88,7 @@ function heldFinalize(file: ReturnType<typeof heldFile>, closed: number) {
   const { store, db } = withClosed(file, closed);
   const { result, reads } = observeReads(db, () => finalize(store, file.directory, [], [file.listed]));
   expect(result.outstandingItemWarnings?.reasons).toEqual([
-    { id: file.listed, list: "resolved", code: "held_by_cleanup", requestId: file.requestId },
+    { id: file.listed, list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId: file.requestId },
   ]);
   expect(result.nextStepsRewrite).toBeUndefined();
   return reads.filter((read) => /outstanding_cleanup_requests/.test(read.sql));

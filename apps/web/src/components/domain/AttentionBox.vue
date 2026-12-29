@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { useRoute } from "vue-router";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { ArrowRight, ChevronDown, ChevronRight, CircleCheckBig, Filter, FolderGit2 } from "lucide-vue-next";
-import { ATTENTION_KINDS, type AttentionItem, type UpdateAttentionPreference } from "@work-intelligence/core";
+import {
+  ATTENTION_KINDS,
+  isAttentionItemGroup,
+  type AttentionItem,
+  type AttentionItemGroup,
+  type UpdateAttentionPreference,
+} from "@work-intelligence/core";
 import AttentionItemRow from "./AttentionItemRow.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
@@ -15,58 +20,50 @@ import UiCounter from "../ui/UiCounter.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiPagination from "../ui/UiPagination.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useDecisionReview } from "../../composables/useDecisionReview";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
-import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../../composables/useRouteQuery";
+import { enumQuery, stringQuery, useRouteQuery } from "../../composables/useRouteQuery";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
 import {
-  ATTENTION_GROUP_PREVIEW,
   attentionGroupRoute,
   attentionReasonKeys,
-  attentionSourceRoute,
   attentionKindKeys,
-  groupAttentionItems,
   isWaitingForAgent,
-  sharedAttentionReason,
-  type AttentionGroup,
-  type GroupedAttentionKind,
+  remindersIn,
+  waitingInGroup,
 } from "../../utils/attention";
-import type { ListPageSize } from "../../utils/labels";
 import { errorMessage, formatRelative } from "../../utils/format";
 import { t, type MessageKey } from "../../i18n";
 
-const groupTitlePartialKeys: Record<GroupedAttentionKind, MessageKey> = {
-  decision: "attention.groupTitlesPartial.decision",
-  knowledge: "attention.groupTitlesPartial.knowledge",
-  knowledge_page: "attention.groupTitlesPartial.knowledgePage",
-};
-const groupTitleKeys: Record<GroupedAttentionKind, MessageKey> = {
+const groupTitleKeys: Record<AttentionItemGroup["kind"], MessageKey> = {
   decision: "attention.groupTitles.decision",
   knowledge: "attention.groupTitles.knowledge",
   knowledge_page: "attention.groupTitles.knowledgePage",
 };
 
-const route = useRoute();
 const store = useAttentionStore();
 const {
   projectId,
   kind,
   view,
   saving,
-  page,
-  pageSize,
   result,
-  items,
+  entries,
+  shownCount,
+  listTotal,
   groups,
   loaded,
   loading,
   error,
   skipped,
   hasIncomplete,
+  hasMore,
+  loadingMore,
+  moreError,
+  readingOn,
   openDecisionRequestAt,
 } = storeToRefs(store);
 const { projects } = storeToRefs(useProjectsStore());
@@ -76,8 +73,6 @@ const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 useRouteQuery("attentionView", view, enumQuery(["visible", "suppressed"], "visible"));
 useRouteQuery("attentionProject", projectId, stringQuery());
 useRouteQuery("attentionKind", kind, enumQuery(["", ...ATTENTION_KINDS], ""));
-useRouteQuery("attentionPage", page, pageQuery());
-useRouteQuery("attentionSize", pageSize, enumQuery<ListPageSize>([10, 20, 50], 10));
 
 const box = ref<InstanceType<typeof UiBox> | null>(null);
 const actionError = ref("");
@@ -92,83 +87,58 @@ const viewItems = computed(() => [
   { value: "suppressed" as const, label: t("attention.suppressedView") },
 ]);
 const suppressedCount = computed(() => result.value?.suppressedCount ?? 0);
-const countLabel = computed(() =>
-  result.value?.total === null
-    ? t("attention.atLeast", { count: result.value.minimumTotal })
-    : String(result.value?.total ?? ""),
+const viewLabel = computed(() =>
+  suppressedCount.value ? t("attention.viewPutAway", { count: suppressedCount.value }) : t("attention.view"),
 );
 const failedSources = computed(() =>
   groups.value
     .filter((group) => group.state === "failed")
     .map((group) => t("attention.sourceFailed", { source: t(attentionKindKeys[group.kind]) })),
 );
-const partialCoverage = computed(() => {
-  const partial = groups.value.filter((group) => group.state === "partial");
-  if (!partial.length) return undefined;
-  const kinds = [...new Set(partial.map((group) => group.kind))];
-  const source = kinds.length === 1 ? kinds[0] : undefined;
-  return {
-    examined: partial.reduce((sum, group) => sum + group.examined, 0),
-    available: partial.reduce((sum, group) => sum + group.available, 0),
-    source,
-    inKnowledge: source === "decision" || source === "knowledge" || source === "knowledge_page",
-  };
-});
-// An exact project and kind filter asks for that list as it is, so it is never folded.
-const folded = computed(() => !(projectId.value && kind.value));
-const entries = computed(() =>
-  folded.value ? groupAttentionItems(items.value) : items.value.map((item) => ({ type: "item" as const, item })),
+const pendingSources = computed(() =>
+  groups.value
+    .filter((group) => group.state === "pending")
+    .map((group) => t("attention.sourcePending", { source: t(attentionKindKeys[group.kind]) })),
 );
-// A count only reads true when the whole filtered result sits on this page.
-const groupsComplete = computed(() => result.value?.total != null && (result.value.pageInfo.totalPages ?? 1) <= 1);
-const mergedRows = computed(() => (entries.value.length < items.value.length ? entries.value.length : 0));
-const sizeOptions: readonly { value: ListPageSize; label: string }[] = [
-  { value: 10, label: "10" },
-  { value: 20, label: "20" },
-  { value: 50, label: "50" },
-];
+const mergedRows = computed(() => (entries.value.length < shownCount.value ? entries.value.length : 0));
+const footed = computed(() =>
+  hasMore.value
+    ? entries.value.length > 0 || Boolean(moreError.value)
+    : Math.max(shownCount.value, listTotal.value) > remindersIn(result.value?.items ?? []),
+);
 
 function isWaiting(item: AttentionItem): boolean {
   return isWaitingForAgent(item, openDecisionRequestAt.value);
 }
 
-function groupTitle(group: AttentionGroup): string {
-  const project =
-    group.items[0]?.projectName ||
-    projects.value.find((entry) => entry.id === group.projectId)?.name ||
-    group.projectId;
-  return groupsComplete.value
-    ? t(groupTitleKeys[group.kind], { project, count: group.items.length })
-    : t(groupTitlePartialKeys[group.kind], { project });
+function groupTitle({ kind, projectId, count, preview }: AttentionItemGroup): string {
+  const project = preview[0]?.projectName || projects.value.find((entry) => entry.id === projectId)?.name || projectId;
+  return t(groupTitleKeys[kind], { project, count });
 }
 
-function groupMeta(group: AttentionGroup): string {
-  const waiting = group.items.filter(isWaiting).length;
-  const updated = formatRelative(group.items[0]?.updatedAt ?? "");
-  return groupsComplete.value && waiting > 0 && waiting < group.items.length
+function groupMeta(group: AttentionItemGroup): string {
+  const waiting = waitingInGroup(group, openDecisionRequestAt.value);
+  const updated = formatRelative(group.updatedAt);
+  return waiting !== undefined && waiting < group.count
     ? t("attention.groupMetaWaiting", { updated, waiting })
     : t("attention.groupMeta", { source: t(attentionKindKeys[group.kind]), updated });
 }
 
-function groupWaiting(group: AttentionGroup): boolean {
-  return group.items.every(isWaiting);
+function groupWaiting(group: AttentionItemGroup): boolean {
+  return waitingInGroup(group, openDecisionRequestAt.value) === group.count;
 }
 
-function groupLabel(group: AttentionGroup): string {
-  if (groupWaiting(group)) return t("attention.waitingForAgent");
-  const reason = sharedAttentionReason(group);
-  return reason ? t(attentionReasonKeys[reason], { count: group.items.length }) : t("attention.groupMixed");
+function groupLabel(group: AttentionItemGroup): string {
+  return groupWaiting(group)
+    ? t("attention.waitingForAgent")
+    : t(attentionReasonKeys[group.reason], { count: group.count });
 }
 
-function groupPreview(group: AttentionGroup): AttentionItem[] {
-  return group.items.slice(0, ATTENTION_GROUP_PREVIEW);
-}
-
-function isGroupOpen(group: AttentionGroup): boolean {
+function isGroupOpen(group: AttentionItemGroup): boolean {
   return openGroupIds.value.includes(group.id);
 }
 
-function toggleGroup(group: AttentionGroup): void {
+function toggleGroup(group: AttentionItemGroup): void {
   openGroupIds.value = isGroupOpen(group)
     ? openGroupIds.value.filter((id) => id !== group.id)
     : [...openGroupIds.value, group.id];
@@ -198,17 +168,7 @@ async function changePreference(item: AttentionItem, action: UpdateAttentionPref
   }
 }
 
-// Back/forward restores the complete URL, while a user filter change starts at page one.
-watch([projectId, kind, view, pageSize], () => {
-  if (
-    (route.query.attentionProject ?? "") !== projectId.value ||
-    (route.query.attentionKind ?? "") !== kind.value ||
-    (route.query.attentionView ?? "visible") !== view.value ||
-    Number(route.query.attentionSize ?? 10) !== Number(pageSize.value)
-  )
-    page.value = 1;
-});
-watch([projectId, kind, view, page, pageSize], () => {
+watch([projectId, kind, view], () => {
   openGroupIds.value = [];
 });
 
@@ -222,11 +182,11 @@ defineExpose({ reveal });
   <UiBox ref="box" tabindex="-1" class="attention" data-testid="attention-box">
     <template #header>
       <UiBoxTitle :title="t('dashboard.needsAttention')" />
-      <UiCounter v-if="loaded && result?.minimumTotal" :count="countLabel" tone="attention" />
+      <UiCounter v-if="result?.total" :count="result.total" tone="attention" />
       <div class="attention__filters">
         <UiActionMenu
           v-model="view"
-          :label="t('attention.view')"
+          :label="viewLabel"
           :items="viewItems"
           :icon="Filter"
           default-value="visible"
@@ -256,9 +216,6 @@ defineExpose({ reveal });
         ></template
       ></UiFlash
     >
-    <p v-if="loaded && suppressedCount" class="attention__note">
-      {{ t("attention.suppressedCount", { count: suppressedCount }) }}
-    </p>
     <UiFlash v-if="error" tone="danger"
       >{{ error
       }}<template #actions
@@ -271,23 +228,15 @@ defineExpose({ reveal });
         ><UiButton size="sm" :loading="loading" @click="store.reload()">{{ t("common.retry") }}</UiButton></template
       ></UiFlash
     >
-    <UiFlash v-if="partialCoverage" tone="attention" data-testid="attention-partial"
-      >{{ t("attention.partialNotice", { examined: partialCoverage.examined, available: partialCoverage.available })
-      }}<template #actions
-        ><UiButton
-          v-if="partialCoverage.source"
-          size="sm"
-          :to="attentionSourceRoute(partialCoverage.source, projectId || undefined)"
-          :trailing-icon="ArrowRight"
-          >{{
-            partialCoverage.inKnowledge
-              ? t("attention.viewAllInKnowledge")
-              : t("attention.viewAllOf", { source: t(attentionKindKeys[partialCoverage.source]) })
-          }}</UiButton
-        ></template
-      ></UiFlash
-    >
-    <UiSkeleton v-if="!loaded && !error" variant="text" :count="3" :label="t('attention.loading')" />
+    <UiFlash v-for="notice in pendingSources" :key="notice" tone="attention" data-testid="attention-pending">{{
+      notice
+    }}</UiFlash>
+    <UiSkeleton
+      v-if="(!loaded && !error) || (!entries.length && readingOn)"
+      variant="text"
+      :count="3"
+      :label="t('attention.loading')"
+    />
     <UiEmptyState
       v-else-if="skipped"
       compact
@@ -295,7 +244,7 @@ defineExpose({ reveal });
       :description="t('attention.scopeSkipped')"
     />
     <UiEmptyState
-      v-else-if="loaded && !entries.length"
+      v-else-if="loaded && !entries.length && !moreError"
       compact
       :icon="hasIncomplete || suppressedCount || view === 'suppressed' ? undefined : CircleCheckBig"
       :title="
@@ -304,54 +253,52 @@ defineExpose({ reveal });
           : view === 'suppressed'
             ? t('attention.noSuppressed')
             : suppressedCount
-              ? t('attention.allSuppressed')
+              ? t('attention.allSuppressed', { count: suppressedCount })
               : t('attention.empty')
       "
       :description="suppressedCount ? t('attention.suppressedDescription') : t('attention.emptyDescription')"
     />
     <ul v-else-if="entries.length" class="attention__list" :aria-label="t('attention.list')">
-      <template v-for="entry in entries" :key="entry.type === 'item' ? entry.item.id : entry.group.id">
+      <template v-for="entry in entries" :key="entry.id">
         <AttentionItemRow
-          v-if="entry.type === 'item'"
-          :item="entry.item"
+          v-if="!isAttentionItemGroup(entry)"
+          :item="entry"
           :view="view"
-          :waiting="isWaiting(entry.item)"
+          :waiting="isWaiting(entry)"
           :saving="saving"
-          :reviewing="isReviewing(entry.item.sourceId)"
-          @review="review({ id: entry.item.sourceId, projectId: entry.item.projectId }, $event)"
-          @preference="changePreference(entry.item, $event)"
+          :reviewing="isReviewing(entry.sourceId)"
+          @review="review({ id: entry.sourceId, projectId: entry.projectId }, $event)"
+          @preference="changePreference(entry, $event)"
         />
         <li v-else class="attention__group" data-testid="attention-group">
           <UiBoxRow
             tag="div"
             wrap-trailing
             class="attention__group-row"
-            :title="groupTitle(entry.group)"
-            :meta="groupMeta(entry.group)"
+            :title="groupTitle(entry)"
+            :meta="groupMeta(entry)"
           >
             <template #trailing>
-              <UiLabel :tone="groupWaiting(entry.group) ? 'accent' : 'attention'">{{
-                groupLabel(entry.group)
-              }}</UiLabel>
+              <UiLabel :tone="groupWaiting(entry) ? 'accent' : 'attention'">{{ groupLabel(entry) }}</UiLabel>
               <UiButton
                 size="sm"
-                :icon="isGroupOpen(entry.group) ? ChevronDown : ChevronRight"
-                :aria-expanded="isGroupOpen(entry.group)"
-                @click="toggleGroup(entry.group)"
+                :icon="isGroupOpen(entry) ? ChevronDown : ChevronRight"
+                :aria-expanded="isGroupOpen(entry)"
+                @click="toggleGroup(entry)"
                 >{{
-                  isGroupOpen(entry.group)
+                  isGroupOpen(entry)
                     ? t("attention.collapseGroup")
-                    : t("attention.expandGroup", { count: groupPreview(entry.group).length })
+                    : t("attention.expandGroup", { count: entry.preview.length })
                 }}</UiButton
               >
-              <UiButton size="sm" :to="attentionGroupRoute(entry.group)" :trailing-icon="ArrowRight">{{
+              <UiButton size="sm" :to="attentionGroupRoute(entry)" :trailing-icon="ArrowRight">{{
                 t("attention.openSource")
               }}</UiButton>
             </template>
           </UiBoxRow>
-          <ul v-if="isGroupOpen(entry.group)" class="attention__children" :aria-label="groupTitle(entry.group)">
+          <ul v-if="isGroupOpen(entry)" class="attention__children" :aria-label="groupTitle(entry)">
             <AttentionItemRow
-              v-for="child in groupPreview(entry.group)"
+              v-for="child in entry.preview"
               :key="child.id"
               nested
               :item="child"
@@ -362,12 +309,8 @@ defineExpose({ reveal });
               @review="review({ id: child.sourceId, projectId: child.projectId }, $event)"
               @preference="changePreference(child, $event)"
             />
-            <li v-if="entry.group.items.length > ATTENTION_GROUP_PREVIEW" class="attention__more">
-              {{
-                groupsComplete
-                  ? t("attention.groupMore", { count: entry.group.items.length - ATTENTION_GROUP_PREVIEW })
-                  : t("attention.groupMoreUnknown")
-              }}
+            <li v-if="entry.count > entry.preview.length" class="attention__more">
+              {{ t("attention.groupMore", { count: entry.count - entry.preview.length }) }}
             </li>
           </ul>
         </li>
@@ -376,14 +319,17 @@ defineExpose({ reveal });
     <p v-if="mergedRows" class="attention__note" data-testid="attention-merged">
       {{ t("attention.mergedRows", { rows: mergedRows }) }}
     </p>
-    <template v-if="loaded && result && result.pageInfo.totalPages > 1" #footer>
-      <UiPagination
-        v-model:page-size="pageSize"
-        :page-info="result.pageInfo"
-        :size-label="t('attention.perPage')"
-        :page-size-options="sizeOptions"
-        @page="page = $event"
-      />
+    <UiFlash v-if="moreError" tone="danger">{{ moreError }}</UiFlash>
+    <template v-if="footed" #footer>
+      <span data-testid="attention-shown">{{ t("attention.shownOf", { shown: shownCount, count: listTotal }) }}</span>
+      <UiButton
+        v-if="hasMore"
+        size="sm"
+        data-testid="attention-more"
+        :loading="loadingMore"
+        @click="store.loadMore()"
+        >{{ t("attention.loadMore") }}</UiButton
+      >
     </template>
   </UiBox>
 </template>

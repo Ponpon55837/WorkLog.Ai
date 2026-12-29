@@ -16,11 +16,9 @@ function exactOf(raw: string): string | undefined {
   const parts = text.split(/[/\\]+/);
   const absolute = parts.length > 1 && parts[0] === "";
   if (absolute) parts.shift();
-  if (parts.at(-1) === "") parts.pop();
-  // A leading "." is a prefix only when a separator follows it: "./a" and "./", but not ".".
-  const separated = /[/\\]$/.test(text);
-  while (!absolute && parts[0] === "." && (parts.length > 1 || separated)) parts.shift();
-  const path = (absolute ? "/" : "") + parts.join("/");
+  const named = parts.filter((part) => part !== ".");
+  if (named.at(-1) === "") named.pop();
+  const path = (absolute ? "/" : "") + named.join("/");
   return path === "" || path === "/" || path.includes("\u0000") ? undefined : path;
 }
 
@@ -110,9 +108,9 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
       entry !== null &&
       typeof entry === "object" &&
       typeof entry.path === "string" &&
-      (!("previousPath" in entry) || typeof entry.previousPath === "string");
+      ((entry.previousPath ?? null) === null || typeof entry.previousPath === "string");
     const to = shaped ? exactOf(entry.path as string) : undefined;
-    const from = shaped && "previousPath" in entry ? exactOf(entry.previousPath as string) : null;
+    const from = shaped && typeof entry.previousPath === "string" ? exactOf(entry.previousPath) : null;
     if (to === undefined || from === undefined) note("invalid_path");
     else items.push({ to, from, renamed: entry!.status === "renamed" && from !== null && from !== to });
   }

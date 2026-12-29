@@ -41,6 +41,13 @@ export interface McpRuntimeStatus extends McpRestartStatus {
   updateAvailableProcesses: number;
 }
 
+/**
+ * How a caller has the build on disk checked. `full` looks at every runtime file and is what a write waits for. `marks`
+ * looks at what every build of the repository leaves behind, so it answers a read in O(1): of the files a build writes,
+ * only one edited by hand goes unseen, until the next `full` check.
+ */
+export type McpBuildCheck = "full" | "marks";
+
 interface McpProcessLease {
   instanceId: string;
   buildId: string;
@@ -95,7 +102,10 @@ const MCP_UPDATE_MESSAGE =
   "Work Intelligence MCP 有新版可用；目前契約相容，讀寫可照常進行，收尾時提醒重新連線一次即可。";
 const MCP_UNKNOWN_MESSAGE = "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。";
 const ROOT_PACKAGE_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
-const buildIdentityCache = new Map<string, { signature: string; identity: McpBuildIdentity | undefined }>();
+const buildIdentityCache = new Map<
+  string,
+  { signature: string; marks: string | undefined; identity: McpBuildIdentity | undefined }
+>();
 
 function packageVersion(repositoryRoot: string): string | undefined {
   try {
@@ -139,6 +149,24 @@ function runtimeFiles(path: string, repositoryRoot: string): string[] {
   return statSync(absolute).isDirectory() ? javascriptFiles(absolute, repositoryRoot).sort() : [path];
 }
 
+/** Bigint stats keep the full 64-bit Windows file id; as a JS number a replaced file could keep its signature. */
+function fileSignature(repositoryRoot: string, file: string): string {
+  const stats = statSync(resolve(repositoryRoot, file), { bigint: true });
+  return `${file}\0${stats.size}\0${stats.mtimeNs}\0${stats.ino}`;
+}
+
+/**
+ * What a build cannot leave as it was: a finished one writes the entry last, and one that failed had made and removed
+ * its marker file in the root. A release changes the version in package.json.
+ */
+function buildMarks(repositoryRoot: string): string | undefined {
+  try {
+    return [".", "package.json", MCP_ENTRY_FILE].map((file) => fileSignature(repositoryRoot, file)).join("\n");
+  } catch {
+    return undefined;
+  }
+}
+
 function runtimeDistSignature(repositoryRoot: string): string | undefined {
   try {
     const parts: string[] = [];
@@ -148,13 +176,7 @@ function runtimeDistSignature(repositoryRoot: string): string | undefined {
         existsSync(resolve(repositoryRoot, path)) ? runtimeFiles(path, repositoryRoot) : [`missing:${path}`],
       ),
     ]) {
-      if (file.startsWith("missing:")) {
-        parts.push(file);
-        continue;
-      }
-      // Bigint stats keep the full 64-bit Windows file id; as a JS number a replaced file could keep its signature.
-      const stats = statSync(resolve(repositoryRoot, file), { bigint: true });
-      parts.push(`${file}\0${stats.size}\0${stats.mtimeNs}\0${stats.ino}`);
+      parts.push(file.startsWith("missing:") ? file : fileSignature(repositoryRoot, file));
     }
     return parts.join("\n");
   } catch {
@@ -294,18 +316,28 @@ export function computeMcpBuildIdentity(repositoryRoot: string): McpBuildIdentit
   }
 }
 
-export function readMcpBuildIdentity(repositoryRoot: string): McpBuildIdentity | undefined {
+export function readMcpBuildIdentity(
+  repositoryRoot: string,
+  check: McpBuildCheck = "full",
+): McpBuildIdentity | undefined {
   const root = resolve(repositoryRoot);
   if (existsSync(resolve(root, MCP_BUILD_PROGRESS_FILE))) return undefined;
+  const cached = buildIdentityCache.get(root);
+  // Read before the files, so a build that starts meanwhile leaves marks that no longer match.
+  const marks = buildMarks(root);
+  // A build found unknown is looked at in full every time: its files may be put back without a mark.
+  if (check === "marks" && marks !== undefined && cached?.identity && cached.marks === marks) return cached.identity;
   const signature = runtimeDistSignature(root);
-  const cached = signature === undefined ? undefined : buildIdentityCache.get(root);
-  if (cached && cached.signature === signature) return cached.identity;
+  if (cached && signature !== undefined && cached.signature === signature) {
+    cached.marks = marks;
+    return cached.identity;
+  }
   const computed = computeMcpBuildIdentity(root);
   const identity = computed && embeddedMcpBuildHash(root) === computed.distHash ? computed : undefined;
   if (existsSync(resolve(root, MCP_BUILD_PROGRESS_FILE))) return undefined;
   // Cache only when nothing changed while hashing, so a half-written build is never remembered.
   if (signature !== undefined && runtimeDistSignature(root) === signature) {
-    buildIdentityCache.set(root, { signature, identity });
+    buildIdentityCache.set(root, { signature, marks, identity });
   }
   return identity;
 }
@@ -313,8 +345,9 @@ export function readMcpBuildIdentity(repositoryRoot: string): McpBuildIdentity |
 export function getMcpRestartStatus(
   repositoryRoot: string,
   runningBuild: McpBuildIdentity | undefined,
+  check: McpBuildCheck = "full",
 ): McpRestartStatus {
-  const currentBuild = readMcpBuildIdentity(repositoryRoot);
+  const currentBuild = readMcpBuildIdentity(repositoryRoot, check);
   if (!currentBuild) {
     return { restartRequired: true, updateAvailable: false, monitoringAvailable: false, message: MCP_UNKNOWN_MESSAGE };
   }

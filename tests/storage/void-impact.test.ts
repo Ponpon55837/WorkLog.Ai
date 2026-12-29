@@ -285,7 +285,7 @@ describe("the cost of finding the current version", () => {
   it("does not grow with the reports that do not cite the Session", () => {
     report("Cites x", [x]);
     const few = groupReads();
-    expect(few).toHaveLength(4);
+    expect(few).toHaveLength(2);
     for (let index = 1; index <= 30; index += 1) report(`Other ${index}`, [y], { days: index });
 
     expect(groupReads()).toEqual(few);

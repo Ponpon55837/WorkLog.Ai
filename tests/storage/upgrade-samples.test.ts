@@ -8,7 +8,9 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
 import { listViolations } from "../helpers/list-invariant.js";
+import { copySample } from "../helpers/sample-copy.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
 
@@ -41,6 +43,7 @@ const upgradable = fixtures.filter((fixture) => fixture.schemaVersion < LATEST_S
 const FIRST_BRANCH_MIGRATION = 47;
 
 const BACKFILLED_COLUMNS = [
+  "knowledge_pages.walk_seq",
   "sessions.content_updated_at",
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
@@ -61,7 +64,13 @@ const BACKFILLED_COLUMNS = [
   ].map((table) => `${table}.walk_seq`),
 ];
 /** Filled by migration 72 from the page's save time; compared apart. */
-const REWRITTEN_COLUMNS = ["knowledge_pages.covered_through_completed_at"];
+const REWRITTEN_COLUMNS = [
+  "knowledge_pages.covered_through_completed_at",
+  // Migration 81 lands every page's sections (`knowledge-page-source-marks.ts`).
+  "knowledge_pages.source_marks_json",
+  // Migration 81 clears a content time before `updated_at`; only samples from schema 42 on hold the column.
+  "sessions.content_updated_at",
+];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */
 const DROPPED_COLUMNS = ["report_summaries.is_current"];
 /** Tables a later migration dropped (79: what related work kept; it reads the paths projection). */
@@ -114,7 +123,8 @@ function withDatabase<T>(path: string, read: (db: DatabaseSync) => T): T {
 
 /**
  * The counter is the one value an upgrade may move: a walk_seq backfill (migration 54) numbers rows above it and moves it
- * to the largest value given, so the next allocation is above every value in use. Everything else in it is unchanged.
+ * to the largest value given, so the next allocation is above every value in use. Everything else in it is unchanged,
+ * and migration 88's column starts with nothing owed.
  */
 function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
   const counter = (path: string) =>
@@ -126,7 +136,11 @@ function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
       (name) => (db.prepare(`SELECT COALESCE(MAX(walk_seq), 0) AS top FROM "${name}"`).get() as { top: number }).top,
     );
   });
-  expect(counter(afterPath)).toEqual({ ...before, data_revision: Math.max(Number(before.data_revision), ...stamps) });
+  expect(counter(afterPath)).toEqual({
+    ...before,
+    data_revision: Math.max(Number(before.data_revision), ...stamps),
+    rewrite_owed_revision: null,
+  });
 }
 
 /**
@@ -240,10 +254,12 @@ describe("migration 68 on a real sample", () => {
     const after = read();
     expect(after.hasCheckout).toBe(true);
     expect(after.sessions).toEqual(before.sessions);
+    // Migration 77 stamps the projects and migration 85 the one page; 68 moves nothing.
     expect(before.projects).toBeGreaterThan(0);
     expect(after.counter).toEqual({
       ...before.counter,
-      data_revision: Number(before.counter.data_revision) + before.projects,
+      data_revision: Number(before.counter.data_revision) + before.projects + 1,
+      rewrite_owed_revision: null,
     });
   });
 });
@@ -348,6 +364,15 @@ describe("upgrading committed samples", () => {
           }
         }
       });
+
+      if (fixture.fingerprint.sessions?.columns.includes("content_updated_at")) {
+        const contentTimes = (path: string, value: string) =>
+          withDatabase(path, (db) => db.prepare(`SELECT id, ${value} AS content FROM sessions ORDER BY id`).all());
+        expect(contentTimes(location.databasePath, "content_updated_at")).toEqual(
+          // Migration 81: no release before it can vouch for one.
+          contentTimes(join(location.backupDirectory, backups[0]!), "NULL"),
+        );
+      }
 
       // Migration 72 (#659): every written page holds a position, the save time where the release stored none.
       withDatabase(location.databasePath, (db) => {
@@ -460,6 +485,68 @@ describe("upgrading committed samples", () => {
         rows: before.rows,
         hash: before.hash,
       });
+    }
+  });
+
+  it("counts what waits for a page of a 1.7.36 file (schema 46) as the records say, through every write after the upgrade", () => {
+    const fixture = fixtures.find(({ schemaVersion: version }) => version === 46)!;
+    const { databasePath, directory, roots } = copySample(join(fixtureDirectory, fixture.file));
+    const store = openStore({ databasePath, backupDirectory: join(directory, "backups") });
+    const db = store.databaseHandle;
+    const projectRoot = roots.get("/synthetic/alpha")!;
+    const page = { projectRoot, slug: "architecture" };
+    const check = (wrote: string) => {
+      const { pages } = pagesTruth(db);
+      const read = () => {
+        const list = store.listKnowledgePages({ projectRoot });
+        if (list.outcome !== "knowledge_pages") throw new Error(list.outcome);
+        return list.items.map((each) => [each.id, each.newSessionCount, each.lateSessionCount ?? 0]);
+      };
+      const wanted = pages.map(({ id, after, late }) => [id, after + late, late]);
+      expect(read(), `${wrote}, from the records`).toEqual(wanted);
+      buildProjections(store);
+      expect(pagesHeld(db), wrote).toEqual(pagesTruth(db));
+      expect(read(), `${wrote}, from the kept state`).toEqual(wanted);
+      return pages[0]!;
+    };
+    const finalize = (key: string, completedAt: string): string => {
+      const saved = store.finalizeSession({
+        projectRoot,
+        idempotencyKey: key,
+        title: `Session ${key}`,
+        summary: "Fictional summary.",
+        completedAt,
+        verification: { status: "passed" },
+      });
+      if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+      return saved.session.id;
+    };
+    try {
+      // The first reads come before the state is ever built.
+      const upgraded = check("the upgrade");
+      const kept = finalize("kept", "2026-12-03T00:00:00.000Z");
+      const voided = finalize("voided", "2026-01-01T00:00:00.000Z");
+      expect(check("two Sessions").after).toBe(upgraded.after + 2);
+      store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional." });
+      expect(check("a void").after).toBe(upgraded.after + 1);
+
+      const read = store.getKnowledgePageContext(page);
+      if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+      const saved = store.saveKnowledgePage({
+        ...page,
+        idempotencyKey: "after-upgrade",
+        sections: [{ heading: "Modules", content: "Valve driver, revision 3.", sourceSessionIds: [kept] }],
+        reviewToken: read.reviewToken,
+      });
+      expect(saved.outcome).toBe("knowledge_page_saved");
+      expect(check("the save")).toMatchObject({ after: 0, late: 0, stale: false, requestedAt: null });
+      const late = finalize("late", "2026-01-02T00:00:00.000Z");
+      expect(check("a late Session")).toMatchObject({ after: 0, late: 1 });
+      store.setSessionVoid({ sessionId: late, voided: true, reason: "Fictional." });
+      store.setSessionVoid({ sessionId: kept, voided: true, reason: "Fictional." });
+      expect(check("the void of it and of the source")).toMatchObject({ after: 0, late: 0, stale: true });
+    } finally {
+      store.close();
     }
   });
 

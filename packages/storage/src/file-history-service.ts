@@ -29,11 +29,12 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import { skippedByRoot } from "./policy-helper.js";
-import { throughIndex } from "./database-schema.js";
+import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { CHANGED_PATHS, SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
 import {
@@ -155,6 +156,10 @@ const PATH_ROW_COLUMNS = `sp.id, sp.completed_at, sp.session_walk_seq, sp.status
 /** A longer stored rename list is not read for a hint. */
 const HINT_BYTES = 262_144;
 const SPELLINGS_SHOWN = 5;
+/** The characters of a path pattern. A file may be named with them, so they count only for a path with no record. */
+const PATTERN_CHARS = /[*?]/;
+/** A path written as a folder: "." itself, or ending in a separator, with or without a last ".". */
+const WRITTEN_AS_FOLDER = /(^\.|[\\/]\.?)$/;
 
 /** A path's Sessions, newest completion first: display order, completion time then `walk_seq` (see `KeysetClass`). */
 const FILE_HISTORY_SESSIONS: KeysetSpec<PathRow> = {
@@ -279,6 +284,11 @@ export class FileHistoryService {
     const histories = state.readable
       ? this.pathHistories(project.id, mode, wanted, limit)
       : ([] as readonly PathHistory[]);
+    const paths = histories.filter((history) => this.namesNoFile(project.id, history)).map(({ path }) => path);
+    if (paths.length > 0) {
+      const pending = state.completeness.state === "pending" ? { completeness: state.completeness } : {};
+      return { outcome: "not_a_file", reason: "folder_or_pattern", paths, ...pending };
+    }
     const shown = histories.flatMap((history) => [...history.recent, ...history.attention]);
     const texts = this.sessionTexts(project.id, shown);
     const pending = this.pendingItems(project.id, [...texts.keys()]);
@@ -377,6 +387,25 @@ export class FileHistoryService {
       if (!histories.has(match)) histories.set(match, this.pathHistory(projectId, mode, path, chosen, limit));
     }
     return [...histories.values()];
+  }
+
+  /**
+   * No record of the path as asked, and it is a pattern, or a folder: written as one, or holding a counted file (one
+   * seek of the primary key of `path_stats`). Answering it "0 Sessions" would read as a file nobody changed.
+   */
+  private namesNoFile(projectId: string, { path, filter, totals }: PathHistory): boolean {
+    if (totals.sessions > 0) return false;
+    const match = filter.path as string;
+    if (!match || PATTERN_CHARS.test(path) || WRITTEN_AS_FOLDER.test(path)) return true;
+    const folder = pathKey(match);
+    return Boolean(
+      this.db
+        .prepare(
+          `SELECT 1 FROM ${byRowid("path_stats", "p")} WHERE p.project = ${PROJECT_NUMBER_SQL} AND p.path_key >= ? AND p.path_key < ? LIMIT 1`,
+        )
+        // "0" is the character after "/".
+        .get(projectId, `${folder}/`, `${folder}0`),
+    );
   }
 
   /** The first candidate the path tables hold a row of, else the first: one seek each. */
@@ -706,11 +735,17 @@ export class FileHistoryService {
         right.row.updated_at.localeCompare(left.row.updated_at) ||
         left.row.id.localeCompare(right.row.id),
     );
+    const shown = matched.slice(0, KNOWLEDGE_LIMIT);
+    const forks = forkMarks(
+      this.db,
+      shown.map(({ row }) => row.id),
+    );
     return {
-      items: matched.slice(0, KNOWLEDGE_LIMIT).map(({ row }) => ({
+      items: shown.map(({ row }) => ({
         type: "knowledge" as const,
         id: row.id,
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
+        ...(forks.has(row.id) ? { forked: true as const } : {}),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
       scan: candidates.completeness(),

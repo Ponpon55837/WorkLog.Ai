@@ -12,6 +12,7 @@ import UiGroupLabel from "../ui/UiGroupLabel.vue";
 import UiSplitLayout from "../ui/UiSplitLayout.vue";
 import VirtualList from "../VirtualList.vue";
 import { formatDate } from "../../utils/format";
+import { reportScopeId } from "../../utils/report";
 import { t } from "../../i18n";
 
 type SpanningListRow =
@@ -118,6 +119,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
         <VirtualList
           v-else
           :items="report.completedWork"
+          :list-id="reportScopeId(report)"
           :item-key="(item) => item.id"
           :enabled="true"
           fit-viewport
@@ -143,6 +145,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
         <template #header><UiBoxTitle :title="t('reports.crossPeriodWork')" :count="spanningCount" /></template>
         <VirtualList
           :items="spanningRows"
+          :list-id="reportScopeId(report)"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel

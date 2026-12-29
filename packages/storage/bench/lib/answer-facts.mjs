@@ -9,6 +9,7 @@
  * @typedef {import("node:sqlite").DatabaseSync} DatabaseSync
  * @typedef {Record<string, number>} AnswerFacts how many of each thing the answer is made of
  * @typedef {{ week: number, completed: string, seq: number, voided: number }} TextMatch a Session that holds a word
+ * @typedef {{ kind: "session" | "knowledge", id: string, project: string, live: number, tracked: number, held: number }} HeldText a text that holds `held` of the words, and its owner
  * @typedef {{ project: string, path: string, last: string, failed: number, sessions: string[] }} RankedFile a file changed in a range, its Sessions newest first
  */
 
@@ -17,9 +18,10 @@ const BROAD_CHANGE_FILES = 20;
 const LISTED_FILE_PREVIEW = 5;
 /** The path search reads at most 1,000 relations, so no end is counted past this. */
 const PATH_SEARCH_END = 1_001;
-/** How far the path search first counts two ends whose sizes it has to count. */
-const PATH_SEARCH_FIRST_COUNT = 16;
 const WEEK_SECONDS = 604_800;
+
+/** The projects a read over every project covers. */
+export const TRACKED = "(SELECT id FROM projects WHERE status = 'tracked')";
 
 /**
  * The one number a counting query answers.
@@ -28,8 +30,29 @@ const WEEK_SECONDS = 604_800;
  * @param {Array<string | number>} parameters
  * @returns {number}
  */
-function countOf(db, sql, ...parameters) {
+export function countOf(db, sql, ...parameters) {
   return Number(Object.values(db.prepare(sql).get(...parameters) ?? { n: 0 })[0]);
+}
+
+/** @type {WeakMap<DatabaseSync, { changes: number, found: Map<string, unknown> }>} */
+const counted = new WeakMap();
+
+/**
+ * What `count` finds, kept until something is written: several reads and shapes ask the same of one state of the store,
+ * and an answer may walk every Session.
+ * @template T
+ * @param {DatabaseSync} db
+ * @param {string} name
+ * @param {() => T} count
+ * @returns {T}
+ */
+export function oncePerState(db, name, count) {
+  const changes = countOf(db, "SELECT total_changes()");
+  const last = counted.get(db);
+  const found = last?.changes === changes ? last.found : new Map();
+  if (!found.has(name)) found.set(name, count());
+  counted.set(db, { changes, found });
+  return /** @type {T} */ (found.get(name));
 }
 
 /**
@@ -93,41 +116,23 @@ export function fileSessionsFacts(db, { projectId, path }) {
 }
 
 /**
- * What the path from a project to one of its files counts: the Sessions of the file, and those of the project as far as
- * they say which end is the lighter. With W the Sessions of the file and P those of the project,
- *   weighedSessions = min(W + 1, P, 1,001)        when the number W is kept, or below 16
- *   weighedSessions = 16 + min(W + 1, P, 1,001)   in two counts otherwise
- * The number is kept of a file nearly every Session spells in small letters and few Sessions of many files changed. For a
- * file of at most 1,000 Sessions: the search ends at its budget past them.
+ * What the path from a project to one of its files reads: the Sessions of the file, and the candidates of the project (its
+ * live Sessions and active Knowledge) as far as they say which end is the lighter: one past the rows of the file's end.
+ * For a file of at most 1,000 Sessions: the search ends at its budget past them.
  * @param {DatabaseSync} db
  * @param {{ projectId: string, path: string }} file
  * @returns {AnswerFacts}
  */
 export function graphPathFacts(db, file) {
   const facts = fileSessionsFacts(db, file);
-  if (facts.sessions === 0) return { ...facts, weighings: 0, weighedSessions: 0 };
-  const { live, narrow, broad } = /** @type {AnswerFacts} */ (
-    /** @type {unknown} */ (
-      db
-        .prepare(
-          `SELECT COUNT(*) AS live, COUNT(*) FILTER (WHERE lists AND NOT many) AS narrow,
-                  COUNT(*) FILTER (WHERE lists AND many) AS broad
-             FROM (SELECT json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES} AS many,
-                          EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file
-                                   WHERE lower(file.value) = lower(?2)) AS lists
-                     FROM sessions s WHERE s.project_id = ?1 AND s.voided_at IS NULL)`,
-        )
-        .get(file.projectId, file.path)
-    )
+  if (facts.sessions === 0) return { ...facts, weighedCandidates: 0 };
+  const candidates = countOf(
+    db,
+    `SELECT (SELECT COUNT(*) FROM sessions WHERE project_id = ?1 AND voided_at IS NULL)
+          + (SELECT COUNT(*) FROM knowledge WHERE project_id = ?1 AND status = 'active')`,
+    file.projectId,
   );
-  const isKept =
-    file.path === file.path.toLowerCase() &&
-    facts.otherSpellings <= Math.floor(Math.min(narrow, PATH_SEARCH_END) / 32) &&
-    broad < PATH_SEARCH_FIRST_COUNT;
-  const enough = Math.min(facts.sessions + 1, live, PATH_SEARCH_END);
-  return isKept || facts.sessions < PATH_SEARCH_FIRST_COUNT
-    ? { ...facts, weighings: 1, weighedSessions: enough }
-    : { ...facts, weighings: 2, weighedSessions: PATH_SEARCH_FIRST_COUNT + enough };
+  return { ...facts, weighedCandidates: Math.min(facts.sessions + 1, candidates, PATH_SEARCH_END) };
 }
 
 /**
@@ -274,6 +279,7 @@ export function hotspotFacts(db, { from, to, limit }) {
     files: files.length,
     projects: countOf(db, "SELECT COUNT(*) FROM projects WHERE status = 'tracked'"),
     listedFiles: listed.length,
+    listedChanges: listed.reduce((sum, { sessions }) => sum + sessions.length, 0),
     rankChanges,
     previews: previews.length,
     shortFiles: listed.filter(({ sessions }) => sessions.length < LISTED_FILE_PREVIEW).length,
@@ -374,36 +380,68 @@ export function relatedWorkFacts(db, { sessionId }) {
 }
 
 /**
- * What a recall ranks: the texts (a Session's title and summary, a Knowledge's title and body) that hold one of the
- * words, how many hold each word, and the Knowledge among them with its feedback. The words of a measured recall occur
- * in no other text of the synthetic data; one that did would break the equality of the rows read with these facts.
+ * Every text (a Session's title and summary, a Knowledge's title and body) with its owner, and the texts by the words
+ * they hold. A word is a run of letters and digits.
+ * @param {DatabaseSync} db
+ * @returns {{ texts: Array<Omit<HeldText, "held">>, byWord: Map<string, number[]> }}
+ */
+function textsByWord(db) {
+  /** @type {Array<Omit<HeldText, "held">>} */
+  const texts = [];
+  /** @type {Map<string, number[]>} */
+  const byWord = new Map();
+  const owners = db
+    .prepare(
+      `SELECT 'session' AS kind, id, project_id AS project, voided_at IS NULL AS live,
+              project_id IN ${TRACKED} AS tracked, title AS a, summary AS b FROM sessions
+       UNION ALL
+       SELECT 'knowledge', id, project_id, status = 'active', project_id IN ${TRACKED}, title, body FROM knowledge`,
+    )
+    .iterate();
+  for (const { a, b, ...owner } of owners)
+    for (const text of [a, b]) {
+      for (const word of new Set(
+        String(text)
+          .toLowerCase()
+          .split(/[^a-z0-9]+/),
+      )) {
+        const holding = byWord.get(word);
+        if (holding) holding.push(texts.length);
+        else byWord.set(word, [texts.length]);
+      }
+      texts.push(/** @type {Omit<HeldText, "held">} */ (owner));
+    }
+  return { texts, byWord };
+}
+
+/**
+ * The texts that hold one of the words, and how many of the words each holds.
+ * @param {DatabaseSync} db
+ * @param {string[]} words
+ * @returns {HeldText[]}
+ */
+export function heldTexts(db, words) {
+  const { texts, byWord } = oncePerState(db, "texts by word", () => textsByWord(db));
+  /** @type {Map<number, number>} */
+  const held = new Map();
+  for (const word of words)
+    for (const text of byWord.get(word.toLowerCase()) ?? []) held.set(text, (held.get(text) ?? 0) + 1);
+  return [...held].map(([text, count]) => ({ ...texts[text], held: count }));
+}
+
+/**
+ * What a recall ranks: the texts that hold one of the words, how many hold each word, and the Knowledge among them with
+ * its feedback. The words of a measured recall occur in no other text of the synthetic data; one that did would break
+ * the equality of the rows read with these facts.
  * @param {DatabaseSync} db
  * @param {{ words: string[] }} query
  * @returns {AnswerFacts}
  */
 export function recallFacts(db, { words }) {
-  const lowered = words.map((word) => word.toLowerCase());
-  const holds = (/** @type {string} */ text) =>
-    lowered.filter((word) =>
-      text
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .includes(word),
-    ).length;
-  const textsOf = (/** @type {string} */ sql) =>
-    /** @type {Array<{ id: string, project: string, a: string, b: string }>} */ (
-      /** @type {unknown} */ (db.prepare(sql).all())
-    ).flatMap(({ id, project, a, b }) =>
-      [holds(a), holds(b)].filter((held) => held > 0).map((held) => ({ id, project, held })),
-    );
-  const tracked = "project_id IN (SELECT id FROM projects WHERE status = 'tracked')";
-  const sessionTexts = textsOf(
-    `SELECT id, project_id AS project, title AS a, summary AS b FROM sessions WHERE voided_at IS NULL AND ${tracked}`,
+  const texts = heldTexts(db, words).filter(({ live, tracked }) => live && tracked);
+  const [sessionTexts, knowledgeTexts] = ["session", "knowledge"].map((kind) =>
+    texts.filter((text) => text.kind === kind),
   );
-  const knowledgeTexts = textsOf(
-    `SELECT id, project_id AS project, title AS a, body AS b FROM knowledge WHERE status = 'active' AND ${tracked}`,
-  );
-  const texts = [...sessionTexts, ...knowledgeTexts];
   const knowledge = [...new Set(knowledgeTexts.map(({ id }) => id))];
   const wordMatches = texts.reduce((sum, { held }) => sum + held, 0);
   // One word is matched by the ranking itself; only several words are listed one by one, to say which text holds which.
@@ -411,8 +449,6 @@ export function recallFacts(db, { words }) {
   return {
     sessionTexts: sessionTexts.length,
     knowledgeTexts: knowledgeTexts.length,
-    wordMatches,
-    words: words.length,
     listedMatches: listed ? wordMatches : 0,
     listedWords: listed ? words.length : 0,
     knowledge: knowledge.length,
@@ -421,22 +457,39 @@ export function recallFacts(db, { words }) {
 }
 
 /**
- * The feedback of a list of Knowledge: what still counts, what a person withdrew, and how many Knowledge have any that
- * counts.
+ * The pending items new work is compared with by their text, before the Session that left each is read: those of a voided
+ * Session too, though no answer shows them.
+ * @param {DatabaseSync} db
+ * @param {string} projectId
+ * @returns {number}
+ */
+export const comparedItems = (db, projectId) =>
+  countOf(db, "SELECT COUNT(*) FROM outstanding_items WHERE project_id = ? AND status = 'pending'", projectId);
+
+/**
+ * The feedback of a list of Knowledge by who gave it: a Session, live or voided, or a person; what a person withdrew; and
+ * how many Knowledge have any. A contradiction of a voided Session, few in this data, counts as a contradiction.
  * @param {DatabaseSync} db
  * @param {string[]} ids
  * @returns {AnswerFacts}
  */
-function feedbackFacts(db, ids) {
+export function feedbackFacts(db, ids) {
   return /** @type {AnswerFacts} */ (
     /** @type {unknown} */ (
       db
         .prepare(
-          `SELECT COUNT(*) FILTER (WHERE reversed_at IS NULL) AS feedback,
-                  COUNT(*) FILTER (WHERE reversed_at IS NULL AND kind = 'contradicted') AS contradictions,
-                  COUNT(*) FILTER (WHERE reversed_at IS NOT NULL) AS withdrawnFeedback,
-                  COUNT(DISTINCT knowledge_id) FILTER (WHERE reversed_at IS NULL) AS knowledgeWithFeedback
-             FROM knowledge_feedback WHERE knowledge_id IN (SELECT value FROM json_each(?))`,
+          `WITH report AS (
+             SELECT f.knowledge_id, f.reversed_at IS NOT NULL AS withdrawn, f.kind = 'contradicted' AS against,
+                    f.session_id IS NULL AS person, s.voided_at IS NOT NULL AS voided
+               FROM knowledge_feedback f LEFT JOIN sessions s ON s.id = f.session_id
+              WHERE f.knowledge_id IN (SELECT value FROM json_each(?)))
+           SELECT COUNT(*) FILTER (WHERE NOT withdrawn AND NOT against AND NOT person AND NOT voided) AS sessionConfirmations,
+                  COUNT(*) FILTER (WHERE NOT withdrawn AND NOT against AND person) AS personConfirmations,
+                  COUNT(*) FILTER (WHERE NOT withdrawn AND NOT against AND voided) AS voidedConfirmations,
+                  COUNT(*) FILTER (WHERE NOT withdrawn AND against) AS contradictions,
+                  COUNT(*) FILTER (WHERE withdrawn) AS withdrawnFeedback,
+                  COUNT(DISTINCT knowledge_id) AS knowledgeWithFeedback
+             FROM report`,
         )
         .get(JSON.stringify(ids))
     )

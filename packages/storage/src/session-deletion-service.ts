@@ -5,13 +5,15 @@ import { shrinkReviewBases } from "./knowledge-page-progress.js";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
-import { finishDeletion } from "./projector/maintenance.js";
+import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
+import { dropMarkedSource } from "./knowledge-page-source-marks.js";
+import { forgetSeenSession } from "./knowledge-feedback.js";
 
 export type SessionDeletionErrorCode =
   | "session_not_found"
@@ -89,20 +91,20 @@ export class SessionDeletionService {
 
   public deleteSession(sessionId: string): DeleteSessionResult {
     this.assertDeletable(sessionId);
-    if (this.databasePath === ":memory:") {
-      throw new SessionDeletionError("session_backup_failed");
-    }
+    return deletePermanently(this.db, this.projections, () => this.removeSession(sessionId));
+  }
 
+  private removeSession(sessionId: string): Omit<DeleteSessionResult, "fileRewritten"> {
     const backup = {
       kind: "session_deletion" as const,
       options: this.backupOptions,
       failed: () => new SessionDeletionError("session_backup_failed"),
     };
-    let result: Omit<DeleteSessionResult, "fileRewritten">;
     try {
-      result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
+      return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const session = this.assertDeletable(sessionId);
         const backupFileName = backUp();
+        if (!backupFileName) throw new SessionDeletionError("session_backup_failed");
         const counts = makeDeletionCounts(this.db, sessionId);
         // Read before the items go: these are the requests this Session's items are leaving.
         const shrunk = ITEM_REQUEST_KINDS.map((kind) => ({
@@ -115,19 +117,14 @@ export class SessionDeletionService {
           .run(sessionId);
         this.db.prepare("DELETE FROM void_audit WHERE session_id = ?").run(sessionId);
         // Clear references that keep their rows here, not through ON DELETE SET NULL: inside an FK action SQLite
-        // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete. A confirmation
-        // time goes with its Session: kept alone it would read as a manual confirmation (as in migration 61).
-        this.db
-          .prepare(
-            `UPDATE knowledge SET last_confirmed_session_id = NULL, last_confirmed_at = NULL
-             WHERE last_confirmed_session_id = ?`,
-          )
-          .run(sessionId);
+        // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete.
         this.db.prepare("UPDATE knowledge SET session_id = NULL WHERE session_id = ?").run(sessionId);
         this.db.prepare("UPDATE knowledge_candidates SET session_id = NULL WHERE session_id = ?").run(sessionId);
         this.db
           .prepare("UPDATE knowledge_pages SET checked_through_session_id = NULL WHERE checked_through_session_id = ?")
           .run(sessionId);
+        // A deleted Session leaves no mark behind; the citation itself stays in the page.
+        dropMarkedSource(this.db, sessionId);
         this.db
           .prepare("DELETE FROM agent_review_request_items WHERE source_session_id = ? AND item_kind = 'decision'")
           .run(sessionId);
@@ -137,6 +134,7 @@ export class SessionDeletionService {
         shrinkReviewBases(this.db, session.project_id, sessionId);
         // Everything else cascades with the Session row.
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+        forgetSeenSession(this.db, session.project_id, sessionId);
 
         const deletedAt = nowIso();
         for (const { kind, requestId } of shrunk) if (requestId) this.settleRequest[kind](requestId, deletedAt);
@@ -168,8 +166,6 @@ export class SessionDeletionService {
       }
       throw new SessionDeletionError("session_delete_failed");
     }
-
-    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */

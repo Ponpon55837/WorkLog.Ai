@@ -238,6 +238,7 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
     row.candidate_count = 1;
   }
   if (table === "knowledge_candidates") row.overlaps_json = null;
+  if (table === "knowledge_feedback") row.seen_json = null;
   if (table === "session_decisions") {
     row.position = 0;
   }

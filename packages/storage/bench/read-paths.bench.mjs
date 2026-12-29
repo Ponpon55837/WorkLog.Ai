@@ -13,6 +13,8 @@ import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { historyProblem } from "./lib/ledger-history.mjs";
 import { workClock } from "./lib/work-gates.mjs";
+import { observeCallSites } from "./lib/call-site-observer.mjs";
+import { observationProblems, readCallSiteLists } from "./lib/call-site-lists.mjs";
 import { projectionSettler } from "./lib/settle-projections.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
@@ -475,9 +477,16 @@ function seedKnowledgePages(targetStore, project) {
     for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
       sectionsCheckedAtSave(databasePath, String(id));
     }
+    // Every section cites this Session, so naming it in each section's marks leaves every section to check, without
+    // writing a row of the shared seed.
     database
-      .prepare("UPDATE knowledge_pages SET sourced_through = ? WHERE project_id = ?")
-      .run("2025-09-01T00:00:00.000Z", project.id);
+      .prepare(
+        `UPDATE knowledge_pages SET source_marks_json =
+           (SELECT json_group_array(json_object('k', json_extract(value, '$.k'), 'stale', json_array(?)))
+            FROM json_each(source_marks_json))
+         WHERE project_id = ?`,
+      )
+      .run(source.id, project.id);
   } finally {
     database.close();
   }
@@ -1696,6 +1705,8 @@ try {
       changedFiles: [`src/area-${index}/index.ts`],
       verification: { status: "passed" },
     });
+  // Without its projections the review lists no Knowledge put in doubt by later work.
+  settleProjections(knowledgeReviewStore);
   const seededReview = knowledgeReviewStore.requestAgentReview({
     projectRoot: knowledgeReviewRoot,
     idempotencyKey: "bench-review-knowledge-seed",
@@ -1728,7 +1739,7 @@ try {
     });
     const item =
       result.outcome === "knowledge" ? result.items.find((entry) => entry.title.includes("recent wide")) : undefined;
-    if (!item || item.stalenessUnchecked || item.possiblyStale?.appliesToBreadth?.sessions !== 200)
+    if (!item || result.completeness || item.possiblyStale?.appliesToBreadth?.sessions !== 200)
       throw new Error("The breadth of a recently recorded Knowledge must be measured over the newest 200 Sessions.");
     return result;
   };
@@ -1742,6 +1753,15 @@ try {
     if (result.completeness.state !== "complete") throw new Error("Hotspots were measured on an index not current.");
     return result;
   };
+  const dailyRoot = join(root, "daily");
+  mkdirSync(dailyRoot);
+  // It needs the built packages, which a copy of this directory does not have when it only asks for its history.
+  const { dailyCases } = await import("./lib/daily-cases.mjs");
+  const daily = dailyCases({
+    open: () => openStore(join(root, "daily.sqlite")),
+    projectRoot: dailyRoot,
+    settle: settleProjections,
+  });
   let memberQuery;
   let memberCursor;
   const cases = {
@@ -1791,7 +1811,7 @@ try {
       return result;
     },
     "getAttention (mixed sources)": () => {
-      const result = benchStore.getAttention({ page: 1, pageSize: 20 });
+      const result = benchStore.getAttention({ limit: 20 });
       if (
         result.outcome !== "attention" ||
         !result.items.length ||
@@ -1807,8 +1827,8 @@ try {
         kind: "knowledge",
       });
       const [group] = result.outcome === "attention" ? result.groups : [];
-      if (!group || group.state !== "complete" || group.examined !== 600 || !result.items.length)
-        throw new Error("Attention must examine all 600 Knowledge records and find some in doubt.");
+      if (group?.state !== "complete" || !result.items.length)
+        throw new Error("Attention must tell of all 600 Knowledge records and find some in doubt.");
       return result;
     },
     "getSessionDetail (200 architecture nodes)": () => {
@@ -1977,6 +1997,7 @@ try {
       return result;
     },
     "listKnowledgePages (staleness)": () => benchStore.listKnowledgePages({}),
+    "listKnowledgePagesByCursor (all projects)": () => benchStore.listKnowledgePagesByCursor({}),
     "finalizeSession (knowledge page reminder)": finalizeWithKnowledgePageMaintenance,
     "MCP guarded finalize (schema check)": () =>
       benchStore.withCompatibleSchema(LATEST_SCHEMA_VERSION, finalizeWithKnowledgePageMaintenance),
@@ -2203,12 +2224,12 @@ try {
       const pattern = "a*".repeat(500);
       for (let entry = 0; entry < 30; entry += 1)
         for (let path = 0; path < 20; path += 1) appliesToStrength(pattern, "a".repeat(1_000), budget);
-      if (!budget.exhausted) throw new Error("A stored glob above the star bound is simulated and charged.");
+      if (!budget.exhausted) throw new Error("A stored glob above the wildcard bound is compared and charged.");
     },
     "appliesTo scan (16-star patterns until the match budget runs out)": () => {
       const budget = createAppliesToBudget();
       const matches = compileAppliesTo(`${`**${"a".repeat(62)}`.repeat(15)}**`);
-      for (let pair = 0; pair < 600 && !budget.exhausted; pair += 1) matches("a".repeat(1_000), budget);
+      for (let pair = 0; pair < 2_000 && !budget.exhausted; pair += 1) matches("a".repeat(1_000), budget);
       if (!budget.exhausted) throw new Error("The scan must stop at its match budget.");
     },
     "appliesTo scan (near-miss literal runs, 2,000 rows x 30 x 20 paths)": () => {
@@ -2311,7 +2332,7 @@ try {
     "knowledgeToReview (200 candidates, 5,000 later Sessions)": () => {
       const result = findKnowledgeToReview(worstTextDatabase, worstText.focus);
       if (result.hints.length !== 0 || result.truncated)
-        throw new Error("The one-pass review check must decide every candidate within its budget.");
+        throw new Error("Knowledge that an earlier Session put in doubt must not be listed.");
       return result;
     },
     "unreportedKnowledge (5,000 reads x 50 Knowledge, one client)": () => {
@@ -2322,19 +2343,17 @@ try {
     },
     "scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions)": () => {
       const { projectId, project } = worstText.focus;
-      const result = scanAppliesToBreadth(
-        worstTextDatabase,
-        projectId,
-        [project],
-        ["src/other/**", "src/shared/lease.ts"],
-      );
+      const result = scanAppliesToBreadth(worstTextDatabase, projectId, project, [
+        "src/other/**",
+        "src/shared/lease.ts",
+      ]);
       if (result.unchecked || result.breadth?.sessions !== 200 || result.breadth.truncated !== true)
         throw new Error("The breadth scan must read exactly the newest 200 focused Sessions and say it was cut.");
       return result;
     },
     "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)": () => {
       const result = worstText.store.searchKnowledge({ projectRoot: worstText.root, kind: "decision" });
-      if (result.outcome !== "knowledge" || result.items.length !== 1 || result.items[0].stalenessUnchecked)
+      if (result.outcome !== "knowledge" || result.items.length !== 1 || result.completeness)
         throw new Error("The staleness check must finish on legitimate history.");
       return result;
     },
@@ -2344,16 +2363,16 @@ try {
       if (
         result.outcome !== "knowledge" ||
         result.items.length !== 20 ||
-        result.items.some((item) => item.stalenessUnchecked) ||
-        !result.items.some((item) => item.possiblyStale || item.broadChangesSince)
+        result.completeness !== undefined ||
+        result.items.some((item) => item.possiblyStale)
       )
-        throw new Error("The indexed staleness check must finish on distinct-path history.");
+        throw new Error("Sessions of 50 files count for no Knowledge, and the answer must be whole.");
       return result;
     },
     "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": () => {
       const result = distinctPaths.store.searchKnowledge({ projectRoot: distinctPaths.starRoot, pageSize: 20 });
       if (result.outcome !== "knowledge" || result.items.length === 0)
-        throw new Error("A 15-star glob tested against every long path must be answered or marked unchecked.");
+        throw new Error("A 15-star glob tested against every long path must be answered.");
       return result;
     },
     "summarizeAgentReads (5,000 rows)": () => {
@@ -2377,6 +2396,15 @@ try {
         throw new Error("The finalize with no Knowledge waiting must return related items and no Knowledge to review.");
       return result;
     },
+    // The last case of these stores: the page it asks for would change what the cases before it read.
+    "getKnowledgePageContext (never written, read on)": () => {
+      const page = { projectRoot: betaRoot, slug: "architecture" };
+      const first = benchStore.getKnowledgePageContext(page);
+      const next = benchStore.getKnowledgePageContext({ ...page, cursor: first.reviewToken });
+      if (!next.sessions?.length) throw new Error(`The read on must return older Sessions, not ${next.outcome}.`);
+      return next;
+    },
+    ...daily.cases,
   };
 
   const projectDataBundle = benchStore.exportProjectData({ type: "all" });
@@ -2532,18 +2560,20 @@ try {
   const coldStartHeavyCases = coldStartBaseUrl ? makeHeavyCases(coldStartBaseUrl, false) : {};
   const heavyRuns = 10;
   // A read answers from the projections of its store: each case finds them current, as after a sweep that has had time.
-  const storeOfCase = (name) =>
-    name.startsWith("knowledgeToReview")
-      ? worstText.store
-      : name.startsWith("weighted")
-        ? weightedStore
-        : name.includes("backlog")
-          ? backlogStore
-          : name.includes("Thread")
-            ? threadStore
-            : benchStore;
+  const caseStores = [
+    benchStore,
+    backlogStore,
+    threadStore,
+    weightedStore,
+    knowledgeReviewStore,
+    worstText.store,
+    distinctPaths.store,
+    attentionKnowledge.store,
+  ];
+  const settleCaseStores = () => caseStores.forEach(settleProjections);
   const beforeEachRun = {
-    ...Object.fromEntries(Object.keys(cases).map((name) => [name, () => settleProjections(storeOfCase(name))])),
+    ...Object.fromEntries(Object.keys(cases).map((name) => [name, settleCaseStores])),
+    ...Object.fromEntries(Object.keys(daily.cases).map((name) => [name, daily.before])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": () => {
@@ -2553,6 +2583,10 @@ try {
     "first read after 5,000 dirty documents": () => {
       settleProjections(reindexStore);
       markSessionsDirty();
+    },
+    "getKnowledgePageContext (never written, read on)": () => {
+      benchStore.requestKnowledgePageUpdate({ projectRoot: betaRoot, slug: "architecture" });
+      settleProjections(benchStore);
     },
     "getMcpRuntimeStatus (286 expired leases)": seedExpiredLeases,
     "registerMcpProcess (286 expired leases)": seedExpiredLeases,
@@ -2566,6 +2600,7 @@ try {
   // documents clears them. `--verify-cold` does
   // not compare them from a new instance (their cold value is still measured).
   const consumesItsData = new Set([
+    ...Object.keys(daily.cases),
     "finalizeSession (related pending reminder)",
     "finalizeSession (changed files, Knowledge review)",
     "finalizeSession (changed files, no Knowledge waiting)",
@@ -2622,6 +2657,9 @@ try {
     const { CONNECTION_IDENTITY_SQL } = await import(
       pathToFileURL(join(benchRoot, "packages", "storage", "dist", "data-revision-cache.js")).href
     );
+    const { contextHash } = await import(
+      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "projector", "knowledge-waiting.js")).href
+    );
     // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
     // case runs under --case too, so the selected one measures what the full run measures (measureWork).
     // What a result or the seed must not see: the fixture's root, whose name is random and whose padding follows the
@@ -2631,12 +2669,23 @@ try {
       [root, "<root>"],
       [fixtureDirectory, "<fixture>"],
     ];
-    const fixture = fixtureHash(root, placeholders);
+    const fixture = fixtureHash(root, placeholders, contextHash);
     console.log(`(fixture) ${fixture}`);
+    const sitesPath = valueOf("sites");
+    // The scan needs the TypeScript compiler, which a copy of this directory runs without.
+    const callSites =
+      (checkMode || sitesPath) && repositoryRoot === benchRoot
+        ? observeCallSites({
+            scan: (await import("./lib/call-sites.mjs")).scanCallSites(),
+            entries: WorkIntelligenceStore,
+          })
+        : undefined;
     const caseOptions = (name, run) => ({
       run,
       before: beforeEachRun[name],
-      probe: withProcessReadProbe,
+      probe: callSites
+        ? (measuredRun) => withProcessReadProbe(() => callSites.watch(DatabaseSync.prototype, measuredRun))
+        : withProcessReadProbe,
       connectionMark,
       setAppliesToBudgetProbe,
       clearAppliesToCaches,
@@ -2679,6 +2728,13 @@ try {
       for (const [name, executions, connections] of identityReads)
         console.log(`  identity ${executions} of ${connections} new connection(s): ${name}`);
       if (differing.length > 0) process.exitCode = 1;
+    }
+    if (callSites && sitesPath) writeFileSync(sitesPath, `${JSON.stringify(callSites.observed(), null, 2)}\n`);
+    if (callSites && checkMode && !benchmarkCaseFilter) {
+      const problems = observationProblems("work", callSites.observed(), readCallSiteLists());
+      for (const problem of problems) console.error(`FAIL ${problem}`);
+      if (problems.length > 0) process.exitCode = 1;
+      else console.log("Call-site check passed.");
     }
     const emitPath = valueOf("emit");
     if (emitPath) writeFileSync(emitPath, `${JSON.stringify({ fixture, cases: measured }, null, 2)}\n`);

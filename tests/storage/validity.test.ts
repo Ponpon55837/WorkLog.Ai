@@ -7,7 +7,6 @@ import {
   STARTED_BEFORE_SQL,
   effectiveStart,
   isLiveDecision,
-  isLiveFeedback,
   isLiveLink,
 } from "../../packages/storage/src/query/validity.js";
 
@@ -18,11 +17,6 @@ const DEFINITIONS = [
     column: "retired_at",
     sql: LIVE_DECISION_SQL,
     live: (value: unknown) => isLiveDecision({ retired_at: value as never }),
-  },
-  {
-    column: "reversed_at",
-    sql: LIVE_FEEDBACK_SQL,
-    live: (value: unknown) => isLiveFeedback({ reversed_at: value as never }),
   },
   { column: "removed_at", sql: LIVE_LINK_SQL, live: (value: unknown) => isLiveLink({ removed_at: value as never }) },
 ] as const;
@@ -39,6 +33,26 @@ describe("kept-state definitions", () => {
       ).map((row) => row.id);
       expect(liveIds).toEqual(STATES.flatMap((state, index) => (live(state) ? [index] : [])));
       expect(live(undefined)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("a valid report", () => {
+  it("is one that is not withdrawn and whose Session is stored and not voided; a person's needs no Session", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE reports (id TEXT, session_id TEXT, reversed_at TEXT)");
+      db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, voided_at TEXT)");
+      db.exec("INSERT INTO sessions VALUES ('live', NULL), ('voided', '2031-01-01T00:00:00.000Z')");
+      db.exec(`INSERT INTO reports VALUES ('person', NULL, NULL), ('withdrawn-person', NULL, '2031-01-01T00:00:00.000Z'),
+        ('live', 'live', NULL), ('voided', 'voided', NULL), ('gone', 'deleted', NULL),
+        ('withdrawn', 'live', '2031-01-01T00:00:00.000Z')`);
+      expect(db.prepare(`SELECT id FROM reports r WHERE ${LIVE_FEEDBACK_SQL("r")} ORDER BY id`).all()).toEqual([
+        { id: "live" },
+        { id: "person" },
+      ]);
     } finally {
       db.close();
     }

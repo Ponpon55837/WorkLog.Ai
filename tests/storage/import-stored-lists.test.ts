@@ -11,6 +11,7 @@ import {
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -557,13 +558,14 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("M-1 (round 7): refuses on the first import a value that redaction lengthens past 2,000,000 characters", () => {
-    // Red team round 6 counterexample one: 1,998,000 characters are within the file's bound, redaction makes them
-    // 8,214,000, and the old import stored them and then refused its own export. A non-empty database stays as it was.
-    const value = 'cookie:="'.repeat(222_000);
-    expect(value).toHaveLength(1_998_000);
-    const { bundle } = source();
-    for (const path of IMPORT_PATHS) {
+  it.each(IMPORT_PATHS)(
+    "M-1 (round 7): refuses on the first import a value that redaction lengthens past 2,000,000 characters (%s)",
+    (path) => {
+      // Red team round 6 counterexample one: 1,998,000 characters are within the file's bound, redaction makes them
+      // 8,214,000, and the old import stored them and then refused its own export. A non-empty database stays as it was.
+      const value = 'cookie:="'.repeat(222_000);
+      expect(value).toHaveLength(1_998_000);
+      const { bundle } = source();
       const { store, db } = open();
       importThrough(path, store, bundle);
       const revision = store.getChangeToken().dataRevision;
@@ -571,14 +573,14 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
         (db.prepare("SELECT COUNT(*) AS n FROM project_data_import_audits").get() as { n: number }).n;
       const auditsBefore = audits();
       const changed = withValue(withValue(bundle, "sessions", "summary", value), "sessions", "title", "Changed title");
-      expect(() => importThrough(path, store, changed), path).toThrow(
+      expect(() => importThrough(path, store, changed)).toThrow(
         /tables\.sessions\[0\]\.summary 超過每個值 2,000,000 字元/,
       );
-      expect(store.getChangeToken().dataRevision, path).toBe(revision);
-      expect(audits(), path).toBe(auditsBefore);
-      expect(storedText(db, "sessions", "title"), path).toBe("Synthetic lease change");
-    }
-  });
+      expect(store.getChangeToken().dataRevision).toBe(revision);
+      expect(audits()).toBe(auditsBefore);
+      expect(storedText(db, "sessions", "title")).toBe("Synthetic lease change");
+    },
+  );
 
   it("M-1 (round 7): refuses on the first import a report presentation that redaction makes invalid", () => {
     // Red team round 6 counterexample two: a 297-character override title (the state allows 300) with a credential URL
@@ -609,13 +611,63 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("L-1: keeps a changed-files list with a non-string entry as the file has it", () => {
+  it("refuses a Knowledge page whose sections no reader can use, and names the row", () => {
+    const { store: origin } = open();
+    const project = origin.addProject("Synthetic pages", ROOT);
+    origin.updateProject(project.id, { status: "tracked" });
+    const cited = origin.finalizeSession({
+      projectRoot: ROOT,
+      idempotencyKey: "cited",
+      title: "Synthetic",
+      summary: "Synthetic.",
+      verification: { status: "passed" },
+    });
+    if (cited.outcome !== "finalized") throw new Error(cited.outcome);
+    origin.requestKnowledgePageUpdate({ projectRoot: ROOT, slug: "architecture" });
+    const saved = origin.saveKnowledgePage({
+      projectRoot: ROOT,
+      slug: "architecture",
+      idempotencyKey: "page",
+      sections: [{ heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] }],
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+    const bundle = origin.exportProjectData({ type: "project", projectId: project.id });
+    const section = { heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] };
+    const refused = [
+      '{"heading":"Lamp"}',
+      "null",
+      "[null]",
+      JSON.stringify([{ ...section, content: 7 }]),
+      JSON.stringify([{ ...section, heading: undefined }]),
+      JSON.stringify([{ ...section, sourceSessionIds: cited.session.id }]),
+      JSON.stringify([{ ...section, sourceSessionIds: [null] }]),
+    ];
+    const taken = ["[]", JSON.stringify([{ ...section, content: "x".repeat(5_000) }])];
+    for (const table of ["knowledge_pages", "knowledge_page_versions"]) {
+      for (const path of IMPORT_PATHS) {
+        for (const text of refused) {
+          const { store, db } = open();
+          expect(() => importThrough(path, store, withValue(bundle, table, "sections_json", text)), text).toThrow(
+            new RegExp(`tables\\.${table}\\[0\\]\\.sections_json 不是有效的知識頁章節`),
+          );
+          expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge_pages").get(), text).toEqual({ n: 0 });
+        }
+        for (const text of taken) {
+          const { store, db } = open();
+          importThrough(path, store, withValue(bundle, table, "sections_json", text));
+          expect(storedText(db, table, "sections_json"), text).toBe(text);
+        }
+      }
+    }
+  });
+
+  it("L-1: keeps a changed-files list with a non-string entry, spelled as JSON.stringify writes it", () => {
     const { bundle } = source();
     const text = '[1e2, 1.0, 12345678901234567890, "src/a.ts"]';
     for (const path of IMPORT_PATHS) {
       const { store, db } = open();
       importThrough(path, store, withValue(bundle, "sessions", "changed_files_json", text));
-      expect(storedText(db, "sessions", "changed_files_json"), path).toBe(text);
+      expect(storedText(db, "sessions", "changed_files_json"), path).toBe('[100,1,12345678901234567000,"src/a.ts"]');
     }
   });
 
@@ -644,17 +696,17 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
   }, 120_000);
 
   it("stores a Session's changed files padded past their byte bound compactly, so the staleness check reads them", () => {
-    const { bundle, knowledgeId } = source();
+    const { bundle } = source();
     const file = withValue(bundle, "sessions", "changed_files_json", padded(["src/a.ts"], 1_500_000));
     for (const path of IMPORT_PATHS) {
       const { store, db } = open();
       importThrough(path, store, file);
       expect(spelling(storedText(db, "sessions", "changed_files_json")), path).toBe(spelling('["src/a.ts"]'));
       store.updateProject(store.listProjects()[0]!.id, { status: "tracked" });
+      buildProjections(store);
       const listed = store.searchKnowledge({ projectRoot: ROOT, limit: 10 });
-      if (listed.outcome !== "knowledge") throw new Error("Expected Knowledge.");
-      const item = listed.items.find((candidate) => candidate.id === knowledgeId)!;
-      expect(item.stalenessUnchecked, path).toBeUndefined();
+      expect(listed, path).toMatchObject({ outcome: "knowledge" });
+      expect(listed, path).not.toHaveProperty("completeness");
     }
   });
 

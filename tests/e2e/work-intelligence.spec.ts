@@ -1223,23 +1223,24 @@ test.describe("Work Intelligence browser regression", () => {
     const latestReleased = new Promise<void>((resolve) => {
       releaseLatest = resolve;
     });
-    let holdNext = false;
     let heldSeen: () => void = () => undefined;
     const latestHeld = new Promise<void>((resolve) => {
       heldSeen = resolve;
     });
-    await page.route(`**/api/knowledge-pages/${pageId}/versions`, async (route) => {
-      if (!holdNext) {
-        await route.continue();
-        return;
-      }
-      holdNext = false;
-      // Capture version 2 now and deliver it only after the editor was reopened on version 3.
-      const response = await route.fetch();
-      heldSeen();
-      await latestReleased;
-      await route.fulfill({ response });
-    });
+    // The editor alone asks for the one newest version; the open page behind it reads the whole list.
+    const newestOnly = (url: URL) =>
+      url.pathname === `/api/knowledge-pages/${pageId}/versions` && url.searchParams.get("limit") === "1";
+    await page.route(
+      newestOnly,
+      async (route) => {
+        // Capture version 2 now and deliver it only after the editor was reopened on version 3.
+        const response = await route.fetch();
+        heldSeen();
+        await latestReleased;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
 
     async function openEditor(): Promise<Locator> {
       const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E stale latest page" });
@@ -1257,13 +1258,7 @@ test.describe("Work Intelligence browser regression", () => {
     const firstEditor = await openEditor();
     await updateFromElsewhere(1, "Quay text v1.", "Tide text v2 from elsewhere.");
     await bodyOf(firstEditor, 0).fill("Quay text edited in the first session.");
-    // A saved conflict also refetches the open page; let that refetch finish so the held request is the editor's own.
-    const refetched = page.waitForResponse((response) =>
-      response.url().endsWith(`/api/knowledge-pages/${pageId}/versions`),
-    );
     await firstEditor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
-    await refetched;
-    holdNext = true;
     await firstEditor.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
     await latestHeld;
     await firstEditor.getByRole("button", { name: tt("common.cancel") }).click();
@@ -1283,7 +1278,9 @@ test.describe("Work Intelligence browser regression", () => {
     const secondEditor = page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
     await bodyOf(secondEditor, 1).fill("Tide text written in the reopened editor.");
 
+    const answered = page.waitForResponse((response) => newestOnly(new URL(response.url())));
     releaseLatest();
+    await answered;
     await page.waitForTimeout(300);
     await expect(secondEditor).not.toContainText(tt("knowledge.mergedOnVersion", { version: 2 }));
     await expect(bodyOf(secondEditor, 0)).toHaveValue("Quay text v3 from elsewhere.");
@@ -1324,7 +1321,8 @@ test.describe("Work Intelligence browser regression", () => {
       if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the handoff page to save.");
     });
 
-    await page.goto("/knowledge/pages");
+    // The notice counts the listed pages, and other specs leave requests in their projects.
+    await page.goto(`/knowledge/pages?project=${projectId}`);
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E handoff page" });
     // The notice is also absent before the answer; the row shows the answer has been drawn.
     await expect(row).toBeVisible();

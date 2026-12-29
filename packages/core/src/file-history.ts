@@ -72,7 +72,7 @@ export interface FileHistoryResult {
   project: { id: string; name: string };
   relation: "changed_files";
   files: FileHistoryEntry[];
-  knowledge: Array<{ type: "knowledge"; id: string; title: string }>;
+  knowledge: Array<{ type: "knowledge"; id: string; title: string; forked?: true }>;
   knowledgeOmitted?: number;
   /** Partial when the appliesTo scan left records unread; pending when the path tables may not hold every change. */
   completeness: Completeness;
@@ -89,5 +89,14 @@ export interface FileHistoryPageResult extends Page<FileHistorySessionDigest> {
   budgetTrimmed?: true;
 }
 
+/** Paths that name no file: a folder, or a pattern. Nothing is told of any path, so none of them reads as "0 Sessions". */
+export interface FileHistoryNotAFileResult {
+  outcome: "not_a_file";
+  reason: "folder_or_pattern";
+  paths: string[];
+  /** Present while the path tables may not hold every change. */
+  completeness?: Completeness;
+}
+
 export type FileHistoryQueryResult =
-  FileHistoryResult | FileHistoryPageResult | { outcome: "invalid_cursor"; reason: string };
+  FileHistoryResult | FileHistoryPageResult | FileHistoryNotAFileResult | { outcome: "invalid_cursor"; reason: string };

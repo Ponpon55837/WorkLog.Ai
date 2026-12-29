@@ -89,6 +89,11 @@ const INVALID_BUNDLES: Array<{ name: string; code: InvalidCase["code"]; change: 
     change: (copy) => Object.assign(copy.tables.sessions[0]!, { changed_files_json: "[not json" }),
   },
   {
+    name: "JSON column in another shape",
+    code: "invalid_input",
+    change: (copy) => Object.assign(copy.tables.sessions[0]!, { changed_files_json: "5" }),
+  },
+  {
     name: "relative project root",
     code: "invalid_input",
     change: (copy) => Object.assign(copy.tables.projects[0]!, { root_path: "relative/project" }),

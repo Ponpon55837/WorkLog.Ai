@@ -248,7 +248,12 @@ describe("context hints and the state of the path index", () => {
         ...values: unknown[]
       ) {
         const sql = this.sourceSQL;
-        if (db.isTransaction && (INDEXED.test(sql) || /\b(projection_state|search_documents)\b/.test(sql))) {
+        const ofPages = values.includes("knowledge_page_state");
+        if (
+          db.isTransaction &&
+          !ofPages &&
+          (INDEXED.test(sql) || /\b(projection_state|search_documents)\b/.test(sql))
+        ) {
           transactions.add(begun);
         }
         return original.apply(this, values);

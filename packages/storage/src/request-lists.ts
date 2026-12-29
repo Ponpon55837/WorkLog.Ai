@@ -15,10 +15,18 @@ import {
   type KeysetRequest,
   type KeysetSpec,
 } from "./query/keyset.js";
-import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import {
+  idListJson,
+  PROJECT_NAME_SQL,
+  TRACKED_PROJECT_IDS_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
+import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 
 /** The key of a request row: when it was requested and its `walk_seq` (migration 65). */
 export interface RequestKeyRow {
+  readonly id: string;
   readonly requested_at: string;
   readonly walk_seq: number;
 }
@@ -56,10 +64,11 @@ const BACKFILL_REQUESTS_BY_REQUESTED: KeysetSpec<RequestKeyRow> = {
 /**
  * Each request table's list: its spec, the columns its rows map from (`counted`: the Agent's read, the count of the
  * saved source Sessions in place of their JSON list, so no column grows with a request's period; read-budget.ts), its statuses, the index the list reads in key order (`(project_id, status,
- * requested_at DESC, walk_seq DESC)`) and the key index a read of one request seeks.
+ * requested_at DESC, walk_seq DESC)`), the key index a read of one request seeks, and its queue.
  */
 const REQUEST_LISTS = {
   report_synthesis_requests: {
+    queue: SYNTHESIS_REQUESTS,
     spec: SYNTHESIS_REQUESTS_BY_REQUESTED,
     columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
       r.calendar_json, r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
@@ -72,6 +81,7 @@ const REQUEST_LISTS = {
     key: "sqlite_autoindex_report_synthesis_requests_1",
   },
   metadata_backfill_requests: {
+    queue: BACKFILL_REQUESTS,
     spec: BACKFILL_REQUESTS_BY_REQUESTED,
     columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
       r.completed_at, r.failure_reason, r.source_session_ids_json, r.walk_seq`,
@@ -83,9 +93,6 @@ const REQUEST_LISTS = {
     key: "sqlite_autoindex_metadata_backfill_requests_1",
   },
 } as const;
-
-/** The statuses of a request an Agent still has to finish, both tables' (a context block lists only these). */
-export const OPEN_REQUEST_STATUSES = ["pending", "processing"] as const;
 
 /** What a request list reads: its project, status and request filters, and the checks on each row it finds. */
 export interface RequestListScope {
@@ -106,16 +113,38 @@ export interface RequestListScope {
   readonly checkFilter: Readonly<Record<string, CursorFilterValue>>;
 }
 
-type Partition = { readonly requestId: string } | { readonly projectId: string | null; readonly status: string };
+/** The requests of one stored status: with `stalled`, those still to be marked, or those that are not. */
+interface StoredStatus {
+  readonly status: string;
+  readonly stalled?: boolean;
+}
 
 /**
- * One page of a request table's list, newest request first. Known algorithm: keyset paging over a lazy k-way merge
- * (`runKeysetMerged`). Each partition is one seek of the list index in key order, one per (project, status) the filter
+ * Where the requests told as `status` are stored:
+ *
+ *   told(r) = failed if stalled(r), else stored(r)
+ *   { r | told(r) = s } = { r | stored(r) = s ∧ ¬stalled(r) } ∪ (s = failed ? { r | stalled(r) } : ∅)
+ *
+ * With none stalled each status is where it is stored.
+ */
+function storedAs(status: string, stalled: ReadonlySet<string>): StoredStatus[] {
+  if (stalled.size === 0) return [{ status }];
+  if (status === "processing") return [{ status, stalled: false }];
+  return status === "failed" ? [{ status }, { status: "processing", stalled: true }] : [{ status }];
+}
+
+type Partition = Partial<StoredStatus> & ({ readonly requestId: string } | { readonly projectId: string | null });
+
+/**
+ * One page of a request table's list, newest request first, as the list is once its stalled requests are marked
+ * (`asMarkedAt`), of one snapshot. Known algorithm: keyset paging over a lazy k-way merge (`runKeysetMerged`). Each
+ * partition is one seek of the list index in key order, one per (project, status) the filter
  * names: the project (with the requests of no project too for a context block) or,
  * unscoped, every tracked project and the requests of no project (an `all` scope); the status, the statuses given or
  * every status. Every other filter is a check on the row the seek found. A page reads its rows, its look-ahead row
  * and one head row per partition, and its budget cuts it as it is read: O(p log N + k) for p partitions, O(N + pages)
- * for the whole list. A read of one request seeks its key instead. The cursor is bound to every filter.
+ * for the whole list, and the processing rows passed over while some of them are still to be marked. A read of one
+ * request seeks its key instead. The cursor is bound to every filter.
  */
 export function readRequestPage<Row extends RequestKeyRow>(
   db: DatabaseSync,
@@ -123,16 +152,49 @@ export function readRequestPage<Row extends RequestKeyRow>(
   scope: RequestListScope,
   request: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
 ): KeysetPage<Row> | KeysetRefusal {
-  const list = REQUEST_LISTS[table];
-  const projects: Array<string | null> = !scope.projectId
+  return runReadTransaction(db, () => {
+    const marked = asMarkedAt(db, REQUEST_LISTS[table].queue, {
+      projectId: scope.withNoProject ? undefined : scope.projectId,
+    });
+    const { budget } = request;
+    const page = readMergedPage<Row>(db, table, scope, marked.stalled, {
+      ...request,
+      ...(budget ? { budget: { ...budget, weigh: (row: Row) => budget.weigh(marked.row(row)) } } : {}),
+    });
+    return "outcome" in page ? page : { ...page, items: page.items.map(marked.row) };
+  });
+}
+
+/** The partitions a list's filter names, each status where its requests are stored. */
+function partitionsOf(
+  db: DatabaseSync,
+  table: keyof typeof REQUEST_LISTS,
+  { projectId, withNoProject, status, statuses, requestId }: RequestListScope,
+  stalled: ReadonlySet<string>,
+): Partition[] {
+  if (requestId) {
+    return status ? storedAs(status, stalled).map((stored) => ({ requestId, ...stored })) : [{ requestId }];
+  }
+  const projects: Array<string | null> = !projectId
     ? [null, ...(db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id)]
-    : scope.withNoProject
-      ? [scope.projectId, null]
-      : [scope.projectId];
-  const statuses: readonly string[] = scope.statuses ?? (scope.status ? [scope.status] : list.statuses);
-  const partitions: Partition[] = scope.requestId
-    ? [{ requestId: scope.requestId }]
-    : projects.flatMap((projectId) => statuses.map((status) => ({ projectId, status })));
+    : withNoProject
+      ? [projectId, null]
+      : [projectId];
+  const told: readonly string[] = statuses ?? (status ? [status] : REQUEST_LISTS[table].statuses);
+  const stored = told.flatMap((one) => storedAs(one, stalled));
+  return projects.flatMap((project) => stored.map((one) => ({ projectId: project, ...one })));
+}
+
+/** The page of the rows as they are stored. */
+function readMergedPage<Row extends RequestKeyRow>(
+  db: DatabaseSync,
+  table: keyof typeof REQUEST_LISTS,
+  scope: RequestListScope,
+  stalled: ReadonlySet<string>,
+  request: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
+): KeysetPage<Row> | KeysetRefusal {
+  const list = REQUEST_LISTS[table];
+  const stalledIds = idListJson(stalled);
   const checks = scope.checks.map((check) => `AND ${check}`).join(" ");
   const filter = keysetFilterOf({
     projectId: scope.projectId,
@@ -142,28 +204,33 @@ export function readRequestPage<Row extends RequestKeyRow>(
     requestId: scope.requestId,
     ...scope.checkFilter,
   });
+  const partitions = partitionsOf(db, table, scope, stalled);
   return runKeysetMerged<Row, Partition>(db, list.spec, { ...request, filter }, partitions, (plan, partition) => {
     const select = `SELECT ${scope.counted ? list.counted : list.columns}, ${PROJECT_NAME_SQL("r")} AS project_name`;
+    const { status, stalled: ofStalled } = partition;
+    const told = [
+      ...(status === undefined ? [] : ["AND r.status = ?"]),
+      ...(ofStalled === undefined ? [] : [`AND r.id ${ofStalled ? "" : "NOT"} IN (SELECT value FROM json_each(?))`]),
+    ].join(" ");
+    const rest = {
+      sql: `${told} ${checks} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+      parameters: [
+        ...(status === undefined ? [] : [status]),
+        ...(ofStalled === undefined ? [] : [stalledIds]),
+        ...scope.checkParameters,
+        ...plan.whereParameters,
+      ],
+    };
     if ("requestId" in partition) {
       const project = scope.projectId ? "r.project_id = ?" : `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`;
       return {
-        sql: `${select} FROM ${throughIndex(list.key, "r")}
-              WHERE r.id = ? AND ${project} ${scope.status ? "AND r.status = ?" : ""} ${checks}
-              ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-        parameters: [
-          partition.requestId,
-          ...(scope.projectId ? [scope.projectId] : []),
-          ...(scope.status ? [scope.status] : []),
-          ...scope.checkParameters,
-          ...plan.whereParameters,
-        ],
+        sql: `${select} FROM ${throughIndex(list.key, "r")} WHERE r.id = ? AND ${project} ${rest.sql}`,
+        parameters: [partition.requestId, ...(scope.projectId ? [scope.projectId] : []), ...rest.parameters],
       };
     }
     return {
-      sql: `${select} FROM ${throughIndex(list.list, "r")}
-            WHERE r.project_id IS ? AND r.status = ? ${checks}
-            ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-      parameters: [partition.projectId, partition.status, ...scope.checkParameters, ...plan.whereParameters],
+      sql: `${select} FROM ${throughIndex(list.list, "r")} WHERE r.project_id IS ? ${rest.sql}`,
+      parameters: [partition.projectId, ...rest.parameters],
     };
   });
 }

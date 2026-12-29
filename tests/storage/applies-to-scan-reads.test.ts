@@ -14,7 +14,6 @@ import { capture, explain, type Captured } from "../helpers/query-plan.js";
 
 const ROOT = resolve("/wi-fixture/scan-reads");
 const HAS_LIST = /octet_length\((k\.)?applies_to_json\) <> 2/;
-const LOAD_BOUNDED = /CASE WHEN octet_length\((k\.)?applies_to_json\) >/;
 const directories: string[] = [];
 
 afterEach(() => {
@@ -58,9 +57,9 @@ function seeded(
 }
 
 /**
- * The appliesTo scans, as the store runs them: the in-doubt list behind attention, and finalize's look for any Knowledge
- * with a list before its hint. The hint, file history, recall and context (paths given or inferred from the task) find
- * their Knowledge by key and scan nothing.
+ * The appliesTo scan, as the store runs it: finalize's look for any Knowledge with a list before its hint. The hint, the
+ * in-doubt list behind attention, file history, recall and context (paths given or inferred from the task) find their
+ * Knowledge by key or by the stored later change and scan nothing.
  */
 function scans(store: WorkIntelligenceStore, db: DatabaseSync, projectId: string): Captured[] {
   const calls = capture(db, /applies_to_json/, () => {
@@ -89,11 +88,11 @@ function comparingValue(call: Captured): Captured {
 }
 
 describe("appliesTo scans test a stored list by its length", () => {
-  it("runs two scans whose plans are the ones the value comparison had", () => {
+  it("runs one scan whose plan is the one the value comparison had", () => {
     const { store, db, projectId } = seeded(1, 10);
     try {
       const found = scans(store, db, projectId);
-      expect(found).toHaveLength(2);
+      expect(found).toHaveLength(1);
       for (const call of found) expect(explain(db, call), call.sql).toBe(explain(db, comparingValue(call)));
     } finally {
       store.close();
@@ -109,22 +108,15 @@ describe("appliesTo scans test a stored list by its length", () => {
       const large = seeded(3, 3_200_000);
       const largeScans = scans(large.store, large.db, large.projectId);
       large.store.close();
-      expect(largeScans).toHaveLength(2);
+      expect(largeScans).toHaveLength(1);
       for (const [index, call] of largeScans.entries()) {
         const bySize = [coldReadBytes(small.path, smallScans[index]!), coldReadBytes(large.path, call)];
         const before = coldReadBytes(large.path, comparingValue(call));
         expect(bySize[1]!.rows, call.sql).toBe(before.rows);
-        if (!LOAD_BOUNDED.test(call.sql)) {
-          // The in-doubt list returns the stored list itself: the staleness check reads such a row, by design. rchar
-          // counts every read of the process, so two runs of the same plan can differ by a few bytes (CI measured 4 of
-          // 9.6 MB); one page is the tolerance.
-          expect(bySize[1]!.bytes, call.sql).toBeLessThanOrEqual(before.bytes + 4_096);
-          continue;
-        }
-        // Measured: the value comparison read 9.7 MB for three 3.2 MB rows; the length reads a few pages.
+        // The look ends at its first row: the value comparison reads that one of 3.2 MB, the length a few pages.
         expect(bySize[1]!.bytes, `${call.sql}\n${JSON.stringify(bySize)}`).toBeLessThan(64 * 1024);
         expect(Math.abs(bySize[1]!.bytes - bySize[0]!.bytes), call.sql).toBeLessThan(16 * 1024);
-        expect(before.bytes, call.sql).toBeGreaterThan(9 * 1024 * 1024);
+        expect(before.bytes, call.sql).toBeGreaterThan(3 * 1024 * 1024);
       }
     },
   );

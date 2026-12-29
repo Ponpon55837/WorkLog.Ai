@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import type { AttentionItem } from "../../packages/core/src/index.js";
+import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
@@ -52,22 +54,37 @@ describe("attention REST boundary", () => {
   it("validates scopes, bounds and unknown input before reading", async () => {
     const { baseUrl, store, project } = await setup();
     const read = vi.spyOn(store, "getAttention");
-    for (const query of ["kind=script", "page=0", "pageSize=51", "page=100001", "extra=secret"]) {
+    for (const query of ["kind=script", "limit=0", "limit=51", "cursor=", "page=2", "extra=secret"]) {
       const response = await fetch(`${baseUrl}/api/attention?${query}`);
       expect(response.status).toBe(400);
     }
     expect(read).not.toHaveBeenCalled();
-    const response = await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision&page=1&pageSize=10`);
+    const response = await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision&limit=10`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       outcome: "attention",
       total: 1,
       items: [{ kind: "decision", projectId: project.id }],
+      completeness: { state: "complete" },
     });
+    const refused = await fetch(`${baseUrl}/api/attention?cursor=fictional`);
+    expect(refused.status).toBe(200);
+    expect(await refused.json()).toMatchObject({ outcome: "invalid_cursor" });
     store.updateProject(project.id, { status: "paused" });
     const skipped = await fetch(`${baseUrl}/api/attention?projectId=${project.id}`);
     expect(await skipped.json()).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
   });
+  it("lists the first rows asked for, a number no list reaches included, and refuses them beside a page", async () => {
+    const { baseUrl, store } = await setup();
+    const read = vi.spyOn(store, "getAttention");
+    for (const query of ["rows=0", "rows=10001", "rows=1.5", "rows=5&limit=5", "rows=5&cursor=fictional"])
+      expect((await fetch(`${baseUrl}/api/attention?${query}`)).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
+    const all = await (await fetch(`${baseUrl}/api/attention?rows=10000`)).json();
+    expect(all).toMatchObject({ outcome: "attention", total: 1, items: [{ kind: "decision" }] });
+    expect(await (await fetch(`${baseUrl}/api/attention`)).json()).toEqual(all);
+  });
+
   it("keeps the shared origin boundary and masks unexpected aggregate errors", async () => {
     const { baseUrl, store } = await setup();
     const rejected = await fetch(`${baseUrl}/api/attention`, { headers: { origin: "https://untrusted.example" } });
@@ -81,9 +98,8 @@ describe("attention REST boundary", () => {
   });
   it("validates and commits Web display intents, enforcing source and preference CAS", async () => {
     const { baseUrl, store, project } = await setup();
-    const result = store.getAttention({ projectId: project.id, kind: "decision" });
-    if (result.outcome !== "attention") throw new Error("Missing fixture attention");
-    const item = result.items[0]!;
+    const { items } = attentionPage(store, { projectId: project.id, kind: "decision" });
+    const [item] = shownReminders(items) as [AttentionItem];
     const input = {
       projectId: project.id,
       kind: item.kind,
@@ -111,7 +127,7 @@ describe("attention REST boundary", () => {
     expect((await patch(input)).status).toBe(200);
     expect((await patch(input)).status).toBe(409);
     const visible = await (await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision`)).json();
-    expect(visible).toMatchObject({ total: 1, minimumTotal: 1, suppressedCount: 1, items: [] });
+    expect(visible).toMatchObject({ total: 0, suppressedCount: 1, items: [] });
     const hidden = await (
       await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision&view=suppressed`)
     ).json();

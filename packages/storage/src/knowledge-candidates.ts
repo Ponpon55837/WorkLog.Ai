@@ -49,6 +49,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { readCandidatePage } from "./knowledge-candidate-pages.js";
 import {
   type BacklogCounts,
@@ -66,13 +67,22 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { prepared } from "./prepared-statements.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
+import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import {
+  forFolder,
+  UNDER_LOCK,
+  writeAdmitted,
+  writeFor,
+  type Admission,
+  type OneProject,
+} from "./observation-stamp.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -84,17 +94,17 @@ const DECIDED_CANDIDATE_TITLES = {
 } as const;
 const EXISTING_KNOWLEDGE_CHAR_CAP = 12_000;
 const EXISTING_TITLE_LIMIT = 120;
-const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "archived", "rejected", "proposed"];
+const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
+  "active",
+  "forked",
+  "archived",
+  "rejected",
+  "proposed",
+];
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
-const CANDIDATE_REQUESTS: RequestQueue = {
-  table: "knowledge_candidate_requests",
-  from: throughIndex("idx_knowledge_candidate_requests_processing", "r"),
-  failureReason: "Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。",
-};
-const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
-const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
+const OPEN_SQL = openStatusSql("knowledge_candidate_requests");
 const CLOSED_REASON = "This request is already completed or cancelled.";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -106,8 +116,19 @@ interface RequestInfo {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult;
+  /** `decision` is that of the input's folder in the caller's transaction. */
+  recordKnowledge(input: RecordKnowledgeInput, decision: PolicyDecision): RecordKnowledgeResult;
 }
+
+type ContextRefusal = Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" }>;
+
+/** A claimed request with what its answer is made of, all of one snapshot. */
+type ClaimedRequest = {
+  request: KnowledgeCandidateRequest;
+  sources: { sessions: KnowledgeCandidateSourceSession[]; unlisted: number; unavailable: number };
+  known: ReturnType<typeof loadExistingKnowledge>;
+  proposed: ReturnType<typeof loadProposedKnowledge>;
+};
 
 type NextRequest = NonNullable<Extract<SubmitKnowledgeCandidatesResult, { candidates: unknown }>["next"]>;
 
@@ -132,7 +153,7 @@ type SourceSessionRow = {
   work_summary_json: string | null;
 };
 
-type TitleRow = { kind: KnowledgeKind; title: string };
+type TitleRow = { id: string; kind: KnowledgeKind; title: string };
 /** Where one status's titles live and the time its index orders them by (migrations 47 and 49). */
 interface TitleSource {
   index:
@@ -290,8 +311,18 @@ function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
   return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
+/** A candidate to decide, and the folder of the project that takes its Knowledge. */
+interface OpenedCandidate {
+  readonly candidate: KnowledgeCandidate;
+  readonly decision: Extract<PolicyDecision, { allowed: true }>;
+}
+
 function requestNotFound(requestId: string) {
   return { outcome: "not_found" as const, requestId, reason: "Knowledge candidate request does not exist." };
+}
+
+function noOpenRequest(requestId: string | undefined) {
+  return { outcome: "not_found" as const, requestId, reason: "No open Knowledge candidate request." };
 }
 
 const idFits = (id: string): boolean => serializedLength(id) <= AGENT_ID_WIDTH;
@@ -403,8 +434,14 @@ export function loadExistingKnowledge(
       ...loadTitles(db, projectId, DECIDED_CANDIDATE_TITLES, "rejected", EXISTING_KNOWLEDGE_LIMITS.rejected),
     },
   ] as const;
+  const forks = forkMarks(
+    db,
+    groups[0].rows.map(({ id }) => id),
+  );
   return {
-    entries: groups.flatMap(({ status, rows }) => rows.map((row) => toEntry(status, row))),
+    entries: groups.flatMap(({ status, rows }) =>
+      rows.map((row) => toEntry(status === "active" && forks.has(row.id) ? "forked" : status, row)),
+    ),
     omitted: groups.reduce((sum, { omitted }) => sum + omitted, 0),
   };
 }
@@ -486,7 +523,7 @@ function loadTitles(
 ): { rows: TitleRow[]; omitted: number } {
   const rows = db
     .prepare(
-      `SELECT t.kind, t.title FROM ${throughIndex(source.index, "t")} WHERE t.project_id = ? AND t.status = ?
+      `SELECT t.id, t.kind, t.title FROM ${throughIndex(source.index, "t")} WHERE t.project_id = ? AND t.status = ?
        ORDER BY t.${source.order} DESC, t.id DESC LIMIT ?`,
     )
     .all(projectId, status, limit) as TitleRow[];
@@ -524,7 +561,7 @@ const PROJECT_REQUESTS_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("idx_knowle
  * (`OP_SeekScan`). Cost: a seek per status and project, and the open requests.
  */
 function trackedOpenRequestsSql(given: boolean): string {
-  return `${REQUEST_COLUMNS} FROM json_each('["pending","processing","failed"]') open_status
+  return `${REQUEST_COLUMNS} FROM json_each('${JSON.stringify(OPEN_STATUSES.knowledge_candidate_requests)}') open_status
     CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
       AND r.status = open_status.value`;
 }
@@ -579,29 +616,26 @@ export class KnowledgeCandidateService {
       return skipped(decision);
     }
     const project = decision.project;
-    const write = (): RequestKnowledgeCandidatesResult => {
-      return runImmediateTransaction(this.db, () => {
-        this.recoverStale();
-        const open = this.openRequestOf(project.id);
-        if (open) {
-          return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
-        }
-        const created = this.createRequest(project.id, false);
-        if (!created) {
-          return {
-            outcome: "knowledge_candidates_not_needed",
-            reason: "這個專案沒有尚未整理的 Session。",
-          };
-        }
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): RequestKnowledgeCandidatesResult => {
+      this.recoverStale();
+      const open = this.openRequestOf(project.id);
+      if (open) {
+        return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
+      }
+      const created = this.createRequest(project.id, false);
+      if (!created) {
         return {
-          outcome: "knowledge_candidate_request",
-          duplicate: false,
-          request: created.request,
-          remaining: created.remaining,
+          outcome: "knowledge_candidates_not_needed",
+          reason: "這個專案沒有尚未整理的 Session。",
         };
-      });
-    };
-    return writeFor(this.db, decision, write);
+      }
+      return {
+        outcome: "knowledge_candidate_request",
+        duplicate: false,
+        request: created.request,
+        remaining: created.remaining,
+      };
+    });
   }
 
   /**
@@ -629,36 +663,21 @@ export class KnowledgeCandidateService {
         textMarks: { projectRoot: "projectRootTruncated" },
       });
     };
-    this.recoverStale();
-    let asked: PolicyDecision | undefined;
-    const request = this.resolveRequest(input, (decision) => (asked = decision));
-    if ("outcome" in request) {
-      return refuse(request);
-    }
-    if (!OPEN_STATUSES.includes(request.status)) {
-      return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
-    }
-    // Compare and set: another process may have closed the request since it was read above.
-    const claim = (): KnowledgeCandidateContextResult | undefined =>
-      runImmediateTransaction(this.db, () => {
-        const claimed = this.db
-          .prepare(
-            `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-             WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
-          )
-          .run(nowIso(), request.id);
-        if (Number(claimed.changes) > 0) return undefined;
-        const current = this.getRequest(request.id);
-        if (current) return { outcome: "request_not_open", request: toContextRequest(current), reason: CLOSED_REASON };
-        const { requestId, ...missing } = requestNotFound(request.id);
-        return { ...missing, ...answerId("requestId", requestId) };
-      });
-    const refused = writeFor(this.db, asked, claim);
-    if (refused) return refused;
-    const { sessions, unlisted, unavailable } = this.sourceSessions(request.sourceSessionIds);
-    const known = loadExistingKnowledge(this.db, request.projectId);
-    const proposed = loadProposedKnowledge(this.db, request.projectId);
-    const answered = toContextRequest(this.getRequest(request.id)!);
+    const asked = this.resolveRequest(input);
+    if ("outcome" in asked) return refuse(asked);
+    const { requestId, scope } = asked;
+    const claimed = readContext(
+      this.db,
+      CANDIDATE_REQUESTS,
+      scope,
+      requestId,
+      (now) => this.claim(requestId, now),
+      () => this.claimed(requestId),
+    );
+    if (!("sources" in claimed)) return refuse(claimed);
+    const { known, proposed } = claimed;
+    const { sessions, unlisted, unavailable } = claimed.sources;
+    const answered = toContextRequest(claimed.request);
     const answerWith = (
       listed: KnowledgeCandidateSourceSession[],
       { existingKnowledge, omitted }: ReturnType<typeof capExistingKnowledge>,
@@ -699,7 +718,8 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    if (!OPEN_STATUSES.includes(request.status)) return this.closedAnswer(request, input.candidates);
+    if (!OPEN_STATUSES.knowledge_candidate_requests.includes(request.status))
+      return this.closedAnswer(request, input.candidates);
     const sources = new Set(request.sourceSessionIds);
     const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
       sources.has(sourceSessionId) ? [] : [{ sourceSessionId, index }],
@@ -721,7 +741,7 @@ export class KnowledgeCandidateService {
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: createdAt },
       sanitizedCandidates.map((candidate) => candidate.value),
     );
-    const stored = runImmediateTransaction(this.db, () => {
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): SubmitKnowledgeCandidatesResult => {
       const live = liveSourceIds(this.db, request.projectId, [...sources]);
       const kept = sanitizedCandidates.flatMap((candidate, index) =>
         live.has(candidate.value.sourceSessionId) ? [{ ...candidate, index }] : [],
@@ -731,17 +751,20 @@ export class KnowledgeCandidateService {
         .prepare(
           `UPDATE knowledge_candidate_requests
            SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
+           WHERE id = ? AND status IN ${OPEN_SQL} RETURNING id`,
         )
-        .run(createdAt, kept.length, request.id);
-      if (Number(completed.changes) === 0) return undefined;
+        .get(createdAt, kept.length, request.id);
+      if (!completed) {
+        const current = this.getRequest(request.id);
+        return current ? this.closedAnswer(current, input.candidates) : requestNotFound(request.id);
+      }
       const insert = this.db.prepare(
         `INSERT INTO knowledge_candidates (
            id, request_id, project_id, session_id, kind, title, body, tags_json, references_json,
            applies_to_json, rationale, status, created_at, overlaps_json
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)`,
       );
-      const storedRows = kept.map(({ value: candidate, index }) => {
+      const candidates = kept.map(({ value: candidate, index }) => {
         const id = randomUUID();
         insert.run(
           id,
@@ -758,27 +781,19 @@ export class KnowledgeCandidateService {
           createdAt,
           storedOverlapsJson(overlaps[index] ?? []),
         );
-        return { id, index };
+        return withOverlapList(this.getCandidate(id)!, overlaps[index]);
       });
+      const next = this.openNextRequest(request.projectId);
       return {
-        rows: storedRows,
-        skipped: skippedCandidates(input.candidates, new Set(kept.map(({ index }) => index))),
-        next: this.openNextRequest(request.projectId),
+        outcome: "knowledge_candidates_submitted",
+        request: this.getRequest(request.id)!,
+        candidates,
+        ...skippedCandidates(input.candidates, new Set(kept.map(({ index }) => index))),
+        completeness: combineCompleteness(COMPLETE, [overlapScan]),
+        redactions,
+        ...nextField(next),
       };
     });
-    if (!stored) {
-      const current = this.getRequest(request.id);
-      return current ? this.closedAnswer(current, input.candidates) : requestNotFound(request.id);
-    }
-    return {
-      outcome: "knowledge_candidates_submitted",
-      request: this.getRequest(request.id)!,
-      candidates: stored.rows.map(({ id, index }) => withOverlapList(this.getCandidate(id)!, overlaps[index])),
-      ...stored.skipped,
-      completeness: combineCompleteness(COMPLETE, [overlapScan]),
-      redactions,
-      ...nextField(stored.next),
-    };
   }
 
   public cancel(requestId: string): CancelKnowledgeCandidateRequestResult {
@@ -788,8 +803,9 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    return runImmediateTransaction(this.db, (): CancelKnowledgeCandidateRequestResult => {
-      const current = this.getRequest(requestId)!;
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): CancelKnowledgeCandidateRequestResult => {
+      const current = this.getRequest(requestId);
+      if (!current) return requestNotFound(requestId);
       if (current.status === "completed") {
         return { outcome: "request_not_open", request: current, reason: "This request is already completed." };
       }
@@ -818,8 +834,7 @@ export class KnowledgeCandidateService {
       }
       projectId = decision.project.id;
     }
-    this.recoverStale();
-    const parameters = projectId ? [projectId] : [];
+    this.recoverStale(projectId);
     const page = readCandidatePage(
       this.db,
       { projectId, status: input.status ?? "proposed", ...(input.reviewedBy ? { reviewedBy: input.reviewedBy } : {}) },
@@ -830,11 +845,7 @@ export class KnowledgeCandidateService {
     const listed = { outcome: "knowledge_candidates" as const, items, completeness: page.completeness };
     // A cursor call continues the list alone; the total, the open requests and the backlog belong to the first page.
     if (input.cursor) return listed;
-    const openRequests = (
-      this.db
-        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC`)
-        .all(...parameters) as RequestRow[]
-    ).map(toRequest);
+    const openRequests = this.toldOpenRequests(projectId);
     const backlog = this.listedBacklogs.get(projectId ?? "", () =>
       summarizeBacklogByProject(loadUncoveredBacklogSessions(this.db, projectId)).filter(
         (counts) => counts.highValueSessions > 0,
@@ -845,16 +856,32 @@ export class KnowledgeCandidateService {
 
   /** The status read and the writes it allows are one transaction: a candidate is decided once. */
   public decide(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    return runImmediateTransaction(this.db, () => this.decideInTransaction(input));
+    const { candidateId } = input;
+    const admit = (): Admission<OpenedCandidate, DecideKnowledgeCandidateResult> => {
+      const candidate = this.getCandidate(candidateId);
+      if (!candidate) return { refused: { outcome: "not_found", candidateId } };
+      const decision = this.dependencies.checkProjectById(candidate.projectId);
+      if (!decision.allowed) return { refused: skipped(decision) };
+      return { found: { candidate, decision } };
+    };
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (opened) => this.decideInTransaction(input, opened));
   }
 
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
-    this.recoverStale();
-    return (
-      this.db
-        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC LIMIT ?`)
-        .all(...(projectId ? [projectId] : []), limit) as RequestRow[]
-    ).map(toRequest);
+    this.recoverStale(projectId);
+    return this.toldOpenRequests(projectId, limit);
+  }
+
+  /** The open requests, newest first by (requested_at, id). One that stalled is open still, so the marking moves none in or out. */
+  private toldOpenRequests(projectId?: string, limit = -1): KnowledgeCandidateRequest[] {
+    return runReadTransaction(this.db, () => {
+      const { row: asMarked } = asMarkedAt(this.db, CANDIDATE_REQUESTS, { projectId });
+      const rows = prepared(
+        this.db,
+        `${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC, r.id DESC LIMIT ?`,
+      ).all(...(projectId ? [projectId] : []), limit) as RequestRow[];
+      return rows.map((row) => toRequest(asMarked(row)));
+    });
   }
 
   public contextBacklog(projectId: string, now = Date.now()): KnowledgeCandidateBacklog | undefined {
@@ -878,15 +905,10 @@ export class KnowledgeCandidateService {
     return counts.highValueSessions < CONTEXT_BACKLOG_MIN_HIGH_VALUE ? undefined : { projectId, ...counts };
   }
 
-  private decideInTransaction(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    const candidate = this.getCandidate(input.candidateId);
-    if (!candidate) {
-      return { outcome: "not_found", candidateId: input.candidateId };
-    }
-    const decision = this.dependencies.checkProjectById(candidate.projectId);
-    if (!decision.allowed || !decision.project) {
-      return skipped(decision);
-    }
+  private decideInTransaction(
+    input: DecideKnowledgeCandidateInput,
+    { candidate, decision }: OpenedCandidate,
+  ): DecideKnowledgeCandidateResult {
     if (candidate.status !== "proposed") {
       return { outcome: "already_decided", candidate };
     }
@@ -903,17 +925,20 @@ export class KnowledgeCandidateService {
       return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
     }
     const edits = input.edits ?? {};
-    const recorded = this.dependencies.recordKnowledge({
-      projectRoot: decision.project.rootPath,
-      idempotencyKey: `knowledge-candidate-${candidate.id}`,
-      kind: edits.kind ?? candidate.kind,
-      title: edits.title?.trim() || candidate.title,
-      body: edits.body?.trim() || candidate.body,
-      ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
-      tags: edits.tags ?? candidate.tags,
-      references: edits.references ?? candidate.references,
-      appliesTo: edits.appliesTo ?? candidate.appliesTo,
-    });
+    const recorded = this.dependencies.recordKnowledge(
+      {
+        projectRoot: decision.project.rootPath,
+        idempotencyKey: `knowledge-candidate-${candidate.id}`,
+        kind: edits.kind ?? candidate.kind,
+        title: edits.title?.trim() || candidate.title,
+        body: edits.body?.trim() || candidate.body,
+        ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
+        tags: edits.tags ?? candidate.tags,
+        references: edits.references ?? candidate.references,
+        appliesTo: edits.appliesTo ?? candidate.appliesTo,
+      },
+      decision,
+    );
     // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
     if (recorded.outcome === "idempotency_conflict") {
       return {
@@ -1034,7 +1059,7 @@ export class KnowledgeCandidateService {
   private openRequestOf(projectId: string): RequestRow | undefined {
     return this.db
       .prepare(
-        `${PROJECT_REQUESTS_SQL} AND r.status IN ('pending', 'processing', 'failed')
+        `${PROJECT_REQUESTS_SQL} AND r.status IN ${OPEN_SQL}
          ORDER BY r.requested_at DESC LIMIT 1`,
       )
       .get(projectId) as RequestRow | undefined;
@@ -1054,7 +1079,7 @@ export class KnowledgeCandidateService {
       const row = this.db
         .prepare(
           `SELECT MAX(requested_at) AS last_requested_at,
-                  COALESCE(MAX(status IN ('pending', 'processing', 'failed')), 0) AS has_open
+                  COALESCE(MAX(status IN ${OPEN_SQL}), 0) AS has_open
            FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")} WHERE r.project_id = ?`,
         )
         .get(projectId) as { last_requested_at: string | null; has_open: number };
@@ -1068,37 +1093,53 @@ export class KnowledgeCandidateService {
     );
   }
 
-  private resolveRequest(
-    input: { requestId?: string; projectRoot?: string },
-    asked: (decision: PolicyDecision) => void = () => {},
-  ):
-    | KnowledgeCandidateRequest
-    | Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" | "request_not_open" }> {
-    let request: KnowledgeCandidateRequest | undefined;
-    if (input.requestId) {
-      request = this.getRequest(input.requestId);
-    } else if (input.projectRoot) {
-      const decision = this.dependencies.checkProjectRoot(input.projectRoot);
-      if (!decision.allowed || !decision.project) {
-        return skipped(decision);
-      }
-      asked(decision);
-      const row = this.openRequestOf(decision.project.id);
-      request = row ? toRequest(row) : undefined;
-    }
+  /** The request a context call names, and the project its claim is for: the folder's, or the request's own. */
+  private resolveRequest(input: {
+    requestId?: string;
+    projectRoot?: string;
+  }):
+    | { requestId: string; scope: OneProject<{ projectRoot: string }> }
+    | Exclude<ContextRefusal, { outcome: "request_not_open" }> {
+    const byId = input.requestId ? this.getRequest(input.requestId) : undefined;
+    if (!byId && (input.requestId || !input.projectRoot)) return noOpenRequest(input.requestId);
+    const decision = byId
+      ? this.dependencies.checkProjectById(byId.projectId)
+      : this.dependencies.checkProjectRoot(input.projectRoot!);
+    if (!decision.allowed) return skipped(decision);
+    const requestId = byId?.id ?? this.openRequestOf(decision.project.id)?.id;
+    return requestId ? { requestId, scope: forFolder(decision) } : noOpenRequest(undefined);
+  }
+
+  private claim(requestId: string, now: string): void {
+    this.db
+      .prepare(
+        `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
+         WHERE id = ? AND status IN ${OPEN_SQL}`,
+      )
+      .run(now, requestId);
+  }
+
+  /** Undefined while the request is open and not claimed. */
+  private claimed(requestId: string): ContextRefusal | ClaimedRequest | undefined {
+    const request = this.getRequest(requestId);
     if (!request) {
-      return { outcome: "not_found", requestId: input.requestId, reason: "No open Knowledge candidate request." };
+      const { requestId: id, ...missing } = requestNotFound(requestId);
+      return { ...missing, ...answerId("requestId", id) };
     }
-    const decision = this.dependencies.checkProjectById(request.projectId);
-    return decision.allowed ? request : skipped(decision);
+    if (request.status !== "processing") {
+      if (OPEN_STATUSES.knowledge_candidate_requests.includes(request.status)) return undefined;
+      return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
+    }
+    return {
+      request,
+      sources: this.sourceSessions(request.sourceSessionIds),
+      known: loadExistingKnowledge(this.db, request.projectId),
+      proposed: loadProposedKnowledge(this.db, request.projectId),
+    };
   }
 
   /** The first ten live sources whose id fits an answer, in the request's order, and how many of the others are live. */
-  private sourceSessions(ids: readonly string[]): {
-    sessions: KnowledgeCandidateSourceSession[];
-    unlisted: number;
-    unavailable: number;
-  } {
+  private sourceSessions(ids: readonly string[]): ClaimedRequest["sources"] {
     const read = this.db.prepare(
       `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
        WHERE id = ? AND voided_at IS NULL`,
@@ -1131,7 +1172,7 @@ export class KnowledgeCandidateService {
     return row ? toCandidate(row) : undefined;
   }
 
-  private recoverStale(): void {
-    failStalledRequests(this.db, CANDIDATE_REQUESTS);
+  private recoverStale(projectId?: string): void {
+    failStalledRequests(this.db, CANDIDATE_REQUESTS, { projectId });
   }
 }

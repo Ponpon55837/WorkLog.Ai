@@ -14,13 +14,15 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageSection } from "@work-intelligence/core";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
+import { rebound } from "./prepared-statements.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 
 /** A Session row without this is one a read can list. */
-export const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress'";
+export const NOT_IN_PROGRESS = sessionNotInProgressSql("");
 
 /** A position in completion order; without an id it covers its whole instant. */
 export interface PagePoint {
@@ -49,7 +51,7 @@ export interface ReviewBasis {
 }
 
 /** How far the page's sources can show that a Session does not matter. */
-export type PageEvidence = "none" | "partial" | "full";
+type PageEvidence = "none" | "partial" | "full";
 
 export interface PageBasis {
   basis: ReviewBasis;
@@ -84,11 +86,11 @@ export function pageBasis(
   filesOf: (id: string) => ReadonlySet<string> | undefined,
   linkedOf: (id: string) => Iterable<string>,
 ): PageBasis {
-  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds ?? []));
+  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds));
   const citedSet = new Set(cited);
   const lack =
     sections.length === 0 ||
-    sections.some((section) => !(section.sourceSessionIds ?? []).some((id) => (filesOf(id)?.size ?? 0) > 0));
+    sections.some((section) => !section.sourceSessionIds.some((id) => (filesOf(id)?.size ?? 0) > 0));
   const files: string[] = [];
   const linked: string[] = [];
   let unknown = false;
@@ -129,9 +131,29 @@ function citedFileColumns(
   return db
     .prepare(
       `SELECT s.id, s.changed_files_json, s.changed_files_confirmed, s.voided_at
-       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?`,
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ${rebound()}`,
     )
     .all(idListJson(ids), projectId) as unknown as Array<SessionFileColumns & { voided_at: string | null }>;
+}
+
+/** The bases of several contents of a project's page in one snapshot: a source that more than one cites is read once. */
+export function pageBasisReader(
+  db: DatabaseSync,
+  projectId: string,
+): (sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[]) => PageBasis {
+  const files = new Map<string, ReadonlySet<string> | undefined>();
+  const linked = new Map<string, string[]>();
+  return (sections) => {
+    const unread = sorted(sections.flatMap((section) => section.sourceSessionIds)).filter((id) => !files.has(id));
+    for (const id of unread) files.set(id, undefined);
+    for (const row of citedFileColumns(db, projectId, unread)) files.set(row.id, citedSessionFiles(row));
+    for (const [id, others] of readLinkedSessions(db, unread)) linked.set(id, others);
+    return pageBasis(
+      sections,
+      (id) => files.get(id),
+      (id) => linked.get(id) ?? [],
+    );
+  };
 }
 
 export function readPageBasis(
@@ -139,14 +161,7 @@ export function readPageBasis(
   projectId: string,
   sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
 ): PageBasis {
-  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds ?? []));
-  const files = new Map(citedFileColumns(db, projectId, cited).map((row) => [row.id, citedSessionFiles(row)]));
-  const linked = readLinkedSessions(db, cited);
-  return pageBasis(
-    sections,
-    (id) => files.get(id),
-    (id) => linked.get(id) ?? [],
-  );
+  return pageBasisReader(db, projectId)(sections);
 }
 
 export function serializeBasis({ lack, cited, files, linked, h, w }: ReviewBasis): string {
@@ -275,7 +290,7 @@ export function readChangedCitations(
   const rows = db
     .prepare(
       `SELECT s.id, s.completed_at, s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
-       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ${rebound()}
        WHERE s.receipt_revision > ?`,
     )
     .all(idListJson(ids), projectId, known) as Array<{ id: string; completed_at: string; visible: number }>;
@@ -398,7 +413,7 @@ export function arrivalFilter(
   readRevision: number,
   basis: ReviewBasis,
 ) {
-  const range = `s.project_id = ? AND s.receipt_revision > ? AND s.receipt_revision > 0 AND s.receipt_revision <= ?
+  const range = `s.project_id = ${rebound()} AND s.receipt_revision > ${rebound()} AND s.receipt_revision > 0 AND s.receipt_revision <= ?
          AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
          AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
          AND s.id NOT IN (SELECT value FROM json_each(?))`;

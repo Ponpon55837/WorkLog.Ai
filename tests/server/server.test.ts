@@ -497,6 +497,31 @@ describe("Work Intelligence REST API", () => {
     }
   });
 
+  it("announces a write made through the API as it is answered, without waiting for the next poll", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-own-write-events-test-"));
+    const projectRoot = join(root, "announced-project");
+    mkdirSync(projectRoot);
+    const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
+    const project = store.addProject("Synthetic announced project", projectRoot);
+    const { server, baseUrl } = await startApi(store, { eventPollIntervalMs: 60_000 });
+    resources.push({ server, store, root });
+
+    const response = await fetch(`${baseUrl}/api/events`);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("The SSE response did not expose a readable stream.");
+    try {
+      await readSseUntil(reader, ": connected");
+      const written = await requestJson(baseUrl, `/api/projects/${project.id}`, {
+        method: "PATCH",
+        body: { status: "tracked" },
+      });
+      expect(written.status).toBe(200);
+      expect(await readSseUntil(reader, "event: changed")).toContain("event: changed\ndata:\n\n");
+    } finally {
+      await reader.cancel();
+    }
+  });
+
   it("sends changed after another connection imports project data", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-import-events-test-"));
     const databasePath = join(root, "work-intelligence.sqlite");
@@ -1707,6 +1732,42 @@ describe("Work Intelligence REST API", () => {
       `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}`,
     );
     expect(listed.body.items).toEqual([expect.objectContaining({ slug: "architecture", version: 1 })]);
+
+    // `limit` or `cursor` selects the list by last save: no page text, and the totals of the whole scope.
+    buildProjections(store);
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug: "pitfalls" });
+    const first = await requestJson<{ completeness: { nextCursor: string } }>(
+      baseUrl,
+      `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}&limit=1`,
+    );
+    expect(first.body).toEqual({
+      outcome: "knowledge_page_list",
+      items: [
+        {
+          id: expect.any(String),
+          projectId: project.id,
+          slug: "pitfalls",
+          title: expect.any(String),
+          version: 0,
+          savedAt: expect.any(String),
+          updateRequestedAt: expect.any(String),
+          newSessionCount: 0,
+          lateSessionCount: 0,
+          needsReview: false,
+        },
+      ],
+      totals: { pages: 2, waiting: 1 },
+      completeness: { state: "partial", reason: "page_limit", nextCursor: expect.any(String) },
+    });
+    const second = await requestJson(
+      baseUrl,
+      `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}&limit=1&cursor=${first.body.completeness.nextCursor}`,
+    );
+    expect(second.body).toMatchObject({ items: [{ slug: "architecture" }], completeness: { state: "complete" } });
+    const elsewhere = await requestJson(baseUrl, `/api/knowledge-pages?cursor=${first.body.completeness.nextCursor}`);
+    expect(elsewhere.body).toMatchObject({ outcome: "invalid_cursor" });
+    expect((await requestJson(baseUrl, "/api/knowledge-pages?limit=0")).status).toBe(400);
+
     const versions = await requestJson<{ versions: Array<{ id: string }> }>(
       baseUrl,
       `/api/knowledge-pages/${pageId}/versions`,
@@ -2628,7 +2689,8 @@ describe("Work Intelligence REST API", () => {
     const largeRequest = join(root, "large-request.json");
     writeImportRequest(bundleFile, largeRequest);
     const store = new WorkIntelligenceStore(":memory:");
-    const backgroundStore = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { heapMb: 32 });
+    // The worker itself needs about 30 MB; the large file does not fit in 64 either.
+    const backgroundStore = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { heapMb: 48 });
     const { server, baseUrl } = await startApi(store, { backgroundStore, transferRoot: join(root, "tmp") });
     resources.push({ server, store, root });
     const state = backgroundStore as unknown as { lifetime?: { child: { pid?: number } } };

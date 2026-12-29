@@ -141,24 +141,6 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     expect(stored()).toEqual(before);
   });
 
-  it("keeps the old question in the token a version conflict hands out", () => {
-    const { store, projectRoot, finalize, write, token, save, addSection, stored } = setup();
-    const source = finalize();
-    write(source);
-    const stale = token();
-    addSection("other", source, token());
-    store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG, title: "Hive", question: "Where do the frames go?" });
-
-    const conflict = save("late", source, stale);
-    if (conflict.outcome !== "version_conflict") throw new Error(`Expected a conflict, got ${conflict.outcome}`);
-    const before = stored();
-    expect(save("retry", source, conflict.reviewToken!)).toMatchObject({
-      outcome: "invalid_review_token",
-      reason: expect.stringContaining("question changed"),
-    });
-    expect(stored()).toEqual(before);
-  });
-
   it("refuses a check after the content was replaced at the same version number", () => {
     const { store, finalize, write, token, mark, stored } = setup();
     write(finalize());
@@ -175,7 +157,7 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     expect(stored()).toEqual(before);
   });
 
-  it("follows the Agent's own section update with the token that update returned", () => {
+  it("has the Agent read again after its own section update, which returns no token", () => {
     const { finalize, write, token, addSection, mark, stored } = setup();
     const source = finalize();
     write(source);
@@ -185,7 +167,8 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     const updated = addSection("smoke", source, read);
     if (updated.outcome !== "knowledge_page_saved") throw new Error(`Expected a save, got ${updated.outcome}`);
     expect(mark(read, later)).toMatchObject({ outcome: "invalid_review_token" });
-    expect(mark(updated.reviewToken!, later)).toMatchObject({ outcome: "knowledge_page_checked" });
+    expect(updated).not.toHaveProperty("reviewToken");
+    expect(mark(token(), later)).toMatchObject({ outcome: "knowledge_page_checked" });
     expect(stored()).toMatchObject({ id: later });
   });
 
@@ -251,7 +234,7 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     // Each token is taken back by the service too: a digest still resolves to its Session, page and version.
     const updated = here.addSection("smoke", long("session-"), issued(here.token()));
     if (updated.outcome !== "knowledge_page_saved") throw new Error(`Expected a save, got ${updated.outcome}`);
-    expect(here.mark(issued(updated.reviewToken!))).toMatchObject({ outcome: "knowledge_page_checked" });
+    expect(here.mark(issued(here.token()))).toMatchObject({ outcome: "knowledge_page_checked" });
     target.requestKnowledgePageUpdate({ projectRoot, slug: "pitfalls" });
     issued(here.read("pitfalls").reviewToken);
     expect(here.save("whole", long("session-"), issued(here.token()))).toMatchObject({

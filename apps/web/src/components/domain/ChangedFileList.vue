@@ -6,6 +6,7 @@ import type { ChangedFileChangeStatus, ProjectRecord, WorkSessionRecord } from "
 import { usePreferencesStore } from "../../stores/preferences";
 import { editorFileUrl, editorProtocolLabels } from "../../utils/code-links";
 import { changedFileChangeStatusLabels, changedFileSourceLabels } from "../../utils/labels";
+import { ownEntry } from "../../utils/own-entry";
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
@@ -27,11 +28,12 @@ const rows = computed(() => {
       const provenance = props.session.changedFilesProvenance.find((item) => item.path === path);
       return {
         path,
-        status: change?.status,
+        status: change && Object.hasOwn(statusLetter, change.status) ? change.status : undefined,
         previousPath: change?.previousPath,
         sources:
-          provenance?.sources.map((source) => changedFileSourceLabels[source]).join(" · ") ||
-          t("common.noSourceProvided"),
+          provenance?.sources
+            .map((source) => ownEntry(changedFileSourceLabels, source, t("common.unknown")))
+            .join(" · ") || t("common.noSourceProvided"),
         editorUrl:
           props.project?.status === "tracked" && change?.status !== "deleted"
             ? editorFileUrl(editor.value, props.project.rootPath, path)
@@ -45,6 +47,7 @@ const rows = computed(() => {
   <div class="changed-files">
     <VirtualList
       :items="rows"
+      :list-id="session.id"
       :enabled="rows.length > 10"
       :estimate-item-height="40"
       max-height="min(40vh, 400px)"

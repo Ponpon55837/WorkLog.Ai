@@ -1,7 +1,7 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
-import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
+import type { Completeness, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
 import type { AnswerBudget, AnswerId, AnswerLabel, CountedSources, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
@@ -74,10 +74,12 @@ export const API_ERROR_CODES = [
   "session_cited_by_pending_cleanup",
   "session_backup_failed",
   "session_delete_failed",
+  "report_unreadable",
   "knowledge_page_not_found",
   "knowledge_page_default",
   "knowledge_page_changed",
   "convention_limit_reached",
+  "knowledge_fork_changed",
   "usage_timeout",
   "usage_cancelled",
   "usage_failed",
@@ -494,13 +496,44 @@ export type OutstandingItemRejectionCode =
   | "no_next_steps"
   | "both_lists";
 
+/** The argument an item was named in. */
+export type OutstandingItemList = "resolvedOutstandingItemIds" | "supersededOutstandingItemIds";
+
 export interface OutstandingItemRejectionReason {
   id: string;
-  list: "resolved" | "superseded";
+  list: OutstandingItemList;
   code: OutstandingItemRejectionCode;
   /** Set with `held_by_cleanup`: the pending request that holds the item. */
   requestId?: string;
 }
+
+/**
+ * Why a finalize's answer still lists an item it did not close. `not_saved`: what refused it no longer does, and
+ * nothing else stands in the way.
+ */
+export type FinalizeItemReason =
+  OutstandingItemRejectionReason | { id: string; list: OutstandingItemList; code: "not_saved"; requestId?: never };
+
+/** Why a finalize did not write a link it was asked for. */
+export type FinalizeLinkRefusalCode = InvalidLinkCode | "removed_by_person";
+
+/**
+ * A link or a Knowledge id a finalize named that the Session still does not hold, by the argument it came in and what
+ * stands in its way now (`not_saved`: nothing).
+ */
+export type FinalizeReferenceReason =
+  | {
+      id: string;
+      list: "parentSessionId" | "relatedSessionIds";
+      code: FinalizeLinkRefusalCode | "not_saved";
+      requestId?: never;
+    }
+  | {
+      id: string;
+      list: "appliedKnowledgeIds" | "contradictedKnowledgeIds";
+      code: "not_found" | "already_corrected" | "not_saved";
+      requestId?: never;
+    };
 
 export interface ResolveOutstandingItemsInput {
   sessionId: string;
@@ -704,6 +737,8 @@ export interface SessionDetail {
   /** The first page of the Session's links in the order they were made; `GET /api/sessions/:id/links` continues it. */
   links: Page<SessionLinkRecord>;
   diagrams: SessionDiagramRecord[];
+  /** Present only when what later work says of `knowledge` could not be told in full. */
+  completeness?: PendingCompleteness;
   /** Web and REST only: the status now of each `session.workSummary.nextSteps` item, by position. */
   nextStepStatuses?: NextStepStatus[];
 }
@@ -865,7 +900,8 @@ export type ThreadSegmentPageResult =
 export interface LinkSessionsInput {
   sessionId: string;
   relatedSessionId: string;
-  relation: SessionLinkRelation;
+  /** Absent: a pair that has a link keeps it as it is, and one that has none becomes `related`. */
+  relation?: SessionLinkRelation;
   linked: boolean;
 }
 
@@ -874,7 +910,14 @@ export const INVALID_LINK_CODES = ["same_session", "related_not_found", "related
 export type InvalidLinkCode = (typeof INVALID_LINK_CODES)[number];
 
 export type LinkSessionsResult =
-  | { outcome: "session_link_updated"; duplicate: boolean; sessionId: string; links: Page<SessionLinkRecord> }
+  | {
+      outcome: "session_link_updated";
+      duplicate: boolean;
+      sessionId: string;
+      /** The pair's link as stored now, seen from `sessionId`; absent when the pair has none. */
+      relation?: SessionLinkDirection;
+      links: Page<SessionLinkRecord>;
+    }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
@@ -1051,9 +1094,20 @@ export interface KnowledgeRecord {
   conventionWithdrawal?: KnowledgeConventionWithdrawal;
   /** Computed on read, never stored. */
   possiblyStale?: KnowledgeStaleness;
+  /** Later Sessions with more than 20 changed files; they flag nothing. Only on a record opened by itself. */
   broadChangesSince?: number;
-  stalenessUnchecked?: true;
   evidence?: KnowledgeEvidence;
+  forkedWith?: KnowledgeForkMark;
+}
+
+/** What an active item says while other active items replaced the same one and the user has not decided. */
+export interface KnowledgeForkMark {
+  /** The nearest replaced item the user has to decide about. */
+  sourceId: string;
+  /** Up to 3 of the active items on its other branches, then of the undecided forks before it. */
+  ids: string[];
+  /** All of them. */
+  total: number;
 }
 
 export const KNOWLEDGE_FEEDBACK_KINDS = ["applied", "contradicted", "manual_confirm"] as const;
@@ -1118,13 +1172,13 @@ export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
 }
 
 export interface KnowledgeStaleness {
-  /** The earliest later Session with at most 20 changed files that touched a matching path. */
+  /** The newest later Session with at most 20 changed files that touched a matching path. */
   sessionId: string;
   sessionTitle: string;
   completedAt: string;
   paths: string[];
-  /** How many later Sessions with at most 20 changed files touched matching paths. */
-  sessionCount: number;
+  /** How many later Sessions with at most 20 changed files touched matching paths. Only on a record opened by itself. */
+  sessionCount?: number;
   /** Of `sessionCount`, the Sessions that changed a path this Knowledge mentions. Labels only; never part of the flag decision. */
   directSessions?: number;
   /** Of `sessionCount`, the Sessions that changed only other paths its `appliesTo` covers. */
@@ -1173,6 +1227,8 @@ export interface RecordedKnowledgeResult {
   outcome: "knowledge_recorded";
   duplicate: boolean;
   knowledge: KnowledgeRecord;
+  /** Present only while `possiblyStale` could not be told. */
+  completeness?: PendingCompleteness;
   warnings?: string[];
   /** The code of each warning, in the same order. */
   warningCodes?: KnowledgeWarningCode[];
@@ -1196,6 +1252,8 @@ export interface UpdateKnowledgeInput {
 export interface UpdatedKnowledgeResult {
   outcome: "knowledge_updated";
   knowledge: KnowledgeRecord;
+  /** Present only while `possiblyStale` could not be told. */
+  completeness?: PendingCompleteness;
   redactions?: RedactionSummary;
   warnings?: string[];
   /** The code of each warning, in the same order. */
@@ -1204,9 +1262,43 @@ export interface UpdatedKnowledgeResult {
 }
 
 export type SetKnowledgeConventionResult =
-  | { outcome: "knowledge_updated"; knowledge: KnowledgeRecord; conventionCount: number }
+  | {
+      outcome: "knowledge_updated";
+      knowledge: KnowledgeRecord;
+      conventionCount: number;
+      /** Present only while `possiblyStale` could not be told. */
+      completeness?: PendingCompleteness;
+    }
   | { outcome: "not_found"; knowledgeId: string }
   | { outcome: "rejected"; reason: "not_active" | "needs_review" | "convention_limit_reached"; knowledgeId: string }
+  | KnowledgeSkippedResult;
+
+/** The replacements of one Knowledge item, for the user who decides which of them holds. */
+export interface KnowledgeForkResult {
+  outcome: "knowledge_fork";
+  /** The replaced item. */
+  replaced: KnowledgeRecord;
+  /** Two branches or more with an active item, and no decision to keep them all. */
+  open: boolean;
+  /** The direct replacements with an active item, themselves or later in their line, and those active items. */
+  branches: Array<{ id: string; ruleIds: string[] }>;
+  /** The active items of every branch: what "keep them all" has to name. */
+  ruleIds: string[];
+  /** The first 20 of `ruleIds` in full. */
+  rules: KnowledgeRecord[];
+  /** `rules` does not hold all of `ruleIds`: read the others one by one. */
+  rulesTruncated?: true;
+  /** Why the records carry no `possiblyStale` although one may be stale; absent when they say all there is. */
+  completeness?: PendingCompleteness;
+}
+
+export type KnowledgeForkQueryResult = KnowledgeForkResult | KnowledgeUpdateNotFoundResult | KnowledgeSkippedResult;
+
+export type KeepKnowledgeForkResult =
+  | { outcome: "knowledge_fork_kept"; knowledgeId: string; ruleIds: string[]; duplicate: boolean }
+  /** `ruleIds` is what holds now; nothing was written. */
+  | { outcome: "rejected"; reason: "fork_changed"; knowledgeId: string; ruleIds: string[] }
+  | KnowledgeUpdateNotFoundResult
   | KnowledgeSkippedResult;
 
 export interface KnowledgeRestoreRejectedResult {
@@ -1251,7 +1343,10 @@ export interface KnowledgeQuery {
   pageSize?: number;
   view?: "full" | "compact";
   convention?: boolean;
-  /** Only the Knowledge the attention list holds: a pending review, or later Sessions that changed its appliesTo. */
+  /**
+   * Only the Knowledge in doubt: a pending review, or later Sessions that changed its appliesTo. The attention list
+   * holds a reminder for each of them, and others besides, such as two rules that replace the same item.
+   */
   possiblyStale?: boolean;
   /** Only active Knowledge with no live usage report or confirmation (no `evidence`). */
   unreported?: boolean;
@@ -1333,6 +1428,8 @@ export interface CompactKnowledgeItem {
   updatedAt: string;
   appliesToCount?: number;
   needsReview?: true;
+  /** Another active item replaced the same one and the user has not decided; work_get_knowledge_history names it. */
+  forked?: true;
 }
 
 export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
@@ -1343,8 +1440,8 @@ export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
   pageInfo: PageInfo;
   warnings?: string[];
   searchSkippedRecords?: number;
-  /** With `possiblyStale`: Knowledge of the asked projects whose staleness was not computed, so it may be missing. */
-  stalenessUnchecked?: number;
+  /** Present only while the answer lacks something: `possiblyStale` could not be told of every record. */
+  completeness?: PendingCompleteness;
 }
 
 export type KnowledgeSearchResult = KnowledgeQueryResult | KnowledgeSkippedResult;
@@ -1368,7 +1465,7 @@ export interface RelaxedKnowledgeMatch {
   excerptTruncated?: true;
   possiblyStale?: true;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
+  forked?: true;
   needsReview?: true;
 }
 
@@ -1437,6 +1534,8 @@ export interface KnowledgeCurrentResult {
   outcome: "knowledge_current";
   project: Pick<ProjectRecord, "id" | "name">;
   knowledge: KnowledgeRecord;
+  /** Present only when what later work says of the record could not be told in full. */
+  completeness?: PendingCompleteness;
 }
 
 /**
@@ -1463,6 +1562,8 @@ export interface KnowledgeHistoryQueryResult {
   outcome: "knowledge_history";
   project: ProjectRecord;
   knowledge: KnowledgeRecord;
+  /** Present only when what later work says of the record could not be told in full. */
+  completeness?: PendingCompleteness;
   /** Audit rows, newest first. */
   history: Page<KnowledgeAuditRecord>;
   /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
@@ -1631,7 +1732,6 @@ export interface DashboardSummary {
   trackedProjects: number;
   activeProjects: number;
   finalizedSessions: number;
-  recordedEvents: number;
   recentSessions: WorkSessionRecord[];
 }
 
@@ -2306,16 +2406,9 @@ export interface Refused {
   cause?: RefusalCause;
 }
 
-export interface PolicyDecision {
-  allowed: boolean;
-  project?: ProjectRecord;
-  /** Present with `allowed`. For the store's own readers of Git: no answer carries it. */
-  grant?: ProjectGrant;
+interface DecidedFolder {
   projectStatus: PolicyStatus;
   canonicalRoot: string;
-  reason?: string;
-  /** With a refusal of a folder that is not itself registered. */
-  cause?: RefusalCause;
   /**
    * The folder is not registered: the project is the one that follows the worktrees of this repository. The other
    * checkouts of the repository, verified when the decision was made: a write for the folder takes the same decision
@@ -2323,6 +2416,25 @@ export interface PolicyDecision {
    */
   member?: readonly string[];
 }
+
+export interface AllowedDecision extends DecidedFolder {
+  allowed: true;
+  project: ProjectRecord;
+  /** For the store's own readers of Git: no answer carries it. */
+  grant: ProjectGrant;
+  reason?: undefined;
+  cause?: undefined;
+}
+
+export interface RefusedDecision extends DecidedFolder {
+  allowed: false;
+  project?: ProjectRecord;
+  reason?: string;
+  /** With a refusal of a folder that is not itself registered. */
+  cause?: RefusalCause;
+}
+
+export type PolicyDecision = AllowedDecision | RefusedDecision;
 
 export type TransientNextStepCategory =
   | "uncommitted"
@@ -2362,8 +2474,9 @@ export interface FinalizedSessionResult {
   elsewhere?: true;
   /** The request named a folder that is not registered: the project is the one that follows its repository's worktrees. */
   attributed?: true;
-  /** Why no Git facts were stored when the request sent none (never on a replay, never when facts were stored). */
+  /** Why the write stored no Git facts when the request sent none. A repeat drops it once the record has a commit. */
   gitOmitted?: "backfill" | "multiple_worktrees" | "unreadable";
+  /** Only in the answer of the call that writes. */
   startedAtSource?: "reported" | "events" | "server_observed";
   redactions?: RedactionSummary;
   verificationFollowUp?: VerificationFollowUp;
@@ -2372,8 +2485,7 @@ export interface FinalizedSessionResult {
   changedFileChangesSource?: { serverObservedGit: number };
   baselineChangedFiles?: { excluded: number; reattributed: number };
   workSummaryFollowUp?: WorkSummaryFollowUp;
-  linkWarnings?: string[];
-  knowledgeWarnings?: string[];
+  referenceWarnings?: FinalizeReferenceReason[];
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
   timestampWarnings?: string[];
@@ -2389,7 +2501,7 @@ export interface FinalizedSessionResult {
     unresolvedIds: string[];
     unsupersededIds?: string[];
     message: string;
-    reasons: OutstandingItemRejectionReason[];
+    reasons: FinalizeItemReason[];
     hint?: string;
   };
   /** Present only when removing nextSteps closed this Session's own pending items; they are not_needed, not completed. */
@@ -2408,13 +2520,14 @@ export interface KnowledgeFeedbackCounts {
 }
 
 export interface UnreportedKnowledge {
-  items: { id: string; title: string }[];
+  items: { id: string; title: string; forked?: true }[];
   total: number;
 }
 
 export interface KnowledgeReviewHint {
   id: string;
   title: string;
+  forked?: true;
   path: string;
   appliesTo?: string;
 }
@@ -2462,10 +2575,14 @@ export type FinalizeRejectionCode =
   | "started_after_completed"
   | GitRejectionCode;
 
+/** The input a rejected finalize names. */
+export type FinalizeRejectionField =
+  "supersededOutstandingItemIds" | "contradictedKnowledgeIds" | "startedAt" | "git.commitSha";
+
 export interface FinalizeRejectedResult {
   outcome: "rejected";
   code: FinalizeRejectionCode;
-  field: string;
+  field: FinalizeRejectionField;
   ids?: string[];
   reason: string;
   fix: string;
@@ -2761,7 +2878,9 @@ export interface MetadataBackfillResult {
 }
 
 export type MetadataBackfillPreviewResult = MetadataBackfillPreview | SkippedResult;
-export type MetadataBackfillBatchResult = MetadataBackfillResult | MetadataBackfillRequestNotReadyResult;
+/** `skipped`: the project of the request the batch names is not recorded now; nothing was written. */
+export type MetadataBackfillBatchResult =
+  MetadataBackfillResult | MetadataBackfillRequestNotReadyResult | ProjectIdSkippedResult;
 
 export const HANDOFF_IMPORT_DECISIONS = ["eligible", "excluded", "already_imported", "error"] as const;
 export type HandoffImportDecision = (typeof HANDOFF_IMPORT_DECISIONS)[number];
@@ -2850,11 +2969,15 @@ export type HandoffImportBatchResult = HandoffImportResult | SkippedResult;
 export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_after_completed", "long_segment"] as const;
 export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
 
-/** Why a Knowledge id was not recorded as sent; the code says which of the two lists holds it (`in_both_lists`: applied). */
+/** Why a Knowledge id was not recorded as sent, or what recording it replaced; the code says which of the two lists holds it (`in_both_lists`: applied). */
 export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
   "applied_not_found",
   "contradicted_not_found",
   "in_both_lists",
+  "applied_already_corrected",
+  "contradicted_already_corrected",
+  "applied_replaced_contradiction",
+  "contradicted_replaced_application",
 ] as const;
 export type KnowledgeFeedbackWarningCode = (typeof KNOWLEDGE_FEEDBACK_WARNING_CODES)[number];
 
@@ -2867,8 +2990,6 @@ export interface UpdatedSessionMetadataResult {
   /** The code of each sentence of `timestampWarnings`, in its order. */
   timestampWarningCodes?: TimestampWarningCode[];
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
-  knowledgeWarnings?: string[];
-  /** The id and the code of each sentence of `knowledgeWarnings`, in its order. */
   knowledgeWarningItems?: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   /** Why completing a start record stored no commit or branch, the codes of a finalize receipt (`FinalizedSessionResult`). */
@@ -3122,7 +3243,7 @@ export interface KnowledgeDigest {
   updatedAt: string;
   possiblyStale?: boolean;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
 }
 
@@ -3226,7 +3347,8 @@ export interface KnowledgeCandidateSourceSession {
 export type KnowledgeCandidateSection = "decisions" | "outcomes" | "nextSteps";
 
 export type ExistingKnowledge = Partial<
-  Record<"active" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
+  // `forked` holds the active items on an undecided fork; they are not listed under `active` again.
+  Record<"active" | "forked" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
 >;
 
 /** A candidate request as its context gives it: sources counted, an id too wide for an answer marked, names cut. */
@@ -3267,6 +3389,7 @@ export interface KnowledgeCandidateOverlap {
   status: "active" | "archived" | "proposed" | "rejected";
   /** Token overlap of title and body, 0–1, rounded to two decimals. */
   score: number;
+  forked?: true;
 }
 
 export type KnowledgeCandidateSkippedResult = Refused & {
@@ -3444,6 +3567,12 @@ export interface KnowledgePageListQuery {
   projectId?: string;
 }
 
+/** The list by cursor: `limit` rows per page (default 20, at most 100). */
+export interface KnowledgePageCursorListQuery extends KnowledgePageListQuery {
+  cursor?: string;
+  limit?: number;
+}
+
 export interface RequestKnowledgePageUpdateInput {
   projectRoot: string;
   slug: string;
@@ -3459,6 +3588,8 @@ export interface KnowledgePageContextQuery {
   headings?: string[];
   reviewOnly?: boolean;
   sessionsSeenIn?: string;
+  /** The reviewToken of the last read of a page never written: reads the Sessions before those it showed. */
+  cursor?: string;
 }
 
 export interface SaveKnowledgePageInput {
@@ -3589,7 +3720,8 @@ export interface KnowledgePageFocusedContext {
   };
   sections: Array<KnowledgePageSection & { needsReview?: true }>;
   reviewToken: string;
-  otherSections: Array<{ heading: string; chars: number }>;
+  /** `needsReview`: a source this section cites needs a check, and this read does not show the section. */
+  otherSections: Array<{ heading: string; chars: number; needsReview?: true }>;
   sessionsOmitted: true;
   readFullWith: string;
   size?: KnowledgePageSize;
@@ -3645,6 +3777,34 @@ export type KnowledgePageSkippedResult = Refused & {
 export type KnowledgePageListResult =
   { outcome: "knowledge_pages"; items: KnowledgePageRecord[] } | KnowledgePageSkippedResult;
 
+/** What a list says of one page, without its text. The counts are absent unless they are those of the records now. */
+export interface KnowledgePageSummary {
+  id: string;
+  projectId: string;
+  slug: string;
+  title: string;
+  version: number;
+  /** When its current text was saved; a page never written gives its creation. The list's order. */
+  savedAt: string;
+  updateRequestedAt?: string;
+  newSessionCount?: number;
+  lateSessionCount?: number;
+  needsReview?: boolean;
+}
+
+export type KnowledgePageCursorListResult =
+  | {
+      outcome: "knowledge_page_list";
+      /** Last saved first. */
+      items: KnowledgePageSummary[];
+      /** Of the whole scope, whatever the page shows. Absent unless they are those of the records now. */
+      totals?: { pages: number; waiting: number };
+      /** `pending` while the state of the pages is behind the records: an empty list then says nothing about them. */
+      completeness: Completeness;
+    }
+  | { outcome: "invalid_cursor"; reason: string }
+  | KnowledgePageSkippedResult;
+
 export interface KnowledgePageSearchSection {
   /** Position in the page at `version`. */
   index: number;
@@ -3690,26 +3850,25 @@ export interface KnowledgePageNotFoundResult {
   existingSlugsOmittedCount?: number;
 }
 
+/** `cursor` is not one to read on from; nothing is read. */
+export type KnowledgePageReadCursorRefusal = { outcome: "invalid_cursor"; reason: string };
+
 export type KnowledgePageContextResult =
   | KnowledgePageContext
   | KnowledgePageFocusedContext
   | KnowledgePageReviewContext
   | KnowledgePageReviewFallbackContext
+  | KnowledgePageReadCursorRefusal
   | KnowledgePageNotFoundResult
   | KnowledgePageSkippedResult;
 
-/** Sent with a version_conflict so the Agent can reapply only its edits to the current page. */
-export interface KnowledgePageRetryMaterial {
-  reviewToken: string;
-  /** Headings that were replaced, added or removed after the token's version; absent when that version is unknown. */
-  changedHeadings?: string[];
-}
-
-export interface KnowledgePageVersionConflictResult extends Partial<KnowledgePageRetryMaterial> {
+export interface KnowledgePageVersionConflictResult {
   outcome: "version_conflict";
   reason: string;
   baseVersion: number;
   currentVersion: number;
+  /** Headings replaced, added or removed after the token's version; absent when unknown or no token was sent. */
+  changedHeadings?: string[];
 }
 
 export interface KnowledgePageSectionChanges {
@@ -3727,8 +3886,6 @@ export type SaveKnowledgePageResult =
       page: KnowledgePageRecord;
       redactions?: RedactionSummary;
       sectionChanges?: KnowledgePageSectionChanges;
-      /** Section update only, not on a replay: the read's token over the new content. */
-      reviewToken?: string;
       warnings?: string[];
       /** The code of each warning, in the same order. */
       warningCodes?: KnowledgePageWarningCode[];
@@ -3911,19 +4068,24 @@ export interface ContextResult {
       requestWith: "work_request_knowledge_candidates";
     };
     agentDecisions: number;
+    /** The first 10 pages that need an update. `status` and `newSessionCount` are absent while they are not known. */
     knowledgePages: Array<{
       slug: string;
       title: string;
-      status: KnowledgePageStatus;
-      newSessionCount: number;
+      status?: KnowledgePageStatus;
+      newSessionCount?: number;
       updateRequested: boolean;
       needsReview?: boolean;
     }>;
+    /** How many more pages need an update than are listed; absent when none, and while it is not known. */
+    morePagesWaiting?: number;
+    /** Present while the state of the pages is behind the records: the list may miss a page. */
+    knowledgePagesCompleteness?: Completeness;
   };
   /** User-confirmed project conventions (at most 5, titles at most 60 characters); never trimmed by the budget. */
   conventions?: {
     readWith: "work_get_knowledge_history";
-    items: Array<{ id: string; title: string }>;
+    items: Array<{ id: string; title: string; forked?: true }>;
   };
   relevant?: RelevantContext;
   knowledgePages: KnowledgePageDigest[];
@@ -3950,7 +4112,7 @@ export interface ContextOmission {
     path?: string;
     possiblyStale?: true;
     staleReason?: "broad_applies_to";
-    broadChangesSince?: number;
+    forked?: true;
     needsReview?: true;
   }>;
   readWith: string;
@@ -4009,7 +4171,7 @@ export interface RecallHit {
   score: number;
   possiblyStale?: boolean;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
   evidence?: { confirmed: number; contradicted: number };
 }
@@ -4033,7 +4195,7 @@ export type ContextSupplementIndicator =
       includedBecause: Extract<ContextSupplementReason, { kind: "applied_knowledge" | "inferred_path" }>;
       possiblyStale?: boolean;
       staleReason?: "broad_applies_to";
-      broadChangesSince?: number;
+      forked?: true;
       needsReview?: boolean;
     };
 
@@ -4224,35 +4386,42 @@ export interface OutstandingCleanupProposalQuery {
   pageSize?: number;
 }
 
-export interface OutstandingCleanupRejectedResult {
+/** Why a request for a cleanup is refused. */
+export type OutstandingCleanupCreateRejectedReason =
+  "idempotency_conflict" | "active_request_exists" | "too_many_items";
+
+/** Why submitted proposals are refused. */
+export type OutstandingCleanupSubmitRejectedReason =
+  | "invalid_items"
+  | "invalid_proposals"
+  | "invalid_evidence"
+  | "stale_proposal"
+  | "already_examined"
+  | "idempotency_conflict"
+  | "request_closed";
+
+export interface OutstandingCleanupRejectedResult<
+  Reason extends string = OutstandingCleanupCreateRejectedReason | OutstandingCleanupSubmitRejectedReason,
+> {
   outcome: "rejected";
-  reason:
-    | "invalid_items"
-    | "invalid_proposals"
-    | "invalid_evidence"
-    | "stale_proposal"
-    | "already_examined"
-    | "idempotency_conflict"
-    | "request_closed"
-    | "active_request_exists"
-    | "too_many_items";
+  reason: Reason;
   itemIds?: string[];
   evidenceIssues?: OutstandingCleanupEvidenceIssue[];
   requestId?: string;
   hint?: string;
 }
 
-export type OutstandingCleanupFailure =
-  OutstandingCleanupRejectedResult | ProjectIdSkippedResult | { outcome: "not_found"; requestId: string };
+type OutstandingCleanupUnrefused = ProjectIdSkippedResult | { outcome: "not_found"; requestId: string };
+export type OutstandingCleanupFailure = OutstandingCleanupRejectedResult | OutstandingCleanupUnrefused;
 export type CreateOutstandingCleanupRequestResult =
   | { outcome: "outstanding_cleanup_request_created"; request: OutstandingCleanupRequest; duplicate: boolean }
   | { outcome: "not_needed"; projectId: string }
-  | OutstandingCleanupRejectedResult
+  | OutstandingCleanupRejectedResult<OutstandingCleanupCreateRejectedReason>
   | ProjectIdSkippedResult;
 export type RequestOutstandingCleanupResult =
   | Extract<CreateOutstandingCleanupRequestResult, { outcome: "outstanding_cleanup_request_created" | "not_needed" }>
   | { outcome: "outstanding_cleanup_request_active"; request: OutstandingCleanupRequest }
-  | OutstandingCleanupRejectedResult
+  | OutstandingCleanupRejectedResult<OutstandingCleanupCreateRejectedReason>
   | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupRequestListResult =
   | { outcome: "outstanding_cleanup_requests"; requests: OutstandingCleanupRequest[]; pageInfo: PageInfo }
@@ -4297,7 +4466,8 @@ export type SubmitOutstandingCleanupProposalsResult =
       proposalIds: string[];
       duplicate: boolean;
     }
-  | OutstandingCleanupFailure;
+  | OutstandingCleanupRejectedResult<OutstandingCleanupSubmitRejectedReason>
+  | OutstandingCleanupUnrefused;
 export type OutstandingCleanupProposalListResult =
   | {
       outcome: "outstanding_cleanup_proposals";
@@ -4341,6 +4511,8 @@ export interface AgentReviewRequest {
   openCount: number;
   /** Only the Web list of completed requests carries this; MCP results never do. */
   knowledgePages?: AgentReviewRequestPage[];
+  /** Present while the state of the pages is behind the records: the list may miss a page, and one may be unconfirmed. */
+  knowledgePagesCompleteness?: Completeness;
 }
 
 export interface AgentReviewRequestQuery {
@@ -4458,6 +4630,8 @@ export interface AgentReviewContextItem {
   bodyTruncated?: boolean;
   rationaleTruncated?: boolean;
   titleTruncated?: boolean;
+  /** Of a Knowledge item on an undecided fork. */
+  forked?: true;
   doubt?: AgentReviewKnowledgeDoubt;
   createdAt?: string;
   lastConfirmedAt?: string;
@@ -4498,21 +4672,29 @@ export type AgentReviewRejectedReason =
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
   | "knowledge_changed";
 
-export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | ProjectIdSkippedResult;
-
-export type AgentReviewFailure =
-  | AgentReviewSkippedResult
-  | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string }
-  | { outcome: "not_found"; requestId?: string; itemId?: string };
+/** Why a request for an Agent review is refused. */
+export type AgentReviewCreateRejectedReason = Extract<AgentReviewRejectedReason, "idempotency_conflict">;
 
 /**
- * Active Knowledge whose staleness was not computed, so nothing tells whether it needs a review. It is never in a
- * snapshot, and another request does not take it while the cause stays: `comparisonBudget` ran out of the budget for
- * comparing its appliesTo with later Sessions.
+ * Why verdicts are refused. `index_behind`: what later work says of the Knowledge could not be read, so nothing was
+ * written; the same verdicts under the same key are taken once it can be (`completeness` says why it could not).
+ */
+export type AgentReviewSubmitRejectedReason =
+  Extract<AgentReviewRejectedReason, "idempotency_conflict" | "request_not_open"> | "index_behind";
+
+export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | ProjectIdSkippedResult;
+
+type AgentReviewUnrefused = AgentReviewSkippedResult | { outcome: "not_found"; requestId?: string; itemId?: string };
+
+export type AgentReviewFailure =
+  AgentReviewUnrefused | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string };
+
+/**
+ * Which active Knowledge later work put in doubt could not be told in full, so a snapshot may lack some of it
+ * (`completeness` says why, `reason` what to do).
  */
 export interface AgentReviewUnchecked {
-  comparisonBudget: number;
-  /** What was not done and why; never retry or page with the same arguments. */
+  completeness: PendingCompleteness;
   reason: string;
 }
 
@@ -4528,7 +4710,8 @@ export type CreateAgentReviewRequestResult =
   | { outcome: "agent_review_not_needed"; projectId: string; reason: string }
   /** Nothing could be placed in a snapshot, but some Knowledge was not checked: not the same as nothing to review. */
   | { outcome: "agent_review_unchecked"; projectId: string; unchecked: AgentReviewUnchecked }
-  | AgentReviewFailure;
+  | { outcome: "rejected"; reason: AgentReviewCreateRejectedReason; requestId?: string }
+  | AgentReviewUnrefused;
 
 export type RequestAgentReviewResult = CreateAgentReviewRequestResult;
 
@@ -4543,7 +4726,12 @@ export interface AgentReviewPendingProject {
   knowledgeCount: number;
 }
 
-export type AgentReviewPendingListResult = { outcome: "agent_review_pending"; projects: AgentReviewPendingProject[] };
+export interface AgentReviewPendingListResult {
+  outcome: "agent_review_pending";
+  projects: AgentReviewPendingProject[];
+  /** Present only when `knowledgeCount` may lack Knowledge that later work put in doubt. */
+  completeness?: PendingCompleteness;
+}
 
 export type AgentReviewContextResult =
   | AgentReviewContext
@@ -4576,7 +4764,8 @@ export interface AgentReviewKnowledgePage {
   reasons: Array<(typeof AGENT_REVIEW_PAGE_REASONS)[number]>;
 }
 
-export type AgentReviewPageState = "pending" | "updated" | "checked" | "unchanged";
+/** `unconfirmed`: the state of the pages cannot say whether this one still waits. */
+export type AgentReviewPageState = "pending" | "updated" | "checked" | "unchanged" | "unconfirmed";
 
 export interface AgentReviewRequestPage extends AgentReviewKnowledgePage {
   state: AgentReviewPageState;
@@ -4590,9 +4779,17 @@ export type SubmitAgentReviewVerdictsResult =
       duplicate: boolean;
       redactions?: RedactionSummary;
       warnings?: string[];
-      completion?: { knowledgePages: AgentReviewKnowledgePage[] };
+      /** `completeness` is present only while the state of the pages is behind the records: the list may miss a page. */
+      completion?: { knowledgePages: AgentReviewKnowledgePage[]; completeness?: Completeness };
     }
-  | AgentReviewFailure;
+  | {
+      outcome: "rejected";
+      reason: AgentReviewSubmitRejectedReason;
+      requestId?: string;
+      /** With `index_behind` only. */
+      completeness?: PendingCompleteness;
+    }
+  | AgentReviewUnrefused;
 
 export type CancelAgentReviewRequestResult =
   { outcome: "agent_review_request_cancelled"; request: AgentReviewRequest; duplicate: boolean } | AgentReviewFailure;
@@ -4622,6 +4819,8 @@ export type OverturnAgentReviewResult =
       reviewedKnowledge?: {
         knowledge: KnowledgeRecord;
         action: "confirmation_withdrawn" | "restored" | "unchanged";
+        /** Present only when what later work says of the record could not be told in full. */
+        completeness?: PendingCompleteness;
       };
       knowledge?: {
         id?: string;
@@ -4655,7 +4854,7 @@ export interface AgentReviewedKnowledge {
    * `expectedKnowledgeRevision`. Local to this database.
    */
   knowledgeRevision: string;
-  successor?: { id: string; title: string; status: KnowledgeStatus };
+  successor?: { id: string; title: string; status: KnowledgeStatus; forked?: true };
 }
 
 export type AgentReviewedKnowledgeListResult =
@@ -5047,6 +5246,8 @@ export interface SessionProjectionResult {
   events?: WorkEventRecord[];
   evidence?: EvidenceRecord[];
   knowledge?: KnowledgeRecord[];
+  /** Present only when what later work says of `knowledge` could not be told in full. */
+  completeness?: PendingCompleteness;
   diagrams?: SessionDiagramRecord[];
   rawSnapshots?: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }
@@ -5406,6 +5607,11 @@ export interface ProjectDataImportPreview {
   conflictGroups: ProjectDataImportConflictGroup[];
   /** Knowledge copies that arrive as project conventions beyond this machine's limit of 5 per project; they import as plain Knowledge. */
   conventionsWithdrawn?: number;
+  /**
+   * Knowledge items that several active items replace once the file is in, and that the user is then asked about: the
+   * forks this import opens or adds an item to. None of the replacements is archived by the import.
+   */
+  knowledgeForks?: number;
   /**
    * Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form.
    * Counted over the whole file, as the redaction counts are, also when only one project is imported.

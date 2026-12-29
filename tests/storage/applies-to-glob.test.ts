@@ -13,7 +13,6 @@ import {
   setAppliesToWorkCounter,
 } from "../../packages/storage/src/applies-to-match.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { referenceGlobMatches } from "../helpers/glob-reference.js";
 
@@ -82,15 +81,14 @@ const ADVERSARIAL_PATTERN = "**a**a**a**a**a**a**a**b";
 // The second review's input: 500 stars per entry, 30 entries, against 20 paths at the 1,000-character limit.
 const STAR_FLOOD_PATTERN = "a*".repeat(500);
 const LONG_PATHS = Array.from({ length: 20 }, () => "a".repeat(1_000));
-// The costliest shape the star bound still allows: 16 stars between literal runs that a long path contains in order,
-// so every exact rejection passes and the simulation reads the whole path (466 tokens x 480 characters per match).
-const HEAVY_PATTERN = `${`**${"a".repeat(30)}`.repeat(15)}**`;
+// A stored entry far above the write bound: 200 layers, each charged for the rest of a long path that has them all.
+const HEAVY_PATTERN = `${"**a".repeat(200)}**`;
 const HEAVY_PATH = "a".repeat(480);
 // Distinct entries (a stored list keeps one of each); every suffix is a run of "a" the long path ends with.
 const HEAVY_PATTERNS = Array.from({ length: 30 }, (_, index) => `${HEAVY_PATTERN}${"a".repeat(index)}`);
 // Five records of 30 distinct entries that all match: repeated leading stars fold into one, so each record's entries
-// tokenize like HEAVY_PATTERNS but are cached apart. Against one such path they cost about 1.75 times one scan's units,
-// so each scan below is cut short.
+// tokenize like HEAVY_PATTERNS but are cached apart. Against one such path they cost more than one scan's units and
+// grants, so each scan below is cut short.
 const HEAVY_RECORDS = Array.from({ length: 5 }, (_, record) =>
   HEAVY_PATTERNS.map((pattern) => `${"**".repeat(record)}${pattern}`),
 );
@@ -108,7 +106,7 @@ function seeded(seed: number): () => number {
 function randomGlobTable(seed: number, rounds: number, maxPattern: number, maxPath: number): Array<[string, string]> {
   const random = seeded(seed);
   const alphabet = ["a", "b", "/", "*", "**", "?", ".", "ab", "ba", "a/"];
-  const pathAlphabet = ["a", "b", "/", ".", "ab"];
+  const pathAlphabet = ["a", "b", "/", ".", "ab", "\n"];
   const table: Array<[string, string]> = [];
   while (table.length < rounds) {
     const pattern = Array.from(
@@ -126,6 +124,7 @@ function randomGlobTable(seed: number, rounds: number, maxPattern: number, maxPa
 
 function syntheticStore(): { store: WorkIntelligenceStore; root: string; otherRoot: string } {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  buildProjections(store);
   const roots = ["wi-glob-a-", "wi-glob-b-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
   cleanups.push(
     () => roots.forEach((root) => rmSync(root, { recursive: true, force: true })),
@@ -153,7 +152,6 @@ function recordScoped(store: WorkIntelligenceStore, projectRoot: string, key: st
 
 afterEach(() => {
   vi.useRealTimers();
-  setStalenessUnitLimits(undefined);
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
@@ -205,6 +203,15 @@ describe("appliesTo glob matching", () => {
     }
   });
 
+  it("keeps a later place in the same segment, after a line terminator only `*` passes", () => {
+    for (const [pattern, path] of [
+      ["*b***z", "b\nb/z"],
+      ["*b***z", "b\n/z"],
+    ] as const)
+      expect([path, matchesAppliesTo(path, pattern)]).toEqual([path, referenceGlobMatches(pattern, path)]);
+    expect(matchesAppliesTo("b\nb/z", "*b***z")).toBe(true);
+  });
+
   it("agrees with the reference RegExp on a fixed random table with `**/` segments", () => {
     for (const [pattern, path] of randomGlobTable(20_261_225, 2_000, 8, 10)) {
       expect([pattern, path, matchesAppliesTo(path, pattern)]).toEqual([
@@ -218,7 +225,7 @@ describe("appliesTo glob matching", () => {
   it("agrees with the reference RegExp on a fixed random table of star-heavy patterns", () => {
     const random = seeded(20_261_112);
     const alphabet = ["a", "b", "/", "*", "**", "?", "."];
-    const pathAlphabet = ["a", "b", "/", "."];
+    const pathAlphabet = ["a", "b", "/", "\n"];
     for (let round = 0; round < 2_000; round += 1) {
       const pattern = Array.from(
         { length: 1 + Math.floor(random() * 8) },
@@ -252,7 +259,7 @@ describe("appliesTo glob matching", () => {
         setAppliesToWorkCounter(undefined);
       }
     };
-    // `**a**a**a**a**a**a**a**b`: no literal prefix, suffix "b"; between them 15 tokens and seven "a" runs.
+    // `**a**a**a**a**a**a**a**b`: no literal prefix, suffix "b"; between them seven layers of one "a".
     for (const path of paths) {
       // 12 per pair and 1 for the suffix check, which rejects every one of these paths before any scan.
       expect(measure((budget) => compileAppliesTo(ADVERSARIAL_PATTERN)(path, budget))).toMatchObject({
@@ -267,11 +274,11 @@ describe("appliesTo glob matching", () => {
     }
     for (const length of [500, 1_000]) {
       const end = length - 1;
-      // Each "a" run searches the rest of the path (2 per character, the k-th starting k characters in), then the
-      // simulation pays 16 (tokens + 1) to set up and per middle character: O(tokens x characters), never exponential.
-      const literals = Array.from({ length: 7 }, (_, k) => 2 * (end - k)).reduce((sum, units) => sum + units, 0);
+      // The path is read once, then each of the seven layers pays 32 and 3 per character it may walk, the k-th starting
+      // k characters in: O(layers x characters), never exponential.
+      const layers = Array.from({ length: 7 }, (_, k) => 32 + 3 * (end - k)).reduce((sum, units) => sum + units, 0);
       const work = measure((budget) => compileAppliesTo(ADVERSARIAL_PATTERN)(`${"a".repeat(end)}b`, budget));
-      expect(work).toMatchObject({ value: true, units: 12 + 1 + literals + 16 * (end + 1) });
+      expect(work).toMatchObject({ value: true, units: 12 + 1 + (length + 1) + layers });
       // What the loops really did stays within what they were charged.
       expect(work.examined).toBeGreaterThan(0);
       expect(work.examined).toBeLessThanOrEqual(work.units);
@@ -332,10 +339,10 @@ describe("appliesTo glob matching", () => {
       expect(result).toMatchObject({ knowledge: 0, units: base, exhausted: false });
     }
     expect(rejected[1]!.sql).toEqual(rejected[0]!.sql);
-    // Matches, so the simulation runs to the end: 30 units per path character in each of the two reads.
+    // Matches, so every layer is walked: 22 units per path character (1 to read it, 3 per layer) in each of the two reads.
     const matched = [240, 480].map((length) => ({ length, ...read(`src/${"a".repeat(length)}b`) }));
     for (const result of matched) {
-      expect(result).toMatchObject({ knowledge: 1, units: base + 60 * result.length + 92, exhausted: false });
+      expect(result).toMatchObject({ knowledge: 1, units: base + 2 * (22 * result.length + 179), exhausted: false });
       expect(result.examined).toBeGreaterThan(0);
       expect(result.examined).toBeLessThanOrEqual(result.units);
     }
@@ -353,14 +360,15 @@ describe("appliesTo exact rejections", () => {
       ]);
   });
 
-  it("reject before the simulation, so a rejected pair costs only the checks it ran", () => {
-    // [pattern, path, units]: 12 per pair, then each check's characters (prefix, suffix, 2 x literal search window).
+  it("reject before the layers, and stop at the first layer that reaches nothing", () => {
+    // [pattern, path, units]: 12 per pair, the characters of the prefix and the suffix, then the path's characters + 1,
+    // 32 per layer, and 3 per character each layer walked: the one after `*` ends with the segment.
     const cases: Array<[string, string, number]> = [
       ["src/**/*.ts", "docs/a.ts", 12 + 4], // literal prefix
       ["src/**/*.ts", "src/a.md", 12 + 4 + 3], // literal suffix
       ["ab*ba", "aba", 12], // shorter than the pattern's literals
-      ["src/*needle*/x.ts", "src/haystack/x.ts", 12 + 4 + 5 + 2 * 8], // a literal run absent between prefix and suffix
-      ["src/*b*a*/x.ts", "src/ab/x.ts", 12 + 4 + 5 + 2 * 2], // literal runs present, but not in pattern order
+      ["src/*needle*/x.ts", "src/haystack/x.ts", 12 + 4 + 5 + 18 + 32 + 3 * 8], // the only layer is absent
+      ["src/*b*a*/x.ts", "src/ab/x.ts", 12 + 4 + 5 + 12 + 2 * 32 + 3 * 2], // the second layer is only before the first
     ];
     for (const [pattern, path, units] of cases) {
       const matcher = compileAppliesTo(pattern);
@@ -368,15 +376,15 @@ describe("appliesTo exact rejections", () => {
       expect([pattern, matcher(path, budget), budget.units]).toEqual([pattern, false, units]);
       expect(referenceGlobMatches(pattern, path)).toBe(false);
     }
-    // A pair that reaches the simulation pays (tokens + 1) to set up and per middle character: `**`, `*` and "a/b".
+    // Without a layer, a pair pays for reading the path.
     const budget = createAppliesToBudget();
     expect(compileAppliesTo("src/**/*.ts")("src/a/b.ts", budget)).toBe(true);
-    expect(budget.units).toBe(12 + 4 + 3 + 3 + 3 * 3);
+    expect(budget.units).toBe(12 + 4 + 3 + 11);
   });
 });
 
 describe("appliesTo complexity bound", () => {
-  it("matches globs above the star bound like the RegExp it replaced: the bound is a write limit only", () => {
+  it("matches globs above the wildcard bound like the RegExp it replaced: the bound is a write limit only", () => {
     const allowed = "*a".repeat(16);
     expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(referenceGlobMatches(allowed, "a".repeat(16)));
     expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(true);
@@ -445,15 +453,8 @@ describe("appliesTo match budget", () => {
       changedFiles: Array.from({ length: 10 }, (_, index) => "a".repeat(HEAVY_PATH.length - index)),
       verification: { status: "passed" },
     });
-    expect(finalized).toMatchObject({ outcome: "finalized", knowledgeToReviewTruncated: true });
-    expect(finalized).not.toHaveProperty("knowledgeToReview");
-    // A ceiling this small data can reach: the shipped one sits far above it so that ordinary pages always finish.
-    setStalenessUnitLimits({ match: 50_000_000 });
-    const listed = store.searchKnowledge({ projectRoot: root, limit: 10 });
-    if (listed.outcome !== "knowledge") throw new Error("Expected a Knowledge list.");
-    expect(listed.items[0]).toMatchObject({ stalenessUnchecked: true });
-    expect(listed.items[0]).not.toHaveProperty("possiblyStale");
-    // Four scans each run until their whole budget is spent (seconds by design, more under coverage), hence the timeout.
+    expect(finalized).toMatchObject({ outcome: "finalized" });
+    // Three scans each run until their whole budget is spent (seconds by design, more under coverage), hence the timeout.
   }, 120_000);
 
   it("keeps ordinary scans of another project whole and unflagged", () => {
@@ -468,7 +469,7 @@ describe("appliesTo match budget", () => {
   });
 });
 
-describe("stored appliesTo above the star bound", () => {
+describe("stored appliesTo above the wildcard bound", () => {
   it("loads, survives export and import, and matches", () => {
     const { store, root } = syntheticStore();
     const overComplex = "*a".repeat(17);

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextResult } from "../../packages/core/src/index.js";
 import { ContextRecallService, type ContextFocus } from "../../packages/storage/src/context-recall-service.js";
-import { indexSearch } from "../helpers/build-projections.js";
+import { buildProjections, indexSearch } from "../helpers/build-projections.js";
 import { omissionWorld } from "../helpers/omission-world.js";
 
 const TASK = "kiln glaze crawling";
@@ -214,9 +214,9 @@ describe("the relevant lists of a context", () => {
   it("reads no title and no trust state when no entry fits in what is left", () => {
     const made = seeded(30, 30, { weakSessions: false, long: 12 });
     for (let index = 0; index < 5; index += 1) {
-      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(262)}`] });
+      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(237)}`] });
     }
-    indexSearch(made.store.databaseHandle);
+    buildProjections(made.store);
     const { context, added } = namingReads(made);
 
     const shortestEntry = `,"entries":${JSON.stringify([{ id: context.relevant!.sessions[0]!.id, title: "" }])}`;
@@ -332,7 +332,7 @@ describe("a context of paths under a budget", () => {
       made.session(root, `Studio day ${index}${pad}`, { changedFiles: [`kiln/glaze/${index}.ts`] });
     for (let index = 0; index < 9; index += 1)
       made.knowledge(root, `Shelf rule ${index}${pad}`, { appliesTo: ["kiln/glaze/**"] });
-    indexSearch(made.store.databaseHandle);
+    buildProjections(made.store);
     return contextOf(made, root, { paths: ["kiln/glaze/3.ts", "kiln/glaze"] });
   }
 

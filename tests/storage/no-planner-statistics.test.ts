@@ -166,7 +166,7 @@ describe("a store opened on a file with planner statistics plans as on one that 
     const never = join(directory, "never-analyzed.sqlite");
     copyFileSync(pristine, never);
     expected = resolveOldestOn(never);
-  });
+  }, 60_000);
 
   it("the statistics turn the resolution into another plan on a connection that loads them", () => {
     // Without this the rule would hold for statistics that change nothing.

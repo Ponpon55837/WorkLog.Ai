@@ -14,6 +14,10 @@
       "growth": {
         "issue": "#649",
         "reason": "The page shows the project's exact totals, and each total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals are each a COUNT over what they count."
       }
     },
     "statements": [
@@ -72,7 +76,7 @@
       },
       {
         "statement": "knowledge",
-        "match": ["COUNT(*)", "CROSS JOIN knowledge k"],
+        "match": ["COUNT(*)", "ON k.project_id = ids.value"],
         "perRow": [
           {
             "fact": "knowledge",
@@ -89,15 +93,11 @@
     "gates": {
       "growth": {
         "issue": "#659",
-        "reason": "The search reads each Session that changed the file, and counts the project's Sessions to one past them to see which end is the lighter."
+        "reason": "The search reads each Session that changed the file, and as many of the project's candidates and one more, to see which end is the lighter."
       },
       "rows": {
         "issue": "#649",
-        "reason": "A file's neighbours in the graph are the Sessions that changed it, so the search reads each of them."
-      },
-      "aggregated": {
-        "issue": "#659",
-        "reason": "The project's Sessions are counted to one past the file's, no further than the budget of the search."
+        "reason": "A file's neighbours in the graph are the Sessions that changed it, so the search reads each of them, and a row for each candidate of the project it weighs against them."
       }
     },
     "statements": [
@@ -107,7 +107,7 @@
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 40,
+            "steps": 37,
             "counted": "rows"
           },
           {
@@ -119,19 +119,21 @@
             "steps": 6
           }
         ],
-        "fixedSteps": 45,
+        "fixedSteps": 35,
         "reason": "An index row per Session of the file and the Session's own row, to leave out a voided one. The Sessions of many files are a list of their own, merged with the rest by time; a Session of another spelling is passed over in the index."
       },
       {
-        "statement": "Sessions of the project",
-        "match": ["SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"],
-        "executions": "weighings",
+        "statement": "candidates of the project",
+        "match": ["SELECT 1 FROM sessions s INDEXED BY idx_sessions_project_voided_completed", "UNION ALL"],
         "perRow": [
-          { "fact": "weighedSessions", "steps": 8, "counted": "aggregatedRows" },
-          { "fact": "weighings", "steps": 18, "counted": "rows" }
+          {
+            "fact": "weighedCandidates",
+            "steps": 5,
+            "counted": "rows"
+          }
         ],
-        "fixedSteps": 0,
-        "reason": "An index row per Session counted, to one past the file's own: that settles which end of the search is the lighter. A file whose number is not kept is first counted to 16, and the project with it."
+        "fixedSteps": 9,
+        "reason": "An index row per candidate, a Session and then a Knowledge, to one past the rows the file's end takes: that settles which end of the search is the lighter."
       }
     ]
   },
@@ -144,6 +146,10 @@
       "rows": {
         "issue": "#658",
         "reason": "The history lists the best 5 rules for the file and says how many more there are, so every rule that may apply is read."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals over the Sessions of the file are a COUNT over them."
       }
     },
     "statements": [
@@ -235,6 +241,10 @@
       "rows": {
         "issue": "#658",
         "reason": "The ranking sorts every file changed in the range before it can list the first 20."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "Each file is ranked by the number of its changes, counted as one list per file."
       }
     },
     "statements": [
@@ -274,10 +284,15 @@
           {
             "fact": "projects",
             "steps": 18
+          },
+          {
+            "fact": "listedChanges",
+            "steps": 0,
+            "counted": "aggregatedRows"
           }
         ],
         "fixedSteps": 38,
-        "reason": "A row per change of the range, sorted into a group per file, a seek per Session and per tracked project. The changes of a Session of over 20 files are read and left out. A file that enters a full list pushes one out (rankChanges)."
+        "reason": "A row per change of the range, sorted into a group per file, a seek per Session and per tracked project. The changes of a Session of over 20 files are read and left out. A file that enters a full list pushes one out (rankChanges). A file's Sessions are one list, whose changes the probe counts (listedChanges); they cost no step beside the change's own."
       },
       {
         "statement": "newest Sessions of a listed file",
@@ -424,7 +439,11 @@
       },
       "rows": {
         "issue": "#659",
-        "reason": "The scored texts and the matches of each word come back as rows, to be merged by their owner."
+        "reason": "The scored texts come back as rows, to be merged by their owner; the matches of each word come back as one list."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The matches of each word are one list over them, and a word's weight is its share of the texts the index keeps."
       }
     },
     "statements": [
@@ -448,71 +467,72 @@
       },
       {
         "statement": "matches of a word",
-        "match": ["SELECT rowid AS id FROM search_fts WHERE"],
+        "match": ["json_group_array(id) AS ids FROM (SELECT rowid AS id FROM search_fts WHERE"],
         "executions": "listedWords",
         "perRow": [
           {
             "fact": "listedMatches",
-            "steps": 3,
-            "counted": "rows"
-          },
-          {
-            "fact": "listedWords",
-            "steps": 9
-          }
-        ],
-        "fixedSteps": 0,
-        "reason": "Run once per word when there are several, to say which text holds which: a row per match. The work inside the full-text index is no VM step."
-      },
-      {
-        "statement": "number of matches of a word",
-        "match": ["SELECT COUNT(*) AS count FROM search_fts WHERE"],
-        "executions": "words",
-        "perRow": [
-          {
-            "fact": "wordMatches",
-            "steps": 2,
+            "steps": 8,
             "counted": "aggregatedRows"
           },
           {
-            "fact": "words",
-            "steps": 12,
+            "fact": "listedWords",
+            "steps": 18,
             "counted": "rows"
           }
         ],
         "fixedSteps": 0,
-        "reason": "Run once per word, for the word's weight: a row per match. The work inside the full-text index is no VM step."
+        "reason": "Run once per word when there are several, for the word's weight and to say which text holds which: one row per word, with the list of its matches as one text. The work inside the full-text index is no VM step."
       },
       {
         "statement": "feedback of the ranked Knowledge",
-        "match": [
-          "MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at FROM knowledge_feedback f"
-        ],
+        "match": ["AS confirmed FROM json_each("],
         "perRow": [
           {
             "fact": "knowledge",
-            "steps": 8
+            "steps": 7
           },
           {
-            "fact": "feedback",
-            "steps": 25
+            "fact": "sessionConfirmations",
+            "steps": 72
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 40
           },
           {
             "fact": "contradictions",
-            "steps": 1
+            "steps": 109
+          },
+          {
+            "fact": "voidedConfirmations",
+            "steps": 50
           },
           {
             "fact": "withdrawnFeedback",
-            "steps": 5
+            "steps": 35
           },
           {
             "fact": "knowledgeWithFeedback",
-            "steps": 16,
+            "steps": 0,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 30,
-        "reason": "A seek per ranked Knowledge, a row per feedback of it, withdrawn or not, and a group per Knowledge with feedback that counts. A contradiction takes one step more than a confirmation."
+        "fixedSteps": 14,
+        "reason": "A seek per ranked Knowledge, and the reports of those that have any, withdrawn or not: a confirmation by a Session (and that Session's row), one by a person, a contradiction, which is held against the confirmations, a report of a voided Session. The row per Knowledge with a report is counted here and costs no step of its own."
+      },
+      {
+        "statement": "texts the index weighs",
+        "match": ["search_fts_docsize"],
+        "perRow": [
+          {
+            "fact": "weighedTexts",
+            "steps": 0,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 8,
+        "reason": "How many texts the index keeps, against which several words are weighed. SQLite counts the entries of an index in one instruction, so a text more costs no step; the probe counts the texts it aggregated."
       }
     ]
   },
@@ -554,6 +574,2371 @@
         ],
         "fixedSteps": 0,
         "reason": "Run once per document shown: only the column the hit is in is read again, and once however many of its sections hold the word."
+      }
+    ]
+  },
+  "sessions.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of Sessions is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the project",
+        "match": ["SELECT COUNT(*) AS count FROM sessions s"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "The list shows an exact number of Sessions and of pages, so every live Session of the project is counted: an index row each."
+      }
+    ]
+  },
+  "sessions.list (page 40)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of Sessions is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the project",
+        "match": ["SELECT COUNT(*) AS count FROM sessions s"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "The list shows an exact number of Sessions and of pages, so every live Session of the project is counted: an index row each."
+      }
+    ]
+  },
+  "sessions.list (all projects)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of Sessions is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the tracked projects",
+        "match": ["SELECT COUNT(*) AS count FROM (SELECT p.id AS value", "WHERE s.voided_at IS NULL"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projects",
+            "steps": 12
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "The list shows an exact number of Sessions, so every live Session of the tracked projects is counted: an index row each, and a seek per project."
+      },
+      {
+        "statement": "the page, merged from the newest of each project",
+        "match": ["WITH RECURSIVE", "ux_sessions_walk_seq"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 7
+          },
+          {
+            "fact": "projectsWithSessions",
+            "steps": 31
+          },
+          {
+            "fact": "listedSessions",
+            "steps": 98,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 42,
+        "reason": "The page is merged from the newest Session of each project, one at a time: 98 steps a listed Session are its 26 columns and the two seeks of its project's next one; 31 a project with a Session its newest one. The page holds 20."
+      }
+    ]
+  },
+  "sessions.cursor (all projects, voided only)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page is merged from one list per project, so it costs a seek per tracked project; it does not follow the Sessions they hold."
+      }
+    },
+    "statements": [
+      {
+        "statement": "the page, merged from the newest of each project",
+        "match": ["WITH RECURSIVE", "ux_sessions_walk_seq"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 19
+          },
+          {
+            "fact": "projectsWithVoided",
+            "steps": 20
+          },
+          {
+            "fact": "listedVoided",
+            "steps": 100,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 92,
+        "reason": "The page is merged from the newest voided Session of each project, one at a time: 100 steps a listed Session are its 27 columns and the two seeks of its project's next one; 19 and 20 a project the seek and the row of its newest one. The page holds 20 and one more."
+      }
+    ]
+  },
+  "sessions.cursor (all projects, rare Agent)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page is merged from one list per project, so it costs a seek per tracked project; it does not follow the Sessions they hold."
+      }
+    },
+    "statements": [
+      {
+        "statement": "the page, merged from the newest of each project",
+        "match": ["WITH RECURSIVE", "ux_sessions_walk_seq"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 31
+          }
+        ],
+        "fixedSteps": 36,
+        "reason": "The page is merged from each project's newest Session of that Agent: 31 steps are the seek, which finds none. No Session is read, whatever the projects hold."
+      }
+    ]
+  },
+  "agentReads.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of recorded reads is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the reads",
+        "match": ["SELECT COUNT(*) AS count FROM agent_read_audit"],
+        "perRow": [
+          {
+            "fact": "audits",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projects",
+            "steps": 10
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "The list shows an exact number of recorded reads, so each is counted: an index row each, and a seek per tracked project."
+      }
+    ]
+  },
+  "dashboard.summary": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The summary shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact numbers of Sessions and projects are a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the tracked projects",
+        "match": ["SELECT COUNT(*) AS count FROM (SELECT p.id AS value", "WHERE s.voided_at IS NULL"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projects",
+            "steps": 12
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "The list shows an exact number of Sessions, so every live Session of the tracked projects is counted: an index row each, and a seek per project."
+      },
+      {
+        "statement": "the page, merged from the newest of each project",
+        "match": ["WITH RECURSIVE", "ux_sessions_walk_seq"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 14
+          },
+          {
+            "fact": "projectsWithSessions",
+            "steps": 24
+          },
+          {
+            "fact": "newestSessions",
+            "steps": 88,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 58,
+        "reason": "The newest 5 Sessions and one more are merged from the newest Session of each project, one at a time: 88 steps a Session are its columns and the two seeks of its project's next one; 24 a project with a Session its newest one."
+      },
+      {
+        "statement": "number of the tracked projects",
+        "match": ["SELECT COUNT(*) AS count FROM projects WHERE status"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 9,
+        "reason": "The number of tracked projects the summary shows: an index row each."
+      }
+    ]
+  },
+  "outstanding.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of pending items is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the open items",
+        "match": ["SELECT COUNT(*) AS count FROM outstanding_items"],
+        "perRow": [
+          {
+            "fact": "pendingItems",
+            "steps": 19,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The answer shows an exact number of pending items. Each is an index row and a seek of the Session that left it, 19 steps instead of 4, for the items of a voided Session are no longer open and the item's own row does not say so."
+      }
+    ]
+  },
+  "session.detail": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The detail returns every event of the Session, so it costs a row per event."
+      }
+    },
+    "statements": [
+      {
+        "statement": "events of the Session",
+        "match": ["FROM work_events e INDEXED BY idx_events_session_occurred"],
+        "perRow": [
+          {
+            "fact": "events",
+            "steps": 10,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 11,
+        "reason": "The detail returns every event of the Session: 10 steps are the row and its columns. Whether the detail should be paged is the open question of its budget."
+      }
+    ]
+  },
+  "knowledge.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of Knowledge is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the Knowledge",
+        "match": ["SELECT COUNT(*) AS count FROM projects tracked_project"],
+        "perRow": [
+          {
+            "fact": "knowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "The answer shows an exact number of active Knowledge: an index row each."
+      }
+    ]
+  },
+  "knowledgePage.versionCount": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The answer is an exact number of versions, which visits each."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of versions is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the versions",
+        "match": ["COUNT(*)", "knowledge_page_versions"],
+        "perRow": [
+          {
+            "fact": "versions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "The page says how many versions it has: an index row each."
+      }
+    ]
+  },
+  "knowledgePages.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The answer is every page of the tracked projects with its state: it costs a few seeks per page."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "The answer is every page of the tracked projects, a row each."
+      }
+    },
+    "statements": [
+      {
+        "statement": "pages",
+        "match": ["k.sections_json"],
+        "perRow": [
+          {
+            "fact": "pages",
+            "steps": 36,
+            "counted": "rows"
+          },
+          {
+            "fact": "projects",
+            "steps": 4
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "A row per Knowledge page with its nine columns, 29 to 36 steps each: a project has at most one page of each kind, so this grows with the projects and not with their records."
+      },
+      {
+        "statement": "state of each page",
+        "match": ["FROM knowledge_page_state st LEFT JOIN"],
+        "perRow": [
+          {
+            "fact": "pages",
+            "steps": 21,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 18,
+        "reason": "A row per page: a seek of what is kept about it and one of the Session that arrived last."
+      },
+      {
+        "statement": "the cited Sessions",
+        "match": ["json_each(?) ids CROSS JOIN sessions s"],
+        "perRow": [
+          {
+            "fact": "citedSessions",
+            "steps": 18,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "A seek per Session the listed pages cite, for its title and time."
+      },
+      {
+        "statement": "the tracked projects",
+        "match": [
+          "SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked' ORDER BY p.name"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 11,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 10,
+        "reason": "A row per tracked project, with its name: 11 to 12 steps are the index row and the columns returned."
+      }
+    ]
+  },
+  "timeline (month)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The timeline shows exact totals of its range and of each of its days, and each total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals of the range are a COUNT over its Sessions and Knowledge."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "A page holds at most 500 rows of the range, and a link of a listed Session is a row; a range with fewer gives all of them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "totals of each day",
+        "match": ["SELECT date, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 31,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projectDays",
+            "steps": 14
+          },
+          {
+            "fact": "days",
+            "steps": 5
+          },
+          {
+            "fact": "dataDays",
+            "steps": 18,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 38,
+        "reason": "The timeline shows the exact number of Sessions of every day: 31 steps a Session are its index row, its day and its place in that day's group and in the total of its project; 14 a day of each project are the seek of that day; 18 a day with work are the row returned."
+      },
+      {
+        "statement": "Sessions of each project",
+        "match": ["SELECT 's' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 158
+          },
+          {
+            "fact": "readSessions",
+            "steps": 22,
+            "counted": "rows"
+          },
+          {
+            "fact": "dayAfter",
+            "steps": 7
+          },
+          {
+            "fact": "anchors",
+            "steps": 16
+          },
+          {
+            "fact": "sessionLists",
+            "steps": -3
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per project. 158 steps are the starts of the walk over its Sessions and over those that ended the day after the range (7 each, to see when they began); 22 a row read. A page holds at most 500 rows, so the rows read are at most 500 and one per project; 16 a Session of the page are its place in the page kept for the links. A list with nothing left takes 3 less."
+      },
+      {
+        "statement": "created Knowledge of each project",
+        "match": ["SELECT 'c' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 20
+          },
+          {
+            "fact": "readKnowledge",
+            "steps": 16,
+            "counted": "rows"
+          },
+          {
+            "fact": "unfinishedKnowledge",
+            "steps": -4
+          }
+        ],
+        "fixedSteps": -16,
+        "reason": "Run once per project: the seek of its list (20 steps) and 16 a row read, at most 500 rows and one per project. A list left unfinished takes 4 less."
+      },
+      {
+        "statement": "replaced Knowledge of each project",
+        "match": ["SELECT 'r' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per project: the seek of its list. The synthetic data holds no replaced Knowledge."
+      },
+      {
+        "statement": "feedback of each project",
+        "match": ["SELECT 'f' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 23
+          },
+          {
+            "fact": "readFeedback",
+            "steps": 40,
+            "counted": "rows"
+          },
+          {
+            "fact": "readByPerson",
+            "steps": -14
+          },
+          {
+            "fact": "passedFeedback",
+            "steps": 21
+          }
+        ],
+        "fixedSteps": -8,
+        "reason": "Run once per project: the seek of its list (23 steps) and 40 a row read with the Session that reported, 14 less when a person did, at most 500 rows and one per project. A withdrawn report between them is passed over (21)."
+      },
+      {
+        "statement": "Sessions of the page, stored",
+        "match": ["INSERT INTO temp.page_anchors"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 19
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "Each Session of the page is written to a list of the connection's own, for its links: 19 steps are its value and the row written. A page holds at most 500."
+      },
+      {
+        "statement": "Sessions the page continues",
+        "match": ["0 AS direction", "l.relation = 'continues'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "continuedLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions that continue the page",
+        "match": ["1 AS direction", "l.relation = 'continues'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "continuingLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions the page is related to",
+        "match": ["0 AS direction", "l.relation = 'related'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "relatedLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions related to the page",
+        "match": ["1 AS direction", "l.relation = 'related'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "relatingLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions that ended after the range",
+        "match": ["SELECT COUNT(*) AS sessions, COUNT(*) FILTER"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 57
+          },
+          {
+            "fact": "dayAfter",
+            "steps": 7
+          }
+        ],
+        "fixedSteps": 102,
+        "reason": "A Session that began in the range and ended later belongs to the range too: 7 steps for each that ended the day after, and 57 a project for the seek of that day and of the long ones. The 102 fixed steps are the statement's own set-up, the same for every range."
+      },
+      {
+        "statement": "total of created Knowledge",
+        "match": ["SELECT COUNT(*) AS total FROM json_each(?) j CROSS JOIN knowledge k "],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 11
+          },
+          {
+            "fact": "createdKnowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 11,
+        "reason": "The timeline shows the exact number: a seek per project and an index row per Knowledge created in the range."
+      },
+      {
+        "statement": "total of replaced Knowledge",
+        "match": ["CROSS JOIN knowledge replacement"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 7
+          }
+        ],
+        "fixedSteps": 17,
+        "reason": "The timeline shows the exact number: a seek per project. The synthetic data holds no replaced Knowledge."
+      },
+      {
+        "statement": "totals of feedback",
+        "match": ["AS contradicted, SUM("],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 11
+          },
+          {
+            "fact": "feedback",
+            "steps": 34
+          },
+          {
+            "fact": "feedbackByPerson",
+            "steps": -15
+          },
+          {
+            "fact": "withdrawnFeedback",
+            "steps": 20
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "The timeline shows the exact numbers of confirmations and contradictions: 34 steps a report are its index row, the seek of the Session that made it and the two sums, 15 less when a person made it; a withdrawn one is passed over (20)."
+      },
+      {
+        "statement": "the tracked projects",
+        "match": ["idx_projects_status_updated"],
+        "perRow": [
+          {
+            "fact": "namedProjects",
+            "steps": 12,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 8,
+        "reason": "A row per tracked project, with its name: 11 to 12 steps are the index row and the columns returned."
+      }
+    ]
+  },
+  "timeline (year)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The timeline shows exact totals of its range and of each of its days, and each total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals of the range are a COUNT over its Sessions and Knowledge."
+      }
+    },
+    "statements": [
+      {
+        "statement": "totals of each day",
+        "match": ["SELECT date, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 31,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projectDays",
+            "steps": 14
+          },
+          {
+            "fact": "days",
+            "steps": 5
+          },
+          {
+            "fact": "dataDays",
+            "steps": 18,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 38,
+        "reason": "The timeline shows the exact number of Sessions of every day: 31 steps a Session are its index row, its day and its place in that day's group and in the total of its project; 14 a day of each project are the seek of that day; 18 a day with work are the row returned."
+      },
+      {
+        "statement": "Sessions of each project",
+        "match": ["SELECT 's' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 158
+          },
+          {
+            "fact": "readSessions",
+            "steps": 22,
+            "counted": "rows"
+          },
+          {
+            "fact": "dayAfter",
+            "steps": 7
+          },
+          {
+            "fact": "anchors",
+            "steps": 16
+          },
+          {
+            "fact": "sessionLists",
+            "steps": -3
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per project. 158 steps are the starts of the walk over its Sessions and over those that ended the day after the range (7 each, to see when they began); 22 a row read. A page holds at most 500 rows, so the rows read are at most 500 and one per project; 16 a Session of the page are its place in the page kept for the links. A list with nothing left takes 3 less."
+      },
+      {
+        "statement": "created Knowledge of each project",
+        "match": ["SELECT 'c' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 20
+          },
+          {
+            "fact": "readKnowledge",
+            "steps": 16,
+            "counted": "rows"
+          },
+          {
+            "fact": "unfinishedKnowledge",
+            "steps": -4
+          }
+        ],
+        "fixedSteps": -16,
+        "reason": "Run once per project: the seek of its list (20 steps) and 16 a row read, at most 500 rows and one per project. A list left unfinished takes 4 less."
+      },
+      {
+        "statement": "replaced Knowledge of each project",
+        "match": ["SELECT 'r' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per project: the seek of its list. The synthetic data holds no replaced Knowledge."
+      },
+      {
+        "statement": "feedback of each project",
+        "match": ["SELECT 'f' AS source"],
+        "executions": "projects",
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 23
+          },
+          {
+            "fact": "readFeedback",
+            "steps": 40,
+            "counted": "rows"
+          },
+          {
+            "fact": "readByPerson",
+            "steps": -14
+          },
+          {
+            "fact": "passedFeedback",
+            "steps": 21
+          }
+        ],
+        "fixedSteps": -8,
+        "reason": "Run once per project: the seek of its list (23 steps) and 40 a row read with the Session that reported, 14 less when a person did, at most 500 rows and one per project. A withdrawn report between them is passed over (21)."
+      },
+      {
+        "statement": "Sessions of the page, stored",
+        "match": ["INSERT INTO temp.page_anchors"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 19
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "Each Session of the page is written to a list of the connection's own, for its links: 19 steps are its value and the row written. A page holds at most 500."
+      },
+      {
+        "statement": "Sessions the page continues",
+        "match": ["0 AS direction", "l.relation = 'continues'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "continuedLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions that continue the page",
+        "match": ["1 AS direction", "l.relation = 'continues'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "continuingLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions the page is related to",
+        "match": ["0 AS direction", "l.relation = 'related'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "relatedLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions related to the page",
+        "match": ["1 AS direction", "l.relation = 'related'"],
+        "perRow": [
+          {
+            "fact": "anchors",
+            "steps": 7
+          },
+          {
+            "fact": "relatingLinks",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The links of the page's Sessions, one statement per relation and end: a seek per Session of the page (7 steps) and a row per link with the other Session's (23 steps), to leave out a voided one. A page holds at most 500 Sessions."
+      },
+      {
+        "statement": "Sessions that ended after the range",
+        "match": ["SELECT COUNT(*) AS sessions, COUNT(*) FILTER"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 57
+          },
+          {
+            "fact": "dayAfter",
+            "steps": 7
+          }
+        ],
+        "fixedSteps": 102,
+        "reason": "A Session that began in the range and ended later belongs to the range too: 7 steps for each that ended the day after, and 57 a project for the seek of that day and of the long ones. The 102 fixed steps are the statement's own set-up, the same for every range."
+      },
+      {
+        "statement": "total of created Knowledge",
+        "match": ["SELECT COUNT(*) AS total FROM json_each(?) j CROSS JOIN knowledge k "],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 11
+          },
+          {
+            "fact": "createdKnowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 11,
+        "reason": "The timeline shows the exact number: a seek per project and an index row per Knowledge created in the range."
+      },
+      {
+        "statement": "total of replaced Knowledge",
+        "match": ["CROSS JOIN knowledge replacement"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 7
+          }
+        ],
+        "fixedSteps": 17,
+        "reason": "The timeline shows the exact number: a seek per project. The synthetic data holds no replaced Knowledge."
+      },
+      {
+        "statement": "totals of feedback",
+        "match": ["AS contradicted, SUM("],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 11
+          },
+          {
+            "fact": "feedback",
+            "steps": 34
+          },
+          {
+            "fact": "feedbackByPerson",
+            "steps": -15
+          },
+          {
+            "fact": "withdrawnFeedback",
+            "steps": 20
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "The timeline shows the exact numbers of confirmations and contradictions: 34 steps a report are its index row, the seek of the Session that made it and the two sums, 15 less when a person made it; a withdrawn one is passed over (20)."
+      },
+      {
+        "statement": "the tracked projects",
+        "match": ["idx_projects_status_updated"],
+        "perRow": [
+          {
+            "fact": "namedProjects",
+            "steps": 12,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 8,
+        "reason": "A row per tracked project, with its name: 11 to 12 steps are the index row and the columns returned."
+      }
+    ]
+  },
+  "report (year)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The report shows exact totals of its period and of the one before, and each total visits what it counts."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "The files of the period are ranked by their changes, a row each, and every decision that waits is a row before the newest 20 are known."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals of the period are a COUNT over its Sessions, and a file's Sessions are one list over its changes."
+      }
+    },
+    "statements": [
+      {
+        "statement": "hotspots",
+        "match": ["WITH touched AS NOT MATERIALIZED"],
+        "perRow": [
+          {
+            "fact": "changes",
+            "steps": 40
+          },
+          {
+            "fact": "leftOutChanges",
+            "steps": 12
+          },
+          {
+            "fact": "unpassedChanges",
+            "steps": -1
+          },
+          {
+            "fact": "sessions",
+            "steps": 10
+          },
+          {
+            "fact": "files",
+            "steps": 23,
+            "counted": "rows"
+          },
+          {
+            "fact": "listedFiles",
+            "steps": 8
+          },
+          {
+            "fact": "listedChanges",
+            "steps": 0,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "rankChanges",
+            "steps": 4
+          },
+          {
+            "fact": "projects",
+            "steps": 18
+          }
+        ],
+        "fixedSteps": 37,
+        "reason": "The report lists the 5 files of most changes, and the ranking needs an exact count of each: 40 steps are a change's row, its Session's list and its place in the group of its file (rankChanges, as in the hotspots of a range); 23 a file are its group's row; 10 a Session and 18 a project are their seeks. The changes of a Session of over 20 files are read and left out."
+      },
+      {
+        "statement": "totals of the period",
+        "match": ["SELECT project_id, (SELECT row_project.name", "events)) AS timeline"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          },
+          {
+            "fact": "sessions",
+            "steps": 94,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "events",
+            "steps": 3
+          },
+          {
+            "fact": "workedProjects",
+            "steps": 37,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 39,
+        "reason": "The report shows the exact totals and the work of each project over the year: 94 steps a Session are its row, its columns and its place in the sums and in the project's timeline, 3 an event counted, 37 a project the row returned."
+      },
+      {
+        "statement": "totals of the period before",
+        "match": ["SELECT project_id, (SELECT row_project.name", "'[]' AS timeline"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          },
+          {
+            "fact": "previousSessions",
+            "steps": 89,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "previousEvents",
+            "steps": 3
+          },
+          {
+            "fact": "previousProjects",
+            "steps": 37,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 38,
+        "reason": "The same exact totals of the period before, which the report compares with, without the timeline: 89 steps a Session, 3 an event, 37 a project."
+      },
+      {
+        "statement": "Sessions updated in the period but finished later or before",
+        "match": ["s.updated_at >= ?", "s.updated_at < ?", "LIMIT ?"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 15
+          },
+          {
+            "fact": "earlierSessions",
+            "steps": 9
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "The Sessions finished before the period are read for one updated in it: 9 steps each, for no index holds the time of an update. The report lists none here. An index would be a migration, and is listed as such in the exit report of phase 3."
+      },
+      {
+        "statement": "Sessions of the period still in progress",
+        "match": ["SELECT COUNT(*) AS count FROM (SELECT p.id AS value", "<> 'in_progress')"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          },
+          {
+            "fact": "sessions",
+            "steps": 5
+          }
+        ],
+        "fixedSteps": 18,
+        "reason": "The report says how many Sessions of the period are not finished: 5 steps a Session are its index row and its state, 18 a project the seek."
+      },
+      {
+        "statement": "Sessions started in the period and finished later",
+        "match": ["s.started_at >= ?", "s.started_at < ?", "LIMIT ?"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 16
+          },
+          {
+            "fact": "laterSessions",
+            "steps": 7
+          }
+        ],
+        "fixedSteps": 22,
+        "reason": "The Sessions finished after the period are read for one that started in it: 7 steps each are an index row and its start. The report lists them as work the period does not count."
+      },
+      {
+        "statement": "decisions that wait for a review",
+        "match": ["COUNT(*) OVER () AS pending"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 11
+          },
+          {
+            "fact": "decisions",
+            "steps": 71,
+            "counted": "rows"
+          },
+          {
+            "fact": "earlierDecisions",
+            "steps": 25
+          },
+          {
+            "fact": "laterDecisions",
+            "steps": 27
+          },
+          {
+            "fact": "listedDecisions",
+            "steps": 21
+          },
+          {
+            "fact": "pushedOutDecisions",
+            "steps": 11
+          }
+        ],
+        "fixedSteps": 43,
+        "reason": "The report lists the newest 20 decisions of the period that wait and says how many there are: 71 steps each are its row, its Session's and its place in the order; 25 or 27 one of an earlier or later Session, which is left out; 21 a listed one, 11 one that is pushed out of the full list by a newer one."
+      }
+    ]
+  },
+  "agentReview.pending": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "It counts what waits for a review in every tracked project, and each count visits what it counts."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "The answer is a row per tracked project with something to review."
+      }
+    },
+    "statements": [
+      {
+        "statement": "what waits in each project",
+        "match": ["AS decision_count"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 144,
+            "counted": "rows"
+          },
+          {
+            "fact": "contradictedProjects",
+            "steps": 39,
+            "counted": "rows"
+          },
+          {
+            "fact": "staleProjects",
+            "steps": 31,
+            "counted": "rows"
+          },
+          {
+            "fact": "decisions",
+            "steps": 11
+          },
+          {
+            "fact": "proposed",
+            "steps": 3
+          },
+          {
+            "fact": "contradicted",
+            "steps": 34
+          },
+          {
+            "fact": "stale",
+            "steps": 14
+          },
+          {
+            "fact": "reported",
+            "steps": 19
+          },
+          {
+            "fact": "reportedHere",
+            "steps": 78
+          },
+          {
+            "fact": "comparedConfirmations",
+            "steps": 45
+          }
+        ],
+        "fixedSteps": 97,
+        "reason": "A row per project with something to review. 144 steps a project are its counts, each with a seek; then an index row per thing counted, with the row that says whether it still waits: a decision (11), a proposal (3), a Knowledge possibly stale (14) or contradicted (34, its place in its project's count). A contradiction is found through the reports of every project (19 for each Knowledge reported against), and is held against the confirmations of its Knowledge when its project is tracked (78, and 45 a confirmation)."
+      }
+    ]
+  },
+  "knowledge.history": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The history says how much of the work since the last confirmation its rule covers, so it reads every change since."
+      },
+      "budget": {
+        "issue": "#659",
+        "reason": "The budget is what the page of the history returns. What it compares, the paths that changed since and their Sessions, is held row by row to the facts, and its bytes to a most per row."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Sessions of the matched paths",
+        "match": [
+          "FROM session_paths sp INDEXED BY idx_session_paths_key WHERE sp.key_hash = json_extract(asked.value"
+        ],
+        "executions": "pathReads",
+        "perRow": [
+          {
+            "fact": "matchedPaths",
+            "steps": 24,
+            "counted": "rows",
+            "bytes": 16
+          },
+          {
+            "fact": "laterChanges",
+            "steps": 23,
+            "bytes": 8
+          }
+        ],
+        "fixedSteps": 21,
+        "reason": "Run once per 500 paths, for they are asked together. A row per path the rule covers that changed since the Knowledge was confirmed (24 steps: its seek and its list), and an index row per change of it (23 steps: the project, the path itself and the Session are compared). The history says how much of the later work the rule touched."
+      },
+      {
+        "statement": "paths under the rule",
+        "match": ["FROM path_stats p INDEXED BY idx_path_stats_newest"],
+        "perRow": [
+          {
+            "fact": "laterPaths",
+            "steps": 5
+          },
+          {
+            "fact": "namedPaths",
+            "steps": 3,
+            "counted": "rows",
+            "bytes": 48
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The project's paths that changed since the Knowledge was confirmed, newest first (5 steps: the row and the name of the rule's folder looked for in it), and a row per path that holds the name."
+      },
+      {
+        "statement": "Sessions of many files",
+        "match": ["SELECT sp.broad FROM session_paths sp NOT INDEXED"],
+        "perRow": [
+          {
+            "fact": "laterSessions",
+            "steps": 20
+          }
+        ],
+        "fixedSteps": 19,
+        "reason": "Which of the Sessions since the Knowledge was confirmed changed too many files to tell: 20 steps each are an index row and the seek of its first path."
+      },
+      {
+        "statement": "paths of the latest Session",
+        "match": ["SELECT ids.value AS session, sp.path_exact AS exact"],
+        "perRow": [
+          {
+            "fact": "latestPaths",
+            "steps": 27,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 19,
+        "reason": "A row per file of the latest Session whose work the rule covers, to name those files: 27 steps are the row, two texts and its place in the order. A Session of over 20 files is never the latest one."
+      }
+    ]
+  },
+  "candidates.context": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The context shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of Knowledge is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Knowledge of the project",
+        "match": ["SELECT COUNT(*) AS count FROM knowledge t"],
+        "perRow": [
+          {
+            "fact": "countedKnowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "The Agent is told how many active Knowledge its proposals are compared with, once there are over 300: an index row each. A project with fewer is given whole and nothing is counted."
+      }
+    ]
+  },
+  "attention": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "It counts what waits for a person in every tracked project and shows the newest of each, so it costs some seeks per project and an index row per thing counted."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "Each count and each newest one is a row per tracked project."
+      }
+    },
+    "statements": [
+      {
+        "statement": "failed syntheses",
+        "match": [
+          "WITH RECURSIVE parts(p)",
+          "CROSS JOIN report_synthesis_requests t NOT INDEXED",
+          "n.project_id IS parts.p AND n.status = 'failed'"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 22
+          },
+          {
+            "fact": "failedRequests",
+            "steps": 93
+          }
+        ],
+        "fixedSteps": 49,
+        "reason": "The newest failed request of each project, and one failed request after another to the end of the list: 22 steps a project are the seek of its newest one. 93 steps a request are its row, its place among the merged lists and the seek of the next one; a failed request stays listed until a person asks again, so there are few."
+      },
+      {
+        "statement": "count of failed syntheses",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM report_synthesis_requests t",
+          "t.status = 'failed'"
+        ],
+        "perRow": [
+          {
+            "fact": "scopes",
+            "steps": 23,
+            "counted": "rows"
+          },
+          {
+            "fact": "failedRequests",
+            "steps": 37
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The number of failed requests of each project and of those of no project: 23 steps a scope are the seek and the row it gives, 37 a request are its index row and the seek that leaves out one already asked again."
+      },
+      {
+        "statement": "count of open decisions",
+        "match": ["CROSS JOIN session_decisions d", "AS count FROM parts"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 25,
+            "counted": "rows"
+          },
+          {
+            "fact": "decisions",
+            "steps": 8
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "One row per tracked project (25 steps: a seek and the row it gives), and an index row per decision that waits, with its Session's."
+      },
+      {
+        "statement": "count of possibly stale Knowledge",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM knowledge_waiting t",
+          "t.reason = 2) AS count FROM parts"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 39,
+            "counted": "rows"
+          },
+          {
+            "fact": "stale",
+            "steps": 4
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "One row per tracked project (39 steps: a seek, the row it gives and the put-away choice it is compared with), and an index row per Knowledge possibly stale."
+      },
+      {
+        "statement": "count of contradicted Knowledge",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM knowledge_waiting t",
+          "t.reason = 1) AS count FROM parts"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 39,
+            "counted": "rows"
+          },
+          {
+            "fact": "contradicted",
+            "steps": 4
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "One row per tracked project (39 steps: a seek, the row it gives and the put-away choice it is compared with), and an index row per contradicted Knowledge."
+      },
+      {
+        "statement": "count of pages to review",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM knowledge_page_state t",
+          "t.reason = 3) AS count FROM parts"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 35,
+            "counted": "rows"
+          },
+          {
+            "fact": "citingPages",
+            "steps": 3
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "One row per tracked project (35 steps: a seek and the row it gives), and an index row per page that cites a Session."
+      },
+      {
+        "statement": "count of pages with new work",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM knowledge_page_state t",
+          "t.reason = 4) AS count FROM parts"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 40,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 22,
+        "reason": "One row per tracked project: 40 steps are a seek, the row it gives and at most one index row per page of the project, of which there is one of each kind."
+      },
+      {
+        "statement": "count of asked pages",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM knowledge_page_state t",
+          "t.reason = 0) AS count FROM parts"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 38,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "One row per tracked project: 38 steps are a seek, the row it gives and the put-away choice it is compared with."
+      },
+      {
+        "statement": "newest open decision of each project",
+        "match": ["d.position = (SELECT f.position FROM session_decisions f"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          },
+          {
+            "fact": "decisionProjects",
+            "steps": 43,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 22,
+        "reason": "A seek per tracked project, and the row of the newest decision of each that has one (43 steps: its Session and the first of its decisions that still waits)."
+      },
+      {
+        "statement": "newest contradicted Knowledge of each project",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "FROM parts CROSS JOIN knowledge_waiting t NOT INDEXED",
+          "n.reason = 1 ORDER BY"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 21
+          },
+          {
+            "fact": "contradictedProjects",
+            "steps": 50,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 21,
+        "reason": "A seek per tracked project, and the row of the newest contradicted Knowledge of each that has one, with its columns (50 steps)."
+      },
+      {
+        "statement": "projects with open items",
+        "match": ["n.kind = 'outstanding'", "AS count FROM parts"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 11,
+        "reason": "One row per tracked project: 23 steps are a seek that stops at the first open item."
+      },
+      {
+        "statement": "projects with missing details",
+        "match": ["n.changed_files_confirmed = 0 OR n.verification_json IS NULL", "AS count FROM parts"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 22,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "One row per tracked project: 22 steps are a seek that stops at the first Session with a detail missing."
+      },
+      {
+        "statement": "count of open syntheses",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM report_synthesis_requests t",
+          "t.status = 'pending'"
+        ],
+        "perRow": [
+          {
+            "fact": "scopes",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "One row per tracked project and one for the requests of no project: 23 steps are the seek and the row it gives. The synthetic data holds none of these requests."
+      },
+      {
+        "statement": "count of running syntheses",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM report_synthesis_requests t",
+          "t.status = 'processing'"
+        ],
+        "perRow": [
+          {
+            "fact": "scopes",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "One row per tracked project and one for the requests of no project: 23 steps are the seek and the row it gives. The synthetic data holds none of these requests."
+      },
+      {
+        "statement": "count of failed backfills",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM metadata_backfill_requests t",
+          "t.status = 'failed'"
+        ],
+        "perRow": [
+          {
+            "fact": "scopes",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "One row per tracked project and one for the requests of no project: 23 steps are the seek and the row it gives. The synthetic data holds none of these requests."
+      },
+      {
+        "statement": "count of open backfills",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM metadata_backfill_requests t",
+          "t.status = 'pending'"
+        ],
+        "perRow": [
+          {
+            "fact": "scopes",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "One row per tracked project and one for the requests of no project: 23 steps are the seek and the row it gives. The synthetic data holds none of these requests."
+      },
+      {
+        "statement": "count of running backfills",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "(SELECT COUNT(*) FROM metadata_backfill_requests t",
+          "t.status = 'processing'"
+        ],
+        "perRow": [
+          {
+            "fact": "scopes",
+            "steps": 23,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "One row per tracked project and one for the requests of no project: 23 steps are the seek and the row it gives. The synthetic data holds none of these requests."
+      },
+      {
+        "statement": "failed backfills",
+        "match": [
+          "WITH RECURSIVE parts(p)",
+          "CROSS JOIN metadata_backfill_requests t NOT INDEXED",
+          "n.project_id IS parts.p AND n.status = 'failed'"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 39,
+        "reason": "The newest request of each tracked project: 22 steps are its seek. The synthetic data holds none of these requests, so nothing is listed."
+      },
+      {
+        "statement": "open syntheses",
+        "match": [
+          "WITH RECURSIVE parts(p)",
+          "CROSS JOIN report_synthesis_requests t NOT INDEXED",
+          "n.project_id IS parts.p AND n.status = 'pending'"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 39,
+        "reason": "The newest request of each tracked project: 22 steps are its seek. The synthetic data holds none of these requests, so nothing is listed."
+      },
+      {
+        "statement": "open backfills",
+        "match": [
+          "WITH RECURSIVE parts(p)",
+          "CROSS JOIN metadata_backfill_requests t NOT INDEXED",
+          "n.project_id IS parts.p AND n.status = 'pending'"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 39,
+        "reason": "The newest request of each tracked project: 22 steps are its seek. The synthetic data holds none of these requests, so nothing is listed."
+      },
+      {
+        "statement": "put-away choices",
+        "match": ["CROSS JOIN attention_preferences t NOT INDEXED"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "What a person put away in each tracked project: 22 steps are the seek of a project's choices. The synthetic data holds none."
+      },
+      {
+        "statement": "newest asked page of each project",
+        "match": [
+          "WITH parts(p) AS MATERIALIZED",
+          "FROM parts CROSS JOIN knowledge_page_state t NOT INDEXED",
+          "n.reason = 0 ORDER BY"
+        ],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 21
+          }
+        ],
+        "fixedSteps": 20,
+        "reason": "The newest page of each tracked project a person asked for: 21 steps are its seek. The synthetic data holds none."
+      },
+      {
+        "statement": "Sessions after the shown pages",
+        "match": ["MAX(s.change_seq) AS latest FROM sessions s"],
+        "executions": "shownPageProjects",
+        "perRow": [
+          {
+            "fact": "shownPageSessions",
+            "steps": 12,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "shownPageProjects",
+            "steps": 24,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per project whose page is shown, for how much work came after it: an index row and the seek of the Session's row per Session since (12 steps), at the revision the page was written at. It is the number the list shows beside the page."
+      },
+      {
+        "statement": "the shown Knowledge",
+        "match": ["SELECT k.id, k.project_id, (SELECT row_project.name"],
+        "perRow": [
+          {
+            "fact": "weighedProjects",
+            "steps": 5
+          },
+          {
+            "fact": "shownReview",
+            "steps": 247,
+            "counted": "rows"
+          },
+          {
+            "fact": "shownConfirmations",
+            "steps": 63
+          },
+          {
+            "fact": "shownStale",
+            "steps": 78,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 29,
+        "reason": "The Knowledge on the page of the list, at most 5 of a group: 247 steps each are its row, its project's name and the reports that decide whether it is still contradicted, 63 a confirmation; 78 are the row of one possibly stale. 5 a tracked project are the list they are kept to."
+      },
+      {
+        "statement": "reports against the shown Knowledge",
+        "match": ["SELECT k.id, (SELECT json_group_array(standing.session_id)"],
+        "perRow": [
+          {
+            "fact": "shownReview",
+            "steps": 87,
+            "counted": "rows"
+          },
+          {
+            "fact": "shownConfirmations",
+            "steps": 48
+          }
+        ],
+        "fixedSteps": 10,
+        "reason": "The Sessions that reported against each shown Knowledge, at most 5 of a group: 87 steps are its seek and its list, 48 a confirmation compared with them."
+      },
+      {
+        "statement": "contradicted Knowledge of a shown project",
+        "match": [
+          "WITH RECURSIVE parts(p)",
+          "FROM parts CROSS JOIN knowledge_waiting",
+          "n.project = parts.p AND n.reason = 1"
+        ],
+        "executions": "walkedReviewGroups",
+        "perRow": [
+          {
+            "fact": "walkedReviewGroups",
+            "steps": 109
+          },
+          {
+            "fact": "furtherReview",
+            "steps": 53,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per group of the list, the contradicted Knowledge of one project after its newest: 109 steps are the first seeks of the walk, 53 a further row and the seek of the next one, to at most 5."
+      },
+      {
+        "statement": "possibly stale Knowledge of a shown project",
+        "match": [
+          "WITH RECURSIVE parts(p)",
+          "FROM parts CROSS JOIN knowledge_waiting",
+          "n.project = parts.p AND n.reason = 2"
+        ],
+        "executions": "walkedStaleGroups",
+        "perRow": [
+          {
+            "fact": "walkedStaleGroups",
+            "steps": 228
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per group of the list: the 4 possibly stale Knowledge after the newest, which every such project of the synthetic data has. 228 steps are those rows, each with the seek of the next one; the group stops at 5."
+      },
+      {
+        "statement": "open decisions of a shown project",
+        "match": ["WITH RECURSIVE parts(p)", "n.kind = 'decision'"],
+        "executions": "walkedDecisionGroups",
+        "perRow": [
+          {
+            "fact": "walkedDecisionGroups",
+            "steps": 235
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per group of the list: the 4 open decisions after the newest, which every such project of the synthetic data has. 235 steps are those rows, each with the seek of the next one; the group stops at 5."
+      }
+    ]
+  },
+  "getContext (task)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The Sessions, rules and pending items closest to the task are chosen by comparing every one of them, and the context says how many there are."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "What is compared with the task comes back as rows: the texts that hold its words, the pending items and their Sessions, the rules of the closest files."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals of the context, and the texts that hold a word, are each a COUNT or a list over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "ranked texts",
+        "match": ["SELECT search_fts.rowid AS id, d.doc_type"],
+        "perRow": [
+          {
+            "fact": "sessionTexts",
+            "steps": 48,
+            "counted": "rows"
+          },
+          {
+            "fact": "knowledgeTexts",
+            "steps": 50,
+            "counted": "rows"
+          },
+          {
+            "fact": "otherTexts",
+            "steps": 9
+          }
+        ],
+        "fixedSteps": 36,
+        "reason": "Every text of the project that holds a word is scored before the closest Sessions are known: its row and the row of its owner, 48 or 50 steps. One of another project, or of an archived Knowledge, is a seek of its owner and no more. The scoring inside the full-text index is no VM step."
+      },
+      {
+        "statement": "matches of a word",
+        "match": ["json_group_array(id) AS ids FROM (SELECT rowid AS id FROM search_fts WHERE"],
+        "executions": "listedWords",
+        "perRow": [
+          {
+            "fact": "listedMatches",
+            "steps": 8,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "listedWords",
+            "steps": 18,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per word when there are several and the project holds a text with one of them, for the word's weight: one row per word, with the list of its matches as one text (8 steps a match). The work inside the full-text index is no VM step."
+      },
+      {
+        "statement": "feedback of the ranked Knowledge",
+        "match": ["AS confirmed FROM json_each("],
+        "perRow": [
+          {
+            "fact": "rankedKnowledge",
+            "steps": 7
+          },
+          {
+            "fact": "sessionConfirmations",
+            "steps": 72
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 40
+          },
+          {
+            "fact": "contradictions",
+            "steps": 109
+          },
+          {
+            "fact": "voidedConfirmations",
+            "steps": 50
+          },
+          {
+            "fact": "withdrawnFeedback",
+            "steps": 35
+          },
+          {
+            "fact": "knowledgeWithFeedback",
+            "steps": 0,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "A seek per ranked Knowledge, and the reports of those that have any, withdrawn or not: a confirmation by a Session (and that Session's row), one by a person, a contradiction, which is held against the confirmations, a report of a voided Session. The row per Knowledge with a report is counted here and costs no step of its own."
+      },
+      {
+        "statement": "paths of the closest files",
+        "match": ["SELECT d.doc_id, sp.path, d.file_weight AS weight"],
+        "perRow": [
+          {
+            "fact": "sameNamePaths",
+            "steps": 8
+          },
+          {
+            "fact": "closeNames",
+            "steps": 13
+          }
+        ],
+        "fixedSteps": 49,
+        "reason": "The stored paths of the project with the file name of a closest Session's file, a row of the name index each, and a seek per name. The files are those of at most 5 Sessions."
+      },
+      {
+        "statement": "Sessions of the open items",
+        "match": ["'[]' AS files FROM (SELECT DISTINCT i.project_id, i.source_session_id"],
+        "perRow": [
+          {
+            "fact": "pendingSources",
+            "steps": 30,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 42,
+        "reason": "A row per Session with a pending item, whose title and summary the items are compared by: 30 steps are its seek and its columns."
+      },
+      {
+        "statement": "rules of the closest files",
+        "match": ["SELECT k.id, tracked_project.name AS name, tracked_project.root_path AS root_path"],
+        "perRow": [
+          {
+            "fact": "closeRules",
+            "steps": 42,
+            "counted": "rows"
+          },
+          {
+            "fact": "closeParts",
+            "steps": 12
+          },
+          {
+            "fact": "closeNames",
+            "steps": 12
+          }
+        ],
+        "fixedSteps": 74,
+        "reason": "A row per Knowledge whose path names a folder or file of the closest Sessions' files (42 steps: its seek and its columns), and a seek per such name. The files are those of at most 5 Sessions."
+      },
+      {
+        "statement": "exact total of the open items",
+        "match": ["SELECT COUNT(*) AS count FROM outstanding_items"],
+        "perRow": [
+          {
+            "fact": "pendingItems",
+            "steps": 19,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The answer shows an exact number of pending items. Each is an index row and a seek of the Session that left it, 19 steps instead of 4, for the items of a voided Session are no longer open and the item's own row does not say so."
+      },
+      {
+        "statement": "open items",
+        "match": ["SELECT i.id, i.source_session_id, i.position, i.text FROM (SELECT p.id"],
+        "perRow": [
+          {
+            "fact": "comparedItems",
+            "steps": 8,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 29,
+        "reason": "A row per pending item of the project, one a voided Session left too: each is compared with the task to find the closest, so each is read. 8 steps are the index row and its four columns."
+      },
+      {
+        "statement": "conventions",
+        "match": ["k.convention_confirmed_at IS NOT NULL", "LIMIT ?", "SELECT k.id, k.title FROM knowledge k"],
+        "perRow": [
+          {
+            "fact": "knowledge",
+            "steps": 5
+          }
+        ],
+        "fixedSteps": 18,
+        "reason": "The first conventions of the project are looked for among its active Knowledge, 5 steps each: the kind and the confirmation are read from its row."
+      },
+      {
+        "statement": "exact total of the open decisions",
+        "match": ["SELECT COUNT(*) AS count FROM (SELECT p.id AS value", "d.review_status = 'pending'"],
+        "perRow": [
+          {
+            "fact": "decisions",
+            "steps": 11,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 35,
+        "reason": "The answer shows an exact number of decisions to review: an index row each and a seek of the Session that took it, 11 steps instead of 4, for a voided Session's decisions no longer wait."
+      },
+      {
+        "statement": "exact total of the Knowledge",
+        "match": ["SELECT COUNT(*) AS count FROM projects tracked_project"],
+        "perRow": [
+          {
+            "fact": "knowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "The answer shows an exact number of active Knowledge: an index row each."
+      },
+      {
+        "statement": "pages",
+        "match": ["SELECT k.id, k.project_id, k.slug, k.title, k.question, k.sections_json, k.version, k.updated_at"],
+        "perRow": [
+          {
+            "fact": "pages",
+            "steps": 29,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 18,
+        "reason": "A row per Knowledge page with its nine columns, 29 to 36 steps each: a project has at most one page of each kind, so this grows with the projects and not with their records."
+      },
+      {
+        "statement": "state of each page",
+        "match": ["FROM knowledge_page_state st LEFT JOIN"],
+        "perRow": [
+          {
+            "fact": "pages",
+            "steps": 21,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 18,
+        "reason": "A row per page: a seek of what is kept about it and one of the Session that arrived last."
+      },
+      {
+        "statement": "texts the index weighs",
+        "match": ["search_fts_docsize"],
+        "perRow": [
+          {
+            "fact": "weighedTexts",
+            "steps": 0,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 8,
+        "reason": "How many texts the index keeps, against which several words are weighed. SQLite counts the entries of an index in one instruction, so a text more costs no step; the probe counts the texts it aggregated."
+      }
+    ]
+  },
+  "finalizeSession (call): Knowledge that covers the changed files": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The rules that name a part of a changed file are read to see which cover it."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "Every Knowledge that names a part of a changed file is a row."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Knowledge that covers the changed files",
+        "match": ["AS wanted CROSS JOIN knowledge_applies"],
+        "perRow": [
+          {
+            "fact": "namedKnowledge",
+            "steps": 32,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 1568,
+        "reason": "A row per Knowledge whose path names a part of a changed file (32 steps: its seek and its columns). The fixed 1,568 are the seeks of the names themselves, about 12 steps for each of the some 125 parts of the bench's own changed files: the input is the same in every shape."
+      }
+    ]
+  },
+  "finalizeSession (call): latest change of that Knowledge": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "Every Knowledge the changed files fall under is given this Session as its latest change."
+      }
+    },
+    "statements": [
+      {
+        "statement": "latest change of that Knowledge",
+        "match": ["UPDATE knowledge_waiting AS w SET"],
+        "perRow": [
+          {
+            "fact": "firstChanges",
+            "steps": 88
+          },
+          {
+            "fact": "furtherChanges",
+            "steps": 125
+          },
+          {
+            "fact": "contradictedChanges",
+            "steps": 113
+          }
+        ],
+        "fixedSteps": 25,
+        "reason": "Each Knowledge the changed files fall under is given this Session as its latest change: a seek and the write of its row, 88 steps for a first change; 125 when an earlier one is replaced; 113 when it was contradicted and stays so."
+      }
+    ]
+  },
+  "finalizeSession (call): related pending items": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The pending items closest to the Session are chosen by comparing every one of the project."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "Every pending item compared is a row."
+      }
+    },
+    "statements": [
+      {
+        "statement": "related pending items",
+        "match": ["SELECT i.id, i.source_session_id, i.position, i.text FROM"],
+        "perRow": [
+          {
+            "fact": "comparedItems",
+            "steps": 8,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 29,
+        "reason": "A row per pending item of the project, one a voided Session left too: each is compared with the Session to find the closest, so each is read. 8 steps are the index row and its four columns."
+      }
+    ]
+  },
+  "finalizeSession (call): related pending items' Session files": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The pending items are compared by the title, the summary and the files of the Session that left them."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "Every Session with a pending item is a row."
+      }
+    },
+    "statements": [
+      {
+        "statement": "related pending items' Session files",
+        "match": ["FROM (SELECT DISTINCT i.project_id, i.source_session_id"],
+        "perRow": [
+          {
+            "fact": "otherSources",
+            "steps": 34,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 46,
+        "reason": "A row per other Session with a pending item, with its title, its summary and its files, which the items are compared by: 34 steps are its seek and its columns."
+      }
+    ]
+  },
+  "read budget: agentReads.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list of one project shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of the project's recorded reads is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of one project's reads",
+        "match": ["SELECT COUNT(*) AS count FROM agent_read_audit a", "p.id = ?"],
+        "perRow": [
+          {
+            "fact": "projectAudits",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 28,
+        "reason": "The list of one project shows an exact number of its recorded reads: an index row each. The scale case asks for every project, which is another statement. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions (13, 33 and 133 reads of the project)."
+      }
+    ]
+  },
+  "read budget: knowledge.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list says of each Knowledge it shows when it was last confirmed and how often, so it reads what was said of those."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "The Knowledge of the page, a row each."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Knowledge of the page",
+        "match": ["AS last_confirmation"],
+        "perRow": [
+          {
+            "fact": "listedKnowledge",
+            "steps": 48,
+            "counted": "rows"
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 33,
+        "reason": "A row per Knowledge of the page with its columns (48 steps), and every confirmation a person gave one of them, for the time of the last (22 steps: the index row, its kind and its time compared). For Knowledge only people confirmed; a Session's report also seeks the Session. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions, each with pages of 5, 10 and 20."
+      },
+      {
+        "statement": "reports of the listed Knowledge",
+        "match": ["AS totals FROM json_each(?) AS ids"],
+        "perRow": [
+          {
+            "fact": "listedKnowledge",
+            "steps": 4
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 16
+          }
+        ],
+        "fixedSteps": 35,
+        "reason": "Every confirmation a person gave a Knowledge of the page is counted (16 steps: the index row, its state and the two kinds it is counted by), after a seek per Knowledge for whether anyone reported on it. For Knowledge only people confirmed. Settled by the same shapes as the page."
+      }
+    ]
+  },
+  "read budget: knowledge.history": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The history says when the Knowledge was last confirmed and how often, so it reads everything that was said of it."
+      }
+    },
+    "statements": [
+      {
+        "statement": "the Knowledge",
+        "match": ["AS last_confirmation"],
+        "perRow": [
+          {
+            "fact": "personConfirmations",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 73,
+        "reason": "The Knowledge with every confirmation a person gave it, for the time of the last (22 steps: the index row, its kind and its time compared). For Knowledge only people confirmed; a Session's report also seeks the Session. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions, each with pages of 5, 10 and 20."
+      },
+      {
+        "statement": "reports after the page",
+        "match": ["@knowledgeId", "AS older"],
+        "perRow": [
+          {
+            "fact": "laterConfirmations",
+            "steps": 16
+          }
+        ],
+        "fixedSteps": 57,
+        "reason": "The history shows how often the Knowledge was confirmed, so the confirmations the page does not list are counted in the database (16 steps: the index row, its state and the two kinds it is counted by). For Knowledge only people confirmed. Settled by the same shapes as the Knowledge."
       }
     ]
   }

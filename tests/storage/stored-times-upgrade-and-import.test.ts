@@ -92,6 +92,9 @@ function comparable(bundle: ProjectDataExport): Rows {
   const tables = structuredClone(rowsOf(bundle));
   for (const project of tables.projects!) delete project.status;
   for (const audit of tables.knowledge_audit!) delete audit.sequence;
+  // The version time of a Session: the upgrade keeps a content time that is not before `updated_at`, an import of an
+  // older file takes none.
+  for (const session of tables.sessions!) session.content_updated_at ??= session.updated_at;
   return tables;
 }
 
@@ -288,6 +291,14 @@ function storedHashes(db: DatabaseSync): typeof STANDARD {
   } as typeof STANDARD;
 }
 
+/** A choice 1.7 made is not read by this form: its reminder shows again, and the stored value stays as it was. */
+function expectShownAgain(store: WorkIntelligenceStore, before: typeof STANDARD): void {
+  const attention = store.getAttention();
+  if (attention.outcome !== "attention") throw new Error(attention.outcome);
+  expect(attention.items.map((item) => item.kind)).toEqual(expect.arrayContaining(Object.keys(STANDARD.attention)));
+  expect(storedHashes(handle(store)).attention).toEqual(before.attention);
+}
+
 describe("the three hashes 1.7 stored over times (B30)", () => {
   /** The rewrites per column the upgrade reported on migration 57's row. */
   const reported = (db: DatabaseSync) =>
@@ -315,24 +326,29 @@ describe("the three hashes 1.7 stored over times (B30)", () => {
       raw.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE item_kind = ?").run(hash, kind);
     raw.close();
     const store = open(copy.databasePath, join(copy.directory, "backups"));
-    expect(storedHashes(handle(store))).toEqual(STANDARD);
     expect(reported(handle(store))).toEqual({});
-    // Current, not only unchanged: the items stay hidden.
-    const attention = store.getAttention();
-    if (attention.outcome !== "attention") throw new Error(attention.outcome);
-    expect(attention.items.map((item) => item.kind).filter((kind) => kind !== "metadata")).toEqual([]);
+    expect(storedHashes(handle(store))).toEqual(STANDARD);
+    expectShownAgain(store, STANDARD);
   });
 
   it("changes one over an offset time once, to the standard value, and reports the rewritten times", () => {
     const copy = copyOf17Database();
     const raw = new DatabaseSync(copy.databasePath, { readOnly: true });
-    expect(storedHashes(raw)).not.toEqual(STANDARD);
+    const before = storedHashes(raw);
+    expect(before).not.toEqual(STANDARD);
     raw.close();
     const store = open(copy.databasePath, join(copy.directory, "backups"));
-    expect(storedHashes(handle(store))).toEqual(STANDARD);
     expect(reported(handle(store))).toMatchObject({ "sessions.completed_at": 1, "knowledge.last_confirmed_at": 1 });
+    expectShownAgain(store, before);
+    const upgraded = storedHashes(handle(store));
     stores.splice(stores.indexOf(store), 1);
     store.close();
-    expect(storedHashes(handle(open(copy.databasePath, join(copy.directory, "backups"))))).toEqual(STANDARD);
+    const reopened = open(copy.databasePath, join(copy.directory, "backups"));
+    expect(storedHashes(handle(reopened))).toEqual(upgraded);
+    expect({ cleanup: upgraded.cleanup, review: upgraded.review }).toEqual({
+      cleanup: STANDARD.cleanup,
+      // Placed for later work, which the upgrade cannot tell yet: the item turns stale instead of being carried.
+      review: { ...STANDARD.review, knowledge: before.review.knowledge },
+    });
   });
 });

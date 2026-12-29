@@ -149,8 +149,8 @@ describe("receipt pointers lead to the record, through the tools the contract na
     const mine = ["not-an-item-0123456789", real.id, "not-an-item-9876543210"];
     const receipt = await finalize(payload("flow-unknown", { resolvedOutstandingItemIds: mine }));
     expect(receipt.unresolved.items).toEqual([
-      { list: "resolved", code: "not_found", index: 0 },
-      { list: "resolved", code: "not_found", index: 2 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 0 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 2 },
     ]);
     expect(JSON.stringify(receipt)).not.toContain("not-an-item");
   });
@@ -172,7 +172,7 @@ describe("receipt pointers lead to the record, through the tools the contract na
     expect(JSON.stringify(session.session.files)).toContain("src/b.ts");
   });
 
-  it("a link or a Knowledge id the store did not write is counted: work_get_session shows what the record holds", async () => {
+  it("a link or a Knowledge id the store did not write is named by its place: work_get_session shows what the record holds", async () => {
     const { call, finalize, payload } = await connect();
     const receipt = await finalize(
       payload("flow-warnings", {
@@ -180,7 +180,12 @@ describe("receipt pointers lead to the record, through the tools the contract na
         appliedKnowledgeIds: ["no-such-knowledge"],
       }),
     );
-    expect(receipt.counts).toMatchObject({ linkWarnings: 1, knowledgeWarnings: 1 });
+    expect(receipt.unresolved).toEqual({
+      items: [
+        { list: "parentSessionId", code: "related_not_found" },
+        { list: "appliedKnowledgeIds", code: "not_found", index: 0 },
+      ],
+    });
     expect(JSON.stringify(receipt)).not.toContain("no-such-");
     const session = await call("work_read", "work_get_session", { sessionId: receipt.session.id });
     expect(session.links.items).toEqual([]);

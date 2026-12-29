@@ -1,4 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
+import { prepared } from "./prepared-statements.js";
+import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
 /**
@@ -12,6 +15,9 @@ interface AfterCommit {
 
 const afterCommitOperations = new WeakMap<DatabaseSync, AfterCommit[]>();
 const writeGates = new WeakMap<DatabaseSync, () => void>();
+
+/** The request that runs has waited for another process's long write as long as it may. */
+const waitedOut = new AsyncLocalStorage<true>();
 
 /** Write transactions open in this process, on any connection. */
 let openWrites = 0;
@@ -41,14 +47,20 @@ export function setImmediateTransactionGate(db: DatabaseSync, gate: () => void):
   writeGates.set(db, gate);
 }
 
+/** Asks the connection's write gate now, for a verdict that only spares work: the one that counts is under the lock. */
+export function assertWriteGate(db: DatabaseSync): void {
+  writeGates.get(db)?.();
+}
+
 /**
- * Runs `operation` once the immediate transaction open on this connection commits, or now when none is open. When the
- * write that registered it (the transaction, or a nested write in it) throws instead, `abandoned` runs (to let go of
- * what `operation` would have settled); after a nested write the outer transaction may still commit.
+ * Runs `operation` once the immediate transaction open on this connection commits, or once the read transaction
+ * `runReadTransaction` has open ends, or now when neither is open. When the write that registered it (the transaction,
+ * or a nested write in it) throws instead, `abandoned` runs (to let go of what `operation` would have settled); after a
+ * nested write the outer transaction may still commit.
  */
 export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => void, abandoned?: () => void): void {
   const operations = afterCommitOperations.get(db);
-  if (!immediateTransactions.has(db) || !operations) {
+  if (!operations) {
     operation();
     return;
   }
@@ -103,17 +115,35 @@ function abandon(operations: readonly AfterCommit[]): void {
   }
 }
 
+/** Runs a request whose wait is over: a write lock it cannot take at once is `LongWriteInProgressError`. */
+export function runWaitedOut<T>(operation: () => T): T {
+  return waitedOut.run(true, operation);
+}
+
+export function hasWaitedOut(): boolean {
+  return waitedOut.getStore() === true;
+}
+
+function takeWriteLock(db: DatabaseSync): void {
+  if (!hasWaitedOut()) return void db.exec("BEGIN IMMEDIATE");
+  try {
+    withoutBusyWait(db, () => db.exec("BEGIN IMMEDIATE"));
+  } catch (error) {
+    throw isDatabaseBusyError(error) ? new LongWriteInProgressError({ cause: error }) : error;
+  }
+}
+
 export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T): T {
-  // A guarded MCP write already owns the immediate transaction; inner services share that atomic boundary.
+  // A service called inside another's write shares that atomic boundary.
   if (immediateTransactions.has(db)) return runNested(db, operation);
-  db.exec("BEGIN IMMEDIATE");
+  takeWriteLock(db);
   immediateTransactions.add(db);
   openWrites += 1;
   const afterCommit = [] as AfterCommit[];
   afterCommitOperations.set(db, afterCommit);
   let result: T;
   try {
-    writeGates.get(db)?.();
+    assertWriteGate(db);
     result = operation();
     assertTransactionKept(db);
     db.exec("COMMIT");
@@ -136,6 +166,15 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   return result;
 }
 
+/** What only a read after the commit can add to an answer. The write is stored, so a read that fails answers `without`. */
+export function supplement<T>(read: () => T, without: T): T {
+  try {
+    return read();
+  } catch {
+    return without;
+  }
+}
+
 /**
  * Runs `operation` with the connection not waiting for another writer's lock: a lock it cannot take fails at once with
  * SQLITE_BUSY. The connection's own wait is put back.
@@ -152,16 +191,12 @@ export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
 }
 
 /**
- * Empties the WAL into the main file without waiting. False when another connection holds it up (it answers `busy`, not
- * an error) or it fails.
+ * Empties the WAL into the main file, or answers false at once when another connection holds it up: a checkpoint that
+ * waits keeps the write lock while it waits for readers, so every writer would wait behind it.
  */
-function emptyWal(db: DatabaseSync): boolean {
-  try {
-    const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
-    return (row as { busy: number }).busy === 0;
-  } catch {
-    return false;
-  }
+export function truncateWal(db: DatabaseSync): boolean {
+  const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
+  return (row as { busy: number }).busy === 0;
 }
 
 /** Holds this thread for `ms`, for work that runs to its end in one synchronous call. */
@@ -169,34 +204,38 @@ export function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** How often, and how far apart, the WAL is tried again after a VACUUM. */
-const WAL_RETRIES = 10;
-const WAL_RETRY_MS = 50;
+/** A read transaction `runReadTransaction` has open, and the connection's change count when a snapshot was first asked for. */
+interface ReadSnapshot {
+  changes?: number;
+}
+
+const readSnapshots = new WeakMap<DatabaseSync, ReadSnapshot>();
+
+/** The rows this connection has ever written; a rollback does not take it back. */
+const totalChanges = (db: DatabaseSync): number =>
+  (prepared(db, "SELECT total_changes() AS changes").get() as { changes: number }).changes;
+
+const undoneReads = new WeakMap<DatabaseSync, number>();
 
 /**
- * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
- * its `-wal`. VACUUM waits for another writer as the connection does. A writer that waited for the VACUUM often goes
- * first and holds the WAL for a moment, so emptying it is tried a few times; a reader that stays keeps it. True only
- * when both finished; a failure is an answer, never thrown. O(size of the file), with up to twice that in free disk
- * space.
+ * How many read transactions of the connection were rolled back. A row one of them wrote before it first asked for its
+ * snapshot is gone, and another process may give the revision it had made to other rows.
  */
-export function rewriteFile(db: DatabaseSync): boolean {
-  // First, while there is room: a VACUUM that fills the disk leaves none for the main file to grow by the pages still in
-  // the WAL, so the WAL could not be emptied and would keep the whole disk.
-  emptyWal(db);
-  let vacuumed = true;
-  try {
-    db.exec("VACUUM");
-  } catch {
-    vacuumed = false;
-  }
-  // Also after a failed VACUUM: the WAL it filled gives its space back.
-  let emptied = emptyWal(db);
-  for (let retry = 0; vacuumed && !emptied && retry < WAL_RETRIES; retry += 1) {
-    pause(WAL_RETRY_MS);
-    emptied = emptyWal(db);
-  }
-  return emptied && vacuumed;
+export function undoneReadTransactions(db: DatabaseSync): number {
+  return undoneReads.get(db) ?? 0;
+}
+
+/**
+ * The one moment the connection reads at, the same object from the first time it is asked for in a read transaction until
+ * the transaction ends or writes; undefined outside one and after such a write. What is read under a snapshot is what
+ * every later read under it would find.
+ */
+export function readSnapshot(db: DatabaseSync): object | undefined {
+  const snapshot = readSnapshots.get(db);
+  if (!snapshot || !db.isTransaction) return undefined;
+  const changes = totalChanges(db);
+  snapshot.changes ??= changes;
+  return snapshot.changes === changes ? snapshot : undefined;
 }
 
 /**
@@ -206,16 +245,26 @@ export function rewriteFile(db: DatabaseSync): boolean {
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
   if (db.isTransaction) return operation();
   db.exec("BEGIN");
+  readSnapshots.set(db, {});
+  const afterCommit: AfterCommit[] = [];
+  afterCommitOperations.set(db, afterCommit);
+  let result: T;
   try {
-    const result = operation();
+    result = operation();
     db.exec("COMMIT");
-    return result;
   } catch (error) {
+    undoneReads.set(db, undoneReadTransactions(db) + 1);
     try {
       db.exec("ROLLBACK");
     } catch {
       // Keep the original error.
     }
+    abandon(afterCommit);
     throw error;
+  } finally {
+    readSnapshots.delete(db);
+    afterCommitOperations.delete(db);
   }
+  afterCommit.forEach(({ committed }) => committed());
+  return result;
 }

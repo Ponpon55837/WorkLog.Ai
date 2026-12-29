@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 
-// The direct and area counts are labels: the flags below are what the staleness rule produced before they existed.
+// The direct and area counts are labels: the flag is the same whatever they say.
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
@@ -18,12 +21,13 @@ afterEach(() => {
 
 function setup() {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-staleness-presentation-"));
   tempDirs.push(root);
   const project = store.addProject("Meadow", root);
   store.updateProject(project.id, { status: "tracked" });
-  vi.useFakeTimers({ toFake: ["Date"] });
+  holdClock();
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
   const record = (key: string, appliesTo: string[], body = `${key} note.`) => {
@@ -52,12 +56,7 @@ function setup() {
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
     return result;
   };
-  const read = (id: string): KnowledgeRecord => {
-    const result = store.searchKnowledge({ projectRoot: root, limit: 50 });
-    const item = result.outcome === "knowledge" ? result.items.find((candidate) => candidate.id === id) : undefined;
-    if (!item) throw new Error("Expected the Knowledge in the list");
-    return item;
-  };
+  const read = (id: string) => openedKnowledge(store, root, id);
   return { store, root, record, finalize, read };
 }
 
@@ -65,7 +64,6 @@ function flagsOf(item: KnowledgeRecord) {
   return {
     possiblyStale: withoutChangeLabels(item.possiblyStale),
     broadChangesSince: item.broadChangesSince,
-    stalenessUnchecked: item.stalenessUnchecked,
   };
 }
 
@@ -88,7 +86,6 @@ describe("Knowledge staleness flags with direct and area labels", () => {
         appliesToBreadth: { share: 1, sessions: 1 },
       },
       broadChangesSince: undefined,
-      stalenessUnchecked: undefined,
     });
     expect(read(id).possiblyStale).toMatchObject({ directSessions: 1, areaSessions: 0 });
   });
@@ -109,7 +106,6 @@ describe("Knowledge staleness flags with direct and area labels", () => {
         appliesToBreadth: { share: 1, sessions: 1 },
       },
       broadChangesSince: undefined,
-      stalenessUnchecked: undefined,
     });
     expect(read(id).possiblyStale).toMatchObject({ directSessions: 0, areaSessions: 1 });
   });
@@ -127,7 +123,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
       possiblyStale: {
         sessionCount: 3,
         reason: "broad_applies_to",
-        paths: ["src/wide/a.ts"],
+        paths: ["src/wide/c.ts"],
         appliesToBreadth: { share: 0.3, sessions: 10 },
       },
     });
@@ -137,25 +133,24 @@ describe("Knowledge staleness flags with direct and area labels", () => {
   it("counts a mixed history without changing sessionCount, paths or broadChangesSince", () => {
     const { record, finalize, read } = setup();
     const id = record("mixed", ["src/mixed/**"], "Mixed note about src/mixed/named.ts and `src/mixed/also.ts`.");
-    const first = finalize("area-first", ["src/mixed/other.ts"]);
+    finalize("area-first", ["src/mixed/other.ts"]);
     finalize("direct", ["src/mixed/named.ts", "README.md"]);
-    finalize("area-second", ["src/mixed/another.ts"]);
+    const newest = finalize("area-second", ["src/mixed/another.ts"]);
     finalize("bulk", ["src/mixed/bulk.ts", ...wide("bulk")]);
     finalize("unrelated", ["docs/unrelated.md"]);
 
     const item = read(id);
     expect(flagsOf(item)).toEqual({
       possiblyStale: {
-        sessionId: first.session.id,
-        sessionTitle: "Session area-first",
-        completedAt: first.session.completedAt,
-        paths: ["src/mixed/other.ts"],
+        sessionId: newest.session.id,
+        sessionTitle: "Session area-second",
+        completedAt: newest.session.completedAt,
+        paths: ["src/mixed/another.ts"],
         sessionCount: 3,
         reason: "applies_to_changed",
         appliesToBreadth: { share: 0.75, sessions: 4 },
       },
       broadChangesSince: 1,
-      stalenessUnchecked: undefined,
     });
     expect(item.possiblyStale).toMatchObject({ directSessions: 1, areaSessions: 2 });
   });
@@ -169,7 +164,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
     const named = read(mentioned);
     const plain = read(unnamed);
     expect(flagsOf(named)).toEqual(flagsOf(plain));
-    expect(named.possiblyStale).toMatchObject({ sessionId: sessions[0]!.session.id, sessionCount: 2 });
+    expect(named.possiblyStale).toMatchObject({ sessionId: sessions[1]!.session.id, sessionCount: 2 });
     expect(named.possiblyStale).toMatchObject({ directSessions: 1, areaSessions: 1 });
     expect(plain.possiblyStale).toMatchObject({ directSessions: 0, areaSessions: 2 });
   });

@@ -18,6 +18,7 @@ import {
   readProjectDataImportFile,
 } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
 interface Decision {
   id: string;
@@ -171,7 +172,7 @@ function setDecisions(
   });
   run(
     store,
-    "UPDATE sessions SET work_summary_json = ?, updated_at = ? WHERE id = ?",
+    "UPDATE sessions SET work_summary_json = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
     JSON.stringify({ outcomes: [], scope: [], decisions: summary, verification: [], nextSteps: [] }),
     updatedAt,
     sessionId,
@@ -422,6 +423,72 @@ describe("decision sets on import", () => {
     expectConverged(machines, "a");
   });
 
+  const TOKEN = `ghp_${"A1b2".repeat(9)}`;
+
+  it.each(
+    IMPORT_PATHS.flatMap((path) =>
+      [
+        ["ordinary words", "Use the queue"],
+        ["words stored before a masking rule", `Use ${TOKEN}`],
+      ].map(([name, text]) => [name!, path, text!] as const),
+    ),
+  )("re-points the attention preference of a decision a newer Session replaces: %s (%s)", (_name, path, text) => {
+    const machines = newerMachines(
+      [d("l0", text, "pending"), d("l1", "Other", "pending")],
+      [d("i1", "Other", "pending"), d("i0", text, "pending")],
+    );
+    for (const id of ["l0", "l1"]) {
+      insert(
+        machines.a,
+        "attention_preferences",
+        row("attention_preferences", {
+          id: `preference-${id}`,
+          project_id: machines.projectId,
+          kind: "decision",
+          source_id: id,
+          source_revision: "r1",
+          state: "hidden",
+          revision: 1,
+          updated_at: OLD,
+        }),
+      );
+    }
+
+    importThrough(path, machines.a, fileOf(machines, "b", "newer-wins").bundle, { strategy: "newer-wins" });
+
+    expect(read(machines.a, "SELECT id, source_id, state FROM attention_preferences ORDER BY id")).toEqual([
+      { id: "preference-l0", source_id: "i0", state: "hidden" },
+      { id: "preference-l1", source_id: "i1", state: "hidden" },
+    ]);
+    expect(JSON.stringify(layout(machines.a, machines.sessionId))).not.toContain(TOKEN);
+  });
+
+  it.each(IMPORT_PATHS)("keeps the place of a reviewed decision stored before a masking rule (%s)", (path) => {
+    const machines = newerMachines([d("l0", `Use ${TOKEN}`)], [d("i0", `Use ${TOKEN}`, "pending")]);
+
+    importThrough(path, machines.a, fileOf(machines, "b", "newer-wins").bundle, { strategy: "newer-wins" });
+
+    expect(layout(machines.a, machines.sessionId)).toEqual([
+      { id: "l0", position: 0, text: expect.stringMatching(/^Use \[REDACTED:/) },
+    ]);
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual([]);
+  });
+
+  it.each(IMPORT_PATHS)(
+    "takes a later time of the same content, its decisions from before a masking rule (%s)",
+    (path) => {
+      const machines = createMachines();
+      const before = [d("x0", `Use ${TOKEN}`, "pending")];
+      setDecisions(machines.a, machines, before, texts(before), OLD);
+      setDecisions(machines.b, machines, before, texts(before), NEWER);
+
+      const result = importThrough(path, machines.a, fileOf(machines, "b", "merge").bundle, { strategy: "merge" });
+
+      expect(total(result.conflicts)).toBe(0);
+      expect(read(machines.a, "SELECT content_updated_at FROM sessions")).toEqual([{ content_updated_at: NEWER }]);
+    },
+  );
+
   it("keeps the Knowledge item and the review request a replaced decision cites", () => {
     const machines = createMachines();
     insert(
@@ -473,7 +540,7 @@ describe("decision sets on import", () => {
     expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["m0", "x1"]);
   });
 
-  it("deletes the attention preference of a replaced unreviewed decision and keeps a retired one's", () => {
+  it("keeps the attention preferences of the decisions that leave the local list, reviewed or not", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("w0", "W0", "pending"), ...staleLocal.slice(1)], texts(rewritten), OLD);
     setDecisions(machines.b, machines, rewritten, texts(rewritten), OLD);
@@ -508,8 +575,85 @@ describe("decision sets on import", () => {
 
     machines.a.importProjectData(fileOf(machines, "b", "merge"));
 
-    expect(read(machines.a, "SELECT id FROM attention_preferences")).toEqual([{ id: "preference-w1" }]);
-    expect(read(machines.a, "SELECT id FROM session_decisions WHERE retired_at IS NOT NULL")).toEqual([{ id: "w1" }]);
+    expect(read(machines.a, "SELECT id FROM attention_preferences ORDER BY id")).toEqual([
+      { id: "preference-w0" },
+      { id: "preference-w1" },
+    ]);
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w0", "w1"]);
+  });
+
+  describe.each(IMPORT_PATHS)("more local decisions than the list that stays (%s)", (path) => {
+    const columns = "id, text, origin, review_status, reviewed_at, reviewed_by, knowledge_id";
+    const contents = (store: WorkIntelligenceStore, ids: string[]) =>
+      read(
+        store,
+        `SELECT ${columns} FROM session_decisions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+        JSON.stringify(ids),
+      );
+
+    it.each<{ name: string; local: Decision[]; list: string[]; listed: string[]; retired: string[] }>([
+      {
+        name: "none of its words listed",
+        local: [d("w0", "W", "pending"), d("k0", "K", "pending")],
+        list: ["K"],
+        listed: ["k0"],
+        retired: ["w0"],
+      },
+      {
+        name: "one more than listed",
+        local: [d("w0", "W", "pending"), d("w1", "W", "pending"), d("k0", "K", "pending")],
+        list: ["W", "K"],
+        listed: ["w0", "k0"],
+        retired: ["w1"],
+      },
+      {
+        name: "the reviewed one stays listed",
+        local: [d("w0", "W", "pending"), d("w1", "W"), d("w2", "W", "pending")],
+        list: ["W"],
+        listed: ["w1"],
+        retired: ["w0", "w2"],
+      },
+      {
+        name: "all of them, for an empty list",
+        local: [d("w0", "W", "pending"), d("k0", "K")],
+        list: [],
+        listed: [],
+        retired: ["k0", "w0"],
+      },
+    ])("retires the surplus unchanged: $name", ({ local, list, listed, retired }) => {
+      const machines = createMachines();
+      setDecisions(machines.a, machines, local, list, OLD);
+      // The file holds a decision of its own, so there is something to place.
+      setDecisions(machines.b, machines, [d("f0", "F", "pending")], list, OLD);
+      const input = fileOf(machines, "b", "merge");
+      const ids = local.map((decision) => decision.id);
+      const before = contents(machines.a, ids);
+
+      const preview = machines.a.previewProjectDataImport(input);
+      expect(preview.replacedLocal).toEqual({ session_decisions: retired.length });
+      expect(preview.writesData).toBe(true);
+      const result = importThrough(path, machines.a, input.bundle, { strategy: "merge" });
+
+      expect(result.replacedLocal).toEqual(preview.replacedLocal);
+      expect(result.changed).toBe(true);
+      expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(listed);
+      expect(retiredIds(machines.a, machines.sessionId)).toEqual(retired);
+      expect(contents(machines.a, ids)).toEqual(before);
+      expect(importThrough(path, machines.a, input.bundle, { strategy: "merge" }).changed).toBe(false);
+    });
+
+    it("keeps a retired decision through later imports that leave the local list", () => {
+      const machines = createMachines();
+      setDecisions(machines.a, machines, [d("w0", "W", "pending"), d("k0", "K", "pending")], ["K"], OLD);
+      setDecisions(machines.b, machines, [d("f0", "F", "pending")], ["K"], OLD);
+      importThrough(path, machines.a, fileOf(machines, "b", "merge").bundle, { strategy: "merge" });
+
+      setDecisions(machines.b, machines, [d("f1", "F")], ["K"], OLD);
+      importThrough(path, machines.a, fileOf(machines, "b", "merge").bundle, { strategy: "merge" });
+
+      expect(retiredIds(machines.a, machines.sessionId)).toEqual(["f1", "w0"]);
+      expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["k0"]);
+    });
   });
 
   it("keeps today's conflicts when neither side matches the summary, and removes nothing for an empty file set", () => {

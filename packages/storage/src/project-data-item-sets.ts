@@ -11,12 +11,14 @@ import {
   missingItemId,
   projectedRows,
   rankListed,
+  readAsStored,
   type MemberRow,
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
+import { versionRank } from "./version-rank.js";
 
 /**
  * A Session's item rows stand for one list, so an import does not merge them row by row: the rows of both machines are
@@ -141,7 +143,10 @@ function fileSide(file: readonly ProjectDataRow[], list: string[] | undefined, f
 /** The rows of one Session from both sides, one per ID: the winning side's copy where it has one. */
 function mergedRows(local: readonly LocalItem[], fromFile: readonly SideItem[], fileWins: boolean): SideItem[] {
   const merged = new Map<string, SideItem>();
-  const fromHere = local.map((row): SideItem => ({ ...row, winner: !fileWins, recorded: true }));
+  // A file that wins gives its own list, in the words of today's rules, so the local rows are read the same way. Where
+  // the local list stays, they are matched with it, stored text with stored text.
+  const read = fileWins ? readAsStored(local, (row) => row.retiredAt === null) : local;
+  const fromHere = read.map((row): SideItem => ({ ...row, winner: !fileWins, recorded: true }));
   for (const row of fileWins ? [...fromFile, ...fromHere] : [...fromHere, ...fromFile]) {
     if (!merged.has(row.id)) merged.set(row.id, row);
   }
@@ -180,7 +185,8 @@ function settleShared(
 
 function createdItem(session: ProjectDataRow, id: string, position: number, text: string) {
   const createdAt = String(session.created_at);
-  const updatedAt = String(session.updated_at ?? session.created_at);
+  // The version of the Session, so both computers date the same item alike whatever was linked to it since.
+  const updatedAt = new Date(versionRank("sessions", session)!).toISOString();
   const empty = (table: "outstanding_items" | "outstanding_item_events") =>
     Object.fromEntries(projectDataExportTableColumns[table].map((column) => [column, null]));
   return {

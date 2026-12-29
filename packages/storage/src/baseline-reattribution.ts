@@ -123,10 +123,10 @@ function concurrentSessionPaths(
     .prepare(
       `SELECT changed_files_json FROM sessions
        WHERE project_id = ? AND id <> ? AND voided_at IS NULL
-         AND completed_at >= ? AND COALESCE(started_at, completed_at) <= ?
+         AND completed_at >= ? AND (started_at <= ? OR completed_at <= ?)
          AND (checkout IS NULL OR ? IS NULL OR checkout = ?)`,
     )
-    .all(projectId, sessionId ?? "", windowStart, windowEnd, checkout, checkout) as Array<{
+    .all(projectId, sessionId ?? "", windowStart, windowEnd, windowEnd, checkout, checkout) as Array<{
     changed_files_json: string;
   }>;
   const paths = new Set<string>();

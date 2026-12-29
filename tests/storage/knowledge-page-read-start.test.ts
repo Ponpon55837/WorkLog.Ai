@@ -248,3 +248,95 @@ describe("where the first read of a Knowledge page started", () => {
     },
   );
 });
+
+describe("reading on in a page never written", () => {
+  type Setup = ReturnType<typeof setup>;
+  const readOn = ({ store, projectRoot }: Setup, cursor: string) =>
+    store.getKnowledgePageContext({ projectRoot, slug: SLUG, cursor });
+  const next = (made: Setup, cursor: string) => {
+    const result = readOn(made, cursor);
+    if (result.outcome !== "knowledge_page_context" || !("mode" in result)) throw new Error(result.outcome);
+    return result;
+  };
+  const idsOf = (read: { sessions: Array<{ id: string }> }) => read.sessions.map(({ id }) => id);
+
+  it("reaches every Session once, newest first, each read saying how many are left", () => {
+    const made = setup();
+    const ids = made.finalize(150);
+    made.request();
+    const walked: string[] = [];
+    let page = made.read();
+    for (;;) {
+      walked.push(...idsOf(page));
+      const unread = ids.length - walked.length;
+      expect(page.notListed?.unreadHistory ?? 0).toBe(unread);
+      if (unread === 0) break;
+      expect(page.notListed!.notes[0]).toContain(`${unread} older ones are not shown. To read on, call again`);
+      page = next(made, page.reviewToken);
+    }
+    expect(walked).toEqual([...ids].reverse());
+    expect(page).not.toHaveProperty("notListed");
+    expect(readOn(made, page.reviewToken)).toEqual({
+      outcome: "invalid_cursor",
+      reason: expect.stringContaining("nothing older") as string,
+    });
+
+    const saved = made.save("first", ids[0]!, page.reviewToken);
+    expect(saved).not.toHaveProperty("unreadHistory");
+    expect(made.read().page).toMatchObject({ readFrom: "start", newSessionCount: 0 });
+  });
+
+  it("saves from the second read as from one read of both", () => {
+    const made = setup();
+    const ids = made.finalize(150);
+    made.request();
+    const first = made.read();
+    // What finishes between the two reads is listed by the second, and the page still answers for the first read only.
+    const [newer] = made.finalize();
+    const second = next(made, first.reviewToken);
+    expect(idsOf(second)[0]).toBe(newer);
+    const shown = [...idsOf(first), ...idsOf(second).slice(1)];
+    expect(shown).toEqual([...ids].reverse().slice(0, shown.length));
+
+    const saved = made.save("first", ids.at(-1)!, second.reviewToken);
+    expect(saved.unreadHistory).toBe(ids.length - shown.length);
+    const written = made.read();
+    expect(written.page.readFrom).toMatchObject({ sessionId: shown.at(-1) });
+    expect(written.page.newSessionCount).toBe(1);
+    expect(idsOf(written)).toEqual([newer]);
+  });
+
+  it("goes on from the same place when the Session it stopped at is voided", () => {
+    const made = setup();
+    const ids = made.finalize(150);
+    made.request();
+    const first = made.read();
+    const oldest = idsOf(first).at(-1)!;
+    made.store.setSessionVoid({ sessionId: oldest, voided: true, reason: "Fictional void." });
+    expect(idsOf(next(made, first.reviewToken))[0]).toBe(ids[ids.indexOf(oldest) - 1]);
+  });
+
+  it("refuses a token of another page, of a focused read, of an earlier question or of a page written since", () => {
+    const made = setup();
+    const ids = made.finalize(70);
+    made.request();
+    const { projectRoot, store } = made;
+    const focused = store.getKnowledgePageContext({ projectRoot, slug: SLUG, query: "hive" });
+    if (focused.outcome !== "knowledge_page_context") throw new Error(focused.outcome);
+    store.requestKnowledgePageUpdate({ projectRoot, slug: "pitfalls" });
+    const other = store.getKnowledgePageContext({ projectRoot, slug: "pitfalls" });
+    if (other.outcome !== "knowledge_page_context") throw new Error(other.outcome);
+    for (const cursor of ["nothing", focused.reviewToken, other.reviewToken]) {
+      expect(readOn(made, cursor)).toEqual({
+        outcome: "invalid_cursor",
+        reason: expect.stringContaining("Read it again without cursor") as string,
+      });
+    }
+    const first = made.read();
+    made.save("first", ids.at(-1)!, first.reviewToken);
+    expect(readOn(made, first.reviewToken)).toEqual({
+      outcome: "invalid_cursor",
+      reason: expect.stringContaining("has been written") as string,
+    });
+  });
+});

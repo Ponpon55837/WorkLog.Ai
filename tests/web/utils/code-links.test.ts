@@ -58,6 +58,18 @@ describe("commitUrl", () => {
     );
   });
 
+  it("links a SHA-256 commit id and nothing longer or not hexadecimal", () => {
+    const commit = "0123456789abcdef".repeat(4);
+    expect(commitUrl("https://github.com/owner/repo", commit.toUpperCase())).toBe(
+      `https://github.com/owner/repo/commit/${commit}`,
+    );
+    expect(commitUrl("https://bitbucket.org/team/repo", commit)).toBe(
+      `https://bitbucket.org/team/repo/commits/${commit}`,
+    );
+    expect(commitUrl("https://github.com/owner/repo", `${commit}a`)).toBeUndefined();
+    expect(commitUrl("https://github.com/owner/repo", `${commit.slice(0, 63)}g`)).toBeUndefined();
+  });
+
   it("refuses unsafe URLs and anything that is not a commit SHA", () => {
     expect(commitUrl("http://github.com/owner/repo", "abcdef1")).toBeUndefined();
     expect(commitUrl("javascript:alert(1)", "abcdef1")).toBeUndefined();

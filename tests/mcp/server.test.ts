@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { builtBeforeReads, buildProjections } from "../helpers/build-projections.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -915,10 +915,11 @@ describe("Work Intelligence MCP server", () => {
     const project = initial.addProject("Startup busy project", root);
     initial.updateProject(project.id, { status: "tracked" });
     initial.close();
-    // A pending migration needs the write lock, which another process holds while this MCP server starts.
+    // Another process has the file for itself while this MCP server starts, and the first call has an upgrade to do.
     const old = new DatabaseSync(databasePath);
-    // Migrations 58 and 59 index migration 55's `walk_seq` columns, so they are undone first.
-    for (const version of [79, 78, 77]) undoSchemaMigration(old, version);
+    // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
+    // so they are undone first.
+    for (const version of [86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
     undoSchemaMigration(old, 76);
     undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);
@@ -926,17 +927,13 @@ describe("Work Intelligence MCP server", () => {
     old.close();
 
     const holder = new DatabaseSync(databasePath);
-    holder.exec("BEGIN IMMEDIATE");
+    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
     let access: McpStoreAccess;
     try {
+      const backup = { directory: join(root, "backups") };
       access = new McpStoreAccess(
-        () =>
-          builtBeforeReads(
-            new WorkIntelligenceStore(databasePath, {
-              backup: { directory: join(root, "backups") },
-              migrationLockTimeoutMs: 100,
-            }),
-          ),
+        databasePath,
+        (opening) => builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup, ...opening })),
         { retryIntervalMs: 0 },
       );
     } finally {
@@ -1941,7 +1938,9 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-outstanding-cross-project", "Reject cross-project id"),
       resolvedOutstandingItemIds: [privateItemId],
     });
-    expect(crossProject.unresolved.items).toEqual([{ list: "resolved", code: "other_project", index: 0 }]);
+    expect(crossProject.unresolved.items).toEqual([
+      { list: "resolvedOutstandingItemIds", code: "other_project", index: 0 },
+    ]);
     expect(JSON.stringify(crossProject)).not.toContain(privateItemId);
     expect(JSON.stringify(crossProject)).not.toContain(privateText);
     expect(JSON.stringify(crossProject)).not.toContain("Private source title");
@@ -1956,7 +1955,7 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-outstanding-nonexistent", "Reject nonexistent id"),
       resolvedOutstandingItemIds: [missingId],
     });
-    expect(nonexistent.unresolved.items).toEqual([{ list: "resolved", code: "not_found", index: 0 }]);
+    expect(nonexistent.unresolved.items).toEqual([{ list: "resolvedOutstandingItemIds", code: "not_found", index: 0 }]);
     expect(JSON.stringify(nonexistent)).not.toContain(missingId);
     expect(JSON.stringify(nonexistent)).not.toContain(privateText);
     expect(JSON.stringify(nonexistent)).not.toContain("Private source title");
@@ -1988,7 +1987,9 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-outstanding-non-pending", "Reject non-pending id"),
       resolvedOutstandingItemIds: [ownItemId],
     });
-    expect(nonPending.unresolved.items).toEqual([{ id: ownItemId, list: "resolved", code: "not_pending" }]);
+    expect(nonPending.unresolved.items).toEqual([
+      { id: ownItemId, list: "resolvedOutstandingItemIds", code: "not_pending" },
+    ]);
     expect(JSON.stringify(nonPending)).not.toContain(ownText);
     expect(JSON.stringify(nonPending)).not.toContain("Private project follow-up");
   });
@@ -2185,9 +2186,11 @@ describe("Work Intelligence MCP server", () => {
       supersededOutstandingItemIds: maximumIds,
     });
     expect(accepted.outcome).toBe("finalized");
-    expect(accepted.unresolved?.items.every((item) => item.list === "superseded" && item.code === "not_found")).toBe(
-      true,
-    );
+    expect(
+      accepted.unresolved?.items.every(
+        (item) => item.list === "supersededOutstandingItemIds" && item.code === "not_found",
+      ),
+    ).toBe(true);
     expect((accepted.unresolved?.items.length ?? 0) + (accepted.unresolved?.omitted ?? 0)).toBe(maximumIds.length);
     expect(JSON.stringify(accepted)).not.toContain("missing-superseded-item-");
 
@@ -2538,18 +2541,22 @@ describe("Work Intelligence MCP server", () => {
       "work_finalize_session",
       finalizePayload(root, "mcp-link-plan", "Plan"),
     );
-    const build = await callJson<{ session: { id: string }; linkWarnings?: string[] }>(
-      client,
-      "work_finalize_session",
-      {
-        ...finalizePayload(root, "mcp-link-build", "Build"),
-        parentSessionId: plan.session.id,
-      },
-    );
-    expect(build.linkWarnings).toBeUndefined();
+    const build = await callJson<{ session: { id: string } }>(client, "work_finalize_session", {
+      ...finalizePayload(root, "mcp-link-build", "Build"),
+      parentSessionId: plan.session.id,
+    });
+    expect(build).not.toHaveProperty("unresolved");
     expect(await callJson(client, "work_get_session", { sessionId: plan.session.id })).toMatchObject({
       links: { items: [{ sessionId: build.session.id, relation: "continued_by" }] },
     });
+
+    // The planning Session is linked again from its side with no relation: the implementation still continues it.
+    expect(
+      await callJson(client, "work_link_sessions", {
+        sessionId: plan.session.id,
+        relatedSessionId: build.session.id,
+      }),
+    ).toMatchObject({ outcome: "session_link_updated", duplicate: true, relation: "continued_by", links: 1 });
 
     expect(
       await callJson(client, "work_link_sessions", {
@@ -2790,6 +2797,7 @@ describe("Work Intelligence MCP server", () => {
         changedFiles: names.map((name) => `src/${name}/file.ts`),
       });
       tick();
+      buildProjections(store);
       const request = await callJson<{ outcome: string; request: { id: string; knowledgeCount: number } }>(
         client,
         "work_request_agent_review",
@@ -3354,6 +3362,41 @@ describe("Work Intelligence MCP server", () => {
     expect(combined.isError).toBe(true);
     const [content] = combined.content as Array<{ type: string; text: string }>;
     expect(content?.text).toContain("send it without query and headings");
+  });
+
+  it("reads on in a page never written with the reviewToken of the last read as cursor", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Long project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    for (let index = 0; index < 62; index += 1) {
+      const saved = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `mcp-long-${index}`,
+        title: `Long ${index}`,
+        summary: "Fictional.",
+        completedAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+        verification: { status: "passed" },
+      });
+      if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+    }
+    const target = { projectRoot: root, slug: "architecture" };
+    await callJson(client, "work_request_knowledge_page_update", target);
+    const read = (cursor?: string) =>
+      callJson<{ outcome: string; reviewToken: string; sessions: unknown[]; notListed?: { unreadHistory: number } }>(
+        client,
+        "work_get_knowledge_page_context",
+        { ...target, ...(cursor === undefined ? {} : { cursor }) },
+      );
+    const first = await read();
+    const left = 62 - first.sessions.length;
+    expect(first.notListed).toMatchObject({ unreadHistory: left });
+    const second = await read(first.reviewToken);
+    expect(second.sessions).toHaveLength(left);
+    expect(second).not.toHaveProperty("notListed");
+    expect(await read(second.reviewToken)).toMatchObject({
+      outcome: "invalid_cursor",
+      reason: expect.stringContaining("nothing older"),
+    });
   });
 
   it("returns previewSeen stubs for Sessions an earlier read showed when sessionsSeenIn is passed", async () => {

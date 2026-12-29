@@ -31,7 +31,7 @@ export const READ_PATHS_COVERAGE = {
   "getReportPresentation (version and source gate)": { case: "report.presentationHistory" },
   "getRelatedWork (file overlap)": { case: "relatedWork" },
   "getAttention (mixed sources)": {
-    gap: 'the values the baseline passes (;page=1,pageSize=20) are not literals in the case "attention", the fixture decides them',
+    gap: 'the values the baseline passes (;limit=20) are not literals in the case "attention", the fixture decides them',
   },
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
     gap: "getAttention scoped to a project and one kind (knowledge)",
@@ -94,6 +94,9 @@ export const READ_PATHS_COVERAGE = {
   "finalizeSession (changed files, Knowledge review)": { write: true },
   "finalizeSession (changed files, no Knowledge waiting)": { write: true },
   "listKnowledgePages (staleness)": { case: "knowledgePages.list" },
+  "listKnowledgePagesByCursor (all projects)": {
+    gap: "the Knowledge page list by cursor, which the base version of this endpoint comparison does not have",
+  },
   "searchKnowledgePages (words in page text)": {
     gap: "a Knowledge page text search, which the base version of this endpoint comparison does not have",
   },
@@ -110,6 +113,9 @@ export const READ_PATHS_COVERAGE = {
   },
   "getKnowledgePageContext (not_found diagnostics)": { gap: "a page slug that does not exist (not_found diagnostics)" },
   "getKnowledgePageContext (review, cursor near newest)": { gap: "a review cursor near the newest entry" },
+  "getKnowledgePageContext (never written, read on)": {
+    gap: "the cursor of a page never written, which the base version of this endpoint comparison does not have",
+  },
   "listSessionDecisions (pending)": { case: "listSessionDecisions (pending)" },
   "listOutstandingItems (pending)": {
     gap: 'the values the baseline passes (;page=1,pageSize=20,projectId=?,status="pending") are not literals in the case "outstanding.list", the fixture decides them',
@@ -247,6 +253,21 @@ export const READ_PATHS_COVERAGE = {
   "exportProjectData (all projects)": { gap: "exportProjectData over all projects" },
   "previewProjectDataImport (all projects)": { gap: "previewProjectDataImport over all projects" },
   "importProjectData (all projects, already present)": { write: true },
+  "daily: Session edits": { write: true },
+  "daily: evidence and diagrams": { write: true },
+  "daily: Knowledge kept": { write: true },
+  "daily: Knowledge candidates": { write: true },
+  "daily: Agent review": { write: true },
+  "daily: next steps and their cleanup": { write: true },
+  "daily: Knowledge page saved": { write: true },
+  "daily: context of more Knowledge pages than it shows": {
+    gap: "a context with more Knowledge pages than its text holds: the base does not say which it left out",
+  },
+  "daily: report written": { write: true },
+  "daily: metadata backfill": { write: true },
+  "daily: reminder hidden and shown again": { write: true },
+  "daily: Session continued and read by an Agent": { write: true },
+  "daily: projects and Sessions around a Session": { write: true },
 };
 
 /**

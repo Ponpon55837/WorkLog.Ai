@@ -27,8 +27,8 @@ function createDeps(tracked = true, now = () => new Date("2026-09-27T01:00:00.00
   const contents = new Map<string, string>();
   const roots = tracked ? [repoRoot] : [];
   const deps: CodexReminderDeps = {
-    isTrackedWorkspace: () => tracked,
-    hasTrackedFiles: (cwd, filePaths) =>
+    isTrackedWorkspace: async () => tracked,
+    hasTrackedFiles: async (cwd, filePaths) =>
       filePaths.some((filePath) => isFileInTrackedRoots(filePath, cwd, roots, (path) => path)),
     markerPaths: (sessionId) => ({
       dirty: `${sessionId}.dirty`,
@@ -90,7 +90,7 @@ function stopEvent() {
 }
 
 describe("Codex finalize reminder hook", () => {
-  it("records when the segment began from the first prompt after a save and adds it to the reminder", () => {
+  it("records when the segment began from the first prompt after a save and adds it to the reminder", async () => {
     let clock = new Date("2026-09-27T01:00:00.000Z");
     const { deps } = createDeps(true, () => clock);
     const prompt = () =>
@@ -99,7 +99,7 @@ describe("Codex finalize reminder hook", () => {
         deps,
       );
 
-    expect(prompt()).toBe(
+    expect(await prompt()).toBe(
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: "UserPromptSubmit",
@@ -109,35 +109,35 @@ describe("Codex finalize reminder hook", () => {
       }),
     );
     clock = new Date("2026-09-27T01:20:00.000Z");
-    expect(prompt()).toBeNull();
-    responseForCodexHook(postToolEvent("apply_patch"), deps);
-    expect(responseForCodexHook(stopEvent(), deps)).toBe(
+    expect(await prompt()).toBeNull();
+    await responseForCodexHook(postToolEvent("apply_patch"), deps);
+    expect(await responseForCodexHook(stopEvent(), deps)).toBe(
       JSON.stringify({ decision: "block", reason: reminderWithStart("2026-09-27T01:00:00.000Z") }),
     );
 
     const saved = { content: [{ type: "text", text: JSON.stringify({ outcome: "finalized", session: { id: "s" } }) }] };
-    responseForCodexHook(postToolEvent(finalizeDispatcher, saved, finalizeDispatcherInput), deps);
+    await responseForCodexHook(postToolEvent(finalizeDispatcher, saved, finalizeDispatcherInput), deps);
     clock = new Date("2026-09-27T02:00:00.000Z");
-    prompt();
-    responseForCodexHook(postToolEvent("apply_patch"), deps);
-    expect(responseForCodexHook(stopEvent(), deps)).toBe(
+    await prompt();
+    await responseForCodexHook(postToolEvent("apply_patch"), deps);
+    expect(await responseForCodexHook(stopEvent(), deps)).toBe(
       JSON.stringify({ decision: "block", reason: reminderWithStart("2026-09-27T02:00:00.000Z") }),
     );
   });
 
-  it("states a start time only when the clock reads as a stored instant, and never a later prompt's (r7i H9, M2)", () => {
+  it("states a start time only when the clock reads as a stored instant, and never a later prompt's (r7i H9, M2)", async () => {
     let clock = new Date(Date.UTC(10_000, 0, 1));
     const { deps } = createDeps(true, () => clock);
     const prompt = JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" });
 
-    expect(responseForCodexHook(prompt, deps)).toBeNull();
+    expect(await responseForCodexHook(prompt, deps)).toBeNull();
     clock = new Date("2026-09-27T02:30:00.000Z");
-    expect(responseForCodexHook(prompt, deps)).toBeNull();
-    responseForCodexHook(postToolEvent("apply_patch"), deps);
-    expect(responseForCodexHook(stopEvent(), deps)).toBe(JSON.stringify({ decision: "block", reason: REMINDER }));
+    expect(await responseForCodexHook(prompt, deps)).toBeNull();
+    await responseForCodexHook(postToolEvent("apply_patch"), deps);
+    expect(await responseForCodexHook(stopEvent(), deps)).toBe(JSON.stringify({ decision: "block", reason: REMINDER }));
   });
 
-  it("pauses a finalize without startedAt once per segment, then lets it through", () => {
+  it("pauses a finalize without startedAt once per segment, then lets it through", async () => {
     const { deps, markers } = createDeps(true);
     const prompt = JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" });
     const preTool = (toolName: string, toolInput: unknown) =>
@@ -152,15 +152,15 @@ describe("Codex finalize reminder hook", () => {
         deps,
       );
 
-    expect(preTool(finalizeTool, {})).toBeNull();
-    responseForCodexHook(prompt, deps);
-    expect(preTool("mcp__other__tool", {})).toBeNull();
-    expect(preTool(finalizeTool, { startedAt: "2026-09-27T00:30:00.000Z" })).toBeNull();
+    expect(await preTool(finalizeTool, {})).toBeNull();
+    await responseForCodexHook(prompt, deps);
+    expect(await preTool("mcp__other__tool", {})).toBeNull();
+    expect(await preTool(finalizeTool, { startedAt: "2026-09-27T00:30:00.000Z" })).toBeNull();
     expect(
-      preTool(finalizeDispatcher, { operation: "work_finalize_session", arguments: { completedAt: "x" } }),
+      await preTool(finalizeDispatcher, { operation: "work_finalize_session", arguments: { completedAt: "x" } }),
     ).toBeNull();
 
-    const denial = preTool(finalizeDispatcher, finalizeDispatcherInput);
+    const denial = await preTool(finalizeDispatcher, finalizeDispatcherInput);
     expect(JSON.parse(denial ?? "")).toEqual({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -168,21 +168,21 @@ describe("Codex finalize reminder hook", () => {
         permissionDecisionReason: missingStartedAtReason("2026-09-27T01:00:00.000Z"),
       },
     });
-    expect(preTool(finalizeDispatcher, finalizeDispatcherInput)).toBeNull();
+    expect(await preTool(finalizeDispatcher, finalizeDispatcherInput)).toBeNull();
 
     const saved = { content: [{ type: "text", text: JSON.stringify({ outcome: "finalized", session: { id: "s" } }) }] };
-    responseForCodexHook(postToolEvent(finalizeDispatcher, saved, finalizeDispatcherInput), deps);
+    await responseForCodexHook(postToolEvent(finalizeDispatcher, saved, finalizeDispatcherInput), deps);
     expect(markers.has("session-1.pre-denied")).toBe(false);
   });
 
-  it("words its one pause to ask for change statuses when changedFiles come without them", () => {
-    const preTool = (toolInput: unknown) => {
+  it("words its one pause to ask for change statuses when changedFiles come without them", async () => {
+    const preTool = async (toolInput: unknown) => {
       const { deps } = createDeps(true);
-      responseForCodexHook(
+      await responseForCodexHook(
         JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" }),
         deps,
       );
-      return responseForCodexHook(
+      return await responseForCodexHook(
         JSON.stringify({
           session_id: "session-1",
           cwd: trackedCwd,
@@ -197,13 +197,13 @@ describe("Codex finalize reminder hook", () => {
       (JSON.parse(value ?? "null") as { hookSpecificOutput: { permissionDecisionReason: string } }).hookSpecificOutput
         .permissionDecisionReason;
 
-    expect(reason(preTool({ operation: "work_finalize_session", arguments: { changedFiles: ["src/a.ts"] } }))).toBe(
-      missingStartedAtReason("2026-09-27T01:00:00.000Z", true),
-    );
-    expect(reason(preTool(finalizeDispatcherInput))).toBe(missingStartedAtReason("2026-09-27T01:00:00.000Z"));
+    expect(
+      reason(await preTool({ operation: "work_finalize_session", arguments: { changedFiles: ["src/a.ts"] } })),
+    ).toBe(missingStartedAtReason("2026-09-27T01:00:00.000Z", true));
+    expect(reason(await preTool(finalizeDispatcherInput))).toBe(missingStartedAtReason("2026-09-27T01:00:00.000Z"));
     expect(
       reason(
-        preTool({
+        await preTool({
           operation: "work_finalize_session",
           arguments: { changedFiles: ["src/a.ts"], changedFileChanges: [{ path: "src/a.ts", status: "added" }] },
         }),
@@ -211,45 +211,45 @@ describe("Codex finalize reminder hook", () => {
     ).toBe(missingStartedAtReason("2026-09-27T01:00:00.000Z"));
   });
 
-  it("keeps the segment open when a save fails, and ignores prompts outside tracked projects", () => {
+  it("keeps the segment open when a save fails, and ignores prompts outside tracked projects", async () => {
     const { deps, markers } = createDeps(true);
-    responseForCodexHook(
+    await responseForCodexHook(
       JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" }),
       deps,
     );
-    responseForCodexHook(postToolEvent(finalizeTool, { isError: true, content: [] }), deps);
+    await responseForCodexHook(postToolEvent(finalizeTool, { isError: true, content: [] }), deps);
     expect(markers.has("session-1.segment")).toBe(true);
 
     const untracked = createDeps(false);
-    responseForCodexHook(
+    await responseForCodexHook(
       JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" }),
       untracked.deps,
     );
     expect(untracked.markers.size).toBe(0);
   });
 
-  it("does not mark the work unsaved when apply_patch failed", () => {
+  it("does not mark the work unsaved when apply_patch failed", async () => {
     const { deps, markers } = createDeps();
-    responseForCodexHook(postToolEvent("apply_patch", { isError: true, content: [] }), deps);
+    await responseForCodexHook(postToolEvent("apply_patch", { isError: true, content: [] }), deps);
     expect(markers.has("session-1.dirty")).toBe(false);
-    expect(responseForCodexHook(stopEvent(), deps)).toBeNull();
+    expect(await responseForCodexHook(stopEvent(), deps)).toBeNull();
   });
 
-  it("marks apply_patch edits and reminds only once until a successful finalize", () => {
+  it("marks apply_patch edits and reminds only once until a successful finalize", async () => {
     const { deps, markers } = createDeps();
-    expect(responseForCodexHook(postToolEvent("apply_patch"), deps)).toBeNull();
+    expect(await responseForCodexHook(postToolEvent("apply_patch"), deps)).toBeNull();
 
-    expect(JSON.parse(responseForCodexHook(stopEvent(), deps) ?? "{}")).toEqual({
+    expect(JSON.parse((await responseForCodexHook(stopEvent(), deps)) ?? "{}")).toEqual({
       decision: "block",
       reason: REMINDER,
     });
-    expect(responseForCodexHook(stopEvent(), deps)).toBeNull();
+    expect(await responseForCodexHook(stopEvent(), deps)).toBeNull();
 
-    expect(responseForCodexHook(postToolEvent(finalizeTool, { isError: true }), deps)).toBeNull();
+    expect(await responseForCodexHook(postToolEvent(finalizeTool, { isError: true }), deps)).toBeNull();
     expect(markers.has("session-1.dirty")).toBe(true);
     expect(markers.has("session-1.reminded")).toBe(true);
 
-    responseForCodexHook(
+    await responseForCodexHook(
       postToolEvent(
         finalizeDispatcher,
         { structuredContent: { outcome: "finalized", sessionId: "wrong-op" } },
@@ -263,7 +263,7 @@ describe("Codex finalize reminder hook", () => {
     expect(markers.has("session-1.dirty")).toBe(true);
 
     expect(
-      responseForCodexHook(
+      await responseForCodexHook(
         postToolEvent(
           finalizeDispatcher,
           {
@@ -276,34 +276,34 @@ describe("Codex finalize reminder hook", () => {
     ).toBeNull();
     expect(markers.size).toBe(0);
 
-    expect(responseForCodexHook(postToolEvent("apply_patch"), deps)).toBeNull();
-    expect(JSON.parse(responseForCodexHook(stopEvent(), deps) ?? "{}")).toEqual({
+    expect(await responseForCodexHook(postToolEvent("apply_patch"), deps)).toBeNull();
+    expect(JSON.parse((await responseForCodexHook(stopEvent(), deps)) ?? "{}")).toEqual({
       decision: "block",
       reason: REMINDER,
     });
   });
 
-  it("does nothing for untracked workspaces", () => {
+  it("does nothing for untracked workspaces", async () => {
     const { deps, markers } = createDeps(false);
-    expect(responseForCodexHook(postToolEvent("apply_patch"), deps)).toBeNull();
-    expect(responseForCodexHook(stopEvent(), deps)).toBeNull();
+    expect(await responseForCodexHook(postToolEvent("apply_patch"), deps)).toBeNull();
+    expect(await responseForCodexHook(stopEvent(), deps)).toBeNull();
     expect(markers.size).toBe(0);
   });
 
-  it("tracks only apply_patch paths inside a tracked root, including mixed patches", () => {
+  it("tracks only apply_patch paths inside a tracked root, including mixed patches", async () => {
     const outside = createDeps();
     expect(
-      responseForCodexHook(
+      await responseForCodexHook(
         postToolEvent("apply_patch", undefined, patch("*** Update File: /tmp/agent-notes.md")),
         outside.deps,
       ),
     ).toBe(null);
     expect(outside.markers.size).toBe(0);
-    expect(responseForCodexHook(stopEvent(), outside.deps)).toBeNull();
+    expect(await responseForCodexHook(stopEvent(), outside.deps)).toBeNull();
 
     const mixed = createDeps();
     expect(
-      responseForCodexHook(
+      await responseForCodexHook(
         postToolEvent(
           "apply_patch",
           undefined,
@@ -313,13 +313,13 @@ describe("Codex finalize reminder hook", () => {
       ),
     ).toBeNull();
     expect(mixed.markers.has("session-1.dirty")).toBe(true);
-    expect(JSON.parse(responseForCodexHook(stopEvent(), mixed.deps) ?? "{}")).toEqual({
+    expect(JSON.parse((await responseForCodexHook(stopEvent(), mixed.deps)) ?? "{}")).toEqual({
       decision: "block",
       reason: REMINDER,
     });
   });
 
-  it("parses add, update, delete, and move headers and fails open for incomplete patches", () => {
+  it("parses add, update, delete, and move headers and fails open for incomplete patches", async () => {
     expect(
       parseApplyPatchFilePaths(
         patch(
@@ -334,47 +334,49 @@ describe("Codex finalize reminder hook", () => {
     expect(parseApplyPatchFilePaths({ command: "not a patch" })).toBeNull();
   });
 
-  it("restores the unsaved reminder with its start time after every compaction, but only when work is unsaved", () => {
+  it("restores the unsaved reminder with its start time after every compaction, but only when work is unsaved", async () => {
     const { deps } = createDeps();
     const compacted = () => responseForCodexHook(sessionStartEvent("compact"), deps);
-    responseForCodexHook(
+    await responseForCodexHook(
       JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" }),
       deps,
     );
-    expect(compacted()).toBeNull();
+    expect(await compacted()).toBeNull();
 
-    responseForCodexHook(postToolEvent("apply_patch"), deps);
+    await responseForCodexHook(postToolEvent("apply_patch"), deps);
     const expected = JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "SessionStart",
         additionalContext: compactedSessionReminder("2026-09-27T01:00:00.000Z"),
       },
     });
-    expect(compacted()).toBe(expected);
+    expect(await compacted()).toBe(expected);
     expect(compactedSessionReminder("2026-09-27T01:00:00.000Z")).toContain("2026-09-27T01:00:00.000Z");
-    expect(responseForCodexHook(stopEvent(), deps)).not.toBeNull();
-    expect(compacted()).toBe(expected);
-    expect(responseForCodexHook(sessionStartEvent("startup"), deps)).toBeNull();
-    expect(responseForCodexHook(sessionStartEvent("resume"), deps)).toBeNull();
+    expect(await responseForCodexHook(stopEvent(), deps)).not.toBeNull();
+    expect(await compacted()).toBe(expected);
+    expect(await responseForCodexHook(sessionStartEvent("startup"), deps)).toBeNull();
+    expect(await responseForCodexHook(sessionStartEvent("resume"), deps)).toBeNull();
 
     const saved = { content: [{ type: "text", text: JSON.stringify({ outcome: "finalized", session: { id: "s" } }) }] };
-    responseForCodexHook(postToolEvent(finalizeDispatcher, saved, finalizeDispatcherInput), deps);
-    expect(compacted()).toBeNull();
+    await responseForCodexHook(postToolEvent(finalizeDispatcher, saved, finalizeDispatcherInput), deps);
+    expect(await compacted()).toBeNull();
 
     const untracked = createDeps(false);
-    expect(responseForCodexHook(sessionStartEvent("compact"), untracked.deps)).toBeNull();
+    expect(await responseForCodexHook(sessionStartEvent("compact"), untracked.deps)).toBeNull();
   });
 
-  it("passes malformed and unrelated hook input without blocking", () => {
+  it("passes malformed and unrelated hook input without blocking", async () => {
     const { deps } = createDeps();
-    expect(responseForCodexHook("not json", deps)).toBeNull();
-    expect(responseForCodexHook(JSON.stringify({ hook_event_name: "Other" }), deps)).toBeNull();
-    expect(responseForCodexHook(JSON.stringify({ hook_event_name: "Stop", stop_hook_active: true }), deps)).toBeNull();
+    expect(await responseForCodexHook("not json", deps)).toBeNull();
+    expect(await responseForCodexHook(JSON.stringify({ hook_event_name: "Other" }), deps)).toBeNull();
+    expect(
+      await responseForCodexHook(JSON.stringify({ hook_event_name: "Stop", stop_hook_active: true }), deps),
+    ).toBeNull();
   });
 
   it.skipIf(process.platform !== "win32")(
     "runs the documented global command through cmd.exe from outside the repo",
-    () => {
+    async () => {
       const script = join(repoRoot, "apps", "mcp", "dist", "codex-finalize-reminder.js");
       // Codex hands the command line to cmd.exe unescaped; mirror that instead of Node's argv quoting.
       const result = spawnSync("cmd.exe", ["/d", "/s", "/c", `node "${script}"`], {

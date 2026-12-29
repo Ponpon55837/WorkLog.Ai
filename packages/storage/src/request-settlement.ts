@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_REQUESTS } from "./outstanding-cleanup-requests.js";
+import { openStatusSql } from "./request-statuses.js";
 
 /** A request that snapshots items and collects one conclusion per item. */
 export type ItemRequestKind = "cleanup" | "review";
@@ -15,7 +16,7 @@ const ITEM_REQUESTS: Record<ItemRequestKind, { open: string; isOpen: string; ite
   },
   review: {
     open: throughIndex("idx_agent_review_requests_open_project", "r"),
-    isOpen: "r.status IN ('pending', 'processing', 'failed')",
+    isOpen: `r.status IN ${openStatusSql("agent_review_requests")}`,
     items: throughIndex("sqlite_autoindex_agent_review_request_items_3", "i"),
     conclusion: "i.outcome",
   },

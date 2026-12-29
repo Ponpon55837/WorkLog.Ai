@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { RestoreDatabaseError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyRestoreFailure, inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
-import { copyOf17Database, hashOutcomes } from "../helpers/time-hash-fixture.js";
+import { copyOf17Database, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const roots: string[] = [];
@@ -130,7 +130,7 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
 });
 
 describe("restoring a backup 1.7.28 wrote (B32 MF-B)", () => {
-  it("keeps the hashes 1.7 stored over offset times current: hidden items stay hidden, nothing turns stale", () => {
+  it("keeps the hashes 1.7 stored over offset times current: nothing turns stale, and 1.7 choices show again", () => {
     const { directory, databasePath: source } = copyOf17Database();
     const databasePath = join(directory, "restored.sqlite");
     const backupDirectory = join(directory, "backups");
@@ -141,7 +141,7 @@ describe("restoring a backup 1.7.28 wrote (B32 MF-B)", () => {
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
     try {
       expect(hashOutcomes(store)).toEqual({
-        visibleKinds: [],
+        visibleKinds: TIME_HASH_FACTS.hiddenKinds,
         cleanupStale: [false],
         reviewStates: ["decision: open", "knowledge: open"],
       });

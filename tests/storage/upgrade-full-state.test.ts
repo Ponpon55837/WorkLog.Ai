@@ -4,7 +4,6 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ATTENTION_KINDS } from "../../packages/core/src/index.js";
 import { AgentReviewService } from "../../packages/storage/src/agent-review-service.js";
-import { AttentionService } from "../../packages/storage/src/attention-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { openSnapshotFingerprints } from "../../packages/storage/src/outstanding-cleanup-service.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -257,7 +256,6 @@ describe("upgrading a database that holds every state", () => {
     const { superseded, reviews } = fill(raw);
     raw.close();
 
-    const reminders = vi.spyOn(AttentionService.prototype, "currentRevisions");
     const reviewed = vi.spyOn(AgentReviewService.prototype, "openItemFingerprints");
     vi.mocked(openSnapshotFingerprints).mockClear();
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: join(directory, "backups") } });
@@ -266,7 +264,6 @@ describe("upgrading a database that holds every state", () => {
 
     expect(schemaVersion).toBeLessThan(LATEST_SCHEMA_VERSION);
     expect(db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()!.v).toBe(LATEST_SCHEMA_VERSION);
-    expect(new Set(reminders.mock.calls.map(([kind]) => kind))).toEqual(new Set(ATTENTION_KINDS));
     expect(openSnapshotFingerprints).toHaveBeenCalled();
     expect(reviewed.mock.calls.length > 0).toBe(reviews);
     expect(superseded).not.toBe("");

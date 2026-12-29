@@ -62,8 +62,8 @@ export function callSample(measured) {
  * and at every tier, so every sample's transaction does the same work: a linked parent Session whose three next steps
  * become the items this finalize resolves, supersedes and continues, a related Session with one more, Knowledge it
  * applies and contradicts, and Knowledge on a file no Session touched that its changed files put in doubt, created
- * before the project's oldest Session (KNOWLEDGE_IN_DOUBT_CREATED_AT) as in a real file, so the walk back to it reads
- * every Session of the project (reviewDataState checks it). Returns their ids.
+ * before the project's oldest Session (KNOWLEDGE_IN_DOUBT_CREATED_AT) as in a real file, so a review that read the
+ * Sessions since then would read every one of the project (reviewDataState checks it). Returns their ids.
  * @param {FinalizeStore} store
  * @param {string} root
  * @param {number} index
@@ -128,10 +128,9 @@ export function prepareFinalizeReferences(store, root, index) {
 }
 
 /**
- * The data state the review's walk back is measured in, as problems (none when it holds): the Knowledge in doubt was
- * created before the oldest Session of the project, so the walk (selectNewlyInDoubt, from max(created_at, last
- * confirmation)) reads all of the project's Sessions, and the call listed it, so the review found it by its path key
- * (findKnowledgeToReview) and the walk ran for it.
+ * The data state the Knowledge review is measured in, as problems (none when it holds): the Knowledge in doubt was
+ * created before the oldest Session of the project, so work that follows the Sessions since its confirmation would
+ * show as growth, and the call listed it, so the review (findKnowledgeToReview) ran to its end.
  * @param {import("node:sqlite").DatabaseSync} database
  * @param {FinalizeReferences} references
  * @param {{ knowledgeToReview?: ReadonlyArray<{ id: string }> }} result
@@ -154,7 +153,7 @@ export function reviewDataState(database, references, result) {
       `The Knowledge in doubt was created at ${createdAt}, not before the project's oldest Session (${oldest}).`,
     );
   if (!result.knowledgeToReview?.some((hint) => hint.id === references.reviewKnowledgeId))
-    problems.push("The call did not list the Knowledge in doubt, so its walk back was not measured.");
+    problems.push("The call did not list the Knowledge in doubt, so its review was not measured.");
   return problems;
 }
 
@@ -228,40 +227,21 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
 
 /**
  * The statements of the call that grow with the data, each its own scale case `finalizeSession (call): <name>` with a
- * known violation, by normalized text (whitespace runs to one space, the read probe's key) and compared whole: a
- * statement is in a case only when its text equals one listed here, so another statement that starts the same way is
- * not. Every other statement of the call outside the transaction is the case `finalizeSession (call)`, which is listed
- * nowhere and holds the growth rule. The transaction is not in any of them: the write gate holds it to the same work at
- * every tier, and inside the growth rule's factor its fixed work would hide that much growth of the rest (red team
- * statfree 2, L-1).
+ * known violation, by the call site that runs it (lib/call-sites.mjs). Every other statement of the call outside the
+ * transaction is the case `finalizeSession (call)`, which is listed nowhere and holds the growth rule. The transaction is
+ * not in any of them: the write gate holds it to the same work at every tier, and inside the growth rule's factor its
+ * fixed work would hide that much growth of the rest (red team statfree 2, L-1).
  */
 export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
-  // KnowledgePageService.lateSessions, once per page of the project: the Sessions received since the page's last
-  // review (#659 Phase 3, page_freshness).
-  "late Sessions":
-    "SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision FROM sessions s INDEXED BY idx_sessions_project_receipt WHERE s.project_id = ? AND s.receipt_revision > ? AND s.receipt_revision > 0 AND s.receipt_revision <= ? AND s.voided_at IS NULL AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress' AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?) AND s.id NOT IN (SELECT value FROM json_each(?)) AND ( EXISTS ( SELECT 1 FROM json_each(?) c CROSS JOIN session_links l INDEXED BY sqlite_autoindex_session_links_2 WHERE l.session_id = s.id AND l.related_session_id = c.value AND l.removed_at IS NULL ) OR EXISTS ( SELECT 1 FROM json_each(?) c CROSS JOIN session_links l INDEXED BY sqlite_autoindex_session_links_2 WHERE l.session_id = c.value AND l.related_session_id = s.id AND l.removed_at IS NULL ) OR NOT (CASE WHEN json_valid(s.changed_files_json) THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN NOT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type <> 'text') AND (json_array_length(s.changed_files_json) > 0 OR s.changed_files_confirmed IS 1) ELSE 0 END ELSE 0 END) OR EXISTS ( SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f WHERE f.value IN (SELECT value FROM json_each(?)) ) ) ORDER BY s.receipt_revision ASC, s.id ASC LIMIT ?",
-  // The page reminder's Sessions after the earliest page position of the project (#659 Phase 3, page_freshness).
-  "Sessions after page positions":
-    "SELECT id, completed_at FROM sessions sessions INDEXED BY idx_sessions_project_voided_completed WHERE project_id = ? AND voided_at IS NULL AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress' AND completed_at >= ? ORDER BY completed_at ASC, id ASC",
-  // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
-  "project pages":
-    "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
-  // findKnowledgeToReview: the project's Knowledge that shares a path key with a changed file, newest first (#612).
-  "Knowledge to review":
-    "SELECT k.id, k.title, k.updated_at, k.created_at, k.session_id, k.last_confirmed_at, k.last_confirmed_session_id, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json FROM (SELECT DISTINCT a.knowledge_id AS id FROM json_each(?) wanted CROSS JOIN knowledge_applies a INDEXED BY idx_knowledge_applies_key ON a.key_hash = wanted.value AND a.status IN (?) AND a.project = (SELECT given_project.walk_seq FROM projects given_project INDEXED BY sqlite_autoindex_projects_1 WHERE given_project.id = ?)) candidate CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = candidate.id WHERE k.project_id = ? AND k.status = 'active' AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL) ORDER BY k.updated_at DESC, k.walk_seq DESC",
-  // findKnowledgeToReview's walk back (selectNewlyInDoubt, sessionsSince): the project's Sessions since the Knowledge in
-  // doubt was last confirmed, newest first, until one touched its path; costs the project's Sessions after that time,
-  // which page_freshness does not bound (#659 Phase 3, the Knowledge review reminder). One text at every tier: the
-  // required fragments are one JSON parameter.
-  "Knowledge to review: Sessions since confirmation":
-    "SELECT id, completed_at, CASE WHEN octet_length(changed_files_json) <= 1200602 THEN changed_files_json END AS changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ? AND (? = 0 OR CASE WHEN NOT wi_list_search_charge(octet_length(changed_files_json)) OR EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(changed_files_json), value) > 0) THEN 1 ELSE 0 END) ORDER BY completed_at DESC, id DESC",
-  // OutstandingItemService's related pending items: the newest pending items of the project, at most W + 1 (#659,
-  // P2-7), read newest first and scored in JS.
-  "related pending items":
-    "SELECT i.id, i.source_session_id, i.project_id, i.position, i.text, i.status, i.created_at, i.updated_at, i.walk_seq AS walk_seq, tracked_project.name AS project_name, s.title AS source_session_title, s.completed_at AS source_session_completed_at, lower(i.text) AS text_key, lower(s.title) AS title_key, lower(substr(s.summary, 1, 2000)) AS summary_key FROM outstanding_items i INDEXED BY idx_outstanding_items_project_status_walk CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id = i.source_session_id AND s.project_id = +i.project_id CROSS JOIN projects tracked_project INDEXED BY sqlite_autoindex_projects_1 ON tracked_project.id = i.project_id WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id <> ? AND s.voided_at IS NULL AND i.id NOT IN (SELECT value FROM json_each(?)) ORDER BY i.walk_seq DESC LIMIT ?",
-  // The changed files of each related pending item's source Session (#659 Phase 2, P2-7).
-  "related pending items' Session files":
-    "SELECT s.id, CASE WHEN octet_length(s.changed_files_json) <= 1200602 THEN s.changed_files_json END AS changed_files_json FROM json_each(?) ids CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id = ids.value",
+  // The path projection's catch-up before the Knowledge hint: every Knowledge one of the changed files matches, for the
+  // Session is the latest change of each. Its cost is the matches; the hint then reads only the Knowledge newly in doubt.
+  "Knowledge that covers the changed files": "packages/storage/src/projector/knowledge-waiting.ts#matching:5374e2c6b8",
+  // The same Knowledge, each given this Session as its latest change.
+  "latest change of that Knowledge": "packages/storage/src/projector/knowledge-waiting.ts#store:b398c98cba",
+  // OutstandingItemService's related pending items (#659): every pending item of the project, scored in JS.
+  "related pending items": "packages/storage/src/related-pending.ts#readItems:d8adc3b2c5",
+  // The title, summary and changed files of each source Session with pending items, read once.
+  "related pending items' Session files": "packages/storage/src/related-pending.ts#readSources:dd83e61a94",
 });
 
 const COUNTERS = ["executions", "rows", "sortedRows", "aggregatedRows", "bytes", "ms", "vmSteps"];
@@ -320,23 +300,29 @@ function workOf(name, statements) {
 
 /**
  * The call's per-statement totals outside its transaction (`bySql`, keyed by normalized text; `statementsSince`) as
- * scale cases: one per listed statement, then the rest. `missing` names the listed statements the call did not run:
- * their text changed or the read is gone, and the list must follow.
+ * scale cases: one per listed statement, then the rest. A text belongs to a listed site only when no other site ran it,
+ * for the probe counts by text. `missing` names the listed statements whose site ran none: its query changed or is gone,
+ * and the list must follow.
  * @param {ReadonlyMap<string, StatementTotals>} bySql
+ * @param {(text: string) => string[]} sitesOf the call sites that ran a text
  * @param {Record<string, string>} [listed]
  * @returns {{ cases: CallCase[], missing: string[] }}
  */
-export function splitCall(bySql, listed = CALL_STATEMENTS) {
-  const texts = new Map(Object.entries(listed).map(([name, sql]) => [sql, name]));
-  /** @type {CallCase[]} */
-  const cases = [];
-  /** @type {string[]} */
-  const missing = [];
-  for (const [name, sql] of Object.entries(listed)) {
-    const totals = bySql.get(sql);
-    if (!totals || totals.executions === 0) missing.push(name);
-    else cases.push(workOf(`finalizeSession (call): ${name}`, [totals]));
-  }
-  const rest = [...bySql].filter(([sql]) => !texts.has(sql)).map(([, totals]) => totals);
-  return { cases: [workOf("finalizeSession (call)", rest), ...cases], missing };
+export function splitCall(bySql, sitesOf, listed = CALL_STATEMENTS) {
+  const names = new Map(Object.entries(listed).map(([name, site]) => [site, name]));
+  const byName = Map.groupBy(bySql, ([text]) => {
+    const [site, ...others] = sitesOf(text);
+    return others.length === 0 ? names.get(site) : undefined;
+  });
+  const worked = (/** @type {string | undefined} */ name) => (byName.get(name) ?? []).map(([, totals]) => totals);
+  const [missing, ran] = [true, false].map((none) =>
+    Object.keys(listed).filter((name) => (worked(name).length === 0) === none),
+  );
+  return {
+    cases: [
+      workOf("finalizeSession (call)", worked(undefined)),
+      ...ran.map((name) => workOf(`finalizeSession (call): ${name}`, worked(name))),
+    ],
+    missing,
+  };
 }

@@ -11,6 +11,7 @@ import {
   readdirSync,
   readSync,
   realpathSync,
+  rmdirSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -38,14 +39,17 @@ import {
   leftoversWithoutDatabase,
   isReservedName,
   SQLITE_SIDE_FILE_SUFFIXES,
-  stagingDirectoryOwner,
+  isStagingDirectoryName,
+  stagingDirectoryInUse,
+  stagingDirectoryNameFor,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
-import { remapPathPrefix } from "./project-path-remap.js";
+import { projectRootMoves, remapPathPrefix } from "./project-path-remap.js";
+import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
 import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -114,6 +118,8 @@ export interface BackupWriteOptions extends BackupRetentionOptions {
 /** A backup made for a restore carries the file it restores from, which that backup's prune never removes. */
 interface BackupFileOptions extends BackupWriteOptions {
   spared?: string;
+  /** A copy already made in the backup folder (`stageBackup`): it takes the name instead of a new one. */
+  staged?: StagedSnapshot;
 }
 
 export function defaultBackupDirectory(databasePath: string): string {
@@ -333,8 +339,7 @@ export function removeDatabaseFiles(databasePath: string, isTheOne: () => boolea
  * the work bench seeds (`seedRandomUuids`) would shift every id after it.
  */
 export function stagingDirectoryName(): string {
-  const hex = randomBytes(16).toString("hex");
-  return `.wi-${process.pid}-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}.tmp`;
+  return stagingDirectoryNameFor(randomBytes(16).toString("hex"));
 }
 
 /** Removes the staging directories (`stagingDirectoryName`) in `directory` whose process is gone. */
@@ -350,8 +355,7 @@ export function cleanupOrphanedStagingDirectories(
   }
 
   for (const entry of entries) {
-    const ownerProcessId = stagingDirectoryOwner(entry.name);
-    if (ownerProcessId === undefined || isProcessAlive(ownerProcessId)) continue;
+    if (!isStagingDirectoryName(entry.name) || stagingDirectoryInUse(entry.name, isProcessAlive)) continue;
 
     const stagingDirectory = join(directory, entry.name);
     try {
@@ -364,17 +368,28 @@ export function cleanupOrphanedStagingDirectories(
   }
 }
 
+/** A finished copy without a name yet: O(size of the database) to make, O(1) to publish. */
+export interface StagedSnapshot {
+  readonly directory: string;
+  readonly file: string;
+  /** Read before the copy takes its name: once named, another backup's prune may remove it. */
+  readonly bytes: number;
+  /** The copy's own, so they say which state it holds whatever was written while it was made. */
+  readonly revisions: ChangeRevisions;
+  /** The backup folder was made for this copy: it goes with one that takes no name. */
+  readonly madeFolder?: boolean;
+}
+
 /**
- * A verified copy of `db` in a private staging directory beside `target` (the same disk, so it can be published by a
- * link or a rename): VACUUM INTO gives a consistent copy even while other connections write through WAL. Words of deleted
+ * A verified copy of `db` in a private staging directory in `targetDirectory` (the same disk, so it can be published by
+ * a link or a rename): VACUUM INTO gives a consistent copy even while other connections write through WAL. Words of deleted
  * records that the source has yet to merge away do not go into it. The caller publishes it and removes the directory.
  */
 function stageSnapshot(
   db: DatabaseSync,
-  target: string,
+  targetDirectory: string,
   verifySnapshot: (path: string, label: string) => void,
-): { directory: string; file: string } {
-  const targetDirectory = dirname(target);
+): StagedSnapshot {
   cleanupOrphanedStagingDirectories(targetDirectory);
   const directory = join(targetDirectory, stagingDirectoryName());
   mkdirSync(directory, { mode: 0o700 });
@@ -384,17 +399,21 @@ function stageSnapshot(
     // The private staging directory protects the file while it is created; chmod it before publication.
     chmodSync(file, 0o600);
     const copy = openDatabaseConnection(file);
+    let revisions: ChangeRevisions;
     try {
       clearOwedDerived(copy);
+      // VACUUM INTO writes no freed page, so the copy owes no rewrite.
+      clearFileRewriteDebt(copy);
+      revisions = readChangeRevisions(copy);
     } finally {
       copy.close();
     }
     verifySnapshot(file, "The snapshot");
+    return { directory, file, bytes: statSync(file).size, revisions };
   } catch (error) {
     removeStaging(directory);
     throw error;
   }
-  return { directory, file };
 }
 
 function removeStaging(directory: string): void {
@@ -405,11 +424,44 @@ function removeStaging(directory: string): void {
   }
 }
 
+/** Lets go of a staged copy whether it took a name or not; again does nothing. */
+export function discardStaged({ directory, madeFolder }: StagedSnapshot): void {
+  removeStaging(directory);
+  if (!madeFolder) return;
+  try {
+    rmdirSync(dirname(directory));
+  } catch {
+    // Not empty: a backup is in it.
+  }
+}
+
+/**
+ * Gives a staged copy a name and removes its staging directory. With `retarget`, a target taken by another process is
+ * replaced by the next name and the same verified copy is published again; returns the path.
+ */
+function publishSnapshot(staged: StagedSnapshot, target: string, retarget?: () => string): string {
+  let published = target;
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        // Prefer a hard link; an exclusive target reservation makes the rename fallback no-clobber.
+        publishNoClobber(staged.file, published);
+        return published;
+      } catch (error) {
+        if (!(error instanceof SnapshotTargetExistsError)) throw error;
+        if (!retarget || attempt >= MAX_SNAPSHOT_TARGET_ATTEMPTS) throw error;
+        published = retarget();
+      }
+    }
+  } finally {
+    removeStaging(staged.directory);
+  }
+}
+
 /**
  * @internal test-only
- * A snapshot at a name the product makes for it (a backup, the API's export in its private transfer folder), which no
- * product process opens as a database. With `retarget`, a target taken by another process is replaced by the next name
- * and the already verified copy is published again; returns the path.
+ * A snapshot at a name the product makes for it (the API's export in its private transfer folder), which no product
+ * process opens as a database.
  */
 export function writeSnapshot(
   db: DatabaseSync,
@@ -417,31 +469,8 @@ export function writeSnapshot(
   verifySnapshot: (path: string, label: string) => void = assertHealthy,
   retarget?: () => string,
 ): string {
-  let published = target;
-  let attempts = 1;
-  const moveToNextTarget = (error: SnapshotTargetExistsError): void => {
-    if (!retarget || attempts >= MAX_SNAPSHOT_TARGET_ATTEMPTS) throw error;
-    attempts += 1;
-    published = retarget();
-  };
-  while (pathExists(published)) {
-    moveToNextTarget(new SnapshotTargetExistsError());
-  }
-  const staged = stageSnapshot(db, published, verifySnapshot);
-  try {
-    for (;;) {
-      try {
-        // Prefer a hard link; an exclusive target reservation makes the rename fallback no-clobber.
-        publishNoClobber(staged.file, published);
-        return published;
-      } catch (error) {
-        if (!(error instanceof SnapshotTargetExistsError)) throw error;
-        moveToNextTarget(error);
-      }
-    }
-  } finally {
-    removeStaging(staged.directory);
-  }
+  if (!retarget && pathExists(target)) throw new SnapshotTargetExistsError();
+  return publishSnapshot(stageSnapshot(db, dirname(target), verifySnapshot), target, retarget);
 }
 
 /**
@@ -492,7 +521,7 @@ export function writeDatabaseCopy(
     );
   }
   if (pathExists(name)) throw new SnapshotTargetExistsError();
-  const staged = stageSnapshot(db, name, verifySnapshot);
+  const staged = stageSnapshot(db, dirname(name), verifySnapshot);
   try {
     const published = holdDatabaseName(name, 0, (held) => {
       assertNameFree(held);
@@ -559,7 +588,6 @@ interface WrittenBackup<Bucket extends RetentionBucket = RetentionBucket> {
   readonly keep: number;
   readonly automaticKeep: number;
   readonly kindKeep: number;
-  /** The copy's size, read before it took its name: once named, another backup's prune may remove it. */
   readonly bytes: number;
   /** `D(b)`: what this backup ranks out of its group, held until it is removed or let go (`removeHeld`, `letGo`). */
   readonly doomed: HeldBackup[];
@@ -702,6 +730,22 @@ function letGo(held: HeldBackup[]): void {
   for (let next = held.shift(); next; next = held.shift()) closeSync(next.fd);
 }
 
+/**
+ * The copy of `db` a backup is made of, in the backup folder and without a name: it is no backup yet, ranks nothing out
+ * and is in no group (rule G). The copy itself is what is judged, not the live file a moment before it was taken.
+ */
+export function stageBackup(
+  db: DatabaseSync,
+  databasePath: string,
+  options: BackupRetentionOptions,
+  expectedSchemaVersion?: number,
+): StagedSnapshot {
+  const directory = options.directory ?? defaultBackupDirectory(databasePath);
+  const madeFolder = mkdirSync(directory, { recursive: true, mode: 0o700 }) !== undefined;
+  const staged = stageSnapshot(db, directory, (path, label) => assertHealthy(path, label, expectedSchemaVersion));
+  return { ...staged, madeFolder };
+}
+
 function writeBackupFile<Bucket extends RetentionBucket>(
   db: DatabaseSync,
   databasePath: string,
@@ -723,7 +767,7 @@ function writeBackupFile<Bucket extends RetentionBucket>(
         : bucket === "migration"
           ? MIGRATION_BACKUP_KEEP
           : keep;
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const staged = options.staged ?? stageBackup(db, databasePath, options, expectedSchemaVersion);
 
   const base = `${backupPrefix(databasePath)}${filePrefix}${timestamp(options.now ?? new Date())}`;
   // Past the highest copy of this second, not the first free name: a freed lower number would sort oldest and be pruned.
@@ -737,21 +781,16 @@ function writeBackupFile<Bucket extends RetentionBucket>(
     }
     return join(directory, sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`);
   };
-  // The copy itself is what is judged, not the live file a moment before it was taken. Its size is read there too,
-  // before it takes its name: once named, another backup's prune may already have ranked it out and removed it.
-  let bytes = 0;
-  const verify = (path: string, label: string): void => {
-    assertHealthy(path, label, expectedSchemaVersion);
-    bytes = statSync(path).size;
-  };
   // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
   // sorts as (a clock set back), so it is not ranked itself.
-  const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1, lineageOf(db), options.spared);
+  let doomed: HeldBackup[] = [];
   try {
-    const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
-    return { bucket, directory, target, kind, keep, automaticKeep, kindKeep, bytes, doomed };
+    doomed = holdStale(databasePath, directory, bucket, kindKeep - 1, lineageOf(db), options.spared);
+    const target = publishSnapshot(staged, nextTarget(), nextTarget);
+    return { bucket, directory, target, kind, keep, automaticKeep, kindKeep, bytes: staged.bytes, doomed };
   } catch (error) {
     letGo(doomed);
+    discardStaged(staged);
     throw error;
   }
 }
@@ -928,15 +967,16 @@ const PRE_WRITE_BACKUPS: Record<PreWriteBackupKind, readonly [string, PendingBuc
 };
 
 /**
- * The snapshot before an import or a deletion, taken under that write's own lock (`runImmediateTransactionWithBackup`),
+ * The snapshot before an import or a deletion, named under that write's own lock (`runImmediateTransactionWithBackup`),
  * after the write gate passed there: no schema check of the copy, since a write the gate refuses never gets here and no
- * upgrade can land before the write commits.
+ * upgrade can land before the write commits. `staged`: a copy shown to hold the state under the lock; one is made now
+ * when there is none.
  */
 export function backupBeforeWrite(
   db: DatabaseSync,
   databasePath: string,
   kind: PreWriteBackupKind,
-  options: BackupRetentionOptions = {},
+  options: BackupRetentionOptions & { readonly staged?: StagedSnapshot } = {},
 ): PendingBackup {
   const [filePrefix, bucket] = PRE_WRITE_BACKUPS[kind];
   const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, filePrefix, bucket);
@@ -996,7 +1036,8 @@ export type RestoreDatabaseErrorCode =
   | "RESTORE_DATABASE_IN_USE"
   | "RESTORE_TARGET_EXISTS"
   | "RESTORE_FILES_LOCKED"
-  | "RESTORE_PREVIEW_CHANGED";
+  | "RESTORE_PREVIEW_CHANGED"
+  | "RESTORE_PROJECT_ROOTS_COLLIDE";
 
 /**
  * Always raised before the current database is replaced, so nothing was lost when it is thrown. With `previousKeptAs`,
@@ -1053,7 +1094,6 @@ const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 const SQLITE_CANTOPEN = 14;
 const SQLITE_PERM = 3;
-const SQLITE_BUSY = 5;
 const SQLITE_READONLY = 8;
 const SQLITE_IOERR = 10;
 
@@ -1065,10 +1105,10 @@ function sqliteResultCode(error: unknown): number | undefined {
 function classifyOpenFailure(error: unknown): BackupInspection {
   const code = sqliteResultCode(error);
   if (code === SQLITE_NOTADB) return { status: "not-database" };
-  if (code === SQLITE_CANTOPEN || code === SQLITE_PERM || code === SQLITE_BUSY || code === SQLITE_READONLY) {
+  if (isDatabaseBusyError(error)) return { status: "unreadable" };
+  if (code === SQLITE_CANTOPEN || code === SQLITE_PERM || code === SQLITE_READONLY || code === SQLITE_IOERR) {
     return { status: "unreadable" };
   }
-  if (code === SQLITE_IOERR) return { status: "unreadable" };
   if (code === SQLITE_CORRUPT) return { status: "corrupt" };
   const fsCode = (error as { code?: unknown } | null)?.code;
   if (fsCode === "EACCES" || fsCode === "EPERM" || fsCode === "EBUSY" || fsCode === "ENOENT") {
@@ -1235,14 +1275,6 @@ function holdFileExclusively(db: DatabaseSync): void {
   db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
   assertWriteLock(db);
   db.exec("ROLLBACK");
-}
-
-export function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevisions): boolean {
-  return (
-    left.databaseId === right.databaseId &&
-    left.dataRevision === right.dataRevision &&
-    left.auditRevision === right.auditRevision
-  );
 }
 
 /** Checked after migration and remap, because the snapshot check ran before them. */
@@ -1490,6 +1522,41 @@ function holdKept(
   }
 }
 
+function moveProjectRoots(db: DatabaseSync, remap: readonly RestorePathRemap[]): number {
+  const projects = db.prepare("SELECT id, root_path AS rootPath FROM projects ORDER BY id").all() as Array<{
+    id: string;
+    rootPath: string;
+  }>;
+  const { moves, collision } = projectRootMoves(projects, remap);
+  if (collision) {
+    const [first, second] = collision.roots;
+    throw new RestoreDatabaseError(
+      "RESTORE_PROJECT_ROOTS_COLLIDE",
+      `Two projects would get the same folder ${collision.target}: ${first} and ${second}. Give each its own --remap-root. They are applied in the order written, each to what the ones before it gave: to swap two folders, move one to a temporary folder first. Nothing was changed.`,
+    );
+  }
+  const update = db.prepare("UPDATE projects SET root_path = ? WHERE id = ?");
+  // Through the ids first: a root may move to where another one is moving from, and `root_path` is unique.
+  for (const { id } of moves) update.run(id, id);
+  for (const { id, rootPath } of moves) update.run(rootPath, id);
+  return moves.length;
+}
+
+function moveHandoffPaths(db: DatabaseSync, remap: readonly RestorePathRemap[]): number {
+  const snapshots = db
+    .prepare("SELECT id, source_path AS path FROM raw_snapshots WHERE source_path IS NOT NULL")
+    .all() as Array<{ id: string; path: string }>;
+  const update = db.prepare("UPDATE raw_snapshots SET source_path = ? WHERE id = ?");
+  let moved = 0;
+  for (const { id, path } of snapshots) {
+    const next = remap.reduce(remapPathPrefix, path);
+    if (next === path) continue;
+    update.run(next, id);
+    moved += 1;
+  }
+  return moved;
+}
+
 /**
  * Builds the restored copy at `staging` from `source` and checks it, touching nothing of the current database: copied
  * through SQLite, not the file system, so writes still in the source's WAL are included; upgraded and remapped in one
@@ -1513,24 +1580,8 @@ function buildCopy(
   try {
     initializeStaging(db);
     db.exec("BEGIN IMMEDIATE");
-    for (const entry of remap) {
-      const move = (table: string, column: string): number => {
-        const rows = db.prepare(`SELECT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{
-          path: string;
-        }>;
-        let updated = 0;
-        for (const row of rows) {
-          const replacement = remapPathPrefix(row.path, entry);
-          if (replacement !== row.path) {
-            db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(replacement, row.path);
-            updated += 1;
-          }
-        }
-        return updated;
-      };
-      remapped.projects += move("projects", "root_path");
-      remapped.handoffSnapshots += move("raw_snapshots", "source_path");
-    }
+    remapped.projects = moveProjectRoots(db, remap);
+    remapped.handoffSnapshots = moveHandoffPaths(db, remap);
     // What the copy carries was derived from the database it came from: projections build again from these facts.
     clearDerived(db);
     db.exec("COMMIT");

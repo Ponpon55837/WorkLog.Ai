@@ -166,6 +166,7 @@ const CHILD_PROCESS_IMPORTERS: Readonly<Record<string, string>> = {
     "starts the backend of the desktop shell and kills its process tree",
   "packages/desktop-core/src/legacy-service/detect.ts": "asks the service manager for a legacy service",
   "packages/desktop-core/src/runtime/windows-acl.ts": "runs the Windows tools that read and set a folder's access list",
+  "packages/shared/src/process-start.ts": "asks ps or PowerShell when a process started, not Git",
   "packages/shared/src/storage-risk-node.ts":
     "asks the operating system whether a database folder is on a network drive",
   [WITNESS_FILE]: "the one place a Git process starts for a fact (S2 names its two functions)",

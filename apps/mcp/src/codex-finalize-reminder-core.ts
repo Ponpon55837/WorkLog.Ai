@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { resolve, sep } from "node:path";
-import { readInstant } from "@work-intelligence/core";
+import { readInstant } from "@work-intelligence/core/instant";
 import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   compactedSessionReminder,
@@ -45,8 +45,8 @@ export interface ReminderMarkers {
 }
 
 export interface CodexReminderDeps {
-  isTrackedWorkspace: (cwd: string) => boolean;
-  hasTrackedFiles: (cwd: string, filePaths: readonly string[]) => boolean;
+  isTrackedWorkspace: (cwd: string) => Promise<boolean>;
+  hasTrackedFiles: (cwd: string, filePaths: readonly string[]) => Promise<boolean>;
   markerPaths: (sessionId: string) => ReminderMarkers;
   markerExists: (path: string) => boolean;
   createMarker: (path: string) => boolean;
@@ -121,10 +121,10 @@ function removeMarker(path: string): void {
   }
 }
 
-function isTrackedWorkspace(cwd: string): boolean {
+async function isTrackedWorkspace(cwd: string): Promise<boolean> {
   try {
     const real = realpathSync(cwd);
-    return Boolean(findTrackedRoot(real, readTrackedRoots(real)));
+    return Boolean(findTrackedRoot(real, await readTrackedRoots(real)));
   } catch {
     return false;
   }
@@ -206,8 +206,8 @@ function finalizedSuccessfully(response: unknown): boolean {
   return content.some((item) => isRecord(item) && item.type === "text" && isFinalizedPayload(item.text));
 }
 
-export function trackPostToolUse(input: CodexHookInput, deps: CodexReminderDeps): void {
-  if (!input.session_id || !input.cwd || !input.tool_name || !deps.isTrackedWorkspace(input.cwd)) {
+export async function trackPostToolUse(input: CodexHookInput, deps: CodexReminderDeps): Promise<void> {
+  if (!input.session_id || !input.cwd || !input.tool_name || !(await deps.isTrackedWorkspace(input.cwd))) {
     return;
   }
 
@@ -218,7 +218,7 @@ export function trackPostToolUse(input: CodexHookInput, deps: CodexReminderDeps)
       return;
     }
     const paths = parseApplyPatchFilePaths(input.tool_input);
-    if (!paths || !deps.hasTrackedFiles(input.cwd, paths)) {
+    if (!paths || !(await deps.hasTrackedFiles(input.cwd, paths))) {
       return;
     }
     if (!deps.markerExists(markers.dirty) && deps.createMarker(markers.dirty)) {
@@ -236,8 +236,8 @@ export function trackPostToolUse(input: CodexHookInput, deps: CodexReminderDeps)
 }
 
 /** The first prompt after the last save starts a segment. Codex's transcript format is not a stable hook interface, so the time is taken when UserPromptSubmit fires. */
-export function trackUserPrompt(input: CodexHookInput, deps: CodexReminderDeps): string | null {
-  if (!input.session_id || !input.cwd || !deps.isTrackedWorkspace(input.cwd)) {
+export async function trackUserPrompt(input: CodexHookInput, deps: CodexReminderDeps): Promise<string | null> {
+  if (!input.session_id || !input.cwd || !(await deps.isTrackedWorkspace(input.cwd))) {
     return null;
   }
   const markers = deps.markerPaths(input.session_id);
@@ -255,7 +255,7 @@ function segmentStartNotice(startedAt: string): string {
   return REMINDER_TEXT.segmentStart[processLanguage()]({ startedAt });
 }
 
-export function denialForFinalize(input: CodexHookInput, deps: CodexReminderDeps): string | null {
+export async function denialForFinalize(input: CodexHookInput, deps: CodexReminderDeps): Promise<string | null> {
   if (
     !input.session_id ||
     !input.cwd ||
@@ -269,7 +269,7 @@ export function denialForFinalize(input: CodexHookInput, deps: CodexReminderDeps
   if (isRecord(args) && (args.startedAt !== undefined || args.completedAt !== undefined)) {
     return null;
   }
-  if (!deps.isTrackedWorkspace(input.cwd)) {
+  if (!(await deps.isTrackedWorkspace(input.cwd))) {
     return null;
   }
   const markers = deps.markerPaths(input.session_id);
@@ -285,8 +285,8 @@ function segmentStart(value: string | undefined): string | undefined {
   return read?.kind === "instant" ? read.value : undefined;
 }
 
-export function reminderForStop(input: CodexHookInput, deps: CodexReminderDeps): string | null {
-  if (input.stop_hook_active || !input.session_id || !input.cwd || !deps.isTrackedWorkspace(input.cwd)) {
+export async function reminderForStop(input: CodexHookInput, deps: CodexReminderDeps): Promise<string | null> {
+  if (input.stop_hook_active || !input.session_id || !input.cwd || !(await deps.isTrackedWorkspace(input.cwd))) {
     return null;
   }
 
@@ -297,8 +297,8 @@ export function reminderForStop(input: CodexHookInput, deps: CodexReminderDeps):
   return deps.createMarker(markers.reminded) ? reminderWithStart(segmentStart(deps.readMarker(markers.segment))) : null;
 }
 
-export function contextAfterCompaction(input: CodexHookInput, deps: CodexReminderDeps): string | null {
-  if (input.source !== "compact" || !input.session_id || !input.cwd || !deps.isTrackedWorkspace(input.cwd)) {
+export async function contextAfterCompaction(input: CodexHookInput, deps: CodexReminderDeps): Promise<string | null> {
+  if (input.source !== "compact" || !input.session_id || !input.cwd || !(await deps.isTrackedWorkspace(input.cwd))) {
     return null;
   }
   const markers = deps.markerPaths(input.session_id);
@@ -310,9 +310,9 @@ export function contextAfterCompaction(input: CodexHookInput, deps: CodexReminde
 
 const defaultDeps: CodexReminderDeps = {
   isTrackedWorkspace,
-  hasTrackedFiles: (cwd, filePaths) => {
+  hasTrackedFiles: async (cwd, filePaths) => {
     try {
-      const roots = readTrackedRoots(cwd);
+      const roots = await readTrackedRoots(cwd);
       return filePaths.some((filePath) => isFileInTrackedRoots(filePath, cwd, roots, realpathSync));
     } catch {
       return false;
@@ -327,7 +327,7 @@ const defaultDeps: CodexReminderDeps = {
   now: () => new Date(),
 };
 
-export function responseForCodexHook(raw: string, deps: CodexReminderDeps = defaultDeps): string | null {
+export async function responseForCodexHook(raw: string, deps: CodexReminderDeps = defaultDeps): Promise<string | null> {
   let value: unknown;
   try {
     value = JSON.parse(raw) as unknown;
@@ -340,17 +340,17 @@ export function responseForCodexHook(raw: string, deps: CodexReminderDeps = defa
 
   const input = value as CodexHookInput;
   if (input.hook_event_name === "PostToolUse") {
-    trackPostToolUse(input, deps);
+    await trackPostToolUse(input, deps);
     return null;
   }
   if (input.hook_event_name === "UserPromptSubmit") {
-    const additionalContext = trackUserPrompt(input, deps);
+    const additionalContext = await trackUserPrompt(input, deps);
     return additionalContext
       ? JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })
       : null;
   }
   if (input.hook_event_name === "PreToolUse") {
-    const permissionDecisionReason = denialForFinalize(input, deps);
+    const permissionDecisionReason = await denialForFinalize(input, deps);
     return permissionDecisionReason
       ? JSON.stringify({
           hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason },
@@ -358,13 +358,13 @@ export function responseForCodexHook(raw: string, deps: CodexReminderDeps = defa
       : null;
   }
   if (input.hook_event_name === "SessionStart") {
-    const additionalContext = contextAfterCompaction(input, deps);
+    const additionalContext = await contextAfterCompaction(input, deps);
     return additionalContext
       ? JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } })
       : null;
   }
   if (input.hook_event_name === "Stop") {
-    const reason = reminderForStop(input, deps);
+    const reason = await reminderForStop(input, deps);
     return reason ? JSON.stringify({ decision: "block", reason }) : null;
   }
   return null;
@@ -378,7 +378,7 @@ export async function runCodexFinalizeReminderProcess(): Promise<void> {
   }
 
   try {
-    const response = responseForCodexHook(raw);
+    const response = await responseForCodexHook(raw);
     if (response) {
       process.stdout.write(response);
     }

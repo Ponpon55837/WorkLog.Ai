@@ -36,6 +36,8 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "knowledge_page_versions.read_from_session_id",
     // What the page was last reviewed against: Session ids and the file paths their records list, written by the server.
     "knowledge_pages.review_basis_json",
+    // Each section's revision and the ids of the Sessions it still has to check, written by the server.
+    "knowledge_pages.source_marks_json",
     "metadata_backfill_requests.source_session_ids_json",
     "outstanding_item_events.actor_session_id",
     "project_deletion_audit.project_id",
@@ -119,6 +121,13 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     ],
   "a projection's rows, read from the record's own row and forgotten whole when it is redacted or restored": [
     "knowledge_applies.status",
+    "knowledge_page_projects.project_id",
+    "knowledge_page_state.page_id",
+    "knowledge_waiting.knowledge_id",
+    "knowledge_waiting.patterns_json",
+    "open_sessions.completed_at",
+    "open_sessions.project_id",
+    "open_sessions.session_id",
     "session_paths.folded_key",
     "session_paths.path_exact",
     "session_paths.stored_as",

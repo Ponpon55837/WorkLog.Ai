@@ -9,7 +9,7 @@ import {
 import { perTrackedProjectRow } from "./query/single-candidate.js";
 import { windowHit } from "./query/scan-window.js";
 import { excerptAround, hasTerm, parseQueryWords, tokenize, type QueryWord } from "./search-text.js";
-import { parseJson } from "./session-record-codecs.js";
+import { parseStoredSections } from "./knowledge-page-row.js";
 
 interface PageRow {
   id: string;
@@ -147,7 +147,7 @@ export function searchKnowledgePages(
     const escaped = row.sections_json.includes("\\u");
     if (!escaped && possibleWords(words, `${row.title}\n${row.sections_json}`).length < words.length) continue;
     const inTitle = hits(row.title);
-    const sections = parseJson<KnowledgePageSection[]>(row.sections_json, []);
+    const sections = parseStoredSections(row.sections_json);
     const own = sections.map((section, index) => ({ index, words: hits(`${section.heading}\n${section.content}`) }));
     if (!words.every((word) => inTitle.has(word) || own.some((section) => section.words.has(word)))) continue;
     const ranked = own

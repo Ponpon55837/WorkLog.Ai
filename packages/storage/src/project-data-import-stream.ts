@@ -21,7 +21,7 @@ import {
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { importedRow, respelledKey, type RespelledTimes, type SessionLists } from "./project-data-stored-lists.js";
+import { importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
@@ -105,6 +105,11 @@ function isSpace(byte: number): boolean {
   return byte === SPACE || byte === LF || byte === CR || byte === TAB;
 }
 
+/** An object of the file as it is read: without a prototype, so a `__proto__` key is a key as in `JSON.parse`. */
+function emptyObject(): Record<string, unknown> {
+  return Object.create(null) as Record<string, unknown>;
+}
+
 function issueOrder(issue: { path: PropertyKey[]; code?: string }): number[] {
   const order: number[] = [];
   const [first, second] = issue.path;
@@ -163,7 +168,6 @@ class TableState {
   public readonly redactedRows: Array<[ProjectDataRow, number]> = [];
   public readonly redactions = combineRedactionSummaries();
   public instantsRewritten = 0;
-  public readonly respelled: RespelledTimes = new Map();
   public readonly lists: SessionLists = new Map();
 
   public constructor(table: ProjectDataTable, times: ProjectDataTimeFindings) {
@@ -300,7 +304,7 @@ class ProjectDataImportStreamReader {
       this.rootStarted = true;
       if (byte === OPEN_OBJECT) {
         this.position += 1;
-        const target: Record<string, unknown> = {};
+        const target = emptyObject();
         if (this.options.envelope === "request") {
           this.root = target;
           this.frames.push({ kind: "object", container: "root", target, state: "keyOrEnd", key: "" });
@@ -352,7 +356,7 @@ class ProjectDataImportStreamReader {
       (frame.container === "bundle" && frame.key === "tables" && byte === OPEN_OBJECT);
     if (descend) {
       this.position += 1;
-      const target: Record<string, unknown> = {};
+      const target = emptyObject();
       frame.target[frame.key] = target;
       frame.state = "commaOrEnd";
       if (frame.container === "root") this.beginBundle(target);
@@ -497,6 +501,7 @@ class ProjectDataImportStreamReader {
   }
 
   private overLimit(capture: Capture): never {
+    assertImportableSchemaVersion(this.root);
     if (capture.row) throw new ProjectDataImportSyntaxError("row_too_large");
     throw new ProjectDataTransferError("invalid_input", "匯入檔格式錯誤：內容結構異常或過於龐大。");
   }
@@ -604,7 +609,6 @@ class ProjectDataImportStreamReader {
     }
     state.instantsRewritten += imported.instantsRewritten;
     if (imported.lists) state.lists.set(String(imported.row.id), imported.lists);
-    if (imported.respelled.length > 0) state.respelled.set(respelledKey(frame.table, row), imported.respelled);
     const rowCount = imported.redactions.total;
     if (rowCount > 0) {
       const totals = state.redactions;
@@ -646,6 +650,7 @@ class ProjectDataImportStreamReader {
   }
 
   private validate(): ValidatedProjectDataImport {
+    assertImportableSchemaVersion(this.root);
     const envelope = projectDataImportEnvelopeSchema.safeParse(this.root);
     const structural: ZodIssueLike[] = envelope.success ? [] : (envelope.error.issues as ZodIssueLike[]);
     for (const [table, state] of this.tableStates) {
@@ -677,7 +682,6 @@ class ProjectDataImportStreamReader {
     const { bundle, ...choices } = data;
     const options = projectDataImportOptionsSchema.safeParse(choices);
     if (!options.success) throw invalidFormat(options.error.issues[0] as ZodIssueLike);
-    assertImportableSchemaVersion(bundle.schemaVersion);
 
     // Table order as the whole-file validation builds it, so the import audit's source digest matches the bundle path.
     const tables = Object.fromEntries(
@@ -689,16 +693,8 @@ class ProjectDataImportStreamReader {
     const states = [...this.tableStates.values()];
     const redactions = combineRedactionSummaries(...states.map((state) => state.redactions));
     const instantsRewritten = states.reduce((sum, state) => sum + state.instantsRewritten, 0);
-    const respelledTimes: RespelledTimes = new Map(states.flatMap((state) => [...state.respelled]));
     const lists: SessionLists = new Map(states.flatMap((state) => [...state.lists]));
-    return ValidatedProjectDataImport.fromStream(
-      input,
-      redactions,
-      instantsRewritten,
-      respelledTimes,
-      lists,
-      this.spill,
-    );
+    return ValidatedProjectDataImport.fromStream(input, redactions, instantsRewritten, lists, this.spill);
   }
 
   /** A Session's rows can come later in the file than the Session, so counts are added once every row is in. */

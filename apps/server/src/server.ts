@@ -15,6 +15,7 @@ import {
   type DatabaseUnavailableReason,
   isDatabaseSchemaChangedError,
   type ProjectionDefinition,
+  SessionContentTimeError,
   WorkIntelligenceStore,
   SWEEP_IDLE_MS,
 } from "@work-intelligence/storage";
@@ -212,8 +213,39 @@ function createInlineBackgroundStore(store: WorkIntelligenceStore): BackgroundSt
     async inspectStagedProjectDataImport(upload) {
       return inspectStagedProjectDataImport(store, upload);
     },
+    async deleteProject(projectId, confirmationName) {
+      return store.deleteProject(projectId, confirmationName);
+    },
+    async deleteSession(sessionId) {
+      return store.deleteSession(sessionId);
+    },
+    async deleteKnowledgePage(pageId, expected) {
+      return store.deleteKnowledgePage(pageId, expected);
+    },
     async close() {},
   };
+}
+
+/** The answer to a failure that has a status and a code of its own; any other is a 500. */
+function knownFailure(error: unknown): { status: number; message: string; code: ApiErrorCode } | undefined {
+  if (isDatabaseSchemaChangedError(error)) {
+    return { status: 503, message: SERVER_RESTART_REQUIRED_MESSAGE, code: "server_restart_required" };
+  }
+  if (error instanceof SessionContentTimeError) return { status: 409, message: error.message, code: error.code };
+  // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
+  if (error instanceof BackupWorkerOutOfMemoryError) {
+    return { status: 413, message: BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, code: error.code };
+  }
+  if (error instanceof BackupWorkerTimeoutError) {
+    return { status: 503, message: BACKUP_WORKER_TIMEOUT_MESSAGE, code: "service_unavailable" };
+  }
+  const unavailable = databaseUnavailableReason(error);
+  return (
+    unavailable && {
+      ...DATABASE_UNAVAILABLE_RESPONSES[unavailable],
+      message: databaseUnavailableMessage(unavailable, error),
+    }
+  );
 }
 
 export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandlerOptions = {}): ApiHandler {
@@ -381,6 +413,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     }
   }
 
+  /** A write is announced as soon as it is answered, so the page that made it does not wait for the next poll. */
+  function announceOnceAnswered(request: IncomingMessage, response: ServerResponse): void {
+    if (request.method === "GET" || eventClients.size === 0) return;
+    response.once("finish", pollDatabaseChanges);
+  }
+
   const services: RouteServices = {
     pickFolder,
     startEventStream,
@@ -424,6 +462,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     return asked.find(isDisplayLanguage) ?? processLanguage();
   }
 
+  /** A request that may write waits for another process's announced long write here, on a timer; one that reads does not. */
+  async function enterRequest({ method = "GET" }: IncomingMessage, handle: () => Promise<void> | void): Promise<void> {
+    if (["GET", "HEAD", "OPTIONS"].includes(method)) return handle();
+    await store.enterWrite(handle);
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (serveWebFiles) {
@@ -435,6 +479,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       }
 
       applyCorsHeaders(request, response);
+      announceOnceAnswered(request, response);
 
       const origin = request.headers.origin;
       if (origin && !allowedOrigins.has(origin) && !isSameOrigin(request, origin)) {
@@ -458,15 +503,11 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
       const matched = router.match(request.method ?? "GET", requestUrl.pathname);
       if (matched) {
-        await matched.route.handler({
-          store,
-          request,
-          response,
-          url: requestUrl,
-          params: matched.params,
-          language: requestLanguage(request, requestUrl),
-          services,
-        });
+        const { route, params } = matched;
+        const language = requestLanguage(request, requestUrl);
+        await enterRequest(request, () =>
+          route.handler({ store, request, response, url: requestUrl, params, language, services }),
+        );
         return;
       }
 
@@ -490,26 +531,9 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
         return;
       }
 
-      if (isDatabaseSchemaChangedError(error)) {
-        sendError(response, 503, SERVER_RESTART_REQUIRED_MESSAGE, undefined, "server_restart_required");
-        return;
-      }
-
-      if (error instanceof BackupWorkerOutOfMemoryError) {
-        // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
-        sendError(response, 413, BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, undefined, error.code);
-        return;
-      }
-
-      if (error instanceof BackupWorkerTimeoutError) {
-        sendError(response, 503, BACKUP_WORKER_TIMEOUT_MESSAGE, undefined, "service_unavailable");
-        return;
-      }
-
-      const unavailable = databaseUnavailableReason(error);
-      if (unavailable) {
-        const { status, code } = DATABASE_UNAVAILABLE_RESPONSES[unavailable];
-        sendError(response, status, databaseUnavailableMessage(unavailable), undefined, code);
+      const known = knownFailure(store.explainFailure(error));
+      if (known) {
+        sendError(response, known.status, known.message, undefined, known.code);
         return;
       }
 

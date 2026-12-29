@@ -4,6 +4,7 @@ import {
   deleteKnowledgePageInputSchema,
   knowledgeCandidateListQuerySchema,
   knowledgeHistoryQuerySchema,
+  knowledgePageCursorListQuerySchema,
   knowledgePageListQuerySchema,
   knowledgePageSearchQuerySchema,
   recordKnowledgeInputSchema,
@@ -12,6 +13,8 @@ import {
   requestKnowledgePageUpdateInputSchema,
   reviewSessionDecisionInputSchema,
   sessionDecisionListQuerySchema,
+  keepKnowledgeForkInputSchema,
+  knowledgeForkQuerySchema,
   setKnowledgeConventionInputSchema,
   updateKnowledgeInputSchema,
   updateKnowledgePageInputSchema,
@@ -22,7 +25,7 @@ import { numberParam, readJsonBody, readJsonObject, sendError, sendJson, textPar
 import { parseRequestInput, validatedRoute, type Route, type RouteContext } from "./router.js";
 
 // The required JSON confirmation keeps deletion out of reach of plain links and forms.
-async function deleteKnowledgePage({ store, request, response, params }: RouteContext): Promise<void> {
+async function deleteKnowledgePage({ services, request, response, params }: RouteContext): Promise<void> {
   const parsed = parseRequestInput(deleteKnowledgePageInputSchema, await readJsonBody(request));
   if (!parsed.success) {
     sendError(response, 400, "Invalid knowledge page deletion confirmation.", flattenInputError(parsed.error));
@@ -32,7 +35,9 @@ async function deleteKnowledgePage({ store, request, response, params }: RouteCo
     sendJson(
       response,
       200,
-      store.deleteKnowledgePage(params.pageId!, { versionCount: parsed.data.expectedVersionCount }),
+      await services.backgroundStore.deleteKnowledgePage(params.pageId!, {
+        versionCount: parsed.data.expectedVersionCount,
+      }),
     );
   } catch (error) {
     if (!(error instanceof KnowledgePageDeletionError)) {
@@ -61,6 +66,24 @@ function flagParam(url: URL, name: string): true | string | undefined {
   const value = url.searchParams.get(name) || undefined;
   return value === "true" ? true : value;
 }
+
+const knowledgePagesByCursor = validatedRoute(
+  knowledgePageCursorListQuerySchema,
+  "Invalid knowledge page query.",
+  ({ url }) => ({
+    projectRoot: textParam(url, "projectRoot"),
+    cursor: textParam(url, "cursor"),
+    limit: numberParam(url, "limit"),
+  }),
+  ({ store }, data) => store.listKnowledgePagesByCursor(data),
+);
+
+const wholeKnowledgePages = validatedRoute(
+  knowledgePageListQuerySchema,
+  "Invalid knowledge page query.",
+  ({ url }) => ({ projectRoot: textParam(url, "projectRoot") }),
+  ({ store }, data) => store.listKnowledgePages(data),
+);
 
 export const knowledgeRoutes: Route[] = [
   {
@@ -126,6 +149,45 @@ export const knowledgeRoutes: Route[] = [
           "This Knowledge cannot be marked as a project convention.",
           { reason: result.reason },
           limit ? "convention_limit_reached" : "conflict",
+        );
+        return;
+      }
+      sendJson(context.response, 200, result);
+    },
+  },
+  {
+    method: "GET",
+    pattern: "/api/knowledge/:knowledgeId/fork",
+    handler: validatedRoute(
+      knowledgeForkQuerySchema,
+      "Invalid knowledge fork query.",
+      ({ url, params }) => ({
+        projectRoot: url.searchParams.get("projectRoot") ?? "",
+        knowledgeId: params.knowledgeId,
+      }),
+      ({ store }, data) => store.getKnowledgeFork(data),
+    ),
+  },
+  {
+    method: "POST",
+    pattern: "/api/knowledge/:knowledgeId/fork/keep",
+    handler: async (context) => {
+      const parsed = parseRequestInput(keepKnowledgeForkInputSchema, {
+        ...(await readJsonObject(context.request)),
+        knowledgeId: context.params.knowledgeId,
+      });
+      if (!parsed.success) {
+        sendError(context.response, 400, "Invalid knowledge fork decision.", flattenInputError(parsed.error));
+        return;
+      }
+      const result = context.store.keepKnowledgeFork(parsed.data);
+      if (result.outcome === "rejected") {
+        sendError(
+          context.response,
+          409,
+          "The active Knowledge that replaced this item changed; read it again before deciding.",
+          { reason: result.reason, ruleIds: result.ruleIds },
+          "knowledge_fork_changed",
         );
         return;
       }
@@ -221,12 +283,11 @@ export const knowledgeRoutes: Route[] = [
   {
     method: "GET",
     pattern: "/api/knowledge-pages",
-    handler: validatedRoute(
-      knowledgePageListQuerySchema,
-      "Invalid knowledge page query.",
-      ({ url }) => ({ projectRoot: textParam(url, "projectRoot") }),
-      ({ store }, data) => store.listKnowledgePages(data),
-    ),
+    // `cursor` or `limit` selects the list by last save, with totals and no page text; otherwise every page in full.
+    handler: (context) =>
+      (context.url.searchParams.has("cursor") || context.url.searchParams.has("limit")
+        ? knowledgePagesByCursor
+        : wholeKnowledgePages)(context),
   },
   {
     method: "GET",

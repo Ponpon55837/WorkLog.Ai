@@ -36,6 +36,27 @@ const item = (revision: number, other: Partial<Record<keyof typeof reminder, str
 const otherReminders = [{ kind: "session" }, { projectId: "p2" }, { sourceId: "d0" }, { sourceRevision: "source-2" }];
 const sessionShown = () => useSessionsStore().selectedDetail?.session.writeRevision;
 
+/** A reminder saved while the list shows it as the row `row` makes of it. */
+function reminderCase(name: string, row: (own: ReturnType<typeof item>) => unknown): Case {
+  return {
+    name,
+    reading: (revision) => ({
+      outcome: "attention",
+      items: [row(item(revision)), ...otherReminders.map((other) => item(1, other))],
+      groups: [],
+    }),
+    answer: (revision) => ({ outcome: "attention_preference", preference: item(revision).preference }),
+    show: () => useAttentionStore().setActive(true),
+    save: () => useAttentionStore().setPreference({ ...reminder, expectedRevision: 1, action: "hide" }),
+    shown: () => {
+      const [own, ...others] = useAttentionStore()
+        .entries.flatMap((entry) => ("preview" in entry ? entry.preview : [entry]))
+        .map(({ preference }) => preference?.revision);
+      return others.length === otherReminders.length && others.every((revision) => revision === 1) ? own : undefined;
+    },
+  };
+}
+
 const cases: Case[] = [
   {
     name: "Session edits",
@@ -80,27 +101,8 @@ const cases: Case[] = [
       return other?.version === 1 ? page?.version : undefined;
     },
   },
-  {
-    name: "a reminder",
-    reading: (revision) => ({
-      outcome: "attention",
-      items: [item(revision), ...otherReminders.map((other) => item(1, other))],
-      groups: [],
-    }),
-    answer: (revision) => ({ outcome: "attention_preference", preference: item(revision).preference }),
-    show: () => useAttentionStore().setActive(true),
-    save: () =>
-      useAttentionStore().setPreference({
-        ...reminder,
-        expectedRevision: 1,
-        action: "hide",
-      }),
-    shown: () => {
-      const [own, ...others] = useAttentionStore().items;
-      const untouched = others.length === otherReminders.length && others.every((it) => it.preference?.revision === 1);
-      return untouched ? own?.preference?.revision : undefined;
-    },
-  },
+  reminderCase("a reminder", (own) => own),
+  reminderCase("a reminder of a group", (own) => ({ id: "decision:pending:p", count: 200, preview: [own] })),
 ];
 
 let harness: ReturnType<typeof createStoreHarness>;

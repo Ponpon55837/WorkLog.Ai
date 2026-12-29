@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
+import { rebound } from "../prepared-statements.js";
 import {
   prepareSearchFactReads,
   searchDocument,
@@ -20,11 +21,26 @@ import {
   type SearchChunk,
   type SearchDocument,
 } from "../search-documents.js";
-import { chunkEntry, CHUNKS_PER_DOCUMENT, chunkKind, ORDINAL_BITS, splitEntries } from "../search-entries.js";
+import {
+  chunkEntry,
+  CHUNKS_PER_DOCUMENT,
+  chunkKind,
+  ENTRY_BYTES,
+  ORDINAL_BITS,
+  splitEntries,
+} from "../search-entries.js";
 import { tokenize } from "../search-text.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
+import {
+  deletedIds,
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 import { indexPaths, packPaths } from "./search-paths.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 /** Above this a chunk id would not be an exact number. */
 const WALK_SEQ_LIMIT = 2 ** (53 - ORDINAL_BITS);
@@ -102,7 +118,7 @@ function owners(db: DatabaseSync, after: string | null, limit: number, projectId
     const rows = db
       .prepare(
         `SELECT r.id, r.walk_seq FROM ${throughIndex(index, "r")}
-         WHERE r.walk_seq > ? ${projectId === undefined ? "" : "AND r.project_id = ?"} ORDER BY r.walk_seq LIMIT ?`,
+         WHERE r.walk_seq > ? ${projectId === undefined ? "" : `AND r.project_id = ${rebound()}`} ORDER BY r.walk_seq LIMIT ${rebound()}`,
       )
       .all(from, ...(projectId === undefined ? [] : [projectId]), limit) as unknown as Array<{
       id: string;
@@ -172,15 +188,36 @@ function indexDocument(
   indexPaths(db, removed, added, added ? textOf.get(added)!.paths : []);
 }
 
+/** The ids of a document's chunks are walk_seq * 2^12 and the ones after it, one per entry of `chunks`. */
+function forgetProject(db: DatabaseSync, project: number): void {
+  const documents = `d.project = $project AND (
+    (d.doc_type = 'session' AND d.doc_id IN ${deletedIds("session")})
+    OR (d.doc_type = 'knowledge' AND d.doc_id IN ${deletedIds("knowledge")}))`;
+  const chunkIds = `(WITH RECURSIVE chunk(id, past) AS (
+      SELECT d.walk_seq << ${ORDINAL_BITS}, (d.walk_seq << ${ORDINAL_BITS}) + octet_length(d.chunks) / ${ENTRY_BYTES}
+      FROM search_documents AS d WHERE ${documents} AND octet_length(d.chunks) > 0
+      UNION ALL SELECT id + 1, past FROM chunk WHERE id + 1 < past)
+    SELECT id FROM chunk)`;
+  withFtsWrites(db, () => {
+    db.prepare(`DELETE FROM search_fts WHERE rowid IN ${chunkIds}`).all({ $project: project });
+    db.prepare(`DELETE FROM search_raw_chunks WHERE id IN ${chunkIds}`).all({ $project: project });
+  });
+  db.prepare("DELETE FROM search_path_refs WHERE knowledge IN (0, 1) AND project = ?").run(project);
+  db.prepare("DELETE FROM search_paths WHERE project = ?").run(project);
+  db.prepare(`DELETE FROM search_documents AS d WHERE ${documents}`).run({ $project: project });
+}
+
 export const SEARCH: ProjectionDefinition = {
   name: "search",
-  version: 2,
+  version: 3,
   entityTypes: ["session", "knowledge", "project_path_inputs"],
   tables: ["search_documents"],
   aggregates: ["search_raw_chunks", "search_fts", "search_paths", "search_path_refs"],
   sourceKeys: { session: [{ type: "doc_type", id: "doc_id" }], knowledge: [{ type: "doc_type", id: "doc_id" }] },
   derive,
+  projectOf: PROJECT_OF_RECORD,
   enumerate: (db, after, limit) => owners(db, after, limit),
   expand: (db, { id }, after, limit) => owners(db, after, limit, id),
   onDifference: indexDocument,
+  forgetProject,
 };

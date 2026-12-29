@@ -1,12 +1,15 @@
 import { type DatabaseSync, StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyDeletions,
   isProjectionCurrent,
   resetProjection,
   runProjectionSlice,
   type ProjectionDefinition,
+  projectionStanding,
 } from "../../packages/storage/src/projector/projector.js";
 import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
+import { KeptCountError } from "../../packages/storage/src/projector/row-difference.js";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { observeReads } from "../helpers/observe-reads.js";
@@ -78,6 +81,19 @@ function failing(projection: ProjectionDefinition, failOn: string): ProjectionDe
     derive: (db, owner) => {
       if (owner.id === failOn) db.prepare("SELECT * FROM planted_failure");
       return projection.derive(db, owner);
+    },
+  };
+}
+
+/** `derive` holds a part of its reading back `times` times for each owner before it answers. */
+function inParts(projection: ProjectionDefinition, times: number): ProjectionDefinition {
+  const asked = new Map<string, number>();
+  return {
+    ...projection,
+    derive: (db, owner) => {
+      const before = asked.get(owner.id) ?? 0;
+      asked.set(owner.id, before === times ? 0 : before + 1);
+      return before === times ? projection.derive(db, owner) : { rows: {}, unfinished: true };
     },
   };
 }
@@ -475,6 +491,26 @@ describe("walk", () => {
     expect(stored(db).labels).toEqual(rebuilt(db).labels);
   });
 
+  it("parts: an owner not finished in a slice's budget is taken up again there, in changes and in both walks", () => {
+    const db = walking();
+    const parts = inParts(S, 2);
+    const once = (work: "changes" | "walk") =>
+      runProjectionSlice(db, parts, work, { maxEntities: 100, budgetMs: 0, now: () => 0 });
+    addItem(db, "i0", "g");
+    const before = checkpointOf(db, S);
+    for (const units of [0, 0]) expect(once("changes")).toEqual({ busy: false, units });
+    expect(checkpointOf(db, S)).toBe(before);
+    expect(once("changes")).toEqual({ busy: false, units: 1 });
+    relabel(db, "y");
+    slice(db, S);
+    for (const units of [0, 0, 1]) expect(once("walk")).toEqual({ busy: false, units });
+    expect(position(db)).toBe("i0");
+    reset(db, S);
+    for (const units of [0, 0, 1]) expect(once("walk")).toEqual({ busy: false, units });
+    settle(db, parts);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
   it("walk: two groups walked at once are each finished", () => {
     const db = walking();
     addGroup(db, "h", "x");
@@ -702,6 +738,59 @@ describe("build", () => {
     settle(db, S_MARKS);
     expect(skipRows(db)).toEqual([]);
     expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
+  it("derive throws: the skip is of the owner's project where the projection tells it, else of every one", () => {
+    const db = facts();
+    const TOLD = {
+      ...S_MARKS,
+      projectOf: { toy_item: "SELECT 'project of ' || id AS project_id FROM toy_items WHERE id = ? AND id <> 'i2'" },
+    };
+    for (const id of ["i1", "i2"]) note(db, id, "!");
+    settle(db, TOLD);
+    expect(skipRows(db)).toEqual([
+      { id: "i1", reason: "derive_failed", project: "project of i1" },
+      { id: "i2", reason: "derive_failed", project: null },
+    ]);
+    const skipped = (project: string) => projectionStanding(db, { projection: TOLD }, [project])?.skipped;
+    expect([skipped("project of i1"), skipped("another")]).toEqual([true, true]);
+    run(db, "DELETE FROM toy_items WHERE id = 'i2'");
+    settle(db, TOLD);
+    expect([skipped("project of i1"), skipped("another")]).toEqual([true, false]);
+  });
+
+  it("the product's projections tell the project of every owner", () => {
+    const db = toy();
+    const at = "2026-01-01T00:00:00.000Z";
+    const project = "INSERT INTO projects (id, name, root_path, status, created_at, updated_at)";
+    run(db, `${project} VALUES ('p', 'p', '/p', 'tracked', ?, ?)`, at, at);
+    run(
+      db,
+      `INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
+       VALUES ('session', 'p', 'k', 't', 's', 'finalized', ?, ?)`,
+      at,
+      at,
+    );
+    run(
+      db,
+      `INSERT INTO knowledge (id, project_id, idempotency_key, kind, title, body, status, created_at, updated_at)
+       VALUES ('knowledge', 'p', 'k', 'decision', 't', 'b', 'active', ?, ?)`,
+      at,
+      at,
+    );
+    run(
+      db,
+      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, created_at, updated_at)
+       VALUES ('knowledge_page', 'p', 's', 't', 'q', ?, ?)`,
+      at,
+      at,
+    );
+    for (const { name, sourceKeys, projectOf } of PROJECTIONS) {
+      for (const type of Object.keys(sourceKeys)) {
+        const id = type === "page_project" ? "p" : type;
+        expect(all(db, projectOf![type]!, id), `${name} ${type}`).toEqual([{ project_id: "p" }]);
+      }
+    }
   });
 
   it("derive throws in the build: the build finishes around it", () => {
@@ -1283,5 +1372,38 @@ describe("projector: cases a mutant passed", () => {
     }
     reset(db, BAD);
     check();
+  });
+
+  it("a deletion that finds a count of one projection wrong finishes the next one with keys of its own only", () => {
+    // The first leaves a key to its own `finish` for the row of `a`, then finds its counts wrong for that of `b`.
+    const WRONG: ProjectionDefinition = {
+      ...F,
+      onDifference: (_db, table, removed) => {
+        if (removed.some(({ src }) => src === "b")) throw new KeptCountError("toy_cited", table);
+        return ["left by f"];
+      },
+      finish: () => {},
+    };
+    const finished: string[] = [];
+    const NEXT: ProjectionDefinition = {
+      ...S,
+      onDifference: (_db, _table, removed) => removed.map(({ item }) => String(item)),
+      finish: (_db, keys) => void finished.push(...keys),
+    };
+    const db = toy(F, S);
+    addGroup(db, "g", "label");
+    for (const id of ["a", "b"]) {
+      addItem(db, id, "g");
+      addRef(db, `ref-${id}`, id, "x");
+    }
+    settle(db, F);
+    settle(db, S);
+    runImmediateTransaction(db, () => {
+      for (const id of ["a", "b"]) run(db, "DELETE FROM toy_items WHERE id = ?", id);
+      applyDeletions(db, [WRONG, NEXT]);
+    });
+    expect(finished).toEqual(["a", "b"]);
+    expect(stored(db)).toEqual({ cites: [], cited: [], labels: [] });
+    expect(all(db, "SELECT name FROM projection_state")).toEqual([{ name: "s" }]);
   });
 });

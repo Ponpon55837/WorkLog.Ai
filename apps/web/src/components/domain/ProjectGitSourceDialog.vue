@@ -22,6 +22,8 @@ const folder = ref("");
 /** The checkbox's own value: a native checkbox flips before the server answers, so it is set back from the answer. */
 const following = ref(false);
 const saving = ref(false);
+/** Asked to close while a save runs: it closes once saved, and stays with the reason when the save fails. */
+const closeWanted = ref(false);
 const pickingFolder = ref(false);
 const error = ref("");
 /** Moves on when the dialog closes or turns to another project, so a folder picked before that is dropped. */
@@ -37,7 +39,8 @@ const followBlocked = computed(() => {
 });
 
 function close(): void {
-  if (!saving.value) emit("close");
+  if (saving.value) closeWanted.value = true;
+  else emit("close");
 }
 
 /**
@@ -63,6 +66,9 @@ async function save(change: ProjectGitSourceChange): Promise<void> {
     following.value = source.value?.followWorktrees ?? false;
     saving.value = false;
   });
+  const closes = closeWanted.value && !error.value;
+  closeWanted.value = false;
+  if (closes) emit("close");
 }
 
 async function useFolder(): Promise<void> {
@@ -106,7 +112,6 @@ watch(
     :open="Boolean(project)"
     :title="t('projects.gitSource')"
     :description="t('projects.gitSourceDescription', { value: project?.name ?? '' })"
-    :busy="saving"
     @close="close"
   >
     <div v-if="source" class="git-source">
@@ -162,7 +167,7 @@ watch(
       </div>
     </div>
     <template #footer>
-      <UiButton :loading="saving" @click="close">{{ t("common.close") }}</UiButton>
+      <UiButton :loading="closeWanted" @click="close">{{ t("common.close") }}</UiButton>
     </template>
   </UiDialog>
 </template>

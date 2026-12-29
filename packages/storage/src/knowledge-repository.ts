@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { parseListSearchTerms } from "@work-intelligence/core";
+import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
   KnowledgeCursorQuery,
@@ -11,6 +11,7 @@ import type {
   KnowledgeSkippedResult,
   KnowledgeStatus,
   PageInfo,
+  PendingCompleteness,
   PolicyDecision,
   ProjectRecord,
 } from "@work-intelligence/core";
@@ -22,20 +23,23 @@ import {
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
+import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
+import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { IN_DOUBT_SQL, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
 
 export interface KnowledgeCount {
   count: number;
   truncated: boolean;
 }
 
-type KnowledgeRepositoryRow = {
+type KnowledgeRepositoryRow = KnowledgeAnswerRow & {
   id: string;
   project_id: string;
   project_name: string | null;
@@ -50,10 +54,7 @@ type KnowledgeRepositoryRow = {
   created_at: string;
   updated_at: string;
   applies_to_json?: string | null;
-  last_confirmed_at?: string | null;
-  last_confirmed_session_id?: string | null;
   supersedes_id?: string | null;
-  review_json?: string | null;
 };
 
 type CompactKnowledgeRow = {
@@ -66,6 +67,7 @@ type CompactKnowledgeRow = {
   updated_at: string;
   applies_to_count: number;
   needs_review: number;
+  supersedes_id: string | null;
 };
 
 /** A row of the Agent's list: its columns and its key. */
@@ -88,7 +90,7 @@ interface KnowledgeRepositoryDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
   /** The attention list's Knowledge: active, of tracked projects, needing review or possibly stale. */
-  inDoubt(projectId?: string): { items: ReadonlyArray<{ id: string }>; unchecked: number };
+  inDoubt(projectId?: string): { answer: readonly string[]; pending?: PendingCompleteness };
 }
 
 const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "applies_to_json"] as const;
@@ -96,9 +98,9 @@ const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "appl
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
 const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
-const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at,
+const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at, k.supersedes_id,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
-  COALESCE(k.review_json, '') <> '' AS needs_review`;
+  ${IN_DOUBT_SQL("k")} AS needs_review`;
 
 /**
  * The Knowledge a list reads, through its (project, status, updated_at, walk_seq) index: one tracked project's rows of
@@ -143,7 +145,9 @@ export class KnowledgeRepository {
   public searchCompact(
     options: KnowledgeQuery = {},
   ): KnowledgeQueryResult<CompactKnowledgeItem> | KnowledgeSkippedResult {
-    return this.searchRows(options, COMPACT_COLUMNS, toCompactKnowledgeItem);
+    const { map, marked } = this.compactItems();
+    const result = this.searchRows(options, COMPACT_COLUMNS, map);
+    return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
   }
 
   private searchRows<Row, Item>(
@@ -153,10 +157,16 @@ export class KnowledgeRepository {
   ): KnowledgeQueryResult<Item> | KnowledgeSkippedResult {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
-    const { project: scopedProject, projectId } = scope;
-    const { where, parameters, terms, warnings, unchecked } = this.whereClause(options, projectId);
+    const { project, projectId } = scope;
+    const {
+      where,
+      parameters,
+      terms,
+      warnings,
+      pending: [pending],
+    } = this.whereClause(options, projectId);
     const pageSize = options.pageSize ?? options.limit ?? 50;
-    const trackedProjects = this.dependencies.listTrackedProjects();
+    const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const page =
       terms.length > 0
         ? this.searchTextPage<Row>(columns, where, parameters, options.page, pageSize, projectId)
@@ -165,13 +175,13 @@ export class KnowledgeRepository {
     const skipped = page.skippedRecords ?? 0;
     return {
       outcome: "knowledge",
-      project: scopedProject,
-      projects: scopedProject ? [scopedProject] : trackedProjects,
+      project,
+      projects,
       items: page.rows.map(map),
       pageInfo: page.pageInfo,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(skipped > 0 ? { searchSkippedRecords: skipped } : {}),
-      ...(unchecked > 0 ? { stalenessUnchecked: unchecked } : {}),
+      ...(pending ? { completeness: pending } : {}),
     };
   }
 
@@ -190,7 +200,37 @@ export class KnowledgeRepository {
   public searchCompactByCursor(
     options: KnowledgeCursorQuery<CompactKnowledgeItem>,
   ): KnowledgeCursorQueryResult<CompactKnowledgeItem> {
-    return this.cursorRows(options, `${COMPACT_COLUMNS}, k.walk_seq`, toCompactKnowledgeItem);
+    const { map, marked } = this.compactItems();
+    const { budget } = options;
+    const exact = (items: readonly CompactKnowledgeItem[]) =>
+      budget!.exact ? budget!.exact(marked(items)) : marked(items).map(budget!.weigh);
+    const result = this.cursorRows(
+      { ...options, ...(budget ? { budget: { ...budget, exact } } : {}) },
+      `${COMPACT_COLUMNS}, k.walk_seq`,
+      map,
+    );
+    return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
+  }
+
+  /** The compact items of one read, and their fork marks: one read for the items of a page, none asked for twice. */
+  private compactItems() {
+    const unmarked = new Map<string, CompactKnowledgeRow>();
+    const forked = new Set<string>();
+    return {
+      map: (row: CompactKnowledgeRow): CompactKnowledgeItem => {
+        if (row.supersedes_id !== null) unmarked.set(row.id, row);
+        return toCompactKnowledgeItem(row);
+      },
+      marked: (items: readonly CompactKnowledgeItem[]): CompactKnowledgeItem[] => {
+        const asked = items.flatMap(({ id, status }) => {
+          const row = unmarked.get(id);
+          unmarked.delete(id);
+          return row ? [{ id, status, supersedesId: row.supersedes_id }] : [];
+        });
+        for (const id of forkMarksOf(this.db, asked).keys()) forked.add(id);
+        return items.map((item) => (forked.has(item.id) ? { ...item, forked: true as const } : item));
+      },
+    };
   }
 
   private cursorRows<Row, Item>(
@@ -201,7 +241,7 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project, projectId } = scope;
-    const { where, parameters, terms, warnings } = this.whereClause(options, projectId);
+    const { where, parameters, terms, warnings, pending } = this.whereClause(options, projectId);
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const filter = keysetFilterOf({
       projectId,
@@ -260,7 +300,7 @@ export class KnowledgeRepository {
       ...(project ? { project } : {}),
       projects,
       items: page.items.map(toItem),
-      completeness: page.completeness,
+      completeness: combineCompleteness(page.completeness, pending),
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
     };
@@ -300,13 +340,12 @@ export class KnowledgeRepository {
     const source = knowledgeSource(options.projectId);
     const countWhere = () =>
       (
-        this.db
-          .prepare(
-            `SELECT COUNT(*) AS count
+        prepared(
+          this.db,
+          `SELECT COUNT(*) AS count
              FROM ${source.from}
              WHERE ${where}`,
-          )
-          .get(...source.parameters, ...parameters) as { count: number }
+        ).get(...source.parameters, ...parameters) as { count: number }
       ).count;
     if (terms.length === 0) return { count: countWhere(), truncated: false };
     const { value, scan } = runListSearchScan(this.db, 1, countWhere, KNOWLEDGE_SEARCH_ROW_BYTES);
@@ -323,24 +362,22 @@ export class KnowledgeRepository {
   ): KnowledgePage<Row> {
     const source = knowledgeSource(projectId);
     const total = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count
+      prepared(
+        this.db,
+        `SELECT COUNT(*) AS count
            FROM ${source.from}
            WHERE ${where}`,
-        )
-        .get(...source.parameters, ...parameters) as { count: number }
+      ).get(...source.parameters, ...parameters) as { count: number }
     ).count;
     const pageInfo = this.buildPageInfo(page, pageSize, total, 200);
-    const rows = this.db
-      .prepare(
-        `SELECT ${columns}
+    const rows = prepared(
+      this.db,
+      `SELECT ${columns}
          FROM ${source.from}
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.walk_seq DESC
          LIMIT ? OFFSET ?`,
-      )
-      .all(...source.parameters, ...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
+    ).all(...source.parameters, ...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
     return { rows, pageInfo, warnings: [] };
   }
 
@@ -358,14 +395,13 @@ export class KnowledgeRepository {
       1,
       () =>
         (
-          this.db
-            .prepare(
-              `SELECT k.id
+          prepared(
+            this.db,
+            `SELECT k.id
              FROM ${source.from}
              WHERE ${where}
              ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-            )
-            .all(...source.parameters, ...parameters) as Array<{ id: string }>
+          ).all(...source.parameters, ...parameters) as Array<{ id: string }>
         ).map((row) => row.id),
       KNOWLEDGE_SEARCH_ROW_BYTES,
     );
@@ -374,15 +410,14 @@ export class KnowledgeRepository {
     const rows =
       pageIds.length === 0
         ? []
-        : (this.db
-            .prepare(
-              `SELECT ${columns}
+        : (prepared(
+            this.db,
+            `SELECT ${columns}
                FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
                CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
                  ON tracked_project.id = k.project_id
                ORDER BY ids.key`,
-            )
-            .all(idListJson(pageIds)) as Row[]);
+          ).all(idListJson(pageIds)) as Row[]);
     const truncated = listSearchOverBoundWarning(scan);
     return { rows, pageInfo, warnings: truncated ? [truncated] : [], skippedRecords: scan.overBound };
   }
@@ -396,7 +431,8 @@ export class KnowledgeRepository {
     parameters: Array<string | number>;
     terms: string[];
     warnings: string[];
-    unchecked: number;
+    /** Why the filter by `possiblyStale` may leave some out; empty when it leaves none out. */
+    pending: readonly PendingCompleteness[];
   } {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
@@ -412,13 +448,12 @@ export class KnowledgeRepository {
       clauses.push("k.status = ?");
       parameters.push(status);
     }
-    let unchecked = 0;
-    // Staleness is compared in JavaScript, so its matches reach the statement as ids.
+    let pending: PendingCompleteness[] = [];
     if (options.possiblyStale) {
       const doubt = this.dependencies.inDoubt(projectId);
-      unchecked = doubt.unchecked;
+      if (doubt.pending) pending = [doubt.pending];
       clauses.push("k.id IN (SELECT value FROM json_each(?))");
-      parameters.push(idListJson(doubt.items.map((item) => item.id)));
+      parameters.push(idListJson(doubt.answer));
     }
     if (options.unreported) {
       clauses.push(`k.status = 'active' AND NOT EXISTS (SELECT 1
@@ -439,6 +474,6 @@ export class KnowledgeRepository {
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
-    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, unchecked };
+    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, pending };
   }
 }

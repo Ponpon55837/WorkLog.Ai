@@ -156,6 +156,7 @@ watch(
           v-else
           class="node-panel__relations"
           :items="relations"
+          :list-id="node?.id"
           :enabled="true"
           :estimate-item-height="72"
           max-height="min(50vh, 420px)"

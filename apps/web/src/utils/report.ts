@@ -128,3 +128,8 @@ export function buildReportProjectShares(report: Pick<WorkReport, "projects" | "
     percent: total ? Math.round((project.sessionCount / total) * 100) : 0,
   }));
 }
+
+/** Names what a report covers, so a list in it starts at its top when another report takes its place. */
+export function reportScopeId(report: Pick<WorkReport, "range" | "project">): string {
+  return `${report.range.from}|${report.range.to}|${report.project?.id ?? ""}`;
+}

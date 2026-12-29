@@ -1,21 +1,17 @@
-import type { DatabaseSync, StatementSync } from "node:sqlite";
-import type { AttentionKind, ProjectDataTable } from "@work-intelligence/core";
-import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
-import { AttentionService } from "./attention-service.js";
-import { KnowledgePageService } from "./knowledge-page-service.js";
-import { KnowledgeService } from "./knowledge-service.js";
+import type { DatabaseSync } from "node:sqlite";
+import type { ProjectDataTable } from "@work-intelligence/core";
+import { AgentReviewService } from "./agent-review-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
-import { ProjectRepository } from "./project-repository.js";
+import { OPEN_STATUSES } from "./request-statuses.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
-import { quoteIdentifier } from "./stored-times.js";
 
 /*
- * Three hashes are stored over the text of stored times: an Attention preference's `source_revision` (it applies while
- * equal to its item's revision), a cleanup snapshot row's `source_fingerprint` and an Agent review item's `fingerprint`
- * (the item turns stale once either differs). Respelling a source time keeps its instant, so a hash that was current
+ * Two hashes are stored over the text of stored times and kept by this module: a cleanup snapshot row's
+ * `source_fingerprint` and an Agent review item's `fingerprint` (the item turns stale once either differs). Respelling a source time keeps its instant, so a hash that was current
  * before the respelling is set to the value its sources give after it, in the same transaction (B32 round 3, item 8).
- * A hash that was already out of date stays as it was.
+ * A hash that was already out of date stays as it was. Only the upgrade needs this: an import carries no open request
+ * (`dropOpenRequests`), and both hashes belong to one.
  */
 
 type Hashes = Map<string, { stored: string; current: string }>;
@@ -30,86 +26,29 @@ interface HashHolder {
 }
 
 /**
- * The current-hash readers, built read-only over `db` and fresh each time, so no cached result outlives the rewrite.
- * What a hash read uses is given for real (a Knowledge record's staleness reads its project's name and root); what only a
- * write or a search needs throws, and that error ends the upgrade (B32 round 6: a catch-all had hidden that the Knowledge
- * kind's revisions read `getProjectById`, so they were never carried).
+ * The current-hash reader, built read-only over `db` and fresh each time, so no cached result outlives the rewrite. What
+ * only a write or a search needs throws, and that error ends the upgrade. The path projection is not there yet, so a
+ * Knowledge record is read without what later work says of it: an item placed for that turns stale, one placed for a
+ * contradiction is carried.
  */
-function readers(db: DatabaseSync) {
+function reviewReader(db: DatabaseSync): AgentReviewService {
   const unavailable = (): never => {
     throw new Error("Not available while the stored times are respelled.");
   };
-  const projects = new ProjectRepository(db);
-  const knowledge = new KnowledgeService(db, {
-    checkProjectRoot: unavailable,
-    checkProjectById: unavailable,
-    getProjectById: (projectId) => projects.getById(projectId),
-    searchKnowledge: unavailable,
-    searchKnowledgeByCursor: unavailable,
-  });
-  const pages = new KnowledgePageService(db, { checkProjectRoot: unavailable, checkProjectById: unavailable });
-  const attention = new AttentionService(db, {
-    checkProjectById: unavailable,
-    refreshRequests: () => undefined,
-    knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
-    knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
-    pages: (projectId) => pages.attentionPages(projectId),
-  });
-  const reviews = new AgentReviewService(db, {
+  return new AgentReviewService(db, {
     checkProjectRoot: unavailable,
     checkProjectById: unavailable,
     recordKnowledge: unavailable,
     updateKnowledge: unavailable,
-    pagesCitingSessions: unavailable,
-    pendingPages: unavailable,
-    withKnowledgeTrustMany: (items) => knowledge.withKnowledgeTrustMany(items),
-    knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
-    laterSessionsOf: unavailable,
+    pages: { catchUp: unavailable, ofReview: unavailable, waitingOf: unavailable },
+    withKnowledgeTrustMany: (items) => items,
+    trustedOnceCommitted: unavailable,
+    catchUpStaleness: unavailable,
+    doubt: { inDoubt: unavailable, readDoubt: unavailable },
+    laterSessionsOf: () => new Map(),
     withdrawConfirmation: unavailable,
   });
-  return { attention, reviews };
 }
-
-// A visible preference's revision has no effect (`AttentionService` applies a preference only while hidden or snoozed).
-const ATTENTION_PREFERENCES: HashHolder = {
-  table: "attention_preferences",
-  holds: (db) =>
-    db
-      .prepare(
-        `SELECT 1 FROM attention_preferences a JOIN projects p ON p.id = a.project_id AND p.status = 'tracked'
-         WHERE a.state <> 'visible' LIMIT 1`,
-      )
-      .get() !== undefined,
-  read(db) {
-    const preferences = db
-      .prepare(
-        `SELECT a.id, a.kind, a.project_id, a.source_id, a.source_revision FROM attention_preferences a
-         JOIN projects p ON p.id = a.project_id AND p.status = 'tracked' WHERE a.state <> 'visible'`,
-      )
-      .all() as Array<{
-      id: string;
-      kind: AttentionKind;
-      project_id: string;
-      source_id: string;
-      source_revision: string;
-    }>;
-    const hashes: Hashes = new Map();
-    if (preferences.length === 0) return hashes;
-    const { attention } = readers(db);
-    const revisions = new Map<string, Map<string, string>>();
-    for (const preference of preferences) {
-      const group = JSON.stringify([preference.kind, preference.project_id]);
-      if (!revisions.has(group))
-        revisions.set(group, attention.currentRevisions(preference.kind, preference.project_id));
-      const current = revisions.get(group)!.get(preference.source_id);
-      if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
-    }
-    return hashes;
-  },
-  write(db, key, value) {
-    db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
-  },
-};
 
 const CLEANUP_SNAPSHOTS: HashHolder = {
   table: "outstanding_cleanup_request_items",
@@ -126,20 +65,20 @@ const AGENT_REVIEW_ITEMS: HashHolder = {
   holds: (db) =>
     db
       .prepare("SELECT 1 FROM agent_review_requests WHERE status IN (SELECT value FROM json_each(?)) LIMIT 1")
-      .get(JSON.stringify(OPEN_STATUS_LIST)) !== undefined,
-  read: (db) => readers(db).reviews.openItemFingerprints(),
+      .get(JSON.stringify(OPEN_STATUSES.agent_review_requests)) !== undefined,
+  read: (db) => reviewReader(db).openItemFingerprints(),
   write(db, key, value) {
     db.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE id = ?").run(value, key);
   },
 };
 
-const HOLDERS = [ATTENTION_PREFERENCES, CLEANUP_SNAPSHOTS, AGENT_REVIEW_ITEMS] as const;
+const HOLDERS = [CLEANUP_SNAPSHOTS, AGENT_REVIEW_ITEMS] as const;
 
 type CurrentTimeHashes = ReadonlyArray<ReadonlySet<string>>;
 
 /**
  * The keys whose stored hash is current; a holder that holds nothing is not read. No error is stepped past, a missing
- * table or column included: these reads run in the upgrade's or the import's write transaction, where an error such as
+ * table or column included: these reads run in the upgrade's write transaction, where an error such as
  * SQLITE_FULL has already rolled the transaction back (B32 round 6, S-g), and a column missing from the schema the read
  * runs on means its SQL was written for another schema, which must stop the upgrade rather than leave hidden items to
  * come back (B32 round 7, M-1).
@@ -162,68 +101,3 @@ export const STORED_TIME_HASHES: StoredTimeHashCarrier = {
     });
   },
 };
-
-/** A stored value spelled back to the text it had before a respelling. */
-export interface SpelledValue {
-  readonly table: string;
-  readonly id: string;
-  readonly column: string;
-  readonly value: string;
-}
-
-/**
- * The import respells each row of the file in its row pipeline (`importedRow`, both import paths) before any row is
- * written, so the same carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the
- * stored values get the file's time spellings back (`spelledBack`) and the current hashes are read; the savepoint is
- * rolled back, and the hashes that were current are set to what the stored spelling gives (B32 round 4, MF-B). The
- * hashes are read through the services, over several columns and tables and SQL over the stored times, so the
- * spelled-back state has to be written for them to be read.
- *
- * The carry rests on one premise: with the file's spellings back, the state a hash reads is the state the file's hash
- * was computed over. All three hashes read only rows of their holder's own project, so the premise holds exactly for
- * the holder rows of a project the import creates from one project of the file (`carriedIds`, chosen by the import):
- * the target held no row of it. A holder merged into an existing project reads target rows too (a Knowledge item's
- * later Sessions, compared as text against a respelled reference point, #659 red team p1b M-m1), and a hash the
- * target already held was computed over a state without the file's rows (mfix M-a); both are checked against the
- * stored state like any other. With no such row, `spelledBefore` is never iterated; otherwise it is walked once,
- * lazily, each value written as it comes, so the values alive at once are one row's (M-b).
- */
-export function carryTimeHashesOverRespelling(
-  db: DatabaseSync,
-  carriedIds: (table: ProjectDataTable) => readonly string[],
-  spelledBefore: Iterable<SpelledValue>,
-): void {
-  const carried = HOLDERS.map((holder) => new Set(carriedIds(holder.table)));
-  if (carried.every((ids) => ids.size === 0)) return;
-  let current: CurrentTimeHashes | undefined;
-  db.exec("SAVEPOINT carry_time_hashes");
-  try {
-    const untriggered = new Set<string>();
-    const writes = new Map<string, StatementSync>();
-    for (const { table, id, column, value } of spelledBefore) {
-      if (!untriggered.has(table)) {
-        const triggers = db
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
-          .all(table) as Array<{ name: string }>;
-        for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
-        untriggered.add(table);
-      }
-      const key = JSON.stringify([table, column]);
-      let write = writes.get(key);
-      if (!write) {
-        write = db.prepare(`UPDATE ${quoteIdentifier(table)} SET ${quoteIdentifier(column)} = ? WHERE id = ?`);
-        writes.set(key, write);
-      }
-      write.run(value, id);
-    }
-    if (writes.size > 0)
-      current = HOLDERS.map((holder, index) => {
-        const ids = carried[index]!;
-        return ids.size === 0 ? ids : new Set([...currentKeys(db, holder)].filter((key) => ids.has(key)));
-      });
-  } finally {
-    // The savepoint goes with a transaction the engine rolled back; undoing it then would replace the reason.
-    if (db.isTransaction) db.exec("ROLLBACK TO carry_time_hashes; RELEASE carry_time_hashes");
-  }
-  if (current) STORED_TIME_HASHES.carry(db, current);
-}

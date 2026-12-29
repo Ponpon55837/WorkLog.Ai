@@ -316,7 +316,7 @@ describe("Session deletion and Agent review snapshots", () => {
   it("removes a deleted Session's confirmation with its time and keeps a manual one (graph red team r10 L1)", () => {
     // A confirmation time without its Session reads as a manual confirmation, so the time goes with the Session, as on
     // upgrade and import (migration 61); a manual confirmation never names a Session and stays.
-    const { store, root, databasePath } = createTrackedDiskStore();
+    const { store, root } = createTrackedDiskStore();
     const knowledgeId = (title: string): string => {
       const recorded = store.recordKnowledge({
         projectRoot: root,
@@ -345,14 +345,10 @@ describe("Session deletion and Agent review snapshots", () => {
     const confirmedSince = new Date().toISOString();
     store.updateKnowledge({ projectRoot: root, knowledgeId: withdrawn, confirm: true });
     const state = (id: string) => {
-      const db = new DatabaseSync(databasePath);
-      try {
-        return db
-          .prepare("SELECT last_confirmed_session_id AS session, last_confirmed_at AS at FROM knowledge WHERE id = ?")
-          .get(id) as { session: string | null; at: string | null };
-      } finally {
-        db.close();
-      }
+      const read = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: id, view: "current" });
+      if (read.outcome !== "knowledge_current") throw new Error("Expected the record.");
+      const { lastConfirmedSessionId, lastConfirmedAt } = read.knowledge;
+      return { session: lastConfirmedSessionId ?? null, at: lastConfirmedAt ?? null };
     };
     expect(state(bySession)).toEqual({ session: sessionId, at: expect.any(String) });
     const manual = state(byPerson);
@@ -363,7 +359,7 @@ describe("Session deletion and Agent review snapshots", () => {
 
     expect(state(bySession)).toEqual({ session: null, at: null });
     expect(state(byPerson)).toEqual(manual);
-    // Withdrawing the manual confirmation puts back the state before it, the Session's confirmation, which is gone.
+    // Withdrawing the manual confirmation leaves what else was reported: the Session's report went with the Session.
     const service = (
       store as unknown as {
         knowledgeService: { withdrawConfirmation(p: string, k: string, s: string): { withdrawn: boolean } };

@@ -1,4 +1,5 @@
 export { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "./agent-review-unchecked.js";
+export { WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
 export {
   agentContextFrameLength,
   agentReportFrameLength,
@@ -102,7 +103,7 @@ export {
   WAL_SIZE_LIMIT_BYTES,
   type WriteLock,
 } from "./database-connection.js";
-export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+export { DATABASE_UNAVAILABLE_CODES, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 export { createDatabaseFile } from "./database-file-permissions.js";
 export {
   DATABASE_SCHEMA_CHANGED_CODE,
@@ -116,8 +117,10 @@ export {
   databaseUnavailableMessage,
   databaseUnavailableReason,
   isDatabaseBusyError,
+  LongWriteInProgressError,
 } from "./sqlite-errors.js";
 export type { DatabaseUnavailableReason } from "./sqlite-errors.js";
+export { outwaitLongWrite, SAVE_WAIT_MS } from "./long-write.js";
 export { canonicalizeProjectRoot, isPathWithinProject } from "@work-intelligence/project-policy";
 export { ProjectDeletionError, type ProjectDeletionErrorCode } from "./project-deletion-service.js";
 export { SessionDeletionError, type SessionDeletionErrorCode } from "./session-deletion-service.js";
@@ -181,3 +184,4 @@ export {
   type ReadProbeSqlTotals,
   type ReadProbeTotals,
 } from "./query/read-probe.js";
+export { SessionContentTimeError } from "./session-content-time.js";

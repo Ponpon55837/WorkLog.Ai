@@ -16,6 +16,7 @@ import type {
   MetadataBackfillRequest,
   MetadataBackfillRequestContextQuery,
   MetadataBackfillRequestContextQueryResult,
+  MetadataBackfillRequestNotFoundResult,
   MetadataBackfillRequestCursorQuery,
   MetadataBackfillRequestCursorResult,
   MetadataBackfillRequestListQueryResult,
@@ -32,26 +33,27 @@ import type {
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
+import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
-import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
+import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import {
   perTrackedProject,
   PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
-  TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { projectAsAsked, refusal } from "./policy-helper.js";
+import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
+import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
 
 interface MetadataBackfillStoreReader {
@@ -197,17 +199,6 @@ const BACKFILL_CONTEXT_BY_POSITION: KeysetSpec<ContextRow> = {
   maxLimit: BACKFILL_CONTEXT_PAGE_LIMIT,
 };
 
-function parseJson<T>(value: string | null, fallback: T): T {
-  if (!value) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 function toMetadataBackfillRequest(row: MetadataBackfillRequestRow): MetadataBackfillRequest {
   return {
     ...metadataBackfillRequestFields(row),
@@ -255,15 +246,7 @@ function toMetadataBackfillItem(
   row: MetadataBackfillRow,
   mapSession: (row: SessionRow) => WorkSessionRecord,
 ): MetadataBackfillItem {
-  const mapped = mapSession(row);
-  // Legacy or hand-edited rows may hold JSON `null`, which parseJson returns as-is.
-  const session = {
-    ...mapped,
-    changedFiles: Array.isArray(mapped.changedFiles) ? mapped.changedFiles : [],
-    changedFilesProvenance: Array.isArray(mapped.changedFilesProvenance) ? mapped.changedFilesProvenance : [],
-    changedFileChanges: Array.isArray(mapped.changedFileChanges) ? mapped.changedFileChanges : [],
-    verification: mapped.verification ?? undefined,
-  };
+  const session = mapSession(row);
   const gaps = [
     ...(!isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
       ? ["changed_files" as const]
@@ -289,13 +272,6 @@ function toMetadataBackfillItem(
     gaps,
   };
 }
-
-const BACKFILL_REQUESTS: RequestQueue = {
-  table: "metadata_backfill_requests",
-  from: throughIndex("idx_metadata_backfill_requests_status", "r"),
-  failureReason: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
-  only: `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
-};
 
 export class MetadataBackfillService {
   private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;
@@ -463,51 +439,59 @@ export class MetadataBackfillService {
     };
   }
 
-  public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
-    let project: ProjectRecord | undefined;
-    if (input.projectId) {
-      project = this.store.getProjectById(input.projectId);
-      if (!project) {
-        return refusal(
-          undefined,
-          { projectId: input.projectId },
-          "Project is not registered.",
-        ) satisfies ProjectIdSkippedResult;
-      }
-      const decision = this.store.checkProjectById(project.id);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { projectId: project.id }) satisfies ProjectIdSkippedResult;
-      }
+  /** The request this key opened before, or a conflict when it is another scope's; undefined for a new key. */
+  private requestOfKey(
+    idempotencyKey: string,
+    projectId: string | null,
+  ): CreateMetadataBackfillRequestResult | undefined {
+    const named = this.readRequest(
+      "sqlite_autoindex_metadata_backfill_requests_2",
+      "r.idempotency_key = ?",
+      idempotencyKey,
+    );
+    if (!named) return undefined;
+    // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
+    if (named.project_id !== projectId) {
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: named.idempotency_key,
+        reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+      };
     }
+    const request = toMetadataBackfillRequest(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named));
+    return { outcome: "metadata_backfill_request", duplicate: true, request };
+  }
 
-    const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
-    if (preview.outcome !== "backfill_preview") {
-      return preview;
-    }
-    const sourceSessionIds = preview.items.map((item) => item.sessionId);
-    const scopeType = project ? "project" : "all";
+  public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
+    const scope = this.writeScope(input.projectId);
+    if ("outcome" in scope) return scope;
+    return this.createRequestFor(scope, input.idempotencyKey);
+  }
+
+  /** A request for a scope the caller has decided. */
+  public createRequestFor<Identity extends object>(
+    scope: WriteScope<Identity>,
+    key: string | undefined,
+  ): CreateMetadataBackfillRequestResult | Refusal<Identity> {
+    const project = "decision" in scope ? scope.decision.project : undefined;
     const projectId = project?.id ?? null;
-    const givenKey = input.idempotencyKey?.trim();
+    const givenKey = key?.trim();
+    // Before the replay, which writes nothing and so tells a request as it is stored.
+    const gaveUp = failStalledRequests(this.db, BACKFILL_REQUESTS);
+    const replay = () => (givenKey ? this.requestOfKey(givenKey, projectId) : undefined);
     // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
-    return runImmediateSqlTransaction(this.db, () => {
-      failStalledRequests(this.db, BACKFILL_REQUESTS);
-      const named = givenKey
-        ? this.readRequest("sqlite_autoindex_metadata_backfill_requests_2", "r.idempotency_key = ?", givenKey)
-        : undefined;
-      if (named) {
-        // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
-        if (named.project_id !== projectId) {
-          return {
-            outcome: "idempotency_conflict",
-            idempotencyKey: named.idempotency_key,
-            reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
-          };
-        }
-        return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
+    return writeFor(this.db, scope, replay, (): CreateMetadataBackfillRequestResult => {
+      // A stalled request is not open: one that another writer kept from being failed above is failed here.
+      if (gaveUp) failStalledRequests(this.db, BACKFILL_REQUESTS);
+      const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
+      if (preview.outcome !== "backfill_preview") {
+        return preview;
       }
+      const sourceSessionIds = preview.items.map((item) => item.sessionId);
+      const scopeType = project ? "project" : "all";
       const open = this.readRequest(
         "idx_metadata_backfill_requests_scope",
-        "r.project_id IS ? AND r.status IN ('pending', 'processing') ORDER BY r.requested_at DESC, r.walk_seq DESC",
+        `r.project_id IS ? AND r.status IN ${openStatusSql("metadata_backfill_requests")} ORDER BY r.requested_at DESC, r.walk_seq DESC`,
         projectId,
       );
       if (open) {
@@ -535,7 +519,7 @@ export class MetadataBackfillService {
           requestedAt: nowIso(),
           sourceSessionIds: JSON.stringify(sourceSessionIds),
         });
-      const row = this.readRequest("sqlite_autoindex_metadata_backfill_requests_1", "r.id = ?", id);
+      const row = this.requestById(id);
       if (!row) {
         throw new Error("Metadata backfill request was inserted but could not be loaded.");
       }
@@ -547,7 +531,7 @@ export class MetadataBackfillService {
   public listMetadataBackfillRequests(
     options: MetadataBackfillRequestQuery = {},
   ): MetadataBackfillRequestListQueryResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
+    failStalledRequests(this.db, BACKFILL_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const page = readRequestPage<MetadataBackfillRequestRow>(
@@ -558,11 +542,6 @@ export class MetadataBackfillService {
     );
     if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
     return { outcome: "metadata_backfill_requests", requests: page.items.map(toMetadataBackfillRequest) };
-  }
-
-  /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
-  public recoverStaleRequests(): void {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
   }
 
   /**
@@ -577,7 +556,7 @@ export class MetadataBackfillService {
       {
         projectId,
         withNoProject: true,
-        statuses: OPEN_REQUEST_STATUSES,
+        statuses: OPEN_STATUSES.metadata_backfill_requests,
         checks: [],
         checkParameters: [],
         checkFilter: {},
@@ -596,7 +575,7 @@ export class MetadataBackfillService {
   public listMetadataBackfillRequestsByCursor(
     options: MetadataBackfillRequestCursorQuery = {},
   ): MetadataBackfillRequestCursorResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
+    failStalledRequests(this.db, BACKFILL_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const answer = options.budget;
@@ -627,79 +606,78 @@ export class MetadataBackfillService {
 
   /** A list's project scope refused (unregistered, or not tracked for recording), or undefined when it may be read. */
   private skippedScope(projectId: string | undefined): ProjectIdSkippedResult | undefined {
-    if (!projectId) return undefined;
-    const project = this.store.getProjectById(projectId);
-    if (!project) {
-      return refusal(undefined, { projectId }, "Project is not registered.");
-    }
-    const decision = this.store.checkProjectById(project.id);
-    if (decision.allowed && decision.project) return undefined;
-    return refusal(decision, { projectId: project.id });
+    const scope = this.writeScope(projectId);
+    return "outcome" in scope ? scope : undefined;
+  }
+
+  /** What a write of a backfill is for: its project or every one, or the answer that refuses the project. */
+  private writeScope(
+    projectId: string | null | undefined,
+  ): WriteScope<{ projectId: string }> | Refusal<{ projectId: string }> {
+    if (!projectId) return EVERY_PROJECT;
+    const decision = this.store.checkProjectById(projectId);
+    return decision.allowed ? forProject(decision) : refusal(decision, { projectId });
+  }
+
+  /** The scope of a stored request. Its project alone is read: its row holds every source id. */
+  private requestScope(
+    requestId: string,
+  ): WriteScope<{ projectId: string }> | Refusal<{ projectId: string }> | MetadataBackfillRequestNotFoundResult {
+    const row = this.db
+      .prepare(
+        `SELECT r.project_id FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")} WHERE r.id = ?`,
+      )
+      .get(requestId) as { project_id: string | null } | undefined;
+    return row ? this.writeScope(row.project_id) : { outcome: "not_found", requestId };
+  }
+
+  private requestById(requestId: string): MetadataBackfillRequestRow | undefined {
+    return this.readRequest("sqlite_autoindex_metadata_backfill_requests_1", "r.id = ?", requestId);
+  }
+
+  /** The one way a stored request is written: under the lock, its project asked again and stale requests recovered. */
+  private writeRequest<Answer>(
+    requestId: string,
+    write: (row: MetadataBackfillRequestRow) => Answer,
+  ): Answer | Refusal<{ projectId: string }> | MetadataBackfillRequestNotFoundResult {
+    const scope = this.requestScope(requestId);
+    if ("outcome" in scope) return scope;
+    return writeFor(this.db, scope, UNDER_LOCK, () => {
+      failStalledRequests(this.db, BACKFILL_REQUESTS);
+      const row = this.requestById(requestId);
+      return row ? write(row) : { outcome: "not_found" as const, requestId };
+    });
   }
 
   public cancelMetadataBackfillRequest(requestId: string): CancelMetadataBackfillRequestResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(requestId) as MetadataBackfillRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId };
-    }
-
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(decision, { projectId: row.project_id }) satisfies ProjectIdSkippedResult;
+    return this.writeRequest(requestId, (row): CancelMetadataBackfillRequestResult => {
+      const request = toMetadataBackfillRequest(row);
+      if (request.status === "cancelled") {
+        return { outcome: "metadata_backfill_request_cancelled", duplicate: true, request };
       }
-    }
+      if (request.status !== "pending" && request.status !== "processing") {
+        return {
+          outcome: "metadata_backfill_cancel_rejected",
+          requestId,
+          status: request.status,
+          reason: "只有等待 Agent 處理或 Agent 處理中的 metadata 回補可以取消。",
+        };
+      }
 
-    const request = toMetadataBackfillRequest(row);
-    if (request.status === "cancelled") {
-      return { outcome: "metadata_backfill_request_cancelled", duplicate: true, request };
-    }
-    if (request.status !== "pending" && request.status !== "processing") {
-      return {
-        outcome: "metadata_backfill_cancel_rejected",
-        requestId,
-        status: request.status,
-        reason: "只有等待 Agent 處理或 Agent 處理中的 metadata 回補可以取消。",
-      };
-    }
-
-    runImmediateSqlTransaction(this.db, () =>
       this.db
         .prepare(
           `UPDATE metadata_backfill_requests
          SET status = 'cancelled', failure_reason = ?,
            completed_at = ${advancedAtSql("metadata_backfill_requests", "@now")}
-         WHERE id = ? AND status IN ('pending', 'processing')`,
+         WHERE id = ? AND status IN ${openStatusSql("metadata_backfill_requests")}`,
         )
-        .run({ now: nowIso() }, "使用者取消這次 metadata 回補；Session 原有資料保留。", requestId),
-    );
-    const nextRow = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(requestId) as MetadataBackfillRequestRow | undefined;
-    if (!nextRow) {
-      return { outcome: "not_found", requestId };
-    }
-    const nextRequest = toMetadataBackfillRequest(nextRow);
-    if (nextRequest.status !== "cancelled") {
+        .run({ now: nowIso() }, "使用者取消這次 metadata 回補；Session 原有資料保留。", requestId);
       return {
-        outcome: "metadata_backfill_cancel_rejected",
-        requestId,
-        status: nextRequest.status,
-        reason: "這次 metadata 回補已在取消前被其他流程更新，請重新整理狀態。",
+        outcome: "metadata_backfill_request_cancelled",
+        duplicate: false,
+        request: toMetadataBackfillRequest(this.requestById(requestId)!),
       };
-    }
-    return { outcome: "metadata_backfill_request_cancelled", duplicate: false, request: nextRequest };
+    });
   }
 
   /**
@@ -715,109 +693,45 @@ export class MetadataBackfillService {
   public getMetadataBackfillContext(
     options: MetadataBackfillRequestContextQuery,
   ): MetadataBackfillRequestContextQueryResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(options.requestId) as MetadataBackfillRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId: options.requestId };
-    }
+    const { requestId } = options;
+    const scope = this.requestScope(requestId);
+    if ("outcome" in scope) return scope;
+    return readContext(
+      this.db,
+      BACKFILL_REQUESTS,
+      scope,
+      requestId,
+      (now) => {
+        this.startRequest(requestId, now);
+        if (options.cursor === undefined) this.completeFilled(requestId);
+      },
+      () => this.contextOf(options),
+    );
+  }
 
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(decision, { projectId: row.project_id }) satisfies ProjectIdSkippedResult;
-      }
-    }
-
+  /** Undefined when the lock is needed first: a request still pending, or one this read from the start completes. */
+  private contextOf(
+    options: MetadataBackfillRequestContextQuery,
+  ): MetadataBackfillRequestContextQueryResult | undefined {
+    const row = this.requestById(options.requestId);
+    if (!row) return { outcome: "not_found", requestId: options.requestId };
     const request = toMetadataBackfillRequest(row);
-    if (request.status === "cancelled") {
+    if (request.status === "cancelled" || request.status === "failed") {
       return {
         outcome: "metadata_backfill_request_not_ready",
         request,
-        reason: "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。",
+        reason:
+          request.status === "cancelled"
+            ? "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。"
+            : (request.failureReason ?? BACKFILL_REQUESTS.failureReason),
       };
     }
-
-    const now = nowIso();
-    // The frame holds the request as this read leaves it: a pending one may become processing, with its start time.
-    const framed: MetadataBackfillRequest =
-      request.status === "pending" ? { ...request, status: "processing", startedAt: now } : request;
-    const answer = options.budget;
-    const lookup = this.db.prepare(
-      backfillRowsSql(`FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
-        WHERE s.id = ? AND s.voided_at IS NULL AND ${PROJECT_COLUMN_SQL("s", "status")} = 'tracked'
-        ${row.project_id ? "AND s.project_id = ?" : ""}`),
-    );
-    const projectParameter = row.project_id ? [row.project_id] : [];
-    const sourceSessionIds = request.sourceSessionIds;
-    const page = runKeysetRows<ContextRow>(
-      this.db,
-      BACKFILL_CONTEXT_BY_POSITION,
-      {
-        cursor: options.cursor,
-        limit: options.limit,
-        filter: keysetFilterOf({ requestId: request.id }),
-        ...(answer
-          ? {
-              budget: {
-                capacity: answer.capacity - answer.frame({ request: framed }),
-                weigh: (gap: ContextRow) => answer.weigh(this.toMetadataBackfillItem(gap)),
-              },
-            }
-          : {}),
-      },
-      function* (plan) {
-        const after = plan.from?.[0];
-        for (
-          let position = typeof after === "number" ? after + 1 : 0;
-          position < sourceSessionIds.length;
-          position += 1
-        ) {
-          const gap = lookup.get(sourceSessionIds[position]!, ...projectParameter) as MetadataBackfillRow | undefined;
-          if (gap) yield { ...gap, position };
-        }
-      },
-    );
-    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-
-    if (request.status === "pending") {
-      runImmediateSqlTransaction(this.db, () =>
-        this.db
-          .prepare(
-            "UPDATE metadata_backfill_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
-          )
-          .run(now, request.id),
-      );
-      request.status = "processing";
-      request.startedAt = now;
-    }
+    const page = this.contextPage(request, options);
+    if (page.outcome !== "metadata_backfill_context") return page;
+    if (request.status === "pending") return undefined;
     // A page lists only what can be filled now, so an empty one does not complete: a paused project's gap is still open.
-    if (request.status === "processing" && options.cursor === undefined && page.items.length === 0) {
-      const completed = runImmediateSqlTransaction(this.db, () =>
-        this.db
-          .prepare(
-            `UPDATE metadata_backfill_requests SET status = 'completed', completed_at = ?, failure_reason = NULL
-             WHERE id = ? AND status = 'processing' AND NOT EXISTS (${SOURCE_GAP_SQL})`,
-          )
-          .run(now, request.id, JSON.stringify(sourceSessionIds)),
-      );
-      if (completed.changes > 0) {
-        request.status = "completed";
-        request.completedAt = now;
-      }
-    }
-
-    return {
-      outcome: "metadata_backfill_context",
-      request,
-      items: page.items.map((gap) => this.toMetadataBackfillItem(gap)),
-      completeness: page.completeness,
-    };
+    const nothingListed = options.cursor === undefined && page.items.length === 0;
+    return request.status === "processing" && nothingListed && !this.hasGap(request) ? undefined : page;
   }
 
   /** Reads each Session once, in the order the batch is applied. A cancelled or unknown request asks Git nothing. */
@@ -850,27 +764,10 @@ export class MetadataBackfillService {
     input: MetadataBackfillApplyInput,
     observed: MetadataBackfillObservation = this.observeMetadataBackfill(input),
   ): MetadataBackfillBatchResult {
-    return runImmediateSqlTransaction(this.db, () => this.applyObservedBackfill(input, observed));
-  }
-
-  private applyObservedBackfill(
-    input: MetadataBackfillApplyInput,
-    observed: MetadataBackfillObservation,
-  ): MetadataBackfillBatchResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
-    let request: MetadataBackfillRequest | undefined;
-    if (input.requestId) {
-      const requestRow = this.db
-        .prepare(
-          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-           FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
-           WHERE r.id = ?`,
-        )
-        .get(input.requestId) as MetadataBackfillRequestRow | undefined;
-      if (!requestRow) {
-        throw new Error(`Metadata backfill request was not found: ${input.requestId}`);
-      }
-      request = toMetadataBackfillRequest(requestRow);
+    if (!input.requestId)
+      return writeFor(this.db, EVERY_PROJECT, UNDER_LOCK, () => this.applyObservedBackfill(input, observed));
+    const applied = this.writeRequest(input.requestId, (row): MetadataBackfillBatchResult => {
+      const request = toMetadataBackfillRequest(row);
       if (request.status === "cancelled") {
         return {
           outcome: "metadata_backfill_request_not_ready",
@@ -878,17 +775,32 @@ export class MetadataBackfillService {
           reason: "這筆 metadata 回補請求已取消；不允許再寫入 Session。",
         };
       }
-      if (request.status === "pending") {
-        const startedAt = nowIso();
-        this.db
-          .prepare(
-            "UPDATE metadata_backfill_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
-          )
-          .run(startedAt, request.id);
-        request.status = "processing";
-        request.startedAt = startedAt;
-      }
+      const now = nowIso();
+      this.startRequest(request.id, now);
+      markActive(this.db, BACKFILL_REQUESTS, request.id, now);
+      return this.applyObservedBackfill(input, observed, request);
+    });
+    if (applied.outcome === "not_found") {
+      throw new Error(`Metadata backfill request was not found: ${input.requestId}`);
     }
+    return applied;
+  }
+
+  /** Moves a pending request to processing, in the caller's write transaction. */
+  private startRequest(requestId: string, now: string): void {
+    this.db
+      .prepare(
+        "UPDATE metadata_backfill_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
+      )
+      .run(now, requestId);
+  }
+
+  /** The batch, one Session at a time, in the caller's write transaction; `request` is the one it was asked for. */
+  private applyObservedBackfill(
+    input: MetadataBackfillApplyInput,
+    observed: MetadataBackfillObservation,
+    request?: MetadataBackfillRequest,
+  ): MetadataBackfillBatchResult {
     const updated: WorkSessionRecord[] = [];
     const skipped: MetadataBackfillSkipped[] = [];
     const failures: MetadataBackfillFailure[] = [];
@@ -951,22 +863,7 @@ export class MetadataBackfillService {
       }
     }
 
-    let remainingItems: MetadataBackfillItem[] | undefined;
-    if (request) {
-      // Every open gap of the request, page after page; the first page, from the start, completes a request with none.
-      let context = this.getMetadataBackfillContext({ requestId: request.id });
-      if (context.outcome === "metadata_backfill_context") {
-        request = context.request;
-        remainingItems = [...context.items];
-        while (context.outcome === "metadata_backfill_context" && context.completeness.state === "partial") {
-          const cursor = "nextCursor" in context.completeness ? context.completeness.nextCursor : undefined;
-          if (cursor === undefined) break;
-          context = this.getMetadataBackfillContext({ requestId: request.id, cursor });
-          if (context.outcome === "metadata_backfill_context") remainingItems.push(...context.items);
-        }
-      }
-    }
-
+    const left = request && this.leftOf(request.id);
     return {
       outcome: "backfill_applied",
       requestedCount: input.updates.length,
@@ -974,9 +871,92 @@ export class MetadataBackfillService {
       skipped,
       failures,
       notices,
-      ...(request ? { request } : {}),
-      ...(remainingItems ? { remainingItems } : {}),
+      ...(left ?? {}),
     };
+  }
+
+  /** One page of the request's open gaps from the cursor. */
+  private contextPage(
+    request: MetadataBackfillRequest,
+    options: MetadataBackfillRequestContextQuery,
+  ): MetadataBackfillRequestContextQueryResult {
+    const answer = options.budget;
+    const lookup = this.db.prepare(
+      backfillRowsSql(`FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+        WHERE s.id = ? AND s.voided_at IS NULL AND ${PROJECT_COLUMN_SQL("s", "status")} = 'tracked'
+        ${request.projectId ? "AND s.project_id = ?" : ""}`),
+    );
+    const projectParameter = request.projectId ? [request.projectId] : [];
+    const sourceSessionIds = request.sourceSessionIds;
+    const page = runKeysetRows<ContextRow>(
+      this.db,
+      BACKFILL_CONTEXT_BY_POSITION,
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        filter: keysetFilterOf({ requestId: request.id }),
+        ...(answer
+          ? {
+              budget: {
+                capacity: answer.capacity - answer.frame({ request }),
+                weigh: (gap: ContextRow) => answer.weigh(this.toMetadataBackfillItem(gap)),
+              },
+            }
+          : {}),
+      },
+      function* (plan) {
+        const after = plan.from?.[0];
+        for (
+          let position = typeof after === "number" ? after + 1 : 0;
+          position < sourceSessionIds.length;
+          position += 1
+        ) {
+          const gap = lookup.get(sourceSessionIds[position]!, ...projectParameter) as MetadataBackfillRow | undefined;
+          if (gap) yield { ...gap, position };
+        }
+      },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+
+    return {
+      outcome: "metadata_backfill_context",
+      request,
+      items: page.items.map((gap) => this.toMetadataBackfillItem(gap)),
+      completeness: page.completeness,
+    };
+  }
+
+  private hasGap({ sourceSessionIds }: MetadataBackfillRequest): boolean {
+    return this.db.prepare(SOURCE_GAP_SQL).get(JSON.stringify(sourceSessionIds)) !== undefined;
+  }
+
+  /**
+   * Completes a request being processed whose sources all have what they need, in the caller's write transaction; the
+   * request when it stays as it is.
+   */
+  private completeFilled(requestId: string): MetadataBackfillRequest | undefined {
+    const request = toMetadataBackfillRequest(this.requestById(requestId)!);
+    if (request.status !== "processing" || this.hasGap(request)) return request;
+    this.db
+      .prepare(
+        "UPDATE metadata_backfill_requests SET status = 'completed', completed_at = ?, failure_reason = NULL WHERE id = ?",
+      )
+      .run(nowIso(), requestId);
+    return undefined;
+  }
+
+  /** The request after a batch, completed when nothing is left, and every gap it still has, page after page. */
+  private leftOf(requestId: string): { request: MetadataBackfillRequest; remainingItems: MetadataBackfillItem[] } {
+    const request = this.completeFilled(requestId) ?? toMetadataBackfillRequest(this.requestById(requestId)!);
+    const remainingItems: MetadataBackfillItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = this.contextPage(request, { requestId, ...(cursor ? { cursor } : {}) });
+      if (page.outcome !== "metadata_backfill_context") break;
+      remainingItems.push(...page.items);
+      cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
+    } while (cursor !== undefined);
+    return { request, remainingItems };
   }
 
   private inProject(sessionId: string, projectId: string): boolean {

@@ -1,6 +1,7 @@
 // Reproduction of #662 (withdrawn confirmation), written only against calls that exist on the base ref (3028c80a).
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
 import { fixture } from "../../helpers/repro-fixture.js";
 
 afterEach(() => {
@@ -14,6 +15,8 @@ describe("#662 confirmation", () => {
     const tick = () => vi.setSystemTime(Date.now() + 60_000);
     const a = fixture();
     const b = fixture();
+    buildProjectionsIfAny(a.store);
+    buildProjectionsIfAny(b.store);
     const shared = a.project("shared");
     const rootOnB = `${shared.root}-on-b`;
     mkdirSync(rootOnB);

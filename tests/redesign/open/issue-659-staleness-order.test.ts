@@ -1,7 +1,7 @@
 // #659 mcp-a round 5, L2 (advice-p1-closeout 1.5): 40 rows of 100 globs of 4,096 characters each (the most an import
 // accepts) use up the project's staleness match budget, and the 40 ordinary Knowledge that later Sessions touched are
 // left unchecked when they come after them: in the Web list (newest first) when the large rows are newer, in the Agent
-// review (oldest first) when they are older. Phase 3 computes every ordinary row. Written only against calls that exist
+// review (oldest first) when they are older. Phase 4 is to compute every ordinary row. Written only against calls that exist
 // on the base ref (3028c80a); synthetic data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture } from "../../helpers/repro-fixture.js";
@@ -60,7 +60,7 @@ describe("#659 L2", () => {
   it("#659 L2: 40 large appliesTo rows leave none of 40 ordinary Knowledge unchecked, in the Web list or the Agent review", () => {
     const later = seeded(false);
     const listed = later.f.store.searchKnowledge({ projectRoot: later.root, limit: 100 }) as unknown as {
-      items: Array<{ id: string; possiblyStale?: unknown; stalenessUnchecked?: true }>;
+      items: Array<{ id: string; possiblyStale?: unknown }>;
     };
     const webStale = listed.items.filter((item) => later.normals.includes(item.id) && item.possiblyStale).length;
 

@@ -729,7 +729,8 @@ describe("judging one cell", () => {
 
 describe("the ledger's judgement is given first, to every cell that has answers (RT4 H1, the guards)", () => {
   const ledger = {};
-  const name = "knowledge.list";
+  // A case without a truth query.
+  const name = "sessions.list (cursor)";
   const v = { executions: 10, rows: 8 };
   const less = { executions: 1, rows: 1 };
   type Side = Parameters<typeof verdictOf>[0]["anchor"];
@@ -1068,6 +1069,29 @@ describe("the projection is what the window read (info(projection) ⊆ info(wind
   });
 });
 
+describe("the first search after a dirty document", () => {
+  const { branch } = CASES.find(({ name }) => name === "search (first read after a dirty document)")!;
+
+  it.each(["answers", "throws"])("is not bounded by the wall clock, which is back once the read %s", (how) => {
+    const wall = performance.now;
+    let took = Infinity;
+    const search = () => {
+      const from = performance.now();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60);
+      took = performance.now() - from;
+      if (how === "throws") throw new Error("Synthetic.");
+      return [];
+    };
+    const read = () => branch({ search }, { word: "synthetic" });
+    if (how === "throws") expect(read).toThrow("Synthetic.");
+    else expect(read()).toEqual({ ids: [] });
+    expect(took).toBeGreaterThan(0);
+    expect(took).toBeLessThan(1);
+    expect(performance.now).toBe(wall);
+    expect(Object.hasOwn(performance, "now")).toBe(false);
+  });
+});
+
 describe("smoke: the endpoint mode on the synthetic W tier", () => {
   const repository = fileURLToPath(new URL("../..", import.meta.url));
   const runScript = fileURLToPath(new URL("../../packages/storage/bench/equivalence/run.mjs", import.meta.url));
@@ -1100,7 +1124,7 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
       ],
       ["--check"],
     );
-    expect(run.status, run.stderr).toBe(0);
+    expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
     // The probe is checked on each build before any case: an independent count equals it, component by component, and none is zero.
     expect(
       run.stdout.match(/probe on the (anchor|candidate): the independent counter equals the probe and none is zero/g),
@@ -1132,7 +1156,7 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     const withoutWall = (output: string) => output.replace(/ +[0-9-]+ +[0-9-]+ *$/gm, "");
     const first = measure();
     const second = measure();
-    expect(first.status, first.stderr).toBe(0);
+    expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
     expect(withoutWall(second.stdout)).toBe(withoutWall(first.stdout));
     expect(first.stdout).toMatch(/recall\s+\d+\s+\d+/);
   }, 240_000);
@@ -1171,11 +1195,11 @@ describe("a walk reads to the end in the endpoint mode (M3)", () => {
 });
 
 describe("the coverage of the read-paths baseline, by a set difference", () => {
-  const source = readFileSync(
-    fileURLToPath(new URL("../../packages/storage/bench/read-paths.bench.mjs", import.meta.url)),
-    "utf8",
+  const names = ["read-paths.bench.mjs", "lib/daily-cases.mjs"].flatMap((file) =>
+    readPathsNames(
+      readFileSync(fileURLToPath(new URL(`../../packages/storage/bench/${file}`, import.meta.url)), "utf8"),
+    ),
   );
-  const names = readPathsNames(source);
 
   it("reads the baseline's case names from its source, and none of them is missing from the table or stale in it", () => {
     expect(names.length).toBeGreaterThan(100);
@@ -1439,6 +1463,52 @@ describe("a projection's ids are rows of the answer (EP-HIT-1, I')", () => {
     expect(await project(name, counting(some))).toMatchObject({
       ids: ["needsBackfill", "verificationMissing"],
       facts: some,
+    });
+  });
+
+  it("attention (grouped): the rows say how many reminders each stands for, and one alone counts as one", async () => {
+    const name = "attention (grouped)";
+    const attention = (items: unknown[], total: number) => ({ getAttention: () => ({ items, total }) });
+    expect(await project(name, attention([], 0))).toMatchObject({ ids: [], facts: { total: 0, reminders: 0 } });
+    const grouped = { id: "g", count: 2, preview: [{ id: "a" }, { id: "b" }] };
+    expect(await project(name, attention([grouped, { id: "c", count: 7 }], 3))).toEqual({
+      ids: ['["g",2,["a","b"]]', "c"],
+      facts: { total: 3, reminders: 3 },
+    });
+    // Only the first page gives the total.
+    const pages = {
+      getAttention: ({ cursor }: { cursor?: string }) =>
+        cursor
+          ? { items: [{ id: "c" }], completeness: {} }
+          : { items: [grouped], total: 3, completeness: { nextCursor: "next" } },
+    };
+    expect(await project(name, pages)).toMatchObject({ facts: { total: 3, reminders: 3 } });
+  });
+
+  it("getContext (no focus): the rows are the pages asked for, the unfinished items wherever shown, and the lists", async () => {
+    const name = "getContext (no focus)";
+    const empty = {
+      outcome: "context",
+      recentSessions: [],
+      recentDecisions: [],
+      recentKnowledge: [],
+      pendingOutstandingItems: [],
+      pendingOutstandingItemsOmitted: 0,
+    };
+    const context = (more: Record<string, unknown>) => ({ getContext: () => ({ ...empty, ...more }) });
+    expect(await project(name, context({}))).toMatchObject({ ids: [], facts: { waiting: 0 } });
+    const shown = await project(
+      name,
+      context({
+        recentSessions: [{ id: "s1", openItems: ["first"] }],
+        pendingOutstandingItems: [{ id: "i2", sourceSessionId: "s2", text: "second" }],
+        pendingRequests: { knowledgePages: [{ slug: "page" }], morePagesWaiting: 4 },
+      }),
+    );
+    expect(shown).toMatchObject({
+      ids: ["p:page", "o:s1|first", "o:s2|second", "recentSessions:s1"],
+      sections: ["waiting", "items", "items", "recentSessions"],
+      facts: { waiting: 5 },
     });
   });
 

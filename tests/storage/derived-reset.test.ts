@@ -186,8 +186,14 @@ describe("lifecycle entries and what is derived", () => {
   });
 
   it("knows every migration after the change queue's: one that changes facts without triggers clears, with a row", () => {
-    // 77, 79 and 80 make empty derived tables and change no fact; 78 adds one, and a column of a derived table.
-    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77, 78, 79, 80]);
+    // 77, 79, 80 and 84 make empty derived tables and change no fact; 78 adds one, and a column of a derived table; 81
+    // rewrites stored reminder choices with the triggers on; 82 and 83 only change indexes; 85 numbers the Knowledge
+    // pages (`walk_seq`, which no derived row holds before it) and makes empty derived tables; 86
+    // numbers the reminder choices and fills a table its own triggers keep, neither of which a derived row reads;
+    // 87 only adds indexes; 88 adds a column to `change_revisions` and changes no fact.
+    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([
+      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
+    ]);
   });
 
   it("lists every place that drops a trigger or takes the maintenance lock", () => {
@@ -197,8 +203,10 @@ describe("lifecycle entries and what is derived", () => {
       "database-maintenance.ts": 3, // db:maintain (VACUUM and search) and repair-instants (the open's upgrade)
       "database-redaction.ts": 3, // db:redact --apply, which clears
       "schema-migrations.ts": 25, // up to 76, the search triggers of 77, the related-work ones of 79 (both only derived) and the respelling
-      "stored-time-hashes.ts": 1, // inside a savepoint that is rolled back: no fact changes
       "stored-times.ts": 1, // TEMP triggers of the respelling
+      // Rolled back with its savepoint (`stored-time-hashes.ts`), or put back after migration 81 wrote local columns
+      // alone: no fact changes.
+      "table-triggers.ts": 1,
     };
     const root = resolve(import.meta.dirname, "../../packages/storage/src");
     const found = Object.fromEntries(

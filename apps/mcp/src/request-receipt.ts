@@ -4,6 +4,7 @@ import {
   METADATA_BACKFILL_REQUEST_STATUSES,
   METADATA_BACKFILL_SCOPE_TYPES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  PENDING_REASONS,
   REPORT_SECTION_KEYS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
@@ -16,8 +17,14 @@ import {
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type ReportSynthesisRequest,
+  type AgentReviewCreateRejectedReason,
+  type OutstandingCleanupCreateRejectedReason,
 } from "@work-intelligence/core";
-import { AGENT_REVIEW_UNCHECKED_GUIDANCE, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  AGENT_REVIEW_UNCHECKED_GUIDANCE,
+  WIDEST_LATER_CHANGE_PENDING,
+  type WorkIntelligenceStore,
+} from "@work-intelligence/storage";
 import {
   NOT_FOUND,
   REDACTIONS,
@@ -50,6 +57,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 type Result<Method extends keyof WorkIntelligenceStore> = WorkIntelligenceStore[Method] extends (
@@ -372,8 +380,11 @@ export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSur
   return receipt.value;
 }
 
-/** The refusals `requestForRoot` can answer with; the others of the type belong to submitting and withdrawing. */
-const CLEANUP_REFUSALS = ["idempotency_conflict", "too_many_items", "active_request_exists"] as const;
+const CLEANUP_REFUSALS = everyCode<OutstandingCleanupCreateRejectedReason>({
+  idempotency_conflict: true,
+  too_many_items: true,
+  active_request_exists: true,
+});
 
 const CLEANUP_SHAPES = {
   outstanding_cleanup_request_created: {
@@ -417,17 +428,25 @@ export function toCleanupRequestReceipt(result: CleanupResult, around: ReceiptSu
   return receipt.value;
 }
 
-/** The product's own text (`AGENT_REVIEW_UNCHECKED_GUIDANCE`); how many it is about is `comparisonBudget`. */
-const UNCHECKED_REASON = `${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`;
-const UNCHECKED = { comparisonBudget: COUNT, reason: oneOf(UNCHECKED_REASON) } as const satisfies Shape;
+/** `reason` is the product's own text (`AGENT_REVIEW_UNCHECKED_GUIDANCE`). */
+const UNCHECKED = {
+  completeness: {
+    state: oneOf("pending"),
+    projection: oneOf(WIDEST_LATER_CHANGE_PENDING.projection),
+    reason: oneOf(...PENDING_REASONS),
+  },
+  reason: oneOf(...Object.values(AGENT_REVIEW_UNCHECKED_GUIDANCE)),
+} as const satisfies Shape;
 
 function putUnchecked(
   receipt: Pick<Receipt<{ readonly unchecked: typeof UNCHECKED }>, "put">,
   unchecked: AgentReviewUnchecked | undefined,
 ): void {
   if (!unchecked) return;
-  receipt.put("unchecked.comparisonBudget", count(unchecked.comparisonBudget));
-  receipt.put("unchecked.reason", UNCHECKED_REASON);
+  receipt.put("unchecked.completeness.state", unchecked.completeness.state);
+  receipt.put("unchecked.completeness.projection", WIDEST_LATER_CHANGE_PENDING.projection);
+  receipt.put("unchecked.completeness.reason", unchecked.completeness.reason);
+  receipt.put("unchecked.reason", unchecked.reason);
 }
 
 const REVIEW_SHAPES = {
@@ -441,7 +460,11 @@ const REVIEW_SHAPES = {
   },
   agent_review_not_needed: codeOnly("agent_review_not_needed"),
   agent_review_unchecked: { outcome: oneOf("agent_review_unchecked"), unchecked: UNCHECKED, server: SERVER },
-  rejected: { outcome: oneOf("rejected"), reason: oneOf("idempotency_conflict"), server: SERVER },
+  rejected: {
+    outcome: oneOf("rejected"),
+    reason: oneOf(...everyCode<AgentReviewCreateRejectedReason>({ idempotency_conflict: true })),
+    server: SERVER,
+  },
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<ReviewResult["outcome"], Shape>;

@@ -10,7 +10,10 @@ import {
   namedIndexForm,
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
+import { isGroupedAttentionKind } from "../../packages/core/src/index.js";
+import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
@@ -73,7 +76,7 @@ function reads(f: ReturnType<typeof fixture>, big: { id: string }) {
       f.store.listSessionsByCursor({ ...scoped, from: "2026-01-02", to: "2026-01-03" }, { limit: 20 }),
     // Narrow filters over every project keep the completion-index hint: without it the planner skip-scans the
     // project-first index and sorts every live Session (measured), so the hint is never worse. A rare value still walks
-    // the index to its end; the scale bench lists those shapes as known growth violations.
+    // the index to its end; what that costs a Session is in scale-answer-costs.json.
     "cursor, all projects, voided only": () =>
       f.store.listSessionsByCursor({ ...everything, voided: "only" }, { limit: 20 }),
     "cursor, all projects, one Agent": () =>
@@ -101,7 +104,7 @@ const SEEKS: Record<
   },
   "cursor, first page, all projects": {},
   "cursor, later page, all projects": {
-    page: { index: /^idx_sessions_completed$/, columns: ["completed_at", "walk_seq"] },
+    page: { index: PROJECT_PAGE, columns: ["project_id", "completed_at", "walk_seq"] },
   },
   "cursor, date range": { page: { index: /^idx_sessions_project_/, columns: ["project_id", "completed_at"] } },
   "cursor, all projects, voided only": {},
@@ -129,9 +132,13 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
       }
       const label = `${name}${isCount ? " (total)" : ""}`;
       const facts = expectBoundedPlan(f.db, call, SEEKS[name]?.[isCount ? "total" : "page"], label);
-      expect(facts.detail, label).toMatch(/USING (COVERING )?INDEX idx_sessions/);
+      // A filter that tests rows reads them by their key, in the order another statement merged (`testedInOrder`).
+      const byKey = call.sql.includes("ON s.walk_seq = part.value");
+      expect(facts.detail, label).toMatch(
+        byKey ? /USING INDEX ux_sessions_walk_seq/ : /USING (COVERING )?INDEX idx_sessions/,
+      );
       // The exact total reads only the index: it never touches a Session row. A filter on a column outside the index
-      // (the Agent) reads the rows it counts; exact totals become counters in Phase 3.
+      // (the Agent) reads the rows it counts.
       if (isCount && !name.includes("one Agent")) expect(facts.detail, label).toContain("COVERING INDEX idx_sessions");
     }
   }
@@ -281,6 +288,17 @@ describe("Sessions list query plans", () => {
       });
       if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
       store.close();
+      // Puts the project's unfinished items away, then lists what is put away.
+      const putAwayOutstanding = (opened: WorkIntelligenceStore, projectId: string) => {
+        const [item] = shownReminders(attentionPage(opened, { projectId, kind: "outstanding" }).items);
+        if (item)
+          opened.updateAttentionPreference({
+            ...{ projectId, kind: item.kind, sourceId: item.sourceId, sourceRevision: item.sourceRevision },
+            expectedRevision: item.preference!.revision,
+            action: "hide",
+          });
+        expect(attentionPage(opened, { projectId, kind: "outstanding", view: "suppressed" }).items).toHaveLength(1);
+      };
       const unreportedKnowledgeSave = (opened: WorkIntelligenceStore, key: string) =>
         opened.finalizeSession(
           {
@@ -305,26 +323,69 @@ describe("Sessions list query plans", () => {
         if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
         return saved.session.id;
       };
+      // A Knowledge that names a file, a Session that changed it, and that Session voided.
+      const keepWaiting = (opened: WorkIntelligenceStore) => {
+        const text = `Rule ${Math.random()}`;
+        opened.recordKnowledge({
+          projectRoot,
+          idempotencyKey: text,
+          kind: "gotcha",
+          title: text,
+          body: text,
+          appliesTo: ["src/a.ts"],
+        });
+        const changed = opened.finalizeSession({
+          projectRoot,
+          idempotencyKey: `named-indexes-waiting-${Math.random()}`,
+          title: "Changing Session",
+          summary: "A Session that changed the file.",
+          changedFiles: ["src/a.ts"],
+        });
+        if (changed.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        buildProjections(opened);
+        opened.setSessionVoid({ sessionId: changed.session.id, voided: true, reason: "x" });
+        buildProjections(opened);
+      };
+      const followPages = (opened: WorkIntelligenceStore) => {
+        buildProjections(opened);
+        unreportedKnowledgeSave(opened, "pages");
+        opened.databaseHandle.exec(
+          "UPDATE knowledge_pages SET covered_through_completed_at = '2027-01-01T00:00:00.000Z'",
+        );
+        for (const change of ["title = title || '.'", "voided_at = '2026-01-05T00:00:00.000Z'", "voided_at = NULL"]) {
+          opened.databaseHandle.prepare(`UPDATE sessions SET ${change} WHERE id = ?`).run(cited);
+        }
+        buildProjections(opened);
+      };
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
-        idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
+        idx_sessions_project_voided_only: (opened) =>
+          opened.listSessionsByCursor({ trackedOnly: true, voided: "only" }, { limit: 5 }),
         idx_agent_review_items_effective: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_agent_review_items_project_kind_decided: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_knowledge_page_versions_list: (opened) => opened.listKnowledgePageVersions(pageId, { limit: 5 }),
         idx_knowledge_feedback_knowledge_occurred_walk: (opened) => opened.searchKnowledge({ projectRoot }),
         idx_sessions_project_voided_completed: (opened) =>
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
+        idx_sessions_long_completed: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_sessions_id_project: (opened) => {
           saveChange(opened, "src/related.ts", 5);
           const saved = saveChange(opened, "src/related.ts", 6);
           buildProjections(opened);
           return opened.getRelatedWork(saved);
         },
-        idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
+        // An export of a page looks for the first Session that arrived behind its position.
+        idx_sessions_project_receipt: (opened) => opened.exportProjectData({ type: "project", projectId: project.id }),
         idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", limit: 5 }),
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
         // A finalize reads the transitions its Session made (the items it superseded).
         idx_outstanding_item_events_actor: (opened) => unreportedKnowledgeSave(opened, "actor"),
+        // The list of what waits: its streams, what a choice about one is compared by, and the choices.
+        idx_outstanding_item_events_item: (opened) => putAwayOutstanding(opened, project.id),
+        idx_attention_preferences_put_away: (opened) => putAwayOutstanding(opened, project.id),
+        idx_open_sessions_order: (opened) => opened.getAttention({ projectId: project.id, kind: "outstanding" }),
+        idx_session_decisions_open: (opened) => opened.getAttention({ projectId: project.id, kind: "decision" }),
+        idx_sessions_missing_details: (opened) => opened.getAttention({ projectId: project.id, kind: "metadata" }),
         idx_outstanding_items_project_status: (opened) => opened.listOutstandingItems({ projectId: project.id }),
         idx_outstanding_items_project_status_walk: (opened) => opened.listOutstandingItemIds({ projectId: project.id }),
         idx_outstanding_cleanup_requests_date: (opened) => opened.listOutstandingCleanupRequests({}),
@@ -335,7 +396,7 @@ describe("Sessions list query plans", () => {
         idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
         idx_outstanding_cleanup_evidence_session: (opened) => opened.deleteSession(deletable),
         idx_knowledge_project_status_updated_walk: (opened) =>
-          opened.getAttention({ projectId: project.id, kind: "knowledge" }),
+          opened.searchKnowledge({ projectRoot, status: "active" }),
         idx_projects_status_updated: (opened) => opened.getGraph({}),
         // A cursor that resumes at a Session finds that Session by its walk position.
         ux_sessions_walk_seq: (opened) => {
@@ -363,13 +424,14 @@ describe("Sessions list query plans", () => {
         idx_evidence_session_live: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
         idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
-        idx_events_session_occurred: (opened) => opened.getDashboardSummary(),
+        idx_events_session_occurred: (opened) =>
+          opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_snapshots_session_captured: (opened) =>
           opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_session_decisions_pending_project: (opened) =>
           opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_sessions_project_completed_walk: (opened) =>
-          opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true, voided: "only" }, { limit: 5 }),
+          opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true, voided: "include" }, { limit: 5 }),
         idx_sessions_agent_client_project: (opened) =>
           opened.listSessionsPage({ trackedOnly: true, agentClient: "codex", page: 1, pageSize: 5 }),
         idx_knowledge_candidates_project_status: (opened) =>
@@ -381,6 +443,12 @@ describe("Sessions list query plans", () => {
         // A save from a live conversation looks for the Knowledge this Agent read and did not report.
         idx_agent_read_audit_project: (opened) => unreportedKnowledgeSave(opened, "audit"),
         idx_knowledge_feedback_session: (opened) => unreportedKnowledgeSave(opened, "feedback"),
+        idx_knowledge_feedback_against: (opened) => opened.searchKnowledge({ projectRoot }),
+        idx_knowledge_feedback_person: (opened) => {
+          const listed = opened.searchKnowledge({});
+          if (listed.outcome !== "knowledge") throw new Error("Expected the list.");
+          return opened.updateKnowledge({ projectRoot, knowledgeId: listed.items[0]!.id, confirm: true });
+        },
         idx_knowledge_project_created_walk: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
@@ -397,6 +465,15 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
+        // Keeping what each Knowledge waits for (`projector/knowledge-waiting.ts`).
+        idx_path_stats_newest: keepWaiting,
+        idx_knowledge_waiting_context: keepWaiting,
+        idx_knowledge_waiting_reason: (opened) => {
+          buildProjections(opened);
+          return opened.getAttention({ projectId: project.id, kind: "knowledge" });
+        },
+        idx_knowledge_waiting_latest_session: keepWaiting,
+        idx_knowledge_waiting_previous_session: keepWaiting,
         // The names a Session lists are looked for among the others' when it is written, by this index when one has a capital.
         idx_session_paths_spelling: (opened) => {
           opened.finalizeSession({
@@ -440,7 +517,17 @@ describe("Sessions list query plans", () => {
         idx_agent_read_audit_records_record: (opened) => opened.listKnowledgeCandidates({}),
         idx_knowledge_candidate_requests_processing: (opened) => opened.listKnowledgeCandidates({}),
         idx_knowledge_candidate_requests_project: (opened) => opened.requestKnowledgeCandidates(projectRoot),
-        idx_knowledge_pages_project_slug: (opened) => opened.getAttention({ kind: "knowledge_page" }),
+        idx_knowledge_pages_project_slug: (opened) => opened.getContext(projectRoot),
+        // The requested pages stand in for the list of the waiting ones while the state of the pages cannot be read.
+        idx_knowledge_pages_update_requested: (opened) => {
+          const moveVersion = (by: number) =>
+            opened.databaseHandle
+              .prepare("UPDATE projection_state SET version = version + ? WHERE name = 'knowledge_page_state'")
+              .run(by);
+          moveVersion(1);
+          opened.getContext(projectRoot);
+          moveVersion(-1);
+        },
         // Each project's pending count leaves out the decisions a person overturned.
         idx_agent_review_items_overturned: (opened) => opened.listAgentReviewPending(),
         idx_agent_review_requests_date: (opened) => opened.listAgentReviewRequests({}),
@@ -473,6 +560,29 @@ describe("Sessions list query plans", () => {
         idx_knowledge_applies_key: (opened) => {
           buildProjections(opened);
           opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
+        },
+        // The state of the Knowledge pages follows the count of a project's Sessions, the pages of a project and the
+        // pages that cite a Session.
+        idx_sessions_readable: (opened) => followPages(opened),
+        idx_knowledge_pages_project_walk: (opened) => followPages(opened),
+        idx_knowledge_page_state_seen: (opened) => followPages(opened),
+        idx_knowledge_page_sources_session: (opened) => followPages(opened),
+        idx_knowledge_page_state_project_saved: (opened) => {
+          buildProjections(opened);
+          return opened.listKnowledgePagesByCursor({ projectId: project.id });
+        },
+        idx_knowledge_page_state_saved: (opened) => {
+          buildProjections(opened);
+          return opened.listKnowledgePagesByCursor();
+        },
+        // The startup context names the pages that need an update, of one project and of all.
+        idx_knowledge_page_state_project_waiting: (opened) => {
+          buildProjections(opened);
+          return opened.getContext(projectRoot);
+        },
+        idx_knowledge_page_state_waiting: (opened) => {
+          buildProjections(opened);
+          return opened.getContext();
         },
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
@@ -527,6 +637,31 @@ describe("Sessions list query plans", () => {
         }),
       );
       expect(facts.detail).not.toContain("idx_sessions_completed");
+    }
+  });
+
+  it("reads the groups of the waiting list and their counts through the named indexes, whatever is stored", () => {
+    const { f } = seeded();
+    buildProjections(f.store);
+    const grouped = ATTENTION_STREAMS.filter(({ kind }) => isGroupedAttentionKind(kind));
+    expect(grouped).toHaveLength(6);
+    // One column list each; what tells the two apart is what they select.
+    const [group, count] = [/ORDER BY 1 DESC, 2 DESC$/, /AS count FROM parts$/];
+    const calls = capture(f.db, /\bparts\(p\) AS MATERIALIZED/, () => attentionPage(f.store, {}));
+    for (const { index, reason, where } of grouped) {
+      const own = calls.filter(({ sql }) => sql.includes(`INDEXED BY ${index}`) && sql.includes(where("")));
+      for (const [name, form] of Object.entries({ group, count })) {
+        const label = `${index} ${reason} (${name})`;
+        const call = own.find(({ sql }) => form.test(sql));
+        expect(call, label).toBeDefined();
+        const facts = planFacts(f.db, call!);
+        expect(facts.detail, label).toMatch(
+          new RegExp(`SEARCH \\w+ USING (COVERING )?INDEX ${index} \\([^)]*project(_id)?=\\?`),
+        );
+        // Only the projects themselves are walked.
+        const scans = facts.detail.split("\n").filter((step) => step.startsWith("SCAN"));
+        expect(scans, `${label}\n${facts.detail}`).toEqual(["SCAN parts"]);
+      }
     }
   });
 

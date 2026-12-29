@@ -10,12 +10,28 @@ const namedIndexGuardSetup = fileURLToPath(new URL("../../tests/helpers/named-in
 
 export const mcpAliases = [
   {
+    find: "@work-intelligence/core/day-boundaries",
+    replacement: fileURLToPath(new URL("../../packages/core/src/day-boundaries.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/core/instant",
+    replacement: fileURLToPath(new URL("../../packages/core/src/instant.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/core/whole-characters",
+    replacement: fileURLToPath(new URL("../../packages/core/src/whole-characters.ts", import.meta.url)),
+  },
+  {
     find: "@work-intelligence/core",
     replacement: fileURLToPath(new URL("../../packages/core/src/index.ts", import.meta.url)),
   },
   {
     find: "@work-intelligence/project-policy",
     replacement: fileURLToPath(new URL("../../packages/project-policy/src/index.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/schema/git-facts",
+    replacement: fileURLToPath(new URL("../../packages/schema/src/git-facts.ts", import.meta.url)),
   },
   {
     find: "@work-intelligence/schema",

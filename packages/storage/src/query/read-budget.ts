@@ -10,8 +10,7 @@ export interface ReadBudget {
   readonly bytesFixed: number;
   /**
    * A page-number list's exact total: the statement, by its SQL, whose `COUNT(*)` is the list's `pageInfo.total`. Its
-   * aggregated rows grow with the matches until Phase 3 replaces it with a counter, and the scale bench's `aggregated`
-   * gate measures them; the budget holds the page and every other count the path runs (`budgetRows`).
+   * aggregated rows grow with the matches, by the steps scale-answer-costs.json gives each; the budget holds the page and every other count the path runs (`budgetRows`).
    */
   readonly exactTotal?: RegExp;
 }
@@ -232,13 +231,5 @@ export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegEx
     sql: /^SELECT id, title FROM sessions\s+WHERE id IN \(SELECT value FROM json_each\(\?\)\) AND voided_at IS NULL ORDER BY completed_at DESC$/,
     reason:
       "The Sessions one Knowledge page version cites, each sought by its primary key, are sorted by time; bounded by that version's citations (the read's items, at most the section limit times the per-section source limit).",
-  },
-  {
-    step: /^USE TEMP B-TREE FOR GROUP BY$/,
-    sql: new RegExp(
-      `FROM json_each\\(\\?\\) ids CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON`,
-    ),
-    reason:
-      "The trust counts of the listed Knowledge: each ID's live feedback, a range of idx_knowledge_feedback_knowledge_occurred_walk sought from the ID list, is grouped by ID; bounded by those IDs' feedback, which any plan reads. The list drives the read so that no statistics can turn it into a scan of all feedback (as `IN (...)` did with statistics of different ages).",
   },
 ];

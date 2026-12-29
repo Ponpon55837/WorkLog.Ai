@@ -281,7 +281,7 @@ const openPortSettingsSchema = z.strictObject({
 const setLanguageSchema = z.strictObject({ type: z.literal("set-language"), locale: z.enum(SHELL_LOCALES) });
 
 // `restore` is reserved: the server has no restore route yet, so nothing reports it today.
-export const DESKTOP_BACKEND_ACTIVITIES = ["import", "backup", "export", "restore"] as const;
+export const DESKTOP_BACKEND_ACTIVITIES = ["import", "backup", "export", "deletion", "restore"] as const;
 
 const activitySchema = z.strictObject({
   type: z.literal("activity"),

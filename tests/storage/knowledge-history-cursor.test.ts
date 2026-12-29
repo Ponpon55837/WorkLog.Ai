@@ -32,6 +32,10 @@ function seeded(audits: number, feedback: number, options: { sequenced?: boolean
     occurred_at: "",
     reversed_at: null,
   });
+  // Two person's reports of one record never share a time, so each tie is a person's report and a Session's.
+  f.finalize(owner, "reporter", { completedAt: "2026-02-01T00:00:00.000Z", files: [] });
+  const template = f.db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'reporter'").get()!;
+  const reporter = copyRows(f.db, "sessions", template);
   f.db.exec("BEGIN");
   // Every two rows share its timestamp with the next, so the sequence (or, at 0, the ID) decides the order inside a tie.
   const stamp = (index: number) => new Date(Date.UTC(2026, 1, 1) + Math.floor(index / 2) * 1000).toISOString();
@@ -41,12 +45,15 @@ function seeded(audits: number, feedback: number, options: { sequenced?: boolean
       occurred_at: stamp(index),
       sequence: options.sequenced ? index + 2 : 0,
     });
-  for (let index = 0; index < feedback; index += 1)
+  for (let index = 0; index < feedback; index += 1) {
+    if (index % 2) reporter({ id: `fs-${index}`, idempotency_key: `fs-${index}` });
     confirm({
+      ...(index % 2 ? { session_id: `fs-${index}`, kind: "applied" } : { session_id: null, kind: "manual_confirm" }),
       id: `fb-${String(index).padStart(5, "0")}`,
       occurred_at: stamp(index),
       reversed_at: options.reversedEvery && index % options.reversedEvery === 0 ? stamp(index + 1) : null,
     });
+  }
   f.db.exec("COMMIT");
   return { f, root: owner.root };
 }
@@ -134,6 +141,58 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
       expect(feedbackReads.flatMap(([, read]) => read.unboundedSteps)).toEqual([]);
     },
   );
+
+  it.each([1, 5, 6, 7, 39, 40, 41, 200])(
+    "counts the reports as the record read by itself does, on one walk of them (limit %i)",
+    (limit) => {
+      const f = fixture();
+      const { owner } = seedKnowledge(f, 1, false);
+      const session = (index: number) =>
+        f.finalize(owner, `said-${index}`, {
+          completedAt: new Date(Date.UTC(2026, 2, 1 + ((index * 7) % 13))).toISOString(),
+          files: [],
+        });
+      const report = copyRows(f.db, "knowledge_feedback", {
+        ...f.db.prepare("SELECT id AS knowledge_id, project_id FROM knowledge WHERE id = ?").get(ID)!,
+        id: "",
+        session_id: null,
+        kind: "",
+        occurred_at: "",
+        reversed_at: null,
+      });
+      let reports = 0;
+      const add = (index: number, said: string | null, kind: string) =>
+        report({
+          id: `r-${(reports += 1)}`,
+          session_id: said,
+          kind,
+          occurred_at: new Date(Date.UTC(2026, 3, 1, 0, 0, index)).toISOString(),
+          reversed_at: index % 9 === 4 ? "2026-05-01T00:00:00.000Z" : null,
+        });
+      for (let index = 0; index < 36; index += 1) {
+        const said = index % 6 === 0 ? null : session(index);
+        const kind = index % 4 === 1 ? "contradicted" : "applied";
+        add(index, said, said ? kind : "manual_confirm");
+        // One Session that says both counts for neither.
+        if (said && index % 8 === 5) add(index, said, kind === "applied" ? "contradicted" : "applied");
+        if (index % 7 === 3) f.db.prepare("UPDATE sessions SET voided_at = completed_at WHERE id = ?").run(said);
+      }
+      const { value: opening, totals } = withReadProbe(f.db, () => first(f, owner.root, limit));
+      const alone = f.store.getKnowledgeHistory({ projectRoot: owner.root, knowledgeId: ID, view: "current" });
+      if (alone.outcome !== "knowledge_current") throw new Error(`Expected the record: ${alone.outcome}`);
+      expect(reports).toBe(40);
+      expect(alone.knowledge.evidence).toMatchObject({ confirmed: 22, contradicted: 4 });
+      expect(opening.knowledge).toEqual(alone.knowledge);
+      const counting = [...totals.bySql.keys()].filter((sql) => / AS (older|totals)\b/.test(sql));
+      expect(counting).toHaveLength(limit < reports ? 1 : 0);
+    },
+  );
+
+  it("counts a report once when the page ends among those of its time", () => {
+    const { f, root } = seeded(1, 9);
+    const evidence = Array.from({ length: 9 }, (_, index) => first(f, root, index + 1).knowledge.evidence?.confirmed);
+    expect(evidence).toEqual(Array(9).fill(9));
+  });
 
   it("refuses a cursor of another record or a malformed one", () => {
     const { f, root } = seeded(150, 150);

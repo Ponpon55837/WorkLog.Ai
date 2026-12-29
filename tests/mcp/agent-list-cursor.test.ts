@@ -22,6 +22,7 @@ import {
 } from "../../packages/schema/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { agentSessionDigest, createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { sentFrame } from "../helpers/sent-frame.js";
 
 const cleanups: Array<() => unknown> = [];
@@ -250,6 +251,7 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
       verification: { status: "passed" },
     });
     if (later.outcome !== "finalized") throw new Error(later.outcome);
+    buildProjections(store);
     const answers = await readAll(client, "work_search_knowledge", { projectRoot });
     const items = answers.flatMap((answer) => answer.value.items as Array<Record<string, unknown>>);
     // The template was recorded after the later Session; every inserted copy predates it.

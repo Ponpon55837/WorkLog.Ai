@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionLinkRelation } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { prepared, rebound, rowsOf } from "../prepared-statements.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
-import { LIVE_LINK_SQL } from "./validity.js";
-import { byIdList, LIVE_SESSION_SQL, SESSION_COLUMN_SQL } from "./single-candidate.js";
+import { LIVE_LINK_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { byIdList, LIVE_SESSION_SQL } from "./single-candidate.js";
 
 /**
  * One live link of a Session as the index hands it over, with the other Session and its project as they are now.
@@ -86,7 +87,7 @@ function range([index, relation]: LinkRange): string {
        (SELECT p.status FROM projects p WHERE p.id = s.project_id) AS project_status
   FROM ${throughIndex(name, "l")}
   LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
- WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
+ WHERE l.${side} = ${rebound()} AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
 }
 
 /**
@@ -174,7 +175,7 @@ export function linkCandidates(
   endpoint: string,
   after: number,
 ): Iterator<LinkCandidate> {
-  return db.prepare(LINK_READS[read]).iterate(...linkReadParameters(read, endpoint, after)) as Iterator<LinkCandidate>;
+  return rowsOf<LinkCandidate>(db, LINK_READS[read], linkReadParameters(read, endpoint, after));
 }
 
 /** The Sessions that continue one: the incoming `continues` range. @internal test-only export: the plan test plans it. */
@@ -288,7 +289,8 @@ export function liveLinkCountSql(sessions: string, where: string): string {
 /** The Session `s` continues one whose verification failed; the body of an `EXISTS`. */
 export const CONTINUES_FAILED_LINK_SQL = `SELECT 1 FROM ${throughIndex("idx_session_links_from_walk", "l")}
                WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
-                 AND json_extract(${SESSION_COLUMN_SQL("l", "verification_json", "related_session_id")}, '$.status') = 'failed'`;
+                 AND (SELECT ${SESSION_VERIFICATION_SQL("continued")} FROM ${throughIndex("sqlite_autoindex_sessions_1", "continued")}
+                   WHERE continued.id = l.related_session_id) = 'failed'`;
 
 /** The live links made to the Session `s` by live Sessions, as a scalar subquery's body. */
 export const INBOUND_LINK_COUNT_SQL = `SELECT COUNT(*) FROM ${throughIndex("idx_session_links_to_walk", "l")}
@@ -306,13 +308,12 @@ export const LINKED_TO_LISTED_SQL = `EXISTS (
 
 /** True when a person removed the link between the two Sessions (in either direction) and it was not linked again. */
 export function linkRemovedByPerson(db: DatabaseSync, sessionId: string, relatedSessionId: string): boolean {
-  const row = db
-    .prepare(
-      `SELECT COUNT(*) AS total, SUM(CASE WHEN ${LIVE_LINK_SQL("l")} THEN 1 ELSE 0 END) AS live
+  const row = prepared(
+    db,
+    `SELECT COUNT(*) AS total, SUM(CASE WHEN ${LIVE_LINK_SQL("l")} THEN 1 ELSE 0 END) AS live
          FROM session_links l
          WHERE (l.session_id = ? AND l.related_session_id = ?) OR (l.session_id = ? AND l.related_session_id = ?)`,
-    )
-    .get(sessionId, relatedSessionId, relatedSessionId, sessionId) as { total: number; live: number | null };
+  ).get(sessionId, relatedSessionId, relatedSessionId, sessionId) as { total: number; live: number | null };
   return row.total > 0 && (row.live ?? 0) === 0;
 }
 
@@ -343,9 +344,9 @@ export function pairedLinks(
   newIds: string,
   citedIds: string,
 ): Array<{ new_id: string; cited_id: string }> {
-  return db
-    .prepare(
-      `SELECT n.value AS new_id, c.value AS cited_id
+  return prepared(
+    db,
+    `SELECT n.value AS new_id, c.value AS cited_id
          FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
            ON l.session_id = n.value AND l.related_session_id = c.value
          WHERE ${LIVE_LINK_SQL("l")}
@@ -354,17 +355,15 @@ export function pairedLinks(
          FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
            ON l.session_id = c.value AND l.related_session_id = n.value
          WHERE ${LIVE_LINK_SQL("l")}`,
-    )
-    .all(newIds, citedIds, newIds, citedIds) as Array<{ new_id: string; cited_id: string }>;
+  ).all(newIds, citedIds, newIds, citedIds) as Array<{ new_id: string; cited_id: string }>;
 }
 
 /** The live `continues` links among the Sessions of the JSON list `sessionIds`. */
 export function continuationsAmong(db: DatabaseSync, sessionIds: string): Array<{ later: string; earlier: string }> {
-  return db
-    .prepare(
-      `SELECT l.session_id AS later, l.related_session_id AS earlier
+  return prepared(
+    db,
+    `SELECT l.session_id AS later, l.related_session_id AS earlier
          FROM ${byIdList("idx_session_links_from_walk", "l")} ON l.session_id = ids.value AND l.relation = 'continues'
          WHERE ${LIVE_LINK_SQL("l")} AND l.related_session_id IN (SELECT value FROM json_each(?))`,
-    )
-    .all(sessionIds, sessionIds) as Array<{ later: string; earlier: string }>;
+  ).all(sessionIds, sessionIds) as Array<{ later: string; earlier: string }>;
 }

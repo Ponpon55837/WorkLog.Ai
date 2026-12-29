@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { ledgerKeyProblems } from "../helpers/ledger-key.js";
@@ -10,6 +10,7 @@ import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 
 // E1 and E2 hold reads before and after rows are added: the ids follow creation order in every file (useSequentialIds).
 useSequentialIds();
@@ -91,6 +92,27 @@ function spread(projects: Project[]): (index: number) => Placement {
     project: projects[index % 6 < 3 ? 0 : index % 6 < 5 ? 1 : index % 12 === 5 ? 2 : 3]!,
     voided: index % 10 === 6,
   });
+}
+
+/**
+ * Adds `count` Sessions of the paused project that are a year long and end after every range read here: the rows a
+ * period's long-Session walk would meet if it were not led by the project.
+ */
+function growLong(db: DatabaseSync, count: number) {
+  const seed = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'seed-paused-0'").get() as Record<
+    string,
+    unknown
+  >;
+  const add = copyRows(db, "sessions", seed);
+  for (let index = 0; index < count; index += 1) {
+    const id = `long-paused-${index}`;
+    add({
+      id,
+      idempotency_key: id,
+      started_at: "2025-12-01T00:00:00.000Z",
+      completed_at: "2027-06-01T00:00:00.000Z",
+    });
+  }
 }
 
 /** Adds `count` rows of each kind from index `from`, by copying the rows a real write made. */
@@ -265,7 +287,7 @@ beforeAll(() => {
   } finally {
     store.close();
   }
-});
+}, 60_000);
 
 /** The first page and a continuation page of the sparse project's pending items, at one page size. */
 const OUTSTANDING_PAGES = [1, 2] as const;
@@ -406,7 +428,10 @@ function gapReads(): Record<string, Read> {
     },
     "getAttention (counts)": {
       "first page": (store) => store.getAttention({}),
-      "deep page": (store) => store.getAttention({ kind: "outstanding", page: 2, pageSize: 1 }),
+      "deep page": (store) => {
+        const first = store.getAttention({ kind: "outstanding", limit: 1 });
+        return store.getAttention({ kind: "outstanding", limit: 1, cursor: nextCursor(first) });
+      },
       "no hit": (store) => store.getAttention({ projectId: sparse.id, kind: "decision" }),
       "prefix excluded": (store) => store.getAttention({ projectId: alpha.id, kind: "metadata" }),
     },
@@ -626,87 +651,13 @@ const normalized = (sql: string) => sql.replace(/\s+/g, " ").trim();
 /** The ledger key of one statement of one read. */
 const statementKey = (read: string, sql: string) => `${read} | ${sql}`;
 
-/** The columns a Session row maps, as every read of Sessions names them (#659 U1, projection). */
-const SESSION_COLUMNS_SQL =
-  "s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary, s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.checkout, s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json, s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count, s.agent_client, s.agent_model";
-
-/** The cross-project Session walks, by normalized text. */
-const WALK = {
-  /** The Session list's page: a limit and an offset. */
-  LIST_PAGE: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
-    (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
-    s.completed_at DESC, s.walk_seq DESC LIMIT ? OFFSET ?`,
-  ),
-  /** The Session list's cursor page. */
-  LIST_CURSOR: normalized(
-    `SELECT s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary,
-    s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.checkout,
-    s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json,
-    s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count,
-    s.agent_client, s.agent_model, s.walk_seq FROM sessions s INDEXED BY idx_sessions_completed WHERE
-    s.voided_at IS NULL AND s.project_id IN (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE
-    p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`,
-  ),
-  /** The newest Sessions (the dashboard, a context without a project root). */
-  RECENT_SESSIONS: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
-    (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
-    s.completed_at DESC, s.walk_seq DESC LIMIT ?`,
-  ),
-  /** The newest recorded decisions of a context without a project root. */
-  RECENT_DECISIONS: normalized(
-    `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
-    FROM sessions s INDEXED BY idx_sessions_completed WHERE s.project_id IN (SELECT p.id FROM projects p INDEXED
-    BY idx_projects_status_id WHERE p.status = 'tracked') AND s.voided_at IS NULL AND
-    json_valid(s.work_summary_json) AND json_type(s.work_summary_json, '$.decisions') = 'array' AND
-    json_array_length(s.work_summary_json, '$.decisions') > 0 ORDER BY s.completed_at DESC, s.walk_seq DESC
-    LIMIT 12`,
-  ),
-  /** A report's Sessions started in its period. */
-  REPORT_STARTED: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
-    WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END, '') <>
-    'in_progress' AND s.completed_at >= ? AND s.started_at >= ? AND s.started_at < ? AND s.project_id IN (SELECT
-    p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at
-    DESC, s.walk_seq DESC LIMIT ?`,
-  ),
-  /** A report's evidence page: Sessions completed in its period. */
-  REPORT_COMPLETED: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
-    WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END, '') <>
-    'in_progress' AND s.completed_at >= ? AND s.completed_at < ? AND s.project_id IN (SELECT p.id FROM projects
-    p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq
-    DESC LIMIT ?`,
-  ),
-};
-
 /**
- * The statements that do not meet E1 yet, each named by its read and its normalized text: a cross-project Session walk
- * follows `idx_sessions_completed` in time order over every project and drops the rows of the projects out of scope,
- * so each row outside the scope adds work (7 to 70 VM steps a row). Phase 3's list projection reads the scope's range
- * of one index instead (#659, phase-3 inputs E1-E4). The ledger is by statement: every other statement of a listed
- * read is still held to E1. It only shrinks: an entry whose statement meets E1 fails the last test and is removed. E2
- * compares a read's whole added work, which these walks meet, so no entry names it.
+ * The statements that do not meet E1 yet, each named by its read and its normalized text. None is left: the cross-project
+ * Session walks read the scope's range of one index. The ledger is by statement: every other statement of a listed read
+ * is still held to E1. It only shrinks: an entry whose statement meets E1 fails the last test and is removed. E2 compares
+ * a read's whole added work, so no entry names it.
  */
-const PHASE_3: ReadonlyArray<{ read: string; sql: string; issue: "#659"; reason: string }> = (
-  [
-    ["listSessionsPage (all projects)", WALK.LIST_PAGE],
-    ["listSessionsPage (all projects, page 20)", WALK.LIST_PAGE],
-    ["listSessionsByCursor (all projects)", WALK.LIST_CURSOR],
-    ["getDashboardSummary", WALK.RECENT_SESSIONS],
-    ["getContext (FTS and recent decisions) (prefix excluded)", WALK.RECENT_SESSIONS],
-    ["getContext (FTS and recent decisions) (prefix excluded)", WALK.RECENT_DECISIONS],
-    ["getReport (decisions, events, evidence) (first page)", WALK.REPORT_STARTED],
-    ["getReport (decisions, events, evidence) (deep page)", WALK.REPORT_COMPLETED],
-    ["getReport (decisions, events, evidence) (no hit)", WALK.REPORT_STARTED],
-  ] as const
-).map(([read, sql]) => ({
-  read,
-  sql,
-  issue: "#659",
-  reason: "Phase 3: a cross-project Session walk reads every project's Sessions by completion time.",
-}));
+const PHASE_3: ReadonlyArray<{ read: string; sql: string; issue: "#659"; reason: string }> = [];
 
 /** The listed statements by key. */
 const listed = new Set(PHASE_3.map(({ read, sql }) => statementKey(read, sql)));
@@ -738,6 +689,10 @@ function holdE1(read: string, grown: ObservedRead[], base: ObservedRead[]) {
   });
 }
 
+// A read that runs out of time leaves its catch-up to the next one, and both would then do another's work.
+beforeEach(() => holdClock(["performance"]));
+afterEach(() => void vi.useRealTimers());
+
 describe("a read's work grows only with its scope (E1, E2)", () => {
   const P = 10;
 
@@ -752,6 +707,15 @@ describe("a read's work grows only with its scope (E1, E2)", () => {
       const [base, grown] = [before, after].map((path) => withoutSearchTables(observe(read, path).reads, searchTables));
       holdE1(name, grown!, base!);
     }
+  });
+
+  // One long Session before and 2,001 after: a seek in the long-Session index costs a few steps more where any row
+  // follows than in an empty one, which the number of rows does not change.
+  it.skipIf(!vmStepsAvailable())("E1: long Sessions of a paused project add no work to the timeline", () => {
+    const [before, after] = [1, 2001].map((count) => copyOf(`e1-long-${count}`, (_store, db) => growLong(db, count)));
+    const timeline = Object.entries(READS).filter(([name]) => name.startsWith("getTimeline"));
+    expect(timeline.length).toBeGreaterThan(0);
+    for (const [name, read] of timeline) holdE1(name, observe(read, after!).reads, observe(read, before!).reads);
   });
 
   it.skipIf(!vmStepsAvailable())(`E2: two batches of ${P} empty tracked projects each add the same work`, () => {

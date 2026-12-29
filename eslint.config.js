@@ -98,6 +98,14 @@ export default [
     },
   },
   {
+    // The call-site scan (packages/storage/bench/call-sites.mjs) knows a database by its type: a query on an `any` is
+    // in no list, so nobody is asked what it costs.
+    files: ["packages/*/src", "apps/server/src", "apps/mcp/src"].map(
+      (source) => `${source}/**/*.{${typescriptExtensions.join(",")}}`,
+    ),
+    rules: { "@typescript-eslint/no-explicit-any": "error" },
+  },
+  {
     // Storage canonicalizes a project root (lowercase on Windows, resolved temp paths on macOS), so a test that
     // compares rootPath with the path it passed in passes on Linux and fails elsewhere. Use ids or names instead.
     files: ["tests/**/*.ts"],
@@ -211,6 +219,7 @@ export default [
       "packages/storage/src/knowledge-service.ts",
       "packages/storage/src/outstanding-cleanup-service.ts",
       "packages/storage/src/outstanding-item-service.ts",
+      "packages/storage/src/query/session-order.ts",
       "packages/storage/src/session-repository.ts",
     ],
     rules: {

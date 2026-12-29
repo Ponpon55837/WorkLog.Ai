@@ -16,6 +16,7 @@ import {
 } from "./query/keyset.js";
 import { PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 
 export type RequestRow = {
   id: string;
@@ -40,7 +41,7 @@ export type RequestRow = {
  * as an import of an older file does (`normalizeLegacyCleanupRows`), so the open requests are the pending ones.
  */
 export const OPEN_CLEANUP_REQUESTS = throughIndex("idx_outstanding_cleanup_active_project", "r");
-export const OPEN_CLEANUP_REQUEST = "r.status IN ('pending', 'awaiting_review')";
+export const OPEN_CLEANUP_REQUEST = `r.status IN ${openStatusSql("outstanding_cleanup_requests")}`;
 /**
  * The snapshot rows of the open requests, alias `ci`, each request's rows read by the request's key: what a cleanup
  * holds. A caller adds its scope (`r.project_id = ...`, an item) after `WHERE ${OPEN_CLEANUP_REQUEST}`.
@@ -50,7 +51,7 @@ export const OPEN_CLEANUP_SNAPSHOTS = `${OPEN_CLEANUP_REQUESTS}
 
 // One table read: the project and the two counts are lookups by key. Three indexes of the items start with request_id,
 // and once planner statistics said the table was small the examined count scanned it per request, so the count names
-// its index until the counts are stored (#659 phase 3).
+// its index (#659).
 export const REQUEST_SELECT = `SELECT r.id, r.project_id, r.status, r.requested_at, r.completed_at, r.item_count, r.walk_seq,
   ${PROJECT_NAME_SQL("r")} AS project_name,
   (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_items_page", "ci")}
@@ -66,9 +67,6 @@ export const REQUEST_SELECT = `SELECT r.id, r.project_id, r.status, r.requested_
  */
 const LISTED_REQUESTS = throughIndex("idx_outstanding_cleanup_requests_date", "r");
 
-/** The statuses the unique partial index holds: a project has at most one request in them. */
-const OPEN_STATUSES: readonly OutstandingCleanupRequestStatus[] = ["pending", "awaiting_review"];
-
 /**
  * Where a list of requests filtered by `status` reads them, and the filter's SQL terms (binding the status, if any).
  * An open status reads the open requests alone: at most one per project (the unique partial index), so the read costs
@@ -80,7 +78,7 @@ export function listedRequestsOf(status: OutstandingCleanupRequestStatus | undef
   select: string;
   terms: string;
 } {
-  const open = status !== undefined && OPEN_STATUSES.includes(status);
+  const open = status !== undefined && OPEN_STATUSES.outstanding_cleanup_requests.includes(status);
   const from = open ? OPEN_CLEANUP_REQUESTS : LISTED_REQUESTS;
   return {
     from,

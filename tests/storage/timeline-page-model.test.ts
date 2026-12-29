@@ -218,12 +218,17 @@ function modelStream(f: Fixture, scope: readonly string[]) {
     project_id: string;
     kind: string;
     occurred_at: string;
+    session_id: string | null;
     reversed_at: string | null;
     walk_seq: number;
   };
+  const standing = new Set(
+    (f.db.prepare("SELECT id FROM sessions WHERE voided_at IS NULL").all() as Array<{ id: string }>).map((r) => r.id),
+  );
   for (const row of f.db.prepare("SELECT * FROM knowledge_feedback").all() as FeedbackRow[]) {
     if (!inScope.has(row.project_id) || !inRange(row.occurred_at) || row.reversed_at !== null) continue;
     if (!knowledge.has(row.knowledge_id)) continue;
+    if (row.session_id !== null && !standing.has(row.session_id)) continue;
     const kind = row.kind === "contradicted" ? "contradicted" : "confirmed";
     rows.push({
       session: false,

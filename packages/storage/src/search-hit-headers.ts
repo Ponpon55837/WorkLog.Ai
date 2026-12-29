@@ -4,6 +4,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeKind } from "@work-intelligence/core";
+import { prepared } from "./prepared-statements.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import type { DocType } from "./search-documents.js";
 
@@ -32,7 +33,7 @@ export function readHitHeaders(
   const read = (type: DocType): Map<string, HitHeader> => {
     const ids = records.filter((record) => record.type === type).map(({ id }) => id);
     if (ids.length === 0) return new Map();
-    const rows = db.prepare(HEADER_SQL[type]).all(idListJson(ids)) as unknown as Array<HitHeader & { id: string }>;
+    const rows = prepared(db, HEADER_SQL[type]).all(idListJson(ids)) as unknown as Array<HitHeader & { id: string }>;
     return new Map(rows.map((row) => [row.id, row]));
   };
   return { session: read("session"), knowledge: read("knowledge") };

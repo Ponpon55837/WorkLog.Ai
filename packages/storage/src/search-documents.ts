@@ -5,7 +5,8 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
-import type { PrepareOnce } from "./projector/projector.js";
+import { throughIndex, type NamedReadIndex } from "./database-schema.js";
+import { rebound, type PrepareOnce } from "./prepared-statements.js";
 import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
 export type DocType = "session" | "knowledge";
@@ -34,18 +35,21 @@ export interface SearchDocument {
   paths: string[];
 }
 
-interface SearchedProject {
-  number: number | null;
-  contexts: PathContext[];
+/** The columns of a record's project; NULL when it has none. */
+interface ProjectColumns {
+  project: number | null;
+  project_name: string | null;
+  root_path: string | null;
 }
+
+type StoredRecord<DateColumn extends string> = Record<string, string | null> &
+  Record<"project_id" | DateColumn, string> & { walk_seq: number | null } & ProjectColumns;
 
 export interface SearchFactReads {
   session: StatementSync;
   events: StatementSync;
   snapshots: StatementSync;
   knowledge: StatementSync;
-  project: StatementSync;
-  projects: Map<string, SearchedProject>;
 }
 
 /** A chunk of one column's text. */
@@ -54,13 +58,16 @@ interface Piece {
   content: string;
 }
 
+/** Chunks in order, each cut when it is asked for. */
+type Chunks = Generator<SearchChunk, void>;
+
 interface IndexedColumn {
   table: "sessions" | "work_events" | "raw_snapshots" | "knowledge";
   column: string;
   field: ChunkField;
   weight: number;
   /** The chunks of the column's stored values: one value of the document's own row, or one per row in their order. */
-  pieces(values: Array<string | null>): Piece[];
+  pieces(values: Array<string | null>): Iterable<Piece>;
 }
 // Sessions listing more changed files than this are likely polluted by unrelated dirty worktrees.
 export const CHANGED_FILES_NORMAL = 20;
@@ -73,7 +80,7 @@ function orderedSource(table: string): TimeOrderedIndexSource {
 
 /** A Session's rows in the order the document joins them: their time as stored, ties by rowid (F-1, B32). */
 function orderedRowsSql(source: TimeOrderedIndexSource, column: string): string {
-  return `SELECT ${column} FROM ${source.table} WHERE ${source.sessionKey} = ? ORDER BY ${source.column} ASC, rowid ASC`;
+  return `SELECT ${column} FROM ${source.table} WHERE ${source.sessionKey} = ${rebound()} ORDER BY ${source.column} ASC, rowid ASC`;
 }
 
 const EVENT_ORDER = orderedSource("work_events");
@@ -140,8 +147,8 @@ function joinedRows(values: Array<string | null>): Piece[] {
   return values.length > 0 ? [{ content: values.join("\n") }] : [];
 }
 
-function markdownSections(values: Array<string | null>): Piece[] {
-  return values.flatMap((value) => splitMarkdownSections(value ?? ""));
+function* markdownSections(values: Array<string | null>): Generator<Piece> {
+  for (const value of values) yield* splitMarkdownSections(value ?? "");
 }
 
 /**
@@ -256,6 +263,7 @@ export const SEARCH_UNINDEXED_COLUMNS: Readonly<Record<string, readonly string[]
     "knowledge_pages.covered_through_completed_at",
     "knowledge_pages.covered_through_session_id",
     "knowledge_pages.review_basis_json",
+    "knowledge_pages.source_marks_json",
   ],
 };
 
@@ -269,21 +277,17 @@ function wellFormed(text: string): string {
 }
 
 /** One column's chunks, from its stored values. A chunk without a word is none: nothing could find it. */
-function columnChunks(type: DocType, column: number, values: Array<string | null>): SearchChunk[] {
+function* columnChunks(type: DocType, column: number, values: Array<string | null>): Chunks {
   const { field, pieces } = SEARCH_INDEXED_COLUMNS[type][column]!;
-  return pieces(values)
-    .map(({ heading = "", content }) => ({
-      column,
-      field,
-      heading: wellFormed(heading),
-      content: wellFormed(content),
-    }))
-    .filter(({ content }) => hasWord(content));
+  for (const { heading = "", content: written } of pieces(values)) {
+    const content = wellFormed(written);
+    if (hasWord(content)) yield { column, field, heading: wellFormed(heading), content };
+  }
 }
 
 /** The document's chunks in the order of `SEARCH_INDEXED_COLUMNS`, from each column's stored values. */
 function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array<string | null>): SearchChunk[] {
-  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) => columnChunks(type, column, valuesOf(entry)));
+  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) => [...columnChunks(type, column, valuesOf(entry))]);
 }
 
 /** The key is the text as stored, so it is made well-formed before repeats are merged. */
@@ -291,37 +295,35 @@ function storedPaths(paths: string[]): string[] {
   return [...new Set(paths.map(wellFormed))];
 }
 
+/** One record by its id, as `r`, with its project's row: `searchDocument` reads one record a call, so also one project. */
+function recordSql(index: NamedReadIndex, columns: readonly string[]): string {
+  return `SELECT r.project_id, r.walk_seq, ${columns.map((column) => `r.${column}`).join(", ")},
+      p.walk_seq AS project, p.name AS project_name, p.root_path
+    FROM ${throughIndex(index, "r")}
+    LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = r.project_id
+    WHERE r.id = ${rebound()}`;
+}
+
 export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
   return {
     session: db.prepare(
-      `SELECT project_id, walk_seq, completed_at, ${columnsOf("session", "sessions").join(", ")}
-       FROM sessions WHERE id = ? AND voided_at IS NULL`,
+      `${recordSql("sqlite_autoindex_sessions_1", ["completed_at", ...columnsOf("session", "sessions")])}
+       AND r.voided_at IS NULL`,
     ),
     events: db.prepare(orderedRowsSql(EVENT_ORDER, columnsOf("session", "work_events").join(", "))),
     snapshots: db.prepare(orderedRowsSql(SNAPSHOT_ORDER, columnsOf("session", "raw_snapshots").join(", "))),
     knowledge: db.prepare(
-      `SELECT project_id, walk_seq, updated_at, ${columnsOf("knowledge", "knowledge").join(", ")}
-       FROM knowledge WHERE id = ?`,
+      recordSql("sqlite_autoindex_knowledge_1", ["updated_at", ...columnsOf("knowledge", "knowledge")]),
     ),
-    project: db.prepare("SELECT walk_seq, name, root_path FROM projects WHERE id = ?"),
-    projects: new Map(),
   };
 }
 
-function searchedProject(reads: SearchFactReads, projectId: string): SearchedProject {
-  let project = reads.projects.get(projectId);
-  if (!project) {
-    const row = reads.project.get(projectId) as
-      { walk_seq: number | null; name: string; root_path: string } | undefined;
-    project = { number: row?.walk_seq ?? null, contexts: row ? [{ name: row.name, rootPath: row.root_path }] : [] };
-    reads.projects.set(projectId, project);
-  }
-  return project;
+function contextsOf({ project_name: name, root_path: rootPath }: ProjectColumns): PathContext[] {
+  return name === null || rootPath === null ? [] : [{ name, rootPath }];
 }
 
 function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocument | undefined {
-  const row = reads.session.get(sessionId) as
-    (Record<string, string | null> & { project_id: string; walk_seq: number | null; completed_at: string }) | undefined;
+  const row = reads.session.get(sessionId) as StoredRecord<"completed_at"> | undefined;
   if (!row) {
     return undefined;
   }
@@ -335,10 +337,10 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
       : [row[column] ?? null],
   );
   const changedFiles = parseStringArray(row.changed_files_json);
-  const { number: project, contexts } = searchedProject(reads, row.project_id);
+  const contexts = contextsOf(row);
   return {
     projectId: row.project_id,
-    project,
+    project: row.project,
     walkSeq: row.walk_seq,
     date: row.completed_at,
     fileWeight: changedFilesWeight(changedFiles),
@@ -348,20 +350,19 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
 }
 
 function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchDocument | undefined {
-  const row = reads.knowledge.get(knowledgeId) as
-    (Record<string, string | null> & { project_id: string; walk_seq: number | null; updated_at: string }) | undefined;
+  const row = reads.knowledge.get(knowledgeId) as StoredRecord<"updated_at"> | undefined;
   if (!row) {
     return undefined;
   }
   const chunks = documentChunks("knowledge", ({ column }) => [row[column] ?? null]);
-  const { number: project, contexts } = searchedProject(reads, row.project_id);
+  const contexts = contextsOf(row);
   const paths = parseStringArray(row.references_json)
     .flatMap((reference) => normalizeReference(reference, contexts))
     .filter((reference) => reference.kind === "path")
     .map((reference) => reference.value);
   return {
     projectId: row.project_id,
-    project,
+    project: row.project,
     walkSeq: row.walk_seq,
     date: row.updated_at,
     fileWeight: 1,
@@ -385,7 +386,7 @@ function columnSql({ table, column }: IndexedColumn): string {
  * The chunks `searchDocument` has of one column, reading that column alone. For a record a read of the index has found:
  * whether it should be found is not asked again.
  */
-export function readColumnChunks(prepare: PrepareOnce, type: DocType, id: string, column: number): SearchChunk[] {
+export function readColumnChunks(prepare: PrepareOnce, type: DocType, id: string, column: number): Chunks {
   const entry = SEARCH_INDEXED_COLUMNS[type][column]!;
   const rows = prepare(columnSql(entry)).all(id) as Array<Record<string, string | null>>;
   return columnChunks(

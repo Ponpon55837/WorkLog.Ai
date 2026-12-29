@@ -1510,6 +1510,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 取代本機過時決策：6 筆（以 Session 摘要的決策為準）
 進行中的請求：1 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。
 專案慣例：1 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。
+規則分岔：匯入後有 1 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。
 Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。
 自動沿用本機路徑：/a → /b（handoff 路徑 1 筆）
 衝突（路徑）：sessions 1 筆：reason（例：x、y）
@@ -1534,6 +1535,7 @@ Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，
 取代本機過時決策：6 筆（以 Session 摘要的決策為準）
 進行中的請求：1 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。
 專案慣例：1 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。
+規則分岔：匯入後有 1 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。
 Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。
 自動沿用本機路徑：/a → /b（handoff 路徑 1 筆）
 衝突（路徑）：sessions 1 筆：reason（例：x、y）
@@ -2106,8 +2108,9 @@ Work Intelligence 唯讀診斷
 ✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema <VERSION>；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 pnpm db:maintain 建立備份、整理資料庫並重建搜尋索引。
-✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
+✓ 投影 knowledge_page_state： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ✓ 投影 search： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
+✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ✓ 投影 session_text： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ⚠ API： port 65530 可用，但 /api/health 無法連線。
   建議：在專案根目錄執行 pnpm start。
@@ -2137,8 +2140,9 @@ Work Intelligence 唯讀診斷
 ✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema <VERSION>；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 work-intelligence db maintain 建立備份、整理資料庫並重建搜尋索引。
-✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
+✓ 投影 knowledge_page_state： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ✓ 投影 search： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
+✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ✓ 投影 session_text： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ⚠ API： port 65530 可用，但 /api/health 無法連線。
   建議：執行 work-intelligence start。

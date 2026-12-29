@@ -13,6 +13,9 @@ import type {
   OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
   OutstandingItemWalkResult,
+  FinalizedSessionResult,
+  FinalizeItemReason,
+  OutstandingItemList,
   OutstandingItemRejectionCode,
   OutstandingItemRejectionReason,
   OutstandingItemSyncSummary,
@@ -35,18 +38,8 @@ import {
   type OutstandingItemListResult,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import {
-  compareBinary,
-  identifiersIn,
-  issueSpansIn,
-  rankRelatedPendingWithin,
-  RELATED_PENDING_UNIT_LIMIT,
-  sharesIdentifier,
-  spansOverlap,
-  type RelatedPendingCandidate,
-} from "./outstanding-item-relevance.js";
+import { prepared } from "./prepared-statements.js";
 import { advancedAtSql } from "./version-rank.js";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import {
   applyMembership,
@@ -57,11 +50,11 @@ import {
   type MemberRow,
   readAsStored,
 } from "./outstanding-item-membership.js";
-import { normalizePath, parseQueryWords } from "./search-text.js";
+import { relatedPendingAnswer } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
-import { mergeInKeyOrder, runKeysetMerged } from "./query/keyset.js";
+import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import {
@@ -74,9 +67,9 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { windowHit, windowScan } from "./query/scan-window.js";
-import { refusal } from "./policy-helper.js";
+import { admission, type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
+import { refusal, type Refusal } from "./policy-helper.js";
 
 export interface OutstandingItemFocus {
   projectId?: string;
@@ -113,6 +106,15 @@ type OutstandingWarnings = NonNullable<
   Extract<ResolveOutstandingItemsResult, { outcome: "outstanding_items_resolved" }>["outstandingItemWarnings"]
 >;
 
+/** The items a finalize named and left as they were, in each list's order, and why. */
+export type FinalizeItemRefusals = Pick<OutstandingWarnings, "unresolvedIds" | "unsupersededIds" | "reasons">;
+
+/** The items a Session closed as not needed: other Sessions' (superseded) and its own (dropped from nextSteps). */
+export interface NotNeededItems {
+  supersededIds: string[];
+  rewrittenIds: string[];
+}
+
 const HELD_BY_CLEANUP_HINT =
   "held_by_cleanup 的項目由 reasons[].requestId 指向的整理請求保護：請在該請求內用 work_submit_outstanding_cleanup_proposals 提交 completed 判定（證據 Session 可以是請求開立後完成的），不要先把所有項目標為已檢查；或請使用者取消該請求。";
 const FINALIZE_WARNING_MESSAGE = "部分指定項目無效、已處理、跨專案或正在整理待審，因此未標記完成或不再需要，維持原狀。";
@@ -138,18 +140,10 @@ type RejectionRow = {
   held_request_id: string | null;
 };
 
-type RelatedPendingRow = OutstandingItemRow & RelatedPendingCandidate;
-
 interface OutstandingItemDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   checkProjectRoot(projectRoot: string): PolicyDecision;
 }
-
-const RELATED_PENDING_LIMIT = 5;
-const MAX_LEADING_DUPLICATES = 3;
-/** About 45 times the largest real project's pending items. */
-const RELATED_PENDING_CANDIDATE_LIMIT = 2_000;
-const RELATED_PENDING_WINDOW_ID = "outstanding.relatedPending";
 
 /** Web edits record the Session as actor but are a person's decision, so only source = 'agent' counts as the Session. A nextSteps removal by the source Session is always not_needed; its own later completion is a resolve like any other Session's. */
 const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
@@ -168,20 +162,22 @@ export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string
 }
 
 const FULL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LIST_ARGUMENT_NAMES = {
-  resolved: "resolvedOutstandingItemIds",
-  superseded: "supersededOutstandingItemIds",
-} as const;
 
-function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
+function heldHint(reasons: readonly FinalizeItemReason[]): { hint?: string } {
   return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
+}
+
+export function finalizeItemWarnings(
+  refusals: Omit<FinalizeItemRefusals, "reasons"> & { reasons: FinalizeItemReason[] },
+): NonNullable<FinalizedSessionResult["outstandingItemWarnings"]> {
+  return { ...refusals, message: FINALIZE_WARNING_MESSAGE, ...heldHint(refusals.reasons) };
 }
 
 /** Ids shown shortened elsewhere never match; resolving prefixes would change which item a write touches. */
 function shortIdHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
   const failed = reasons.filter((reason) => reason.code === "not_found" && !FULL_ID_PATTERN.test(reason.id));
   if (failed.length === 0) return {};
-  const lists = [...new Set(failed.map((reason) => LIST_ARGUMENT_NAMES[reason.list]))].join(" and ");
+  const lists = [...new Set(failed.map((reason) => reason.list))].join(" and ");
   return {
     hint: `Not found in ${lists}: ${failed.map((reason) => reason.id).join(", ")}. Pass the full item id (UUID); short prefixes are not resolved.`,
   };
@@ -264,19 +260,6 @@ const ITEM_COLUMNS = itemColumns("tracked_project.name", (column) => `s.${column
 
 /** The display order of items: their Sessions newest first, then position. */
 const ITEM_ORDER_SQL = "ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC";
-
-/** The display order of `relatedPending`'s candidates: newest Session first (time, then ID), then position, then ID. */
-function compareForDisplay(
-  a: Pick<RelatedPendingRow, "source_session_completed_at" | "source_session_id" | "position" | "id">,
-  b: Pick<RelatedPendingRow, "source_session_completed_at" | "source_session_id" | "position" | "id">,
-): number {
-  return (
-    compareBinary(b.source_session_completed_at, a.source_session_completed_at) ||
-    compareBinary(b.source_session_id, a.source_session_id) ||
-    a.position - b.position ||
-    compareBinary(a.id, b.id)
-  );
-}
 
 /** The display order of one source Session's items. */
 const SESSION_ITEM_ORDER_SQL = "ORDER BY i.position ASC, i.id ASC";
@@ -370,11 +353,52 @@ function appendEvent(
   actorSessionId: string | undefined,
   createdAt: string,
 ): void {
-  db.prepare(
+  prepared(
+    db,
     `INSERT INTO outstanding_item_events
        (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(randomUUID(), itemId, projectId, fromStatus, toStatus, source, actorSessionId ?? null, createdAt);
+}
+
+type StoredItem = Pick<OutstandingItemRow, "id" | "project_id" | "status"> & Record<string, unknown>;
+
+interface ActorRow {
+  project_id: string;
+  status: string;
+  completed_at: string;
+  voided_at: string | null;
+  work_summary_json: string | null;
+}
+
+/** The ids a Session asks to close, and which of them it closed before. */
+interface AskedResolution {
+  readonly actor: ActorRow;
+  readonly resolvedRequested: readonly string[];
+  readonly supersededRequested: readonly string[];
+  /** Asked for in both lists. */
+  readonly ambiguous: ReadonlySet<string>;
+  readonly completedBefore: ReadonlySet<string>;
+  readonly notNeededBefore: ReadonlySet<string>;
+  readonly appliedResolved: readonly string[];
+  readonly appliedSuperseded: readonly string[];
+}
+
+/** The answer to a call that asks for nothing its Session has not already done; undefined when something is left. */
+function alreadyResolved(sessionId: string, found: AskedResolution): ResolveOutstandingItemsResult | undefined {
+  const alreadyAppliedIds = [...new Set([...found.appliedResolved, ...found.appliedSuperseded])];
+  const allApplied =
+    found.appliedResolved.length === found.resolvedRequested.length &&
+    found.appliedSuperseded.length === found.supersededRequested.length;
+  if (!allApplied || alreadyAppliedIds.length === 0) return undefined;
+  return {
+    outcome: "outstanding_items_resolved",
+    sessionId,
+    resolvedOutstandingItemIds: [],
+    supersededOutstandingItemIds: [],
+    alreadyAppliedIds,
+    duplicate: true,
+  };
 }
 
 export class OutstandingItemService {
@@ -487,9 +511,9 @@ export class OutstandingItemService {
           ? "sessions"
           : "idx_outstanding_items_project_status";
     return (
-      this.db
-        .prepare(baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere))
-        .get(...(countWalk === "sessions" ? sessionsParameters(scope) : scope.params)) as { count: number }
+      prepared(this.db, baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere)).get(
+        ...(countWalk === "sessions" ? sessionsParameters(scope) : scope.params),
+      ) as { count: number }
     ).count;
   }
 
@@ -501,8 +525,7 @@ export class OutstandingItemService {
     const total = this.countMatching(scope);
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
     // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
-    // every project before a rare status filled a page, so that list sorts the items of the status (Phase 3 moves the
-    // order key onto the item).
+    // every project before a rare status filled a page, so that list sorts the items of the status.
     // A source Session's items are read from its index, in their position: they share one Session's order.
     const read = scope.sourceSessionId
       ? {
@@ -523,9 +546,11 @@ export class OutstandingItemService {
             sql: `${baseSelect(scope.itemWhere, ITEM_COLUMNS, "tracked", scope.sessionWhere)} ${ITEM_ORDER_SQL}`,
             parameters: params,
           };
-    const rows = this.db
-      .prepare(`${read.sql} LIMIT ? OFFSET ?`)
-      .all(...read.parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
+    const rows = prepared(this.db, `${read.sql} LIMIT ? OFFSET ?`).all(
+      ...read.parameters,
+      pageInfo.pageSize,
+      (pageInfo.page - 1) * pageInfo.pageSize,
+    ) as OutstandingItemRow[];
     return {
       outcome: "outstanding_items",
       items: rows.map(toOutstandingItem),
@@ -645,137 +670,32 @@ export class OutstandingItemService {
       const policy = this.dependencies.checkProjectById(input.projectId);
       if (!policy.allowed || !policy.project) return { items: [], total: 0, completeness: COMPLETE };
     }
-    const terms = [...new Set(parseQueryWords((input.task ?? "").slice(0, 2_000)).flatMap((word) => word.terms))].slice(
-      0,
-      24,
-    );
-    const projects = input.paths?.length
-      ? (this.db
-          .prepare(
-            `SELECT name, root_path AS rootPath FROM projects WHERE status = 'tracked' ${input.projectId ? "AND id = ?" : ""}`,
-          )
-          .all(...(input.projectId ? [input.projectId] : [])) as Array<{ name: string; rootPath: string }>)
-      : [];
-    const paths = [...new Set((input.paths ?? []).map((path) => normalizePath(path, projects)).filter(Boolean))].slice(
-      0,
-      20,
-    );
-    const sources = [...new Set(input.sourceSessionIds ?? [])].slice(0, 20);
-    const excludedIds = [...new Set(input.excludeItemIds ?? [])];
-    const identifiers = identifiersIn(input.identifierText ?? "");
-    const nextStepSpans = (input.nextSteps ?? []).map(issueSpansIn);
-    if (
-      !terms.length &&
-      !paths.length &&
-      !sources.length &&
-      identifiers.size === 0 &&
-      !nextStepSpans.some((spans) => spans.length)
-    )
-      return { items: [], total: 0, completeness: COMPLETE };
-    const window = this.newestPending(input, excludedIds, terms.length > 0);
-    const read = window.slice(0, RELATED_PENDING_CANDIDATE_LIMIT).sort(compareForDisplay);
-    // Read once per source Session: copied into every item row, 2,000 rows of a 200 KB list were 400 MB.
-    const filesBySession = new Map<string, string | null>();
-    if (paths.length > 0 && read.length > 0) {
-      const rows = this.db
-        .prepare(
-          `SELECT s.id, CASE WHEN octet_length(s.changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                           THEN s.changed_files_json END AS changed_files_json
-           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
-        )
-        .all(JSON.stringify([...new Set(read.map((row) => row.source_session_id))])) as Array<{
-        id: string;
-        changed_files_json: string | null;
-      }>;
-      for (const row of rows) filesBySession.set(row.id, row.changed_files_json);
-    }
-    const overBound = [...filesBySession.values()].some((json) => json === null);
-    const scoring = read.map((row) => ({
-      ...row,
-      changed_files_json: filesBySession.get(row.source_session_id) ?? "[]",
-    }));
-    const { ranked, exhausted } = rankRelatedPendingWithin(
-      scoring,
-      { terms, paths, sources },
-      RELATED_PENDING_UNIT_LIMIT,
-    );
-    const completeness =
-      exhausted || overBound
-        ? windowHit(RELATED_PENDING_WINDOW_ID, read.length, RELATED_PENDING_CANDIDATE_LIMIT, "work_budget")
-        : windowScan(RELATED_PENDING_WINDOW_ID, window.length, RELATED_PENDING_CANDIDATE_LIMIT);
-    const rankedIds = new Set(ranked.map((row) => row.id));
-    const possiblyDone = new Set(read.filter((row) => sharesIdentifier(row.text, identifiers)).map((row) => row.id));
-    const possibleDuplicateOf = new Map<string, number>();
-    if (nextStepSpans.some((spans) => spans.length)) {
-      for (const row of read) {
-        const spans = issueSpansIn(row.text);
-        const index = nextStepSpans.findIndex((stepSpans) => spansOverlap(stepSpans, spans));
-        if (index >= 0) possibleDuplicateOf.set(row.id, index);
-      }
-    }
-    const prioritized = possiblyDone.size
-      ? [
-          ...ranked.filter((row) => possiblyDone.has(row.id)),
-          ...read.filter((row) => possiblyDone.has(row.id) && !rankedIds.has(row.id)),
-          ...ranked.filter((row) => !possiblyDone.has(row.id)),
-        ]
-      : ranked;
-    const leading = read.filter((row) => possibleDuplicateOf.has(row.id)).slice(0, MAX_LEADING_DUPLICATES);
-    const leadingIds = new Set(leading.map((row) => row.id));
-    const ordered = leading.length
-      ? [...leading, ...prioritized.filter((row) => !leadingIds.has(row.id))]
-      : prioritized;
-    return {
-      items: ordered.slice(0, RELATED_PENDING_LIMIT).map((row) => ({
-        ...toOutstandingItem(row),
-        ...(possiblyDone.has(row.id) ? { possiblyDone: true as const } : {}),
-        ...(possibleDuplicateOf.has(row.id) ? { possibleDuplicateOf: possibleDuplicateOf.get(row.id) } : {}),
-      })),
-      total: ordered.length,
-      completeness,
-    };
+    return runReadTransaction(this.db, () => {
+      const { picks, total, completeness } = relatedPendingAnswer(this.db, input);
+      const rows = this.rowsOfItems(picks.map(({ id }) => id));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return {
+        items: picks.map(({ id, possiblyDone, possibleDuplicateOf }) => ({
+          ...toOutstandingItem(byId.get(id)!),
+          ...(possiblyDone ? { possiblyDone } : {}),
+          ...(possibleDuplicateOf === undefined ? {} : { possibleDuplicateOf }),
+        })),
+        total,
+        completeness,
+      };
+    });
   }
 
-  /**
-   * The newest pending items `relatedPending` may score, in `walk_seq` order (when they arrived here), one more than the
-   * limit when more qualify. Each project in scope is walked newest first through `(project_id, status, walk_seq)` to
-   * its own limit, and the walks are merged lazily, so the cost is the limit plus one head per project, plus the pending
-   * items passed over (voided source, the excluded Session or IDs), never every match. A row carries what scoring and
-   * display read, so no second read by ID follows; the text keys are read only when there are terms to match.
-   */
-  private newestPending(
-    input: OutstandingItemFocus,
-    excludedIds: readonly string[],
-    withTextKeys: boolean,
-  ): Array<Omit<RelatedPendingRow, "changed_files_json">> {
-    const projects = input.projectId
-      ? [input.projectId]
-      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
-    const sql = `SELECT ${itemRowColumns()}, i.walk_seq AS walk_seq, tracked_project.name AS project_name,
-             s.title AS source_session_title, s.completed_at AS source_session_completed_at,
-             ${withTextKeys ? "lower(i.text)" : "''"} AS text_key,
-             ${withTextKeys ? "lower(s.title)" : "''"} AS title_key,
-             ${withTextKeys ? "lower(substr(s.summary, 1, 2000))" : "''"} AS summary_key
-      FROM ${throughIndex("idx_outstanding_items_project_status_walk", "i")}
-      CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
-        ON s.id = i.source_session_id AND s.project_id = +i.project_id
-      CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")} ON tracked_project.id = i.project_id
-      WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id <> ? AND s.voided_at IS NULL
-        ${excludedIds.length ? "AND i.id NOT IN (SELECT value FROM json_each(?))" : ""}
-      ORDER BY i.walk_seq DESC LIMIT ?`;
-    const take = RELATED_PENDING_CANDIDATE_LIMIT + 1;
-    const walks = projects.map(
-      (projectId) =>
-        this.db
-          .prepare(sql)
-          .iterate(
-            projectId,
-            input.excludeSourceSessionId ?? "",
-            ...(excludedIds.length ? [JSON.stringify(excludedIds)] : []),
-            take,
-          ) as Iterator<WalkKeyRow & Omit<RelatedPendingRow, "changed_files_json">>,
-    );
-    return mergeInKeyOrder(walks, (a, b) => b.walk_seq - a.walk_seq, take);
+  /** Every project the items are in takes the write, or the answer of the first that does not. */
+  private admitItems(itemIds: readonly string[]): Admission<undefined, Refusal<object>> {
+    const metadata = this.db
+      .prepare(`SELECT id, project_id FROM outstanding_items WHERE id IN (${itemIds.map(() => "?").join(", ")})`)
+      .all(...itemIds) as Array<{ id: string; project_id: string }>;
+    for (const projectId of new Set(metadata.map((row) => row.project_id))) {
+      const policy = this.dependencies.checkProjectById(projectId);
+      if (!policy.allowed) return { refused: refusal(policy, {}) };
+    }
+    return { found: undefined };
   }
 
   public batchUpdateStatus(input: BatchUpdateOutstandingItemStatusInput): BatchUpdateOutstandingItemStatusResult {
@@ -791,18 +711,9 @@ export class OutstandingItemService {
     ) {
       return { outcome: "rejected", reason: "invalid_batch", invalidItemIds: [] };
     }
-    return runImmediateTransaction(this.db, () => {
-      const placeholders = itemIds.map(() => "?").join(", ");
-      const metadata = this.db
-        .prepare(`SELECT id, project_id FROM outstanding_items WHERE id IN (${placeholders})`)
-        .all(...itemIds) as Array<{ id: string; project_id: string }>;
-      for (const projectId of new Set(metadata.map((row) => row.project_id))) {
-        const policy = this.dependencies.checkProjectById(projectId);
-        if (!policy.allowed || !policy.project) {
-          return refusal(policy, {});
-        }
-      }
-      const rows = this.db.prepare(baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
+    const admit = () => this.admitItems(itemIds);
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (): BatchUpdateOutstandingItemStatusResult => {
+      const rows = this.rowsOfItems(itemIds);
       const byId = new Map(rows.map((row) => [row.id, row]));
       const invalidItemIds = itemIds.filter((id) => !byId.has(id));
       if (invalidItemIds.length) return { outcome: "rejected", reason: "invalid_items", invalidItemIds };
@@ -823,9 +734,7 @@ export class OutstandingItemService {
         updatedItemIds.push(id);
       }
       // Re-read so closedBy reflects the events just appended.
-      const fresh = new Map(
-        (this.db.prepare(baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[]).map((row) => [row.id, row]),
-      );
+      const fresh = new Map(this.rowsOfItems(itemIds).map((row) => [row.id, row]));
       return {
         outcome: "outstanding_items_updated",
         items: itemIds.map((id) => toOutstandingItem(fresh.get(id) ?? byId.get(id)!)),
@@ -848,20 +757,19 @@ export class OutstandingItemService {
       return refusal(policy, { itemId });
     }
 
-    return runImmediateTransaction(this.db, () => {
+    const admit = (): Admission<StoredItem, UpdateOutstandingItemStatusResult> => {
       const row = this.db
         .prepare(
           `SELECT ${itemRowColumns()} FROM outstanding_items i
            JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
            WHERE i.id = ? AND i.project_id = ? AND s.voided_at IS NULL`,
         )
-        .get(itemId, projectRow.project_id) as
-        (Pick<OutstandingItemRow, "id" | "project_id" | "status"> & Record<string, unknown>) | undefined;
-      if (!row) return { outcome: "not_found", itemId };
-      const currentPolicy = this.dependencies.checkProjectById(row.project_id);
-      if (!currentPolicy.allowed || !currentPolicy.project) {
-        return refusal(currentPolicy, { itemId });
-      }
+        .get(itemId, projectRow.project_id) as StoredItem | undefined;
+      if (!row) return { refused: { outcome: "not_found", itemId } };
+      const asked = admission(this.dependencies.checkProjectById(row.project_id), { itemId });
+      return "refused" in asked ? asked : { found: row };
+    };
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (row): UpdateOutstandingItemStatusResult => {
       const duplicate = row.status === status;
       if (!duplicate) {
         const updatedAt = nowIso();
@@ -924,13 +832,12 @@ export class OutstandingItemService {
      */
     asSent: readonly string[] = nextSteps,
   ): OutstandingItemSyncSummary {
-    const existing = this.db
-      .prepare(
-        `SELECT id, position, text, status, retired_at AS retiredAt, updated_at AS updatedAt,
+    const existing = prepared(
+      this.db,
+      `SELECT id, position, text, status, retired_at AS retiredAt, updated_at AS updatedAt,
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
-      )
-      .all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
+    ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
     // An Agent's compatibility-array edit must not close obligations awaiting human cleanup review.
     const heldIds =
       source === "agent" && existing.some((row) => row.status === "pending")
@@ -962,7 +869,8 @@ export class OutstandingItemService {
       // A status someone already chose keeps a time of its own, so it never reads as closed by leaving.
       retireAt: (row) => (row.status === "not_needed" ? row.createdAt : updatedAt),
     });
-    const setStatus = this.db.prepare(
+    const setStatus = prepared(
+      this.db,
       `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? RETURNING updated_at AS at`,
     );
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
@@ -982,7 +890,8 @@ export class OutstandingItemService {
       turned.push({ id: row.id, from: row.status, to });
     }
     applyMembership(this.db, "outstanding_items", existing, place);
-    const insert = this.db.prepare(
+    const insert = prepared(
+      this.db,
       `INSERT INTO outstanding_items
          (id, source_session_id, project_id, position, text, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
@@ -1026,7 +935,7 @@ export class OutstandingItemService {
     projectId: string,
     actorSessionId: string,
     updatedAt: string,
-  ): { resolvedIds: string[]; supersededIds: string[]; warnings?: OutstandingWarnings } {
+  ): FinalizeItemRefusals {
     const resolution = this.resolvePendingInTransaction(
       request.resolvedOutstandingItemIds ?? [],
       projectId,
@@ -1039,31 +948,10 @@ export class OutstandingItemService {
       actorSessionId,
       updatedAt,
     );
-    const { unresolvedIds } = resolution;
-    const unsupersededIds = supersession.unresolvedIds;
-    const rejected = unresolvedIds.length > 0 || unsupersededIds.length > 0;
-    const reasons = rejected
-      ? this.explainRejections(projectId, {
-          unresolvedIds,
-          unsupersededIds,
-          ambiguous: new Set(),
-          hasNextSteps: true,
-        })
-      : [];
+    const refused = { unresolvedIds: resolution.unresolvedIds, unsupersededIds: supersession.unresolvedIds };
     return {
-      resolvedIds: resolution.resolvedIds,
-      supersededIds: supersession.resolvedIds,
-      ...(rejected
-        ? {
-            warnings: {
-              unresolvedIds,
-              unsupersededIds,
-              message: FINALIZE_WARNING_MESSAGE,
-              reasons,
-              ...heldHint(reasons),
-            },
-          }
-        : {}),
+      ...refused,
+      reasons: this.explainRejections(projectId, { ...refused, ambiguous: new Set(), hasNextSteps: true }),
     };
   }
 
@@ -1084,9 +972,9 @@ export class OutstandingItemService {
       )
       .all(...ids) as RejectionRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const codeFor = (id: string, list: "resolved" | "superseded"): OutstandingItemRejectionCode | undefined => {
+    const codeFor = (id: string, list: OutstandingItemList): OutstandingItemRejectionCode | undefined => {
       if (rejected.ambiguous.has(id)) return "both_lists";
-      if (list === "superseded" && !rejected.hasNextSteps) return "no_next_steps";
+      if (list === "supersededOutstandingItemIds" && !rejected.hasNextSteps) return "no_next_steps";
       const row = byId.get(id);
       if (!row) return "not_found";
       if (row.project_id !== projectId) return "other_project";
@@ -1096,13 +984,15 @@ export class OutstandingItemService {
       const { later } = rejected;
       if (!later) return undefined;
       const own = row.source_session_id === later.actorSessionId;
-      const notEarlier = own ? list === "superseded" : (row.source_completed_at ?? "") >= later.actorCompletedAt;
+      const notEarlier = own
+        ? list === "supersededOutstandingItemIds"
+        : (row.source_completed_at ?? "") >= later.actorCompletedAt;
       return notEarlier ? "not_earlier" : undefined;
     };
     const reasons: OutstandingItemRejectionReason[] = [];
     for (const [list, listIds] of [
-      ["resolved", rejected.unresolvedIds],
-      ["superseded", rejected.unsupersededIds],
+      ["resolvedOutstandingItemIds", rejected.unresolvedIds],
+      ["supersededOutstandingItemIds", rejected.unsupersededIds],
     ] as const) {
       for (const id of listIds) {
         const code = codeFor(id, list);
@@ -1114,6 +1004,39 @@ export class OutstandingItemService {
     return reasons;
   }
 
+  /** The ids asked for, against what the Session already moved; or the answer that refuses the Session. */
+  private admitResolution(
+    input: ResolveOutstandingItemsInput,
+  ): Admission<AskedResolution, ResolveOutstandingItemsResult> {
+    const { sessionId } = input;
+    const actor = this.db
+      .prepare("SELECT project_id, status, completed_at, voided_at, work_summary_json FROM sessions WHERE id = ?")
+      .get(sessionId) as ActorRow | undefined;
+    if (!actor) return { refused: notFoundSession(sessionId) };
+    const current = this.dependencies.checkProjectById(actor.project_id);
+    if (!current.allowed) return { refused: refusal(current, { sessionId }) };
+    const { projectStatus } = current;
+    if (actor.voided_at) {
+      const reason = "已作廢的 Session 不可結案未結項；請先還原。";
+      return { refused: refusal({ projectStatus, reason }, { sessionId, code: "session_voided" }) };
+    }
+    if (actor.status !== "finalized") {
+      const reason = "Session 尚未完成 finalize。";
+      return { refused: refusal({ projectStatus, reason }, { sessionId, code: "session_not_finalized" }) };
+    }
+    const resolvedRequested = input.resolvedOutstandingItemIds ?? [];
+    const supersededRequested = input.supersededOutstandingItemIds ?? [];
+    const supersededSet = new Set(supersededRequested);
+    const ambiguous = new Set(resolvedRequested.filter((id) => supersededSet.has(id)));
+    // What this Session already moved is reported as applied, not as a warning.
+    const completedBefore = new Set(this.transitionedByActorSession(sessionId, "completed"));
+    const notNeededBefore = new Set(this.transitionedByActorSession(sessionId, "not_needed"));
+    const appliedResolved = resolvedRequested.filter((id) => !ambiguous.has(id) && completedBefore.has(id));
+    const appliedSuperseded = supersededRequested.filter((id) => !ambiguous.has(id) && notNeededBefore.has(id));
+    const already = { completedBefore, notNeededBefore, appliedResolved, appliedSuperseded };
+    return { found: { actor, resolvedRequested, supersededRequested, ambiguous, ...already } };
+  }
+
   public resolveForSession(input: ResolveOutstandingItemsInput): ResolveOutstandingItemsResult {
     const { sessionId } = input;
     const projectRow = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
@@ -1123,44 +1046,11 @@ export class OutstandingItemService {
     if (!policy.allowed || !policy.project) {
       return refusal(policy, { sessionId });
     }
-    return runImmediateTransaction(this.db, (): ResolveOutstandingItemsResult => {
-      const actor = this.db
-        .prepare("SELECT project_id, status, completed_at, voided_at, work_summary_json FROM sessions WHERE id = ?")
-        .get(sessionId) as
-        | {
-            project_id: string;
-            status: string;
-            completed_at: string;
-            voided_at: string | null;
-            work_summary_json: string | null;
-          }
-        | undefined;
-      if (!actor) return notFoundSession(sessionId);
-      const current = this.dependencies.checkProjectById(actor.project_id);
-      if (!current.allowed || !current.project) {
-        return refusal(current, { sessionId });
-      }
-      if (actor.voided_at) {
-        return refusal(
-          { projectStatus: current.projectStatus, reason: "已作廢的 Session 不可結案未結項；請先還原。" },
-          { sessionId, code: "session_voided" },
-        );
-      }
-      if (actor.status !== "finalized") {
-        return refusal(
-          { projectStatus: current.projectStatus, reason: "Session 尚未完成 finalize。" },
-          { sessionId, code: "session_not_finalized" },
-        );
-      }
-      const resolvedRequested = input.resolvedOutstandingItemIds ?? [];
-      const supersededRequested = input.supersededOutstandingItemIds ?? [];
-      const supersededSet = new Set(supersededRequested);
-      const ambiguous = new Set(resolvedRequested.filter((id) => supersededSet.has(id)));
-      // Replays: what this Session already moved is reported as applied, not as a warning.
-      const completedBefore = new Set(this.transitionedByActorSession(sessionId, "completed"));
-      const notNeededBefore = new Set(this.transitionedByActorSession(sessionId, "not_needed"));
-      const appliedResolved = resolvedRequested.filter((id) => !ambiguous.has(id) && completedBefore.has(id));
-      const appliedSuperseded = supersededRequested.filter((id) => !ambiguous.has(id) && notNeededBefore.has(id));
+    const admit = () => this.admitResolution(input);
+    const replay = (found: AskedResolution) => alreadyResolved(sessionId, found);
+    return writeAdmitted(this.db, admit, replay, (found): ResolveOutstandingItemsResult => {
+      const { actor, resolvedRequested, supersededRequested, ambiguous, completedBefore, notNeededBefore } = found;
+      const { appliedResolved, appliedSuperseded } = found;
       let nextStepCount: number;
       try {
         const parsed = JSON.parse(actor.work_summary_json ?? "{}") as { nextSteps?: unknown };
@@ -1242,28 +1132,23 @@ export class OutstandingItemService {
   }
 
   /**
-   * Replays a finalize: items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
+   * Items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
    * transitions drive the join, so the read is the Session's own items, never a walk of the item list.
    */
-  public notNeededByActorSession(sessionId: string): { supersededIds: string[]; rewrittenIds: string[] } {
-    const rows = this.db
-      .prepare(
-        `SELECT i.id, i.source_session_id FROM (
+  public notNeededByActorSession(sessionId: string): NotNeededItems {
+    const rows = prepared(
+      this.db,
+      `SELECT i.id, i.source_session_id FROM (
            SELECT DISTINCT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
            WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = 'not_needed'
          ) moved
          CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = moved.item_id
          ORDER BY i.position, i.id`,
-      )
-      .all(sessionId) as Array<{ id: string; source_session_id: string }>;
+    ).all(sessionId) as Array<{ id: string; source_session_id: string }>;
     return {
       supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),
       rewrittenIds: rows.filter((row) => row.source_session_id === sessionId).map((row) => row.id),
     };
-  }
-
-  public resolvedByActorSession(actorSessionId: string): string[] {
-    return this.transitionedByActorSession(actorSessionId, "completed");
   }
 
   /**
@@ -1275,16 +1160,15 @@ export class OutstandingItemService {
    */
   public pendingForSessions(sessionIds: readonly string[]): OutstandingItem[] {
     if (sessionIds.length === 0) return [];
-    const rows = this.db
-      .prepare(
-        `SELECT ${itemColumns(PROJECT_NAME_SQL("i"), (column) => `s.${column}`)}
+    const rows = prepared(
+      this.db,
+      `SELECT ${itemColumns(PROJECT_NAME_SQL("i"), (column) => `s.${column}`)}
          FROM ${byIdList("idx_outstanding_items_session", "i")} ON i.source_session_id = ids.value
          CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
            ON s.id = +i.source_session_id AND s.project_id = +i.project_id
          WHERE i.status = 'pending' AND s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("i")}
          ORDER BY i.source_session_id, i.position, i.id`,
-      )
-      .all(idListJson(sessionIds)) as OutstandingItemRow[];
+    ).all(idListJson(sessionIds)) as OutstandingItemRow[];
     return rows.map(toOutstandingItem);
   }
 
@@ -1305,9 +1189,9 @@ export class OutstandingItemService {
         : "AND s.id <> ? AND s.completed_at < ?"
       : "";
     const laterParams = later ? [actorSessionId, later.actorCompletedAt] : [];
-    const pending = this.db
-      .prepare(
-        `SELECT i.id FROM outstanding_items i
+    const pending = prepared(
+      this.db,
+      `SELECT i.id FROM outstanding_items i
          JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
          WHERE i.project_id = ? AND i.status = 'pending' AND s.voided_at IS NULL
            AND NOT EXISTS (
@@ -1316,9 +1200,9 @@ export class OutstandingItemService {
            )
            ${laterSql}
            AND i.id IN (${placeholders})`,
-      )
-      .all(projectId, ...laterParams, ...requestedIds) as Array<{ id: string }>;
-    const update = this.db.prepare(
+    ).all(projectId, ...laterParams, ...requestedIds) as Array<{ id: string }>;
+    const update = prepared(
+      this.db,
       `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
        WHERE id = ? AND status = 'pending' AND project_id = ?
          AND EXISTS (
@@ -1337,7 +1221,11 @@ export class OutstandingItemService {
     return { resolvedIds, unresolvedIds: requestedIds.filter((id) => !resolved.has(id)) };
   }
 
+  private rowsOfItems(itemIds: readonly string[]): OutstandingItemRow[] {
+    return prepared(this.db, baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
+  }
+
   private getRow(itemId: string): OutstandingItemRow | undefined {
-    return this.db.prepare(baseSelect("")).get(idListJson([itemId])) as OutstandingItemRow | undefined;
+    return this.rowsOfItems([itemId])[0];
   }
 }

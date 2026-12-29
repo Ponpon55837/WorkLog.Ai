@@ -14,6 +14,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { at, copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 import { settle, slice } from "../helpers/session-paths-world.js";
+import { whileWriteLocked } from "../helpers/write-lock.js";
 
 type PathResult = {
   found: boolean;
@@ -584,17 +585,14 @@ describe("graph path search", () => {
   });
 
   it("never calls a path shortest or missing while the index lacks a Session, and shows no relation that is gone", () => {
-    const f = fixture();
+    const f = fixture({ onDisk: true });
     const owner = f.project("behind");
     const a = f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts", "src/b.ts"] });
     f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
     settle(f.db, SESSION_PATHS);
     const query = { projectId: owner.id, from: `file:${owner.id}:src/a.ts`, to: `file:${owner.id}:src/b.ts` };
-    // Inside a transaction no read catches the index up.
-    f.db.exec("BEGIN");
     f.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/b.ts\"]' WHERE id = ?").run(a);
-    const behind = ask(f, query) as unknown as PathResult;
-    f.db.exec("COMMIT");
+    const behind = whileWriteLocked(f.db, () => f.store.getGraphPath(query)) as unknown as PathResult;
     expect(behind).toMatchObject({ found: false, steps: [], completeness: { state: "pending", reason: "behind" } });
     expect(behind.reason).toContain("不能當成兩者沒有關係");
     expect(ask(f, query)).toMatchObject({ found: false, completeness: { state: "complete" } });
@@ -625,7 +623,7 @@ describe("graph path search", () => {
   });
 
   it("counts no voided Session in a co-change while the index still holds it, and says the count may be short", () => {
-    const f = fixture();
+    const f = fixture({ onDisk: true });
     const owner = f.project("p");
     const files = ["src/a.ts", "src/b.ts"];
     const ids = [1, 2, 3, 4].map((day) => f.finalize(owner, `s${day}`, { completedAt: at(day), files }));
@@ -637,11 +635,10 @@ describe("graph path search", () => {
       includeDerived: true,
     };
     const whileBehind = (voided: number) => {
-      f.db.exec("BEGIN");
-      for (const id of ids.slice(0, voided))
-        f.db.prepare("UPDATE sessions SET voided_at = ? WHERE id = ?").run(at(9), id);
-      const answer = ask(f, query) as unknown as PathResult;
-      f.db.exec("ROLLBACK");
+      const mark = f.db.prepare("UPDATE sessions SET voided_at = ? WHERE id = ?");
+      for (const id of ids.slice(0, voided)) mark.run(at(9), id);
+      const answer = whileWriteLocked(f.db, () => f.store.getGraphPath(query)) as unknown as PathResult;
+      for (const id of ids.slice(0, voided)) mark.run(null, id);
       return answer;
     };
     // Three left: still a relation, from their count. Two left: the files share a Session and nothing more.
@@ -762,14 +759,22 @@ describe("graph path search", () => {
     }
     f.db.exec("COMMIT");
     settle(f.db, SESSION_PATHS);
-    const { value, totals } = withReadProbe(f.db, () =>
-      ask(f, { from: `file:${owner.id}:src/old.ts`, to: `session:${lone}` }),
-    );
+    const from = `file:${owner.id}:src/old.ts`;
+    // Those rows make the file the heavier end, so an end with no way out is read first and proves there is no path.
+    expect(ask(f, { from, to: `session:${lone}` })).toMatchObject({
+      found: false,
+      completeness: { state: "complete" },
+    });
+    const large = f.project("large");
+    manySessions(f, large, "large", 1_200, []);
+    settle(f.db, SESSION_PATHS);
+    const { value, totals } = withReadProbe(f.db, () => ask(f, { from, to: `project:${large.id}` }));
     expect(value).toMatchObject({
       found: false,
       completeness: { state: "partial", unresumable: { window: "graph.pathSearch", examined: 1_000, limit: 1_000 } },
     });
-    expect(totals.rows).toBeLessThan(1_020);
+    const relations = [...totals.bySql].filter(([sql]) => sql.includes("sp.broad AS broad"));
+    expect(relations.reduce((sum, [, { rows }]) => sum + rows, 0)).toBeLessThan(1_002);
   });
 
   it("finds a project's path to a file in the newest Session within budget at a realistic fan-out (#616)", () => {
@@ -1163,30 +1168,30 @@ describe("graph path search", () => {
     });
 
     /** The Sessions of projects counted to weigh the ends of a search. */
-    const sessionsCounted = (f: Fixture, ends: { from: string; to: string }) => {
+    const sessionsCounted = (f: Fixture, ends: { from: string; to: string }, state = "complete") => {
       const { value, totals } = withReadProbe(f.db, () => ask(f, ends));
-      expect(value).toMatchObject({ completeness: { state: "complete" } });
+      expect(value).toMatchObject({ completeness: { state } });
       return [...totals.bySql]
-        .filter(([sql]) => sql.startsWith("SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"))
-        .reduce((sum, [, each]) => sum + each.aggregatedRows, 0);
+        .filter(([sql]) => sql.startsWith("SELECT 1 FROM sessions"))
+        .reduce((sum, [, each]) => sum + each.rows, 0);
     };
 
     it("counts a project's Sessions no further than the meter to weigh it", () => {
-      const counted = (sessions: number, others: number) => {
+      const counted = (sessions: number, others: number, state?: string) => {
         const f = fixture();
         const [large, other] = [f.project("large"), f.project("other")];
         manySessions(f, large, "large", sessions, []);
         manySessions(f, other, "other", others, []);
         settle(f.db, SESSION_PATHS);
         const [from, to] = [`project:${large.id}`, `project:${other.id}`];
-        return [sessionsCounted(f, { from, to }), sessionsCounted(f, { from: to, to: from })];
+        return [sessionsCounted(f, { from, to }, state), sessionsCounted(f, { from: to, to: from }, state)];
       };
-      // The other's one Session, and one more of the large project; asked the other way, the large one up to 16 first.
-      expect(counted(1_500, 1)).toEqual([1 + 2, 16 + 1]);
-      // Both up to 16, then the other's 20 and one more of the large one, which asked first is counted past the meter.
-      const both = counted(1_500, 20);
-      expect(both).toEqual([16 + 16 + 20 + 21, 16 + 16 + 1_001 + 20]);
-      expect(counted(5_000, 20)).toEqual(both);
+      for (const others of [1, 20]) {
+        expect(counted(1_500, others)).toEqual([others + others + 1, others + others + 1]);
+        expect(counted(5_000, others)).toEqual(counted(1_500, others));
+      }
+      // Neither fits the meter: each is counted to one past it.
+      expect(counted(1_500, 1_100, "partial")).toEqual([1_001 + 1_001, 1_001 + 1_001]);
     });
 
     it("counts a project's Sessions to one past a file's, whose own count is kept", () => {
@@ -1203,6 +1208,54 @@ describe("graph path search", () => {
         expect(counted(1_100, listing)).toEqual([listing + 1, listing + 1]);
         expect(counted(2_200, listing)).toEqual([listing + 1, listing + 1]);
       }
+    });
+
+    it("reads a file's rows once to find the file and to weigh it, and leaves none of them open", () => {
+      const f = fixture();
+      const owner = f.project("spelled");
+      manySessions(f, owner, "capital", 40, ["src/Hot.ts"]);
+      manySessions(f, owner, "small", 40, ["src/hot.ts"], 3);
+      settle(f.db, SESSION_PATHS);
+      const file = (name: string) => `file:${owner.id}:src/${name}.ts`;
+      for (const [from, to, found] of [
+        [`project:${owner.id}`, file("Hot"), true],
+        [file("hot"), `project:${owner.id}`, true],
+        [file("hot"), file("Hot"), true],
+        [file("Hot"), file("Hot"), true],
+        [file("Hot"), file("none"), false],
+      ] as const) {
+        const { value, totals } = withReadProbe(f.db, () => ask(f, { from, to }));
+        expect(value).toMatchObject({ found, completeness: { state: "complete" } });
+        const reads = [...totals.bySql].filter(([sql]) => /^SELECT (1 AS rows|sp\.changed)/.test(sql));
+        expect(reads.length).toBeGreaterThan(0);
+        // Two files are two questions, though of one text.
+        const files = [from, to].filter((id, index, ends) => id.startsWith("file:") && ends.indexOf(id) === index);
+        for (const [sql, { executions }] of reads) expect(executions, sql).toBeLessThanOrEqual(files.length);
+        // SQLite refuses it while any statement is still open.
+        f.db.exec("VACUUM");
+      }
+    });
+
+    it("weighs a project by its Knowledge too, which reading it takes as well", () => {
+      const f = fixture();
+      const [noted, other] = [f.project("noted"), f.project("other")];
+      manySessions(f, noted, "noted", 2, []);
+      manySessions(f, other, "other", 20, []);
+      f.store.recordKnowledge({
+        projectRoot: noted.root,
+        idempotencyKey: "note",
+        kind: "pattern",
+        title: "Note",
+        body: "Body",
+      });
+      const add = copyRows(f.db, "knowledge", f.db.prepare("SELECT * FROM knowledge").get() as never);
+      for (let index = 0; index < 1_100; index += 1) add({ id: `note-${index}`, idempotency_key: `note-${index}` });
+      const [from, to] = [`project:${noted.id}`, `project:${other.id}`];
+      for (const ends of [
+        { from, to },
+        { from: to, to: from },
+      ])
+        expect(ask(f, ends)).toMatchObject({ found: false, completeness: { state: "complete" } });
     });
 
     it("reads no changed files for a neighbour it does not expand", () => {

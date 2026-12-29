@@ -46,7 +46,21 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 79 makes another and drops the related-work marks this file reads.
     (79, 'session-text', 'fixture'),
     -- Migration 80 makes a table of the path projection, which an older schema has not.
-    (80, 'knowledge-applies', 'fixture')`);
+    (80, 'knowledge-applies', 'fixture'),
+    -- Migration 81 adds a column to knowledge_pages, which this file does not test.
+    (81, 'attention-seen-records', 'fixture'),
+    -- Migration 82 only makes indexes of \`sessions\`, which this file does not test.
+    (82, 'session-time-indexes', 'fixture'), (83, 'session-list-keys', 'fixture'),
+    -- Migration 84 makes another one, and an index over a table of 77.
+    (84, 'knowledge-waiting', 'fixture'),
+    -- Migration 85 makes the queue triggers again, which an older schema has not.
+    (85, 'knowledge-page-state', 'fixture'),
+    -- Migration 86 makes the triggers of \`sessions\` again, over a column an older schema has not.
+    (86, 'attention-streams', 'fixture'),
+    -- Migration 87 adds indexes, which an older schema has not.
+    (87, 'foreign-key-child-indexes', 'fixture'),
+    -- Migration 88 adds a column to \`change_revisions\`, which an older schema has not.
+    (88, 'file-rewrite-debt', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

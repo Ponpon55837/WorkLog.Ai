@@ -11,6 +11,7 @@ import {
   type ProbeReport,
 } from "../../packages/desktop-core/src/index.js";
 import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
+import { databaseName, isLongWriteAnnounced } from "../../packages/storage/src/database-open.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { INTERRUPTED_UPGRADE_FROM, migrationsAfter } from "../helpers/schema-versions.js";
@@ -84,13 +85,15 @@ async function kill(child: Waiter): Promise<void> {
   await child.exited;
 }
 
-async function waitForFile(path: string): Promise<void> {
+async function waitUntil(what: string, holds: () => boolean): Promise<void> {
   const started = Date.now();
-  while (!existsSync(path)) {
-    if (Date.now() - started > 60_000) throw new Error(`no ${path} within 60 s`);
+  while (!holds()) {
+    if (Date.now() - started > 60_000) throw new Error(`no ${what} within 60 s`);
     await new Promise((resolveWait) => setTimeout(resolveWait, 20));
   }
 }
+
+const waitForFile = (path: string): Promise<void> => waitUntil(path, () => existsSync(path));
 
 /** The journal as the App leaves it when it is ended mid-start: in progress, STARTING, the upgrade marked. */
 async function journalOfKilledApp(identity: DatabaseIdentityRecord): Promise<OperationJournal> {
@@ -136,11 +139,12 @@ async function settledPreflight(child: Waiter, path: string): Promise<Preflight>
 
 /**
  * Start-up recovery as `recoverAtStartup` runs it for a record that awaits the upgrade's ending: the run revoked in the
- * journal, then one read under the write lock, then the decision on that version.
+ * journal, then one read under the write lock, then the decision on that version. `revoked` runs between the first two.
  */
-async function fencedRecovery(sandbox: BarrierSandbox, journal: OperationJournal) {
+async function fencedRecovery(sandbox: BarrierSandbox, journal: OperationJournal, revoked?: () => void) {
   const record = (await journal.get("op-1"))!;
   if (record.upgradeRun) await journal.revokeUpgradeRun("op-1");
+  revoked?.();
   const child = sandbox.spawnIpc(ENTRY);
   await child.waitFor("hello");
   const seen = await settledPreflight(child, record.upgradeRun?.databasePath ?? sandbox.databasePath);
@@ -303,17 +307,17 @@ describe("start-up recovery while another process still writes: the upgrade fenc
     const upgrade = sandbox.spawnIpc(ENTRY);
     const first = await preflight(upgrade, sandbox.databasePath);
     const journal = await fencedStart(sandbox, upgrade, first.identity!, backupDirectory);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+    // An upgrade announces itself right before it queues for the lock.
+    await waitUntil("announced upgrade", () => isLongWriteAnnounced(databaseName(sandbox.databasePath)));
     upgrade.markKilled();
     upgrade.child.disconnect();
 
-    // Recovery revokes the run, then its settled read queues for the same lock; the writer then lets go, and the two
-    // queued processes take the lock in either order: both orders end with the file untouched.
-    const recovering = fencedRecovery(sandbox, journal);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
-    writer.exec("ROLLBACK");
-    writer.close();
-    const { child, version, recovery, record } = await recovering;
+    // The writer lets go once the revocation is in the journal, however long that write takes. The child and the
+    // settled read then take the lock in either order: both orders end with the file untouched.
+    const { child, version, recovery, record } = await fencedRecovery(sandbox, journal, () => {
+      writer.exec("ROLLBACK");
+      writer.close();
+    });
     await upgrade.exited;
 
     expect(record?.upgradeRun?.revoked).toBe(true);

@@ -14,6 +14,7 @@ import { redactArchitectureDiagramSource } from "../../packages/storage/src/diag
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
 import { redactCallerName, redactText } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // Fictional data only; credential-shaped text is joined at runtime. Every write API stores each field as its own
 // document: bait split across two fields must not mask either field, and every stored row must already be what
@@ -685,6 +686,7 @@ describe("Agent review text stored beside the request", () => {
     ] as const) {
       store.requestKnowledgePageUpdate({ projectRoot: root, slug, title, question: "What holds?" });
     }
+    buildProjections(store);
     const request = store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" });
     if (request.outcome !== "agent_review_request") throw new Error(`Got ${request.outcome}.`);
     const decisionId = store.getSessionDetail(session.id)!.decisions![0]!.id;

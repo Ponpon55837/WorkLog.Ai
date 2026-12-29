@@ -4,6 +4,7 @@ import {
   KNOWLEDGE_FEEDBACK_WARNING_CODES,
   TIMESTAMP_WARNING_CODES,
   type KeyConflictCause,
+  type GitRejectionCode,
 } from "@work-intelligence/core";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
@@ -48,6 +49,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 type MetadataResult = ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>;
@@ -124,7 +126,9 @@ const METADATA_SHAPES = {
   },
   rejected: {
     outcome: oneOf("rejected"),
-    code: oneOf("commit_ambiguous", "commit_not_found", "commit_unresolvable"),
+    code: oneOf(
+      ...everyCode<GitRejectionCode>({ commit_ambiguous: true, commit_not_found: true, commit_unresolvable: true }),
+    ),
     field: oneOf("git.commitSha"),
     action: oneOf(COMMIT_ACTION),
     server: SERVER,
@@ -146,7 +150,7 @@ function putKnowledgeWarnings(
   const applied = positionsOf(input.appliedKnowledgeIds);
   const contradicted = positionsOf(input.contradictedKnowledgeIds);
   const entries = warned.flatMap(({ id, code }) => {
-    const position = (code === "contradicted_not_found" ? contradicted : applied).get(id);
+    const position = (code.startsWith("contradicted_") ? contradicted : applied).get(id);
     return position === undefined ? [] : [[code, position] as const];
   });
   receipt.put("knowledgeWarnings", groupBy(KNOWLEDGE_WARNINGS, entries));
@@ -296,13 +300,13 @@ export function toSessionTitleReceipt(
   return receipt.value;
 }
 
-const SECTIONS = [
-  "outcomes",
-  "scope",
-  "decisions",
-  "verification",
-  "nextSteps",
-] as const satisfies readonly WorkSummarySectionName[];
+const SECTIONS = everyCode<WorkSummarySectionName>({
+  outcomes: true,
+  scope: true,
+  decisions: true,
+  verification: true,
+  nextSteps: true,
+});
 /** A section holds at most this many items. */
 const MAX_SECTION_ITEMS = 20;
 const MASKED_ITEMS = groupsOf(SECTIONS, POSITION, SECTIONS.length * MAX_SECTION_ITEMS);
@@ -385,6 +389,7 @@ const LINK_SHAPES = {
   session_link_updated: {
     outcome: oneOf("session_link_updated"),
     duplicate: BOOL,
+    relation: oneOf("continues", "continued_by", "related"),
     links: COUNT,
     linksPartial: TRUE,
     server: SERVER,
@@ -399,7 +404,7 @@ const LINK_SHAPES = {
   skipped: SKIPPED,
 } as const satisfies Record<LinkResult["outcome"], Shape>;
 
-/** How many links the Session has now; the links and the Session are read with work_get_session. */
+/** The pair's link as stored and how many links the Session has; the links are read with work_get_session. */
 export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurroundings): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
@@ -414,6 +419,7 @@ export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurround
   const receipt = new Receipt(LINK_SHAPES.session_link_updated);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
+  if (result.relation) receipt.put("relation", result.relation);
   // The store reads one page of links; a Session with more has at least this many.
   receipt.put("links", count(result.links.items.length));
   if (result.links.completeness.state !== "complete") receipt.put("linksPartial", true);

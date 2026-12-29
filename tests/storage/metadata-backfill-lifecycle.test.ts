@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 function gap(f: Fixture, owner: { root: string }, key: string): string {
   const id = f.finalize(owner, key, { completedAt: at(1), files: ["src/a.ts"] });
@@ -216,20 +217,28 @@ describe("metadata backfill request completion", () => {
 });
 
 describe("metadata backfill request cancelled while it is being read", () => {
-  /** A read whose answer budget, asked for after the request row is read and before any write, cancels the request. */
+  /** A read that another process cancels the request of after its look at the row and ahead of its first write. */
   function readWhileCancelling(f: Fixture, requestId: string) {
-    const frame = () => {
-      f.store.cancelMetadataBackfillRequest(requestId);
-      return 0;
+    const other = new WorkIntelligenceStore(f.db.location()!);
+    let cancelled = false;
+    const exec = f.db.exec.bind(f.db);
+    f.db.exec = (sql) => {
+      if (sql === "BEGIN IMMEDIATE" && !cancelled) {
+        cancelled = true;
+        other.cancelMetadataBackfillRequest(requestId);
+      }
+      exec(sql);
     };
-    f.store.getMetadataBackfillContext({
-      requestId,
-      budget: { capacity: Number.MAX_SAFE_INTEGER, frame, weigh: () => 1 },
-    });
+    try {
+      f.store.getMetadataBackfillContext({ requestId });
+    } finally {
+      other.close();
+    }
+    expect(cancelled).toBe(true);
   }
 
   it("does not put a cancelled pending request back to processing", () => {
-    const f = fixture();
+    const f = fixture({ onDisk: true });
     gap(f, f.project("a"), "one");
     const request = create(f).request;
 
@@ -239,7 +248,7 @@ describe("metadata backfill request cancelled while it is being read", () => {
   });
 
   it("does not complete a cancelled request that has no gap left", () => {
-    const f = fixture();
+    const f = fixture({ onDisk: true });
     const id = gap(f, f.project("a"), "one");
     const request = create(f).request;
     f.store.getMetadataBackfillContext({ requestId: request.id });

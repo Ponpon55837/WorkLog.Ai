@@ -1,13 +1,13 @@
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import type { GraphEdge, GraphNode, ProjectStatus, ReportVerificationStatus } from "@work-intelligence/core";
+import type { GraphEdge, GraphNode, ProjectStatus } from "@work-intelligence/core";
 import { router } from "../router";
 import { useGraphStore } from "../stores/graph";
 import { useSessionsStore } from "../stores/sessions";
 import { useKnowledgeActions } from "./useKnowledge";
 import { formatDate, graphNodeLabel, graphNodeLabelTail } from "../utils/format";
 import { graphMetadataLabels, graphNodeKindLabels, graphNodeKindOrder, statusLabels } from "../utils/labels";
-import { verificationStatus } from "../utils/status";
+import { verificationVisual } from "../utils/status";
 import { t } from "../i18n";
 
 export type { GraphNodeFilter } from "../stores/graph";
@@ -234,8 +234,7 @@ export function useGraph() {
     if (node.kind === "session") {
       // Missing verification is historical not_supplied (未回報), never not_run.
       const status = String(node.metadata.verification ?? "not_supplied");
-      const label =
-        status in verificationStatus ? verificationStatus[status as ReportVerificationStatus].label : status;
+      const { label } = verificationVisual(status);
       return t("graph.files", { label, value: String(node.metadata.changedFilesCount ?? 0) });
     }
     if (node.kind === "knowledge") return String(node.metadata.kind ?? "knowledge");
@@ -251,9 +250,7 @@ export function useGraph() {
     if (key === "status" && typeof value === "string" && value in statusLabels) {
       return statusLabels[value as ProjectStatus];
     }
-    if (key === "verification" && typeof value === "string" && value in verificationStatus) {
-      return verificationStatus[value as ReportVerificationStatus].label;
-    }
+    if (key === "verification" && typeof value === "string") return verificationVisual(value).label;
     if ((key === "completedAt" || key === "capturedAt") && typeof value === "string") return formatDate(value);
     if (key === "changedFilesCount") return t("common.files", { value });
     if (key === "tagsCount") return t("graph.tags", { value });

@@ -17,6 +17,7 @@ import type {
   CancelKnowledgeCandidateRequestResult,
   RequestKnowledgeCandidatesResult,
   RecordKnowledgeInput,
+  PendingReason,
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
   UpdateKnowledgeInput,
@@ -255,6 +256,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     },
   });
 
+  const knowledgeListId = computed(() => JSON.stringify(knowledgeListScope()));
   const knowledgeItems = computed(() =>
     listQuery.data.value?.outcome === "knowledge" ? listQuery.data.value.items : [],
   );
@@ -275,6 +277,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     const data = listQuery.data.value;
     return data?.outcome === "knowledge" ? (data.searchSkippedRecords ?? 0) : 0;
   });
+  const knowledgePending = computed<PendingReason | undefined>(() => {
+    const data = listQuery.data.value;
+    return data?.outcome === "knowledge" ? data.completeness?.reason : undefined;
+  });
   const knowledgeError = computed(() => {
     if (listQuery.error.value) return errorMessage(listQuery.error.value, t("knowledge.couldNotLoadKnowledge"));
     const result = listQuery.data.value;
@@ -288,6 +294,13 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     }
     return counts;
   });
+  /** The record the history panel shows, with how much later work changed what it covers. */
+  const openedKnowledge = computed(() =>
+    historyQuery.data.value?.outcome === "knowledge_history" ? historyQuery.data.value.knowledge : undefined,
+  );
+  const openedKnowledgePending = computed<PendingReason | undefined>(() =>
+    historyQuery.data.value?.outcome === "knowledge_history" ? historyQuery.data.value.completeness?.reason : undefined,
+  );
   const knowledgeHistory = computed<KnowledgeAuditRecord[]>(() =>
     historyQuery.data.value?.outcome === "knowledge_history"
       ? [...historyQuery.data.value.history.items, ...historyExtraAudit.value]
@@ -501,6 +514,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
 
   return {
     knowledgeItems,
+    knowledgeListId,
     knowledgePage,
     knowledgePageSize,
     knowledgePageInfo,
@@ -516,6 +530,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeLoading,
     knowledgeLoaded,
     knowledgeSkippedRecords,
+    knowledgePending,
     knowledgeError,
     setKnowledgeListActive,
     setCandidatesActive,
@@ -525,6 +540,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     updateKnowledge,
     setKnowledgeConvention,
     recordKnowledge,
+    openedKnowledge,
+    openedKnowledgePending,
     knowledgeHistory,
     knowledgeFeedback,
     knowledgeHistoryHasMore,

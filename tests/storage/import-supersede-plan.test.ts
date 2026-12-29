@@ -353,16 +353,21 @@ describe.each(IMPORT_PATHS)("the preview of an import that withdraws a confirmat
     edit(b, id, { body: "Edited on the other machine." });
     return { a, b, id };
   }
-  const confirmedAt = (m: Machine, id: string) =>
-    (m.db.prepare("SELECT last_confirmed_at FROM knowledge WHERE id = ?").get(id) as { last_confirmed_at: unknown })
-      .last_confirmed_at;
+  const confirmations = (m: Machine, id: string) =>
+    (
+      m.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM knowledge_feedback WHERE knowledge_id = ? AND kind = 'manual_confirm' AND reversed_at IS NULL",
+        )
+        .get(id) as { n: number }
+    ).n;
 
-  it("counts the row the file keeps as updated", () => {
+  it("counts the withdrawn report as the only change to what was confirmed", () => {
     const { a, b, id } = withdrawn();
-    expect(confirmedAt(b, id)).not.toBeNull();
+    expect(confirmations(b, id)).toBe(1);
     const { preview } = importAsPreviewed(b, a, path);
-    expect(preview).toMatchObject({ updates: { knowledge: 1 }, keptLocal: { knowledge: 0 }, writesData: true });
-    expect(confirmedAt(b, id)).toBeNull();
+    expect(preview).toMatchObject({ updates: { knowledge_feedback: 1 }, writesData: true });
+    expect(confirmations(b, id)).toBe(0);
     const again = importAsPreviewed(b, a, path);
     expect(again.preview.writesData).toBe(false);
   });

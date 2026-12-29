@@ -1,6 +1,6 @@
 import {
   AGENT_ANSWER_CHARACTERS,
-  APPLIES_TO_GLOB_STARS_FIX,
+  APPLIES_TO_GLOB_WILDCARDS_FIX,
   isOverComplexAppliesToGlob,
   MAX_APPLIES_TO_ENTRIES,
   MAX_APPLIES_TO_ENTRY_LENGTH,
@@ -91,16 +91,10 @@ import { knowledgePageHeadingSchema, sessionReferenceSchema, storedRecordIdSchem
 export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
+export * from "./imported-json.js";
 import { cursorSchema } from "./cursor.js";
 import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
-export {
-  isCommitPrefix,
-  isFullOid,
-  isValidBranchName,
-  isWorktreeName,
-  MAX_BRANCH_LENGTH,
-  MAX_WORKTREE_NAME_LENGTH,
-} from "./git-facts.js";
+export { COMMIT_PREFIX_SOURCE, isCommitPrefix, isFullOid, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
 import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,
@@ -1303,7 +1297,7 @@ export const setDiagramVoidInputSchema = setDiagramVoidInputSchemaBase.superRefi
 export const linkSessionsInputSchema = z.object({
   sessionId: z.string().trim().min(1).max(200),
   relatedSessionId: z.string().trim().min(1).max(200),
-  relation: z.enum(["continues", "related"]).default("related"),
+  relation: z.enum(["continues", "related"]).optional(),
   linked: z.boolean().default(true),
 });
 
@@ -1320,11 +1314,11 @@ export const knowledgeStatusSchema = z.enum(KNOWLEDGE_STATUSES);
 
 const appliesToEntrySchema = z.string().trim().min(1).max(MAX_APPLIES_TO_ENTRY_LENGTH);
 
-// An update may keep an entry already stored above the star bound, so editing other fields never fails on it.
+// An update may keep an entry already stored above the wildcard bound, so editing other fields never fails on it.
 const knowledgeAppliesToSchema = z
   .array(
     appliesToEntrySchema.refine((pattern) => !isOverComplexAppliesToGlob(pattern), {
-      message: `This appliesTo glob has too many wildcards. ${APPLIES_TO_GLOB_STARS_FIX}`,
+      message: `This appliesTo glob has too many wildcards. ${APPLIES_TO_GLOB_WILDCARDS_FIX}`,
     }),
   )
   .max(MAX_APPLIES_TO_ENTRIES)
@@ -1440,6 +1434,8 @@ export const storedKnowledgeSnapshotSchema = z.object({
       reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
     })
     .optional(),
+  /** On the record a user decided to keep every replacement of: the direct replacements the decision covers. */
+  keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
 });
 const knowledgePageSectionsSchema = knowledgePageSectionsSchemaFor(knowledgePageSectionSchema);
 const agentKnowledgePageSectionSchema = knowledgePageSectionSchemaFor(AGENT_SAVE_SOURCE_INPUT_MAX);
@@ -1450,6 +1446,11 @@ export const knowledgePageListQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
+/** The list by cursor: `limit` rows per page (default 20). */
+export const knowledgePageCursorListQuerySchema = knowledgePageListQuerySchema.extend({
+  cursor: cursorSchema.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
 export const knowledgePageSearchQuerySchema = z.object({ q: z.string().trim().min(1).max(200) }).strict();
 export const requestKnowledgePageUpdateInputSchema = z
   .object({
@@ -1478,6 +1479,15 @@ export const knowledgePageContextQuerySchemaBase = z
       .describe(
         "reviewToken of the first plain or reviewOnly page read; Sessions it showed return as previewSeen stubs.",
       ),
+    cursor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1_000)
+      .optional()
+      .describe(
+        "Only for a page never written, whose read left older Sessions out (notListed.unreadHistory): its reviewToken, to read the next older ones. Send it alone with projectRoot and slug.",
+      ),
   })
   .strict();
 export const knowledgePageContextQuerySchema = knowledgePageContextQuerySchemaBase.superRefine((value, context) => {
@@ -1486,6 +1496,16 @@ export const knowledgePageContextQuerySchema = knowledgePageContextQuerySchemaBa
       code: "custom",
       message: "reviewOnly reads the sections that need review; send it without query and headings.",
       path: ["reviewOnly"],
+    });
+  }
+  if (
+    value.cursor !== undefined &&
+    [value.query, value.headings, value.reviewOnly, value.sessionsSeenIn].some((other) => other !== undefined)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "cursor reads on from one read; send it without query, headings, reviewOnly and sessionsSeenIn.",
+      path: ["cursor"],
     });
   }
 });
@@ -1724,7 +1744,7 @@ export const decideKnowledgeCandidateInputSchema = z.object({
 
 export const updateKnowledgeInputSchemaBase = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
   kind: knowledgeKindSchema.optional(),
   title: z.string().trim().min(1).max(300).optional(),
   body: z.string().trim().min(1).max(20_000).optional(),
@@ -1756,9 +1776,21 @@ export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRe
 
 export const setKnowledgeConventionInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
   confirmed: z.boolean(),
 });
+
+export const knowledgeForkQuerySchema = z.object({
+  projectRoot: z.string().trim().min(1).max(1_000),
+  knowledgeId: storedRecordIdSchema,
+});
+
+export const keepKnowledgeForkInputSchema = knowledgeForkQuerySchema
+  .extend({
+    /** Every active item the user was shown, so a decision never covers one they did not see. */
+    ruleIds: z.array(storedRecordIdSchema).min(2),
+  })
+  .strict();
 
 export const knowledgeQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
@@ -1795,7 +1827,7 @@ export const mcpKnowledgeQuerySchema = knowledgeQuerySchema
 
 export const knowledgeHistoryQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
   limit: z.number().int().min(1).max(200).default(100),
   cursor: cursorSchema.optional(),
 });
@@ -2683,7 +2715,7 @@ export const projectDataColumnDefaults: Partial<
   report_synthesis_requests: { time_zone: null, calendar_json: null, calendar_key: null },
   // Taken from the summary's request on import.
   report_summaries: { calendar_key: null },
-  knowledge_feedback: { reversed_at: null },
+  knowledge_feedback: { reversed_at: null, seen_json: null },
   // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
   knowledge_audit: { sequence: 0 },
   projects: { repository_url: null },
@@ -2714,6 +2746,31 @@ export function projectDataColumnValue(
   column: string,
 ): string | number | null | undefined {
   return Object.hasOwn(row, column) ? row[column] : projectDataColumnDefaults[table]?.[column];
+}
+
+function validStoredPresentation(row: Readonly<Record<string, string | number | null>>): boolean {
+  try {
+    return (
+      typeof row.state_json === "string" &&
+      reportPresentationStateSchema.safeParse(JSON.parse(row.state_json)).success &&
+      typeof row.revision === "number" &&
+      Number.isSafeInteger(row.revision) &&
+      row.revision > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function validStoredSeen(value: string | number | null | undefined): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "string") return false;
+  try {
+    const seen: unknown = JSON.parse(value);
+    return Array.isArray(seen) && seen.every((id) => typeof id === "string");
+  } catch {
+    return false;
+  }
 }
 
 function validStoredOverlaps(value: string | number | null | undefined): boolean {
@@ -2873,28 +2930,20 @@ export function createProjectDataRowChecker(
         path: ["tables", table, index],
         message: "Invalid attention preference.",
       });
-    if (table === "report_presentations") {
-      let valid = false;
-      try {
-        valid =
-          typeof row.state_json === "string" &&
-          reportPresentationStateSchema.safeParse(JSON.parse(row.state_json)).success &&
-          typeof row.revision === "number" &&
-          Number.isSafeInteger(row.revision) &&
-          row.revision > 0;
-      } catch {
-        /* invalid portable state */
-      }
-      if (!valid)
-        addIssue({
-          path: ["tables", table, index],
-          message: "Invalid report presentation state or revision.",
-        });
-    }
+    if (table === "report_presentations" && !validStoredPresentation(row))
+      addIssue({
+        path: ["tables", table, index],
+        message: `tables.${table}[${index}].state_json 或 revision 不是有效的報告排版設定。`,
+      });
+    if (table === "knowledge_feedback" && !validStoredSeen(row.seen_json))
+      addIssue({
+        path: ["tables", table, index, "seen_json"],
+        message: `tables.${table}[${index}].seen_json 必須是 Session ID 的 JSON 陣列。`,
+      });
     if (table === "knowledge_candidates" && !validStoredOverlaps(row.overlaps_json))
       addIssue({
         path: ["tables", table, index, "overlaps_json"],
-        message: "Invalid knowledge candidate overlap advisory.",
+        message: `tables.${table}[${index}].overlaps_json 不是有效的重複提示。`,
       });
     if (
       table === "report_synthesis_requests" &&
@@ -2921,7 +2970,7 @@ export function createProjectDataRowChecker(
       if (problem)
         addIssue({
           path: ["tables", table, index, "calendar_json"],
-          message: `report_synthesis_requests.calendar_json ${problem}.`,
+          message: `tables.${table}[${index}].calendar_json ${problem}.`,
         });
     }
     if (table === "report_summaries" && row.is_current !== undefined && row.is_current !== 0 && row.is_current !== 1)
@@ -2974,7 +3023,7 @@ export function createProjectDataRowChecker(
       } else if (required.has(column) ? typeof value !== "string" : value !== null && typeof value !== "string") {
         addIssue({
           path: ["tables", table, index, column],
-          message: `${table}.${column} 必須是文字或允許的空值。`,
+          message: `tables.${table}[${index}].${column} 必須是文字或允許的空值。`,
         });
       }
       const timeColumn = typeof value === "string" ? timeColumns.get(column) : undefined;
@@ -2990,7 +3039,7 @@ export function createProjectDataRowChecker(
         } catch {
           addIssue({
             path: ["tables", table, index, column],
-            message: `${table}.${column} 必須包含有效的 JSON。`,
+            message: `tables.${table}[${index}].${column} 必須包含有效的 JSON。`,
           });
         }
       }
@@ -3030,7 +3079,7 @@ export function checkProjectDataBundleSummary(
   }
 }
 
-const projectDataExportBaseSchema = z
+const projectDataExportEnvelopeSchema = z
   .object({
     format: z.literal("work-intelligence-export"),
     formatVersion: z.literal([1, 2]),
@@ -3041,7 +3090,7 @@ const projectDataExportBaseSchema = z
   })
   .strict();
 
-const projectDataExportObjectSchema = projectDataExportBaseSchema.superRefine((bundle, context) => {
+export const projectDataExportSchema = projectDataExportEnvelopeSchema.superRefine((bundle, context) => {
   const addIssue: ProjectDataBundleIssueSink = (issue) => context.addIssue({ code: "custom", ...issue });
   let totalRows = 0;
   const times = new ProjectDataTimeFindings();
@@ -3062,44 +3111,6 @@ const projectDataExportObjectSchema = projectDataExportBaseSchema.superRefine((b
     addIssue,
   );
 });
-
-// The storage importer separately rejects unsupported versions.
-export function withLegacyProjectDataTables(input: unknown): unknown {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
-  const bundle = input as Record<string, unknown>;
-  const tables = bundle.tables;
-  if (
-    typeof bundle.schemaVersion !== "number" ||
-    bundle.schemaVersion >= 23 ||
-    !tables ||
-    typeof tables !== "object" ||
-    Array.isArray(tables)
-  ) {
-    return input;
-  }
-  const sourceTables = tables as Record<string, unknown>;
-  return {
-    ...bundle,
-    tables: {
-      ...sourceTables,
-      ...(bundle.schemaVersion < 22
-        ? {
-            outstanding_items: sourceTables.outstanding_items ?? [],
-            outstanding_item_events: sourceTables.outstanding_item_events ?? [],
-          }
-        : {}),
-      outstanding_cleanup_requests: sourceTables.outstanding_cleanup_requests ?? [],
-      outstanding_cleanup_submissions: sourceTables.outstanding_cleanup_submissions ?? [],
-      outstanding_cleanup_request_items: sourceTables.outstanding_cleanup_request_items ?? [],
-      outstanding_cleanup_proposals: sourceTables.outstanding_cleanup_proposals ?? [],
-      outstanding_cleanup_proposal_evidence: sourceTables.outstanding_cleanup_proposal_evidence ?? [],
-    },
-  };
-}
-
-export const projectDataExportSchema = z.preprocess(withLegacyProjectDataTables, projectDataExportObjectSchema);
-
-export const projectDataExportEnvelopeSchema = z.preprocess(withLegacyProjectDataTables, projectDataExportBaseSchema);
 
 export const projectDataExportRequestSchema = z
   .object({ scope: z.enum(["all", "project"]), projectId: z.string().trim().min(1).max(200).optional() })

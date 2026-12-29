@@ -732,6 +732,32 @@ describe("outstanding items", () => {
     expect(first.store.exportProjectData({ type: "project", projectId: tracked.projectId }).tables).toEqual(before);
   });
 
+  it("skips an entire batch whichever of its projects is paused", () => {
+    const { store, root, projectId } = createTrackedProject("Outstanding batch first fixture");
+    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-other-"));
+    tempDirs.push(otherRoot);
+    const other = store.addProject("Outstanding batch other fixture", otherRoot);
+    store.updateProject(other.id, { status: "tracked" });
+    finalize(store, root, "outstanding-batch-first-source", ["First member"]);
+    finalize(store, otherRoot, "outstanding-batch-other-source", ["Other member"]);
+    const itemIds = [
+      findOutstandingItem(store, projectId, "First member").id,
+      findOutstandingItem(store, other.id, "Other member").id,
+    ];
+
+    // The rows are read in the order of their random ids: each project is once the one a check of only one would miss.
+    for (const paused of [projectId, other.id]) {
+      store.updateProject(paused, { status: "paused" });
+      expect(store.batchUpdateOutstandingItemStatus({ itemIds, status: "completed" })).toMatchObject({
+        outcome: "skipped",
+        projectStatus: "paused",
+      });
+      store.updateProject(paused, { status: "tracked" });
+    }
+    expect(findOutstandingItem(store, projectId, "First member").status).toBe("pending");
+    expect(findOutstandingItem(store, other.id, "Other member").status).toBe("pending");
+  });
+
   it("filters outstanding items by inclusive source-Session calendar dates", () => {
     const { store, root, projectId } = createTrackedProject("Outstanding date-range fixture");
     const before = localCalendarDay(-5);
@@ -1182,10 +1208,11 @@ describe("outstanding items", () => {
     const context = store.getContext(root);
     expect(context.outcome).toBe("context");
     if (context.outcome !== "context") throw new Error("Expected context.");
-    expect(context.pendingOutstandingItems).toHaveLength(5);
+    // The Session summary lists the first three, so the column holds the other three.
+    expect(context.pendingOutstandingItems).toHaveLength(3);
     expect(context.pendingOutstandingItemsTotal).toBe(6);
-    expect(context.pendingOutstandingItemsOmitted).toBe(1);
-    expect(context.pendingOutstandingItemsTruncated).toBe(5);
+    expect(context.pendingOutstandingItemsOmitted).toBe(3);
+    expect(context.pendingOutstandingItemsTruncated).toBe(3);
     expect(context.pendingOutstandingItemsOmitted + context.pendingOutstandingItems.length).toBe(
       context.pendingOutstandingItemsTotal,
     );
@@ -1204,7 +1231,7 @@ describe("outstanding items", () => {
     expect(outstandingOmission?.count).toBe(
       context.pendingOutstandingItemsOmitted + context.pendingOutstandingItemsTruncated,
     );
-    expect(outstandingOmission?.reasons).toContain("待結項省略 1 筆，文字截短 5 筆");
+    expect(outstandingOmission?.reasons).toContain("待結項省略 3 筆，文字截短 3 筆");
     expect(JSON.stringify(context).length).toBeLessThan(16_000);
   });
 });

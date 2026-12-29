@@ -1,6 +1,15 @@
 import type { PrivateTagWarnings } from "@work-intelligence/core";
 
 const MAX_LISTED_FIELDS = 10;
+/** The fields of a write that hold text. Any other key is the writer's own word: no warning, and no cell, names it. */
+const TEXT_FIELDS: ReadonlySet<string> = new Set(
+  (
+    "title summary workSummary outcomes scope decisions text verification gaps nextSteps " +
+    "events details handoffContent diagrams source"
+  ).split(" "),
+);
+/** The keys inside an event's details are all the writer's own, whatever they are called. */
+const FREE_KEYS = /^events\[\d+\]\.details$/;
 const PRIVATE_OPENING_TAG = /<private>/gi;
 const UNCLOSED_MESSAGE =
   "An opening <private> tag has no closing tag from the same write, so nothing was masked. Remove it, then write both tags in one write.";
@@ -27,8 +36,19 @@ function collect(value: unknown, path: string, found: UnpairedPrivateTags[]): vo
   } else if (Array.isArray(value)) {
     value.forEach((item, index) => collect(item, `${path}[${index}]`, found));
   } else if (value && typeof value === "object") {
-    for (const [key, item] of Object.entries(value)) collect(item, path ? `${path}.${key}` : key, found);
+    collectKeys(value, path, found);
   }
+}
+
+/** What an unnamed key holds is counted under the object that holds the key. */
+function collectKeys(value: object, path: string, found: UnpairedPrivateTags[]): void {
+  const unnamed: UnpairedPrivateTags[] = [];
+  for (const [key, item] of Object.entries(value)) {
+    if (TEXT_FIELDS.has(key) && !FREE_KEYS.test(path)) collect(item, path ? `${path}.${key}` : key, found);
+    else collect(item, path, unnamed);
+  }
+  const unclosed = unnamed.reduce((sum, tag) => sum + tag.unclosed, 0);
+  if (unclosed > 0) found.push({ path, unclosed, stray: 0 });
 }
 
 /** The warning for the tags a write left unpaired; none when there are none. */

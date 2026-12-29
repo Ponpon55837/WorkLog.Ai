@@ -7,7 +7,7 @@ import {
   isBackupFileName,
   KEPT_SET_MARK,
   NAME_LOCK_MARK,
-  stagingDirectoryOwner,
+  isOwnStagingDirectory,
 } from "@work-intelligence/shared/database-path";
 import { databaseUnavailableReason, isDatabaseBusyError } from "./sqlite-errors.js";
 
@@ -75,6 +75,9 @@ export interface WriteLock {
 
 type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
 
+/** The name each connection to a swappable file was opened by, so that what the connection waits for can be asked. */
+const connectionNames = new WeakMap<DatabaseSync, DatabaseName>();
+
 /** The names this process holds X on: a file of a held name needs no S (E3), X is stronger. */
 const heldNames = new Set<DatabaseName>();
 
@@ -136,14 +139,14 @@ function connectionWaitMs(options: DatabaseConnectionOptions): number {
 /**
  * A file no product process puts another file in place of while it is open, so S has nothing to guard; each condition
  * is checked on the name T(p), none is the caller's word:
- * - in this process's own staging directory (`stagingDirectoryOwner` is this pid): a private 0700 directory under a
+ * - in this process's own staging directory (`isOwnStagingDirectory`): a private 0700 directory under a
  *   random name, which no other process knows and only this one removes while it runs;
  * - the name this process holds X on, or one of that name's kept sets (`<name>.replaced-…`): X excludes every swap;
  * - a backup file (`isBackupFileName`): written once under a fresh name by a no-clobber publish and only ever removed by
  *   pruning, never replaced (a database configured at a backup's name is outside this, docs/architecture.md).
  */
 function isStableFile(file: DatabaseName): boolean {
-  if (stagingDirectoryOwner(nodePath.basename(nodePath.dirname(file))) === process.pid) return true;
+  if (isOwnStagingDirectory(nodePath.basename(nodePath.dirname(file)))) return true;
   for (const name of heldNames) if (file === name || file.startsWith(`${name}${KEPT_SET_MARK}`)) return true;
   return isBackupFileName(nodePath.basename(file));
 }
@@ -243,13 +246,22 @@ const EXCLUDE = (lock: DatabaseSync): void => {
 };
 
 /**
+ * U, the announcement of a long write (`long-write.ts`): RESERVED on the same file, which coexists with every S and
+ * excludes another U. Shown to be held (rule W), and the operating system takes it back when its holder dies.
+ */
+const ANNOUNCE = (lock: DatabaseSync): void => {
+  lock.exec("BEGIN IMMEDIATE");
+  assertWriteLock(lock);
+};
+
+/**
  * The name lock of `name` (T(p)) in one mode, on lock(p) = T(p) + ".name-lock", held by the returned connection until it
- * closes (`SHARE`, `EXCLUDE`).
- * S and X are taken by this one function against one deadline D = now + attemptMs on the monotonic clock, which covers
+ * closes (`SHARE`, `EXCLUDE`, `ANNOUNCE`).
+ * All are taken by this one function against one deadline D = now + attemptMs on the monotonic clock, which covers
  * opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`; at D the last
  * busy error SQLite gave goes up as it is. Any failure that is not busy (permissions, a full disk, I/O) goes up at once.
  */
-function lockName(name: DatabaseName, attemptMs: number, begin: typeof SHARE | typeof EXCLUDE): DatabaseSync {
+function lockName(name: DatabaseName, attemptMs: number, begin: typeof SHARE): DatabaseSync {
   const deadline = performance.now() + waitMs(attemptMs);
   let busy: unknown;
   const whenBusy = (error: unknown): undefined => {
@@ -299,6 +311,45 @@ function shareDatabaseName(path: string, attemptMs: number): DatabaseSync | unde
   return lockName(name, attemptMs, SHARE);
 }
 
+/**
+ * U on the name of `path` until the returned connection closes. Every long write takes it before the write lock, so
+ * while it is held by another, that other is writing for long or next in line to: a wait here is a wait for one, which
+ * the write lock alone cannot tell from any other write. (X also has RESERVED while it is being taken, for at most its
+ * own 5 s.) SQLite's busy error once `attemptMs` has passed. It only informs: the write lock alone keeps two writers
+ * apart, so where U cannot be taken (a stable file, a lock file this user cannot write) the answer is `undefined` and the
+ * write goes on without it. A build before 1.8.0 does not take it.
+ */
+export function announceLongWrite(path: string, attemptMs: number): DatabaseSync | undefined {
+  const name = databaseName(path);
+  if (isStableFile(name)) return undefined;
+  try {
+    return lockName(name, attemptMs, ANNOUNCE);
+  } catch (error) {
+    if (isDatabaseBusyError(error)) throw error;
+    return undefined;
+  }
+}
+
+/** Whether another connection has announced a long write on `name`: U cannot be taken while S can (X excludes both). */
+export function isLongWriteAnnounced(name: DatabaseName): boolean {
+  try {
+    lockName(name, 0, SHARE).close();
+  } catch {
+    return false;
+  }
+  try {
+    announceLongWrite(name, 0)?.close();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** The name a product connection was opened by; `undefined` for one in memory or not opened here. */
+export function databaseNameOf(db: DatabaseSync): DatabaseName | undefined {
+  return connectionNames.get(db);
+}
+
 function closingBoth(db: DatabaseSync, share: DatabaseSync): DatabaseSync {
   const close = db.close.bind(db);
   db.close = () => {
@@ -335,6 +386,7 @@ export function openAttached(
   try {
     beforeOpen?.(() => connect(path, { readOnly: true }));
     const db = connect(path, options);
+    connectionNames.set(db, databaseName(path));
     return share ? closingBoth(db, share) : db;
   } catch (error) {
     share?.close();

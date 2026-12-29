@@ -1,14 +1,6 @@
 <script setup lang="ts" generic="T">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
-  ref,
-  watch,
-  type ComponentPublicInstance,
-} from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRowWindow } from "../composables/useRowWindow";
 import { t } from "../i18n";
 import { panelFillHeight } from "../utils/panel-fill";
 
@@ -16,10 +8,15 @@ const props = withDefaults(
   defineProps<{
     items: readonly T[];
     /**
-     * One DOM node per item, so focus stays on its item when others leave; must be unique within the list. With the
-     * same items in the same order, background refreshes also preserve the reading position.
+     * One DOM node per item, so focus stays on its item when others leave, and the first item in view stays where it is
+     * when the items are read again; must be unique within the list. Without it an item is known by its content.
      */
     itemKey?: (item: T) => string | number;
+    /**
+     * Which list this is, from what it was asked for (filters, page, the record it belongs to). A new value starts the
+     * next items at the top. Without it only items that share nothing with the last ones do.
+     */
+    listId?: string;
     enabled?: boolean;
     estimateItemHeight?: number;
     overscan?: number;
@@ -55,53 +52,33 @@ const fitViewportPanelHeight = ref<number | null>(null);
 const fitViewportPanelFillsAvailableSpace = ref(false);
 const fitViewportPanelSharedFill = ref(false);
 const grownMaxHeight = ref<number | null>(null);
-const scrollTop = ref(0);
-const heights = reactive(new Map<number, number>());
-const itemElements = new Map<string | number, HTMLElement>();
-let itemResizeObserver: ResizeObserver | undefined;
 let viewportResizeObserver: ResizeObserver | undefined;
 let fitViewportContentObserver: ResizeObserver | undefined;
 let fitViewportMain: HTMLElement | null = null;
 let growMain: HTMLElement | null = null;
 let growObserver: ResizeObserver | undefined;
 
-const offsets = computed(() => {
-  const result = [0];
-  let offset = 0;
-  for (let index = 0; index < props.items.length; index += 1) {
-    offset += heights.get(index) ?? props.estimateItemHeight;
-    result.push(offset);
-  }
-  return result;
+const {
+  startIndex,
+  endIndex,
+  visibleRows,
+  topSpacerHeight,
+  bottomSpacerHeight,
+  keys,
+  elements,
+  setRowElement,
+  handleScroll,
+  scrollToIndex,
+} = useRowWindow<T>({
+  viewport,
+  viewportHeight,
+  enabled: () => props.enabled,
+  items: () => props.items,
+  itemKey: () => props.itemKey,
+  listId: () => props.listId,
+  estimatedHeight: () => props.estimateItemHeight,
+  overscan: () => props.overscan,
 });
-
-const totalHeight = computed(() => offsets.value.at(-1) ?? 0);
-
-const startIndex = computed(() => {
-  if (!props.enabled || props.items.length === 0) {
-    return 0;
-  }
-  return Math.max(0, findIndexAtOffset(scrollTop.value) - props.overscan);
-});
-
-const endIndex = computed(() => {
-  if (!props.enabled || props.items.length === 0) {
-    return 0;
-  }
-  return Math.min(props.items.length, findIndexAtOffset(scrollTop.value + viewportHeight.value) + props.overscan + 1);
-});
-
-const visibleItems = computed(() =>
-  Array.from({ length: Math.max(0, endIndex.value - startIndex.value) }, (_, offset) => {
-    const index = startIndex.value + offset;
-    return { index, key: keyAt(index), item: props.items[index]! };
-  }),
-);
-
-const topSpacerHeight = computed(() => offsets.value[startIndex.value] ?? 0);
-const bottomSpacerHeight = computed(() =>
-  Math.max(0, totalHeight.value - (offsets.value[endIndex.value] ?? totalHeight.value)),
-);
 const focusableSelector = [
   "a[href]",
   "button:not(:disabled)",
@@ -112,32 +89,8 @@ const focusableSelector = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-function findIndexAtOffset(offset: number): number {
-  if (props.items.length === 0) {
-    return 0;
-  }
-
-  const values = offsets.value;
-  let low = 0;
-  let high = values.length - 1;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if ((values[middle + 1] ?? Number.POSITIVE_INFINITY) <= offset) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
-  }
-  return Math.min(low, props.items.length - 1);
-}
-
-function keyAt(index: number): string | number {
-  const item = props.items[index];
-  return props.itemKey && item !== undefined ? props.itemKey(item) : index;
-}
-
 function getFocusableElements(index: number): HTMLElement[] {
-  const item = itemElements.get(keyAt(index));
+  const item = elements.get(keys.value[index]!);
   if (!item) {
     return [];
   }
@@ -149,16 +102,9 @@ function getFocusableElements(index: number): HTMLElement[] {
 }
 
 async function focusItemEdge(index: number, edge: "first" | "last"): Promise<void> {
-  const element = viewport.value;
-  if (!element) {
-    return;
-  }
+  await scrollToIndex(index);
 
-  element.scrollTop = offsets.value[index] ?? 0;
-  scrollTop.value = element.scrollTop;
-  await nextTick();
-
-  const item = itemElements.get(keyAt(index));
+  const item = elements.get(keys.value[index]!);
   if (!item) {
     return;
   }
@@ -172,15 +118,6 @@ async function focusItemEdge(index: number, edge: "first" | "last"): Promise<voi
 
   item.tabIndex = -1;
   item.focus({ preventScroll: true });
-}
-
-/** Scrolls a virtualized list to item `index`, so that item is rendered; a list that is not virtualized renders all. */
-async function scrollToIndex(index: number): Promise<void> {
-  const element = viewport.value;
-  if (!props.enabled || !element) return;
-  element.scrollTop = offsets.value[index] ?? 0;
-  scrollTop.value = element.scrollTop;
-  await nextTick();
 }
 
 function handleKeydown(event: KeyboardEvent): void {
@@ -358,74 +295,14 @@ function handleFitViewportResize(): void {
   keepFitViewportPanelVisible();
 }
 
-function handleScroll(event: Event): void {
-  scrollTop.value = (event.currentTarget as HTMLElement).scrollTop;
+/** What stands around the items changes with them, such as the pagination below the list. */
+async function updateAfterDraw(): Promise<void> {
+  await nextTick();
+  updateViewportHeight();
+  updateFitViewportPanelHeight();
 }
 
-function updateMeasuredHeight(element: HTMLElement): void {
-  const index = Number(element.dataset.virtualIndex);
-  if (!Number.isInteger(index)) {
-    return;
-  }
-  const height = element.getBoundingClientRect().height;
-  if (height > 0 && Math.abs((heights.get(index) ?? 0) - height) > 0.5) {
-    heights.set(index, height);
-  }
-}
-
-/** Registered by key, not index: a leaving row reports `null` after the row that takes its index has registered. */
-function setItemElement(key: string | number, index: number, element: Element | ComponentPublicInstance | null): void {
-  const previous = itemElements.get(key);
-  if (previous && previous !== element) {
-    itemResizeObserver?.unobserve(previous);
-    itemElements.delete(key);
-  }
-
-  if (!(element instanceof HTMLElement)) {
-    return;
-  }
-
-  element.dataset.virtualIndex = String(index);
-  itemElements.set(key, element);
-  itemResizeObserver?.observe(element);
-  updateMeasuredHeight(element);
-}
-
-function resetLayout(): void {
-  heights.clear();
-  for (const element of itemElements.values()) {
-    itemResizeObserver?.unobserve(element);
-  }
-  itemElements.clear();
-  scrollTop.value = 0;
-  if (viewport.value) {
-    viewport.value.scrollTop = 0;
-  }
-  void nextTick(() => {
-    updateViewportHeight();
-    updateFitViewportPanelHeight();
-  });
-}
-
-watch(
-  () => props.items,
-  (items, previous) => {
-    const key = props.itemKey;
-    if (key && items.length === previous.length && items.every((item, index) => key(item) === key(previous[index]!)))
-      return;
-    resetLayout();
-  },
-);
-watch(
-  () => props.enabled,
-  () => {
-    resetLayout();
-    void nextTick(() => {
-      updateViewportHeight();
-      updateFitViewportPanelHeight();
-    });
-  },
-);
+watch([keys, () => props.enabled], updateAfterDraw);
 
 onMounted(() => {
   updateViewportHeight();
@@ -459,11 +336,6 @@ onMounted(() => {
     return;
   }
 
-  itemResizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      updateMeasuredHeight(entry.target as HTMLElement);
-    }
-  });
   viewportResizeObserver = new ResizeObserver(updateViewportHeight);
   if (viewport.value) {
     viewportResizeObserver.observe(viewport.value);
@@ -471,7 +343,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  itemResizeObserver?.disconnect();
   viewportResizeObserver?.disconnect();
   fitViewportContentObserver?.disconnect();
   growObserver?.disconnect();
@@ -509,22 +380,23 @@ defineExpose({ scrollToIndex });
     @keydown="handleKeydown"
   >
     <template v-if="!enabled">
-      <template v-for="(item, index) in items" :key="keyAt(index)">
+      <template v-for="(item, index) in items" :key="keys[index]">
         <slot :item="item" :index="index" />
       </template>
     </template>
     <template v-else>
       <div class="virtual-list-spacer" :style="{ height: `${topSpacerHeight}px` }" aria-hidden="true"></div>
       <div
-        v-for="entry in visibleItems"
-        :key="entry.key"
+        v-for="row in visibleRows"
+        :key="row.key"
         class="virtual-list-item"
         role="listitem"
         :aria-setsize="items.length"
-        :aria-posinset="entry.index + 1"
-        :ref="(element) => setItemElement(entry.key, entry.index, element)"
+        :aria-posinset="row.index + 1"
+        :data-virtual-index="row.index"
+        :ref="(element) => setRowElement(row.key, element)"
       >
-        <slot :item="entry.item" :index="entry.index" />
+        <slot :item="row.item" :index="row.index" />
       </div>
       <div class="virtual-list-spacer" :style="{ height: `${bottomSpacerHeight}px` }" aria-hidden="true"></div>
     </template>
@@ -539,6 +411,8 @@ defineExpose({ scrollToIndex });
 .virtual-list:not(.virtual-list-disabled) {
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* useRowWindow keeps the first row in view in place; the browser doing it too would move the list twice. */
+  overflow-anchor: none;
   scrollbar-gutter: stable;
 }
 

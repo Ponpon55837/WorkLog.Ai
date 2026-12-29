@@ -21,8 +21,10 @@ import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import { rebound } from "./prepared-statements.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
+import { forkMarks } from "./knowledge-forks.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { changedFileEdge, fileNode, graphFileTotals, sessionFiles } from "./query/graph-files.js";
 import {
@@ -53,7 +55,7 @@ interface GraphBuilderDependencies {
   listTrackedProjects(): ProjectRecord[];
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectRoot(projectRoot: string): PolicyDecision;
-  checkProjectById(projectId: string): PolicyDecision;
+  checkProject(project: ProjectRecord): PolicyDecision;
   /** A read-only store writes nothing, so its reads do not catch a projection up. */
   readonly readOnly: boolean;
 }
@@ -182,8 +184,8 @@ const GRAPH_WALK: KeysetSpec<GraphPosition> = {
 /** One project's live Sessions after `(completed_at, walk_seq)`, newest first. Parameters: project, at, seq, limit. */
 const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-  WHERE s.project_id = ? AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
-  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`;
+  WHERE s.project_id = ${rebound()} AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
+  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ${rebound()}`;
 const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.completed_at = ? AND s.voided_at IS NULL`;
@@ -217,13 +219,13 @@ const SESSION_EVIDENCE_SQL = `SELECT a.pos AS anchor, e.id, e.session_id, e.proj
 const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
   FROM ${throughIndex("idx_knowledge_project_unattached", "k")}
-  WHERE k.project_id = ? AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
-  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`;
+  WHERE k.project_id = ${rebound()} AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
+  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ${rebound()}`;
 /** One project's voided Sessions before `walk_seq`, newest first. Parameters: project, walk_seq, limit. */
 const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("idx_sessions_project_voided_walk", "s")}
-  WHERE s.project_id = ? AND s.voided_at IS NOT NULL AND s.walk_seq < ?
-  ORDER BY s.walk_seq DESC LIMIT ?`;
+  WHERE s.project_id = ${rebound()} AND s.voided_at IS NOT NULL AND s.walk_seq < ?
+  ORDER BY s.walk_seq DESC LIMIT ${rebound()}`;
 const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;
@@ -304,6 +306,20 @@ function knowledgeNode(row: Omit<KnowledgeRow, "anchor">): GraphNode {
   };
 }
 
+/** Marks the Knowledge nodes on an undecided fork, in one read for the list. */
+function withForkMarks(db: DatabaseSync, nodes: readonly GraphNode[]): GraphNode[] {
+  const marks = forkMarks(
+    db,
+    nodes.flatMap(({ id, kind }) => (kind === "knowledge" ? [id.slice("knowledge:".length)] : [])),
+  );
+  if (marks.size === 0) return [...nodes];
+  return nodes.map((node) =>
+    node.kind === "knowledge" && marks.has(node.id.slice("knowledge:".length))
+      ? { ...node, metadata: { ...node.metadata, forked: true } }
+      : node,
+  );
+}
+
 function emptyGraph(nodeLimit: number, edgeLimit: number, sessionLimit: number): RecordedGraphResult {
   return {
     outcome: "graph",
@@ -333,7 +349,8 @@ export class GraphBuilder {
     if (result.outcome !== "graph") {
       return result;
     }
-    const { pageSessions, ...page } = result;
+    const { pageSessions, ...recorded } = result;
+    const page = { ...recorded, nodes: withForkMarks(this.db, recorded.nodes) };
     const edges: GraphEdge[] = page.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
     if (options.includeDerived) {
       const fileNodeIds = new Set(page.nodes.filter((node) => node.kind === "file").map((node) => node.id));
@@ -353,7 +370,18 @@ export class GraphBuilder {
   /** The search over relations read from the database, so a relay older than any display window is found. */
   public findPath(query: GraphPathQuery): GraphPathResult {
     this.catchUp();
-    return runReadTransaction(this.db, () => new GraphPathSearch(this.db, this.dependencies).run(query));
+    return runReadTransaction(this.db, () => {
+      const found = new GraphPathSearch(this.db, this.dependencies).run(query);
+      if (found.outcome !== "graph_path" || !found.found) return found;
+      const ends = withForkMarks(
+        this.db,
+        found.steps.flatMap(({ from, to }) => [from, to]),
+      );
+      return {
+        ...found,
+        steps: found.steps.map((step, index) => ({ ...step, from: ends[2 * index]!, to: ends[2 * index + 1]! })),
+      };
+    });
   }
 
   /** One bounded try to apply what the path projection has not, before the transaction that reads it. */
@@ -389,7 +417,7 @@ export class GraphBuilder {
     if (projectId) {
       const project = this.dependencies.getProjectById(projectId);
       if (!project) return emptyGraph(nodeLimit, edgeLimit, sessionLimit);
-      const decision = this.dependencies.checkProjectById(project.id);
+      const decision = this.dependencies.checkProject(project);
       if (!decision.allowed || !decision.project) {
         return refusal(decision, { projectRoot: decision.canonicalRoot });
       }

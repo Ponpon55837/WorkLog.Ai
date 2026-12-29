@@ -18,7 +18,6 @@ export interface ReportTimelineRow {
 export interface ReportEventRow {
   id: string;
   session_id: string;
-  project_id: string;
   type: WorkEventType;
   summary: string;
   occurred_at: string;

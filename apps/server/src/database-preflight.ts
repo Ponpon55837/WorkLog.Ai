@@ -91,8 +91,6 @@ export type RevalidationResult =
 
 // SQLite primary result codes (sqlite3.h) used to classify node:sqlite errors without matching on message text alone.
 const SQLITE_PERM = 3;
-const SQLITE_BUSY = 5;
-const SQLITE_LOCKED = 6;
 const SQLITE_READONLY = 8;
 const SQLITE_CORRUPT = 11;
 const SQLITE_CANTOPEN = 14;
@@ -142,7 +140,7 @@ function sqliteErrorStatus(error: unknown, path: string): "denied" | "unreadable
   const { errcode, code, message } = (error ?? {}) as { errcode?: unknown; code?: unknown; message?: unknown };
   const primary = typeof errcode === "number" ? errcode & 0xff : undefined;
   const text = typeof message === "string" ? message : "";
-  if (primary === SQLITE_BUSY || primary === SQLITE_LOCKED) return "busy";
+  if (isDatabaseBusyError(error)) return "busy";
   if (code === "EACCES" || code === "EPERM") return "denied";
   if (primary === SQLITE_PERM || primary === SQLITE_READONLY) return "denied";
   if (primary === SQLITE_NOTADB || primary === SQLITE_CORRUPT) return "unreadable";

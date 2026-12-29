@@ -33,6 +33,11 @@
             },
             "issue": "#659",
             "reason": "vmSteps 4050 -> 1582 at 400 on Node 26.14.0 (statements stay 3). The ceiling was checked one-sided before the ledger format, so the stale 4050 was never compared from below; the two-sided check found it. Measured by tests/storage/read-budgets.test.ts (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is excused any more: the exact total is 3 steps per live Session of the project, the formula \"sessions.list\" of scale-answer-costs.json, and the rest does not grow. Judged at 40 and 400 Sessions by tests/storage/read-budgets.test.ts on Node 26.15.1"
           }
         ]
       }
@@ -66,6 +71,11 @@
             },
             "issue": "#659",
             "reason": "executions -> 1 at 400 on Node 26.14.0. The ceiling was checked one-sided before the ledger format, so a stale higher value was never compared from below; the two-sided check found it. Measured by tests/storage/read-budgets.test.ts (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is left: 1 statement and 127 VM steps at 40 Sessions and at 400, on Node 26.15.1. The page reads the range of its filter in one index instead of walking every Session. Measured by tests/storage/read-budgets.test.ts"
           }
         ]
       }
@@ -99,6 +109,11 @@
             },
             "issue": "#659",
             "reason": "executions -> 1 at 400 on Node 26.14.0. The ceiling was checked one-sided before the ledger format, so a stale higher value was never compared from below; the two-sided check found it. Measured by tests/storage/read-budgets.test.ts (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is left: 1 statement and 191 VM steps at 40 Sessions and at 400, on Node 26.15.1. The page reads the range of its filter in one index instead of walking every Session. Measured by tests/storage/read-budgets.test.ts"
           }
         ]
       }
@@ -138,6 +153,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is excused any more: the exact total is 19 steps per pending item of the project, the formula \"outstanding.list\" of scale-answer-costs.json, and the rest does not grow. Judged at 40 and 400 Sessions by tests/storage/read-budgets.test.ts on Node 26.15.1"
           }
         ]
       }
@@ -164,6 +184,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The path is under the growth limit: 578 -> 938 VM steps from 40 to 400 Sessions, 3 statements at both. The total is a sum of index ranges, one per tracked project (018c525cf), so a counted entry takes one step (67 -> 427) where each was checked against the tracked projects before (209 -> 2,009). It still counts every entry, which the scale bench keeps listed. Measured by tests/storage/read-budgets.test.ts on Node 26.15.1"
           }
         ]
       }
@@ -210,6 +235,11 @@
             },
             "issue": "#659",
             "reason": "A page with no Knowledge to check for staleness no longer reads the write revision first: there is nothing to look up in the cache, and the next read that has a key compares the revision itself. The answers are the same. Measured executions 6 -> 5 at 400 on Node 24.24.0 and 26.15.1 (read-budgets.test.ts, the known-growth ceiling gate)."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is excused any more: the Knowledge and the reports after the page cost a fixed number of steps per confirmation, the formula \"read budget: knowledge.history\" of scale-answer-costs.json, and the rest does not grow. Judged at 40 and 400 Sessions by tests/storage/read-budgets.test.ts on Node 26.15.1"
           }
         ]
       }

@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { FinalizedSessionResult } from "../../packages/core/src/index.js";
 import {
   APPLIES_TO_MATCH_UNIT_LIMIT,
   appliesToStrength,
   setAppliesToBudgetProbe,
   type AppliesToBudget,
 } from "../../packages/storage/src/applies-to-match.js";
-import { findKnowledgeToReview } from "../../packages/storage/src/knowledge-review-hint.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import {
   isProjectionCurrent,
@@ -17,6 +17,7 @@ import { AppliesToCandidates } from "../../packages/storage/src/query/applies-to
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { whileWriteLocked } from "../helpers/write-lock.js";
 
 // #612: a Knowledge whose appliesTo covers a path is found through every entry of a path read, however many Knowledge
 // there are and whatever the others say. The oldest row of every fixture is the one asked for. Synthetic data only.
@@ -74,58 +75,68 @@ function filled(f: Seeded, count: number, appliesTo: (index: number) => string[]
   buildProjections(f.store);
 }
 
-const review = (f: Seeded, changedFiles: string[]) => {
-  const project = f.store.getProjectById(f.owner.id)!;
-  return findKnowledgeToReview(f.db, {
-    projectId: f.owner.id,
-    sessionId: "none",
-    completedAt: "2031-01-01T00:00:00.000Z",
-    changedFiles,
-    project: { name: project.name, rootPath: project.rootPath },
+/** What the finalize of a Session that changed `PATH` answers. */
+function finalized(f: Seeded, key: string): FinalizedSessionResult {
+  const saved = f.store.finalizeSession({
+    projectRoot: f.owner.root,
+    idempotencyKey: key,
+    title: "Hinted",
+    summary: "Synthetic.",
+    changedFiles: [PATH],
   });
-};
-
-/** Every entry, with room for one answer only where others match too: the oldest is found by its strength. */
-function entries(f: Seeded, path = PATH): Record<string, { found: boolean; completeness: unknown }> {
-  const history = f.store.getFileHistory({ projectRoot: f.owner.root, paths: [path] });
-  const recall = f.store.recall({ projectRoot: f.owner.root, paths: [path], limit: 8 });
-  const everywhere = f.store.recall({ paths: [path], limit: 8 });
-  const context = f.store.getContext(f.owner.root, { paths: [path] });
-  const relaxed = f.store.searchKnowledgeForAgent({ projectRoot: f.owner.root, query: `${path} zqxjvkw` });
-  if (history.outcome !== "file_history" || recall.outcome !== "recall" || everywhere.outcome !== "recall")
-    throw new Error("Expected the reads to answer.");
-  if (context.outcome !== "context" || relaxed.outcome !== "knowledge") throw new Error("Expected answers.");
-  const hint = review(f, [path]);
-  const has = (items: ReadonlyArray<{ id: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
-  return {
-    history: { found: has(history.knowledge), completeness: history.completeness },
-    recall: { found: has(recall.hits), completeness: recall.completeness },
-    everywhere: { found: has(everywhere.hits), completeness: everywhere.completeness },
-    context: { found: has(context.relevant?.knowledge), completeness: context.completeness },
-    relaxed: { found: has(relaxed.relaxedMatches), completeness: relaxed.completeness },
-    review: {
-      found: hint.hints.some((item) => item.id === OLDEST),
-      completeness: hint.truncated ? "truncated" : COMPLETE,
-    },
-  };
+  if (saved.outcome !== "finalized") throw new Error("Expected finalized.");
+  return saved;
 }
 
-const ALL_FOUND = Object.fromEntries(
-  ["history", "recall", "everywhere", "context", "relaxed", "review"].map((name) => [
-    name,
-    { found: true, completeness: COMPLETE },
-  ]),
-);
+interface EntryAnswer {
+  found: boolean;
+  completeness: unknown;
+}
+
+const has = (items: ReadonlyArray<{ id: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
+
+function recalled(f: Seeded, path: string, projectRoot?: string): EntryAnswer {
+  const answer = f.store.recall({ ...(projectRoot ? { projectRoot } : {}), paths: [path], limit: 8 });
+  if (answer.outcome !== "recall") throw new Error("Expected recall to answer.");
+  return { found: has(answer.hits), completeness: answer.completeness };
+}
+
+/** Every entry, with room for one answer only where others match too: the oldest is found by its strength. */
+const READS = {
+  history: (f, path) => {
+    const answer = f.store.getFileHistory({ projectRoot: f.owner.root, paths: [path] });
+    if (answer.outcome !== "file_history") throw new Error("Expected file history.");
+    return { found: has(answer.knowledge), completeness: answer.completeness };
+  },
+  recall: (f, path) => recalled(f, path, f.owner.root),
+  everywhere: (f, path) => recalled(f, path),
+  context: (f, path) => {
+    const answer = f.store.getContext(f.owner.root, { paths: [path] });
+    if (answer.outcome !== "context") throw new Error("Expected context.");
+    return { found: has(answer.relevant?.knowledge), completeness: answer.completeness };
+  },
+  relaxed: (f, path) => {
+    const answer = f.store.searchKnowledgeForAgent({ projectRoot: f.owner.root, query: `${path} zqxjvkw` });
+    if (answer.outcome !== "knowledge") throw new Error("Expected Knowledge.");
+    return { found: has(answer.relaxedMatches), completeness: answer.completeness };
+  },
+} satisfies Record<string, (f: Seeded, path: string) => EntryAnswer>;
+
+const ENTRIES = Object.keys(READS) as Array<keyof typeof READS>;
+
+function entries(f: Seeded, path = PATH): Record<string, EntryAnswer> {
+  return Object.fromEntries(ENTRIES.map((entry) => [entry, READS[entry](f, path)]));
+}
+
+const FOUND = { found: true, completeness: COMPLETE };
+const ALL_FOUND = Object.fromEntries(ENTRIES.map((entry) => [entry, FOUND]));
 
 describe("every Knowledge that applies to a path is found, however many there are (#612)", () => {
-  it.each(["history", "recall", "everywhere", "context", "relaxed", "review"])(
-    "%s finds the one match that is the 2,001st",
-    (entry) => {
-      const f = seeded();
-      filled(f, 2_001, (index) => [`docs/part-${index}/**`]);
-      expect(entries(f)[entry]).toEqual(ALL_FOUND[entry]);
-    },
-  );
+  it.each(ENTRIES)("%s finds the one match that is the 2,001st", (entry) => {
+    const f = seeded();
+    filled(f, 2_001, (index) => [`docs/part-${index}/**`]);
+    expect(entries(f)[entry]).toEqual(FOUND);
+  });
 
   it.each([1, 2, 1_999, 2_000, 2_001, 20_000])("the oldest of %i, among rules for other files", (count) => {
     const f = seeded();
@@ -139,10 +150,11 @@ describe("every Knowledge that applies to a path is found, however many there ar
     expect(entries(f)).toEqual(ALL_FOUND);
   });
 
-  it("the oldest behind 400 lists at the write limits, which spent a shared budget", () => {
+  // One entry a case: five reads that try 12,000 globs each come near the time limit under coverage.
+  it.each(ENTRIES)("%s finds the oldest behind 400 lists at the write limits, which spent a shared budget", (entry) => {
     const f = seeded();
-    filled(f, 400, (index) => Array.from({ length: 30 }, (_, entry) => `**/${index}-${entry}-${"a".repeat(960)}*.md`));
-    expect(entries(f)).toEqual(ALL_FOUND);
+    filled(f, 400, (index) => Array.from({ length: 30 }, (_, glob) => `**/${index}-${glob}-${"a".repeat(960)}*.md`));
+    expect(READS[entry](f, PATH)).toEqual(FOUND);
   });
 
   it("the oldest behind two lists at the import limits whose globs have no whole segment", () => {
@@ -194,7 +206,9 @@ describe("finalize's hint", () => {
   it("tries to catch up itself: no other read comes before it", () => {
     const f = seeded();
     f.add(OLDEST, [PATH]);
-    expect(review(f, [PATH])).toMatchObject({ hints: [{ id: OLDEST }], truncated: false });
+    const saved = finalized(f, "first");
+    expect(saved.knowledgeToReview).toMatchObject([{ id: OLDEST }]);
+    expect(saved.knowledgeToReviewTruncated).toBeUndefined();
   });
 });
 
@@ -209,25 +223,22 @@ describe("what a change of the project or the Knowledge does to the keys", () =>
     const before = change(f.db);
     f.store.updateProject(f.owner.id, { name: "Renamed one" });
     expect(change(f.db)).toBe(before);
-    // Only the search index has work to do; these two reads need none of it.
-    const { history, review: hint } = entries(f);
-    expect({ history, review: hint }).toEqual({ history: ALL_FOUND.history, review: ALL_FOUND.review });
+    // Only the search index and what each Knowledge waits for have work to do; this read needs none of it.
+    expect(entries(f).history).toEqual(ALL_FOUND.history);
     buildProjections(f.store);
     expect(entries(f)).toEqual(ALL_FOUND);
   });
 
   it("an archived, restored, edited and deleted Knowledge is judged by its live row", () => {
-    const f = seeded();
+    const f = seeded({ onDisk: true });
     filled(f, 3, () => ["docs/**"]);
     const run = (sql: string) => f.db.prepare(sql).run(OLDEST);
-    f.db.exec("BEGIN");
     run("UPDATE knowledge SET status = 'archived' WHERE id = ?");
     // The projection is behind here, and the live row alone says the Knowledge is archived.
-    const behind = f.store.getFileHistory({ projectRoot: f.owner.root, paths: [PATH] });
+    const behind = whileWriteLocked(f.db, () => f.store.getFileHistory({ projectRoot: f.owner.root, paths: [PATH] }));
     if (behind.outcome !== "file_history") throw new Error("Expected file history.");
     expect(behind.knowledge).toEqual([]);
     expect(behind.completeness).toEqual({ state: "pending", projection: "session_paths", reason: "behind" });
-    f.db.exec("COMMIT");
     expect(entries(f).history).toEqual({ found: false, completeness: COMPLETE });
     run("UPDATE knowledge SET status = 'active' WHERE id = ?");
     expect(entries(f)).toEqual(ALL_FOUND);
@@ -267,12 +278,7 @@ describe("what a change of the project or the Knowledge does to the keys", () =>
 
 describe("an answer that may lack a Knowledge says so", () => {
   const without = (completeness: unknown) =>
-    Object.fromEntries(
-      Object.keys(ALL_FOUND).map((name) => [
-        name,
-        { found: false, completeness: name === "review" ? "truncated" : completeness },
-      ]),
-    );
+    Object.fromEntries(ENTRIES.map((entry) => [entry, { found: false, completeness }]));
   const pending = (reason: string) => ({ state: "pending", projection: "session_paths", reason });
 
   it("while the keys are being built, and reads none of them", () => {
@@ -300,7 +306,7 @@ describe("an answer that may lack a Knowledge says so", () => {
     expect({ ...seen, everywhere: ALL_FOUND.everywhere }).toEqual(ALL_FOUND);
     f.db.prepare("UPDATE knowledge SET project_id = ? WHERE id = 'ak-huge'").run(f.owner.id);
     for (const [name, answer] of Object.entries(entries(f))) {
-      expect(answer, name).toEqual({ found: true, completeness: name === "review" ? "truncated" : pending("skipped") });
+      expect(answer, name).toEqual({ found: true, completeness: pending("skipped") });
     }
   });
 
@@ -322,7 +328,7 @@ describe("an answer that may lack a Knowledge says so", () => {
           unresumable: { window: "knowledge.appliesTo.match", examined: 1, limit: 20_000_000 },
         },
       });
-      expect(review(f, [PATH]).truncated).toBe(true);
+      expect(finalized(f, "costly").knowledgeToReviewTruncated).toBe(true);
     } finally {
       setAppliesToBudgetProbe(undefined);
     }
@@ -399,7 +405,7 @@ describe("what stands beside the keys in the path projection", () => {
   const unreadable = (id: string, f: Seeded) =>
     f.db.prepare("UPDATE sessions SET changed_files_json = '{' WHERE id = ?").run(id);
 
-  it("a Session it could not read leaves the Knowledge answers complete, and the reverse for hotspots", () => {
+  it("a Session it could not read is told wherever Knowledge is, and a Knowledge it could not is not for hotspots", () => {
     const f = seeded();
     filled(f, 3, () => ["docs/**"]);
     const saved = f.store.finalizeSession({
@@ -411,12 +417,11 @@ describe("what stands beside the keys in the path projection", () => {
     if (saved.outcome !== "finalized") throw new Error("Expected finalized.");
     unreadable(saved.session.id, f);
     buildProjections(f.store);
-    const seen = entries(f);
     const skipped = { state: "pending", projection: "session_paths", reason: "skipped" };
-    expect(seen.history).toEqual({ found: true, completeness: skipped });
-    // The context also carries the file hints, which read the Sessions.
-    expect(seen.context).toEqual({ found: true, completeness: skipped });
-    expect({ ...seen, history: ALL_FOUND.history, context: ALL_FOUND.context }).toEqual(ALL_FOUND);
+    // The keys find the Knowledge all the same; that Session may be a later change of it that no flag shows.
+    for (const [name, answer] of Object.entries(entries(f))) {
+      expect(answer, name).toEqual({ found: true, completeness: skipped });
+    }
     f.db.prepare("UPDATE sessions SET changed_files_json = '[]' WHERE id = ?").run(saved.session.id);
     f.db.prepare("UPDATE knowledge SET applies_to_json = '{' WHERE id = 'ak-1'").run();
     buildProjections(f.store);
@@ -477,15 +482,8 @@ describe("finalize when the projection cannot catch up", () => {
     f.db.exec(
       "CREATE TRIGGER fail_applies BEFORE INSERT ON knowledge_applies BEGIN SELECT RAISE(FAIL, 'injected'); END",
     );
-    const saved = f.store.finalizeSession({
-      projectRoot: f.owner.root,
-      idempotencyKey: "blocked",
-      title: "Blocked",
-      summary: "Synthetic.",
-      changedFiles: [PATH],
-    });
-    if (saved.outcome !== "finalized") throw new Error("Expected finalized.");
-    expect(f.db.prepare("SELECT title FROM sessions WHERE id = ?").get(saved.session.id)).toEqual({ title: "Blocked" });
+    const saved = finalized(f, "blocked");
+    expect(f.db.prepare("SELECT title FROM sessions WHERE id = ?").get(saved.session.id)).toEqual({ title: "Hinted" });
     expect(saved.knowledgeToReviewTruncated).toBe(true);
   });
 });

@@ -98,7 +98,7 @@ export function mentionSetOf(
     const path = normalizePath(word, contexts);
     if (!path) continue;
     mentions.add(path);
-    if (path.charCodeAt(0) !== SLASH && !path.includes("://")) continue;
+    if (path.charCodeAt(0) !== SLASH && !word.includes("://")) continue;
     if (!chargeAppliesTo(budget, path.length * (slashCount(path) + 1) + 1)) return undefined;
     addTails(path, tails);
   }

@@ -6,6 +6,7 @@ import { useQuery } from "../composables/useStoreQuery";
 import { countKnowledgeEvents, countRevisedPages } from "../utils/dashboard-cycle";
 import { useAttentionStore } from "./attention";
 import { queryKeys } from "./query-keys";
+import { t } from "../i18n";
 
 export const useDashboardStore = defineStore("dashboard", () => {
   const attentionStore = useAttentionStore();
@@ -40,7 +41,10 @@ export const useDashboardStore = defineStore("dashboard", () => {
   const weekReportFailed = computed(() => Boolean(overviewQuery.error.value));
   const inbox = computed(() => (attentionStore.overview?.outcome === "attention" ? attentionStore.overview.items : []));
   const attentionCount = computed(() =>
-    attentionStore.overview?.outcome === "attention" ? attentionStore.overview.minimumTotal : undefined,
+    attentionStore.overview?.outcome === "attention" ? attentionStore.overview.total : undefined,
+  );
+  const attentionPutAway = computed(() =>
+    attentionStore.overview?.outcome === "attention" ? (attentionStore.overview.suppressedCount ?? 0) : 0,
   );
   const attentionFailed = computed(() => Boolean(attentionStore.overviewError));
   const attentionComplete = computed(
@@ -50,6 +54,16 @@ export const useDashboardStore = defineStore("dashboard", () => {
       attentionStore.overview.groups.every((group) => group.state === "complete"),
   );
   const attentionLoaded = computed(() => attentionStore.overview !== undefined);
+  /** The sidebar's entry: the overview card's count, and its words while that count may still be short. */
+  const attentionNav = computed(() => {
+    const count = attentionCount.value;
+    const short = count !== undefined && !attentionFailed.value && !attentionComplete.value;
+    return {
+      value: count ?? 0,
+      tone: "attention" as const,
+      hint: short ? t("attention.waitingForYouIncomplete", { count }) : undefined,
+    };
+  });
   const dashboardLoading = computed(() => overviewQuery.isLoading.value || attentionStore.overviewLoading);
   const weekVerification = computed(() => {
     const totals = weekReport.value?.totals;
@@ -98,9 +112,11 @@ export const useDashboardStore = defineStore("dashboard", () => {
     weekVerification,
     inbox,
     attentionCount,
+    attentionPutAway,
     attentionComplete,
     attentionFailed,
     attentionLoaded,
+    attentionNav,
     dashboardLoading,
     cycleEvents,
     cycleEventsFailed,

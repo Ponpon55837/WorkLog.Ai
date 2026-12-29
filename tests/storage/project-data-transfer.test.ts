@@ -17,7 +17,6 @@ import { reportCalendarInstants, serializeReportCalendar } from "../../packages/
 import {
   projectDataExportSchema,
   projectDataExportTableColumns,
-  projectDataColumnValue,
   projectDataImportInputSchema,
   MAX_STORED_JSON_DEPTH,
 } from "../../packages/schema/src/index.js";
@@ -1826,37 +1825,9 @@ describe("portable project data transfer", () => {
       /schema 版本/,
     );
     const legacy = structuredClone(bundle) as unknown as { schemaVersion: number; tables: Record<string, unknown> };
-    legacy.schemaVersion = 22;
-    delete legacy.tables.outstanding_cleanup_requests;
-    delete legacy.tables.outstanding_cleanup_submissions;
-    delete legacy.tables.outstanding_cleanup_request_items;
-    delete legacy.tables.outstanding_cleanup_proposals;
-    delete legacy.tables.outstanding_cleanup_proposal_evidence;
-    const legacyEvents = legacy.tables.outstanding_item_events as ProjectDataRow[];
-    for (const event of legacyEvents) {
-      delete event.cleanup_request_id;
-      delete event.cleanup_proposal_id;
-    }
-    const parsedLegacy = projectDataExportSchema.safeParse(legacy);
-    expect(parsedLegacy.success).toBe(true);
-    if (parsedLegacy.success) {
-      expect(parsedLegacy.data.tables.outstanding_cleanup_requests).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_submissions).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_request_items).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_proposals).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_proposal_evidence).toEqual([]);
-    }
-    expect(
-      projectDataColumnValue(
-        "outstanding_item_events",
-        legacyEvents[0] ?? ({} as ProjectDataRow),
-        "cleanup_request_id",
-      ),
-    ).toBeNull();
     legacy.schemaVersion = 21;
     delete legacy.tables.outstanding_items;
     delete legacy.tables.outstanding_item_events;
-    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
     expect(() => destination.previewProjectDataImport({ bundle: legacy as unknown as ProjectDataExport })).toThrow(
       /schema 版本/,
     );
@@ -1919,7 +1890,7 @@ function createTwoMachines() {
       slug: "sync-notes",
       title: "同步筆記",
       question: "兩台電腦的進度？",
-      sections_json: JSON.stringify([{ heading: "進度", body: `版本 ${version}` }]),
+      sections_json: JSON.stringify([{ heading: "進度", content: `版本 ${version}` }]),
       version,
       sourced_through: null,
       update_requested_at: null,
@@ -1936,7 +1907,7 @@ function createTwoMachines() {
       version,
       title: "同步筆記",
       question: "兩台電腦的進度？",
-      sections_json: JSON.stringify([{ heading: "進度", body: id }]),
+      sections_json: JSON.stringify([{ heading: "進度", content: id }]),
       author: "agent",
       idempotency_key: `${id}-key`,
       created_at: createdAt,
@@ -1964,7 +1935,7 @@ function createTwoMachines() {
 
   runSql(
     machineA.store,
-    "UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?",
+    "UPDATE sessions SET summary = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
     "A 機器更新第一筆。",
     later(1),
     firstSessionId,
@@ -1984,7 +1955,7 @@ function createTwoMachines() {
   runSql(
     machineA.store,
     "UPDATE knowledge_pages SET version = 2, sections_json = ?, updated_at = ? WHERE id = ?",
-    JSON.stringify([{ heading: "進度", body: "A 的版本 2" }]),
+    JSON.stringify([{ heading: "進度", content: "A 的版本 2" }]),
     later(4),
     pageId,
   );
@@ -2003,7 +1974,7 @@ function createTwoMachines() {
 
   runSql(
     machineB,
-    "UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?",
+    "UPDATE sessions SET summary = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
     "B 機器更新第二筆。",
     later(5),
     secondSessionId,
@@ -2011,7 +1982,7 @@ function createTwoMachines() {
   runSql(
     machineB,
     "UPDATE knowledge_pages SET version = 2, sections_json = ?, updated_at = ? WHERE id = ?",
-    JSON.stringify([{ heading: "進度", body: "B 的版本 2" }]),
+    JSON.stringify([{ heading: "進度", content: "B 的版本 2" }]),
     later(6),
     pageId,
   );
@@ -2538,6 +2509,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!session) throw new Error("Expected the Session.");
     session.summary = "來自另一個專案的覆寫。";
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
 
     const preview = source.store.previewProjectDataImport({ bundle, strategy: "newer-wins" });
@@ -2556,6 +2528,7 @@ describe("newer-wins never moves a row to another project", () => {
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
 
     const preview = source.store.previewProjectDataImport({ bundle });
@@ -2673,6 +2646,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!session) throw new Error("Expected the Session.");
     session.summary = "同一專案的較新摘要。";
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
 
     source.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(readRows(source.store, "SELECT summary, project_id FROM sessions WHERE id = ?", sessionId)).toEqual([
@@ -2688,6 +2662,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!session) throw new Error("Expected the Session.");
     session.summary = "以路徑對應到本機專案的更新。";
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
 
     source.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(readRows(source.store, "SELECT summary, project_id FROM sessions WHERE id = ?", sessionId)).toEqual([
@@ -2851,7 +2826,7 @@ describe("knowledge page checked cursor across machines", () => {
           slug: "cursor-notes",
           title: "檢查游標",
           question: "檢查到哪一筆？",
-          sections_json: JSON.stringify([{ heading: "進度", body: "原始內容" }]),
+          sections_json: JSON.stringify([{ heading: "進度", content: "原始內容" }]),
           version: 1,
           sourced_through: null,
           update_requested_at: null,
@@ -2871,7 +2846,7 @@ describe("knowledge page checked cursor across machines", () => {
           version: 1,
           title: "檢查游標",
           question: "檢查到哪一筆？",
-          sections_json: JSON.stringify([{ heading: "進度", body: "原始內容" }]),
+          sections_json: JSON.stringify([{ heading: "進度", content: "原始內容" }]),
           author: "agent",
           idempotency_key: "cursor-page-v1-key",
           created_at: "2026-10-01T00:00:00.000Z",
@@ -2921,7 +2896,7 @@ describe("knowledge page checked cursor across machines", () => {
     runSql(
       store,
       "UPDATE knowledge_pages SET sections_json = ?, updated_at = ?, checked_through_session_id = NULL WHERE id = ?",
-      JSON.stringify([{ heading: "進度", body }]),
+      JSON.stringify([{ heading: "進度", content: body }]),
       updatedAt,
       pageId,
     );
@@ -3011,7 +2986,7 @@ describe("knowledge page checked cursor across machines", () => {
     expect(total(machineA.store.previewProjectDataImport(intoA).conflicts)).toBe(0);
     machineA.store.importProjectData(intoA);
     expect(readRows(machineA.store, "SELECT sections_json FROM knowledge_pages WHERE id = ?", pageId)).toEqual([
-      { sections_json: JSON.stringify([{ heading: "進度", body: "B 的新內容" }]) },
+      { sections_json: JSON.stringify([{ heading: "進度", content: "B 的新內容" }]) },
     ]);
     expect(cursorOf(machineA.store)).toBe(first);
 
@@ -3022,7 +2997,7 @@ describe("knowledge page checked cursor across machines", () => {
     expect(total(machineB.previewProjectDataImport(intoB).conflicts)).toBe(0);
     machineB.importProjectData(intoB);
     expect(readRows(machineB, "SELECT sections_json FROM knowledge_pages WHERE id = ?", pageId)).toEqual([
-      { sections_json: JSON.stringify([{ heading: "進度", body: "B 的新內容" }]) },
+      { sections_json: JSON.stringify([{ heading: "進度", content: "B 的新內容" }]) },
     ]);
     expect(cursorOf(machineB)).toBe(first);
   });
@@ -3032,7 +3007,7 @@ describe("knowledge page checked cursor across machines", () => {
     runSql(
       machineB,
       "UPDATE knowledge_pages SET sections_json = ?, checked_through_session_id = ? WHERE id = ?",
-      JSON.stringify([{ heading: "進度", body: "同一時間的不同內容" }]),
+      JSON.stringify([{ heading: "進度", content: "同一時間的不同內容" }]),
       second,
       pageId,
     );
@@ -3218,6 +3193,19 @@ describe("session content_updated_at transfer", () => {
     expect(contentTime(fresh, id)).toBeNull();
   });
 
+  it.each(imports)("takes an edit over a local copy that was only linked to later, from %s", (_, read) => {
+    const { source, id, target } = pair();
+    const later = (years: number) => new Date(Date.UTC(new Date().getUTCFullYear() + years, 0, 1)).toISOString();
+    runSql(source.store, "UPDATE sessions SET summary = 'Edited there.' WHERE id = ?", id);
+    setTimes(source.store, id, later(1), later(1));
+    setTimes(target, id, later(2), contentTime(target, id));
+    target.importProjectData(
+      read(source.store.exportProjectData({ type: "project", projectId: source.projectId }), "newer-wins", source.root),
+    );
+    expect(target.getSessionById(id)?.summary).toBe("Edited there.");
+    expect(contentTime(target, id)).toBe(later(1));
+  });
+
   it.each(imports)("flags a newer remote content edit but not a newer remote link-only touch from %s", (_, read) => {
     const { source, id, target } = pair();
     // Remote stamps newer than the local ones, written today.
@@ -3244,11 +3232,14 @@ describe("session content_updated_at transfer", () => {
     setTimes(source.store, id, nextYear, localContent);
     const linkOnly = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     const linkPreview = target.previewProjectDataImport(read(linkOnly, "newer-wins", source.root));
-    expect(linkPreview.updates.sessions).toBe(1);
+    // The touch is no version of the Session: the row stays as it is here.
+    expect(linkPreview.updates.sessions ?? 0).toBe(0);
     target.importProjectData(read(linkOnly, "newer-wins", source.root));
     expect(contentTime(target, id)).toBe(localContent);
     expect(needsReview()).toBe(false);
 
+    // An edit changes what the Session says, not only its times: the page's sources are checked by this.
+    source.store.updateSessionSummary({ sessionId: id, idempotencyKey: "transfer-edit", summary: "Edited there." });
     setTimes(source.store, id, yearAfter, yearAfter);
     const edited = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     target.importProjectData(read(edited, "newer-wins", source.root));

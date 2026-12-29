@@ -44,9 +44,16 @@ function overturnedMessage(result: OverturnedResult): string {
   return t("knowledge.overturned");
 }
 
+const UNCHECKED_MESSAGES = {
+  behind: "knowledge.agentReviewUncheckedNotReady",
+  rebuilding: "knowledge.agentReviewUncheckedNotReady",
+  newer_version: "knowledge.agentReviewUncheckedNewerVersion",
+  skipped: "knowledge.agentReviewUncheckedSkipped",
+} as const satisfies Record<AgentReviewUnchecked["completeness"]["reason"], string>;
+
 /** `unchecked.reason` is written for the Agent and is not shown. */
-function uncheckedMessage(unchecked: AgentReviewUnchecked): string {
-  return t("knowledge.agentReviewUncheckedBudget", { count: unchecked.comparisonBudget });
+function uncheckedMessage({ completeness }: AgentReviewUnchecked): string {
+  return t(UNCHECKED_MESSAGES[completeness.reason]);
 }
 
 /** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */
@@ -68,7 +75,7 @@ export function useAgentReviewActions() {
         showToast(result.duplicate ? t("knowledge.agentReviewAlreadyOpen") : t("knowledge.agentReviewRequested"));
         if (result.unchecked) showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_unchecked") {
-        // Not "nothing to review": staleness of some Knowledge was not computed.
+        // Not "nothing to review": what later work put in doubt could not be told in full.
         showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_not_needed" || result.outcome === "skipped") {
         showToast(result.reason ?? t("common.trackingIsNotEnabledFor"));

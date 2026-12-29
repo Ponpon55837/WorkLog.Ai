@@ -8,6 +8,7 @@ import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 function report(inProgress: WorkReport["inProgress"]): WorkReport {
   return {
     outcome: "report",
+    range: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-08T00:00:00.000Z" },
     period: "day",
     totals: {
       sessions: 0,

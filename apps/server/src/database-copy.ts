@@ -2,7 +2,12 @@ import { lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { readFileIdentity, sameFileIdentity } from "@work-intelligence/shared/file-identity";
-import { openDatabaseConnection, removeDatabaseFiles, writeDatabaseCopy } from "@work-intelligence/storage";
+import {
+  databaseUnavailableReason,
+  openDatabaseConnection,
+  removeDatabaseFiles,
+  writeDatabaseCopy,
+} from "@work-intelligence/storage";
 import {
   isHotJournal,
   preflightDatabase,
@@ -23,8 +28,6 @@ export interface DatabaseCopyOptions {
   verifySnapshot?: (path: string, label: string) => void;
 }
 
-const SQLITE_FULL = 13;
-
 function exists(path: string): boolean {
   try {
     lstatSync(path);
@@ -35,17 +38,11 @@ function exists(path: string): boolean {
   }
 }
 
-function outOfSpace(error: unknown): boolean {
-  const { code, errcode, message } = (error ?? {}) as { code?: unknown; errcode?: unknown; message?: unknown };
-  if (code === "ENOSPC" || code === "EDQUOT") return true;
-  if (typeof errcode === "number" && (errcode & 0xff) === SQLITE_FULL) return true;
-  return typeof message === "string" && /database or disk is full|no space left/i.test(message);
-}
-
 function describeFailure(error: unknown): DatabaseCopyResult {
   // The source is read only, so a hot journal beside it stays as it is, and so does the source (#677).
   if (isHotJournal(error)) return { status: "needs-recovery", detail: UNFINISHED_CHANGE_DETAIL };
-  if (outOfSpace(error)) return { status: "no-space", detail: "the target disk is full" };
+  if (databaseUnavailableReason(error) === "disk_full")
+    return { status: "no-space", detail: "the target disk is full" };
   const message = error instanceof Error ? error.message : "";
   if (/integrity check/i.test(message))
     return { status: "integrity-failed", detail: "the copy failed its integrity check" };

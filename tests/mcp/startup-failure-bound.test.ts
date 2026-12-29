@@ -89,7 +89,7 @@ async function upgradeStopped(rows: number, valueLength: number): Promise<Sizes>
   );
   store.close();
 
-  const access = new McpStoreAccess(() => new WorkIntelligenceStore(path, { backup }), { retryIntervalMs: 0 });
+  const access = new McpStoreAccess(path, () => new WorkIntelligenceStore(path, { backup }), { retryIntervalMs: 0 });
   cleanups.push(() => access.close());
   return answered(access, root);
 }
@@ -123,6 +123,7 @@ describe("MCP startup failure size", () => {
   it("holds the message of any other startup failure to the message bound at both exits", async () => {
     const huge = `${"x".repeat(1_000_000)} db:repair-instants`;
     const access = new McpStoreAccess(
+      join(tmpdir(), "none.sqlite"),
       () => {
         throw new DatabaseInitializationError("DATABASE_SCHEMA_VERSION_INVALID", huge);
       },
@@ -136,6 +137,7 @@ describe("MCP startup failure size", () => {
     expect(run.error.length).toBeGreaterThan(0);
     // `instructions` is the fixed server text, the version line and the same bounded message, nothing that follows the input.
     const bare = new McpStoreAccess(
+      join(tmpdir(), "none.sqlite"),
       () => {
         throw new DatabaseInitializationError("DATABASE_SCHEMA_VERSION_INVALID", "short");
       },

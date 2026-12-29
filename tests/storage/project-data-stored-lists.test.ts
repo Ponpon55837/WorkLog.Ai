@@ -15,23 +15,25 @@ function stored(table: Parameters<typeof importedForm>[0], row: Record<string, s
 }
 
 describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
-  it("compacts only a list of strings, keeps the row otherwise, and leaves other tables and columns alone", () => {
-    const row = { id: "k", applies_to_json: '[ "b" , "a" ]', references_json: '[ "x" ]' };
-    expect(stored("knowledge", row)).toEqual({ ...row, applies_to_json: '["b","a"]' });
-    for (const kept of ['{ "a": 1 }', "not json", "[]"]) {
+  it("stores every JSON column as JSON.stringify(JSON.parse(v)), and leaves other columns and text that is not JSON", () => {
+    const row = { id: "k", title: '[ "t" ]', applies_to_json: '[ "b" , "a" ]', references_json: '[ "x" ]' };
+    expect(stored("knowledge", row)).toEqual({ ...row, applies_to_json: '["b","a"]', references_json: '["x"]' });
+    for (const kept of ['{"a":1}', "not json", "[]"]) {
       const unchanged = { id: "k", applies_to_json: kept };
       expect(stored("knowledge", unchanged)).toBe(unchanged);
     }
-    const other = { id: "p", tags_json: '[ "a" ]' };
-    expect(stored("knowledge_pages", other)).toBe(other);
   });
 
-  it("L-1: keeps a list with any entry that is not a string as it is, so no number changes", () => {
-    for (const kept of ["[1e2, 1.0, 12345678901234567890]", '[ "a", 1 ]', '[["a"]]', "[ null ]"]) {
-      const row = { id: "s", changed_files_json: kept };
-      expect(stored("sessions", row)).toBe(row);
+  it("writes numbers and escapes of a list as JSON.stringify does, whatever its entries are", () => {
+    for (const [given, written] of [
+      ["[1e2, 1.0, 12345678901234567890]", "[100,1,12345678901234567000]"],
+      ['[ "a", 1 ]', '["a",1]'],
+      ['[["a"]]', '[["a"]]'],
+      ["[ null ]", "[null]"],
+      ['[ "\\u0041\\/b" ]', '["A/b"]'],
+    ]) {
+      expect(stored("sessions", { changed_files_json: given! })).toEqual({ changed_files_json: written });
     }
-    expect(stored("sessions", { changed_files_json: '[ "\\u0041\\/b" ]' })).toEqual({ changed_files_json: '["A/b"]' });
   });
 
   it("masks the compact row once, and what it stores is masked to itself", () => {

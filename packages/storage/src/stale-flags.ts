@@ -1,13 +1,14 @@
 export interface StaleFlags {
   possiblyStale?: true;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
+  forked?: true;
 }
 
 interface StaleSource {
   possiblyStale?: boolean | { reason?: string };
   staleReason?: string;
-  broadChangesSince?: number;
+  forkedWith?: object;
+  forked?: boolean;
 }
 
 export function staleFlags(source: StaleSource): StaleFlags {
@@ -16,8 +17,6 @@ export function staleFlags(source: StaleSource): StaleFlags {
   return {
     ...(stale ? { possiblyStale: true as const } : {}),
     ...(stale && reason === "broad_applies_to" ? { staleReason: "broad_applies_to" as const } : {}),
-    ...(source.broadChangesSince && source.broadChangesSince > 0
-      ? { broadChangesSince: source.broadChangesSince }
-      : {}),
+    ...(source.forkedWith || source.forked ? { forked: true as const } : {}),
   };
 }
