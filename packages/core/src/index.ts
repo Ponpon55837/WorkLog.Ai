@@ -4210,16 +4210,15 @@ export type DecideKnowledgeCandidateResult =
 
 export type ProjectScopedItem<T extends { projectId: string }> = Omit<T, "projectId" | "projectName"> & {
   projectId?: string;
-  projectName?: string;
-};
+} & AnswerLabel<"projectName">;
 
 export interface ContextResult {
   outcome: "context";
   projectStatus?: "tracked";
   tracked?: true;
   clock: ServerClock;
-  project?: ProjectRecord;
-  projects: ProjectRecord[];
+  project?: ProjectRecord & AnswerLabel<"name">;
+  projects: Array<ProjectRecord & AnswerLabel<"name">>;
   recentSessions: ProjectScopedItem<SessionDigest>[];
   recentDecisions: RelevantDecisionDigest[];
   recentKnowledge: ProjectScopedItem<KnowledgeDigest>[];
@@ -4230,10 +4229,12 @@ export interface ContextResult {
   metadataFollowUps: MetadataBackfillPreview["totals"];
   /** Pending or processing Agent requests in this scope, newest first (at most 5 of each kind); Knowledge candidate requests also list failed ones, which block a new request until resumed. */
   pendingRequests: {
-    reportSynthesis: Array<ReportSynthesisRequest & { sourceSessionIdsOmittedCount?: number }>;
-    metadataBackfill: MetadataBackfillRequest[];
+    reportSynthesis: Array<
+      ReportSynthesisRequest & AnswerLabel<"projectName"> & { sourceSessionIdsOmittedCount?: number }
+    >;
+    metadataBackfill: Array<MetadataBackfillRequest & AnswerLabel<"projectName">>;
     outstandingCleanup?: OutstandingCleanupRequest[];
-    knowledgeCandidates: KnowledgeCandidateRequest[];
+    knowledgeCandidates: Array<KnowledgeCandidateRequest & AnswerLabel<"projectName">>;
     knowledgeBacklog?: {
       uncoveredSessions: number;
       highValueSessions: number;
@@ -4825,7 +4826,7 @@ export interface AgentReviewContextItem {
 
 export interface AgentReviewContext {
   outcome: "agent_review_context";
-  request: AgentReviewRequest;
+  request: AgentReviewRequest & AnswerLabel<"projectName">;
   items: AgentReviewContextItem[];
   sessions: AgentReviewSessionContext[];
   /** On the first page only (a read without a cursor). */

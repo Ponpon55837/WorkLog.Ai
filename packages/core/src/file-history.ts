@@ -70,7 +70,7 @@ export interface FileHistoryEntry extends AnsweredPath {
 
 export interface FileHistoryResult {
   outcome: "file_history";
-  project: { id: string; name: string };
+  project: { id: string; name: string } & AnswerLabel<"name">;
   relation: "changed_files";
   files: FileHistoryEntry[];
   knowledge: Array<AnswerId<"id"> & { type: "knowledge"; title: string; forked?: true }>;

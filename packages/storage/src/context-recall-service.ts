@@ -51,6 +51,8 @@ import {
   isCalendarRangeIssue,
   readingZone,
   resolveCalendarRange,
+  shownProject,
+  withShownProjectName,
   type CalendarRange,
   type CalendarRangeIssue,
 } from "@work-intelligence/core";
@@ -714,7 +716,7 @@ export class ContextRecallService {
     const context: ContextResult = {
       outcome: "context",
       clock: serverClock(),
-      projects,
+      projects: projects.map(shownProject),
       pendingOutstandingItems: [],
       pendingOutstandingItemsTotal: 0,
       pendingOutstandingItemsOmitted: 0,
@@ -724,7 +726,7 @@ export class ContextRecallService {
       pendingRequests: this.getPendingRequests(),
       metadataFollowUps: this.getMetadataFollowUps(),
       recentSessions: recentSessions.map((session) =>
-        this.contextSessionDigest(session, pendingBySession.get(session.id) ?? []),
+        withShownProjectName(this.contextSessionDigest(session, pendingBySession.get(session.id) ?? [])),
       ),
       recentDecisions: this.getRecentDecisions(),
       recentKnowledge: [],
@@ -765,7 +767,10 @@ export class ContextRecallService {
       ...(range ? { timeZone: range.timeZone } : {}),
       ...result,
       completeness: combineCompleteness(result.completeness, scans),
-      hits: this.withTrust(result.hits, trusted).map((hit) => this.compactRecallHit(hit)),
+      hits: this.withTrust(result.hits, trusted).map((hit) => {
+        const compact = this.compactRecallHit(hit);
+        return project ? compact : withShownProjectName(compact);
+      }),
       ...this.recallOmitted(matches, result),
     };
   }
@@ -931,7 +936,7 @@ export class ContextRecallService {
       projectStatus: "tracked",
       tracked: true,
       clock: serverClock(),
-      project: decision ? projectAsAsked(project, decision) : project,
+      project: shownProject(decision ? projectAsAsked(project, decision) : project),
       projects: [],
       pendingOutstandingItems: [],
       pendingOutstandingItemsTotal: 0,
@@ -979,7 +984,7 @@ export class ContextRecallService {
     if (relevant && related) relevant.outstandingItems = this.contextOutstandingItemDigest(related);
     if (!newest) return new PendingColumn([], 0);
     const items = newest.items.map((item) => this.boundOutstandingItem(item));
-    const candidates = projectId ? items.map(withoutProjectFields) : items;
+    const candidates = items.map(projectId ? withoutProjectFields : withShownProjectName);
     return new PendingColumn(candidates, newest.pageInfo.total, pendingBySession);
   }
 
@@ -1536,7 +1541,7 @@ export class ContextRecallService {
       )
       .slice(0, RECENT_DECISION_LIMIT);
     const scoped = <T extends { projectId: string; projectName?: string }>(item: T): ProjectScopedItem<T> =>
-      projectId ? withoutProjectFields(item) : item;
+      projectId ? withoutProjectFields(item) : withShownProjectName(item);
     const linkedSessionIds = focus.linkedSessionIds ?? [];
     const continued =
       projectId && linkedSessionIds.length > 0
@@ -2083,17 +2088,17 @@ export class ContextRecallService {
       projectId && knowledgeCandidates.length === 0 ? this.store.knowledgeCandidateBacklog(projectId) : undefined;
     return {
       reportSynthesis: reports.map((request) => ({
-        ...request,
+        ...withShownProjectName(request),
         sourceSessionIds: request.sourceSessionIds.slice(0, 5),
         ...(request.sourceSessionIds.length > 5
           ? { sourceSessionIdsOmittedCount: request.sourceSessionIds.length - 5 }
           : {}),
       })),
-      metadataBackfill: backfills,
+      metadataBackfill: backfills.map(withShownProjectName),
       ...(cleanups.outcome === "outstanding_cleanup_requests" && cleanups.requests.length > 0
         ? { outstandingCleanup: cleanups.requests }
         : {}),
-      knowledgeCandidates,
+      knowledgeCandidates: knowledgeCandidates.map(withShownProjectName),
       ...(knowledgeBacklog
         ? {
             knowledgeBacklog: {
@@ -2160,7 +2165,7 @@ export class ContextRecallService {
     if (result.completeness)
       context.completeness = combineCompleteness(context.completeness, [result.completeness as ScanCompleteness]);
     const digests = result.items.map((knowledge) => this.contextKnowledgeDigest(knowledge));
-    return projectId ? digests.map(withoutProjectFields) : digests;
+    return digests.map(projectId ? withoutProjectFields : withShownProjectName);
   }
 
   private contextSessionDigest(

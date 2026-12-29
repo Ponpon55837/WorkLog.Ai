@@ -31,6 +31,7 @@ import {
   readingZone,
   resolveCalendarRange,
   type CalendarRangeRule,
+  PROJECT_NAME_MAX_LENGTH,
   REPORT_PERIODS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
@@ -232,7 +233,7 @@ export const workEventTypeSchema = z.enum(WORK_EVENT_TYPES);
 export const staticFileRequestPathSchema = z.string().min(1).max(4_096).startsWith("/");
 
 export const createProjectInputSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH),
   rootPath: z.string().trim().min(1).max(1_000),
 });
 
@@ -245,7 +246,7 @@ const repositoryUrlSchema = z
   });
 
 export const updateProjectInputSchema = z.object({
-  name: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH).optional(),
   status: projectStatusSchema.optional(),
   repositoryUrl: repositoryUrlSchema.nullable().optional(),
 });

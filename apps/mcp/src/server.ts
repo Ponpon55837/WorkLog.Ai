@@ -15,8 +15,10 @@ import {
   KEYSET_CURSOR_SHAPES,
   listFrameLength,
   serializedLength,
+  shownProject,
   widestCompleteness,
   WIDEST_INTEGER,
+  withShownProjectName,
   type AgentKnowledgeQueryResult,
   type AgentOutstandingItem,
   type CompactKnowledgeItem,
@@ -1416,7 +1418,7 @@ export function createWorkIntelligenceMcpServer(
       if (!input.projectRoot || !result.project) return { ...result, hits };
       return {
         outcome: result.outcome,
-        project: { id: result.project.id, name: result.project.name },
+        project: shownProject({ id: result.project.id, name: result.project.name }),
         confidence: result.confidence,
         knowledgeConfidence: result.knowledgeConfidence,
         hits: hits.map(withoutProjectFields),
@@ -1451,7 +1453,10 @@ export function createWorkIntelligenceMcpServer(
         return {
           id: session.id,
           ...(!input.projectRoot
-            ? { projectId: session.projectId, ...(session.projectName ? { projectName: session.projectName } : {}) }
+            ? withShownProjectName({
+                projectId: session.projectId,
+                ...(session.projectName ? { projectName: session.projectName } : {}),
+              })
             : {}),
           title: session.title,
           date: session.completedAt,

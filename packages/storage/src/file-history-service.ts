@@ -21,6 +21,7 @@ import {
   answerRecordId,
   combineCompleteness,
   pathKey,
+  shownProject,
 } from "@work-intelligence/core";
 import { FILE_HISTORY_SESSION_LIMIT, repositoryPathSchema } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
@@ -316,7 +317,7 @@ export class FileHistoryService {
     let pathWidth = PATH_WIDTH;
     const render = (level: TextLevel): FileHistoryResult => ({
       outcome: "file_history",
-      project: { id: project.id, name: project.name },
+      project: shownProject({ id: project.id, name: project.name }),
       relation: "changed_files",
       files: histories.map((history) =>
         this.entry(history, pathWidth, level, texts, pending, state.completeness, scope),

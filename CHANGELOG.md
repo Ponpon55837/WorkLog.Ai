@@ -185,6 +185,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An imported project name longer than any this app accepts (120 characters) no longer pushes the start-of-work context, recall, search, file history or the review context past their size limit: it is cut and marked (`nameTruncated`, `projectNameTruncated`). Every other name is answered whole, as before.
+  匯入的專案名稱比可以填寫的上限（120 個字）更長時，開工脈絡、回想、搜尋、檔案歷程與審查內容不再超過大小上限：名稱會被截短並標示（`nameTruncated`、`projectNameTruncated`）。其他名稱照舊完整。
 - Knowledge recorded directly (`work_record_knowledge`, `POST /api/knowledge`) with a voided Session as its source is refused with `cause: "session_voided"` and nothing is written, as accepting a candidate already was. Knowledge recorded before the void, and Knowledge that names no Session, are unchanged.
   直接記錄 Knowledge（`work_record_knowledge`、`POST /api/knowledge`）時，來源 Session 已作廢就回 `cause: "session_voided"`、不寫入，和採納候選一致。作廢前已記錄的，以及沒有指名 Session 的，都不變。
 - An Agent no longer reads a Session that passed with parts left unverified as a full pass: wherever an answer lists only the status, that Session is now marked `partiallyVerified: true`. Answers about Sessions without such gaps are unchanged.

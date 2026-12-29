@@ -15,6 +15,7 @@ import {
   widestCompleteness,
   type ScanCompleteness,
   isWorkableStatus,
+  withShownProjectName,
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
@@ -1166,11 +1167,12 @@ export class AgentReviewService {
     // without existingKnowledge, which is bounded on its own (E below) and counted beside F, not in F's limit H.
     const frameWidth = (frame: AgentReviewContext) =>
       Math.max(answerFrameLength(frame) + SERVER_STATUS_RESERVE, answer.frame(frame));
+    const shownRequest = withShownProjectName(request);
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
     const framed = (existingKnowledge: Pick<ContextResult, "existingKnowledge" | "existingKnowledgeOmitted">) =>
       ({
         outcome: "agent_review_context",
-        request,
+        request: shownRequest,
         items: [],
         sessions: [],
         ...existingKnowledge,
@@ -1262,6 +1264,7 @@ export class AgentReviewService {
       items,
       sessions: pageSessions,
       truncated:
+        shownRequest.projectNameTruncated === true ||
         omittedTitles(omitted.existingKnowledgeOmitted) > omittedTitles(existing?.omitted) ||
         taken.some((entry) => entry.cut) ||
         items.some(
