@@ -869,8 +869,9 @@ function placementOf(standing: Standing, stored: string | undefined) {
 }
 
 /**
- * Everything an MCP server answers from. It leaves out carrying projects to and from a file, which no MCP call does, so
- * the bundled server does not load that code at every start (standalone-mcp-bundle.test.ts).
+ * Everything an MCP server answers from. It leaves out what no MCP call does, which is carrying projects to and from a
+ * file and laying a report out, so the bundled server does not load that code at every start
+ * (standalone-mcp-bundle.test.ts).
  */
 export class AgentStore {
   protected readonly db: DatabaseSync;
