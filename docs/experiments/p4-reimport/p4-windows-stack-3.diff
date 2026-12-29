@@ -1,0 +1,73 @@
+diff --git a/tests/storage/knowledge-page-version-order.test.ts b/tests/storage/knowledge-page-version-order.test.ts
+index 930344c64..14af92c42 100644
+--- a/tests/storage/knowledge-page-version-order.test.ts
++++ b/tests/storage/knowledge-page-version-order.test.ts
+@@ -1,10 +1,10 @@
+ // Which text of a Knowledge page is current after an import (#659). The truth is what the writer of each version had on
+ // the page (`knew`): a text somebody saved over is never shown while the text saved over it is there. No time is asked.
+ import { readFileSync } from "node:fs";
+-import { join } from "node:path";
++import { join, resolve } from "node:path";
+ import type { DatabaseSync } from "node:sqlite";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import type { ProjectDataExport } from "../../packages/core/src/index.js";
++import type { ProjectDataExport, ProjectPathRemap } from "../../packages/core/src/index.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+ import { everyProject } from "../helpers/every-project.js";
+ import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+@@ -42,15 +42,19 @@ const permutations = <T>(items: readonly T[]): T[][] =>
+       );
+ const textOf = (json: unknown) => (JSON.parse(String(json)) as Array<{ content: string }>)[0]!.content;
+ 
++/**
++ * A computer whose folder of the project is another than the file's, as on another system: a folder of Linux is none on
++ * Windows. It is mapped at the first import, and later files follow the project's ID.
++ */
+ function computer(path: ImportPath, opening: ProjectDataExport) {
+   const store = new WorkIntelligenceStore(":memory:");
+   stores.push(store);
+   const { db } = store as unknown as { db: DatabaseSync };
+-  const take = (file: ProjectDataExport) => {
++  const take = (file: ProjectDataExport, remap: ProjectPathRemap[] = []) => {
+     vi.advanceTimersByTime(1000);
+-    return importThrough(path, store, structuredClone(file), { strategy: "newer-wins" });
++    return importThrough(path, store, structuredClone(file), { strategy: "newer-wins", remap });
+   };
+-  take(opening);
++  take(opening, [{ from: String(opening.tables.projects[0]!.root_path), to: resolve("/here/orchard") }]);
+   for (const { id } of store.listProjects()) store.updateProject(id, { status: "tracked" });
+   const page = () =>
+     db.prepare("SELECT id, version, sections_json FROM knowledge_pages").get() as Record<string, unknown>;
+diff --git a/tests/storage/rt-p4-core/world.ts b/tests/storage/rt-p4-core/world.ts
+index 8f1f9c338..cf7734c14 100644
+--- a/tests/storage/rt-p4-core/world.ts
++++ b/tests/storage/rt-p4-core/world.ts
+@@ -8,7 +8,7 @@ import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
+ const base = mkdtempSync(join(tmpdir(), "rt-p4-"));
+ const template = join(base, "template.sqlite");
+ new WorkIntelligenceStore(template).close();
+-let made = 0;
++const opened: WorkIntelligenceStore[] = [];
+ export interface Pc {
+   store: WorkIntelligenceStore;
+   db: WorkIntelligenceStore["databaseHandle"];
+@@ -19,12 +19,17 @@ export interface Pc {
+ export function blank(name: string): Pc {
+   const root = join(base, "root");
+   mkdirSync(root, { recursive: true });
+-  const path = join(base, `${(made += 1)}-${name}.sqlite`);
++  const path = join(base, `${opened.length}-${name}.sqlite`);
+   copyFileSync(template, path);
+   const store = new WorkIntelligenceStore(path);
++  opened.push(store);
+   return { store, db: store.databaseHandle, root, projectId: "" };
+ }
+-export const cleanup = () => rmSync(base, { recursive: true, force: true });
++/** Windows removes no open file. */
++export function cleanup(): void {
++  for (const store of opened.splice(0)) store.close();
++  rmSync(base, { recursive: true, force: true });
++}
+ 
+ /** A computer with one Session and one requested page. */
+ export function first(name: string): Pc {
