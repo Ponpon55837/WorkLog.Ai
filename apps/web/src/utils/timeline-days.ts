@@ -50,7 +50,7 @@ export function timelineDayStacks(
   timeline: Extract<TimelineResult, { outcome: "timeline" }> | null,
 ): TimelineDayStack[] {
   if (!timeline) return [];
-  const totals = new Map((timeline.totals?.days ?? []).map((day) => [day.date, day]));
+  const totals = new Map(timeline.totals.days.map((day) => [day.date, day]));
   const sessions = byDate<TimelineSession>(timeline.sessions, (session) => session.completedAt);
   const events = byDate(timeline.knowledgeEvents, (event) => event.at);
   const days: TimelineDayStack[] = [];

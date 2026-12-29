@@ -68,7 +68,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
   });
   const cycleEvents = computed(() => {
     const data = timelineQuery.data.value;
-    return data?.outcome === "timeline" && data.totals ? countKnowledgeEvents(data.totals) : null;
+    return data?.outcome === "timeline" ? countKnowledgeEvents(data.totals) : null;
   });
   const cycleEventsFailed = computed(
     () => Boolean(timelineQuery.error.value) || timelineQuery.data.value?.outcome === "skipped",

@@ -31,7 +31,6 @@ const open = defineModel<boolean>("open", { required: true });
 const paletteStore = useCommandPaletteStore();
 const {
   sessions,
-  sessionsSkipped,
   sessionsFailed,
   knowledge,
   knowledgeSkipped,
@@ -66,13 +65,17 @@ const pagesPending = computed(() => !remotePending.value && remoteReady.value &&
 const notices = computed(() => {
   if (!remoteReady.value) return [];
   const failed = (source: string) => t("palette.sourceFailed", { source });
-  const skipped = (source: string, count: number) =>
-    t("palette.sourceNotice", { source, notice: t("common.searchSkippedRecords", { count }) });
   return [
     ...(sessionsFailed.value ? [failed("Session")] : []),
-    ...(sessionsSkipped.value ? [skipped("Session", sessionsSkipped.value)] : []),
     ...(knowledgeFailed.value ? [failed("Knowledge")] : []),
-    ...(knowledgeSkipped.value ? [skipped("Knowledge", knowledgeSkipped.value)] : []),
+    ...(knowledgeSkipped.value
+      ? [
+          t("palette.sourceNotice", {
+            source: "Knowledge",
+            notice: t("common.searchSkippedRecords", { count: knowledgeSkipped.value }),
+          }),
+        ]
+      : []),
     ...(knowledgePagesFailed.value ? [failed(t("common.knowledgePages"))] : []),
     ...(knowledgePagesPartial.value ? [t("palette.knowledgePagesPartial")] : []),
   ];

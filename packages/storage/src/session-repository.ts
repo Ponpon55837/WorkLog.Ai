@@ -42,7 +42,7 @@ import {
 } from "./query/keyset.js";
 import { refusal } from "./policy-helper.js";
 import type { SessionTextMatches, SessionTextQuery } from "./session-text-matches.js";
-import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { withWords, type SearchedText, type SessionConditions } from "./session-text-predicate.js";
 import { indexedTextMatches, sessionTextMatches } from "./session-text-search.js";
 import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
@@ -583,19 +583,7 @@ export class SessionRepository {
     const countedInIndex = !filter.tests || usesOnly(options, COMPLETION_INDEX_FILTERS);
     // Any other total reads every row of the scope, so the same pass gives the page.
     if (!countedInIndex || filter.terms.length > 0) {
-      const { value, scan } = runListSearchScan(
-        this.db,
-        1,
-        () => this.listMatchesPage(options, filter),
-        SESSION_SEARCH_ROW_BYTES,
-      );
-      const truncated = listSearchOverBoundWarning(scan);
-      const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
-      return {
-        ...value,
-        ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-        ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
-      };
+      return { ...this.listMatchesPage(options, filter), ...(warnings.length > 0 ? { warnings } : {}) };
     }
     const totalRow = this.db
       .prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(filter.clauses)}`)
@@ -664,23 +652,15 @@ export class SessionRepository {
     filter: SessionFilter,
   ): AdjacentSessionsResult {
     const { warnings } = filter;
-    const { value: row, scan } = runListSearchScan(
-      this.db,
-      1,
-      () => this.matches(options, filter).place(current),
-      SESSION_SEARCH_ROW_BYTES,
-    );
+    const row = this.matches(options, filter).place(current);
     if (!row) return { outcome: "not_found" };
-    const truncated = listSearchOverBoundWarning(scan);
-    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "adjacent",
       previousId: row.previous_id,
       nextId: row.next_id,
       position: row.position,
       total: row.total,
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-      ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
 
@@ -986,17 +966,22 @@ export class SessionRepository {
     return { from, filter: this.buildFilter(options, { tracked: options.query ? "row" : tracked }) };
   }
 
-  /** The Sessions that meet the filter and hold its words, when every one of them has to be found. */
+  /** The Sessions that meet the filter and hold its words, when every one of them has to be found, whatever its size. */
   private matches(options: SessionListOptions, filter: SessionFilter): SessionTextMatches {
-    return sessionTextMatches(this.db, this.textQuery(options, filter));
+    return sessionTextMatches(this.db, this.textQuery(options, filter, "every"));
   }
 
-  private textQuery(options: SessionListOptions, filter: SessionFilter): SessionTextQuery {
+  private textQuery(
+    options: SessionListOptions,
+    filter: SessionFilter,
+    searched: SearchedText = "capped",
+  ): SessionTextQuery {
     return {
       words: filter.terms,
       source: countSource(options).from,
       sourceIsNarrow: options.commitSha !== undefined,
       completed: filter.completed,
+      searched,
       filter,
     };
   }

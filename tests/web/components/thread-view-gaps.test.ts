@@ -40,7 +40,6 @@ async function line(row: ThreadRow, owed: ThreadOwedThing[]): Promise<string> {
     owed,
     noted: new Map(),
     latestId: "s1",
-    atLeast: false,
     selectedId: "",
   };
   return renderToString(createSSRApp({ render: () => h(ThreadView, props) }));

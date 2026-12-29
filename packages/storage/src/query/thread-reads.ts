@@ -1,9 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionVerificationFilter } from "@work-intelligence/core";
-import { throughIndex } from "../database-schema.js";
-import { rebound } from "../prepared-statements.js";
 import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
-import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
+import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
 export interface ThreadSessionRow {
@@ -33,35 +31,13 @@ export interface ThreadMemberFacts {
 const SESSION_ROW_SQL = `s.id, s.walk_seq, s.title, s.completed_at, s.voided_at, s.project_id,
   ${PROJECT_COLUMN_SQL("s", "name")} AS project_name, ${PROJECT_COLUMN_SQL("s", "status")} AS project_status`;
 
-export function readThreadSession(db: DatabaseSync, sessionId: string): ThreadSessionRow | undefined {
-  return db
-    .prepare(`SELECT ${SESSION_ROW_SQL} FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`)
-    .get(sessionId) as ThreadSessionRow | undefined;
-}
-
-export function readTrackedProjectIds(db: DatabaseSync, projectId: string | undefined): string[] {
-  const rows = db
-    .prepare(projectId === undefined ? TRACKED_PROJECT_IDS_SQL : `${TRACKED_PROJECT_IDS_SQL} AND p.id = ?`)
-    .all(...(projectId === undefined ? [] : [projectId])) as Array<{ id: string }>;
-  return rows.map((row) => row.id);
-}
-
-/**
- * One project's Sessions newest completion first, after the cursor: `bounds` are the keyset's conditions. Voided ones
- * are walked too, so the caller's meter counts every row the index hands over.
- */
-export function walkThreadSessions(
+export function readThreadSessions(
   db: DatabaseSync,
-  projectId: string,
-  bounds: { sql: string; parameters: readonly (string | number)[] },
-): Iterator<ThreadSessionRow> {
+  sessionIds: readonly string[],
+): IterableIterator<ThreadSessionRow> {
   return db
-    .prepare(
-      `SELECT ${SESSION_ROW_SQL} FROM ${throughIndex("idx_sessions_project_completed_walk", "s")}
-       WHERE s.project_id = ${rebound()} ${bounds.sql}
-       ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-    )
-    .iterate(projectId, ...bounds.parameters) as Iterator<ThreadSessionRow>;
+    .prepare(`SELECT ${SESSION_ROW_SQL} FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
+    .iterate(idListJson(sessionIds)) as IterableIterator<ThreadSessionRow>;
 }
 
 function grouped(

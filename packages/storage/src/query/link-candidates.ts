@@ -183,13 +183,26 @@ export const CONTINUATIONS_READ = rangesSql([[1, "continues"]]);
 
 /**
  * Every live `continues` link `endpoint` made (`parents`) or received (`children`), in `walk_seq` order, for a walk that
- * reads many Sessions: each statement is prepared once, and a stream is closed before the next of its kind is opened.
+ * reads many Sessions: each statement is prepared once.
  */
 export function continuationReader(
   db: DatabaseSync,
-): (read: "parents" | "children", endpoint: string) => Iterator<LinkCandidate> {
+): (read: "parents" | "children", endpoint: string) => LinkCandidate[] {
   const statements = { parents: db.prepare(LINK_READS.parents), children: db.prepare(CONTINUATIONS_READ) };
-  return (read, endpoint) => statements[read].iterate(endpoint, 0) as Iterator<LinkCandidate>;
+  return (read, endpoint) => [...(statements[read].iterate(endpoint, 0) as IterableIterator<LinkCandidate>)];
+}
+
+/**
+ * Every live `continues` link, in `walk_seq` order. NOT INDEXED on purpose: the whole table is wanted, and an index
+ * would add a lookup of the row for each link.
+ */
+export function readContinuations(db: DatabaseSync): Array<{ session_id: string; related_session_id: string }> {
+  return db
+    .prepare(
+      `SELECT l.session_id, l.related_session_id FROM session_links l NOT INDEXED
+       WHERE l.relation = 'continues' AND ${LIVE_LINK_SQL("l")} ORDER BY l.walk_seq`,
+    )
+    .all() as Array<{ session_id: string; related_session_id: string }>;
 }
 
 /**

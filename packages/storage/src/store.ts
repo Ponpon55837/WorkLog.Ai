@@ -406,7 +406,7 @@ import { SessionDecisionService } from "./session-decision-service.js";
 import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
-import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
+import { readSessionVoidImpact } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
@@ -2342,7 +2342,7 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.setSessionVoid(input);
   }
 
-  public getSessionVoidImpact(sessionId: string, budget?: VoidImpactBudget): SessionVoidImpactResult {
+  public getSessionVoidImpact(sessionId: string): SessionVoidImpactResult {
     const reports = new ReportPresentationService(this.db, (id, current) =>
       this.reportSynthesis.getReportSummaryById(id, current),
     );
@@ -2355,7 +2355,6 @@ export class WorkIntelligenceStore {
         reportBase: (id, current) => reports.base(id, current),
       },
       sessionId,
-      budget,
     );
   }
 

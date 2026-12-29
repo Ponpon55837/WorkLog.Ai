@@ -7,6 +7,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { invalidateActiveQueries } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
+import { timelineEntryTotal } from "../../../apps/web/src/utils/timeline-entries.js";
 
 const TIMELINE = "/api/insights/timeline";
 let harness: ReturnType<typeof createStoreHarness>;
@@ -23,6 +24,7 @@ function page(
   sessions: ReturnType<typeof session>[],
   next: string | undefined,
   links: { sessionId: string; relatedSessionId: string; relation: string }[] = [],
+  total = 2,
 ) {
   return {
     outcome: "timeline",
@@ -34,6 +36,11 @@ function page(
     links,
     completeness: next ? { state: "partial", reason: "candidate_limit", nextCursor: next } : { state: "complete" },
     truncated: Boolean(next),
+    totals: {
+      days: [{ date: "2031-03-01", sessions: total }],
+      completedAfterRange: { sessions: 0 },
+      knowledgeEvents: {},
+    },
   };
 }
 
@@ -64,6 +71,20 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers();
   await harness.cleanup();
+});
+
+describe("the total of the period", () => {
+  it("is the period's from the first page on, and the newest page's once another is read", async () => {
+    pages({
+      first: page([session("a", "2031-03-19T00:00:00.000Z")], "c2", [], 3),
+      // A Session was recorded between the two reads: the second page's snapshot counts it.
+      c2: page([session("b", "2031-03-18T00:00:00.000Z")], "c3", [], 4),
+    });
+    const store = await openTimeline();
+    expect(timelineEntryTotal(store.timeline!.totals)).toBe(3);
+    await store.loadMoreTimeline();
+    expect(timelineEntryTotal(store.timeline!.totals)).toBe(4);
+  });
 });
 
 describe("B10: one action is one request", () => {

@@ -11,11 +11,13 @@ import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
 import { useTodayStore } from "../../stores/today";
 import { formatClock, formatDate, localDate } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
+import { listPosition } from "../../utils/list-position";
 import { verificationVisual } from "../../utils/status";
 import {
   knowledgeEventIcons,
   knowledgeEventLabels,
   timelineDayGroups,
+  timelineEntryTotal,
   type TimelineEntry,
   type TimelineView,
 } from "../../utils/timeline-entries";
@@ -84,11 +86,9 @@ const selected = computed(() => entries.value.find((entry) => entry.key === chos
 const selectedDate = computed(() => unreadDate.value || (selected.value ? timelineDate(selected.value.at) : ""));
 const selectedGroup = computed(() => groups.value.find((group) => group.date === selectedDate.value));
 const position = computed(() => entries.value.findIndex((entry) => entry.key === selected.value?.key));
-const positionText = computed(() => {
-  if (position.value < 0) return "";
-  const counted = { index: position.value + 1, total: entries.value.length };
-  return timelineHasMore.value ? t("threads.positionAtLeast", counted) : t("attention.position", counted);
-});
+const positionText = computed(() =>
+  listPosition(position.value + 1, timeline.value ? timelineEntryTotal(timeline.value.totals) : undefined),
+);
 const scopeName = computed(
   () => projects.value.find((project) => project.id === graphProjectId.value)?.name ?? t("common.allProjects"),
 );

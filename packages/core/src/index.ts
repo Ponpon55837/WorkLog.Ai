@@ -866,7 +866,7 @@ export interface ThreadOwedThing extends ThreadSessionRef {
   text: string;
 }
 
-/** Counts of a thread; with `atLeast` it was longer than one request reads, and every count is a lower bound. */
+/** A thread with its counts, over all its members. */
 export interface ThreadSummary {
   startSessionId: string;
   startTitle: string;
@@ -880,11 +880,11 @@ export interface ThreadSummary {
   sessionCount: number;
   voidedCount: number;
   owedCount: number;
-  atLeast: boolean;
 }
 
 export type ThreadListResult =
-  ({ outcome: "threads_page" } & Page<ThreadSummary>) | { outcome: "invalid_cursor"; reason: string };
+  /** `total`: every thread of the filter, in the snapshot of this page. */
+  ({ outcome: "threads_page"; total: number } & Page<ThreadSummary>) | { outcome: "invalid_cursor"; reason: string };
 
 export type ThreadResult =
   | {
@@ -898,12 +898,12 @@ export type ThreadResult =
   | { outcome: "not_found"; sessionId: string };
 
 export type ThreadOwedPageResult =
-  | ({ outcome: "thread_owed_page"; sessionId: string; total: number; atLeast: boolean } & Page<ThreadOwedThing>)
+  | ({ outcome: "thread_owed_page"; sessionId: string; total: number } & Page<ThreadOwedThing>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
 export type ThreadSegmentPageResult =
-  | ({ outcome: "thread_segment_page"; sessionId: string; atLeast: boolean } & Page<ThreadMember>)
+  | ({ outcome: "thread_segment_page"; sessionId: string } & Page<ThreadMember>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
@@ -1021,14 +1021,14 @@ export interface VoidImpactReport {
 
 /**
  * What cites a Session that can be voided: the answer of the void itself when it would be refused or change nothing.
- * Each list holds at most 50 items; `total` and `count` hold them all, and a `partial` count is a lower bound.
+ * Each list holds at most 50 items; `total` and `count` hold them all.
  */
 export type SessionVoidImpactResult =
   | {
       outcome: "session_void_impact";
       sessionId: string;
       pages: { items: VoidImpactPage[]; total: number };
-      reports: { items: VoidImpactReport[]; count: number; completeness: ScanCompleteness };
+      reports: { items: VoidImpactReport[]; count: number };
     }
   | SetSessionVoidResult;
 
@@ -1408,12 +1408,11 @@ export interface SessionListResult {
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
   warnings?: string[];
-  searchSkippedRecords?: number;
 }
 
 /**
  * Where one Session stands in a filtered Sessions list, in the list's order across all its pages: `position` is 1 for
- * the first row. With `searchSkippedRecords` a text search left records out, so `position` and `total` are lower bounds.
+ * the first row.
  */
 export interface AdjacentSessions {
   outcome: "adjacent";
@@ -1422,7 +1421,6 @@ export interface AdjacentSessions {
   position: number;
   total: number;
   warnings?: string[];
-  searchSkippedRecords?: number;
 }
 
 /** `not_found`: no such Session, or the filter does not list it. */
@@ -5016,8 +5014,8 @@ export type TimelineResult =
        */
       links: TimelineLink[];
       completeness: Completeness;
-      /** Only on the first page (no cursor); later pages carry only their rows. */
-      totals?: TimelineTotals;
+      /** Of every page, in the snapshot of its rows. */
+      totals: TimelineTotals;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedContextResult

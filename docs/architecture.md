@@ -75,7 +75,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 | 路徑 | 呼叫端上限 | 儲存端上限 | 計費與停止訊號 |
 | --- | --- | --- | --- |
-| Knowledge／Session 列表 `q`（REST 列表、`work_search_knowledge` 嚴格搜尋與其他狀態計數、`work_list_sessions`） | 8 詞 × 200 字元 | 每筆被搜尋欄位最多 256 KiB（Knowledge）／4 MiB（Session），高於寫入上限允許的最大列 | `instr()` 取代 `LIKE`，每詞每位元組成本固定；總量隨筆數線性。超過單筆上限的列不讀，`warnings` 與 `searchSkippedRecords`（Web 列表顯示提示） |
+| Knowledge／Session 列表 `q`（REST 列表、`work_search_knowledge` 嚴格搜尋與其他狀態計數、`work_list_sessions`） | 8 詞 × 200 字元 | 每筆被搜尋欄位最多 256 KiB（Knowledge）／4 MiB（Session），高於寫入上限允許的最大列 | `instr()` 取代 `LIKE`，每詞每位元組成本固定；總量隨筆數線性。超過單筆上限的列不讀，`warnings` 與 `searchSkippedRecords`（Web 的知識列表顯示提示）。例外：REST 的 Session 分頁清單與前後筆帶總數，每一列都讀（`session-text-predicate.ts` 的 `SearchedText`） |
 | `work_recall`／`work_get_context` 路徑、寬鬆搜尋的路徑詞（`search_paths`） | 20 個 × 1,000 字元（寬鬆搜尋 5 個） | 每筆儲存路徑最多 4 KiB | `instr()`；超過的路徑不比對，recall 與寬鬆搜尋的 `completeness`（`search.pathRowBytes`；1.8.0 起 recall 不再另帶 `warnings`） |
 | `appliesTo` 比對（寬鬆搜尋、檔案歷史、`knowledgeToReview` 第一階段） | 20 路徑 × 1,000 字元 | 只讀與查詢路徑有共同鍵的 Knowledge（`knowledge_applies`，見下），不限筆數；讀入的項目不論筆數、長度、萬用字元數都比對 | 每個字元操作計費，20M 單位加上每一列一般成本的 3 倍；JSON 解析 4 單位／字元；`completeness`（`session_paths` 未追平為 `pending`，預算用完為 `knowledge.appliesTo.match`）／`knowledgeToReviewTruncated` |
 | `knowledgeToReview` 第二階段（讓它開始可能過時的那次 Session） | 本次 changed files | 只讀 `knowledge_waiting` 裡最近改動正是這次 Session、而且之前沒有其他改動的 Knowledge（以索引取得） | 每筆只與本次 changed files 比對；完全相符的滿 3 筆就停止讀取。比對共用一份 20M 單位的預算；預算用完或路徑投影未追平時回 `knowledgeToReviewTruncated` |
@@ -111,8 +111,6 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `outstanding.changedFiles` | `applies-to-match.ts` `MAX_STORED_CHANGED_FILES_JSON_BYTES` | 1,200,602 | completeness | 否 | 保留 |
 | `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 4，階段 1 加標記 |
 | `sessions.list.tests` | `session-repository.ts` `SESSION_EXAMINE_LIMIT` | 2,000 | 精確 | 是 | 保留 |
-| `thread.walk` | `query/link-candidates.ts` `LINK_CANDIDATE_METER` | 2,000 | completeness | 否 | 保留 |
-| `voidImpact.reports` | `void-impact.ts` `VOID_IMPACT_ROW_BYTES_BUDGET` | 104,857,600 / 40,000 | completeness | 否 | 保留 |
 | `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |

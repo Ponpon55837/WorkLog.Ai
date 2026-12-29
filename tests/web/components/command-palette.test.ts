@@ -454,11 +454,11 @@ describe("what is said when a source could not search everything", () => {
     expect((await searched()).status()).toEqual([sourceFailed(source)]);
   });
 
-  it.each(SOURCES)("names %s when it left records out", async (source, path, outcome) => {
+  it("names Knowledge when it left records out", async () => {
     none();
-    instead.set(path, () => found(outcome, [], { searchSkippedRecords: 1 }));
+    instead.set("/api/knowledge", () => found("knowledge", [], { searchSkippedRecords: 1 }));
     const notice = t("common.searchSkippedRecords", { count: 1 });
-    expect((await searched()).status()).toEqual([t("palette.sourceNotice", { source, notice })]);
+    expect((await searched()).status()).toEqual([t("palette.sourceNotice", { source: "Knowledge", notice })]);
   });
 
   it("keeps what one source found when the other failed", async () => {

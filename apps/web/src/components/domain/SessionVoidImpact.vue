@@ -14,8 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ navigate: [] }>();
 
-const partial = computed(() => props.impact?.reports.completeness.state === "partial");
-const uncited = computed(() => !partial.value && props.impact?.pages.total === 0 && props.impact.reports.count === 0);
+const uncited = computed(() => props.impact?.pages.total === 0 && props.impact.reports.count === 0);
 const listed = computed(() => (props.impact?.pages.items.length ?? 0) + (props.impact?.reports.items.length ?? 0));
 const truncated = computed(() => {
   const impact = props.impact;
@@ -49,7 +48,7 @@ function reportLocation(report: VoidImpactReport) {
     <template v-else>
       <p class="void-impact__line">
         {{
-          t(partial ? "session.voidImpactSummaryAtLeast" : "session.voidImpactSummary", {
+          t("session.voidImpactSummary", {
             pages: impact.pages.total,
             reports: impact.reports.count,
           })

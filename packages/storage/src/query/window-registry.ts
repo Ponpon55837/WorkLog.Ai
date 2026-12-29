@@ -102,29 +102,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "A page of the Sessions list by cursor examines at most that many when a filter tests each row (verification, in progress, start or update day, or words the text index does not answer), so it can be short, even empty (#659).",
   },
   {
-    id: "thread.walk",
-    file: "packages/storage/src/query/link-candidates.ts",
-    constant: "LINK_CANDIDATE_METER",
-    limit: 2000,
-    signal: "completeness",
-    resumable: false,
-    removedIn: "kept",
-    reason:
-      "One request follows at most that many links of one thread. A longer thread is answered with `atLeast` and, on its item lists, a partial `work_budget` completeness.",
-  },
-  {
-    id: "voidImpact.reports",
-    file: "packages/storage/src/void-impact.ts",
-    constant: "VOID_IMPACT_ROW_BYTES_BUDGET",
-    limit: 104_857_600,
-    also: [{ constant: "VOID_IMPACT_SOURCE_BUDGET", limit: 40_000 }],
-    signal: "completeness",
-    resumable: false,
-    removedIn: "kept",
-    reason:
-      "The preview before a Session void reads every report of the project; past either budget it answers a lower bound with `work_budget` (#571). It never blocks the void.",
-  },
-  {
     id: "knowledge.breadth",
     file: "packages/storage/src/knowledge-breadth.ts",
     constant: "BREADTH_SCAN_LIMIT",

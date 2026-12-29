@@ -121,7 +121,7 @@ type Neighbours = "other-project" | "other-project-paused" | "after-range" | "ol
  * A newest hub linked over all four link ranges to `size` Sessions the page passes over: in another project (the
  * query scoped to the hub's), in a paused project, completed after the range, or older than the hub (their rows, not
  * the hub's). With `eligibleLast`, the hub's last link is a row under it. A newer `top` Session alone on a page of
- * limit 1 gives the cursor page, which reads no totals: the first page's totals cover the whole range.
+ * limit 1 gives the cursor page.
  */
 function inflated(neighbours: Neighbours, size: number, eligibleLast: boolean) {
   const { f, project, other, add, link } = sessions(40);
@@ -136,7 +136,7 @@ function inflated(neighbours: Neighbours, size: number, eligibleLast: boolean) {
       neighbours === "after-range"
         ? "2031-04-05T00:00:00.000Z"
         : neighbours === "older"
-          ? minute(100 + index)
+          ? minute(100 + Math.floor(index / 10)) // the same days at every size: the totals answer one row per day
           : minute(30_000);
     add({
       id,

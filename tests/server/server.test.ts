@@ -2215,7 +2215,7 @@ describe("Work Intelligence REST API", () => {
       completedAt: "2026-09-03T12:00:00.000Z",
     });
     const range = `projectId=${project.id}&from=2026-09-01&to=2026-09-30&timeZone=UTC`;
-    const first = await requestJson<{ completeness: { nextCursor?: string } }>(
+    const first = await requestJson<{ completeness: { nextCursor?: string }; totals: object }>(
       baseUrl,
       `/api/insights/timeline?${range}&limit=1`,
     );
@@ -2237,7 +2237,7 @@ describe("Work Intelligence REST API", () => {
       completeness: { state: "complete" },
     });
     expect(first.body).not.toHaveProperty("truncated");
-    expect(second.body).not.toHaveProperty("totals");
+    expect(second.body).toMatchObject({ totals: first.body.totals });
     const otherRange = await requestJson(
       baseUrl,
       `/api/insights/timeline?projectId=${project.id}&from=2026-09-02&to=2026-09-30&cursor=${cursor}`,

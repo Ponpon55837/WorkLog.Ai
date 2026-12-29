@@ -219,8 +219,8 @@ describe("Sessions list search", () => {
       if (result.outcome !== "finalized") throw new Error("Could not finalize.");
     }
     const scans = probe();
-    const result = store.listSessionsPage({ query: NEAR_MISS_QUERY, trackedOnly: true });
-    expect(result).toMatchObject({ items: [], pageInfo: { total: 0 } });
+    const result = store.listSessionsByCursor({ query: NEAR_MISS_QUERY, trackedOnly: true }, { limit: 10 });
+    expect(result).toMatchObject({ items: [], completeness: { state: "complete" } });
     const stored = db
       .prepare(
         `SELECT COUNT(*) AS rows, SUM(octet_length(title) + octet_length(summary) + octet_length(work_summary_json)
@@ -233,7 +233,7 @@ describe("Sessions list search", () => {
     expect(scan!.charged).toBe(stored.bytes + stored.rows);
 
     probe(1_000);
-    expect(store.listSessionsPage({ query: "a", trackedOnly: true })).toMatchObject({
+    expect(store.listSessionsByCursor({ query: "a", trackedOnly: true }, { limit: 10 })).toMatchObject({
       items: [],
       warnings: [expect.stringContaining("3 records are longer than")],
     });
@@ -257,11 +257,11 @@ describe("Sessions list search, row checks", () => {
     });
     if (events.outcome !== "finalized") throw new Error("Could not finalize.");
     const scans = probe();
-    const result = store.listSessionsPage({ query: "synthetic lease token", trackedOnly: true });
-    expect(result).toMatchObject({ items: [{ title: "Synthetic other" }], pageInfo: { total: 1 } });
+    const result = store.listSessionsByCursor({ query: "synthetic lease token", trackedOnly: true }, { limit: 10 });
+    expect(result).toMatchObject({ items: [{ title: "Synthetic other" }], completeness: { state: "complete" } });
     expect(scans.scans[0]).toMatchObject({ rowsMeasured: 2, rowsCharged: 2, overBound: 0 });
     const columnsOnly = probe();
-    store.listSessionsPage({ query: "synthetic change", trackedOnly: true });
+    store.listSessionsByCursor({ query: "synthetic change", trackedOnly: true }, { limit: 10 });
     expect(columnsOnly.scans[0]).toMatchObject({ rowsMeasured: 0, rowsCharged: 2 });
   });
 
@@ -283,11 +283,20 @@ describe("Sessions list search, row checks", () => {
     db.prepare("UPDATE work_events SET summary = 'needle' WHERE session_id = ?").run(kept.id);
     probe(2_000);
     const result = store.listSessionsPage({ query: "synthetic needle", trackedOnly: true });
-    expect(result).toMatchObject({ items: [{ id: kept.id }], searchSkippedRecords: 1 });
-    expect(result.warnings).toEqual([expect.stringContaining("1 record is longer than")]);
+    // The App's list and place count every record, whatever its size; only the Agent's page is capped.
+    expect(result).toMatchObject({ items: [{ id: large.session.id }, { id: kept.id }], pageInfo: { total: 2 } });
+    expect(result.warnings).toBeUndefined();
+    expect(store.getAdjacentSessions({ sessionId: kept.id, query: "synthetic needle", trackedOnly: true })).toEqual({
+      outcome: "adjacent",
+      previousId: large.session.id,
+      nextId: null,
+      position: 2,
+      total: 2,
+    });
     const byCursor = store.listSessionsByCursor({ query: "synthetic needle", trackedOnly: true }, { limit: 10 });
     expect(byCursor).toMatchObject({
       items: [{ id: kept.id }],
+      warnings: [expect.stringContaining("1 record is longer than")],
       searchSkippedRecords: 1,
       completeness: {
         state: "partial",
