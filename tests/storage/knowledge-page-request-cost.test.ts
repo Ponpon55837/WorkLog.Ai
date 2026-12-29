@@ -103,6 +103,9 @@ describe("a page with very many waiting update requests", () => {
     const many = list();
 
     expect(few.reads.length).toBeGreaterThan(0);
+    const lookups = many.reads.flatMap(({ plan }) => plan.split("\n").filter((step) => step.includes("SEARCH q ")));
+    expect(lookups.length).toBeGreaterThan(0);
+    expect(lookups.filter((step) => !step.includes("USING COVERING INDEX"))).toEqual([]);
     expect(many.reads.map(({ rows }) => rows)).toEqual(few.reads.map(({ rows }) => rows));
     if (few.reads[0]!.vmSteps !== undefined) {
       const steps = (of: typeof few) => of.reads.reduce((sum, { vmSteps }) => sum + vmSteps!, 0);

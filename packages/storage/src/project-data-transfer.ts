@@ -1131,8 +1131,23 @@ function shownVersion(page: ProjectDataRow, versions: readonly PageVersionEntry[
 const inOrder = (shown: PageVersionEntry | undefined, versions: readonly PageVersionEntry[]): boolean =>
   versions.length === 0 || (shown !== undefined && latestFirst(versions)[0]?.id === shown.id);
 
-const pageOrderUnknown = (where: string): string =>
-  `${where}顯示的正文不是該台版本歷史中時間最晚的一版，無法判斷哪一份正文較新，正文與歷史都沒有改。請核對兩台的正文，在${where}把要保留的內容存一次，再匯入。`;
+/** Why the import cannot tell which text of a page is newer; `where` shows a text that its own history has gone past. */
+const PAGE_ORDER_UNKNOWN = {
+  "zh-TW": {
+    here: "這台",
+    there: "另一台",
+    both: "這台與另一台",
+    reason: (where: string) =>
+      `${where}顯示的正文不是該台版本歷史中時間最晚的一版，無法判斷哪一份正文較新，正文與歷史都沒有改。請核對兩台的正文，在${where}把要保留的內容存一次，再匯入。`,
+  },
+  "en-US": {
+    here: "this computer",
+    there: "the other computer",
+    both: "this computer and the other one",
+    reason: (where: string) =>
+      `The text shown on ${where} is not the latest version in the history there, so it cannot be told which text is newer; neither the text nor the history was changed. Compare the texts of both computers, save the one to keep on ${where}, and import again.`,
+  },
+};
 
 interface PageOrder {
   here?: PageVersionEntry | undefined;
@@ -1154,12 +1169,14 @@ function orderOfPage({ local, file }: PageHistory, current: ProjectDataRow, impo
   const later = here && theirs && byCreation(here, theirs) < 0 ? theirs : (here ?? theirs);
   if (pageText(String(current.sections_json)) === pageText(String(imported.sections_json)))
     return { here, theirs, current: later };
-  const astray = [inOrder(here, local) ? "" : "這台", inOrder(theirs, file) ? "" : "另一台"].filter(Boolean);
+  const [hereInOrder, theirsInOrder] = [inOrder(here, local), inOrder(theirs, file)];
   // A page never written has nothing to lose.
-  if (astray.length === 0 || (local.length === 0 && theirs)) return { here, theirs, current: later };
+  if ((hereInOrder && theirsInOrder) || (local.length === 0 && theirs)) return { here, theirs, current: later };
   const held = new Set(local.map(({ id }) => id));
   if (here && file.every(({ id }) => held.has(id) && id !== here.id)) return { here, theirs, current: here };
-  return { here, theirs, unknown: pageOrderUnknown(astray.join("與")) };
+  const texts = PAGE_ORDER_UNKNOWN["zh-TW"];
+  const where = hereInOrder ? texts.there : theirsInOrder ? texts.here : texts.both;
+  return { here, theirs, unknown: texts.reason(where) };
 }
 
 function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDataValue | undefined): boolean {
