@@ -344,7 +344,7 @@ describe.each(IMPORT_PATHS)("update requests of two computers, %s", (path) => {
     for (const [state, enter] of Object.entries(states)) {
       enter();
       expect([state, a.pending(), listed(a)]).toEqual([state, [second], waiting]);
-      expect(a.read().page.updateRequests?.map(({ id }) => id)).toEqual([second]);
+      expect(a.read().page).toMatchObject({ updateRequests: [{ id: second }] });
     }
 
     const before = a.file();
