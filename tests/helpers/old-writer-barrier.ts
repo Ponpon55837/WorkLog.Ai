@@ -105,7 +105,10 @@ export class BarrierSandbox {
 
   public constructor() {
     mkdirSync(this.projectRoot, { recursive: true });
-    mkdirSync(join(this.root, "home"), { recursive: true });
+    const configDirectory = join(this.root, "home", ".work-intelligence");
+    mkdirSync(configDirectory, { recursive: true });
+    // The assertions read 繁體中文 text; LC_ALL would not say so on Windows, where Intl follows the system.
+    writeFileSync(join(configDirectory, "display-language.json"), '{"language":"zh-TW"}\n');
     this.tsconfigPath = writeTsconfig(this.root);
   }
 

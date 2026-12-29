@@ -26,6 +26,11 @@ describe("an error in each language", () => {
     expect([error.describe("zh-TW"), error.describe("en-US")]).toEqual(["SQLITE_ERROR", "SQLITE_ERROR"]);
   });
 
+  it("hands its sentence whole to another error that says the same", () => {
+    expect(new LanguageError(new LanguageError(TEXT).text).describe("en-US")).toBe("No boat was found.");
+    expect(new LanguageError("SQLITE_ERROR").text).toBe("SQLITE_ERROR");
+  });
+
   it("describes any other failure by its own message", () => {
     expect(describeError(new Error("fog"), "en-US")).toBe("fog");
     expect(describeError("fog", "zh-TW")).toBe("fog");
