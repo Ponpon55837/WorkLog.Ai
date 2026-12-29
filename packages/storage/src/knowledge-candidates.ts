@@ -50,6 +50,7 @@ import {
   requestStatuses,
 } from "@work-intelligence/core";
 import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
+import { storableAppliesTo } from "./applies-to-match.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { readCandidatePage } from "./knowledge-candidate-pages.js";
@@ -293,7 +294,7 @@ function candidateFingerprint(candidate: {
 }
 
 function sanitizeCandidate(candidate: KnowledgeCandidateInput) {
-  return redactFields({
+  const { value, redactions } = redactFields({
     ...candidate,
     title: candidate.title.trim(),
     body: candidate.body.trim(),
@@ -302,6 +303,7 @@ function sanitizeCandidate(candidate: KnowledgeCandidateInput) {
     appliesTo: cleanList(candidate.appliesTo),
     rationale: candidate.rationale.trim(),
   });
+  return { value: { ...value, appliesTo: storableAppliesTo(value.appliesTo) }, redactions };
 }
 
 /** |stored| + |skipped| = |sent|. */

@@ -242,8 +242,6 @@ function excessIssue(
  * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
  * stores. Together: every row an import stores exports and imports again as the same row.
  *
- * Open (tests/redesign/open): write-side appliesTo (V2).
- *
  * @internal test-only (the import paths call it through `importedRow`)
  */
 export function storedRowIssue(

@@ -40,6 +40,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
+import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
@@ -452,13 +453,14 @@ type SanitizedKnowledge = ReturnType<typeof sanitizedKnowledge>;
 
 /** The content of a record request, cleaned and masked as it is stored. */
 function sanitizedKnowledge(input: RecordKnowledgeInput) {
-  return redactFields({
+  const { value, redactions } = redactFields({
     title: input.title.trim(),
     body: input.body.trim(),
     tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
     references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
     appliesTo: cleanList(input.appliesTo),
   });
+  return { value: { ...value, appliesTo: storableAppliesTo(value.appliesTo) }, redactions };
 }
 
 /** The fields an edit can change, as an audit names them. */
@@ -495,7 +497,7 @@ function editedKnowledge(
     references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : before.references,
     status: input.status ?? current.status,
     updatedAt,
-    appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : before.appliesTo,
+    appliesTo: input.appliesTo ? storableAppliesTo(inputSanitized.value.appliesTo ?? []) : before.appliesTo,
   };
   return { next, before, redactions };
 }
@@ -989,7 +991,7 @@ export class KnowledgeService {
         value.body,
         value.tags,
         value.references,
-        value.appliesTo,
+        storableAppliesTo(value.appliesTo),
         value.supersedesId,
       ];
     };

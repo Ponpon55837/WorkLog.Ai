@@ -1,10 +1,11 @@
 // #659 mcp-a round 5, L2 (advice-p1-closeout 1.5): 40 rows of 100 globs of 4,096 characters each (the most an import
 // accepts) use up the project's staleness match budget, and the 40 ordinary Knowledge that later Sessions touched are
 // left unchecked when they come after them: in the Web list (newest first) when the large rows are newer, in the Agent
-// review (oldest first) when they are older. Phase 4 is to compute every ordinary row. Written only against calls that exist
-// on the base ref (3028c80a); synthetic data only.
+// review (oldest first) when they are older. The path projection (knowledge_waiting) reads no
+// stored list when a list or a request asks, and closes it. Written only against calls that exist on the base ref (3028c80a); synthetic data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture } from "../../helpers/repro-fixture.js";
+import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
 
 const NORMAL = 40;
 
@@ -53,6 +54,7 @@ function seeded(largeFirst: boolean) {
       changedFiles: Array.from({ length: 4 }, (_, file) => `src/m${(session * 4 + file) % NORMAL}/f${file}.ts`),
     });
   }
+  buildProjectionsIfAny(f.store);
   return { f, root, normals };
 }
 
