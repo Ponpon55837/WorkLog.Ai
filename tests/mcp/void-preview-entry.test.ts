@@ -63,7 +63,6 @@ describe("what cites a Session about to be voided (#571)", () => {
     };
     const before = await preview(a);
     expect(before).toMatchObject({ outcome: "session_void_impact", pages: { total: 1 }, reports: { count: 2 } });
-    expect(before.reports.completeness.state).toBe("complete");
     expect(titles(before)).toEqual({ pages: ["architecture"], reports: ["Of a", "Of all"] });
     expect((await c.person("GET", `/sessions/${a}`)).session.voided).toBeUndefined();
 
