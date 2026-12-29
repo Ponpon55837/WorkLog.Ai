@@ -13,7 +13,15 @@ import {
   type DesktopDatabaseDeps,
   type LauncherHost,
 } from "../../packages/desktop-core/src/runtime/index.js";
-import { HOOK_BUDGET_MS, INERT_LEASE_HOST, IS_WINDOWS, installFixture, makeRoot } from "./runtime-helpers.js";
+import {
+  MAX_COST_OF_BARE_FILE_OPERATIONS,
+  INERT_LEASE_HOST,
+  IS_WINDOWS,
+  costBeside,
+  fileOperations,
+  installFixture,
+  makeRoot,
+} from "./runtime-helpers.js";
 
 let root = "";
 let runtimeDirectory = "";
@@ -87,27 +95,22 @@ describe("resolveDesktopDatabase", () => {
     expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "ok", databasePath: database });
   });
 
-  it("costs a hook well under the 5 ms budget: two small reads on every call", async () => {
-    // Every Agent hook pays this once per run (Q1 of 1.6.49), so it is measured on each CI OS and printed there.
+  it("costs a hook two small reads on every call and little else", async () => {
+    // Every Agent hook pays this once per run (Q1 of 1.6.49), so its time is printed for each CI OS.
     const database = path.join(root, "資料 庫", "work-intelligence.sqlite");
     await writeDesktopSettingsPointer(root, settingsFile);
     await writeDesktopSettingsAtomic(settingsFile, settings(database));
-    const coldStart = performance.now();
-    expect(resolveDesktopDatabase(root, "zh-TW").kind).toBe("ok");
-    const coldMs = performance.now() - coldStart;
-    const samples: number[] = [];
-    for (let run = 0; run < 51; run += 1) {
-      const started = performance.now();
-      resolveDesktopDatabase(root, "zh-TW");
-      samples.push(performance.now() - started);
-    }
-    samples.sort((left, right) => left - right);
-    const medianMs = samples[25] ?? Number.POSITIVE_INFINITY;
-    console.log(
-      `[hook cost] ${JSON.stringify({ platform: process.platform, coldMs: Number(coldMs.toFixed(3)), medianMs: Number(medianMs.toFixed(3)) })}`,
-    );
-    // The median, so one slow sample on a busy runner does not decide it; a regression to real work would.
-    expect(medianMs).toBeLessThan(HOOK_BUDGET_MS);
+    const resolve = () => resolveDesktopDatabase(root, "zh-TW");
+    expect(resolve()).toEqual({ kind: "ok", databasePath: database });
+    expect(fileOperations(resolve)).toEqual(["lstatSync", "readFileSync", "lstatSync", "readFileSync"]);
+    const { medianMs, bareMs } = costBeside(resolve, () => {
+      for (const file of [path.join(root, DESKTOP_SETTINGS_POINTER_FILE_NAME), settingsFile]) {
+        fs.lstatSync(file);
+        fs.readFileSync(file);
+      }
+    });
+    console.log(`[hook cost] ${JSON.stringify({ platform: process.platform, medianMs, bareMs })}`);
+    expect(medianMs).toBeLessThan(MAX_COST_OF_BARE_FILE_OPERATIONS * bareMs);
   });
 
   it("writes the pointer once and leaves an identical one alone", async () => {

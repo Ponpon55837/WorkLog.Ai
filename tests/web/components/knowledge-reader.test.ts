@@ -238,3 +238,12 @@ describe("KnowledgeReader content", () => {
     expect(await shown(0)).not.toContain(t("attention.position", { index: 0, total: 3 }));
   });
 });
+
+describe("a rule with others in effect beside it", () => {
+  it("says how many and leads to the item they all replaced", async () => {
+    const html = await render({ item: item({ forkedWith: { sourceId: "old", ids: ["k2"], total: 4 } }) });
+    expect(html).toContain(t("knowledge.fork.others", { count: 4 }));
+    expect(html).toContain("&quot;knowledge&quot;:&quot;old&quot;");
+    expect(await render({ item: item() })).not.toContain("knowledge-fork-notice");
+  });
+});

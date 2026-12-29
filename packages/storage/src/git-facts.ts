@@ -1,6 +1,6 @@
 import type { FinalizedSessionResult, GitRejectionCode } from "@work-intelligence/core";
 import { isCommitPrefix, isFullOid } from "@work-intelligence/schema";
-import { isConfirmedLocation, type Standing } from "./checkout-location.js";
+import type { CheckoutFacts, Standing } from "./checkout-location.js";
 import type { Held, Holds, Stamped } from "./observation-stamp.js";
 import {
   confirmedScope,
@@ -232,6 +232,21 @@ export function nextGitFacts(held: StoredGit, sent: SentGit | undefined): Stored
 }
 
 /**
+ * Why a request that stands at `checkout` has no HEAD, once none was read there; undefined when it has nothing to say.
+ *
+ * The registered folder of a repository with other checkouts does not say which one the Agent works in. A checkout the
+ * request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another repository than
+ * `locate` named) is unreadable, which is not "nothing to say"; so is a folder that is not there any more, and a
+ * checkout whose census could not be read. A folder that is there and is no checkout has nothing to say.
+ */
+export function headOmission(
+  checkout: CheckoutFacts,
+): Exclude<NonNullable<FinalizedSessionResult["gitOmitted"]>, "backfill"> | undefined {
+  if (checkout.kind === "main" && checkout.census === "multi") return "multiple_worktrees";
+  return checkout.kind !== undefined || checkout.realRoot === undefined ? "unreadable" : undefined;
+}
+
+/**
  * What a Session holds when it passes from in progress to done, for the finalize that completes a start record and the
  * metadata update that does; one function, so the two cannot disagree:
  *
@@ -250,7 +265,6 @@ export function completionFacts(
   observe: (scope: ConfirmedScope) => Held<HeadObservation> | undefined,
 ): GitFacts {
   const { checkout } = standing;
-  const confirmed = isConfirmedLocation(checkout);
   const scope = now ? confirmedScope(standing) : undefined;
   const observed = scope ? observe(scope) : undefined;
   if (observed) return { observed };
@@ -262,16 +276,6 @@ export function completionFacts(
       },
     };
   }
-  // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
-  // repository than `locate` named) has no facts either: unreadable, which is not "nothing to say". Neither has a
-  // folder that is not there any more, nor a checkout that is not proven to be the one the record was started in; a
-  // folder that is there and is no checkout has nothing to say.
-  const omitted: NonNullable<FinalizedSessionResult["gitOmitted"]> | undefined = !now
-    ? "backfill"
-    : checkout.kind === "main" && checkout.census === "multi"
-      ? "multiple_worktrees"
-      : (checkout.kind === "main" && checkout.census === "unknown") || confirmed || checkout.realRoot === undefined
-        ? "unreadable"
-        : undefined;
+  const omitted = now ? headOmission(checkout) : "backfill";
   return omitted ? { omitted } : {};
 }

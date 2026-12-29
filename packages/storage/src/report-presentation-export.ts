@@ -1,4 +1,5 @@
 import {
+  REPORT_WORKS_TEXT,
   projectReportSummary,
   reportMarkdownText,
   type ReportPresentation,
@@ -26,7 +27,7 @@ export function reportPresentationMarkdown(
     }`,
     "",
     `${l.version}: ${text(summary.id)} · ${l.revision}: ${presentation.revision}${
-      form === "count" ? ` · ${l.workRecords(summary.sourceSessionIds.length)}` : ""
+      form === "count" ? ` · ${REPORT_WORKS_TEXT[locale].workRecords(summary.sourceSessionIds.length)}` : ""
     }`,
     "",
     text(summary.executiveSummary),

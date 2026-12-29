@@ -24,7 +24,7 @@ import {
 import {
   AGENT_REVIEW_UNCHECKED_GUIDANCE,
   WIDEST_LATER_CHANGE_PENDING,
-  type WorkIntelligenceStore,
+  type AgentStore,
 } from "@work-intelligence/storage";
 import {
   NOT_FOUND,
@@ -61,11 +61,7 @@ import {
   everyCode,
 } from "./receipt-shape.js";
 
-type Result<Method extends keyof WorkIntelligenceStore> = WorkIntelligenceStore[Method] extends (
-  ...args: never[]
-) => infer R
-  ? R
-  : never;
+type Result<Method extends keyof AgentStore> = AgentStore[Method] extends (...args: never[]) => infer R ? R : never;
 /** A range the store refuses is answered as invalid input before any receipt (`isCalendarRangeIssue`). */
 export type ReportRequestResult = Exclude<Result<"requestReportSynthesis">, CalendarRangeIssue>;
 type ReportRetryResult = Result<"retryReportSynthesisRequest">;

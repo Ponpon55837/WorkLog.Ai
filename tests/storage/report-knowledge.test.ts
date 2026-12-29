@@ -62,7 +62,7 @@ function contradict(
 }
 
 const counts = (f: Fixture, extra: Record<string, unknown> = {}) => {
-  const result = f.store.getReport({
+  const result = f.store.getReportPage({
     language: "zh-TW",
     period: "week",
     from: "2031-03-01",

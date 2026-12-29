@@ -59,6 +59,7 @@ import {
   type StalenessState,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { runAfterImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import {
   readAuditPage,
@@ -154,8 +155,6 @@ const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k", ["change_seq"])
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
 const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
-const SOURCE_VOIDED_REASON =
-  "來源 Session 已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。";
 const FORK_RULES_LIMIT = 20;
 /** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
 const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
@@ -823,7 +822,7 @@ export class KnowledgeService {
       if (sourceBlocksKnowledge(this.db, project.id, sessionId)) {
         const refused = {
           projectStatus: project.status,
-          reason: SOURCE_VOIDED_REASON,
+          reason: REASON_ZH.knowledgeSourceVoided,
           cause: "session_voided",
         } as const;
         return refusal(refused, { projectRoot: decision.canonicalRoot });
@@ -908,7 +907,7 @@ export class KnowledgeService {
     if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
       return {
         outcome: "idempotency_conflict",
-        reason: "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+        reason: REASON_ZH.knowledgeKeyTaken,
       };
     }
     return this.trustedOnceCommitted({

@@ -4,7 +4,9 @@
  */
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
+import { inEachLanguage, LanguageError } from "@work-intelligence/shared/language-error";
 import { openDatabaseConnection } from "../database-connection.js";
+import { COMMAND_STOP, COMMAND_STOP_WITH } from "../database-error-text.js";
 import { owesFileRewrite, rewriteFile } from "../file-rewrite.js";
 import { duringLongWrite } from "../long-write.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
@@ -181,16 +183,16 @@ export function rebuildProjections({
 }): ProjectionRebuildResult[] {
   const selected = projections.filter((projection) => name === undefined || projection.name === name);
   if (name !== undefined && selected.length === 0) {
-    const known = projections.map((each) => each.name).join("、") || "（無）";
-    throw new Error(`沒有名為「${name}」的投影；可用的有：${known}。`);
+    const known = projections.map((each) => each.name);
+    throw new LanguageError(inEachLanguage((language) => COMMAND_STOP_WITH.projectionUnknown[language](name, known)));
   }
   if (selected.length === 0) return [];
-  if (!existsSync(databasePath)) throw new Error("找不到已建立的資料庫；沒有重建任何投影。");
+  if (!existsSync(databasePath)) throw new LanguageError(COMMAND_STOP.projectionsMissing);
   const db = openDatabaseConnection(databasePath, { backupDirectory });
   try {
     // The gate's own message asks for a restart, which is wrong for a database older than this build.
     if (Math.max(0, ...getAppliedSchemaVersions(db)) < LATEST_SCHEMA_VERSION) {
-      throw new Error("資料庫需要先更新到本版（啟動一次 Work Intelligence 即可）；沒有重建任何投影。");
+      throw new LanguageError(COMMAND_STOP.projectionsNeedMigration);
     }
     const gate = new SchemaWriteGate(db, LATEST_SCHEMA_VERSION);
     setImmediateTransactionGate(db, () => gate.assertCompatible());
@@ -221,8 +223,7 @@ export function rebuildProjectionOn(
     }
   };
   const insist = (attempt: () => SliceResult): void => {
-    if (untilFree(attempt, REBUILD_BUSY_PAUSES) === undefined)
-      throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
+    if (untilFree(attempt, REBUILD_BUSY_PAUSES) === undefined) throw new LanguageError(COMMAND_STOP.projectionsBusy);
   };
   insist(reset);
   for (;;) {

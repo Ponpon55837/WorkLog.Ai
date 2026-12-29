@@ -97,6 +97,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactChangedFilesProvenance: 1, // new: what the request sends
     redactStoredChangedFilesProvenance: 1, // copy: normalized from what was masked above
   },
+  "void-impact.ts": { redactText: 1 }, // re-read: the title of a citing report, masked as its presentation shows it
 };
 
 it("classifies every masking call of the storage package", () => {

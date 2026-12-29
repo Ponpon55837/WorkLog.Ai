@@ -1,16 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataTable, ProjectDataValue } from "@work-intelligence/core";
 
-/** Some rows of one table: a condition on its bare column names, and the values bound to it. */
-export interface ExportRowSource {
-  table: ProjectDataTable;
+interface SqlCondition {
   where: string;
   values: ProjectDataValue[];
 }
 
+/** Some rows of one table: a condition on its bare column names, and the values bound to it. */
+export interface ExportRowSource extends SqlCondition {
+  table: ProjectDataTable;
+}
+
 /** The ids of a bound JSON list. */
 export const JSON_IDS = "(SELECT value FROM json_each(?))";
-const SESSIONS_OF_PROJECTS = `(SELECT id FROM sessions WHERE project_id IN ${JSON_IDS})`;
+const EXPORT_SESSIONS = "temp.export_sessions";
 
 /** The tables whose rows have no project of their own: each is its Session's, and a link is of both its Sessions. */
 const OF_SESSION: ReadonlySet<ProjectDataTable> = new Set([
@@ -47,26 +50,41 @@ export function isFoundBy(table: ProjectDataTable, column: string): boolean {
   return FOUND_BY[table]?.column === column;
 }
 
-function conditionOf(table: ProjectDataTable): string {
-  if (table === "projects") return `id IN ${JSON_IDS}`;
-  // `+` leaves one index lookup for each Session and none for each pair of them.
-  if (table === "session_links")
-    return `session_id IN ${SESSIONS_OF_PROJECTS} AND +related_session_id IN ${SESSIONS_OF_PROJECTS}`;
-  if (OF_SESSION.has(table)) return `session_id IN ${SESSIONS_OF_PROJECTS}`;
-  const by = FOUND_BY[table];
-  return by
-    ? `${by.column} IN (SELECT id FROM ${by.parent} WHERE project_id IN ${JSON_IDS})`
-    : `project_id IN ${JSON_IDS}`;
+/**
+ * Runs `read` with the ids of the projects' Sessions listed once, in a table of this connection. Every table of a
+ * Session, and every check of one, asks for them: S Sessions are looked up S times for one export, not S times for each
+ * statement. It must run inside a transaction: the list is of the snapshot the rows are read from, and a read that throws
+ * leaves it to the rollback.
+ */
+export function withExportSessions<T>(db: DatabaseSync, projectIds: readonly string[], read: () => T): T {
+  if (!db.isTransaction) throw new Error("The Sessions of an export are listed and read inside one transaction.");
+  db.prepare(`CREATE TEMP TABLE export_sessions AS SELECT id FROM sessions WHERE project_id IN ${JSON_IDS}`).run(
+    JSON.stringify(projectIds),
+  );
+  db.prepare("CREATE UNIQUE INDEX temp.export_sessions_id ON export_sessions (id)").run();
+  const answer = read();
+  db.prepare(`DROP TABLE ${EXPORT_SESSIONS}`).run();
+  return answer;
+}
+
+/** The ids of the table's rows that belong to the projects, as an SQL list. The Sessions' is `withExportSessions`'s. */
+export function idsOfProjects(table: ProjectDataTable, projectIds: readonly string[]): SqlCondition {
+  if (table === "sessions") return { where: `(SELECT id FROM ${EXPORT_SESSIONS})`, values: [] };
+  const { where, values } = rowsOfProjects(table, projectIds);
+  return { where: `(SELECT id FROM ${table} WHERE ${where})`, values };
 }
 
 /** The rows of `table` that belong to the projects: the one condition an export and its preview both read by. */
 export function rowsOfProjects(table: ProjectDataTable, projectIds: readonly string[]): ExportRowSource {
-  const ids = JSON.stringify(projectIds);
-  return {
-    table,
-    where: conditionOf(table),
-    values: table === "session_links" ? [ids, ids] : [ids],
-  };
+  const by = OF_SESSION.has(table) ? { column: "session_id", parent: "sessions" as const } : FOUND_BY[table];
+  if (!by) {
+    const column = table === "projects" ? "id" : "project_id";
+    return { table, where: `${column} IN ${JSON_IDS}`, values: [JSON.stringify(projectIds)] };
+  }
+  const parents = idsOfProjects(by.parent, projectIds);
+  // `+` leaves one index lookup for each Session and none for each pair of them.
+  const both = table === "session_links" ? ` AND +related_session_id IN ${parents.where}` : "";
+  return { table, where: `${by.column} IN ${parents.where}${both}`, values: parents.values };
 }
 
 export function countRows(db: DatabaseSync, { table, where, values }: ExportRowSource): number {

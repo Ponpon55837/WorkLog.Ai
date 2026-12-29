@@ -42,13 +42,18 @@ async function seedProject(request: APIRequestContext, name: string) {
   return { id, name, root, sourceId };
 }
 
-function seedPage({ root, sourceId }: { root: string; sourceId: string }, title: string, sections: Section[]): string {
+function seedPage(
+  { root, sourceId }: { root: string; sourceId: string },
+  title: string,
+  sections: Section[],
+  slug = "harbour-notes",
+): string {
   return withAgentStore((store) => {
-    store.requestKnowledgePageUpdate({ projectRoot: root, slug: "harbour-notes", title, question: "What is where?" });
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug, title, question: "What is where?" });
     const saved = saveKnowledgePageAfterReading(store, {
       projectRoot: root,
-      slug: "harbour-notes",
-      idempotencyKey: `page-search-${title}`,
+      slug,
+      idempotencyKey: `page-search-${title}-${sections.length}`,
       sections: sections.map((section) => ({ ...section, sourceSessionIds: [sourceId] })),
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the fictional page to save.");
@@ -126,6 +131,61 @@ test("a word found only in a page's text opens that section from the keyboard", 
     await expect(page).toHaveURL(new RegExp(`/knowledge/pages\\?.*project=${project.id}`));
     // Design change: the page stays in the reader; the next search opens its section again.
   }
+});
+
+test("the menu says how many pages and sections it left out, and which page has a source to check", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const project = await seedProject(request, `Harbour ${tag}`);
+  const voided = await seedProject(request, `Orchard ${tag}`);
+  const word = `bilgepump${tag}`;
+  const sections = (count: number) =>
+    ["Ropes", "Lights", "Winter"].slice(0, count).map((heading) => ({ heading, content: `Check the ${word}.` }));
+  const row = (n: number, heading: string) => new RegExp(`Notes ${n} ${tag} › ${heading}`);
+  const moreSections = textIn("zh-TW", "palette.moreSections", { count: 1 });
+  const morePages = textIn("zh-TW", "palette.moreKnowledgePages", { count: 1 });
+  const mark = textIn("zh-TW", "knowledge.sourcesNeedChecking");
+  for (const n of [1, 2, 3, 4]) seedPage(project, `Notes ${n} ${tag}`, sections(2), `notes-${n}`);
+  seedPage(voided, `Notes 5 ${tag}`, sections(2), "notes-5");
+
+  // Five pages of two sections: all of it is listed, so nothing is said to be missing.
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
+  ).toBeVisible();
+  const palette = await searchFromKeyboard(page, word);
+  const options = palette.getByRole("option");
+  await expect(options).toHaveCount(10);
+  await expect(palette.getByRole("status")).toHaveCount(0);
+  await expect(palette.getByText(moreSections)).toHaveCount(0);
+  await expect(palette.getByText(mark)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Six pages of three sections, one of them citing work that is void by now.
+  for (const n of [1, 2, 3, 4]) seedPage(project, `Notes ${n} ${tag}`, sections(3), `notes-${n}`);
+  seedPage(project, `Notes 6 ${tag}`, sections(3), "notes-6");
+  seedPage(voided, `Notes 5 ${tag}`, sections(3), "notes-5");
+  const result = await request.patch(`/api/sessions/${voided.sourceId}/void`, {
+    data: { voided: true, reason: "Recorded twice." },
+  });
+  expect(result.ok(), await result.text()).toBeTruthy();
+  await page.reload();
+  await searchFromKeyboard(page, word);
+  await expect(options).toHaveCount(10);
+  await expect(palette.getByRole("status")).toHaveText([morePages]);
+  await expect(palette.getByText(moreSections, { exact: true })).toHaveCount(5);
+  await expect(palette.getByText(mark, { exact: true })).toHaveCount(1);
+  await expect(palette.getByRole("option", { name: row(5, "Ropes") })).toContainText(mark);
+  await expect(palette.getByRole("option", { name: row(5, "Lights") })).toContainText(moreSections);
+
+  // A phone has no room beside the title: every part of the row stays inside the menu.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflowing = await options.evaluateAll(
+    (rows) => rows.filter((row) => row.scrollWidth > row.clientWidth).length,
+  );
+  expect(overflowing).toBe(0);
 });
 
 test("a page that changed after the search opens where its section is now, or says why it cannot", async ({

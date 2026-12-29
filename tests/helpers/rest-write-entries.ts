@@ -199,6 +199,17 @@ export const KNOWLEDGE_WRITES: Readonly<Record<string, RestEntry>> = {
   "POST /api/knowledge-pages/update-requests": {
     input: ({ root }) => ({ body: { projectRoot: root, slug: "sheds", title: "Sheds", question: "Which?" } }),
   },
+  "POST /api/knowledge-pages/:pageId/request-answers": {
+    given: ({ user, root }) => {
+      const asked = user.requestKnowledgePageUpdate({ projectRoot: root, slug: "gates" });
+      if (!("page" in asked)) throw new Error(asked.outcome);
+      return { request: asked.page.updateRequests![0]!.id };
+    },
+    input: ({ ids, found }) => ({
+      params: { pageId: ids.page },
+      body: { answer: "checked", requestIds: [found.request] },
+    }),
+  },
   "PATCH /api/knowledge-pages/:pageId": {
     input: ({ ids }) => ({
       params: { pageId: ids.page },

@@ -4,6 +4,8 @@ import { storeToRefs } from "pinia";
 import { PhArrowRight, PhBookOpen, PhCircleHalf, PhClockCounterClockwise, PhXCircle } from "@phosphor-icons/vue";
 import type { AttentionItem } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
+import KnowledgeFork from "./KnowledgeFork.vue";
+import KnowledgeForkNotice from "./KnowledgeForkNotice.vue";
 import PendingNotice from "./PendingNotice.vue";
 import RelationTree from "./RelationTree.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -18,6 +20,8 @@ const props = defineProps<{ item: AttentionItem }>();
 const detailStore = useAttentionDetailStore();
 const { answer, error } = storeToRefs(detailStore);
 
+/** Read by the screen of the fork itself; the pointer names an archived record, which nobody confirms or rewrites. */
+const forked = computed(() => props.item.kind === "knowledge" && props.item.reason === "forked");
 const session = computed(() => (answer.value?.kind === "decision" ? answer.value.detail.session : undefined));
 const failed = computed(() => session.value?.verification?.status === "failed");
 const single = computed(() =>
@@ -34,7 +38,7 @@ const destination = computed(() => {
     case "knowledge_page":
       return t("attention.detail.toPage");
     case "knowledge":
-      return answer.value?.kind === "knowledge_fork" ? t("attention.detail.openKnowledge") : "";
+      return forked.value ? t("attention.detail.openKnowledge") : "";
     case "outstanding":
       return answer.value?.kind === "outstanding" && answer.value.total > 1
         ? t("attention.detail.toProjectOutstanding", { count: answer.value.total })
@@ -48,7 +52,7 @@ function sessionRoute(sessionId: string) {
   return { name: "sessions", query: { project: props.item.projectId, session: sessionId } };
 }
 
-watchEffect(() => detailStore.show(props.item));
+watchEffect(() => detailStore.show(forked.value ? null : props.item));
 onBeforeUnmount(() => detailStore.show(null));
 </script>
 
@@ -60,7 +64,8 @@ onBeforeUnmount(() => detailStore.show(null));
         ><UiButton size="sm" @click="detailStore.retry()">{{ t("common.retry") }}</UiButton></template
       ></UiFlash
     >
-    <p v-if="!answer && !error" class="attention-detail__note">{{ t("attention.loadingShort") }}</p>
+    <KnowledgeFork v-if="forked && item.projectId" :project-id="item.projectId" :knowledge-id="item.sourceId" />
+    <p v-else-if="!answer && !error" class="attention-detail__note">{{ t("attention.loadingShort") }}</p>
     <p v-else-if="answer?.kind === 'gone'" class="attention-detail__note">{{ t("attention.detail.gone") }}</p>
     <p v-else-if="answer?.kind === 'off'" class="attention-detail__note">{{ t("attention.scopeSkipped") }}</p>
 
@@ -101,6 +106,11 @@ onBeforeUnmount(() => detailStore.show(null));
           }}</UiButton>
         </section>
       </div>
+      <KnowledgeForkNotice
+        v-if="answer.knowledge.forkedWith"
+        :project-id="answer.knowledge.projectId"
+        :mark="answer.knowledge.forkedWith"
+      />
       <PendingNotice v-if="answer.pending" :reason="answer.pending" staleness />
       <section v-if="answer.source" data-testid="attention-related">
         <h3>{{ t("attention.detail.related") }}</h3>
@@ -119,11 +129,6 @@ onBeforeUnmount(() => detailStore.show(null));
         />
       </section>
     </template>
-
-    <section v-else-if="answer?.kind === 'knowledge_fork'" class="attention-detail__panel" data-testid="attention-fork">
-      <h3>{{ t("attention.detail.written") }}</h3>
-      <p class="attention-detail__text">{{ answer.replaced.body }}</p>
-    </section>
 
     <template v-else-if="answer?.kind === 'knowledge_page'">
       <p class="attention-detail__text">{{ answer.page.question }}</p>

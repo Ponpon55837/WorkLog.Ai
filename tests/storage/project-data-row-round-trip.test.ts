@@ -12,8 +12,8 @@ import {
   type ProjectDataValue,
 } from "../../packages/core/src/index.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
-import { redactRow } from "../../packages/storage/src/project-data-export.js";
-import { rowsOfProjects } from "../../packages/storage/src/project-data-export-rows.js";
+import { redactRow, runReadTransaction } from "../../packages/storage/src/project-data-export.js";
+import { rowsOfProjects, withExportSessions } from "../../packages/storage/src/project-data-export-rows.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 
@@ -126,14 +126,17 @@ function fill(db: DatabaseSync, projectId: string, session: string): void {
     agent_review_requests: { started_at: LATER },
     agent_review_request_items: { overturned_at: LATER },
   };
-  for (const [table, values] of Object.entries(filled)) {
-    const set = Object.keys(values).map((column) => `${column} = ?`);
-    const { where, values: bound } = rowsOfProjects(table as ProjectDataCarriedTable, [projectId]);
-    db.prepare(`UPDATE ${table} SET ${set.join(", ")} WHERE id = (SELECT MIN(id) FROM ${table} WHERE ${where})`).run(
-      ...Object.values(values),
-      ...bound,
-    );
-  }
+  const writeAll = () => {
+    for (const [table, values] of Object.entries(filled)) {
+      const set = Object.keys(values).map((column) => `${column} = ?`);
+      const { where, values: bound } = rowsOfProjects(table as ProjectDataCarriedTable, [projectId]);
+      db.prepare(`UPDATE ${table} SET ${set.join(", ")} WHERE id = (SELECT MIN(id) FROM ${table} WHERE ${where})`).run(
+        ...Object.values(values),
+        ...bound,
+      );
+    }
+  };
+  runReadTransaction(db, () => withExportSessions(db, [projectId], writeAll));
 }
 
 const rowsOf = (db: DatabaseSync): Rows =>

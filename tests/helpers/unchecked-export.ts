@@ -5,7 +5,7 @@ import {
   fileRows,
   type ReadProjectData,
 } from "../../packages/storage/src/project-data-export.js";
-import { rowsOfProjects } from "../../packages/storage/src/project-data-export-rows.js";
+import { rowsOfProjects, withExportSessions } from "../../packages/storage/src/project-data-export-rows.js";
 
 /** The file of a release that did not look whether each row agrees with its parent: an import still reads such files. */
 export function uncheckedExport(db: DatabaseSync, projectIds?: string[]): ProjectDataExport {
@@ -19,8 +19,10 @@ export function uncheckedExport(db: DatabaseSync, projectIds?: string[]): Projec
   // A database of an earlier release has no first keys: its keys are the ones its records were made under.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'first_idempotency_key'").get())
     db.exec("ALTER TABLE sessions ADD COLUMN first_idempotency_key TEXT");
-  const rows = Object.fromEntries(
-    PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, rowsOfProjects(table, ids))]]),
+  const rows = withExportSessions(db, ids, () =>
+    Object.fromEntries(
+      PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, rowsOfProjects(table, ids))]]),
+    ),
   ) as ReadProjectData["rows"];
   db.exec("ROLLBACK TO unchecked_export; RELEASE unchecked_export");
   return buildProjectDataExport({ scope: { projectIds: ids }, rows }, (value) => ({

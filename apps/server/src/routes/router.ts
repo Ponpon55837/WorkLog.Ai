@@ -23,7 +23,7 @@ import {
   type StrictParseResult,
   flattenInputError,
 } from "@work-intelligence/schema";
-import type { ExportOptions, WorkIntelligenceStore } from "@work-intelligence/storage";
+import { reasonInLanguage, type ExportOptions, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import type { McpLeaseDiagnosis } from "@work-intelligence/shared/agent-observations";
 import type { McpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
 import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
@@ -76,7 +76,7 @@ export interface DesktopRouteServices {
 }
 
 export interface RouteServices {
-  pickFolder(): Promise<FolderPickResult>;
+  pickFolder(language: DisplayLanguage): Promise<FolderPickResult>;
   startEventStream(response: ServerResponse): void;
   eventClientCount(): number;
   mcpRuntimeStatus(): McpRuntimeStatus;
@@ -142,7 +142,7 @@ export function validatedRoute<S extends z.ZodType>(
       sendError(context.response, 400, result.reason, { field: result.field, issue: result.issue });
       return;
     }
-    sendJson(context.response, status, result);
+    sendJson(context.response, status, reasonInLanguage(result, context.language));
   };
 }
 
@@ -162,7 +162,8 @@ export function sessionWriteRoute<S extends z.ZodType>(
       sendError(context.response, 400, invalidMessage, flattenInputError(parsed.error));
       return;
     }
-    const result = run(context, parsed.data) as { outcome?: string; message?: string; reason?: string };
+    const answer = run(context, parsed.data) as { outcome?: string; message?: string; reason?: string };
+    const result = reasonInLanguage(answer, context.language);
     if (
       result.outcome === "private_selection_rejected" ||
       result.outcome === "session_edits_stale" ||

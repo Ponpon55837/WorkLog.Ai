@@ -285,7 +285,7 @@ test("keeps request creation usable during a background list refresh @cross-brow
   } finally {
     held = false;
     for (const release of releaseReads) release();
-    await page.unrouteAll({ behavior: "wait" });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   }
 });
 

@@ -4,13 +4,13 @@ import {
   type CapturedFingerprint,
   type GitObservedChanges,
   type SeenHead,
-  type WorkIntelligenceStore,
+  type AgentStore,
 } from "@work-intelligence/storage";
 
-export type FinalizeInput = Parameters<WorkIntelligenceStore["finalizeSession"]>[0];
+export type FinalizeInput = Parameters<AgentStore["finalizeSession"]>[0];
 
 export async function observeFinalizeChangedFiles(
-  store: WorkIntelligenceStore,
+  store: AgentStore,
   input: FinalizeInput,
   base: SeenHead | undefined,
 ): Promise<GitObservedChanges | undefined> {
@@ -23,7 +23,7 @@ export async function observeFinalizeChangedFiles(
 }
 
 export async function captureFinalizeBaselineFingerprint(
-  store: WorkIntelligenceStore,
+  store: AgentStore,
   input: FinalizeInput,
 ): Promise<CapturedFingerprint | undefined> {
   try {

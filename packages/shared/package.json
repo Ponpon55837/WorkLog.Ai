@@ -31,6 +31,10 @@
       "types": "./dist/mcp-runtime.d.ts",
       "import": "./dist/mcp-runtime.js"
     },
+    "./language-error": {
+      "types": "./dist/language-error.d.ts",
+      "import": "./dist/language-error.js"
+    },
     "./file-identity": {
       "types": "./dist/file-identity.d.ts",
       "import": "./dist/file-identity.js"

@@ -80,9 +80,11 @@ import {
   UNENDED_CANDIDATE_STATUSES,
   unpacedStatusSql,
 } from "./request-statuses.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
@@ -167,6 +169,7 @@ type SourceSessionRow = {
   title: string;
   summary: string;
   completed_at: string;
+  checkout: string | null;
   work_summary_json: string | null;
 };
 
@@ -401,6 +404,7 @@ function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeC
     id: row.id,
     title: title.text,
     completedAt: row.completed_at,
+    checkout: storedSource(row.checkout),
     sections,
     hasHandoff,
     ...(summary ? { summary: summary.text } : { workSummary }),
@@ -624,7 +628,7 @@ export function sourceBlocksKnowledge(
   return !!sessionId && !liveSourceIds(db, projectId, [sessionId]).size;
 }
 
-const SOURCE_VOIDED_REASON = "來源 Session 已作廢或不在這個專案；這次沒有寫入，候選仍待審。";
+const SOURCE_VOIDED_REASON = REASON_ZH.candidateSourceVoided;
 
 export class KnowledgeCandidateService {
   private readonly backlogSnapshots: DataRevisionCache<BacklogCounts>;
@@ -656,7 +660,7 @@ export class KnowledgeCandidateService {
       if (!created) {
         return {
           outcome: "knowledge_candidates_not_needed",
-          reason: "這個專案沒有尚未整理的 Session。",
+          reason: REASON_ZH.candidatesNotNeeded,
         };
       }
       return {
@@ -974,7 +978,7 @@ export class KnowledgeCandidateService {
     if (recorded.outcome === "idempotency_conflict") {
       return {
         outcome: "idempotency_conflict",
-        reason: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
+        reason: REASON_ZH.candidateKeyTaken,
       };
     }
     if (recorded.outcome !== "knowledge_recorded") {
@@ -1195,7 +1199,7 @@ export class KnowledgeCandidateService {
   /** The first ten live sources whose id fits an answer, in the request's order, and how many of the others are live. */
   private sourceSessions(ids: readonly string[]): ClaimedRequest["sources"] {
     const read = this.db.prepare(
-      `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
+      `SELECT id, title, summary, completed_at, checkout, work_summary_json FROM sessions
        WHERE id = ? AND voided_at IS NULL`,
     );
     const live = this.db.prepare("SELECT 1 FROM sessions WHERE id = ? AND voided_at IS NULL");

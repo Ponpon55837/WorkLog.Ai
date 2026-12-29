@@ -32,6 +32,14 @@ export function toSessionDigest(session: WorkSessionRecord, openItems: readonly 
   };
 }
 
+/** A digest without the `updatedAt` that repeats its `completedAt`: a reader takes an absent one as `completedAt`. */
+export function withoutRepeatedUpdate<Digest extends { completedAt: string; updatedAt?: string }>(
+  digest: Digest,
+): Omit<Digest, "updatedAt"> & { updatedAt?: string } {
+  const { updatedAt, ...rest } = digest;
+  return updatedAt !== undefined && updatedAt !== digest.completedAt ? { ...rest, updatedAt } : rest;
+}
+
 export function toSessionDigests(
   sessions: readonly WorkSessionRecord[],
   pendingItems: readonly OutstandingItem[],

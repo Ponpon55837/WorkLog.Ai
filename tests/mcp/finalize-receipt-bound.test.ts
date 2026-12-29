@@ -47,6 +47,7 @@ const CANDIDATE = {
   completedAt: "2026-09-01T00:00:00.000Z",
   inProgress: true,
   madeHere: true,
+  checkout: `linked:${WIDE}`,
 };
 
 function measure(name: string, response: { content: Array<{ text: string }>; structuredContent?: unknown }) {
@@ -201,7 +202,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "skipped": 253,
         },
         "item": {
-          "candidates": 369,
+          "candidates": 390,
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
@@ -500,6 +501,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
             summary: "The comb is drawn.",
             completedAt: CANDIDATE.completedAt,
             inProgress: true,
+            checkout: "linked",
           },
         ],
       },

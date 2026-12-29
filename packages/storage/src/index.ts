@@ -10,8 +10,10 @@ export {
 } from "./report-agent-view.js";
 export { AttentionPreferenceError } from "./attention-service.js";
 export { ReportPresentationError } from "./report-presentation-service.js";
-export { WorkIntelligenceStore, type WorkIntelligenceStoreOptions } from "./store.js";
-export type { FinalizeSessionContext, SeenHead, TrackedScopeInput } from "./store.js";
+export { AgentStore, WorkIntelligenceStore, type WorkIntelligenceStoreOptions } from "./store.js";
+export type { FinalizeSessionContext, SeenHead, StartObservation, TrackedScopeInput } from "./store.js";
+export { agentPageContext } from "./knowledge-page-agent-form.js";
+export { sessionSource, withSource, type SessionSources, type Sourced } from "./session-source.js";
 export {
   observeGitChangedFileChanges,
   type GitObservationDependencies,
@@ -49,7 +51,13 @@ export {
 export { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 export { weighTaskPaths, type InferredPathSource, type WeightedTaskPath } from "./inferred-task-paths.js";
 export { recordedState, recordedVerification } from "./session-verification.js";
-export { DIGEST_ITEM_LENGTH, DIGEST_OPEN_ITEMS, toSessionDigest, toSessionDigests } from "./digest.js";
+export {
+  DIGEST_ITEM_LENGTH,
+  DIGEST_OPEN_ITEMS,
+  toSessionDigest,
+  toSessionDigests,
+  withoutRepeatedUpdate,
+} from "./digest.js";
 export type { SessionDigest } from "@work-intelligence/core";
 // The Agent form of a result (decision D3), for the MCP server, which reads core only through storage.
 export { omitWhenComplete } from "@work-intelligence/core";
@@ -187,5 +195,6 @@ export {
   type ReadProbeTotals,
 } from "./query/read-probe.js";
 export { SessionContentTimeError } from "./session-content-time.js";
+export { reasonInLanguage } from "./result-reason-text.js";
 export { StoredValueTooLargeError } from "./stored-value-limits.js";
 export type { ProjectDataOversize } from "./project-data-oversize.js";

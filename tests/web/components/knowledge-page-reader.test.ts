@@ -90,6 +90,40 @@ beforeAll(async () => {
   locale.value = "zh-TW";
 });
 
+describe("KnowledgePageReader sources to check", () => {
+  it.each([
+    ["zh-TW", "來源無法存取"],
+    ["en-US", "Source not accessible"],
+  ] as const)("names a source that is gone in %s, and any other by its own title", async (language, gone) => {
+    await loadCatalog(language);
+    locale.value = language;
+    try {
+      openPage.value = {
+        ...pageWithSlug("architecture", [
+          { heading: "Moorings", content: "Two lines.", sourceSessionIds: ["gone", "changed"] },
+        ]),
+        reviewSections: [
+          {
+            heading: "Moorings",
+            sources: [
+              { sourceSessionId: "gone", title: "來源無法存取", reasons: ["source_missing"] },
+              { sourceSessionId: "changed", title: "繫泊檢查", reasons: ["source_updated_after_save"] },
+            ],
+          },
+        ],
+      };
+      const html = await renderToString(
+        createSSRApp({ render: () => h(KnowledgePageReader, { projects: [], ...listed }) }),
+      );
+      expect(html).toContain(gone);
+      expect(html).toContain("繫泊檢查");
+      if (language === "en-US") expect(html).not.toContain("來源無法存取");
+    } finally {
+      locale.value = "zh-TW";
+    }
+  });
+});
+
 describe("KnowledgePageReader actions", () => {
   it("offers deletion on a custom page", async () => {
     expect(await renderReader("harbour-moorings")).toContain(t("knowledge.deleteKnowledgePage"));

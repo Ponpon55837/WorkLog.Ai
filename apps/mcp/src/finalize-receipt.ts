@@ -11,12 +11,13 @@ import {
   type PrivateSelectionRejectedResult,
   type SessionLinkDirection,
   type SessionLinkRelation,
+  type SessionSource,
   type TransientNextStepCategory,
   KEY_CONFLICT_CAUSES,
   RECORD_KEY_PREFIX,
   type FinalizeRejectionField,
 } from "@work-intelligence/core";
-import { isCommitSha, recordedVerification, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { isCommitSha, recordedVerification, type AgentStore } from "@work-intelligence/storage";
 import {
   EXECUTION_STATUSES,
   REVISION,
@@ -46,7 +47,7 @@ import {
   everyCode,
 } from "./receipt-shape.js";
 
-type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
+type FinalizeResult = ReturnType<AgentStore["finalizeSession"]>;
 type FinalizedResult = Extract<FinalizeResult, { outcome: "finalized" }>;
 type RelatedOutstandingItems = NonNullable<FinalizedResult["relatedOutstandingItems"]>;
 
@@ -244,7 +245,14 @@ const NAMED_BY_PLACE: ReadonlySet<string> = new Set([
 const LIST = { omitted: COUNT, partial: TRUE } as const satisfies Shape;
 
 /** The kind of a stored `SessionCheckout`, or that none is stored. */
-const CHECKOUT_KINDS = everyCode<"main" | "linked" | "unknown">({ main: true, linked: true, unknown: true });
+type CheckoutKind = "main" | "linked" | "unknown";
+const CHECKOUT_KINDS = everyCode<CheckoutKind>({ main: true, linked: true, unknown: true });
+
+/** The name of a worktree is one read away (work_get_session): a name has no bound the receipt could hold. */
+function checkoutKind(stored: SessionSource | undefined): CheckoutKind {
+  if (stored === undefined || stored === "unknown") return "unknown";
+  return stored === "main" ? "main" : "linked";
+}
 
 const FINALIZED = {
   outcome: oneOf("finalized"),
@@ -341,6 +349,7 @@ const ITEMS = {
     completedAt: INSTANT,
     inProgress: TRUE,
     madeHere: TRUE,
+    checkout: oneOf(...CHECKOUT_KINDS),
   },
   unresolved: {
     id: ID,
@@ -565,11 +574,9 @@ function finalizedReceipt(
   if (input.changedFiles && !sameList(input.changedFiles, session.changedFiles)) {
     receipt.put("session.changedFilesDiffer", true);
   }
-  // Where the record's Git facts were observed, as a kind: the name of a worktree is one read away (work_get_session).
   receipt.put("position", result.position);
   receipt.put("gitOmitted", result.gitOmitted);
-  const stored = session.checkout;
-  receipt.put("session.checkout", stored === undefined ? "unknown" : stored === "main" ? "main" : "linked");
+  receipt.put("session.checkout", checkoutKind(session.checkout));
   if (result.elsewhere) receipt.put("session.elsewhere", true);
   if (result.attributed) {
     const projectId = within(session.projectId, PROJECT_ID);
@@ -577,7 +584,7 @@ function finalizedReceipt(
     if (!projectId) receipt.put("session.idOmitted", "too_wide");
   }
   // A HEAD is shown only as a full object id of a checkout that observed it; a claim or any other text is not shown.
-  if (stored !== undefined && typeof session.commitSha === "string" && isCommitSha(session.commitSha)) {
+  if (session.checkout !== undefined && typeof session.commitSha === "string" && isCommitSha(session.commitSha)) {
     receipt.put("session.commitSha", session.commitSha);
   }
   receipt.put("session.voidedAt", instant(session.voided?.at));
@@ -678,6 +685,7 @@ function keyConflictReceipt(
         completedAt: instant(item.completedAt),
         ...(item.inProgress ? { inProgress: true as const } : {}),
         ...(item.madeHere ? { madeHere: true as const } : {}),
+        checkout: checkoutKind(item.checkout),
       },
     ];
   });

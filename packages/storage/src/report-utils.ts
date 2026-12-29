@@ -6,6 +6,8 @@ import type {
   ReportTimeSlot,
   ReportTrendGranularity,
   ReportTrendPoint,
+  SessionVerificationFilter,
+  TimelineDayTotal,
   WorkEventType,
   WorkReportPeriod,
 } from "@work-intelligence/core";
@@ -13,6 +15,15 @@ import type {
 export interface ReportTimelineRow {
   completedAt: string;
   events: number;
+}
+
+/** A Session of a period as a report page counts it; the flags are 0 or 1. */
+export interface ReportPeriodSession extends ReportTimelineRow {
+  id: string;
+  /** The state its verification is shown in (`SESSION_VERIFICATION_SQL`). */
+  status: SessionVerificationFilter;
+  noFiles: number;
+  noHandoff: number;
 }
 
 export interface ReportEventRow {
@@ -123,6 +134,25 @@ export function buildReportTrends(
     const bucket = buckets.get(date.slice(0, keyLength));
     return { date, sessions: bucket?.sessions ?? 0, events: bucket?.events ?? 0 };
   });
+}
+
+/** The days with Sessions, each with its verification counts as the timeline gives them. */
+export function buildReportDays(
+  days: ReportCalendarParts["days"],
+  sessions: readonly ReportPeriodSession[],
+): TimelineDayTotal[] {
+  const starts = days.map((day) => day.start);
+  const totals = new Map<string, TimelineDayTotal>();
+  for (const { completedAt, status } of sessions) {
+    const { date } = days[lastStartAtOrBefore(starts, Date.parse(completedAt))]!;
+    const day = totals.get(date) ?? { date, sessions: 0, passed: 0, failed: 0, partial: 0 };
+    day.sessions += 1;
+    if (status === "passed" || status === "partial") day.passed += 1;
+    if (status === "partial") day.partial += 1;
+    if (status === "failed") day.failed += 1;
+    totals.set(date, day);
+  }
+  return [...totals.values()].sort((left, right) => (left.date < right.date ? -1 : 1));
 }
 
 /** Six four-hour slots of a day report, counted by Session completion against the calendar's slot starts. */

@@ -162,7 +162,8 @@ describe("domain API factories", () => {
       workSummary: {},
     });
 
-    await api.getReport({ period: "week", evidencePageSize: "all", evidenceQuery: "fix" });
+    await api.getReport({ period: "week", evidenceQuery: "fix" });
+    await api.getReportList("evidence", { period: "week", evidenceQuery: "fix", cursor: "next" });
     await api.listReportSynthesisRequests({ period: "week", scopeType: "all", limit: 10 });
     await api.listReportSummaries({ period: "week", currentOnly: false });
     await api.getReportSynthesisState({ period: "day", date: "2026-01-02", projectId: "project/1" });
@@ -170,7 +171,7 @@ describe("domain API factories", () => {
     await api.retryReportSynthesisRequest("request/1");
     await api.cancelReportSynthesisRequest("request/1");
     await api.deleteReportSummary("summary/1");
-    await api.exportReport({ period: "month", format: "json", evidencePageSize: "all" });
+    await api.exportReport({ period: "month", format: "json" });
 
     await api.listKnowledgeCandidates("/projects/a");
     await api.requestKnowledgeCandidates("/projects/a");
@@ -212,7 +213,7 @@ describe("domain API factories", () => {
     await api.getSystemStatus();
     await api.pickFolder();
 
-    expect(calls).toHaveLength(65);
+    expect(calls).toHaveLength(66);
     expect(calls.find((call) => call.url.pathname === "/api/knowledge-pages/search")?.url.searchParams.get("q")).toBe(
       "harbour ropes",
     );

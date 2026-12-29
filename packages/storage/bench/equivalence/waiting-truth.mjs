@@ -177,18 +177,24 @@ export function knowledgeMarks({ id, last, doubt, change }) {
   ];
 }
 
+/** The requests no save has answered: rows of their own, or, in a file from before migration 94, a column of the page. */
+const waitingRequests = (db) =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'knowledge_page_update_requests'").get()
+    ? "SELECT 1 FROM knowledge_page_update_requests WHERE answered_by IS NULL"
+    : "SELECT 1 FROM knowledge_pages WHERE update_requested_at IS NOT NULL";
+
 /** What these rules leave out: a database that holds any is refused, never guessed at. */
-const LEFT_OUT = {
+const leftOut = (db) => ({
   "a request that is not finished": `SELECT 1 FROM report_synthesis_requests WHERE status IN ('pending', 'processing', 'failed')
     UNION ALL SELECT 1 FROM metadata_backfill_requests WHERE status IN ('pending', 'processing', 'failed')`,
   "a reminder put away": "SELECT 1 FROM attention_preferences WHERE state <> 'visible'",
   "a Knowledge replaced twice":
     "SELECT 1 FROM knowledge WHERE supersedes_id IS NOT NULL GROUP BY supersedes_id HAVING COUNT(*) > 1",
-  "a page a person asked to update": "SELECT 1 FROM knowledge_page_update_requests WHERE answered_by IS NULL",
-};
+  "a page a person asked to update": waitingRequests(db),
+});
 
 function refuseLeftOut(db) {
-  for (const [what, sql] of Object.entries(LEFT_OUT))
+  for (const [what, sql] of Object.entries(leftOut(db)))
     if (db.prepare(`SELECT EXISTS (${sql}) AS found`).get().found === 1)
       throw new Error(`The truth of the reminders does not cover ${what}.`);
 }

@@ -719,8 +719,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(page.getByTestId("outstanding-item").first()).toContainText("Refreshed batch source");
     await expect(selectCurrentPage).toBeChecked();
-    // Drain in-flight fixture fetches before removing their handlers.
-    await page.unrouteAll({ behavior: "wait" });
+    // A fixture fetch still on its way has nothing left to answer: the list is the real one from here.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await toolbar.getByRole("button", { name: tt("outstanding.markNotNeeded"), exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText(tt("outstanding.updatedOpenItems", { length: 10 }), { exact: true })).toBeVisible();
@@ -936,8 +936,8 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(
       page.getByTestId("outstanding-item").filter({ hasText: "Keep the UI regression suite green." }),
     ).toBeVisible();
-    // A refetch can still be on its way to its continue(); wait for it so that does not race the removal.
-    await page.unrouteAll({ behavior: "wait" });
+    // A refetch still on its way to its continue() has nothing left to answer.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
 
     await page.route("**/api/outstanding-items*", async (route) => {
       await route.fulfill({
@@ -2074,10 +2074,6 @@ test.describe("Work Intelligence browser regression", () => {
     await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
 
     await page.getByRole("tab", { name: tt("labels.evidence") }).click();
-    const reportEvidencePageSize = page.getByLabel(tt("reports.reportEvidencePerPage"));
-    await expect(reportEvidencePageSize).toHaveValue("10");
-    await expect(reportEvidencePageSize.locator("option")).toHaveCount(5);
-    await reportEvidencePageSize.selectOption("all");
     await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
   });
 
@@ -3001,7 +2997,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(notice).toContainText(tt("graph.couldNotLoadProjectData"));
     await expect(notice.getByRole("button", { name: tt("common.retry") })).toBeVisible();
     await expect(page.getByTestId("thread-list")).toBeVisible();
-    await page.unrouteAll({ behavior: "wait" });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
 
     await page.goto(`/graph?project=${projectId}`);
     await expect(page.getByTestId("thread-list")).toBeVisible();
@@ -3271,8 +3267,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.reload();
     await expect(reader.locator("pre")).toContainText('<script>alert("untrusted")</script>');
     await expect(reader.locator("script, .architecture__canvas")).toHaveCount(0);
-    // Drain background route handlers before Playwright disposes their fetched responses.
-    await page.unrouteAll({ behavior: "wait" });
+    // A background read can still be in its handler when Playwright disposes the fetched responses.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(cspMessages).toEqual([]);
   });
 
@@ -3320,16 +3316,27 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(reader.locator(".architecture__node")).toHaveCount(200);
     const samples = await reader.evaluate(async (element) => {
       const buttons = [...element.querySelectorAll<HTMLButtonElement>(".architecture__node")];
-      const results: number[] = [];
+      let changes = 0;
+      const observer = new MutationObserver((records) => void (changes += records.length));
+      observer.observe(document, { attributes: true, characterData: true, childList: true, subtree: true });
+      const results: Array<{ ms: number; changes: number }> = [];
       for (const index of [0, 50, 100, 150, 199]) {
+        changes = 0;
         const start = performance.now();
         buttons[index]!.click();
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        results.push(performance.now() - start);
+        results.push({ ms: performance.now() - start, changes });
       }
+      observer.disconnect();
       return results;
     });
-    const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    const [first, ...later] = samples;
+    // The first selection dims each of the 199 connections once. A later one changes the two selected nodes, their
+    // connections and the panel beside them, not the rest of the diagram.
+    expect(first!.changes).toBeLessThan(200 + 199);
+    for (const { changes } of later) expect(changes).toBeLessThan(100);
+    const median = samples.map(({ ms }) => ms).sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    // Only a page that stops answering: a selection takes 30 to 100 ms.
     expect(median).toBeLessThan(2_000);
     await test.info().attach("architecture-selection-cost", {
       body: JSON.stringify({
@@ -4343,15 +4350,18 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(synthesis).toContainText("自訂日期範圍已取得來源工作並完成整理。", { timeout: 15_000 });
   });
 
-  test("reports session truncation through the API and warns in the report page", async ({ page, request }) => {
-    const truncationProjectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-report-truncation-"));
+  test("a report of more than 200 Sessions reads on to its last one, and its numbers count them all", async ({
+    page,
+    request,
+  }) => {
+    const longReportRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-report-"));
     const from = "2099-01-01";
     const to = "2099-01-01";
 
     try {
       const project = await postJson<ProjectRecord>(request, "/api/projects", {
-        name: "Report truncation fixture",
-        rootPath: truncationProjectRoot,
+        name: "Long report fixture",
+        rootPath: longReportRoot,
       });
       const tracked = await request.patch(`/api/projects/${project.id}`, { data: { status: "tracked" } });
       expect(tracked.ok()).toBeTruthy();
@@ -4359,11 +4369,13 @@ test.describe("Work Intelligence browser regression", () => {
       withAgentStore((store) => {
         for (let index = 0; index < 201; index += 1) {
           const finalized = store.finalizeSession({
-            projectRoot: truncationProjectRoot,
-            idempotencyKey: `browser-report-truncation-${process.pid}-${index}`,
-            title: `Report truncation fixture ${index}`,
-            summary: "Isolated fixture for the report session limit.",
+            projectRoot: longReportRoot,
+            idempotencyKey: `browser-report-read-on-${process.pid}-${index}`,
+            title: `Long report fixture ${index}`,
+            summary: "Isolated fixture for a long report.",
             completedAt: "2099-01-01T12:00:00.000Z",
+            changedFiles: ["src/fixture.ts"],
+            verification: { status: "failed", summary: "Synthetic failure." },
           });
           if (finalized.outcome !== "finalized") {
             throw new Error(`Expected a finalized report fixture, got ${finalized.outcome}`);
@@ -4371,20 +4383,27 @@ test.describe("Work Intelligence browser regression", () => {
         }
       });
 
-      const reportResponse = await request.get(`/api/reports?from=${from}&to=${to}`);
-      expect(reportResponse.ok()).toBeTruthy();
-      const report = (await reportResponse.json()) as {
-        sessionTruncation: { currentPeriod: boolean };
-      };
-      expect(report.sessionTruncation).toEqual({ currentPeriod: true });
+      await page.goto(`/reports/work?period=custom&from=${from}&to=${to}&project=${project.id}`);
+      const panel = page.getByRole("tabpanel");
+      const shownOf = (shown: number) => tt("attention.shownOf", { shown, count: 201 });
+      await expect(panel.getByTestId("work-shown")).toHaveText(shownOf(200));
+      const done = panel.getByRole("list", {
+        name: tt("reports.outcomesOfStatus", { status: tt("reports.groupFailed") }),
+      });
+      await expect(done.getByRole("listitem")).toHaveCount(200);
+      await panel.getByTestId("work-more").click();
+      await expect(done.getByRole("listitem")).toHaveCount(201);
+      await expect(panel.getByTestId("work-shown")).toHaveText(shownOf(201));
+      await expect(panel.getByTestId("work-more")).toHaveCount(0);
 
-      await page.goto(`/reports?period=custom&from=${from}&to=${to}`);
-      const notice = page.getByTestId("report-session-truncation");
-      await expect(notice).toBeVisible();
-      await expect(notice).toContainText(tt("reports.thisPeriodExceedsTheReport"));
-      await expect(notice).toContainText(tt("reports.summariesTrendsProjectSharesAnd"));
+      await page.goto(`/reports/risks?period=custom&from=${from}&to=${to}&project=${project.id}`);
+      for (const shown of [100, 200]) {
+        await expect(panel.getByTestId("unverified-shown")).toHaveText(shownOf(shown));
+        await panel.getByTestId("unverified-more").click();
+      }
+      await expect(panel.getByTestId("unverified-shown")).toHaveText(shownOf(201));
     } finally {
-      rmSync(truncationProjectRoot, { recursive: true, force: true });
+      rmSync(longReportRoot, { recursive: true, force: true });
     }
   });
 
@@ -4669,7 +4688,6 @@ test.describe("Work Intelligence browser regression", () => {
 
       await openChapter(tt("labels.evidence"));
       await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
-      await expectPaginationReachable(page, tt("reports.reportEvidencePerPage"));
       await expectNoHorizontalOverflow(page);
 
       await page.goto(`/sessions?session=${detailSessionId}`);
@@ -4789,8 +4807,8 @@ test.describe("Work Intelligence browser regression", () => {
     expect(report.inProgress.sessions.some((session: { id: string }) => session.id === id)).toBeTruthy();
     expect(
       report.risks.some(
-        (risk: { kind: string; sourceSessionIds: string[] }) =>
-          risk.kind === "verification" && risk.sourceSessionIds.includes(id),
+        (risk: { kind: string; newestSessionId?: string }) =>
+          risk.kind === "verification" && risk.newestSessionId === id,
       ),
     ).toBeFalsy();
     for (const [width, locale] of [
@@ -4848,7 +4866,7 @@ test("list pages show only the error state when their data fails to load", async
   await expect(page.getByRole("main").getByText(tt("common.couldNotLoadWorkIntelligence")).first()).toBeVisible();
   await expect(page.getByText(tt("common.noWorkRecordsYet"))).toHaveCount(0);
   await expect(page.getByText(tt("dashboard.noProjectsYet"))).toHaveCount(0);
-  await page.unrouteAll({ behavior: "wait" });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test.describe("in English", () => {

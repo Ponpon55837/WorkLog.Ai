@@ -66,6 +66,7 @@ import {
   storedCalendar,
   type StoredReportCalendar,
 } from "./report-service.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
 import {
@@ -120,9 +121,6 @@ type ReportReaderOptions = {
   timeZone?: string;
   calendar?: StoredReportCalendar;
   projectId?: string;
-  evidencePage?: number;
-  evidencePageSize?: number;
-  includeAllEvidence?: boolean;
   language: DisplayLanguage;
 };
 
@@ -723,7 +721,7 @@ export class ReportSynthesisService {
         outcome: "report_summary_request_not_ready",
         requestId: row.id,
         status: row.status,
-        reason: "這次報告提煉已經發布過，但發布的版本已不存在（已被移除）；請建立新的提煉請求。",
+        reason: REASON_ZH.summaryVersionGone,
       };
     }
     return {
@@ -751,7 +749,7 @@ export class ReportSynthesisService {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey,
-        reason: "這個 idempotencyKey 已被其他範圍、期間或日曆的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+        reason: REASON_ZH.synthesisKeyTaken,
       };
     }
     return {
@@ -1023,7 +1021,7 @@ export class ReportSynthesisService {
           outcome: "report_synthesis_retry_rejected",
           requestId,
           status: now?.status ?? row.status,
-          reason: "這次報告提煉在重試前已被其他流程更新，請重新整理狀態。",
+          reason: REASON_ZH.synthesisRetryRejected,
         };
       }
       const nextRow = this.insertRequest({
@@ -1055,7 +1053,7 @@ export class ReportSynthesisService {
           outcome: "report_synthesis_cancel_rejected",
           requestId,
           status: request.status,
-          reason: "只有等待 Agent 處理或 Agent 處理中的報告提煉可以取消。",
+          reason: REASON_ZH.synthesisNotCancellable,
         };
       }
 
@@ -1373,7 +1371,7 @@ export class ReportSynthesisService {
       return {
         outcome: "report_synthesis_request_not_ready",
         request,
-        reason: "這次報告提煉已取消；請建立新的提煉請求後再取得報告 Context。",
+        reason: REASON_ZH.synthesisCancelled,
       };
     }
     const calendar = storedCalendar(row);
@@ -1381,8 +1379,7 @@ export class ReportSynthesisService {
       return {
         outcome: "report_synthesis_request_not_ready",
         request,
-        reason:
-          "這次報告提煉在記錄日曆之前建立，無法得知它的日子；請重試（retry）建立新的提煉請求後再取得報告 Context。",
+        reason: REASON_ZH.synthesisWithoutCalendar,
       };
     }
     if (request.status === "failed") {
@@ -1432,8 +1429,6 @@ export class ReportSynthesisService {
       sessions: _sessions,
       completedWork: _completed,
       evidence: _evidence,
-      evidencePageInfo: _evidencePage,
-      sessionTruncation: _truncation,
       ...report
     } = reportResult;
     const requestedSessions = new Set(request.sourceSessionIds).size;

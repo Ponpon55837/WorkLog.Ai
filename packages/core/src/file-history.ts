@@ -1,5 +1,5 @@
 import type { AnswerId, AnswerLabel } from "./agent-answer.js";
-import type { RecordedVerification, ReportVerificationStatus } from "./index.js";
+import type { RecordedVerification, ReportVerificationStatus, SessionSource } from "./index.js";
 import type { Completeness, Page } from "./query-contract.js";
 
 export interface FileHistoryQuery {
@@ -31,6 +31,7 @@ type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
 export interface FileHistorySessionDigest extends AnswerId<"id">, RecordedVerification {
   completedAt: string;
   title: string;
+  checkout: SessionSource;
   decisions?: string[];
   decisionsOmitted?: number;
   pendingItems?: Array<AnswerId<"id"> & { text: string }>;

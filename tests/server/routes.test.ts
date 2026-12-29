@@ -93,6 +93,7 @@ const EXPECTED_ROUTES = [
   "PATCH /api/projects/:projectId/location",
   "GET /api/reports",
   "GET /api/reports/export",
+  "GET /api/reports/lists/:list",
   "GET /api/reports/summaries",
   "POST /api/reports/summaries",
   "DELETE /api/reports/summaries/:summaryId",

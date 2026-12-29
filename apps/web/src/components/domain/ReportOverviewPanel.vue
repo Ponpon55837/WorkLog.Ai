@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { ReportMetricComparison, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportMetricComparison, ReportPage, WorkSessionRecord } from "@work-intelligence/core";
 import ReportPeriodBreakdown from "./ReportPeriodBreakdown.vue";
 import ReportSection from "./ReportSection.vue";
 import SynthesisCard from "./SynthesisCard.vue";
@@ -13,7 +13,7 @@ import { partiallyVerifiedSessions } from "../../utils/session-list-links";
 import { t } from "../../i18n";
 
 const { report, reportComparisons } = defineProps<{
-  report: WorkReport;
+  report: ReportPage;
   reportComparisons: Array<{ key: string; label: string; comparison: ReportMetricComparison; foot: string }>;
 }>();
 const emit = defineEmits<{
@@ -23,7 +23,6 @@ const emit = defineEmits<{
 }>();
 /** Held by the view, so changing chapters keeps the version the reader picked. */
 const version = defineModel<"agent" | "raw">("version", { required: true });
-defineSlots<{ notices(): unknown }>();
 const happeningLimit = 8;
 const versionOptions = [
   { value: "agent" as const, label: t("reports.agentVersion") },
@@ -74,7 +73,6 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
     aria-labelledby="report-tab-overview"
   >
     <SynthesisCard v-model:version="version" :version-options="versionOptions">
-      <template #notices><slot name="notices" /></template>
       <template #raw>
         <ReportSection
           :title="t('reports.completedWork')"
@@ -87,7 +85,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
               <span>{{ session.title }}</span>
             </li>
           </ol>
-          <div v-if="report.sessions.length > happeningLimit">
+          <div v-if="report.totals.sessions > happeningLimit">
             <UiButton variant="invisible" size="sm" @click="emit('show-all')">
               {{ t("reports.seeAllSessionsInRaw", { length: report.totals.sessions }) }}
             </UiButton>

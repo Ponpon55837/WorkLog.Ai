@@ -43,7 +43,8 @@ function shortestOf(values: readonly string[]): string {
 
 /**
  * The lightest Session digest: every free string empty, its one time at its stored width (`updatedAt` is left out when it is `completedAt`), the shortest verification
- * status, no checkout (a read leaves it out when nothing was observed), no changed file, no open item and no optional field, with the project read once at the top.
+ * status, no changed file, no open item and no optional field, with the project read once at the top. It is a lower bound: without `checkout`, which the Agent's
+ * row always has, so that no `limit` accepted before is refused.
  * @internal test-only: exported for the test that holds the MCP's digest form to it.
  */
 export const LIGHTEST_SESSION_DIGEST: Omit<SessionDigest, "projectId" | "projectName" | "updatedAt"> = {

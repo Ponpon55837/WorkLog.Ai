@@ -183,39 +183,6 @@ describe("MCP completeness contract", () => {
     );
   });
 
-  it("keeps sessionTruncation out of the MCP full report views (REST keeps it)", async () => {
-    const { client, store, root, projectId } = await connect();
-    const saved = store.finalizeSession({
-      projectRoot: root,
-      idempotencyKey: "report-source",
-      title: "Synthetic report Session",
-      summary: "Fictional work for a report.",
-      changedFiles: [],
-      verification: { status: "passed" },
-    });
-    if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
-    const date = new Date(saved.session.completedAt).toLocaleDateString("sv-SE");
-    const request = store.createReportSynthesisRequest({ period: "week", date, projectId });
-    if (request.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
-
-    const report = JSON.parse(
-      (await call(client, "work_read", "work_get_report", { projectId, period: "week", date, view: "full" })).text,
-    );
-    const context = JSON.parse(
-      (
-        await call(client, "work_write_idempotent", "work_get_report_context", {
-          requestId: request.request.id,
-        })
-      ).text,
-    );
-
-    expect(store.getReport({ language: "zh-TW", projectId, period: "week", date })).toHaveProperty("sessionTruncation");
-    expect(report).toMatchObject({ outcome: "report" });
-    expect(report).not.toHaveProperty("sessionTruncation");
-    expect(context).toMatchObject({ outcome: "report_context" });
-    expect(context.report).not.toHaveProperty("sessionTruncation");
-  });
-
   it("lists every completeness window of the registry, and only registry windows, in a resource read on demand", async () => {
     const { client } = await connect();
     const { resources } = await client.listResources();

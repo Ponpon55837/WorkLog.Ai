@@ -15,7 +15,7 @@ import {
   openDatabaseConnection,
   PROJECTIONS,
   rebuildProjections,
-  WorkIntelligenceStore,
+  AgentStore,
 } from "@work-intelligence/storage";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 
@@ -362,12 +362,12 @@ export async function evaluateRecallQuestions(
   assertNodeSqliteSupported();
   const temporaryRoot = mkdtempSync(join(options.temporaryParent ?? tmpdir(), "wi-recall-eval-"));
   const snapshotPath = join(temporaryRoot, "evaluation.sqlite");
-  let store: WorkIntelligenceStore | undefined;
+  let store: AgentStore | undefined;
   let server: ReturnType<typeof createWorkIntelligenceMcpServer> | undefined;
   let client: Client | undefined;
   try {
     await createReadOnlySnapshot(sourceDatabasePath, snapshotPath);
-    store = new WorkIntelligenceStore(snapshotPath, { backup: { directory: join(temporaryRoot, "backups") } });
+    store = new AgentStore(snapshotPath, { backup: { directory: join(temporaryRoot, "backups") } });
     // The snapshot has no sweep: an index that is not built (a new or upgraded database) is built here, or it would
     // answer with nothing. A built one that is behind is caught up by the reads.
     const search = inspectProjections(snapshotPath, PROJECTIONS).find((status) => status.name === "search");

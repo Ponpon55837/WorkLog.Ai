@@ -199,6 +199,28 @@ describe("readInstant", () => {
     expect(parseInstant("0099-12-31T23:00:00-01:00")).toBe("0100-01-01T00:00:00.000Z");
   });
 
+  it("has one spelling as long as the stored one, and gives every spelling the instant JavaScript gives it", () => {
+    const fractions = [undefined, "", ...Array.from({ length: 9 }, (_, digits) => "123987654".slice(0, digits + 1))];
+    const offsets = [undefined, { sign: "+", hour: 8, minute: 30 }, { sign: "-", hour: 23, minute: 59 }] as const;
+    const storedLength = new Set<string>();
+    for (const [year, expanded] of [
+      [2024, false],
+      [2024, true],
+      [-1, true],
+      [10_000, true],
+    ] as const)
+      for (const day of [28, 29, 30])
+        for (const fraction of fractions)
+          for (const offset of offsets) {
+            const time = fraction === undefined ? {} : { second: 7, fraction };
+            const fields = { year, month: 2, day, hour: 5, minute: 6, ...time, ...(offset && { offset }), expanded };
+            const text = textOf(fields);
+            expect(readInstant(text), text).toEqual(expected(fields));
+            if (text.length === FIRST_INSTANT.length) storedLength.add(text);
+          }
+    expect([...storedLength]).toEqual(["28", "29", "30"].map((day) => `2024-02-${day}T05:06:07.123Z`));
+  });
+
   it("checks every field against the calendar", () => {
     for (const text of [
       "2026-02-29T00:00:00Z",

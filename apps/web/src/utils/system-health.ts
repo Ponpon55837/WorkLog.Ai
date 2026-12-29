@@ -5,6 +5,7 @@ import {
   agentSeenLeaseNoteKey,
   databaseInspectionStatus,
   desktopLoginItemStatusVisual,
+  mcpRuntimeNote,
   mcpRuntimeStatusVisual,
   userServiceStatusVisual,
   type StatusVisual,
@@ -43,16 +44,19 @@ function needsAttention(visual: StatusVisual): boolean {
   return visual.tone === "attention" || visual.tone === "danger";
 }
 
+/** One problem for the SQLite version, whatever it affects: the graver effect names it, and both are explained. */
+function sqliteProblems({ version, walResetFixed, searchRankingDrifts }: SystemStatus["sqlite"]): HealthProblem[] {
+  const drift = searchRankingDrifts ? [t("systemStatus.sqliteRankingBody", { version })] : [];
+  if (!walResetFixed) {
+    const detail = [t("systemStatus.sqliteWalResetBody", { version }), ...drift].join(" ");
+    return [{ key: "sqlite", text: t("systemStatus.sqliteWalResetTitle"), detail }];
+  }
+  return drift.map((detail) => ({ key: "sqlite", text: t("systemStatus.sqliteRankingTitle"), detail }));
+}
+
 function databaseProblems(status: SystemStatus): HealthProblem[] {
   const { database, sqlite } = status;
-  const problems: HealthProblem[] = [];
-  if (!sqlite.walResetFixed) {
-    problems.push({
-      key: "sqlite",
-      text: t("systemStatus.sqliteWalResetTitle"),
-      detail: t("systemStatus.sqliteWalResetBody", { version: sqlite.version }),
-    });
-  }
+  const problems: HealthProblem[] = sqliteProblems(sqlite);
   const inspection = databaseInspectionStatus[database.state];
   if (needsAttention(inspection)) {
     problems.push({
@@ -91,7 +95,7 @@ function connectionProblems(status: SystemStatus): HealthProblem[] {
       {
         key: "mcp",
         text: t("systemStatus.mcpNeedsToReconnect"),
-        detail: mcp.message ?? t("systemStatus.theWorkIntelligenceMcpBuild"),
+        detail: mcpRuntimeNote(mcp),
         fold: "connections",
       },
     ];
@@ -101,7 +105,7 @@ function connectionProblems(status: SystemStatus): HealthProblem[] {
       {
         key: "mcp",
         text: t("systemStatus.cannotConfirmTheMcpBuild"),
-        detail: mcp.message ?? t("systemStatus.cannotConfirmTheMcpBuildOnDisk"),
+        detail: mcpRuntimeNote(mcp),
         fold: "connections",
       },
     ];

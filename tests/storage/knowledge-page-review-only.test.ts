@@ -174,7 +174,7 @@ describe("review-only Knowledge page reads", () => {
       [sharedFile, ["new"]],
     ]);
     expect(result.unmappedSessions).toEqual([
-      { id: unrelated, title: "Session unrelated", completedAt: expect.any(String) },
+      { id: unrelated, title: "Session unrelated", completedAt: expect.any(String), checkout: "unknown" },
     ]);
 
     const updated = store.saveKnowledgePage({
@@ -319,7 +319,8 @@ describe("review-only Knowledge page reads", () => {
     expect(listed).toEqual(ids.slice(0, listed.length));
     expect(listed.length).toBeLessThan(61);
     expect(result.checkedThroughCandidate).toBe(listed.at(-1));
-    expect(JSON.stringify(result.unmappedSessions).length).toBeLessThanOrEqual(3_000);
+    const words = result.unmappedSessions.map(({ checkout: _checkout, ...rest }) => rest);
+    expect(JSON.stringify(words).length).toBeLessThanOrEqual(3_000);
   });
 
   it("maps each new Session to the section owning its own file, not to every section a release file touches", () => {

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { createTransferDirectory, removeTransferDirectory } from "./transfer-workspace.js";
 import type { ProjectDataImportUpload } from "./routes/router.js";
 
@@ -13,20 +14,31 @@ import type { ProjectDataImportUpload } from "./routes/router.js";
 export const STAGED_IMPORT_TTL_MS = 30 * 60 * 1000;
 /** @internal test-only */
 export const MAX_STAGED_IMPORTS = 2;
+const STAGED_IMPORT_TEXT: Record<404 | 409, Record<DisplayLanguage, string>> = {
+  404: {
+    "zh-TW": "暫存的匯入檔已過期或不存在；請重新選擇檔案。",
+    "en-US": "The uploaded import file has expired or does not exist. Choose the file again.",
+  },
+  409: {
+    "zh-TW": "匯入檔仍在處理中，請稍後再試。",
+    "en-US": "Import files are still being processed. Try again later.",
+  },
+};
 /** @internal test-only */
-export const STAGED_IMPORT_NOT_FOUND_MESSAGE = "暫存的匯入檔已過期或不存在；請重新選擇檔案。";
+export const STAGED_IMPORT_NOT_FOUND_MESSAGE = STAGED_IMPORT_TEXT[404]["zh-TW"];
 /** @internal test-only */
-export const STAGED_IMPORT_BUSY_MESSAGE = "匯入檔仍在處理中，請稍後再試。";
+export const STAGED_IMPORT_BUSY_MESSAGE = STAGED_IMPORT_TEXT[409]["zh-TW"];
 
 const STAGING_ID = /^[A-Za-z0-9_-]{43}$/;
 
 export class StagedImportError extends Error {
-  public constructor(
-    public readonly statusCode: 404 | 409,
-    message: string,
-  ) {
-    super(message);
+  public constructor(public readonly statusCode: 404 | 409) {
+    super(STAGED_IMPORT_TEXT[statusCode]["zh-TW"]);
     this.name = "StagedImportError";
+  }
+
+  public describe(language: DisplayLanguage): string {
+    return STAGED_IMPORT_TEXT[this.statusCode][language];
   }
 }
 
@@ -134,7 +146,7 @@ export class StagedImports {
     const entry = STAGING_ID.test(id) ? this.entries.get(id) : undefined;
     if (!entry || entry.expiresAt <= this.now()) {
       if (entry) this.remove(id);
-      throw new StagedImportError(404, STAGED_IMPORT_NOT_FOUND_MESSAGE);
+      throw new StagedImportError(404);
     }
     return entry;
   }
@@ -150,7 +162,7 @@ export class StagedImports {
       const idle = [...this.entries.values()]
         .filter((entry) => entry.uses === 0)
         .sort((left, right) => left.createdAt - right.createdAt)[0];
-      if (!idle) throw new StagedImportError(409, STAGED_IMPORT_BUSY_MESSAGE);
+      if (!idle) throw new StagedImportError(409);
       this.remove(idle.id);
     }
   }

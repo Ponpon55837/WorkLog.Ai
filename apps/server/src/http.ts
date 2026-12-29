@@ -31,14 +31,13 @@ import type {
   StagedProjectDataImportInspection,
 } from "./routes/router.js";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
-import { hasTransferSpace, TRANSFER_DISK_FULL_MESSAGE } from "./transfer-workspace.js";
+import { hasTransferSpace, TRANSFER_DISK_FULL_MESSAGE, TRANSFER_DISK_FULL_TEXT } from "./transfer-workspace.js";
 
 /** @internal test-only */
 export const MAX_INPUT_PAYLOAD_BYTES = 1_500_000;
 // Import, preview and export stream the file in bounded memory, so this limit is about disk and time, not heap.
 export const MAX_PROJECT_IMPORT_BYTES = 256 * 1024 * 1024;
-const MAX_PROJECT_IMPORT_MIB = MAX_PROJECT_IMPORT_BYTES / 1024 / 1024;
-export const PROJECT_IMPORT_TOO_LARGE_MESSAGE = `匯入檔不可超過 ${MAX_PROJECT_IMPORT_MIB} MiB。`;
+export const MAX_PROJECT_IMPORT_MIB = MAX_PROJECT_IMPORT_BYTES / 1024 / 1024;
 const EXPORT_TOO_LARGE_TEXT: Record<
   DisplayLanguage,
   Record<"rows" | "bytes" | "fewerProjects" | "fullBackup", string>
@@ -166,6 +165,11 @@ export class RequestBodyError extends Error {
   ) {
     super(message);
     this.name = "RequestBodyError";
+  }
+
+  /** 507 is only the disk of the transfers being full; the other messages are in English already. */
+  public describe(language: DisplayLanguage): string {
+    return this.statusCode === 507 ? TRANSFER_DISK_FULL_TEXT[language] : this.message;
   }
 }
 

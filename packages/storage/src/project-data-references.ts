@@ -1,4 +1,5 @@
 import type { ProjectDataCarriedTable, ProjectDataTable } from "@work-intelligence/core";
+import type { LanguageText } from "@work-intelligence/shared/language-error";
 import { FIELD_TARGETS } from "./project-data-fields.js";
 
 /** What a row and its parent must say alike; `reason` is what an import answers when they do not. */
@@ -56,6 +57,16 @@ const PROPOSAL_UNAVAILABLE = "清理提案關聯的請求、快照項目或提�
 const PROPOSAL_SCOPE = "清理提案及其關聯資料必須屬於同一專案與請求。";
 const PROPOSAL_EVIDENCE_SESSION = "清理提案證據 Session 必須位於提案所屬專案。";
 const PAGE_CURSOR = "知識頁的已檢查游標必須指向同一專案中可用的 Session。";
+const PAGE_OF_REQUEST = {
+  notImported: {
+    "zh-TW": "更新請求對應的知識頁不在匯入範圍內。",
+    "en-US": "The Knowledge page of this update request is not part of the import.",
+  },
+  unavailable: {
+    "zh-TW": "更新請求對應的知識頁發生衝突或不存在。",
+    "en-US": "The Knowledge page of this update request is in conflict or missing.",
+  },
+} satisfies Record<string, LanguageText>;
 
 const same = (column: string, reason: string): ParentAgreement => ({ own: column, parent: column, reason });
 const sameProject = (reason = OTHER_PROJECT_REASON): ParentAgreement => same("project_id", reason);
@@ -177,8 +188,8 @@ const REFERENCE_RULES: readonly ReferenceRule[] = [
     table: "knowledge_page_update_requests",
     column: "page_id",
     storedServes: true,
-    travels: "更新請求對應的知識頁不在匯入範圍內。",
-    unavailable: "更新請求對應的知識頁發生衝突或不存在。",
+    travels: PAGE_OF_REQUEST.notImported["zh-TW"],
+    unavailable: PAGE_OF_REQUEST.unavailable["zh-TW"],
     agree: [sameProject()],
   },
   {

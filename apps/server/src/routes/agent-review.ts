@@ -9,6 +9,7 @@ import {
   overturnAgentReviewInputSchema,
   flattenInputError,
 } from "@work-intelligence/schema";
+import { reasonInLanguage } from "@work-intelligence/storage";
 import { numberParam, readJsonObject, sendError, sendJson, textParam } from "../http.js";
 import { parseRequestInput, type Route, type RouteContext } from "./router.js";
 
@@ -57,7 +58,7 @@ function reviewRoute<S extends z.ZodType>(
       sendError(context.response, 400, "Invalid Agent review input.", flattenInputError(parsed.error));
       return;
     }
-    sendResult(context.response, run(context, parsed.data), status);
+    sendResult(context.response, reasonInLanguage(run(context, parsed.data), context.language), status);
   };
 }
 

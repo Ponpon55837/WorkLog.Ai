@@ -36,6 +36,7 @@ import {
   databaseInspectionStatus,
   databaseMaintenanceStatus,
   mcpReconnectStatusVisual,
+  mcpRuntimeNote,
   mcpRuntimeStatusVisual,
   desktopLoginItemMismatch,
   reclaimVisual,
@@ -462,7 +463,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
               <StatusLabel v-if="mcpStatus" :status="mcpStatus" />
               <UiBoxRow :title="t('systemStatus.reconnect')" data-testid="agent-mcp-reconnect">
                 <template #labels><StatusLabel :status="mcpReconnectStatusVisual(status.mcp)" /></template>
-                <template #meta>{{ status.mcp.message ?? t("systemStatus.usesTheMcpHeartbeatTo") }}</template>
+                <template #meta>{{ mcpRuntimeNote(status.mcp) }}</template>
               </UiBoxRow>
               <p
                 v-if="status.mcp.activeProcesses === 0 && status.mcp.agentObservedWithoutLease"

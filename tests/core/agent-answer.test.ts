@@ -8,6 +8,7 @@ import {
   OUTSTANDING_ITEMS_PAGE_LIMIT,
   answerId,
   answerLabel,
+  answerRecordId,
   countedSources,
   cursorLength,
   itemWeight,
@@ -120,6 +121,11 @@ describe("answerId and answerLabel", () => {
     expect(answerId("id", "x".repeat(64))).toEqual({ id: "x".repeat(64) });
     expect(answerId("id", "x".repeat(65))).toEqual({ idOmitted: "too_wide" });
     expect(answerId("projectId", '"'.repeat(33))).toEqual({ projectIdOmitted: "too_wide" });
+  });
+
+  it("gives any id an operation takes, however wide", () => {
+    expect(answerRecordId("id", '"'.repeat(200))).toEqual({ id: '"'.repeat(200) });
+    expect(answerRecordId("id", "x".repeat(201))).toEqual({ idOmitted: "too_wide" });
   });
 
   it("cuts a label to its width and marks it", () => {

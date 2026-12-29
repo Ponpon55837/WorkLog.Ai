@@ -297,6 +297,11 @@ describe("the reminders", () => {
       "a page a person asked to update",
       "INSERT INTO knowledge_page_update_requests SELECT id, NULL FROM knowledge_pages",
     ],
+    [
+      "a page a person asked to update",
+      `DROP TABLE knowledge_page_update_requests;
+       ALTER TABLE knowledge_pages ADD COLUMN update_requested_at DEFAULT '2026-01-01T00:00:00.000Z'`,
+    ],
   ])("are refused for %s, which the truth does not cover (%s)", (what, change) => {
     db.exec(change);
     expect(() => groupedAttentionTruth(db)).toThrow(what);

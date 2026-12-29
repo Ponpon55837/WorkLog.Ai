@@ -8,7 +8,7 @@ import {
   outwaitLongWrite,
   SAVE_WAIT_MS,
   StoredTimesNeedReadingError,
-  type WorkIntelligenceStore,
+  type AgentStore,
   type WorkIntelligenceStoreOptions,
 } from "@work-intelligence/storage";
 import { PROCESS_TEXT } from "./process-text.js";
@@ -19,7 +19,7 @@ export interface McpStartupFailure {
   message: string;
 }
 
-export type StoreResolution = { store: WorkIntelligenceStore } | { failure: McpStartupFailure };
+export type StoreResolution = { store: AgentStore } | { failure: McpStartupFailure };
 
 export interface McpStoreAccessOptions {
   /** Least milliseconds from a failed open to the next attempt; a longer attempt is waited out for as long as it took. */
@@ -59,7 +59,7 @@ function classifyStartupFailure(error: unknown): McpStartupFailure {
  * and queued calls do not each run one. Calls in between answer that failure at once.
  */
 export class McpStoreAccess {
-  private store: WorkIntelligenceStore | undefined;
+  private store: AgentStore | undefined;
   private failed: { readonly error: unknown; readonly failure: McpStartupFailure } | undefined;
   private retryAt = 0;
   private readonly retryIntervalMs: number;
@@ -67,7 +67,7 @@ export class McpStoreAccess {
 
   public constructor(
     private readonly databasePath: string,
-    private readonly open: (opening: Pick<WorkIntelligenceStoreOptions, "lockTimeoutMs">) => WorkIntelligenceStore,
+    private readonly open: (opening: Pick<WorkIntelligenceStoreOptions, "lockTimeoutMs">) => AgentStore,
     private readonly options: McpStoreAccessOptions = {},
   ) {
     this.retryIntervalMs = options.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS;

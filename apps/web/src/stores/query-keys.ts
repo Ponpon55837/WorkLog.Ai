@@ -46,6 +46,8 @@ export const queryKeys = {
   knowledge: {
     list: knowledgeListKey,
     history: ["knowledge", "history"] as const,
+    /** The rules that replaced one item, by the id of that item. */
+    fork: ["knowledge", "fork"] as const,
     conventions: ["knowledge", "conventions"] as const,
     candidates: ["knowledge", "candidates"] as const,
     pages: ["knowledge", "pages"] as const,
@@ -89,7 +91,8 @@ export const queryKeys = {
   },
   reports: {
     report: [...reportsViewKey, "report"] as const,
-    evidence: [...reportsViewKey, "evidence"] as const,
+    // Under the report's own prefix: whatever changes its numbers changes its lists.
+    lists: [...reportsViewKey, "report", "list"] as const,
     sessions: [...reportsViewKey, "sessions"] as const,
     synthesis: [...reportsViewKey, "synthesis"] as const,
   },

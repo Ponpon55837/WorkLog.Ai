@@ -34,6 +34,9 @@ import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import {
   keyBoundsSql,
   keysetFilterOf,
+  keysetScope,
+  readKeysetCursor,
+  resumeCursor,
   runKeyset,
   runKeysetRows,
   type KeysetRequest,
@@ -257,7 +260,8 @@ function sessionKeys(options: SessionListOptions, inScope: boolean): SessionKeys
   };
 }
 
-type SessionKey = readonly [string, number];
+/** A Session's place in a list: its completion and its `walk_seq`. */
+export type SessionKey = readonly [string, number];
 
 /** A filter as SQL (`buildFilter`), and the words left to find in the text. */
 interface SessionFilter extends SessionConditions {
@@ -388,12 +392,11 @@ export class SessionRepository {
    * The newest of a report's Sessions, in one statement. Most Sessions of a period are its Sessions, so the list is read
    * in display order up to the limit (`display`). The ones in progress are few among many: there the projects drive and
    * the matches are sorted, as in `listReportIds`, which costs less than merging past every row that fails. `names`: as
-   * in `buildFilter`.
+   * in `buildFilter`. Without a `limit`, all of them.
    */
   public listForReport(options: SessionListOptions, names = new Map<string, string | null>()): WorkSessionRecord[] {
     const few = options.inProgress === "only";
     const filter = this.buildFilter(options, { names, ...(few ? { tracked: "projects-driven" } : {}) });
-    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const read = few
       ? {
           sql: `FROM ${countSource(options).from} ${whereOf(filter.clauses)} ORDER BY s.completed_at DESC, s.walk_seq DESC`,
@@ -402,7 +405,7 @@ export class SessionRepository {
       : this.display(options, filter);
     const rows = this.db
       .prepare(`SELECT ${sessionColumns("s")} ${read.sql} LIMIT ?`)
-      .all(...read.parameters, limit) as SessionRow[];
+      .all(...read.parameters, options.limit ?? -1) as SessionRow[];
     return this.withProjectNames(rows, filter.names).map(this.mapSession);
   }
 
@@ -540,6 +543,40 @@ export class SessionRepository {
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
       ...zoneEcho(options),
     };
+  }
+
+  /** The Session's place in a list. */
+  public keyOf(sessionId: string): SessionKey {
+    const row = prepared(
+      this.db,
+      `SELECT s.completed_at, s.walk_seq FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
+    ).get(sessionId) as unknown as SessionKeyRow;
+    return [row.completed_at, row.walk_seq];
+  }
+
+  /**
+   * `listByCursor` from a key instead of a cursor, for a list made of these Sessions that writes its own cursors. `next`
+   * is the key to go on after; a page of a filter that tests rows can be short, even empty, and still have one.
+   */
+  public listAfter(
+    options: Pick<SessionListOptions, "completedIn" | "projectId" | "trackedOnly" | "inProgress">,
+    after: SessionKey | undefined,
+    limit: number,
+  ): { items: WorkSessionRecord[]; next?: SessionKey } {
+    const query = {
+      filter: sessionListFilter(options, KEYSET_RANGE_FILTERS),
+      range: this.buildFilter(options).completed,
+    };
+    const scope = keysetScope(this.db);
+    const place = after && { completed_at: after[0], walk_seq: after[1] };
+    const cursor = place && resumeCursor(SESSIONS_BY_COMPLETED, place, undefined, query, scope);
+    const page = this.listByCursor(options, { cursor, limit });
+    if (page.outcome !== "sessions") throw new Error(`A list refused its own cursor: ${page.reason}.`);
+    if (!("nextCursor" in page.completeness) || page.completeness.nextCursor === undefined)
+      return { items: page.items };
+    const next = readKeysetCursor(SESSIONS_BY_COMPLETED, page.completeness.nextCursor, query, scope);
+    if ("outcome" in next) throw new Error(`A list refused its own cursor: ${next.reason}.`);
+    return { items: page.items, next: [String(next[0]), Number(next[1])] };
   }
 
   /** A page by cursor of a filter that tests each row: it ends as `work_budget` after `examine` rows. */

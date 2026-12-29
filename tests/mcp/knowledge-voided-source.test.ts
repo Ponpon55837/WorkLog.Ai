@@ -31,6 +31,10 @@ it("refuses a voided source and writes nothing, for an Agent and for a person", 
     ...refused,
     reason: expect.stringContaining("已作廢"),
   });
+  expect(await c.person("POST", "/knowledge?locale=en-US", body("by hand"))).toMatchObject({
+    ...refused,
+    reason: expect.stringContaining("The source Session is voided."),
+  });
   expect(await c.knowledge("active")).toMatchObject([{ id: old }]);
 
   setVoid(false);

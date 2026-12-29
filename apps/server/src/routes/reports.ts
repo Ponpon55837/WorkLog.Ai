@@ -2,6 +2,7 @@ import {
   cancelReportSynthesisRequestInputSchema,
   createReportSynthesisRequestInputSchema,
   webReportExportQuerySchema,
+  reportListQuerySchema,
   reportQuerySchema,
   reportSynthesisContextQuerySchema,
   reportSynthesisRequestQuerySchema,
@@ -22,8 +23,6 @@ function reportQuery(url: URL): Record<string, unknown> {
     projectId: textParam(url, "projectId"),
     evidenceKind: url.searchParams.get("evidenceKind") ?? undefined,
     evidenceQuery: textParam(url, "evidenceQuery"),
-    evidencePage: numberParam(url, "evidencePage"),
-    evidencePageSize: numberParam(url, "evidencePageSize"),
   };
 }
 
@@ -56,7 +55,17 @@ export const reportRoutes: Route[] = [
         const counts = url.searchParams.get("knowledgeCounts") ?? undefined;
         return { ...reportQuery(url), knowledgeCounts: counts === "true" ? true : counts };
       },
-      ({ store, language }, data) => store.getReport({ ...data, language }),
+      ({ store, language }, data) => store.getReportPage({ ...data, language }),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/reports/lists/:list",
+    handler: validatedRoute(
+      reportListQuerySchema,
+      "Invalid report list query.",
+      ({ url, params }) => ({ ...reportQuery(url), list: params.list, cursor: textParam(url, "cursor") }),
+      ({ store }, { list, ...options }) => store.getReportList(list, options),
     ),
   },
   {

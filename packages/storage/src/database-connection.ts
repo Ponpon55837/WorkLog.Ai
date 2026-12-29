@@ -1,12 +1,13 @@
 import * as nodePath from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { DatabaseInitializationErrorCode, UpgradeStop } from "@work-intelligence/schema";
-import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
-import { STANDALONE } from "@work-intelligence/shared/database-location";
+import { SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
+import { inEachLanguage, LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import { processLanguage } from "../../../scripts/entry/display-language.mjs";
 import { unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
 import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
+import { DATABASE_STOP, DATABASE_STOP_WITH } from "./database-error-text.js";
 import { openAttached, type DatabaseConnectionOptions } from "./database-open.js";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
 import { DatabaseSchemaChangedError } from "./schema-write-gate.js";
@@ -31,7 +32,7 @@ export {
 
 export type { DatabaseInitializationErrorCode };
 
-export class DatabaseInitializationError extends Error {
+export class DatabaseInitializationError extends LanguageError {
   /**
    * What became of the file, set by the upgrade entry (`initializeWorkIntelligenceDatabase`) when it stopped an upgrade
    * that was pending or refused one at its checks; an open that needed no upgrade fails without it.
@@ -40,10 +41,10 @@ export class DatabaseInitializationError extends Error {
 
   public constructor(
     public readonly code: DatabaseInitializationErrorCode,
-    message: string,
+    text: string | LanguageText,
     options?: ErrorOptions & { upgrade?: UpgradeStop },
   ) {
-    super(message, options);
+    super(text, options);
     this.name = "DatabaseInitializationError";
     if (options?.upgrade) this.upgrade = options.upgrade;
   }
@@ -69,30 +70,14 @@ export function assertNodeSqliteSupported(): void {
 /** Extended code: a read-only connection met a hot rollback journal it may not undo. */
 const SQLITE_READONLY_ROLLBACK = 776;
 
-const UNFINISHED_CHANGE_MESSAGE =
-  "資料庫旁有一筆沒有完成的變更（檔名結尾是「-journal」的檔案），無法確認它屬於這個資料庫，所以 Work Intelligence 沒有以寫入方式開啟它，也沒有寫入任何東西。請開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」；還原時目前的檔案會原樣改名保留。";
-const LEFTOVER_FILES_MESSAGE =
-  "資料庫的位置沒有資料庫檔案，旁邊卻留著它的「-journal」等檔案，或還原時改名保留的檔案（名稱含「.replaced-」），或舊版還原留下的暫存檔（名稱含「.restoring」）。在這裡建立新的資料庫會讓 SQLite 刪除或套用那些檔案，或占住還原要放回的位置，所以 Work Intelligence 沒有建立。要找回資料時，請開啟桌面 App 按「從備份還原」（殘留的檔案會原樣改名保留）；確定不需要那些檔案、要從空的資料庫重新開始時，可以自己把它們移到別的資料夾（Agent 不會替你移動）。";
-
-/**
- * How to restore without the App, as prose: `db:restore` has no option that picks the database, so it restores the one
- * WORK_INTELLIGENCE_DB names, which an Agent's MCP settings may set while the terminal does not.
- */
-function restoreWithoutApp(): string {
-  const restore = commandName("db:restore");
-  const where = STANDALONE
-    ? `執行 ${restore}，後面接要還原的備份檔路徑`
-    : `在 Work Intelligence checkout 的根目錄執行 ${restore}，後面接要還原的備份檔路徑`;
-  return `沒有桌面 App 時，關閉開著 Work Intelligence MCP 的 Agent 對話，${where}。db:restore 沒有選擇資料庫的選項，它還原的是環境變數 WORK_INTELLIGENCE_DB 指向的資料庫，沒有設定時是預設位置的資料庫，不一定是這一個；所以執行前要把 WORK_INTELLIGENCE_DB 設成上面「停下的資料庫」的完整路徑。${commandName("db:backups")} 在同樣的設定下列出其他備份。`;
-}
-
 /**
  * The stopped database and the newest pre-upgrade backup, each on a line of its own with nothing after it, then how to
- * restore. Data, not a command: a composed command line would be rewritten by the shell (`$`, `%`, backquotes) and
+ * restore without the App: `db:restore` has no option that picks the database, so it restores the one
+ * WORK_INTELLIGENCE_DB names, which an Agent's MCP settings may set while the terminal does not. Data, not a command: a composed command line would be rewritten by the shell (`$`, `%`, backquotes) and
  * pick up the punctuation after it when copied. Reading the backups folder never decides the stop: a folder that
  * cannot be listed only leaves the backup line out.
  */
-function recoveryDetails(databasePath: string, backupDirectory: string | undefined): string {
+function recoveryDetails(databasePath: string, backupDirectory: string | undefined): LanguageText {
   const directory = backupDirectory ?? defaultBackupDirectory(databasePath);
   let newest: string | undefined;
   try {
@@ -101,18 +86,15 @@ function recoveryDetails(databasePath: string, backupDirectory: string | undefin
   } catch {
     newest = undefined;
   }
-  return [
-    "停下的資料庫：",
-    nodePath.resolve(databasePath),
-    ...(newest ? ["最新的更新前備份：", newest] : []),
-    restoreWithoutApp(),
-  ].join("\n");
+  const stoppedAt = nodePath.resolve(databasePath);
+  return inEachLanguage((language) => DATABASE_STOP_WITH.recovery[language](stoppedAt, newest));
 }
 
-function needsRecovery(message: string, databasePath: string, backupDirectory: string | undefined) {
+function needsRecovery(stop: LanguageText, databasePath: string, backupDirectory: string | undefined) {
+  const details = recoveryDetails(databasePath, backupDirectory);
   return new DatabaseInitializationError(
     "DATABASE_NEEDS_RECOVERY",
-    `${message}\n${recoveryDetails(databasePath, backupDirectory)}`,
+    inEachLanguage((language) => `${stop[language]}\n${details[language]}`),
   );
 }
 
@@ -139,7 +121,7 @@ function assertNoUnfinishedChange(
     reader = look();
   } catch (error) {
     if ((error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK) {
-      throw needsRecovery(UNFINISHED_CHANGE_MESSAGE, databasePath, backupDirectory);
+      throw needsRecovery(DATABASE_STOP.unfinishedChange, databasePath, backupDirectory);
     }
   } finally {
     try {
@@ -157,7 +139,7 @@ function assertNoUnfinishedChange(
  */
 export function assertNothingLeftAt(databasePath: string, backupDirectory?: string): void {
   if (leftoversWithoutDatabase(databasePath))
-    throw needsRecovery(LEFTOVER_FILES_MESSAGE, databasePath, backupDirectory);
+    throw needsRecovery(DATABASE_STOP.leftoverFiles, databasePath, backupDirectory);
 }
 
 /**

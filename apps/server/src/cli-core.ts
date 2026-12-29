@@ -41,6 +41,7 @@ import {
 import { commandName } from "@work-intelligence/shared";
 import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
+import { describeError } from "@work-intelligence/shared/language-error";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";
 import {
@@ -58,7 +59,7 @@ import {
   isDatabaseInUseError,
   type DatabaseBusyDiagnosisDependencies,
 } from "./database-busy-diagnosis.js";
-import { MAX_PROJECT_IMPORT_BYTES, projectExportRefusal, PROJECT_IMPORT_TOO_LARGE_MESSAGE } from "./http.js";
+import { MAX_PROJECT_IMPORT_BYTES, projectExportRefusal, MAX_PROJECT_IMPORT_MIB } from "./http.js";
 import { createTransferDirectory, removeTransferDirectory, transferRoot } from "./transfer-workspace.js";
 import { runTrackCommand, type TrackCliDependencies } from "./track-cli.js";
 import { defaultUsageScanContext, type UsageScanContext } from "./usage-scan.js";
@@ -292,7 +293,8 @@ function writePortableExport(
 }
 
 function readPortableImport(source: string, directory: string, language: DisplayLanguage): ValidatedProjectDataImport {
-  if (statSync(source).size > MAX_PROJECT_IMPORT_BYTES) fail(PROJECT_IMPORT_TOO_LARGE_MESSAGE);
+  if (statSync(source).size > MAX_PROJECT_IMPORT_BYTES)
+    fail(CLI_TEXT.importFileTooLarge[language](MAX_PROJECT_IMPORT_MIB));
   try {
     return readProjectDataImportFile(source, { envelope: "bundle", spillPath: join(directory, "import.spill") });
   } catch (error) {
@@ -565,7 +567,7 @@ export async function runDatabaseCli(
     try {
       assertNodeSqliteSupported();
     } catch (error) {
-      printError(errorLine(error instanceof Error ? error.message : String(error)));
+      printError(errorLine(describeError(error, language)));
       return 1;
     }
   }
@@ -884,7 +886,7 @@ export async function runDatabaseCli(
     }
     return 0;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error, language);
     let diagnosis: string[] = [];
     if ((command === "maintain" || command === "redact") && isDatabaseInUseError(error)) {
       try {

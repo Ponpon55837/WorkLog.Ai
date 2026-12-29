@@ -134,7 +134,7 @@ describe("voiding evidence", () => {
     const evidenceId = attached.evidence.id;
 
     const countAttached = () => {
-      const report = store.getReport({ language: "zh-TW", period: "week", includeAllEvidence: true });
+      const report = store.getReport({ language: "zh-TW", period: "week" });
       return report.outcome === "report"
         ? report.evidence.filter((item) => item.reference === "hive-tests.log").length
         : -1;

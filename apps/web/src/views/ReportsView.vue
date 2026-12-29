@@ -7,7 +7,6 @@ import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
 import ReaderBackButton from "../components/layout/ReaderBackButton.vue";
 import Workbench from "../components/layout/Workbench.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
-import ReportTruncationNotice from "../components/domain/ReportTruncationNotice.vue";
 import ReportChapterNav from "../components/domain/ReportChapterNav.vue";
 import ReportCopyButton from "../components/domain/ReportCopyButton.vue";
 import ReportEvidencePanel from "../components/domain/ReportEvidencePanel.vue";
@@ -49,6 +48,7 @@ const {
   exportReport,
   reportError,
   report,
+  reportLists,
   tab,
   tabs,
   chapterOpen,
@@ -64,15 +64,11 @@ const {
   reportSessionItems,
   reportSessionPageInfo,
   reportSessionPageSize,
-  reportEvidenceLoading,
-  reportEvidenceUnavailable,
-  reportEvidencePageSize,
   reportEvidenceKind,
   openSession,
   openReportSession,
   openReportEvidence,
   changeRawPage,
-  changeEvidencePage,
   appliedEvidenceFilter,
   evidenceFilterChips,
   evidenceExportNote,
@@ -298,12 +294,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         </div>
         <div ref="article" class="reports__article">
           <p class="reader-kicker reports__kicker">{{ kicker }}</p>
-          <template v-if="tab !== 'overview'">
-            <h2 class="reader-title reader-title--major reports__chapter" data-report-title tabindex="-1">
-              {{ chapterTitle }}
-            </h2>
-            <ReportTruncationNotice :report="report" />
-          </template>
+          <h2
+            v-if="tab !== 'overview'"
+            class="reader-title reader-title--major reports__chapter"
+            data-report-title
+            tabindex="-1"
+          >
+            {{ chapterTitle }}
+          </h2>
           <UiTextInput
             v-if="tab === 'evidence'"
             v-model="reportEvidenceQuery"
@@ -328,16 +326,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             @open="openSession"
             @show-all="selectChapter('raw')"
             @open-bucket="(period, date) => openPeriod({ period, date })"
-            ><template #notices><ReportTruncationNotice :report="report" /></template
-          ></ReportOverviewPanel>
+          />
           <ReportWorkPanel
             v-else-if="tab === 'work'"
             :report="report"
+            :lists="reportLists"
             @open="openSession"
             @open-report-session="openReportSession"
           />
           <ReportTrendPanel v-else-if="tab === 'trend'" :report="report" @open-day="openDay" @open-period="openRange" />
-          <ReportRisksPanel v-else-if="tab === 'risks'" :report="report" @open-report-session="openReportSession" />
+          <ReportRisksPanel
+            v-else-if="tab === 'risks'"
+            :report="report"
+            :lists="reportLists"
+            @open-report-session="openReportSession"
+          />
           <ReportRawRecordsPanel
             v-else-if="tab === 'raw'"
             v-model:page-size="reportSessionPageSize"
@@ -349,13 +352,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           />
           <ReportEvidencePanel
             v-else
-            v-model:page-size="reportEvidencePageSize"
             v-model:kind="reportEvidenceKind"
-            :report="report"
-            :loading="reportEvidenceLoading"
-            :unavailable="reportEvidenceUnavailable"
+            :list="reportLists.evidence"
             :query="appliedEvidenceFilter.evidenceQuery"
-            @page="changeEvidencePage"
             @open="openReportEvidence"
           />
         </div>

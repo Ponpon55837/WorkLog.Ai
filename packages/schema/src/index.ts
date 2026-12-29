@@ -33,6 +33,7 @@ import {
   type CalendarRangeRule,
   PROJECT_NAME_MAX_LENGTH,
   REPORT_PERIODS,
+  REPORT_LISTS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
   SESSION_SUMMARY_UPDATE_MODES,
@@ -1002,12 +1003,13 @@ export const reportQueryObjectSchema = z.object({
   projectId: z.string().trim().min(1).max(200).optional(),
   evidenceKind: z.enum(REPORT_EVIDENCE_KINDS).optional(),
   evidenceQuery: z.string().trim().max(500).optional(),
-  evidencePage: z.number().int().min(1).max(10_000).default(1),
-  evidencePageSize: listPageSizeSchema.default(20),
 });
 
 export const reportQuerySchema = reportQueryObjectSchema
   .extend({ timeZone: timeZoneSchema.optional(), knowledgeCounts: z.boolean().optional() })
+  .superRefine(checkCustomReportRange);
+export const reportListQuerySchema = reportQueryObjectSchema
+  .extend({ list: z.enum(REPORT_LISTS), cursor: cursorSchema.optional(), timeZone: timeZoneSchema.optional() })
   .superRefine(checkCustomReportRange);
 const agentReportViewShape = {
   view: z.enum(["agent", "full"]).default("agent"),
@@ -1025,25 +1027,22 @@ function checkPagedView(value: { view: "agent" | "full"; cursor?: string; limit?
       });
   }
 }
-export const mcpReportQueryObjectSchema = reportQueryObjectSchema
-  .omit({ evidencePage: true, evidencePageSize: true })
-  .extend({
-    ...agentReportViewShape,
-    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
-    // The read pages the `sessions.list` keyset, whose page bound is the Session list's L.
-    limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),
-  });
+export const mcpReportQueryObjectSchema = reportQueryObjectSchema.extend({
+  ...agentReportViewShape,
+  cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+  // The read pages the `sessions.list` keyset, whose page bound is the Session list's L.
+  limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),
+});
 export const mcpReportQuerySchema = mcpReportQueryObjectSchema
   .superRefine(checkCustomReportRange)
   .superRefine(checkPagedView);
 
-const reportExportFormatSchema = z.enum(REPORT_EXPORT_FORMATS).default("markdown");
-export const reportExportQueryObjectSchema = reportQueryObjectSchema
-  .omit({ evidencePage: true, evidencePageSize: true })
-  .extend({ format: reportExportFormatSchema });
+export const reportExportQueryObjectSchema = reportQueryObjectSchema.extend({
+  format: z.enum(REPORT_EXPORT_FORMATS).default("markdown"),
+});
 export const reportExportQuerySchema = reportExportQueryObjectSchema.superRefine(checkCustomReportRange);
-export const webReportExportQuerySchema = reportQueryObjectSchema
-  .extend({ format: reportExportFormatSchema, timeZone: timeZoneSchema.optional() })
+export const webReportExportQuerySchema = reportExportQueryObjectSchema
+  .extend({ timeZone: timeZoneSchema.optional() })
   .superRefine(checkCustomReportRange);
 
 export const reportSynthesisStatusSchema = z.enum(REPORT_SYNTHESIS_STATUSES);

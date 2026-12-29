@@ -35,21 +35,28 @@ const pointer = (reason: "forked" | "stale"): AttentionItem => ({
 });
 
 async function read(item: AttentionItem, status: "active" | "archived"): Promise<string> {
-  harness.setResponder(({ url }) =>
-    url.pathname === "/api/projects"
-      ? [{ id: "p1", name: "Orchard", rootPath: "/work/orchard", status: "tracked" }]
-      : {
-          outcome: "knowledge_history",
-          knowledge: {
-            id: "k1",
-            projectId: "p1",
-            title: "Retry three times",
-            body: "Wait a second between tries.",
-            status,
-          },
-          items: [],
-        },
-  );
+  const knowledge = {
+    id: "k1",
+    projectId: "p1",
+    title: "Retry three times",
+    body: "Wait a second between tries.",
+    updatedAt: "2026-11-01T00:00:00Z",
+    status,
+  };
+  const rules = ["Retry five times", "Never retry"].map((title, index) => ({
+    ...knowledge,
+    id: `r${index}`,
+    title,
+    body: `${title}, whatever the server says.`,
+    status: "active",
+  }));
+  harness.setResponder(({ url }) => {
+    if (url.pathname === "/api/projects")
+      return [{ id: "p1", name: "Orchard", rootPath: "/work/orchard", status: "tracked" }];
+    return url.pathname.endsWith("/fork")
+      ? { outcome: "knowledge_fork", replaced: knowledge, open: true, ruleIds: ["r0", "r1"], rules }
+      : { outcome: "knowledge_history", knowledge, items: [] };
+  });
   await useProjectsStore().loadProjects();
   const store = useAttentionDetailStore();
   store.show(item);
@@ -86,10 +93,13 @@ afterEach(async () => {
 });
 
 describe("a rule that several others replaced", () => {
-  it("shows what was replaced and the way to it, and nothing that settles an archived record", async () => {
+  it("shows every rule that holds, what they replaced and the way to it, and nothing that settles an archived record", async () => {
     const html = await read(pointer("forked"), "archived");
     expect(html).toContain(t("attention.reasons.forked"));
+    expect(html).toContain("Retry five times, whatever the server says.");
+    expect(html).toContain("Never retry, whatever the server says.");
     expect(html).toContain("Wait a second between tries.");
+    expect(html).toContain(t("knowledge.fork.keepAll", { count: 2 }));
     expect(html).toContain(`>${t("attention.detail.openKnowledge")}<`);
     expect(html).not.toContain(t("attention.detail.gone"));
     expect(html).not.toContain(t("attention.stillHolds"));

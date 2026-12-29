@@ -2,12 +2,14 @@ import {
   VERIFICATION_STATUSES,
   type ReportEvidence,
   type ReportInsight,
+  type ReportRiskCode,
   type WorkReport,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
-import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT, type ReportRiskCode } from "./report-summary-text.js";
+import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT } from "./report-summary-text.js";
+import type { ReportPeriodSession } from "./report-utils.js";
 import { listsGaps } from "./session-verification.js";
 
 export interface ReportRiskFact {
@@ -16,7 +18,18 @@ export interface ReportRiskFact {
   count: number;
   /** Those of them the report lists. */
   sourceSessionIds: string[];
+  /** Only from `periodRiskFacts`: how many of them changed no file. */
+  withoutFiles?: number;
 }
+
+const PERIOD_RISK: Record<ReportRiskCode, (row: ReportPeriodSession) => boolean> = {
+  not_supplied: ({ status }) => status === "not_supplied",
+  not_run: ({ status }) => status === "not_run",
+  failed: ({ status }) => status === "failed",
+  gaps: ({ status }) => status === "partial",
+  no_handoff: ({ noHandoff }) => noHandoff === 1,
+  no_files: ({ noFiles }) => noFiles === 1,
+};
 
 function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, language: DisplayLanguage): ReportEvidence {
   if (item.kind === "handoff") return { ...item, ...REPORT_EVIDENCE_TEXT.handoff[language]() };
@@ -53,6 +66,22 @@ export function reportRiskFacts(
     of("no_handoff", (session) => !hasSnapshot(session.id)),
     of("no_files", (session) => session.changedFiles.length === 0),
   ].filter((risk) => risk.count > 0);
+}
+
+/** The same risks from every Session of the period, each naming only the newest one it holds for. */
+export function periodRiskFacts(sessions: readonly ReportPeriodSession[]): ReportRiskFact[] {
+  return Object.entries(PERIOD_RISK).flatMap(([code, holds]) => {
+    let count = 0;
+    let withoutFiles = 0;
+    let newest: ReportPeriodSession | undefined;
+    for (const row of sessions) {
+      if (!holds(row)) continue;
+      count += 1;
+      withoutFiles += row.noFiles;
+      if (!newest || row.completedAt > newest.completedAt) newest = row;
+    }
+    return newest ? [{ code: code as ReportRiskCode, count, sourceSessionIds: [newest.id], withoutFiles }] : [];
+  });
 }
 
 export function reportRisk(

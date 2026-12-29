@@ -294,7 +294,7 @@ describe("work data stores", () => {
     expect(store.reportError).toBe(t("format.theServiceIsTemporarilyUnavailable"));
     expect(store.report).toBeNull();
     expect(store.reportComparisons).toEqual([]);
-    await store.loadReportEvidence();
+    store.applyEvidenceQuery();
     await store.loadReportSynthesis();
     expect(harness.count("/api/sessions")).toBe(0);
   });

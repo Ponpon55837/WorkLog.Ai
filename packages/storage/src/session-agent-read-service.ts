@@ -19,11 +19,12 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
-import { parseJson, parseVerification, sessionCheckout } from "./session-record-codecs.js";
+import { parseJson, parseVerification } from "./session-record-codecs.js";
 import {
   toDecision as toSessionDecision,
   type SessionDecisionRow as SessionDecisionDbRow,
 } from "./session-decision-service.js";
+import { SessionSources, storedSource, withSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
@@ -53,7 +54,7 @@ type SelectedRow = {
   changed_file_changes_json?: string | null;
   commit_sha?: string | null;
   git_branch?: string | null;
-  checkout?: string | null;
+  checkout: string | null;
 } & Partial<Record<`work_${keyof WorkSummarySections}_json`, string | null>>;
 
 const WORK_SECTIONS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
@@ -84,7 +85,7 @@ const COLUMNS: Partial<Record<SessionReadField, string[]>> = {
   "session.verification": ["verification_json"],
   "session.changedFiles": FILE_COLUMNS,
   "session.files": FILE_COLUMNS,
-  "session.git": ["commit_sha", "git_branch", "checkout"],
+  "session.git": ["commit_sha", "git_branch"],
 };
 
 function fieldsFor(query: SessionAgentReadQuery): SessionReadField[] {
@@ -164,7 +165,7 @@ export function sameSessionRevision(known: string | undefined, current: string):
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function toAgentSessionDetail(detail: SessionDetail): SessionDetailResult {
+function toAgentSessionDetail(detail: SessionDetail, sources: SessionSources): SessionDetailResult {
   const body = {
     outcome: "session_detail" as const,
     ...detail,
@@ -172,6 +173,8 @@ function toAgentSessionDetail(detail: SessionDetail): SessionDetailResult {
       ...snapshot,
       contentLength: content.length,
     })),
+    session: withSource(detail.session),
+    links: { ...detail.links, items: sources.mark(detail.links.items, ({ sessionId }) => sessionId) },
   };
   return { ...body, session: { ...body.session, revision: sessionDetailRevision(body) } };
 }
@@ -209,7 +212,7 @@ export class SessionAgentReadService {
       if ("outcome" in found) return found;
       const { detail } = found;
       // The revision is always that of the whole detail, whatever this read projects.
-      const full = toAgentSessionDetail(detail);
+      const full = toAgentSessionDetail(detail, new SessionSources(this.db));
       const { revision } = full.session;
       if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(full.session, revision);
       if (projected) return this.projected(query, detail, full);
@@ -249,6 +252,7 @@ export class SessionAgentReadService {
       "updated_at",
       "voided_at",
       "void_reason",
+      "checkout",
     ];
     for (const field of fields)
       for (const column of COLUMNS[field] ?? []) if (!columns.includes(column)) columns.push(column);
@@ -275,6 +279,7 @@ export class SessionAgentReadService {
         status: row.status,
         executionStatus: row.execution_status,
         completedAt: row.completed_at,
+        checkout: storedSource(row.checkout),
         ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
         ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
         revision: full.session.revision,
@@ -317,7 +322,6 @@ export class SessionAgentReadService {
     if (selected.has("session.git")) {
       if (row.commit_sha) result.session.commitSha = row.commit_sha;
       if (row.git_branch) result.session.gitBranch = row.git_branch;
-      if (row.checkout) result.session.checkout = sessionCheckout(row.checkout);
       if (!row.commit_sha && !row.git_branch) unavailable.add("session.git");
     }
     if (selected.has("decisions"))

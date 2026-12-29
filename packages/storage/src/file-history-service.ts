@@ -57,6 +57,7 @@ import {
   spellingTag,
 } from "./session-path-rows.js";
 import { markedVerification } from "./session-verification.js";
+import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 
@@ -108,6 +109,7 @@ interface SessionTextRow {
   id: string;
   completed_at: string;
   title: string;
+  checkout: string | null;
   work_summary_json: string | null;
   /** Its verification is a pass with gaps. */
   gaps: number;
@@ -670,6 +672,7 @@ export class FileHistoryService {
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
       ...markedVerification(STATUS_NAMES[row.status]!, text.gaps > 0),
+      checkout: storedSource(text.checkout),
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),
@@ -753,7 +756,7 @@ export class FileHistoryService {
     if (rows.length === 0) return new Map();
     const texts = this.db
       .prepare(
-        `SELECT s.id, s.completed_at, s.title, s.work_summary_json,
+        `SELECT s.id, s.completed_at, s.title, s.checkout, s.work_summary_json,
            ${SESSION_VERIFICATION_SQL("s")} = 'partial' AS gaps,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}

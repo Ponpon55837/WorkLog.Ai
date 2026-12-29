@@ -2,9 +2,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ReportInsight, WorkReport, WorkSessionRecord } from "../../../packages/core/src/index.js";
+import type { ReportPage, ReportPageRisk, WorkSessionRecord } from "../../../packages/core/src/index.js";
 import ReportRisksPanel from "../../../apps/web/src/components/domain/ReportRisksPanel.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+import { reportList } from "../helpers/report-page.js";
 
 const listed = {
   id: "s1",
@@ -13,16 +14,16 @@ const listed = {
   verification: { status: "failed" },
 } as WorkSessionRecord;
 
-function render(risk: Partial<ReportInsight>, sessions = [listed]): Promise<string> {
+function render(risk: Partial<ReportPageRisk>, unverified = reportList([listed])): Promise<string> {
   const report = {
-    risks: [{ kind: "risk", label: "Risk label", detail: "Risk detail", sourceSessionIds: [], ...risk }],
-    sessions,
+    risks: [{ kind: "verification", label: "Risk label", detail: "Risk detail", newestSessionId: "s1", ...risk }],
     decisions: [],
     agentAutonomousDecisions: { total: 0, pending: 0, pendingItems: [] },
-  } as unknown as WorkReport;
+  } as unknown as ReportPage;
+  const lists = { unverified, pendingDecisions: reportList([]), decidedDecisions: reportList([]) };
   const pinia = createPinia();
   setActivePinia(pinia);
-  return renderToString(createSSRApp({ render: () => h(ReportRisksPanel as object, { report }) }).use(pinia));
+  return renderToString(createSSRApp({ render: () => h(ReportRisksPanel as object, { report, lists }) }).use(pinia));
 }
 
 /** The reminders of the panel, without the lists above them. */
@@ -32,32 +33,33 @@ describe("report risks panel source count", () => {
   beforeEach(() => loadCatalog(locale.value));
 
   it("shows the whole period's count, not how many of its Sessions are listed", async () => {
-    const risk = { sourceSessionIds: ["s1"], sourceSessionCount: 201 };
-    const failed = reminders(await render({ ...risk, kind: "verification" }));
+    const failed = reminders(await render({ code: "failed", sourceSessionCount: 201, withoutFiles: 3 }));
     expect(failed).toContain(t("reports.reminderFailed", { count: 201 }));
-    const noFiles = reminders(await render({ ...risk, kind: "metadata" }));
+    const noFiles = reminders(await render({ kind: "metadata", code: "no_files", sourceSessionCount: 201 }));
     expect(noFiles).toContain(t("reports.reminderNoFiles", { count: 201 }));
   });
 
-  it("leaves out a verification risk whose Sessions are all in the list above", async () => {
-    const html = await render({ kind: "verification", sourceSessionIds: ["s1"], sourceSessionCount: 1 });
+  it("leaves out a verification risk whose Sessions are all of the list above, however many of them are read", async () => {
+    const html = await render({ code: "failed", sourceSessionCount: 300, withoutFiles: 0 });
     expect(html).toContain("Fictional work");
     expect(reminders(html)).toBe("");
   });
 
-  it("says a risk none of whose Sessions is listed in the server's words, with nothing to open", async () => {
-    const html = reminders(await render({ kind: "verification", sourceSessionIds: [], sourceSessionCount: 3 }));
-    expect(html).toContain("Risk label");
-    expect(html).toContain("Risk detail");
-    expect(html).not.toContain("<button");
+  it("says a hotspot in its own words, with the failed ones of the whole period", async () => {
+    const hotspot = { kind: "hotspot", code: "hotspot", label: "Hotspot: a.ts", sourceSessionCount: 40 } as const;
+    const failed = reminders(await render({ ...hotspot, failedCount: 12 }));
+    expect(failed).toContain(t("reports.reminderHotspot", { path: "a.ts" }));
+    expect(failed).toContain(t("reports.reminderHotspotFailed", { count: 40, failed: 12 }));
+    expect(reminders(await render({ ...hotspot, failedCount: 0 }))).toContain(
+      t("reports.reminderHotspotDetail", { count: 40 }),
+    );
   });
 
-  it("takes a hotspot's failed count from the server unless every Session of it is named", async () => {
-    const hotspot = { kind: "hotspot" as const, label: "Hotspot: a.ts", sourceSessionIds: ["s1"] };
-    const part = reminders(await render({ ...hotspot, sourceSessionCount: 40 }));
-    expect(part).toContain(t("reports.reminderHotspot", { path: "a.ts" }));
-    expect(part).toContain("Risk detail");
-    const all = reminders(await render({ ...hotspot, sourceSessionCount: 1 }));
-    expect(all).toContain(t("reports.reminderHotspotFailed", { count: 1, failed: 1 }));
+  it("says how many of the list it shows, and offers the rest, only when there is more than one page", async () => {
+    const risk = { code: "failed", sourceSessionCount: 300, withoutFiles: 0 } as const;
+    expect(await render(risk)).not.toContain('data-testid="unverified-shown"');
+    const html = await render(risk, { ...reportList([listed]), total: 300, paged: true, hasMore: true });
+    expect(html).toContain(t("attention.shownOf", { shown: 1, count: 300 }));
+    expect(html).toContain('data-testid="unverified-more"');
   });
 });

@@ -13,6 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
@@ -39,6 +40,37 @@ import { refusal } from "./policy-helper.js";
  * the two ends is found by one, so nodes are at most maxEdges + 2).
  */
 const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000 };
+
+/** What was not found, and what was not looked at: only the first says that no relation is known. */
+const PATH_TEXT = {
+  missingNodes: {
+    "zh-TW": (ids: readonly string[]) =>
+      `這個範圍內找不到節點（可能不存在、已作廢，或不屬於記錄中的專案）：${ids.join("、")}。`,
+    "en-US": (ids: readonly string[]) =>
+      `Not found in this scope (it may not exist, be voided, or belong to a project that is not tracked): ${ids.join(", ")}.`,
+  },
+  shorterMayExist: {
+    "zh-TW": () => "這條路徑存在，但檔案索引沒有涵蓋所有紀錄；可能有更短的路徑，共同修改的次數也可能更多。",
+    "en-US": () =>
+      "This path exists, but the file index does not cover every record yet. A shorter path may exist, and files may have been changed together more often.",
+  },
+  indexIncomplete: {
+    "zh-TW": (found: string) =>
+      `${found}檔案索引沒有涵蓋所有紀錄，沒有看到的檔案或關係可能連結這兩個節點，不能當成兩者沒有關係。`,
+    "en-US": (found: string) =>
+      `${found && `${found} `}The file index does not cover every record yet. Files or relations it has not seen may join these two nodes, so do not conclude that they are unrelated.`,
+  },
+  searchStopped: {
+    "zh-TW": () =>
+      "搜尋在讀完所有關係前就達到工作上限；沒有看到的關係可能連結這兩個節點，不能當成兩者沒有關係，請縮小專案範圍再查。",
+    "en-US": () =>
+      "The search reached its work limit before reading every relation. Relations it did not read may join these two nodes, so do not conclude that they are unrelated. Narrow the project scope and search again.",
+  },
+  noPath: {
+    "zh-TW": () => "在已記錄的關係中找不到連結這兩個節點的路徑。",
+    "en-US": () => "No path joins these two nodes in the recorded relations.",
+  },
+};
 
 type PathAnswer = Extract<GraphPathResult, { outcome: "graph_path" }>;
 
@@ -149,6 +181,7 @@ export class GraphPathSearch {
   /** The folder a request by `projectRoot` named; the project node shows it as `projectAsAsked` does. */
   private askedRoot: string | undefined;
   private includeDerived = false;
+  private language: DisplayLanguage = "zh-TW";
   private readonly fileEntries: FileEntries;
   /** The least number of candidates the budget does not cover. */
   private readonly uncovered: number;
@@ -173,6 +206,7 @@ export class GraphPathSearch {
 
   private answer(query: GraphPathQuery): GraphPathResult {
     this.includeDerived = query.includeDerived ?? false;
+    this.language = query.language ?? "zh-TW";
     const resolved = this.resolveScope(query);
     if ("outcome" in resolved) return resolved;
     this.scopeProjectId = resolved.projectId;
@@ -183,7 +217,7 @@ export class GraphPathSearch {
         found: false,
         steps: [],
         searchedNodes: 0,
-        reason: `這個範圍內找不到節點（可能不存在、已作廢，或不屬於記錄中的專案）：${missing.join("、")}。`,
+        reason: PATH_TEXT.missingNodes[this.language](missing),
         completeness: COMPLETE,
       });
     }
@@ -201,8 +235,8 @@ export class GraphPathSearch {
     return {
       ...result,
       reason: result.found
-        ? "這條路徑存在，但檔案索引沒有涵蓋所有紀錄；可能有更短的路徑，共同修改的次數也可能更多。"
-        : `${result.reason ?? ""}檔案索引沒有涵蓋所有紀錄，沒有看到的檔案或關係可能連結這兩個節點，不能當成兩者沒有關係。`,
+        ? PATH_TEXT.shorterMayExist[this.language]()
+        : PATH_TEXT.indexIncomplete[this.language](result.reason ?? ""),
       completeness: combineCompleteness(result.completeness, gaps),
     };
   }
@@ -286,25 +320,22 @@ export class GraphPathSearch {
           next.push(node);
         }
         if (read.state !== "ended") {
-          return none(
-            "搜尋在讀完所有關係前就達到工作上限；沒有看到的關係可能連結這兩個節點，不能當成兩者沒有關係，請縮小專案範圍再查。",
-            {
-              state: "partial",
-              reason: "work_budget",
-              unresumable: {
-                window: "graph.pathSearch",
-                examined: this.budget.maxEdges - meter.remaining,
-                limit: this.budget.maxEdges,
-              },
+          return none(PATH_TEXT.searchStopped[this.language](), {
+            state: "partial",
+            reason: "work_budget",
+            unresumable: {
+              window: "graph.pathSearch",
+              examined: this.budget.maxEdges - meter.remaining,
+              limit: this.budget.maxEdges,
             },
-          );
+          });
         }
       }
       side.closed += 1;
       side.frontier = next;
       side.weight = this.weigh(next, side.weight.prepare);
     }
-    return none("在已記錄的關係中找不到連結這兩個節點的路徑。", COMPLETE);
+    return none(PATH_TEXT.noPath[this.language](), COMPLETE);
   }
 
   /** The path through `meeting`, which both sides reached: forward from `from`, then backward to `to`. */
@@ -327,7 +358,7 @@ export class GraphPathSearch {
     const from = this.node(fromId)!;
     const to = this.node(toId)!;
     const edge = met.provenance === "derived" ? this.coChanged(from, to) : met;
-    return { from, to, edge, reason: stepReason(edge, from, to) };
+    return { from, to, edge, reason: stepReason(edge, from, to, this.language) };
   }
 
   /**
@@ -341,7 +372,7 @@ export class GraphPathSearch {
     ofA.close();
     ofB.close();
     const count = sessionsOfBoth(this.db, a.projectId!, [few.label, many.label]);
-    return coChangedEdge(a.id, b.id, Math.max(DEFAULT_CO_CHANGE_SESSIONS, count));
+    return coChangedEdge(a.id, b.id, Math.max(DEFAULT_CO_CHANGE_SESSIONS, count), this.language);
   }
 
   /**
@@ -686,7 +717,7 @@ export class GraphPathSearch {
         // A count only grows, so the relation holds from here on, however much of the file is read. `coChanged` counts on.
         if (count !== DEFAULT_CO_CHANGE_SESSIONS) continue;
         const next = this.knownFile(projectId, file);
-        yield { next, edge: coChangedEdge(id, next, count) };
+        yield { next, edge: coChangedEdge(id, next, count, this.language) };
       }
     }
   }
