@@ -21,6 +21,8 @@ const WRITTEN_PAGE = "pitfalls";
 let c: EntryComputer;
 let commits: number;
 
+/** The name the disk gives a folder: on Windows the root may be a short one (`RUNNER~1`). */
+const onDisk = (folder: string): string => realpathSync.native(folder);
 const revision = (folder: string): string => git(folder, "rev-parse", "HEAD").trim();
 const commit = (folder: string): string => {
   writeFileSync(join(folder, "log"), `${(commits += 1)}`);
@@ -32,7 +34,7 @@ const addWorktree = async (name: string): Promise<string> => {
   const folder = join(c.root, "..", name);
   git(c.root, "worktree", "add", "-q", "-b", name, folder);
   await c.person("PATCH", `/projects/${await c.projectId()}/git-source`, { followWorktrees: true });
-  return realpathSync(folder);
+  return onDisk(folder);
 };
 const start = (projectRoot: string, more: object = {}): Promise<Answered> =>
   c.agent("work_get_context", { projectRoot, ...more });
@@ -93,7 +95,7 @@ describe("the answer that starts work says where the request stands (#706)", () 
       const alone = await start(c.root);
       expect(alone.position).toEqual({
         checkout: "main",
-        checkoutRoot: c.root,
+        checkoutRoot: onDisk(c.root),
         branch: "main",
         head: revision(c.root),
       });
@@ -143,16 +145,16 @@ describe("the answer that starts work says where the request stands (#706)", () 
   it("says no more than Git tells: without Git, before a commit, detached, unreadable, beside a worktree", async () => {
     expect((await start(c.root)).position).toEqual({ checkout: "none" });
     git(c.root, "init", "-q", "-b", "main");
-    expect((await start(c.root)).position).toEqual({ checkout: "main", checkoutRoot: c.root });
+    expect((await start(c.root)).position).toEqual({ checkout: "main", checkoutRoot: onDisk(c.root) });
     const head = commit(c.root);
     git(c.root, "checkout", "-q", "--detach");
-    expect((await start(c.root)).position).toEqual({ checkout: "main", checkoutRoot: c.root, head });
+    expect((await start(c.root)).position).toEqual({ checkout: "main", checkoutRoot: onDisk(c.root), head });
     git(c.root, "checkout", "-q", "main");
     const stored = join(c.root, ".git", "HEAD");
     renameSync(stored, `${stored}.kept`);
     expect((await start(c.root)).position).toEqual({
       checkout: "main",
-      checkoutRoot: c.root,
+      checkoutRoot: onDisk(c.root),
       gitOmitted: "unreadable",
     });
     renameSync(`${stored}.kept`, stored);

@@ -151,13 +151,13 @@ export const loadPointKey = (point: { file: string; argument: string }): string 
 /** Unresolved: a relative specifier, or a workspace package's name, that names no tracked file and no asset. */
 export const UNRESOLVED_LOADS: ReadonlyArray<{ from: string; specifier: string; why: string }> = [
   {
-    from: "tests/e2e/session-verification-history.spec.ts",
-    specifier: "../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js",
+    from: "tests/e2e/helpers/agent-client.ts",
+    specifier: "../../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js",
     why: "loads the MCP client the mcp app installed, which no tracked file is",
   },
   {
-    from: "tests/e2e/session-verification-history.spec.ts",
-    specifier: "../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js",
+    from: "tests/e2e/helpers/agent-client.ts",
+    specifier: "../../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js",
     why: "loads the MCP client the mcp app installed, which no tracked file is",
   },
   {

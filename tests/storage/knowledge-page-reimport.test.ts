@@ -115,6 +115,15 @@ function computer(projectRoot: string, path: ImportPath, from?: ProjectDataExpor
         .prepare("SELECT requested_at FROM knowledge_page_update_requests WHERE answered_by IS NULL")
         .all()
         .map((row) => row.requested_at),
+    /** The text of the page, and the text of each version by its number. */
+    texts() {
+      const text = (row: unknown) =>
+        (JSON.parse((row as { sections_json: string }).sections_json) as Array<{ content: string }>)[0]!.content;
+      return {
+        page: text(db.prepare("SELECT sections_json FROM knowledge_pages").get()),
+        versions: db.prepare("SELECT sections_json FROM knowledge_page_versions ORDER BY version").all().map(text),
+      };
+    },
     reviewedThrough: () =>
       (db.prepare("SELECT covered_through_session_id AS id FROM knowledge_pages").get() as { id: string | null }).id,
     /** Every table as stored, less the list of imports, which gains a row whenever a file is taken. */
@@ -132,12 +141,7 @@ function computer(projectRoot: string, path: ImportPath, from?: ProjectDataExpor
  * check of a further Session. It gives x an earlier check time, because the cited Session was corrected there alone.
  */
 function fileWithTheOlderText(path: ImportPath) {
-  const projectRoot = folder();
-  const first = computer(projectRoot, path);
-  const source = first.finalize(1);
-  first.request();
-  first.save("Opening text.", source);
-  const second = computer(projectRoot, path, first.file());
+  const { first, second, source } = twoComputers(path);
   first.save("Text y.", source);
   first.correctFiles(source);
   second.save("Text x.", source);
@@ -149,12 +153,7 @@ function fileWithTheOlderText(path: ImportPath) {
 
 /** An update asked for on one computer, and a page rewritten in the browser of the other, which never saw it. */
 function fileWithAnUnseenRequest(path: ImportPath) {
-  const projectRoot = folder();
-  const first = computer(projectRoot, path);
-  const source = first.finalize(1);
-  first.request();
-  first.save("Opening text.", source);
-  const second = computer(projectRoot, path, first.file());
+  const { first, second, source } = twoComputers(path);
   first.save("Text y.", source);
   first.request();
   second.saveInBrowser("Text x.", source);
@@ -163,12 +162,7 @@ function fileWithAnUnseenRequest(path: ImportPath) {
 
 /** An update asked for on one computer, and answered on the other, which had taken the file that carries it. */
 function fileWithAnAnsweredRequest(path: ImportPath) {
-  const projectRoot = folder();
-  const first = computer(projectRoot, path);
-  const source = first.finalize(1);
-  first.request();
-  first.save("Opening text.", source);
-  const second = computer(projectRoot, path, first.file());
+  const { first, second, source } = twoComputers(path);
   first.request();
   const file = first.file();
   second.take(file);
@@ -177,6 +171,41 @@ function fileWithAnAnsweredRequest(path: ImportPath) {
 }
 
 type Computer = ReturnType<typeof computer>;
+
+/** A page one computer opened, and a second computer that starts from its file. */
+function twoComputers(path: ImportPath) {
+  const projectRoot = folder();
+  const first = computer(projectRoot, path);
+  const source = first.finalize(1);
+  first.request();
+  first.save("Opening text.", source);
+  return { first, second: computer(projectRoot, path, first.file()), source };
+}
+
+/** Runs `write` on a computer whose clock is `minutes` behind the others'. */
+function behind(minutes: number, write: () => void) {
+  const now = Date.now();
+  vi.setSystemTime(now - minutes * 60_000);
+  write();
+  vi.setSystemTime(now + 1000);
+}
+
+/** Each takes the other's file until neither has anything new: both say `text`, as their last version does. */
+function expectBothSay(text: string, first: Computer, second: Computer) {
+  for (let round = 0; round < 2; round += 1) {
+    first.take(second.file());
+    second.take(first.file());
+  }
+  for (const { page, versions } of [first.texts(), second.texts()])
+    expect([page, versions.at(-1)]).toEqual([text, text]);
+  expect(second.texts()).toEqual(first.texts());
+  for (const [target, source] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    expect(target.take(source.file())).toMatchObject({ changed: false, conflictDetails: [] });
+  }
+}
 
 function expectNothingWrittenAgain(target: Computer, file: ProjectDataExport) {
   target.take(file);
@@ -222,5 +251,34 @@ describe("the same file imported twice", () => {
     expect(second.requested()).toEqual([]);
     expectNothingWrittenAgain(second, file);
     expect(second.requested()).toEqual([]);
+  });
+});
+
+describe("a page saved under a clock that is behind", () => {
+  it.each(IMPORT_PATHS)("says what its last version says when both computers saved behind the opening (%s)", (path) => {
+    const { first, second, source } = twoComputers(path);
+    behind(10, () => first.save("Text y.", source));
+    behind(9, () => second.save("Text x.", source));
+    first.take(second.file());
+    expectBothSay(first.texts().page, first, second);
+  });
+
+  it.each(IMPORT_PATHS)("keeps a text saved over the one it had taken from the other computer (%s)", (path) => {
+    const { first, second, source } = twoComputers(path);
+    first.save("Text y.", source);
+    behind(10, () => second.save("Text x.", source));
+    second.take(first.file());
+    behind(10, () => second.save("Text over y.", source));
+    expectBothSay("Text over y.", first, second);
+  });
+
+  it.each(IMPORT_PATHS)("ends alike when both computers saved at one instant (%s)", (path) => {
+    const { first, second, source } = twoComputers(path);
+    const now = Date.now();
+    first.saveInBrowser("Text y.", source);
+    vi.setSystemTime(now);
+    second.saveInBrowser("Text x.", source);
+    first.take(second.file());
+    expectBothSay(first.texts().page, first, second);
   });
 });

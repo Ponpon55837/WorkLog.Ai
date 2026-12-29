@@ -55,6 +55,7 @@ describe("the next steps of a Session where a person reads it (#627)", () => {
   });
 
   it("follow the Agent that closed one or put another in its place", async () => {
+    tick();
     await c.finalize("after", {
       resolvedOutstandingItemIds: [ids[2]],
       supersededOutstandingItemIds: [ids[0]],

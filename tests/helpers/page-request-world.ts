@@ -19,7 +19,7 @@ export const SLUG = "architecture";
 /** The schema whose pages held the time of one request in a cell: the one before the requests were rows. */
 export const CELL_SCHEMA = 92;
 
-const computers: PageComputer[] = [];
+const computers: Array<{ readonly store: WorkIntelligenceStore }> = [];
 const directories: string[] = [];
 let serial = 0;
 
@@ -28,6 +28,10 @@ afterEach(() => {
   for (const computer of computers.splice(0)) computer.store.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
+
+/** Closes the database `computer` has open when the test ends, before its folder goes: Windows removes no open file. */
+export const closeAfterTest = (computer: { readonly store: WorkIntelligenceStore }): void =>
+  void computers.push(computer);
 
 export function newDirectory(): string {
   const directory = mkdtempSync(join(tmpdir(), "wi-page-requests-"));
@@ -68,7 +72,7 @@ export class PageComputer {
     public readonly source: string,
   ) {
     this.store = new WorkIntelligenceStore(path);
-    computers.push(this);
+    closeAfterTest(this);
   }
 
   /** A computer with a tracked project, one finished Session and no page. */

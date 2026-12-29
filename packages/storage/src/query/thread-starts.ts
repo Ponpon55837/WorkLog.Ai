@@ -45,6 +45,7 @@ const ENDS_SQL = `WITH ends(place) AS MATERIALIZED (
 
 /** `idx_sessions_walk_place` holds every column this reads, where a Session's row is wide. */
 const SESSION_PLACES = throughIndex("idx_sessions_walk_place", "s");
+const LISTED_PLACE = throughIndex("idx_sessions_walk_place", "place");
 
 /**
  * Two visible members show from the voided Session `voided.id`: two next to it, or one with another next to it, none of
@@ -141,17 +142,16 @@ export function linkedSessionsByCompleted(
 ): Generator<LinkedSessionKey, void, undefined> {
   const given = projectId === undefined ? [] : [projectId];
   const index = "idx_sessions_project_voided_completed";
-  const place = `${throughIndex("idx_sessions_walk_place", "place")} ON place.walk_seq = s.walk_seq`;
   if (hasFewLinks(db)) {
     // The ids are looked up outside the sort, for the rows that are taken.
     const sql = `${ENDS_SQL} SELECT place.id, s.completed_at, s.walk_seq FROM (
         SELECT s.completed_at, s.walk_seq FROM ${perTrackedProject(index, "s", given.length > 0)}
         WHERE s.voided_at IS NULL AND s.rowid IN ends ${plan.whereSql} ${plan.orderBySql} LIMIT -1
-      ) s CROSS JOIN ${place}`;
+      ) s CROSS JOIN ${LISTED_PLACE} ON place.walk_seq = s.walk_seq`;
     return rowsOf<LinkedSessionKey>(db, sql, [...given, ...plan.whereParameters]);
   }
   const projects = db.prepare(`${TRACKED_PROJECT_IDS_SQL}${given.length > 0 ? " AND p.id = ?" : ""}`).all(...given);
-  const sql = `SELECT place.id, s.completed_at, s.walk_seq FROM ${throughIndex(index, "s")} CROSS JOIN ${place}
+  const sql = `SELECT place.id, s.completed_at, s.walk_seq FROM ${throughIndex(index, "s")} CROSS JOIN ${LISTED_PLACE} ON place.walk_seq = s.walk_seq
     WHERE s.project_id = ? AND s.voided_at IS NULL ${plan.whereSql} AND ${hasLinkSql("place.id")} ${plan.orderBySql}`;
   return mergedInKeyOrder(
     (projects as Array<{ id: string }>).map(({ id }) =>

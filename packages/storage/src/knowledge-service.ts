@@ -44,6 +44,7 @@ import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
+import { sourceBlocksKnowledge } from "./knowledge-candidates.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
   broadChangesSince,
@@ -915,6 +916,14 @@ export class KnowledgeService {
       foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
     return writeAdmitted(this.db, admit, replay, ({ read: foreign }): RecordKnowledgeResult => {
       if (foreign !== undefined) return { outcome: "not_found", sessionId: foreign };
+      if (sourceBlocksKnowledge(this.db, project.id, sessionId)) {
+        const refused = {
+          projectStatus: project.status,
+          reason: REASON_ZH.knowledgeSourceVoided,
+          cause: "session_voided",
+        } as const;
+        return refusal(refused, { projectRoot: decision.canonicalRoot });
+      }
       const createdAt = nowIso();
       const knowledge: KnowledgeRecord = {
         id: randomUUID(),

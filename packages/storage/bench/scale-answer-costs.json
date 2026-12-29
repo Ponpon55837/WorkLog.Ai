@@ -954,8 +954,16 @@
         "perRow": [
           {
             "fact": "pages",
-            "steps": 36,
+            "steps": 88,
             "counted": "rows"
+          },
+          {
+            "fact": "listedRequests",
+            "steps": 12
+          },
+          {
+            "fact": "waitingRequests",
+            "steps": 3
           },
           {
             "fact": "projects",
@@ -963,7 +971,7 @@
           }
         ],
         "fixedSteps": 14,
-        "reason": "A row per Knowledge page with its nine columns, 29 to 36 steps each: a project has at most one page of each kind, so this grows with the projects and not with their records."
+        "reason": "A row per Knowledge page with its columns, 81 to 88 steps each, 52 of them the three lookups of its waiting requests, 12 for each waiting request it shows, 10 a page at most, and 3 for each it counts: a project has at most one page of each kind, so this grows with the projects and not with their records."
       },
       {
         "statement": "state of each page",
@@ -1670,8 +1678,12 @@
           },
           {
             "fact": "sessions",
-            "steps": 94,
+            "steps": 117,
             "counted": "aggregatedRows"
+          },
+          {
+            "fact": "withoutFiles",
+            "steps": 16
           },
           {
             "fact": "events",
@@ -1679,12 +1691,12 @@
           },
           {
             "fact": "workedProjects",
-            "steps": 37,
+            "steps": 39,
             "counted": "rows"
           }
         ],
         "fixedSteps": 39,
-        "reason": "The report shows the exact totals and the work of each project over the year: 94 steps a Session are its row, its columns and its place in the sums and in the project's timeline, 3 an event counted, 37 a project the row returned."
+        "reason": "The report shows the exact totals and the work of each project over the year: 117 steps a Session are its row, its columns, whether it names a file and has a handoff, and its place in the sums and in the project's timeline, 16 more one that names no file, 3 an event counted, 39 a project the row returned."
       },
       {
         "statement": "totals of the period before",
@@ -1705,12 +1717,12 @@
           },
           {
             "fact": "previousProjects",
-            "steps": 37,
+            "steps": 39,
             "counted": "rows"
           }
         ],
         "fixedSteps": 38,
-        "reason": "The same exact totals of the period before, which the report compares with, without the timeline: 89 steps a Session, 3 an event, 37 a project."
+        "reason": "The same exact totals of the period before, which the report compares with, without the timeline: 89 steps a Session, 3 an event, 39 a project."
       },
       {
         "statement": "Sessions updated in the period but finished later or before",
@@ -1755,6 +1767,50 @@
         ],
         "fixedSteps": 170,
         "reason": "The walks of the timeline (query/overlap-walks.ts): a seek per project for the day after the period and one per class of long Sessions, of which there are none. A Session that finished on that day is read to see whether it started in the period."
+      },
+      {
+        "statement": "newest notes of the period",
+        "match": ["n.type IN ('note', 'closing')"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 18
+          },
+          {
+            "fact": "sessions",
+            "steps": 15
+          },
+          {
+            "fact": "listedSessions",
+            "steps": 4
+          },
+          {
+            "fact": "otherEvents",
+            "steps": 6
+          },
+          {
+            "fact": "refusedNotes",
+            "steps": 8
+          },
+          {
+            "fact": "closingNotes",
+            "steps": 1
+          },
+          {
+            "fact": "keptNotes",
+            "steps": 31
+          },
+          {
+            "fact": "newestEvents",
+            "steps": 6
+          },
+          {
+            "fact": "newestNotes",
+            "steps": 9
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "The report names the newest 8 notes of the period. The newest 200 Sessions are read from their last event back until a note is no newer than the 8 kept, which gives the time no named note is older than: 4 steps a Session listed, 6 an event of another kind and 8 a note that ends its walk (a Session without such a note is walked to its first event and does not pay them), 1 more for a note written at the close, whose kind is compared second. Every Session of the period is then sought from that time on: 15 steps, 6 an event found and 9 more when it is a note. 31 a note named: it is taken in, sorted twice and returned."
       },
       {
         "statement": "decisions that wait for a review",
@@ -2660,7 +2716,7 @@
           }
         ],
         "fixedSteps": 18,
-        "reason": "A row per Knowledge page with its nine columns, 29 to 36 steps each: a project has at most one page of each kind, so this grows with the projects and not with their records."
+        "reason": "A row per Knowledge page with its columns, 63 to 70 steps each, 34 of them the two lookups of its waiting requests, and 14 for each waiting request of a listed page, 11 a page at most: a project has at most one page of each kind, so this grows with the projects and not with their records."
       },
       {
         "statement": "state of each page",
@@ -2829,6 +2885,33 @@
         ],
         "fixedSteps": 28,
         "reason": "The list of one project shows an exact number of its recorded reads: an index row each. The scale case asks for every project, which is another statement. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions (13, 33 and 133 reads of the project)."
+      }
+    ]
+  },
+  "read budget: timeline": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "Every page of the timeline shows the exact totals of its range, and each total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact totals of the range are a COUNT over its Sessions."
+      }
+    },
+    "statements": [
+      {
+        "statement": "totals of each day",
+        "match": ["SELECT date, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 33,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 278,
+        "reason": "A page costs what it answers and the rows of its period: a later page reads the totals the first one reads, 33 steps a Session, as in the timeline of a month, each from the covering index without its Session row. The range is three days of five projects at every size, so its seeks and its rows are fixed."
       }
     ]
   },

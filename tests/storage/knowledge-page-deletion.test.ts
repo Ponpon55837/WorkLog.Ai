@@ -100,7 +100,7 @@ afterEach(() => {
 });
 
 describe("deleting a custom Knowledge page", () => {
-  it("removes the page, its versions, its update request and its attention preference in one write", () => {
+  it("removes the page, its versions, its update requests and its attention preference in one write", () => {
     const fixture = setup();
     const { store, projectRoot, project } = fixture;
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
@@ -116,7 +116,7 @@ describe("deleting a custom Knowledge page", () => {
       pageId,
       projectId: project.id,
       slug: CUSTOM_PAGE.slug,
-      deletedCounts: { knowledgePageVersions: 2, attentionPreferences: 1 },
+      deletedCounts: { knowledgePageVersions: 2, knowledgePageUpdateRequests: 2, attentionPreferences: 1 },
     });
     expect(slugs(store, projectRoot)).toEqual(["architecture"]);
     expect(countRows(store, "SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", pageId)).toBe(0);
@@ -166,6 +166,7 @@ describe("deleting a custom Knowledge page", () => {
       expect(audit[0]).toMatchObject({ page_id: pageId, project_id: fixture.project.id });
       expect(JSON.parse(String(audit[0]!.deleted_counts_json))).toEqual({
         knowledgePageVersions: 2,
+        knowledgePageUpdateRequests: 2,
         attentionPreferences: 1,
       });
       expect(JSON.stringify(audit)).not.toContain(CUSTOM_PAGE.slug);

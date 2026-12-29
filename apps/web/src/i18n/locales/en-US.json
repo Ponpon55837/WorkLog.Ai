@@ -2176,6 +2176,8 @@
     "serviceConfiguration": "Service configuration",
     "serviceLog": "Service log",
     "serviceManager": "Service manager",
+    "sqliteRankingBody": "SQLite {version} is older than 3.54, so the order of search results slowly drifts as records are updated. The records themselves are not affected. Use an official Node.js 24.24.0 or newer, or bring the system SQLite to 3.54 or later, then maintain the database once to rebuild the search index.",
+    "sqliteRankingTitle": "This SQLite version lets search order drift",
     "sqliteWalResetBody": "The SQLite {version} this Node.js uses may be affected by the WAL-reset database corruption bug. Use an official Node.js 24.24.0 or newer, which bundles a fixed SQLite. If your Node.js uses the system SQLite, update that to 3.51.3 or newer (or 3.50.7 / 3.44.6 or newer on those lines).",
     "sqliteWalResetTitle": "SQLite version may corrupt the database",
     "startAtLogin": "Start at login",

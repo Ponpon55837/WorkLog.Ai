@@ -291,12 +291,12 @@ function rowTestConditions(options: SessionListOptions) {
 }
 
 /** `filter` with its words as a test on each row: for a read the text index does not answer. */
-function testingWords(filter: SessionFilter): SessionFilter {
+function testingWords(filter: SessionFilter, searched?: SearchedText): SessionFilter {
   if (filter.terms.length === 0) return filter;
   return {
     ...filter,
-    ...withWords(filter, filter.terms),
-    rowTests: withWords(filter.rowTests, filter.terms),
+    ...withWords(filter, filter.terms, searched),
+    rowTests: withWords(filter.rowTests, filter.terms, searched),
     tests: true,
   };
 }
@@ -363,12 +363,7 @@ export class SessionRepository {
     const filter = this.buildFilter(options);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     // No project join (`withProjectNames`): the rows come in the list's order, so the statement stops at the limit.
-    const { value: rows } = runListSearchScan(
-      this.db,
-      1,
-      () => this.newest(options, filter, limit),
-      SESSION_SEARCH_ROW_BYTES,
-    );
+    const rows = this.newest(options, filter, limit);
     return this.withProjectNames(rows, filter.names).map(this.mapSession);
   }
 
@@ -439,6 +434,8 @@ export class SessionRepository {
       limit?: number;
       /** @internal test-only: the rows a page examines, instead of `SESSION_EXAMINE_LIMIT` */
       examine?: number;
+      /** `capped`: the Agent's list leaves out a Session over the size cap and says so. */
+      searched?: SearchedText;
       /**
        * The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). `weigh` takes the Session as
        * the list statement read it, without its project's name, and `projectName` to ask for the name: a weight that
@@ -501,7 +498,7 @@ export class SessionRepository {
       ...(keysetBudget ? { budget: keysetBudget } : {}),
     };
     const read = () => {
-      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed));
+      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed, request.searched));
       if (indexed)
         return runKeysetRows<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) =>
           this.readByIds<ListedSessionRow>(
@@ -513,7 +510,7 @@ export class SessionRepository {
             }),
           ),
         );
-      const tested = testingWords(parsed);
+      const tested = testingWords(parsed, request.searched);
       // A commit prefix names its rows; any other filter that tests rows examines a bounded number of them.
       if (tested.tests && !options.commitSha)
         return this.testedPage(tested, keysetRequest, request.examine ?? SESSION_EXAMINE_LIMIT);
@@ -887,7 +884,7 @@ export class SessionRepository {
   public distinctCommitShas(options: SessionListOptions, limit: number): string[] {
     const source = countSource(options);
     const filter = this.buildFilter(options, { tracked: source.tracked });
-    const { clauses, parameters } = withWords(filter, filter.terms);
+    const { clauses, parameters } = withWords(filter, filter.terms, "capped");
     const where = whereOf(clauses);
     const { value: rows } = runListSearchScan(
       this.db,
@@ -988,13 +985,13 @@ export class SessionRepository {
 
   /** The Sessions that meet the filter and hold its words, when every one of them has to be found, whatever its size. */
   private matches(options: SessionListOptions, filter: SessionFilter): SessionTextMatches {
-    return sessionTextMatches(this.db, this.textQuery(options, filter, "every"));
+    return sessionTextMatches(this.db, this.textQuery(options, filter));
   }
 
   private textQuery(
     options: SessionListOptions,
     filter: SessionFilter,
-    searched: SearchedText = "capped",
+    searched: SearchedText = "every",
   ): SessionTextQuery {
     return {
       words: filter.terms,

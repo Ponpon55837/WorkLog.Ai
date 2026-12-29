@@ -31,8 +31,8 @@ const git = (cwd: string, ...args: string[]): string =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
-/** Witness, then the pinned reads of one finalize that sends a commit prefix. */
-const FINALIZE_PROCESSES = 4;
+/** One finalize that sends a commit prefix: the two processes that resolve it, and the one that reads HEAD. */
+const FINALIZE_PROCESSES = 3;
 
 type Any = Record<string, any>;
 
@@ -133,7 +133,7 @@ describe("Git runs outside the write lock", () => {
     expect(await correct({ sessionId: id, verification: { status: "passed" }, completedAtNow: true })).toMatchObject({
       outcome: "updated",
     });
-    allFree(seen, 2);
+    allFree(seen, 1);
     expect(stored(id).commitSha).toBe(head);
   });
 

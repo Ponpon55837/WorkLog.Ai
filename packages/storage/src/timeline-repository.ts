@@ -39,6 +39,7 @@ import {
 } from "./query/link-candidates.js";
 import { LIVE_BY_COMPLETION, overlapWalks } from "./query/overlap-walks.js";
 import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import { recordedState } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -224,9 +225,7 @@ function toSession(row: StreamRow): TimelineSession {
     title: row.title,
     ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
     completedAt: row.at,
-    ...(row.verification === "partial"
-      ? { verificationStatus: "passed", partiallyVerified: true }
-      : { verificationStatus: row.verification! }),
+    ...recordedState(row.verification!),
   };
 }
 

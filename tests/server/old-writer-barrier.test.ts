@@ -201,8 +201,6 @@ function sessionSummaries(databasePath: string): string[] {
 async function runRedactApply(sandbox: BarrierSandbox): Promise<{ exit: number | null; stderr: string }> {
   const cli = sandbox.spawnEntry("apps/server/src/cli.ts", ["redact", "--apply"], {
     WORK_INTELLIGENCE_BACKUP_DIR: backupDirectory(sandbox),
-    // TOO_NEW_MESSAGE is the zh-TW sentence; the command answers in the language of the machine.
-    LC_ALL: "zh_TW.UTF-8",
   });
   const exit = await cli.exited;
   return { exit, stderr: cli.stderr() };

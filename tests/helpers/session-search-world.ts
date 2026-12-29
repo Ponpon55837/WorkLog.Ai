@@ -418,7 +418,7 @@ class SearchHistory {
     return sessionFacts(this.db)
       .map((session): Fact => ({
         ...session,
-        values: session.summary === LONG ? [] : searchedValues(this.db, session),
+        values: searchedValues(this.db, session),
         status: statuses.get(session.id),
         tracked: tracked.has(session.project_id),
       }))

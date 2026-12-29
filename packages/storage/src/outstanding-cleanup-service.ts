@@ -25,12 +25,12 @@ import type {
   RequestOutstandingCleanupResult,
   SubmitOutstandingCleanupProposalsInput,
   SubmitOutstandingCleanupProposalsResult,
-  VerificationStatus,
 } from "@work-intelligence/core";
 import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
   OUTSTANDING_CLEANUP_VERDICT_STATUSES,
+  VERIFICATION_STATUSES,
   answerFrameLength,
   itemWeight,
   serializedLength,
@@ -65,6 +65,8 @@ import { redactText } from "./secret-redaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
+import { recordedVerification } from "./session-verification.js";
+import { parseVerification } from "./stored-json.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
 import { admission, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
@@ -642,14 +644,8 @@ export class OutstandingCleanupService {
       ? workSummary.outcomes.filter((value): value is string => typeof value === "string")
       : [];
     const shownOutcomes = outcomes.slice(0, 3).map((value) => bounded(value, 240));
-    const verification = parseObject(row.verification_json).status;
-    const verificationStatus: VerificationStatus | "not_supplied" =
-      verification === "passed" ||
-      verification === "failed" ||
-      verification === "in_progress" ||
-      verification === "not_run"
-        ? verification
-        : "not_supplied";
+    const verification = parseVerification(row.verification_json);
+    const known = VERIFICATION_STATUSES.some((status) => status === verification?.status);
     const links = this.pullRequests([row.id]).get(row.id) ?? { values: [], total: 0 };
     return {
       id: row.id,
@@ -661,7 +657,7 @@ export class OutstandingCleanupService {
       outcomes: shownOutcomes.map((value) => value.text),
       outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
       outcomesTruncated: shownOutcomes.some((value) => value.truncated),
-      verificationStatus,
+      ...recordedVerification(known ? verification : undefined),
       ...(row.git_branch ? { branch: sliceWholeCharacters(row.git_branch, 0, 120) } : {}),
       ...(row.git_branch && row.git_branch.length > 120 ? { branchTruncated: true } : {}),
       ...(row.commit_sha ? { commitSha: row.commit_sha.slice(0, 80) } : {}),

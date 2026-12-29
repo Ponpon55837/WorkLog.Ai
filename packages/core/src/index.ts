@@ -122,6 +122,13 @@ export const SESSION_VERIFICATION_FILTERS = [
   "not_supplied",
 ] as const;
 export type SessionVerificationFilter = (typeof SESSION_VERIFICATION_FILTERS)[number];
+
+/** The verification of a listed Session: the status it was recorded with, marked when it is a pass with gaps. */
+export interface RecordedVerification {
+  verificationStatus: ReportVerificationStatus;
+  /** Passed with at least one verification gap. */
+  partiallyVerified?: true;
+}
 export const CHANGED_FILE_SOURCES = ["agent", "handoff", "git", "worktree"] as const;
 export type ChangedFileSource = (typeof CHANGED_FILE_SOURCES)[number];
 export const CHANGED_FILES_MODES = ["replace", "merge"] as const;
@@ -262,6 +269,7 @@ export interface ProjectDeletionCounts {
   agentReviewRequestItems: number;
   knowledgePages: number;
   knowledgePageVersions: number;
+  knowledgePageUpdateRequests: number;
   knowledgeFeedback: number;
   sessionDiagrams: number;
   searchChunks: number;
@@ -2314,12 +2322,11 @@ export interface ReportSynthesisContextHandoff {
 }
 
 /** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
-export interface ReportSourcePreview {
+export interface ReportSourcePreview extends RecordedVerification {
   id: string;
   title: string;
   summary: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
   truncatedFields: string[];
   /** In a synthesis context, the same number for the Sessions that continuation links join; absent for the others. */
   continuation?: number;
@@ -2602,6 +2609,11 @@ interface DecidedFolder {
    * again inside its transaction, over these paths. For the store's own use: no answer carries it.
    */
   member?: readonly string[];
+  /**
+   * The folder is registered by another name: the root the project has. A write takes the decision again over it, as
+   * over `member`. For the store's own use too.
+   */
+  registeredAs?: string;
 }
 
 export interface AllowedDecision extends DecidedFolder {
@@ -3436,7 +3448,7 @@ export type UpdateSessionWorkSummaryResult =
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
-export interface SessionDigest {
+export interface SessionDigest extends RecordedVerification {
   id: string;
   projectId: string;
   projectName?: string;
@@ -3448,7 +3460,6 @@ export interface SessionDigest {
   updatedAt: string;
   gitBranch?: string;
   checkout?: SessionCheckout;
-  verificationStatus: ReportVerificationStatus;
   changedFilesCount: number;
   openItems: string[];
 }
@@ -3751,8 +3762,8 @@ export interface KnowledgePageRecord {
   updateRequestedAt?: string;
   /** The oldest 10 requests nothing has answered, oldest first; absent when there is none. A write answers those it names. */
   updateRequests?: KnowledgePageUpdateRequest[];
-  /** There are more: they are shown once these are answered. */
-  moreUpdateRequests?: true;
+  /** How many requests nothing has answered, shown or not; absent when there is none. */
+  updateRequestsWaiting?: number;
   createdAt: string;
   updatedAt: string;
   /**
@@ -3951,7 +3962,7 @@ export type KnowledgePageSectionReviewReason =
 
 export interface KnowledgePageContext {
   outcome: "knowledge_page_context";
-  page: KnowledgePageRecord;
+  page: Omit<KnowledgePageRecord, "updateRequestedAt">;
   mode: "full" | "review";
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
   omittedSessionFields: Array<"summary" | "workSummary.scope" | "workSummary.verification">;
@@ -3971,7 +3982,7 @@ export interface KnowledgePageFocusedContext {
   match: "sections" | "none";
   page: Pick<KnowledgePageRecord, "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt"> & {
     needsReview?: true;
-    updateRequestedAt?: string;
+    updateRequestsWaiting?: number;
   };
   sections: Array<KnowledgePageSection & { needsReview?: true }>;
   reviewToken: string;
@@ -4226,6 +4237,7 @@ export type KnowledgePageVersionResult =
 
 export interface KnowledgePageDeletionCounts {
   knowledgePageVersions: number;
+  knowledgePageUpdateRequests: number;
   attentionPreferences: number;
 }
 
@@ -4322,16 +4334,15 @@ export type DecideKnowledgeCandidateResult =
 
 export type ProjectScopedItem<T extends { projectId: string }> = Omit<T, "projectId" | "projectName"> & {
   projectId?: string;
-  projectName?: string;
-};
+} & AnswerLabel<"projectName">;
 
 export interface ContextResult {
   outcome: "context";
   projectStatus?: "tracked";
   tracked?: true;
   clock: ServerClock;
-  project?: ProjectRecord;
-  projects: ProjectRecord[];
+  project?: ProjectRecord & AnswerLabel<"name">;
+  projects: Array<ProjectRecord & AnswerLabel<"name">>;
   recentSessions: ProjectScopedItem<SessionDigest>[];
   recentDecisions: RelevantDecisionDigest[];
   recentKnowledge: ProjectScopedItem<KnowledgeDigest>[];
@@ -4342,10 +4353,12 @@ export interface ContextResult {
   metadataFollowUps: MetadataBackfillPreview["totals"];
   /** Pending or processing Agent requests in this scope, newest first (at most 5 of each kind); Knowledge candidate requests also list failed ones, which block a new request until resumed. */
   pendingRequests: {
-    reportSynthesis: Array<ReportSynthesisRequest & { sourceSessionIdsOmittedCount?: number }>;
-    metadataBackfill: MetadataBackfillRequest[];
+    reportSynthesis: Array<
+      ReportSynthesisRequest & AnswerLabel<"projectName"> & { sourceSessionIdsOmittedCount?: number }
+    >;
+    metadataBackfill: Array<MetadataBackfillRequest & AnswerLabel<"projectName">>;
     outstandingCleanup?: OutstandingCleanupRequest[];
-    knowledgeCandidates: KnowledgeCandidateRequest[];
+    knowledgeCandidates: Array<KnowledgeCandidateRequest & AnswerLabel<"projectName">>;
     knowledgeBacklog?: {
       uncoveredSessions: number;
       highValueSessions: number;
@@ -4613,7 +4626,7 @@ export interface OutstandingCleanupItem {
   stale: boolean;
 }
 
-export interface OutstandingCleanupSession {
+export interface OutstandingCleanupSession extends RecordedVerification {
   id: string;
   title: string;
   titleTruncated?: boolean;
@@ -4623,7 +4636,6 @@ export interface OutstandingCleanupSession {
   outcomes: string[];
   outcomesOmitted: number;
   outcomesTruncated: boolean;
-  verificationStatus: VerificationStatus | "not_supplied";
   branch?: string;
   branchTruncated?: boolean;
   commitSha?: string;
@@ -4967,7 +4979,7 @@ export interface AgentReviewContextItem {
 
 export interface AgentReviewContext {
   outcome: "agent_review_context";
-  request: AgentReviewRequest;
+  request: AgentReviewRequest & AnswerLabel<"projectName">;
   items: AgentReviewContextItem[];
   sessions: AgentReviewSessionContext[];
   /** On the first page only (a read without a cursor). */
@@ -5250,15 +5262,12 @@ export interface TimelineQuery extends DateRange {
   cursor?: string;
 }
 
-export interface TimelineSession {
+export interface TimelineSession extends RecordedVerification {
   id: string;
   projectId: string;
   title: string;
   startedAt?: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
-  /** Passed with at least one verification gap. */
-  partiallyVerified?: true;
 }
 
 export const TIMELINE_KNOWLEDGE_EVENTS = ["created", "confirmed", "contradicted", "superseded"] as const;
@@ -5476,15 +5485,20 @@ export type AgentContextQueryResult = AgentContextResult | Exclude<ContextQueryR
 
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
-/** The other checkouts of a folder's repository, and the registered projects at them. */
+/**
+ * What a folder that is not registered as it is written belongs to: the projects registered at the folder itself by
+ * another name of it, or, when there is none, the other checkouts of its repository, also by the names they are
+ * registered under, and the projects there.
+ */
 export interface RepositoryCheckouts {
+  same: GrantedProject[];
   checkouts: readonly string[];
   projects: GrantedProject[];
 }
 
 export interface ProjectReader {
   readProjectByRootPath(rootPath: string): GrantedProject | undefined;
-  /** Both are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
+  /** The last two are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
   readRepositoryProjects?(rootPath: string): RepositoryCheckouts;
 }
 
@@ -5748,6 +5762,8 @@ export interface SqliteRuntimeStatus {
   version: string;
   walResetFixed: boolean;
   fixedIn?: string;
+  /** Only search ranking is affected: it drifts as records are updated. Absent when it does not. */
+  searchRankingDrifts?: true;
 }
 
 export interface SystemDesktopStatus {

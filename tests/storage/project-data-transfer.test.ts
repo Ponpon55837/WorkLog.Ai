@@ -1909,7 +1909,7 @@ function createTwoMachines() {
       created_at: "2026-10-01T00:00:00.000Z",
       updated_at: updatedAt,
     });
-  const pageVersion = (id: string, version: number, createdAt: string): ProjectDataRow =>
+  const pageVersion = (id: string, version: number, createdAt: string, content: string): ProjectDataRow =>
     row("knowledge_page_versions", {
       id,
       page_id: pageId,
@@ -1917,7 +1917,7 @@ function createTwoMachines() {
       version,
       title: "同步筆記",
       question: "兩台電腦的進度？",
-      sections_json: JSON.stringify([{ heading: "進度", content: id }]),
+      sections_json: JSON.stringify([{ heading: "進度", content }]),
       author: "agent",
       idempotency_key: `${id}-key`,
       created_at: createdAt,
@@ -1925,7 +1925,7 @@ function createTwoMachines() {
   const dbA = new DatabaseSync(machineA.store.databasePath);
   try {
     insertRow(dbA, "knowledge_pages", page(1, "2026-10-01T00:00:00.000Z"));
-    insertRow(dbA, "knowledge_page_versions", pageVersion("page-v1", 1, "2026-10-01T00:00:00.000Z"));
+    insertRow(dbA, "knowledge_page_versions", pageVersion("page-v1", 1, "2026-10-01T00:00:00.000Z", "版本 1"));
   } finally {
     dbA.close();
   }
@@ -1971,7 +1971,7 @@ function createTwoMachines() {
   );
   const dbA2 = new DatabaseSync(machineA.store.databasePath);
   try {
-    insertRow(dbA2, "knowledge_page_versions", pageVersion("page-v2-a", 2, later(4)));
+    insertRow(dbA2, "knowledge_page_versions", pageVersion("page-v2-a", 2, later(4), "A 的版本 2"));
   } finally {
     dbA2.close();
   }
@@ -1998,7 +1998,7 @@ function createTwoMachines() {
   );
   const dbB = new DatabaseSync(machineB.databasePath);
   try {
-    insertRow(dbB, "knowledge_page_versions", pageVersion("page-v2-b", 2, later(6)));
+    insertRow(dbB, "knowledge_page_versions", pageVersion("page-v2-b", 2, later(6), "B 的版本 2"));
   } finally {
     dbB.close();
   }

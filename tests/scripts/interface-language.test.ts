@@ -70,7 +70,7 @@ const LEFT: Record<string, { count: number; seenBy: string }> = {
   "packages/storage/src/project-data-overwritten.ts": { count: 4, seenBy: STORED },
   "packages/storage/src/project-data-references.ts": { count: 39, seenBy: IMPORT },
   "packages/storage/src/project-data-stored-lists.ts": { count: 2, seenBy: IMPORT },
-  "packages/storage/src/project-data-transfer.ts": { count: 34, seenBy: IMPORT },
+  "packages/storage/src/project-data-transfer.ts": { count: 33, seenBy: IMPORT },
   "packages/storage/src/report-synthesis-service.ts": { count: 1, seenBy: STORED },
   "packages/storage/src/report-versions.ts": { count: 1, seenBy: STORED },
   "packages/storage/src/schema-migrations.ts": { count: 1, seenBy: STORED },

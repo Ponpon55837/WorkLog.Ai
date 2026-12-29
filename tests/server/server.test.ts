@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import process from "node:process";
@@ -683,6 +692,28 @@ describe("Work Intelligence REST API", () => {
       lockConnection.exec("ROLLBACK");
       lockConnection.close();
     }
+  });
+
+  it("answers with the project a folder already has when it is added again by a link", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-same-folder-test-"));
+    const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
+    const { server, baseUrl } = await startApi(store);
+    resources.push({ server, store, root });
+    const folder = join(root, "same-folder");
+    const link = join(root, "same-folder-link");
+    mkdirSync(folder);
+    symlinkSync(folder, link, "junction");
+    const add = (name: string, rootPath: string) =>
+      requestJson<{ id: string }>(baseUrl, "/api/projects", { method: "POST", body: { name, rootPath } });
+
+    const first = await add("First", folder);
+    const written = await add("Again", folder);
+    const linked = await add("Linked", link);
+
+    expect(first.status).toBe(201);
+    expect(written).toMatchObject({ status: 201, body: first.body });
+    expect(linked).toMatchObject({ status: 201, body: first.body });
+    expect(store.listProjects()).toHaveLength(1);
   });
 
   it("returns database_read_only for a write to a read-only database and keeps reads working", async () => {

@@ -31,6 +31,7 @@ import {
   readingZone,
   resolveCalendarRange,
   type CalendarRangeRule,
+  PROJECT_NAME_MAX_LENGTH,
   REPORT_PERIODS,
   REPORT_LISTS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
@@ -237,7 +238,7 @@ export const workEventTypeSchema = z.enum(WORK_EVENT_TYPES);
 export const staticFileRequestPathSchema = z.string().min(1).max(4_096).startsWith("/");
 
 export const createProjectInputSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH),
   rootPath: z.string().trim().min(1).max(1_000),
 });
 
@@ -250,7 +251,7 @@ const repositoryUrlSchema = z
   });
 
 export const updateProjectInputSchema = z.object({
-  name: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH).optional(),
   status: projectStatusSchema.optional(),
   repositoryUrl: repositoryUrlSchema.nullable().optional(),
 });
@@ -1041,14 +1042,10 @@ export const mcpReportQuerySchema = mcpReportQueryObjectSchema
   .superRefine(checkPagedView);
 
 export const reportExportQueryObjectSchema = reportQueryObjectSchema.extend({
-  // An export holds every piece of evidence: MCP takes these two, as it always did, and they change nothing.
-  evidencePage: z.number().int().min(1).max(10_000).default(1),
-  evidencePageSize: listPageSizeSchema.default(20),
   format: z.enum(REPORT_EXPORT_FORMATS).default("markdown"),
 });
 export const reportExportQuerySchema = reportExportQueryObjectSchema.superRefine(checkCustomReportRange);
 export const webReportExportQuerySchema = reportExportQueryObjectSchema
-  .omit({ evidencePage: true, evidencePageSize: true })
   .extend({ timeZone: timeZoneSchema.optional() })
   .superRefine(checkCustomReportRange);
 

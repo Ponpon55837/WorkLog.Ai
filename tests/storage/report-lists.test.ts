@@ -216,6 +216,34 @@ describe("what lies past the first 200 Sessions", () => {
     expect(page(f).decisions[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
   });
 
+  it.each([
+    [0, 0],
+    [1, 0],
+    [9, 0],
+    [201, 0],
+    [260, 0],
+    [260, 258],
+    [260, 197],
+  ])("names the newest notes of %i Sessions of which the newest %i say nothing", (total, silent) => {
+    const f = fixture();
+    seedPeriod(f, total, { beside: Math.min(total, 3) });
+    const silence = f.db.prepare("DELETE FROM work_events WHERE session_id = ?");
+    for (let index = total - silent; index < total; index += 1) silence.run(`s-${index}`);
+    // Few distinct times, unrelated to the order of the Sessions, so notes tie also at the last one named.
+    const place = f.db.prepare("UPDATE work_events SET occurred_at = ? WHERE id = ?");
+    const events = f.db.prepare("SELECT id FROM work_events ORDER BY id").all() as { id: string }[];
+    events.forEach(({ id }, index) => place.run(`2030-01-${10 + ((index * 37) % 19)}T00:00:00.000Z`, id));
+    const newest = f.db
+      .prepare(
+        `SELECT s.id AS sessionId, e.summary FROM work_events e JOIN sessions s ON s.id = e.session_id
+         WHERE s.completed_at >= ? AND s.completed_at < ? AND e.type IN ('note', 'closing')
+           AND json_extract(s.verification_json, '$.status') IS NOT 'in_progress'
+         ORDER BY e.occurred_at DESC, e.id DESC LIMIT 8`,
+      )
+      .all(START, END);
+    expect(page(f).decisions.map(({ sessionId, summary }) => ({ sessionId, summary }))).toEqual(newest);
+  });
+
   it("finds evidence only the 300th Session has, and counts it before it is read", () => {
     const f = fixture();
     seedPeriod(f, 450);

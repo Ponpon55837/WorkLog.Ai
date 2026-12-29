@@ -289,10 +289,10 @@ describe("ProjectPolicyGate membership", () => {
     followWorktrees: boolean,
     checkoutRoot: string | null = null,
   ) => ({ project: { ...project(status), id: name }, grant: { checkoutRoot, followWorktrees } });
-  const check = (members: ReturnType<typeof member>[]) =>
+  const check = (members: ReturnType<typeof member>[], same: ReturnType<typeof member>[] = []) =>
     new ProjectPolicyGate({
       readProjectByRootPath: () => undefined,
-      readRepositoryProjects: () => ({ checkouts: ["/fictional/other"], projects: members }),
+      readRepositoryProjects: () => ({ same, checkouts: ["/fictional/other"], projects: members }),
     }).check("C:/work/worktree");
 
   it("gives the folder to the one follower, as that project's status says", () => {
@@ -305,6 +305,22 @@ describe("ProjectPolicyGate membership", () => {
       allowed: false,
       member: ["/fictional/other"],
       projectStatus: "paused",
+    });
+  });
+
+  it("gives the folder to the project registered at it by another name, before any of its repository", () => {
+    const followers = [member("a", "tracked", true), member("b", "tracked", true)];
+    const own = check(followers, [member("own", "tracked", false)]);
+    expect(own).toMatchObject({ allowed: true, project: { id: "own" }, registeredAs: expect.any(String) });
+    expect(own.member).toBeUndefined();
+    expect(check(followers, [member("own", "paused", false)])).toMatchObject({
+      allowed: false,
+      projectStatus: "paused",
+    });
+    expect(check([], [member("own", "tracked", false), member("too", "tracked", false)])).toMatchObject({
+      allowed: false,
+      projectStatus: "unregistered",
+      cause: "ambiguous_checkout",
     });
   });
 

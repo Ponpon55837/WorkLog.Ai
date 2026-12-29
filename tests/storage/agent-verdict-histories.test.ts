@@ -10,6 +10,7 @@ import { appendFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewItemKind, AgentReviewVerdict } from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { LAST_CONFIRMATION_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
@@ -277,7 +278,9 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
     if (result.outcome !== "project_data_imported") throw new Error(JSON.stringify(result).slice(0, 1_500));
   };
   move(a, pair[1]!, "newer-wins");
-  const other = pair[1]!.db.prepare("SELECT id FROM projects WHERE root_path = ?").get(a.root) as { id: string };
+  const other = pair[1]!.db
+    .prepare("SELECT id FROM projects WHERE root_path = ?")
+    .get(canonicalizeProjectRoot(a.root)) as { id: string };
   pair[1]!.store.updateProject(other.id, { status: "tracked" });
   const b = computer("B", pair[1]!, other.id);
   observe(b, { actor: "import" }, a);

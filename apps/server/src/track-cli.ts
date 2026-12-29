@@ -4,7 +4,12 @@ import type { ProjectRecord, ProjectStatus } from "@work-intelligence/core";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { commandName } from "@work-intelligence/shared";
 import { describeError } from "@work-intelligence/shared/language-error";
-import { canonicalizeProjectRoot, isPathWithinProject, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  canonicalizeProjectRoot,
+  isPathWithinProject,
+  projectAtFolder,
+  type WorkIntelligenceStore,
+} from "@work-intelligence/storage";
 import { cliDashHelp, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";
 import { inspectProjectFolder } from "./http.js";
 import { resolveServerPort } from "./server-port.js";
@@ -172,12 +177,13 @@ function readTrackOptions(parsed: ParsedCliArgs, language: DisplayLanguage): Tra
   return { folder, yes: parsed.flags.has("--yes"), ...(name ? { name } : {}) };
 }
 
-function planTrack(store: WorkIntelligenceStore, rootPath: string, options: TrackOptions): TrackPlan {
+function planTrack(store: WorkIntelligenceStore, folder: string, options: TrackOptions): TrackPlan {
   const projects = store.listProjects();
-  const current = projects.find((project) => project.rootPath === rootPath);
+  const current = projectAtFolder(projects, folder);
   if (current?.status === "tracked") {
     return { kind: "already_tracked", project: current };
   }
+  const rootPath = current?.rootPath ?? folder;
   const overlaps = projects.filter(
     (project) =>
       project.rootPath !== rootPath &&

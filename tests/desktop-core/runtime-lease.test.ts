@@ -1,3 +1,4 @@
+import nodeFs from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,7 +13,15 @@ import {
   type LauncherHost,
   type LeaseHandle,
 } from "../../packages/desktop-core/src/runtime/index.js";
-import { HOOK_BUDGET_MS, IS_WINDOWS, flipFirstByte, installFixture, makeRoot } from "./runtime-helpers.js";
+import {
+  MAX_COST_OF_BARE_FILE_OPERATIONS,
+  IS_WINDOWS,
+  costBeside,
+  fileOperations,
+  flipFirstByte,
+  installFixture,
+  makeRoot,
+} from "./runtime-helpers.js";
 
 let root = "";
 let runtimeDirectory = "";
@@ -315,22 +324,24 @@ describe("runLauncher: lease", () => {
 });
 
 describe("lease cost", () => {
-  it("costs well under the hook budget: one create and one remove on the real file system", async () => {
-    // Every Agent hook pays this once per run, so it is measured on each CI OS and printed there like `[hook cost]`.
-    const coldStart = performance.now();
-    createLease(root, "rt-1", "claude-finalize-reminder").remove();
-    const coldMs = performance.now() - coldStart;
-    const samples: number[] = [];
-    for (let run = 0; run < 51; run += 1) {
-      const started = performance.now();
-      createLease(root, "rt-1", "claude-finalize-reminder").remove();
-      samples.push(performance.now() - started);
-    }
-    samples.sort((left, right) => left - right);
-    const medianMs = samples[25] ?? Number.POSITIVE_INFINITY;
-    console.log(
-      `[lease cost] ${JSON.stringify({ platform: process.platform, coldMs: Number(coldMs.toFixed(3)), medianMs: Number(medianMs.toFixed(3)) })}`,
-    );
-    expect(medianMs).toBeLessThan(HOOK_BUDGET_MS);
+  it("costs one create and one remove, and little else, on the real file system", () => {
+    // Every Agent hook pays this once per run, so its time is printed for each CI OS like `[hook cost]`.
+    const lease = () => createLease(root, "rt-1", "claude-finalize-reminder").remove();
+    lease();
+    const operations = ["statSync", "lstatSync", "lstatSync", "openSync", "writeSync", "closeSync", "unlinkSync"];
+    expect(fileOperations(lease)).toEqual(operations);
+    const directory = leaseDirectoryFor(root, "rt-1");
+    const { medianMs, bareMs } = costBeside(lease, () => {
+      nodeFs.statSync(root);
+      nodeFs.lstatSync(path.dirname(directory));
+      nodeFs.lstatSync(directory);
+      const file = path.join(directory, "bare");
+      const descriptor = nodeFs.openSync(file, "wx", 0o600);
+      nodeFs.writeSync(descriptor, "synthetic");
+      nodeFs.closeSync(descriptor);
+      nodeFs.unlinkSync(file);
+    });
+    console.log(`[lease cost] ${JSON.stringify({ platform: process.platform, medianMs, bareMs })}`);
+    expect(medianMs).toBeLessThan(MAX_COST_OF_BARE_FILE_OPERATIONS * bareMs);
   });
 });

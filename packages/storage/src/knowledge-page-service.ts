@@ -192,6 +192,11 @@ function focusedContext(
   };
 }
 
+/** The page as an Agent reads it: it follows how many requests wait, not when the newest came. */
+function agentPage({ updateRequestedAt: _newest, ...page }: KnowledgePageRecord): KnowledgePageContext["page"] {
+  return page;
+}
+
 function pageSummary(page: KnowledgePageRecord): KnowledgePageFocusedContext["page"] {
   return {
     slug: page.slug,
@@ -201,7 +206,7 @@ function pageSummary(page: KnowledgePageRecord): KnowledgePageFocusedContext["pa
     newSessionCount: page.newSessionCount,
     updatedAt: page.updatedAt,
     ...(page.needsReview ? { needsReview: true as const } : {}),
-    ...(page.updateRequestedAt ? { updateRequestedAt: page.updateRequestedAt } : {}),
+    ...(page.updateRequestsWaiting ? { updateRequestsWaiting: page.updateRequestsWaiting } : {}),
   };
 }
 
@@ -731,7 +736,7 @@ function pageContext(
   return {
     ...(notListed ? { notListed } : {}),
     outcome: "knowledge_page_context",
-    page,
+    page: agentPage(page),
     mode,
     sessions,
     omittedSessionFields: ["summary", "workSummary.scope", "workSummary.verification"],
@@ -1921,7 +1926,12 @@ export class KnowledgePageService {
           ...(row.last_author ? { lastAuthor: row.last_author } : {}),
           ...(row.sourced_through ? { sourcedThrough: row.sourced_through } : {}),
           ...(row.update_requested_at ? { updateRequestedAt: row.update_requested_at } : {}),
-          ...shownRequests(row.pending_requests_json),
+          ...(row.pending_requests > 0
+            ? {
+                updateRequests: shownRequests(row.pending_requests_json),
+                updateRequestsWaiting: row.pending_requests,
+              }
+            : {}),
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };
@@ -2036,12 +2046,28 @@ export class KnowledgePageService {
     const holds = (sections: readonly KnowledgePageSection[]) =>
       sectionsText(saved.sections_json) === JSON.stringify(storedSections(sections).value);
     if (input.sections) return { row, input, dropped, same: holds(input.sections) };
-    const previous = this.db
-      .prepare("SELECT sections_json FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
-      .get(row.id, saved.version - 1) as { sections_json: string } | undefined;
-    const merged = mergeSections(parseStoredSections(previous?.sections_json ?? "[]"), input, publicSection);
-    if ("missingHeadings" in merged) return { row, input, dropped, same: false };
-    return { row, input, dropped, same: holds(merged.sections), sectionChanges: merged.changes };
+    // Which version was updated is not stored, and an import gives the versions new numbers: any the update makes this
+    // text of will do, the latest before the save first.
+    for (const base of this.versionsApartFrom(row.id, saved)) {
+      const merged = mergeSections(base, input, publicSection);
+      if ("sections" in merged && holds(merged.sections)) {
+        return { row, input, dropped, same: true, sectionChanges: merged.changes };
+      }
+    }
+    return { row, input, dropped, same: false };
+  }
+
+  /** The sections of each other version of the page, those made before `saved` first and the latest of them first. */
+  private *versionsApartFrom(pageId: string, saved: { version: number; created_at: string }) {
+    const others = this.db
+      .prepare(
+        `SELECT id FROM knowledge_page_versions WHERE page_id = ? AND version <> ?
+         ORDER BY created_at >= ?, created_at DESC, version DESC`,
+      )
+      .all(pageId, saved.version, saved.created_at) as Array<{ id: string }>;
+    const read = this.db.prepare("SELECT sections_json FROM knowledge_page_versions WHERE id = ?");
+    for (const { id } of others) yield parseStoredSections((read.get(id) as { sections_json: string }).sections_json);
+    yield [];
   }
 
   /** What the key already answers; undefined while the progress the save asks for is still to be moved. */
@@ -2658,6 +2684,13 @@ export class KnowledgePageService {
             )
             .get(page.id) as
             { read_from_completed_at: string | null; read_from_session_id: string | null } | undefined);
+    // Later than every version here whatever the clock says: an import takes the latest one (`orderOfPage`).
+    const latest = this.db
+      .prepare("SELECT MAX(created_at) AS at FROM knowledge_page_versions WHERE page_id = ?")
+      .get(page.id) as { at: string | null };
+    const savedAt = latest.at
+      ? new Date(Math.max(Date.parse(createdAt), (Date.parse(latest.at) || 0) + 1)).toISOString()
+      : createdAt;
     const start = page.version === 0 ? firstReadStart : undefined;
     this.db
       .prepare(
@@ -2676,7 +2709,7 @@ export class KnowledgePageService {
         sectionsJson,
         author,
         idempotencyKey ?? null,
-        createdAt,
+        savedAt,
         previous ? previous.read_from_completed_at : (start?.completedAt ?? null),
         previous ? previous.read_from_session_id : (start?.id ?? null),
       );

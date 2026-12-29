@@ -29,6 +29,7 @@ const SESSION_LINK_FILES = [
   "project-data-transfer.ts", // the import writes the table
   "project-deletion-service.ts", // counts and deletes the rows of a project
   "query/link-candidates.ts",
+  "query/thread-starts.ts", // counts and lists the threads from the ends of their links
   "schema-migrations.ts",
   "session-deletion-service.ts", // counts the rows of a Session it deletes
   "session-link-merge.ts", // the one read and write of a pair's row

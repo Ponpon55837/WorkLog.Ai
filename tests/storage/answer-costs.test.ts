@@ -373,6 +373,8 @@ describe("scale-answer-costs.json", () => {
       ["finalizeSession (call): related pending items' Session files", "rows"],
       ["read budget: agentReads.list", "growth"],
       ["read budget: agentReads.list", "aggregated"],
+      ["read budget: timeline", "growth"],
+      ["read budget: timeline", "aggregated"],
       ["read budget: knowledge.list", "growth"],
       ["read budget: knowledge.list", "rows"],
       ["read budget: knowledge.history", "growth"],

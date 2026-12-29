@@ -15,6 +15,7 @@ import {
   widestCompleteness,
   type ScanCompleteness,
   isWorkableStatus,
+  withShownProjectName,
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
@@ -71,7 +72,7 @@ import {
   WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
-  sourceBlocksAcceptance,
+  sourceBlocksKnowledge,
 } from "./knowledge-candidates.js";
 import {
   OVERLAP_WINDOW_ID,
@@ -334,6 +335,11 @@ const SEEN_LENGTH = 16;
 const JUDGED_FIELDS = ["text", "title", "body", "tags", "references", "appliesTo"] as const;
 const RATIONALE_LIMIT = 600;
 const KNOWLEDGE_REASON_LIMIT = 200;
+/** The outcomes that write nothing to the item, so it stays open for another verdict. */
+const RESENDABLE_OUTCOMES: ReadonlySet<AgentReviewVerdictResult["outcome"]> = new Set([
+  "not_read",
+  "knowledge_rejected",
+]);
 const LATER_SESSIONS_SHOWN = 5;
 const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
@@ -579,6 +585,11 @@ function itemState(item: ItemRow, rows: CurrentRows): AgentReviewItemState {
   if (!current) return "stale";
   if (!current.pending) return "reviewed";
   return current.fingerprint === item.fingerprint ? "open" : "stale";
+}
+
+/** `complete` closes a request unless this submission has a verdict that a new read, or a corrected draft, can send again. */
+function closesRequest(complete: boolean | undefined, results: readonly AgentReviewVerdictResult[]): boolean {
+  return complete === true && !results.some(({ outcome }) => RESENDABLE_OUTCOMES.has(outcome));
 }
 
 function knowledgeRejected(failure: KnowledgeWriteFailure): Decided {
@@ -1167,11 +1178,12 @@ export class AgentReviewService {
     // without existingKnowledge, which is bounded on its own (E below) and counted beside F, not in F's limit H.
     const frameWidth = (frame: AgentReviewContext) =>
       Math.max(answerFrameLength(frame) + SERVER_STATUS_RESERVE, answer.frame(frame));
+    const shownRequest = withShownProjectName(request);
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
     const framed = (existingKnowledge: Pick<ContextResult, "existingKnowledge" | "existingKnowledgeOmitted">) =>
       ({
         outcome: "agent_review_context",
-        request,
+        request: shownRequest,
         items: [],
         sessions: [],
         ...existingKnowledge,
@@ -1263,6 +1275,7 @@ export class AgentReviewService {
       items,
       sessions: pageSessions,
       truncated:
+        shownRequest.projectNameTruncated === true ||
         omittedTitles(omitted.existingKnowledgeOmitted) > omittedTitles(existing?.omitted) ||
         taken.some((entry) => entry.cut) ||
         items.some(
@@ -1583,7 +1596,7 @@ export class AgentReviewService {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results.value), at);
-    if (input.complete === true) this.close(request, "completed", at);
+    if (closesRequest(input.complete, results.value)) this.close(request, "completed", at);
     else this.settle(request.id, at);
     return { applied: { results: results.value, redactions: combineRedactionSummaries(...redactions) } };
   }
@@ -1659,7 +1672,7 @@ export class AgentReviewService {
     let knowledgeId: string | null = null;
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
-      if (sourceBlocksAcceptance(this.db, row.project_id, row.session_id)) {
+      if (sourceBlocksKnowledge(this.db, row.project_id, row.session_id)) {
         return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
       }
       const edits = verdict.edits ?? {};
