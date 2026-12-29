@@ -581,10 +581,13 @@ interface TransferPlan {
   knowledgeSessionCleared: number;
   notCarried: ProjectDataCounts;
   pages: PagePlan;
-  /** The vectors of rows both sides have alike, where the file's counts say more: the ID and the joined one. */
-  joinedVersions: Record<VersionedTable, Array<[string, string]>>;
+  /** The joined vectors of rows both sides have alike, where the file's counts say more. */
+  joinedVersions: Record<VersionedTable, IdsByVersion>;
   digest: string;
 }
+
+/** Few rows have a vector of their own, so each is kept and written once for all of its rows. */
+type IdsByVersion = Map<string, string[]>;
 
 type SelectedProject = Omit<TransferPlan["selectedProjects"][number], "resolution">;
 type KnowledgeTail = ReturnType<typeof planKnowledgeTail>;
@@ -1854,6 +1857,12 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
 const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } =>
   typeof row.vv === "string" && row.vv !== NO_VERSION;
 
+function addVersion(ids: IdsByVersion, id: string, version: string): void {
+  const known = ids.get(version);
+  if (known) known.push(id);
+  else ids.set(version, [id]);
+}
+
 const hasMark = (row: ProjectDataRow | undefined): boolean =>
   typeof row?.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
 
@@ -2008,7 +2017,7 @@ class ImportPlanner {
   private readonly conventionsWithdrawn: string[] = [];
   private readonly pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
 
-  private readonly joinedVersions = perTable((): Array<[string, string]> => []);
+  private readonly joinedVersions = perTable((): IdsByVersion => new Map());
 
   private decisionSets = emptyDecisionSets();
   private diagramSets = NO_DIAGRAM_SETS;
@@ -2103,7 +2112,7 @@ class ImportPlanner {
     // A link kept by its rule rather than by the counts has answered the file's copy too.
     const settled = disposition === "skip" || (disposition === "keep" && table === "session_links");
     if (settled && here && !masked && joined !== here.vv) {
-      this.joinedVersions[table].push([String(here.id), joined]);
+      addVersion(this.joinedVersions[table], String(here.id), joined);
     }
   }
 
@@ -2755,7 +2764,7 @@ function planWritesData(plan: TransferPlan): boolean {
     plan.diagramSets.removed.size > 0 ||
     plan.itemSets.writes > 0 ||
     // The counts of rows both sides hold alike. Without them the next change of one computer would look like two.
-    Object.values(plan.joinedVersions).some((joined) => joined.length > 0) ||
+    Object.values(plan.joinedVersions).some((joined) => joined.size > 0) ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
     )
@@ -2952,14 +2961,14 @@ function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
  */
 function writeVersions(db: DatabaseSync, { rows, joinedVersions }: TransferPlan): void {
   for (const table of VERSIONED_TABLES) {
-    const written = rows[table].flatMap(({ row, disposition }) =>
-      (disposition === "add" || disposition === "update") && hasVersion(row) ? [[row.id, row.vv]] : [],
-    );
-    const versions = [...written, ...joinedVersions[table]];
-    if (versions.length === 0) continue;
-    db.prepare(
-      `UPDATE ${table} SET vv = said.value ->> 1 FROM json_each(?) said WHERE ${table}.id = said.value ->> 0`,
-    ).run(JSON.stringify(versions));
+    const written: IdsByVersion = new Map();
+    for (const { row, disposition } of rows[table]) {
+      if ((disposition === "add" || disposition === "update") && hasVersion(row)) {
+        addVersion(written, String(row.id), row.vv);
+      }
+    }
+    const write = db.prepare(`UPDATE ${table} SET vv = ? WHERE id IN (SELECT value FROM json_each(?))`);
+    for (const [version, ids] of [...written, ...joinedVersions[table]]) write.run(version, JSON.stringify(ids));
   }
 }
 
