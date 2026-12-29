@@ -184,6 +184,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Saving a Knowledge item in the app sends its status only when it was changed there (#659). Editing the text of an item that a newer version hides no longer archives it for good. / 在 App 儲存知識時，只有改過狀態才會送出狀態（#659）：修改被較新版本蓋住的項目，不會再把它真的封存。
 - Two computers that used one `idempotencyKey` for different work both keep their record after an import, whichever file comes first (#659). A finalize whose key does not say which record it means is asked about with a list of candidates and writes nothing; the same call sent again is still answered with its record, and work deleted for good does not come back through a resend. A key that begins with `record:` cannot be chosen for new work.
   兩台電腦各自用同一把 `idempotencyKey` 記了不同的工作，匯入後兩筆都在，不論哪個檔案先到（#659）。存檔用的鍵指不出是哪一筆時，會回候選清單、不寫入；同一個呼叫重送仍回原本那一筆，永久刪除的工作不會因為重送而回來。新工作不能取 `record:` 開頭的鍵。
 - Rewriting a next step to name another pull request or issue no longer keeps the old item's ID, so a late “done” for the old number cannot close the new one; the old item becomes not needed and a new item is added (#607). / 把未結項改成另一個 PR 或 Issue 編號時，不再沿用舊項目的 ID，晚到的舊編號結案不會關掉新項目；舊項目標為「不再需要」，另建新項目（#607）。
