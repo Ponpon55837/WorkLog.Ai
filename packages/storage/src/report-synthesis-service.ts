@@ -77,7 +77,7 @@ import {
   SYNTHESIS_REQUESTS,
   TOLD_STATUS_SQL,
 } from "./stalled-requests.js";
-import { continuationsAmong } from "./query/link-candidates.js";
+import { anyContinuation, continuationsAmong } from "./query/link-candidates.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { refuseOversizedRow } from "./stored-value-limits.js";
 import { redactFields } from "./secret-redaction.js";
@@ -1456,13 +1456,16 @@ export class ReportSynthesisService {
     evidenceRows?: ReportEvidenceRows,
   ): ReportSynthesisContextQueryResult {
     const { request } = frame;
-    const continued = this.continuedSessions(request);
+    const numbersOf = this.continuationNumbers(request);
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
       const missing = sessions.filter((session) => !sources.has(session.id));
-      for (const source of reportSources(this.db, missing, evidenceRows)) {
-        sources.set(source.session.id, { ...source, session: continued(source.session) });
+      const numbers = numbersOf(missing);
+      for (const { session, evidence } of reportSources(this.db, missing, evidenceRows)) {
+        const continuation = numbers?.get(session.id);
+        const numbered = continuation === undefined ? session : { ...session, continuation };
+        sources.set(session.id, { session: numbered, evidence });
       }
       return sessions.map((session) => sources.get(session.id)!);
     };
@@ -1483,7 +1486,8 @@ export class ReportSynthesisService {
         : {}),
     });
     if (page.outcome !== "sessions") return page;
-    const sessions = page.items.map(continued);
+    const paged = sourcesOf(page.items);
+    const sessions = paged.map((source) => source.session);
     const selectedSessionIds = new Set(sessions.map((session) => session.id));
     const { handoffSummaries, handoffCharactersTruncated } = this.handoffsOf(
       selectedSessionIds,
@@ -1493,25 +1497,32 @@ export class ReportSynthesisService {
       outcome: "report_context",
       ...frame,
       sessions,
-      evidence: sourcesOf(sessions).flatMap((source) => source.evidence),
+      evidence: paged.flatMap((source) => source.evidence),
       handoffSummaries,
       handoffCharactersTruncated,
       completeness: page.completeness,
     } satisfies ReportSynthesisContextResult;
   }
 
-  /** Marks a Session with its line of continued work, numbered over the request's whole list: every page says the same. */
-  private continuedSessions(request: ReportSynthesisRequest): (session: WorkSessionRecord) => WorkSessionRecord {
-    const continuations = continuationKeys(
-      request.sourceSessionIds,
-      continuationsAmong(this.db, idListJson(request.sourceSessionIds)).map(({ later, earlier }) => ({
-        sessionId: later,
-        relatedSessionId: earlier,
-      })),
-    );
-    return (session) => {
-      const continuation = continuations.get(session.id);
-      return continuation === undefined ? session : { ...session, continuation };
+  /**
+   * The numbers of the lines of continued work the given Sessions may be in, made over the request's whole list: every
+   * page says the same. The list is read once, and only for a Session with a link.
+   */
+  private continuationNumbers(
+    request: ReportSynthesisRequest,
+  ): (sessions: readonly WorkSessionRecord[]) => ReadonlyMap<string, number> | undefined {
+    let numbers: ReadonlyMap<string, number> | undefined;
+    return (sessions) => {
+      if (numbers || !sessions.length || !anyContinuation(this.db, idListJson(sessions.map(({ id }) => id))))
+        return numbers;
+      numbers = continuationKeys(
+        request.sourceSessionIds,
+        continuationsAmong(this.db, idListJson(request.sourceSessionIds)).map(({ later, earlier }) => ({
+          sessionId: later,
+          relatedSessionId: earlier,
+        })),
+      );
+      return numbers;
     };
   }
 
