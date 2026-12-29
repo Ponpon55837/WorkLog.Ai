@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ImportSide, ProjectDataRow } from "@work-intelligence/core";
+import { standingOf, type ImportSide, type ProjectDataRow } from "@work-intelligence/core";
 import { finalizeDiagramKeys } from "./diagram-service.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
 import { hydrateRow } from "./project-data-spill.js";
@@ -19,8 +19,12 @@ export interface DiagramSetPlan {
 
 export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), removed: new Set(), taken: new Map() };
 
-const sameVoid = (file: ProjectDataRow, stored: ProjectDataRow): boolean =>
-  Boolean(file.voided_at) === Boolean(stored.voided_at) && file.void_reason === stored.void_reason;
+/** Whether the two copies are voided otherwise and nothing says which came later. */
+function voidsApart(file: ProjectDataRow, stored: ProjectDataRow): boolean {
+  if (Boolean(file.voided_at) === Boolean(stored.voided_at) && file.void_reason === stored.void_reason) return false;
+  const standing = standingOf(String(file.vv ?? ""), String(stored.vv ?? ""));
+  return standing !== "newer" && standing !== "older";
+}
 
 interface LocalSet {
   keys: ReadonlySet<unknown>;
@@ -56,8 +60,8 @@ function localSets(db: DatabaseSync, sessionIds: readonly string[]): Map<string,
  *   the local Session stays    the local set stays: no row of the file comes in
  *
  * A row that both sides hold stands by the counts of its own changes. Only where the Session is listed for a person does
- * the local copy stay unasked: its drawings are part of that question, and of its answer. A row the import refuses
- * replaces none. O(m) for m rows.
+ * the local copy stay unasked: its drawings are part of that question, and of its answer, a void only one side knows of
+ * included. A row the import refuses replaces none. O(m) for m rows.
  */
 export function planDiagramSets(
   db: DatabaseSync,
@@ -88,8 +92,8 @@ export function planDiagramSets(
     if (stored) {
       const file = hydrateRow(row);
       const drawnAlike = CONTENT.every((column) => file[column] === stored[column]);
-      // Whether it is voided is asked about by itself.
-      if (drawnAlike && !sameVoid(file, stored)) continue;
+      // A void only one side knows of goes with the answer; where both changed it, that is a question of its own.
+      if (drawnAlike && voidsApart(file, stored)) continue;
       if (session?.taken) taken.set(id, session.taken);
       else if (drawnAlike) continue;
       else if (outcome === "conflict" || outcome === "undecided") keepIds.add(id);
