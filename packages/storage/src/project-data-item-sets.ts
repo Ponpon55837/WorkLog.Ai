@@ -153,6 +153,9 @@ function mergedRows(local: readonly LocalItem[], fromFile: readonly SideItem[], 
   return [...merged.values()];
 }
 
+/** Where nobody's list lost, a copy closed by leaving a list that is not the one here does not close an item it has. */
+const keptHere = (placement: Placement, fileWins: boolean): boolean => !fileWins && placement.retiredAt === null;
+
 /**
  * The items both sides hold. When a copy left its list is part of that copy, as its status and `updated_at` are: the
  * membership rules only say whether the item is listed. Two copies of one write are one copy, closed by leaving when
@@ -172,9 +175,9 @@ function settleShared(
     if (!mine) continue;
     const same = mine.status === theirs.status && mine.updatedAt === theirs.updatedAt;
     const placement = place.get(mine.id)!;
-    // Where nobody's list lost, a copy closed by leaving a list that is not the one here does not close an item it has.
-    const stands = decided || (!fileWins && placement.retiredAt === null);
-    if (stands && !same && closedByLeaving(fileWins ? mine : theirs)) plan.overruled.set(mine.id, fileWins);
+    if (!same && (decided || keptHere(placement, fileWins)) && closedByLeaving(fileWins ? mine : theirs)) {
+      plan.overruled.set(mine.id, fileWins);
+    }
     if (placement.retiredAt === null) continue;
     if (!same) {
       place.set(mine.id, { ...placement, retiredAt: mine.retiredAt ?? mine.createdAt });
