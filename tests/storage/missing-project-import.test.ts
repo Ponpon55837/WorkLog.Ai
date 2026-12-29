@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -20,7 +21,7 @@ const strategies: ProjectDataImportStrategy[] = ["merge", "newer-wins"];
 interface World {
   readonly bundle: ProjectDataExport;
   readonly id: string;
-  /** The root the file's project has. */
+  /** The root the file's project has, as the store writes it. */
   readonly root: string;
   readonly store: WorkIntelligenceStore;
   readonly path: string;
@@ -58,7 +59,7 @@ const placeholderName = (id: string) => `找不到的專案 Missing project (${i
 function world(): World {
   const directory = mkdtempSync(join(tmpdir(), "wi-missing-import-"));
   directories.push(directory);
-  const root = join(directory, "alpha");
+  const root = canonicalizeProjectRoot(join(directory, "alpha"));
   const source = open(join(directory, "source.sqlite"));
   const { id } = source.addProject("Synthetic alpha", root);
   source.updateProject(id, { status: "tracked" });
@@ -192,7 +193,7 @@ describe("importing the project a placeholder stands for", () => {
 
   it("takes the folder a remap names", () => {
     const here = world();
-    const local = join(here.directory, "local");
+    const local = canonicalizeProjectRoot(join(here.directory, "local"));
 
     here.store.importProjectData({ bundle: here.bundle, remap: [{ from: here.root, to: local }] });
 
