@@ -291,3 +291,45 @@ describe("histories made at random, their files in every order", () => {
     },
   );
 });
+
+describe("a save sent again under its key", () => {
+  it.each(IMPORT_PATHS)("is the same save after an import gave the versions new numbers (%s)", (path) => {
+    const [first, second] = [computer(path, FILES.O!), computer(path, FILES.O!)];
+    const { store, root, source } = agentOf(stores[0]!);
+    const section = (heading: string, content: string) => ({ heading, content, sourceSessionIds: [source] });
+    const send = (key: string, content: string, reviewToken = tokenOf(store, root)) => {
+      const request = {
+        projectRoot: root,
+        slug: "gates",
+        idempotencyKey: key,
+        reviewToken,
+        upsertSections: [section("Latch", content)],
+      };
+      vi.advanceTimersByTime(60_000);
+      return { request, saved: store.saveKnowledgePage(request) };
+    };
+    expect(send("one", "Dry.").saved.outcome).toBe("knowledge_page_saved");
+    // Falls between the two saves of the first.
+    second.save("Between");
+    const { request, saved } = send("two", "Wet.");
+    expect(saved).toMatchObject({ outcome: "knowledge_page_saved", sectionChanges: { replaced: ["Latch"] } });
+    const again = { outcome: "knowledge_page_saved", duplicate: true, sectionChanges: { replaced: ["Latch"] } };
+    expect(store.saveKnowledgePage(request)).toMatchObject(again);
+    expect(first.asks(second.file())).toBe(false);
+    expect(first.history()).toEqual(["O", "O", "Between", "O"]);
+    expect(store.saveKnowledgePage(request)).toMatchObject(again);
+    const other = { ...request, upsertSections: [section("Latch", "Rusty.")] };
+    expect(store.saveKnowledgePage(other).outcome).toBe("idempotency_conflict");
+  });
+});
+
+function agentOf(store: WorkIntelligenceStore) {
+  const root = store.listProjects()[0]!.rootPath;
+  return { store, root, source: store.listSessions({ limit: 1 })[0]!.id };
+}
+
+function tokenOf(store: WorkIntelligenceStore, projectRoot: string): string {
+  const context = store.getKnowledgePageContext({ projectRoot, slug: "gates" });
+  if (context.outcome !== "knowledge_page_context" || !("reviewToken" in context)) throw new Error(context.outcome);
+  return context.reviewToken;
+}
