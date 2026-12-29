@@ -184,7 +184,7 @@ const LEFT_OUT = {
   "a reminder put away": "SELECT 1 FROM attention_preferences WHERE state <> 'visible'",
   "a Knowledge replaced twice":
     "SELECT 1 FROM knowledge WHERE supersedes_id IS NOT NULL GROUP BY supersedes_id HAVING COUNT(*) > 1",
-  "a page a person asked to update": "SELECT 1 FROM knowledge_pages WHERE update_requested_at IS NOT NULL",
+  "a page a person asked to update": "SELECT 1 FROM knowledge_page_update_requests WHERE answered_by IS NULL",
 };
 
 function refuseLeftOut(db) {

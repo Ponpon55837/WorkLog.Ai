@@ -16,7 +16,7 @@ const MCP_DOC = readFileSync(fileURLToPath(new URL("../../docs/mcp-tools.md", im
 
 /** Request operations that take no `idempotencyKey`, each with the reason a key would add nothing. */
 const REQUEST_WITHOUT_KEY: Readonly<Record<string, string>> = {
-  work_request_knowledge_page_update: "keyed by the page slug: the project's open request for that slug is returned",
+  work_request_knowledge_page_update: "each call is one more request, which its next answer settles with the others",
 };
 
 /** Submit or save operations that take no `idempotencyKey`, each with the reason a replay is already safe. */

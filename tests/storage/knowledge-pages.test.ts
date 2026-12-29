@@ -1138,7 +1138,6 @@ describe("Knowledge pages", () => {
       sections_json: string;
       sourced_through: string | null;
       checked_through_session_id: string | null;
-      update_requested_at: string | null;
       covered_through_completed_at: string | null;
       covered_through_session_id: string | null;
     };
@@ -1460,16 +1459,17 @@ describe("Knowledge pages", () => {
         });
         store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
         const before = rawPage();
-        expect(before.update_requested_at).not.toBeNull();
+        const { updateRequests } = page();
+        expect(updateRequests).toHaveLength(1);
         expect(page().newSessionCount).toBe(1);
 
         sectionUpdate("keeps-cursor", { removeHeadings: ["Feeding"] });
         expect(rawPage()).toMatchObject({
           checked_through_session_id: checked,
-          update_requested_at: before.update_requested_at,
           covered_through_completed_at: before.covered_through_completed_at,
           covered_through_session_id: before.covered_through_session_id,
         });
+        expect(page().updateRequests).toEqual(updateRequests);
         expect(page().newSessionCount).toBe(1);
       });
 

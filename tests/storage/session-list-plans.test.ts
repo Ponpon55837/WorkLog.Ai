@@ -525,7 +525,7 @@ describe("Sessions list query plans", () => {
         idx_knowledge_candidate_requests_project: (opened) => opened.requestKnowledgeCandidates(projectRoot),
         idx_knowledge_pages_project_slug: (opened) => opened.getContext(projectRoot),
         // The requested pages stand in for the list of the waiting ones while the state of the pages cannot be read.
-        idx_knowledge_pages_update_requested: (opened) => {
+        idx_knowledge_page_update_requests_project: (opened) => {
           const moveVersion = (by: number) =>
             opened.databaseHandle
               .prepare("UPDATE projection_state SET version = version + ? WHERE name = 'knowledge_page_state'")
@@ -534,6 +534,8 @@ describe("Sessions list query plans", () => {
           opened.getContext(projectRoot);
           moveVersion(-1);
         },
+        // A page read shows its waiting requests.
+        idx_knowledge_page_update_requests_page: (opened) => opened.listKnowledgePages({ projectRoot }),
         // Each project's pending count leaves out the decisions a person overturned.
         idx_agent_review_items_overturned: (opened) => opened.listAgentReviewPending(),
         idx_agent_review_requests_date: (opened) => opened.listAgentReviewRequests({}),

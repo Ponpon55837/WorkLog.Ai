@@ -302,6 +302,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (92, 'answer-row-indexes', 'fixture')",
   ).run();
+  // Migration 94 rebuilds triggers over tables these stubs lack; knowledge-page-request-upgrade.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (94, 'knowledge-page-update-requests', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1734,8 +1738,9 @@ describe("agent review knowledge items migration", () => {
       db.exec(`INSERT INTO evidence (id, session_id, project_id, kind, reference, captured_at)
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
-      // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it.
-      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (81, 'held', 'fixture')").run();
+      // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it;
+      // with it 94, which drops a column 81 indexes.
+      db.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (81, 'held', ''), (94, 'held', '')");
       applyRuntimeMigrations(db, { timeHashes: null });
 
       const read = () =>
@@ -1762,7 +1767,7 @@ describe("agent review knowledge items migration", () => {
         updated_at: "2030-01-01T05:00:00.000Z",
       });
 
-      db.exec("DELETE FROM schema_migrations WHERE version = 81");
+      db.exec("DELETE FROM schema_migrations WHERE version IN (81, 94)");
       applyRuntimeMigrations(db, { timeHashes: null });
       // No release before it can vouch for a content time, whatever the last touch was.
       expect(Object.values(read())).toEqual(Array(9).fill(null));

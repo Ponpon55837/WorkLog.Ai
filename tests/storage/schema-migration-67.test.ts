@@ -10,7 +10,7 @@ import {
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
 import { counterOf, insertVoidAudit, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { requestCellLast, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 // Migration 67 gives `sessions` the write stamp `change_seq` and makes `void_audit` stamp the Session it targets. Every
 // test starts from a database that really is at schema 66 (the base schema and migrations 1 to 66, 67 held back) and
@@ -22,7 +22,7 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-/** `before72`: without the columns of migration 72 either, for the comparison with a rewound database. */
+/** `before72`: without the columns of migration 72 and the table of 94 either, for the comparison with a rewound database. */
 function schema66({ before72 = false } = {}): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   databases.push(db);
@@ -71,7 +71,8 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     (92, 'answer-row-indexes', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
-      (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);
+      (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture'),
+      (94, 'knowledge-page-update-requests', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
@@ -97,7 +98,9 @@ function schemaOf(db: DatabaseSync): Map<string, string> {
   const rows = db
     .prepare("SELECT type, name, sql FROM sqlite_master WHERE name <> 'schema_migrations' AND sql IS NOT NULL")
     .all() as Array<{ type: string; name: string; sql: string }>;
-  return new Map(rows.map(({ type, name, sql }) => [`${type} ${name}`, sql.replace(/\s+/g, " ").trim()]));
+  return new Map(
+    rows.map(({ type, name, sql }) => [`${type} ${name}`, requestCellLast(sql.replace(/\s+/g, " ").trim())]),
+  );
 }
 
 const rowsOf = (db: DatabaseSync, sql: string) => db.prepare(sql).all() as Array<Record<string, unknown>>;

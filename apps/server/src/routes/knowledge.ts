@@ -1,4 +1,5 @@
 import {
+  answerKnowledgePageRequestsInputSchema,
   cancelKnowledgeCandidateRequestInputSchema,
   decideKnowledgeCandidateInputSchema,
   deleteKnowledgePageInputSchema,
@@ -307,6 +308,16 @@ export const knowledgeRoutes: Route[] = [
       "Invalid knowledge page request.",
       ({ request }) => readJsonBody(request),
       ({ store }, data) => store.requestKnowledgePageUpdate(data),
+    ),
+  },
+  {
+    method: "POST",
+    pattern: "/api/knowledge-pages/:pageId/request-answers",
+    handler: validatedRoute(
+      answerKnowledgePageRequestsInputSchema,
+      "Invalid knowledge page request answer.",
+      async ({ request, params }) => ({ ...(await readJsonObject(request)), pageId: params.pageId }),
+      ({ store }, data) => store.answerKnowledgePageRequests(data),
     ),
   },
   {

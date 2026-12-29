@@ -34,7 +34,7 @@ interface Other {
   ended(): Promise<void>;
 }
 
-async function start(mode: "write" | "import", ...args: string[]): Promise<Other> {
+async function start(mode: "write" | "request" | "import", ...args: string[]): Promise<Other> {
   const child = spawn(
     process.execPath,
     ["--import", loader, WORKER, mode, join(world.directory, "w.sqlite"), ...args],
@@ -53,10 +53,12 @@ async function start(mode: "write" | "import", ...args: string[]): Promise<Other
 
 const count = (sql: string, db = world.db) => (db.prepare(sql).get() as { n: number }).n;
 
-function saveAgain(key: string): string {
+/** Saves the page from a read of its own; `shown` takes the update requests that read showed. */
+function saveAgain(key: string, shown: string[] = []): string {
   const page = { projectRoot: world.root, slug: "architecture" };
   const read = world.store.getKnowledgePageContext(page);
   if (read.outcome !== "knowledge_page_context" || !read.reviewToken) throw new Error(read.outcome);
+  if ("updateRequests" in read.page) shown.push(...(read.page.updateRequests ?? []).map(({ id }) => id));
   return world.store.saveKnowledgePage({
     ...page,
     idempotencyKey: key,
@@ -84,6 +86,36 @@ describe("the state of the Knowledge pages with two processes", () => {
       }
       await other.ended();
     }
+    settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
+    expect(pagesHeld(world.db)).toEqual(pagesTruth(world.db));
+  }, 90_000);
+
+  it("settles exactly the requests its saves had read while the other asks for more", async () => {
+    const [turns, each] = [4, 40];
+    const table = "knowledge_page_update_requests";
+    const asked = () => count(`SELECT COUNT(*) AS n FROM ${table}`);
+    // What the world's own set-up asked and answered.
+    const [first, before] = [asked(), count(`SELECT COUNT(*) AS n FROM ${table} WHERE answered_by IS NOT NULL`)];
+    const other = await start("request", world.root, String(each));
+    const shown: string[] = [];
+    let saves = 0;
+    const save = () => expect(saveAgain(`asked-${(saves += 1)}`, shown)).toBe("knowledge_page_saved");
+    const until = Date.now() + 60_000;
+    for (let turn = 1; turn <= turns; turn += 1) {
+      other.turn();
+      while (asked() < first + turn * each) {
+        save();
+        if (Date.now() > until) throw new Error("The other process asked for too few updates.");
+      }
+      await other.ended();
+    }
+    save();
+    const answered = world.db.prepare(`SELECT id FROM ${table} WHERE answered_by IS NOT NULL`).all() as {
+      id: string;
+    }[];
+    expect(asked()).toBe(first + turns * each);
+    expect(answered.map(({ id }) => id)).toEqual(expect.arrayContaining(shown));
+    expect(answered.filter(({ id }) => !shown.includes(id)).length).toBe(before);
     settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
     expect(pagesHeld(world.db)).toEqual(pagesTruth(world.db));
   }, 90_000);

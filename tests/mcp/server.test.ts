@@ -44,7 +44,7 @@ const DISPATCHER_EXPECTATIONS = {
       idempotentHint: true,
       openWorldHint: false,
     },
-    operationCount: 19,
+    operationCount: 18,
   },
   work_write_additive: {
     title: "Add Work Intelligence records or proposals",
@@ -55,7 +55,7 @@ const DISPATCHER_EXPECTATIONS = {
       idempotentHint: false,
       openWorldHint: false,
     },
-    operationCount: 4,
+    operationCount: 5,
   },
   work_write_overwrite: {
     title: "Update or void Work Intelligence records",
@@ -918,8 +918,9 @@ describe("Work Intelligence MCP server", () => {
     // Another process has the file for itself while this MCP server starts, and the first call has an upgrade to do.
     const old = new DatabaseSync(databasePath);
     // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
-    // so they are undone first, as are 91, which names a column of 85, and 92, which indexes `updated_at`.
-    for (const version of [92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
+    // so they are undone first, as are 91, which names a column of 85, 92, which indexes `updated_at`, and 94, whose
+    // trigger fills a table of 85.
+    for (const version of [94, 92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
     undoSchemaMigration(old, 76);
     undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);
@@ -3224,18 +3225,15 @@ describe("Work Intelligence MCP server", () => {
     store.updateProject(project.id, { status: "tracked" });
     const emptySave = async (target: Record<string, string>, idempotencyKey: string) => {
       await callJson(client, "work_request_knowledge_page_update", target);
-      const read = await callJson<{ reviewToken: string }>(client, "work_get_knowledge_page_context", target);
+      const page = { projectRoot: root, slug: target.slug };
+      const read = await callJson<{ reviewToken: string }>(client, "work_get_knowledge_page_context", page);
       await callJson(client, "work_save_knowledge_page", {
-        projectRoot: root,
-        slug: target.slug,
+        ...page,
         idempotencyKey,
         reviewToken: read.reviewToken,
         sections: [{ heading: "Moorings", content: "資料不足", sourceSessionIds: [] }],
       });
-      return callJson<Record<string, unknown>>(client, "work_get_knowledge_page_context", {
-        projectRoot: root,
-        slug: target.slug,
-      });
+      return callJson<Record<string, unknown>>(client, "work_get_knowledge_page_context", page);
     };
 
     const custom = await emptySave(
@@ -3246,6 +3244,40 @@ describe("Work Intelligence MCP server", () => {
 
     expect(custom.emptyPageHint).toEqual(expect.stringContaining("delete it in the Web UI"));
     expect(builtIn).not.toHaveProperty("emptyPageHint");
+  });
+
+  it("answers the update requests a read showed, by a save or a check, and no later one", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Request project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const target = { projectRoot: root, slug: "pitfalls" };
+    type Read = { reviewToken: string; page: { updateRequests?: Array<{ id: string }> } };
+    const ask = () => callJson(client, "work_request_knowledge_page_update", target);
+    const read = () => callJson<Read>(client, "work_get_knowledge_page_context", target);
+    const ids = ({ page }: Read) => (page.updateRequests ?? []).map(({ id }) => id);
+    const save = (key: string, token?: string) =>
+      callJson(client, "work_save_knowledge_page", {
+        ...target,
+        idempotencyKey: key,
+        ...(token === undefined ? {} : { reviewToken: token }),
+        sections: [{ heading: "Moorings", content: "資料不足", sourceSessionIds: [] }],
+      });
+
+    await ask();
+    await ask();
+    const first = await read();
+    expect(ids(first)).toHaveLength(2);
+    await ask();
+    await save("requests-1", first.reviewToken);
+    const second = await read();
+    expect(ids(second)).toHaveLength(1);
+    expect(ids(first)).not.toContain(ids(second)[0]);
+
+    expect(await save("requests-2")).toMatchObject({ warnings: ["missing_review_token"] });
+    const third = await read();
+    expect(ids(third)).toEqual(ids(second));
+    await callJson(client, "work_mark_knowledge_page_checked", { ...target, reviewToken: third.reviewToken });
+    expect((await read()).page).not.toHaveProperty("updateRequests");
   });
 
   it("orders page-limit guidance as cleanup first, then a custom page, and offers Agents no page deletion", async () => {

@@ -54,7 +54,13 @@ function setup() {
       reviewToken: token(),
       upsertSections: sections([...Array.from({ length: first }, () => 1), ...lengths]).slice(first),
     });
-  return { store, target, save, upsert };
+  /** A requested page is read whole, and the token of a focused read answers no request. */
+  const answerRequests = () => {
+    const read = store.getKnowledgePageContext(target);
+    if (read.outcome !== "knowledge_page_context") throw new Error(`Expected a read, got ${read.outcome}`);
+    store.markKnowledgePageChecked({ ...target, reviewToken: read.reviewToken });
+  };
+  return { store, target, save, upsert, answerRequests };
 }
 
 afterEach(() => {
@@ -65,7 +71,7 @@ afterEach(() => {
 
 describe("Knowledge page split suggestions", () => {
   it("adds no size or suggestion to saves and reads of a page below the thresholds", () => {
-    const { store, target, save } = setup();
+    const { store, target, save, answerRequests } = setup();
     const saved = save("small", [3_000, 4_000, 199]);
     expect(saved.outcome).toBe("knowledge_page_saved");
     expect(saved).not.toHaveProperty("splitSuggestion");
@@ -75,6 +81,7 @@ describe("Knowledge page split suggestions", () => {
       expect(read).not.toHaveProperty("splitSuggestion");
       expect(read).not.toHaveProperty("size");
     }
+    answerRequests();
     const reviewOnly = store.getKnowledgePageContext({ ...target, reviewOnly: true });
     expect(reviewOnly).toMatchObject({ size: { sectionCount: 3, contentChars: 7_199 } });
     expect(reviewOnly).not.toHaveProperty("splitSuggestion");

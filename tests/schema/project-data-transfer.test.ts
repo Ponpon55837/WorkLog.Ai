@@ -55,6 +55,7 @@ const requiredColumns: Record<ProjectDataCarriedTable, readonly string[]> = {
   ],
   session_decisions: ["session_id", "project_id", "position", "text", "origin", "review_status"],
   knowledge_audit: ["knowledge_id", "project_id", "action", "after_json", "changed_fields_json", "occurred_at"],
+  knowledge_page_update_requests: ["page_id", "project_id", "requested_at"],
   knowledge_candidate_requests: ["project_id", "status", "requested_at", "source_session_ids_json", "candidate_count"],
   knowledge_candidates: [
     "request_id",

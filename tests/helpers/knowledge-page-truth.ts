@@ -25,7 +25,6 @@ interface PageRow {
   covered_through_session_id: string | null;
   reviewed_through_revision: number;
   sourced_through: string | null;
-  update_requested_at: string | null;
   created_at: string;
   walk_seq: number;
 }
@@ -33,6 +32,11 @@ interface VersionRow {
   page_id: string;
   version: number;
   created_at: string;
+}
+interface RequestRow {
+  page_id: string;
+  requested_at: string;
+  answered_by: string | null;
 }
 interface HeldRow {
   page_id: string;
@@ -119,6 +123,7 @@ function pageTruth(
   sessions: Session[],
   links: Array<[string, string]>,
   versions: VersionRow[],
+  asked: readonly number[],
 ): PageTruth & { cited: string[] } {
   const sections = parsed<Array<{ sourceSessionIds?: string[]; sourcedThrough?: string | null }>>(
     page.sections_json,
@@ -185,7 +190,7 @@ function pageTruth(
     late,
     apart,
     stale,
-    requestedAt: page.update_requested_at === null ? null : Date.parse(page.update_requested_at),
+    requestedAt: asked.length === 0 ? null : Math.max(...asked),
     savedAt: Date.parse(current?.created_at ?? page.created_at),
     walk: page.walk_seq,
     placed: position !== null,
@@ -207,9 +212,18 @@ export function pagesTruth(db: DatabaseSync): Truth {
     "SELECT session_id AS a, related_session_id AS b FROM session_links WHERE removed_at IS NULL",
   ).map(({ a, b }): [string, string] => [a, b]);
   const versions = all<VersionRow>(db, "SELECT page_id, version, created_at FROM knowledge_page_versions");
+  const requests = all<RequestRow>(db, "SELECT * FROM knowledge_page_update_requests");
   const gone = all<{ id: string }>(db, "SELECT session_id AS id FROM session_deletion_audit").map(({ id }) => id);
   const pages = all<PageRow>(db, "SELECT * FROM knowledge_pages").map((row) =>
-    pageTruth(row, sessions, links, versions),
+    pageTruth(
+      row,
+      sessions,
+      links,
+      versions,
+      requests.flatMap((each) =>
+        each.page_id === row.id && each.answered_by === null ? [Date.parse(each.requested_at)] : [],
+      ),
+    ),
   );
   const projects = all<{ id: string }>(db, "SELECT id FROM projects").map(({ id }) => id);
   const waiting = pages.flatMap((page) => {

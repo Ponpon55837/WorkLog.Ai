@@ -2,6 +2,7 @@ import {
   isCarriedProjectDataTable,
   readStoredJsonTimes,
   readStoredTime,
+  RETIRED_TIME_COLUMNS,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
   type ProjectDataRow,
@@ -73,12 +74,12 @@ export type ImportedRow =
     }
   | { issue: StoredListIssue };
 
-/** Per table, its stored times (`TIME_COLUMNS`) and the stored times inside its JSON (`TIME_JSON_FIELDS`). */
+/** Per table, its stored times (`TIME_COLUMNS`, and the retired ones an older file carries) and the stored times inside its JSON (`TIME_JSON_FIELDS`). */
 const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>; json: TimeJsonField[] }>(
   [...new Set([...Object.keys(TIME_COLUMNS), ...TIME_JSON_FIELDS.map((field) => field.table)])].map((table) => [
     table,
     {
-      columns: Object.entries(TIME_COLUMNS[table] ?? {}),
+      columns: Object.entries({ ...TIME_COLUMNS[table], ...RETIRED_TIME_COLUMNS[table] }),
       json: TIME_JSON_FIELDS.filter((field) => field.table === table),
     },
   ]),

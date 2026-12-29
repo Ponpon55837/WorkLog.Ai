@@ -5,8 +5,8 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
-import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
+import { RETIRED_TIME_COLUMN_LIST, TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
+import { PROJECT_DATA_LEGACY_COLUMNS, projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -66,7 +66,8 @@ function exportOf17(db: DatabaseSync): ProjectDataExport {
   const tables = Object.fromEntries(
     Object.entries(projectDataExportTableColumns).map(([table, exported]) => {
       const present = columnsOf(db, table);
-      const columns = exported.filter((column) => present.includes(column));
+      const legacy = PROJECT_DATA_LEGACY_COLUMNS[table as keyof typeof PROJECT_DATA_LEGACY_COLUMNS] ?? [];
+      const columns = [...exported, ...legacy].filter((column) => present.includes(column));
       if (columns.length === 0) return [table, []];
       const order = table === "outstanding_item_events" ? "created_at, id" : "id";
       return [
@@ -119,7 +120,7 @@ describe("one 1.7 file, upgraded in place and imported (B4)", () => {
     let respelled = 0;
     withoutTriggers(raw, () => {
       let next = 0;
-      for (const { table, column } of TIME_COLUMN_LIST) {
+      for (const { table, column } of [...TIME_COLUMN_LIST, ...RETIRED_TIME_COLUMN_LIST]) {
         if (!columnsOf(raw, table).includes(column)) continue;
         const rows = raw
           .prepare(

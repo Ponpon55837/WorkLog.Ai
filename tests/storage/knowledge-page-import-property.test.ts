@@ -41,11 +41,19 @@ interface Machine {
   db: DatabaseSync;
   /** What someone listed for the page here or on a machine whose file came in, and the history no one read. */
   known: Set<string>;
+  requests: Requests;
+}
+
+/** The update requests this machine made or was brought, and those of them it knows an answer had seen. */
+interface Requests {
+  asked: Set<string>;
+  answered: Set<string>;
 }
 
 interface Carried {
   bundle: ProjectDataExport;
   known: string[];
+  requests: Requests;
 }
 
 interface Row {
@@ -75,7 +83,8 @@ function run(seed: number, machineCount: number, steps: number) {
     else store.addProject("Apiary", projectRoot);
     const { id } = db.prepare("SELECT id FROM projects").get() as { id: string };
     store.updateProject(id, { status: "tracked" });
-    return { store, db, known: new Set(from?.known) };
+    const requests = { asked: new Set(from?.requests.asked), answered: new Set(from?.requests.answered) };
+    return { store, db, known: new Set(from?.known), requests };
   };
   const projectId = (machine: Machine) => (machine.db.prepare("SELECT id FROM projects").get() as { id: string }).id;
   const sessions = (machine: Machine) =>
@@ -105,6 +114,31 @@ function run(seed: number, machineCount: number, steps: number) {
     });
     tick();
   };
+  const waiting = (machine: Machine) =>
+    (
+      machine.db.prepare("SELECT id FROM knowledge_page_update_requests WHERE answered_by IS NULL").all() as {
+        id: string;
+      }[]
+    ).map(({ id }) => id);
+  const request = (machine: Machine) => {
+    const before = new Set(waiting(machine));
+    machine.store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG });
+    for (const id of waiting(machine)) if (!before.has(id)) machine.requests.asked.add(id);
+  };
+  /**
+   * Runs the write that follows a read: it answers what waited at the read, and not what is asked in between. The
+   * script's own order says which is which, not the token.
+   */
+  const answering = (machine: Machine, write: () => { outcome: string }) => {
+    const { asked, answered } = machine.requests;
+    const seen = [...asked].filter((id) => !answered.has(id));
+    if (rng.next() < 0.3) request(machine);
+    const { outcome } = write();
+    if (outcome !== "knowledge_page_saved" && outcome !== "knowledge_page_checked") return;
+    // A read shows the oldest 10; a run asks for fewer.
+    expect(seen.length).toBeLessThanOrEqual(10);
+    for (const id of seen) answered.add(id);
+  };
   const read = (machine: Machine): KnowledgePageContext | undefined => {
     tick();
     const result = machine.store.getKnowledgePageContext({ projectRoot, slug: SLUG });
@@ -118,12 +152,14 @@ function run(seed: number, machineCount: number, steps: number) {
     if (!context) return;
     tick();
     const through = context.sessions.filter(({ reasons }) => reasons?.includes("new")).at(-1)?.id;
-    machine.store.markKnowledgePageChecked({
-      projectRoot,
-      slug: SLUG,
-      reviewToken: context.reviewToken,
-      ...(through ? { throughSessionId: through } : {}),
-    });
+    answering(machine, () =>
+      machine.store.markKnowledgePageChecked({
+        projectRoot,
+        slug: SLUG,
+        reviewToken: context.reviewToken,
+        ...(through ? { throughSessionId: through } : {}),
+      }),
+    );
   };
   const rows = (machine: Machine) =>
     machine.db
@@ -173,6 +209,10 @@ function run(seed: number, machineCount: number, steps: number) {
       unlisted.map(({ id }) => id),
       `${label}: passed without being listed`,
     ).toEqual([]);
+    const { asked, answered } = machine.requests;
+    expect(waiting(machine).sort(), `${label}: the requests that wait`).toEqual(
+      [...asked].filter((id) => !answered.has(id)).sort(),
+    );
   };
 
   const save = (machine: Machine) => {
@@ -185,26 +225,35 @@ function run(seed: number, machineCount: number, steps: number) {
     // because the citations change.
     for (const id of sources) machine.known.add(id);
     for (const id of judgedUnrelated(machine)) machine.known.add(id);
-    machine.store.saveKnowledgePage({
-      projectRoot,
-      slug: SLUG,
-      idempotencyKey: `save-${(counter += 1)}`,
-      reviewToken: context.reviewToken,
-      sections: sources.map((source, index) => ({
-        heading: `H${index}`,
-        content: `Rule ${counter}.`,
-        sourceSessionIds: [source],
-      })),
-    });
+    answering(machine, () =>
+      machine.store.saveKnowledgePage({
+        projectRoot,
+        slug: SLUG,
+        idempotencyKey: `save-${(counter += 1)}`,
+        reviewToken: context.reviewToken,
+        sections: sources.map((source, index) => ({
+          heading: `H${index}`,
+          content: `Rule ${counter}.`,
+          sourceSessionIds: [source],
+        })),
+      }),
+    );
   };
   const carry = (machine: Machine): Carried => {
     tick();
     const bundle = machine.store.exportProjectData({ projectIds: [projectId(machine)] });
     const known = [...machine.known];
-    if (rng.next() < 0.8) return { bundle: JSON.parse(JSON.stringify(bundle)) as ProjectDataExport, known };
+    const requests = { asked: new Set(machine.requests.asked), answered: new Set(machine.requests.answered) };
+    if (rng.next() < 0.8) return { bundle: JSON.parse(JSON.stringify(bundle)) as ProjectDataExport, known, requests };
     // The documented limit: no one can tell from an earlier schema's file what its machine still had pending.
     const old = { ...JSON.parse(JSON.stringify(bundle)), schemaVersion: 71 } as ProjectDataExport;
-    return { bundle: old, known: [...known, ...sessions(machine).map(({ id }) => id)] };
+    // An earlier schema has no request rows, and no page of this file waits.
+    delete (old.tables as Partial<ProjectDataExport["tables"]>).knowledge_page_update_requests;
+    return {
+      bundle: old,
+      known: [...known, ...sessions(machine).map(({ id }) => id)],
+      requests: { asked: new Set(), answered: new Set() },
+    };
   };
   const revision = (machine: Machine) =>
     (machine.db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
@@ -212,6 +261,8 @@ function run(seed: number, machineCount: number, steps: number) {
     tick();
     machine.store.importProjectData({ bundle: file.bundle, strategy });
     for (const id of file.known) machine.known.add(id);
+    for (const id of file.requests.asked) machine.requests.asked.add(id);
+    for (const id of file.requests.answered) machine.requests.answered.add(id);
     const before = [rows(machine), revision(machine)];
     tick();
     machine.store.importProjectData({ bundle: file.bundle, strategy });
@@ -219,17 +270,17 @@ function run(seed: number, machineCount: number, steps: number) {
   };
   const first = open();
   for (let index = 0; index < 3; index += 1) finalize(first);
-  first.store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG });
+  request(first);
   save(first);
   mark(first);
   const machines = [first, ...Array.from({ length: machineCount - 1 }, () => open(carry(first)))];
   const files: Carried[] = [];
-  const counts = { adopted: 0, moved: 0 };
+  const counts = { adopted: 0, moved: 0, asked: 0 };
 
   for (let step = 0; step < steps; step += 1) {
     const at = rng.below(machines.length);
     const machine = machines[at]!;
-    const action = rng.below(12);
+    const action = rng.below(13);
     const label = `seed ${seed} step ${step} action ${action} machine ${at}`;
     const all = sessions(machine);
     if (action <= 1) finalize(machine);
@@ -258,6 +309,9 @@ function run(seed: number, machineCount: number, steps: number) {
           linked: rng.next() < 0.6,
         });
       }
+    } else if (action === 12) {
+      tick();
+      request(machine);
     } else if (action >= 7) {
       // Mostly a fresh file, sometimes one taken earlier.
       const source = rng.pick(machines.filter((other) => other !== machine));
@@ -271,17 +325,35 @@ function run(seed: number, machineCount: number, steps: number) {
     }
     check(machine, label);
   }
+  counts.asked = Math.max(...machines.map(({ requests }) => requests.asked.size));
+  // Every machine takes every other's file until they are alike: nothing is lost and nothing comes back.
+  for (let round = 0; round < 2; round += 1)
+    for (const machine of machines)
+      for (const source of machines) {
+        if (source === machine) continue;
+        const bundle = source.store.exportProjectData({ projectIds: [projectId(source)] });
+        const { known, requests } = source;
+        load(machine, { bundle, known: [...known], requests }, "newer-wins", `seed ${seed} at the end`);
+        check(machine, `seed ${seed} at the end`);
+      }
+  const stored = machines.map(({ db }) => db.prepare("SELECT * FROM knowledge_page_update_requests ORDER BY id").all());
+  for (const other of stored) expect(other).toEqual(stored[0]);
   return counts;
 }
 
 describe("Knowledge page progress across machines, in random order", () => {
   it.each([2, 3])(
-    "%i machines pass nothing unlisted that can matter, and an import repeated writes nothing",
+    "%i machines pass nothing unlisted that can matter, keep exactly the requests no answer saw, and an import repeated writes nothing",
     { timeout: 90_000 },
     (machines) => {
-      let moved = 0;
-      for (let seed = 1; seed <= 12; seed += 1) moved += run(seed * 977 + machines, machines, 40).moved;
-      expect(moved).toBeGreaterThan(0);
+      const totals = { moved: 0, asked: 0 };
+      for (let seed = 1; seed <= 12; seed += 1) {
+        const { moved, asked } = run(seed * 977 + machines, machines, 40);
+        totals.moved += moved;
+        totals.asked += asked;
+      }
+      expect(totals.moved).toBeGreaterThan(0);
+      expect(totals.asked).toBeGreaterThan(12 * 3);
     },
   );
 });

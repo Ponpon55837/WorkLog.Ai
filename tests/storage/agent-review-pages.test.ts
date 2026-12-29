@@ -8,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { isProjectionCurrent } from "../../packages/storage/src/projector/projector.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { answerPage } from "../helpers/page-request-rows.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -243,7 +244,8 @@ describe("Agent review request Knowledge pages", () => {
     fixture.queue("architecture");
     fixture.save("architecture", reviewed.sessionId, "architecture-page-2");
     fixture.save("operations", reviewed.sessionId, "operations-page-1");
-    fixture.db.prepare("UPDATE knowledge_pages SET update_requested_at = NULL WHERE slug = 'testing'").run();
+    const testing = fixture.db.prepare("SELECT id FROM knowledge_pages WHERE slug = 'testing'").get()!;
+    answerPage(fixture.db, String(testing.id));
 
     expect(bySlug()).toEqual({
       architecture: "updated",

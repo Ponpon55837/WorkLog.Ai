@@ -107,7 +107,6 @@ function fill(db: DatabaseSync, projectId: string, session: string): void {
     knowledge_pages: {
       sourced_through: LATER,
       reviewed_through_revision: 99,
-      update_requested_at: LATER,
       checked_through_session_id: session,
       covered_through_session_id: session,
     },
@@ -116,6 +115,7 @@ function fill(db: DatabaseSync, projectId: string, session: string): void {
       read_from_completed_at: LATER,
       read_from_session_id: session,
     },
+    knowledge_page_update_requests: { answered_by: "answer" },
     session_diagrams: { voided_at: LATER, void_reason: "wrong" },
     knowledge_feedback: { reversed_at: LATER },
     knowledge_candidate_requests: { started_at: LATER, completed_at: LATER },

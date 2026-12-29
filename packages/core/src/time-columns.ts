@@ -31,10 +31,10 @@ export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeC
   knowledge_candidates: { created_at: {}, decided_at: {} },
   knowledge_feedback: { occurred_at: {}, reversed_at: {} },
   knowledge_page_deletion_audit: { deleted_at: {} },
+  knowledge_page_update_requests: { requested_at: {} },
   knowledge_page_versions: { created_at: {}, read_from_completed_at: { empty: "kept" } },
   knowledge_pages: {
     sourced_through: {},
-    update_requested_at: {},
     created_at: {},
     updated_at: {},
     covered_through_completed_at: { empty: "kept" },
@@ -116,7 +116,8 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
     previous_at: "derived: the same without the Session of latest_at",
   },
   knowledge_page_state: {
-    requested_at: "derived: milliseconds of knowledge_pages.update_requested_at, written by the page state projection",
+    requested_at:
+      "derived: milliseconds of the page's newest pending update request, written by the page state projection",
     saved_at:
       "derived: milliseconds of created_at of the page's current version or of the page, written by the page state projection",
   },
@@ -175,15 +176,25 @@ export const TIME_ORDERED_INDEX_SOURCES: readonly TimeOrderedIndexSource[] = [
   { table: "raw_snapshots", column: "captured_at", sessionKey: "session_id" },
 ];
 
+/**
+ * Stored times of columns that are gone: an older database still has them until its upgrade removes them, and an older
+ * file still carries them, so both are read by the same rule as the listed ones.
+ */
+export const RETIRED_TIME_COLUMNS: typeof TIME_COLUMNS = { knowledge_pages: { update_requested_at: {} } };
+
 /** One listed column, by table and name, with its entry. */
 export interface TimeColumn extends TimeColumnEntry {
   readonly table: string;
   readonly column: string;
 }
 
-export const TIME_COLUMN_LIST: readonly TimeColumn[] = Object.entries(TIME_COLUMNS).flatMap(([table, columns]) =>
-  Object.entries(columns).map(([column, entry]) => ({ table, column, ...entry })),
-);
+const columnList = (listed: typeof TIME_COLUMNS): readonly TimeColumn[] =>
+  Object.entries(listed).flatMap(([table, columns]) =>
+    Object.entries(columns).map(([column, entry]) => ({ table, column, ...entry })),
+  );
+
+export const TIME_COLUMN_LIST: readonly TimeColumn[] = columnList(TIME_COLUMNS);
+export const RETIRED_TIME_COLUMN_LIST: readonly TimeColumn[] = columnList(RETIRED_TIME_COLUMNS);
 
 /**
  * A stored time inside a JSON column: the column holds an array, and each object element may carry `key`, which is

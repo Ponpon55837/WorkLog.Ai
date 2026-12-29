@@ -26,6 +26,8 @@ interface ReferenceRule {
   unindexed?: true;
   /** What an import answers when the parent is not here. An optional parent without a text is never asked for. */
   unavailable?: string;
+  /** A parent stored here serves the row even where the file's copy of the parent conflicts. */
+  storedServes?: true;
   /** What an import answers when the parent is not in the file, even if it is here. */
   travels?: string;
   agree: readonly ParentAgreement[];
@@ -168,6 +170,15 @@ const REFERENCE_RULES: readonly ReferenceRule[] = [
     column: "page_id",
     travels: "知識頁版本對應的頁面不在匯入範圍內。",
     unavailable: "知識頁版本對應的頁面發生衝突或不存在。",
+    agree: [sameProject()],
+  },
+  // Which requests are answered does not depend on which body of the page wins.
+  {
+    table: "knowledge_page_update_requests",
+    column: "page_id",
+    storedServes: true,
+    travels: "更新請求對應的知識頁不在匯入範圍內。",
+    unavailable: "更新請求對應的知識頁發生衝突或不存在。",
     agree: [sameProject()],
   },
   {

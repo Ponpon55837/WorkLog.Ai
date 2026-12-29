@@ -231,7 +231,8 @@ describe("reviewToken coverage point", () => {
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
     expect(fullSave(early.id)).toMatchObject({ outcome: "knowledge_page_saved", warnings: [expect.any(String)] });
     expect(raw()).toMatchObject({ covered_through_completed_at: "", covered_through_session_id: null });
-    expect(newIds()).toEqual([early.id, late.id]);
+    // Nothing answered the request, so the page is still read whole, newest first.
+    expect(newIds()).toEqual([late.id, early.id]);
   });
 
   it("refuses a token whose time was changed", () => {
