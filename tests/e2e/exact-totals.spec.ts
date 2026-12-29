@@ -89,6 +89,7 @@ test("the navigation and the tab count the same waiting Knowledge, without what 
   const heading = page.getByTestId("agent-decision-review").getByRole("heading").first();
   await open(page, "/knowledge/decisions");
   await bothSay(listed);
+  await expect(rows.first()).toBeVisible();
   const decisions = await rows.count();
   await expect(page.locator(".pending__away")).toHaveCount(0);
 
@@ -98,5 +99,5 @@ test("the navigation and the tab count the same waiting Knowledge, without what 
   await expect(rows).toHaveCount(decisions);
   await expect(heading).toContainText(tt("knowledge.alsoPutAway", { count: 1 }));
   // The reader still steps through the record that is put away.
-  await expect(position(page)).toContainText(String(listed));
+  await expect(page.getByText(tt("attention.position", { index: 1, total: listed }), { exact: true })).toBeVisible();
 });

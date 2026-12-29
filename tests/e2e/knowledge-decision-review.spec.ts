@@ -320,10 +320,7 @@ test.describe("Work knowledge entry", () => {
     await expect(page).toHaveURL(/\/knowledge$/);
   });
 
-  test("counts pending decisions, candidates and Knowledge that may be out of date on the sidebar entry", async ({
-    page,
-    request,
-  }) => {
+  test("counts what waits for an answer and is not put away on the sidebar entry", async ({ page, request }) => {
     await seed(request, 2);
     const decisions = (await (await request.get("/api/session-decisions?status=pending&limit=1")).json()) as {
       pendingCount: number;
@@ -332,7 +329,16 @@ test.describe("Work knowledge entry", () => {
     const stale = (await (
       await request.get("/api/knowledge?status=active&possiblyStale=true&page=1&pageSize=1")
     ).json()) as { pageInfo: { total: number } };
-    const total = decisions.pendingCount + candidates.total + stale.pageInfo.total;
+    // Other specs of this server put reminders away, and the number leaves those records out.
+    const away = (await (await request.get("/api/attention?view=suppressed&limit=50")).json()) as {
+      items: Array<{ kind: string; reason: string }>;
+      completeness: { state: string };
+    };
+    expect(away.completeness.state).toBe("complete");
+    const putAway = away.items.filter(
+      ({ kind, reason }) => kind === "decision" || (kind === "knowledge" && reason !== "forked"),
+    ).length;
+    const total = decisions.pendingCount + candidates.total + stale.pageInfo.total - putAway;
     expect(total).toBeGreaterThanOrEqual(2);
 
     await page.goto("/dashboard");
