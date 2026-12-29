@@ -11,6 +11,7 @@ import { prepared } from "./prepared-statements.js";
 import { SESSION_BY_KEY } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { recordKeyOf, recordNamedBy } from "./record-key.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 
 /** How many records a question offers, and how much of each summary: the answer names the exact total. */
 const OFFERED_RECORDS = 5;
@@ -141,12 +142,9 @@ export function recordToWrite(
 }
 
 const QUESTIONS = {
-  which_record:
-    "這個 idempotencyKey 在這個專案已有別的電腦記的紀錄，或不只一筆紀錄用過，無法確認這次是哪一件工作，這次沒有寫入任何內容。candidates 裡有這次的同一件工作時，用那一筆的 idempotencyKey（record:…）重送；都不是同一件時，改用新的 idempotencyKey 另記一筆。",
-  record_not_here:
-    "這個 idempotencyKey 指定的紀錄不在這台電腦的這個專案，這次沒有寫入任何內容；請先匯入那台電腦的專案資料檔，再重送。record: 開頭的 idempotencyKey 只用來指既有的紀錄，新的工作要自己取另一個。",
-  record_deleted:
-    "這個 idempotencyKey 的紀錄已被使用者永久刪除，這次沒有寫入任何內容。同一件工作不要再記一次；另一件工作請改用新的 idempotencyKey。",
+  which_record: REASON_TEXT.keyNamesSeveralRecords["zh-TW"],
+  record_not_here: REASON_TEXT.keyNamesRecordElsewhere["zh-TW"],
+  record_deleted: REASON_TEXT.keyNamesDeletedRecord["zh-TW"],
 } as const;
 
 /** The answer to a call whose key is a question. It names records of the call's own project only. */

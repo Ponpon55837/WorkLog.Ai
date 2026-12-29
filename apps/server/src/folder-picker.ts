@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { posix, win32 } from "node:path";
 import type { FolderPickResult } from "@work-intelligence/core";
 import { powerShellSingleQuoted, windowsPowerShell } from "@work-intelligence/shared/windows-system-tool";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 /** @internal test-only */
 export type CommandRunner = (file: string, args: readonly string[], timeoutMs: number) => Promise<CommandResult>;
@@ -10,7 +11,10 @@ export type CommandRunner = (file: string, args: readonly string[], timeoutMs: n
 export type CommandResult = { code: number; stdout: string; stderr: string };
 
 const PICK_TIMEOUT_MS = 5 * 60 * 1000;
-const PROMPT = "選擇 Work Intelligence 專案資料夾";
+const PROMPT: Record<DisplayLanguage, string> = {
+  "zh-TW": "選擇 Work Intelligence 專案資料夾",
+  "en-US": "Choose a Work Intelligence project folder",
+};
 
 /**
  * The interface lists every method in vtable order; a wrong order calls the wrong method, so unused methods stay
@@ -103,13 +107,13 @@ const FOLDER_DIALOG_CSHARP = [
 ].join("\n");
 
 // Exit 0 prints the path, 2 is a cancel, 3 a failure after the dialog was shown.
-function windowsPickerScript(): string {
+function windowsPickerScript(language: DisplayLanguage): string {
   return [
     "$ErrorActionPreference = 'Stop'",
     // Paths may contain non-ASCII characters; Node decodes stdout as UTF-8.
     "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
     "Add-Type -AssemblyName System.Windows.Forms",
-    `$title = ${powerShellSingleQuoted(PROMPT)}`,
+    `$title = ${powerShellSingleQuoted(PROMPT[language])}`,
     `$source = @'\n${FOLDER_DIALOG_CSHARP}\n'@`,
     // A tiny top-most window owns the dialog so it opens in front of the browser.
     "function New-Owner {",
@@ -158,7 +162,9 @@ function windowsPickerScript(): string {
 }
 
 /** -EncodedCommand takes base64 UTF-16LE, which avoids Windows argv quoting of a multi-line script. */
-const WINDOWS_PICKER_ENCODED_SCRIPT = Buffer.from(windowsPickerScript(), "utf16le").toString("base64");
+function windowsPickerEncodedScript(language: DisplayLanguage): string {
+  return Buffer.from(windowsPickerScript(language), "utf16le").toString("base64");
+}
 
 /** @internal test-only */
 export const runCommand: CommandRunner = (file, args, timeoutMs) =>
@@ -175,13 +181,17 @@ export const runCommand: CommandRunner = (file, args, timeoutMs) =>
 type DialogCommand = { file: string; args: string[]; isCancel: (result: CommandResult) => boolean };
 
 /** @internal test-only */
-export function folderDialogCommands(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): DialogCommand[] {
+export function folderDialogCommands(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv = process.env,
+  language: DisplayLanguage = "zh-TW",
+): DialogCommand[] {
   if (platform === "darwin") {
     return [
       {
         file: "osascript",
         // Cancel and a missing GUI both exit 1; only a cancel reports error -128.
-        args: ["-e", "activate", "-e", `POSIX path of (choose folder with prompt "${PROMPT}")`],
+        args: ["-e", "activate", "-e", `POSIX path of (choose folder with prompt "${PROMPT[language]}")`],
         isCancel: (result) => result.code === 1 && result.stderr.includes("-128"),
       },
     ];
@@ -191,7 +201,7 @@ export function folderDialogCommands(platform: NodeJS.Platform, env: NodeJS.Proc
       {
         // An absolute System32 path: a bare name would find a look-alike first when Git or MSYS is on PATH.
         file: windowsPowerShell(env),
-        args: ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", WINDOWS_PICKER_ENCODED_SCRIPT],
+        args: ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", windowsPickerEncodedScript(language)],
         isCancel: (result) => result.code === 2,
       },
     ];
@@ -200,12 +210,12 @@ export function folderDialogCommands(platform: NodeJS.Platform, env: NodeJS.Proc
   return [
     {
       file: "zenity",
-      args: ["--file-selection", "--directory", `--title=${PROMPT}`],
+      args: ["--file-selection", "--directory", `--title=${PROMPT[language]}`],
       isCancel: (result) => result.code === 1,
     },
     {
       file: "kdialog",
-      args: ["--getexistingdirectory", ".", "--title", PROMPT],
+      args: ["--getexistingdirectory", ".", "--title", PROMPT[language]],
       isCancel: (result) => result.code === 1,
     },
   ];
@@ -221,15 +231,15 @@ export function createFolderPicker(
   platform: NodeJS.Platform = process.platform,
   run: CommandRunner = runCommand,
   env: NodeJS.ProcessEnv = process.env,
-): () => Promise<FolderPickResult> {
+): (language?: DisplayLanguage) => Promise<FolderPickResult> {
   let busy = false;
-  return async () => {
+  return async (language) => {
     if (busy) {
       return { outcome: "folder_pick_busy" };
     }
     busy = true;
     try {
-      for (const command of folderDialogCommands(platform, env)) {
+      for (const command of folderDialogCommands(platform, env, language)) {
         let result: CommandResult;
         try {
           result = await run(command.file, command.args, PICK_TIMEOUT_MS);

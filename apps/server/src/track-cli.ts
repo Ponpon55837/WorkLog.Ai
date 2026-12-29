@@ -3,6 +3,7 @@ import { createInterface } from "node:readline/promises";
 import type { ProjectRecord, ProjectStatus } from "@work-intelligence/core";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { commandName } from "@work-intelligence/shared";
+import { describeError } from "@work-intelligence/shared/language-error";
 import { canonicalizeProjectRoot, isPathWithinProject, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import { cliDashHelp, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";
 import { inspectProjectFolder } from "./http.js";
@@ -273,7 +274,7 @@ export async function runTrackCommand(args: readonly string[], dependencies: Tra
     dependencies.log(TEXT.agentsPickUp[language]());
     return 0;
   } catch (error) {
-    dependencies.error(TEXT.errorLine[language](error instanceof Error ? error.message : String(error)));
+    dependencies.error(TEXT.errorLine[language](describeError(error, language)));
     return 1;
   }
 }

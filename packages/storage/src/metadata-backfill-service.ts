@@ -37,6 +37,7 @@ import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
@@ -455,7 +456,7 @@ export class MetadataBackfillService {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: named.idempotency_key,
-        reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+        reason: REASON_TEXT.backfillKeyTaken["zh-TW"],
       };
     }
     const request = toMetadataBackfillRequest(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named));
@@ -501,7 +502,7 @@ export class MetadataBackfillService {
         return {
           outcome: "metadata_backfill_not_needed",
           scannedSessions: preview.scannedSessions,
-          reason: "目前沒有需要回補的 metadata。",
+          reason: REASON_TEXT.backfillNotNeeded["zh-TW"],
         };
       }
       const id = randomUUID();
@@ -660,7 +661,7 @@ export class MetadataBackfillService {
           outcome: "metadata_backfill_cancel_rejected",
           requestId,
           status: request.status,
-          reason: "只有等待 Agent 處理或 Agent 處理中的 metadata 回補可以取消。",
+          reason: REASON_TEXT.backfillNotCancellable["zh-TW"],
         };
       }
 
@@ -722,7 +723,7 @@ export class MetadataBackfillService {
         request,
         reason:
           request.status === "cancelled"
-            ? "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。"
+            ? REASON_TEXT.backfillCancelledBeforeRead["zh-TW"]
             : (request.failureReason ?? BACKFILL_REQUESTS.failureReason),
       };
     }
@@ -772,7 +773,7 @@ export class MetadataBackfillService {
         return {
           outcome: "metadata_backfill_request_not_ready",
           request,
-          reason: "這筆 metadata 回補請求已取消；不允許再寫入 Session。",
+          reason: REASON_TEXT.backfillCancelledBeforeWrite["zh-TW"],
         };
       }
       const now = nowIso();

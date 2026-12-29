@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { commandName, nowIso } from "@work-intelligence/shared";
+import { nowIso } from "@work-intelligence/shared";
+import { inEachLanguage, LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
+import { DATABASE_STOP, DATABASE_STOP_WITH } from "./database-error-text.js";
 import { DatabaseInitializationError, openDatabaseConnection } from "./database-connection.js";
 import {
   acquireMaintenanceLock,
@@ -31,13 +33,13 @@ export type DatabaseMaintenanceErrorCode =
   | "TIME_READING_INVALID"
   | "TIME_READING_CONFLICT";
 
-export class DatabaseMaintenanceError extends Error {
+export class DatabaseMaintenanceError extends LanguageError {
   public constructor(
     public readonly code: DatabaseMaintenanceErrorCode,
-    message: string,
+    text: string | LanguageText,
     options?: ErrorOptions,
   ) {
-    super(message, options);
+    super(text, options);
     this.name = "DatabaseMaintenanceError";
   }
 }
@@ -88,10 +90,7 @@ function tableExists(database: DatabaseSync, table: string): boolean {
 function assertDatabaseIntegrity(database: DatabaseSync): void {
   const rows = database.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check?: string }>;
   if (rows.length === 0 || rows.some((row) => row.integrity_check !== "ok")) {
-    throw new DatabaseMaintenanceError(
-      "DATABASE_INTEGRITY_FAILED",
-      "資料庫完整性檢查失敗；已停止維護，請先從備份還原或尋求協助。",
-    );
+    throw new DatabaseMaintenanceError("DATABASE_INTEGRITY_FAILED", DATABASE_STOP.integrityFailed);
   }
 }
 
@@ -99,17 +98,9 @@ function assertDatabaseIntegrity(database: DatabaseSync): void {
 // for example) must not send the user off to stop servers that are not running.
 function lockOrFileError(error: unknown): DatabaseMaintenanceError {
   if (isDatabaseBusyError(error)) {
-    return new DatabaseMaintenanceError(
-      "DATABASE_IN_USE",
-      "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
-      { cause: error },
-    );
+    return new DatabaseMaintenanceError("DATABASE_IN_USE", DATABASE_STOP.inUse, { cause: error });
   }
-  return new DatabaseMaintenanceError(
-    "DATABASE_INVALID",
-    "無法讀取這個檔案；它不是 Work Intelligence 資料庫或已損壞。維護程序沒有變更檔案。",
-    { cause: error },
-  );
+  return new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.maintainUnreadable, { cause: error });
 }
 
 /**
@@ -124,7 +115,7 @@ function openForMaintenance(databasePath: string, backupDirectory: string | unde
   } catch (error) {
     if (isDatabaseBusyError(error) || isNotDatabaseError(error)) throw lockOrFileError(error);
     if (!isDiskIoError(error)) throw error;
-    throw new DatabaseMaintenanceError("DATABASE_INVALID", "無法開啟資料庫；檢查檔案權限後再試。", {
+    throw new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.maintainNotOpened, {
       cause: error,
     });
   }
@@ -167,7 +158,7 @@ export function maintainDatabase(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError(
       "DATABASE_MISSING",
-      `找不到已建立的資料庫；請先執行 ${commandName("start")} 建立資料庫，再執行維護。`,
+      inEachLanguage((language) => DATABASE_STOP_WITH.maintainMissing[language]()),
     );
   }
 
@@ -176,15 +167,12 @@ export function maintainDatabase(options: {
   try {
     acquireMaintenanceLock(database, lockOrFileError);
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
-      throw new DatabaseMaintenanceError(
-        "DATABASE_INVALID",
-        "指定檔案不是 Work Intelligence 資料庫；維護程序沒有變更檔案。",
-      );
+      throw new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.maintainOtherFile);
     }
     assertDatabaseIntegrity(database);
     // Read under the maintenance lock: another process can change the version after any earlier look.
     if (options.currentVersionOnly && readMigrationState(database).migrationPending) {
-      throw new DatabaseMaintenanceError("DATABASE_NEEDS_MIGRATION", "資料庫需要先更新；維護程序沒有變更檔案。");
+      throw new DatabaseMaintenanceError("DATABASE_NEEDS_MIGRATION", DATABASE_STOP.maintainNeedsMigration);
     }
 
     initializeWorkIntelligenceDatabase(database, databasePath, options.backup);
@@ -193,11 +181,9 @@ export function maintainDatabase(options: {
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, databasePath, options.backup).created.fileName;
     } catch (error) {
-      throw new DatabaseMaintenanceError(
-        "DATABASE_BACKUP_FAILED",
-        "維護前備份失敗；資料庫沒有進入維護程序。請檢查備份目錄後重試。",
-        { cause: error },
-      );
+      throw new DatabaseMaintenanceError("DATABASE_BACKUP_FAILED", DATABASE_STOP.maintainBackupFailed, {
+        cause: error,
+      });
     }
 
     const id = randomUUID();
@@ -247,7 +233,7 @@ export function maintainDatabase(options: {
       }
       throw new DatabaseMaintenanceError(
         "DATABASE_MAINTENANCE_FAILED",
-        `資料庫維護未完成；維護前備份已保留，請執行 ${commandName("check")} 檢查結果。`,
+        inEachLanguage((language) => DATABASE_STOP_WITH.maintainFailedAfterBackup[language]()),
         { cause: error },
       );
     }
@@ -260,7 +246,7 @@ export function maintainDatabase(options: {
     }
     throw new DatabaseMaintenanceError(
       "DATABASE_MAINTENANCE_FAILED",
-      `資料庫維護未完成；若已建立維護前備份，請保留該檔案並執行 ${commandName("check")} 檢查結果。`,
+      inEachLanguage((language) => DATABASE_STOP_WITH.maintainFailed[language]()),
       { cause: error },
     );
   } finally {
@@ -282,21 +268,23 @@ function givenReadings(
     if (!listedTexts.has(reading.read)) {
       throw new DatabaseMaintenanceError(
         "TIME_READING_NOT_LISTED",
-        `${JSON.stringify(reading.read)} 不在升級停下時列出的文字中；沒有變更檔案。`,
+        inEachLanguage((language) => DATABASE_STOP_WITH.readingNotListed[language](JSON.stringify(reading.read))),
       );
     }
     const stored = storedReading(reading.as);
     if (stored === undefined) {
       throw new DatabaseMaintenanceError(
         "TIME_READING_INVALID",
-        `${reading.as} 不是 UTC 西元 0000–9999 年內、帶時差的 ISO 8601 時間（例如 2026-01-31T09:30:00+08:00）；沒有變更檔案。`,
+        inEachLanguage((language) => DATABASE_STOP_WITH.readingInvalid[language](reading.as)),
       );
     }
     const earlier = given.get(reading.read);
     if (earlier !== undefined && earlier !== stored) {
       throw new DatabaseMaintenanceError(
         "TIME_READING_CONFLICT",
-        `${JSON.stringify(reading.read)} 被指定了兩個不同的時間（${earlier}、${stored}）；每段原文只能有一個時間。沒有變更檔案。`,
+        inEachLanguage((language) =>
+          DATABASE_STOP_WITH.readingConflict[language](JSON.stringify(reading.read), earlier, stored),
+        ),
       );
     }
     given.set(reading.read, stored);
@@ -364,7 +352,7 @@ export function repairStoredTimes(options: {
 }): StoredTimeRepairResult {
   const { databasePath, readings = [] } = options;
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
-    throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
+    throw new DatabaseMaintenanceError("DATABASE_MISSING", DATABASE_STOP.repairMissing);
   }
   const database = openForMaintenance(databasePath, options.backup?.directory);
   try {
@@ -377,7 +365,7 @@ export function repairStoredTimes(options: {
       throw error;
     }
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
-      throw new DatabaseMaintenanceError("DATABASE_INVALID", "指定檔案不是 Work Intelligence 資料庫；沒有變更檔案。");
+      throw new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.repairOtherFile);
     }
     if (!storedTimesPending(database)) return { upgraded: false, remaining: [], warnings: [] };
     const preflight = readStoredTimePreflight(database);

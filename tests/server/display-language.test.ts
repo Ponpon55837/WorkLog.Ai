@@ -141,4 +141,79 @@ describe("the language of an answer", () => {
     const { url } = await listen();
     expect(await summaries(url, "", {})).toEqual([EN, EN]);
   });
+
+  /** The answers with a sentence the product wrote, each with the zh-TW text it always had. */
+  const ANSWERS: Array<{ name: string; path: string; body?: object; field: string; zh: string; en: string }> = [
+    {
+      name: "a path between nodes that are not there",
+      path: "/api/graph/path?from=session:x&to=session:y",
+      field: "reason",
+      zh: "這個範圍內找不到節點（可能不存在、已作廢，或不屬於記錄中的專案）：session:x、session:y。",
+      en: "Not found in this scope (it may not exist, be voided, or belong to a project that is not tracked): session:x, session:y.",
+    },
+    {
+      name: "a backfill with nothing to do",
+      path: "/api/backfill/metadata-requests",
+      body: { idempotencyKey: "synthetic-backfill" },
+      field: "reason",
+      zh: "目前沒有需要回補的 metadata。",
+      en: "No metadata needs to be backfilled now.",
+    },
+    {
+      name: "a staged import that is gone",
+      path: "/api/import/staged/00000000-0000-4000-8000-000000000000/preview",
+      body: {},
+      field: "error",
+      zh: "暫存的匯入檔已過期或不存在；請重新選擇檔案。",
+      en: "The uploaded import file has expired or does not exist. Choose the file again.",
+    },
+  ];
+
+  async function sentence(url: string, answer: (typeof ANSWERS)[number], language: string): Promise<unknown> {
+    const response = await fetch(`${url}${answer.path}`, {
+      headers: { [HEADER]: language, "content-type": "application/json" },
+      ...(answer.body ? { method: "POST", body: JSON.stringify(answer.body) } : {}),
+    });
+    return ((await response.json()) as Record<string, unknown>)[answer.field];
+  }
+
+  it.each(ANSWERS)("is the request's for $name, also when both are asked for at once", async (answer) => {
+    const { url } = await listen();
+    expect(await sentence(url, answer, "zh-TW")).toBe(answer.zh);
+    expect(await sentence(url, answer, "en-US")).toBe(answer.en);
+    const languages = Array.from({ length: 12 }, (_, index) => (index % 2 === 0 ? "zh-TW" : "en-US"));
+    const together = await Promise.all(languages.map((language) => sentence(url, answer, language)));
+    expect(together).toEqual(languages.map((language) => (language === "zh-TW" ? answer.zh : answer.en)));
+  });
+
+  it.each([
+    ["busy", 5, "資料庫暫時忙碌，請稍後再試", "The database is busy. Try again later."],
+    [
+      "full",
+      13,
+      "磁碟空間不足，這次寫入沒有保存；已保存的資料沒有變更。請釋放資料庫所在磁碟的空間後再試。",
+      "The disk is full, so this write was not saved; data already saved is unchanged. Free up space on the disk that holds the database, then try again.",
+    ],
+  ])("is the request's when the database is %s", async (_state, errcode, zh, en) => {
+    vi.spyOn(WorkIntelligenceStore.prototype, "getGraphPath").mockImplementation(() => {
+      throw Object.assign(new Error("synthetic"), { code: "ERR_SQLITE_ERROR", errcode });
+    });
+    const { url } = await listen();
+    const answer = { ...ANSWERS[0]!, field: "error" };
+    expect(await sentence(url, answer, "zh-TW")).toBe(zh);
+    expect(await sentence(url, answer, "en-US")).toBe(en);
+  });
+
+  it("reaches the folder dialog", async () => {
+    const pickFolder = vi.fn(async () => ({ outcome: "folder_pick_cancelled" as const }));
+    const { url } = await listen({ pickFolder });
+    for (const language of ["en-US", "zh-TW"]) {
+      await fetch(`${url}/api/system/pick-folder`, {
+        method: "POST",
+        headers: { [HEADER]: language, "content-type": "application/json" },
+        body: "{}",
+      });
+    }
+    expect(pickFolder.mock.calls).toEqual([["en-US"], ["zh-TW"]]);
+  });
 });

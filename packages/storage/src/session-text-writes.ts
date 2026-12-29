@@ -14,6 +14,7 @@ import {
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 
 /**
@@ -179,8 +180,7 @@ export function replayVerdict(
   return "unconfirmed";
 }
 
-const UNCONFIRMED_KEY_REASON =
-  "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。";
+const UNCONFIRMED_KEY_REASON = REASON_TEXT.updateKeyUnconfirmed["zh-TW"];
 
 /** Why a used key is refused, as a code and as a sentence: `differs` is the operation's own for another request. */
 export function keyConflict(

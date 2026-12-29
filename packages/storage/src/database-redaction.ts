@@ -7,14 +7,15 @@ import {
   PROJECT_DATA_EXPORT_COLUMNS,
   projectListRow,
   type PrivateSelectionField,
-  type ProjectDataExcess,
   type ProjectDataTable,
   type RedactionSummary,
   type SensitiveDataKind,
 } from "@work-intelligence/core";
+import { inEachLanguage, LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
+import { DATABASE_STOP, DATABASE_STOP_WITH, type TooLargeRow } from "./database-error-text.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
 import { oweFileRewrite } from "./file-rewrite.js";
 import { clearDerived } from "./projector/derived-tables.js";
@@ -36,13 +37,13 @@ export type DatabaseRedactionErrorCode =
   | "PRIVATE_BLOCK_SCOPE_INVALID"
   | "PRIVATE_BLOCK_TOO_LARGE";
 
-export class DatabaseRedactionError extends Error {
+export class DatabaseRedactionError extends LanguageError {
   public constructor(
     public readonly code: DatabaseRedactionErrorCode,
-    message: string,
+    text: string | LanguageText,
     options?: ErrorOptions,
   ) {
-    super(message, options);
+    super(text, options);
     this.name = "DatabaseRedactionError";
   }
 }
@@ -490,11 +491,7 @@ function columnsFor(database: DatabaseSync, table: string): Set<string> {
 }
 
 function inUseError(error: unknown): DatabaseRedactionError {
-  return new DatabaseRedactionError(
-    "DATABASE_IN_USE",
-    "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
-    { cause: error },
-  );
+  return new DatabaseRedactionError("DATABASE_IN_USE", DATABASE_STOP.inUse, { cause: error });
 }
 
 function emptySummary(): RedactionSummary {
@@ -508,20 +505,15 @@ function addSummary(target: RedactionSummary, source: RedactionSummary): void {
   }
 }
 
-function scopeError(message: string): DatabaseRedactionError {
-  return new DatabaseRedactionError("PRIVATE_BLOCK_SCOPE_INVALID", message);
+function scopeError(text: LanguageText): DatabaseRedactionError {
+  return new DatabaseRedactionError("PRIVATE_BLOCK_SCOPE_INVALID", text);
 }
 
 const MAX_NAMED_TOO_LARGE = 20;
-const TOO_LARGE_UNITS: Record<ProjectDataExcess["limit"], string> = {
-  length: "字元",
-  depth: "層巢狀",
-  bytes: "位元組",
-};
 
 /** The rows a cleanup's markers would take over a limit of an import. */
 class RowsTooLarge {
-  private readonly lines: string[] = [];
+  private readonly named: TooLargeRow[] = [];
   private readonly reads = new Map<DataTable, StatementSync>();
   private total = 0;
 
@@ -545,20 +537,28 @@ class RowsTooLarge {
     const excess = grownExcess(table, masked, { ...masked, ...cells });
     if (!excess) return;
     this.total += 1;
-    if (this.lines.length === MAX_NAMED_TOO_LARGE) return;
-    const place = owner ? `工作記錄 ${owner}` : `記錄 ${String(stored.id ?? "")}`;
+    if (this.named.length === MAX_NAMED_TOO_LARGE) return;
     const number = (value: number) => value.toLocaleString("en-US");
-    this.lines.push(
-      `- ${place}，${table}${excess.column ? `.${excess.column}` : ""}：${number(excess.size)} ${TOO_LARGE_UNITS[excess.limit]}（上限 ${number(excess.max)}）`,
-    );
+    this.named.push({
+      session: owner,
+      id: String(stored.id ?? ""),
+      column: `${table}${excess.column ? `.${excess.column}` : ""}`,
+      size: number(excess.size),
+      limit: excess.limit,
+      max: number(excess.max),
+    });
   }
 
   public refuse(): void {
     if (this.total === 0) return;
-    const rest = this.total - this.lines.length;
     throw new DatabaseRedactionError(
       "PRIVATE_BLOCK_TOO_LARGE",
-      `私密區塊整理沒有執行，資料庫沒有變更：有 ${this.total} 筆記錄換成標記後會超過匯入能接受的上限。\n${this.lines.join("\n")}${rest > 0 ? `\n- 另有 ${rest} 筆` : ""}\n請先刪除列出的記錄（工作記錄要先作廢再永久刪除），能編輯的也可以先縮短，再執行一次。`,
+      inEachLanguage((language) =>
+        DATABASE_STOP_WITH.tooLarge[language](
+          this.total,
+          this.named.map((row) => DATABASE_STOP_WITH.tooLargeRow[language](row)),
+        ),
+      ),
     );
   }
 }
@@ -581,14 +581,15 @@ function scopedRows(database: DatabaseSync, scope: PrivateBlockCleanupScope): ((
     Object.entries(REDACTED_TEXT_FIELDS).flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`)),
   );
   const unknown = fields.filter((field) => !known.has(field));
-  if (unknown.length > 0) throw scopeError(`不是可整理的欄位：${unknown.join("、")}。`);
+  if (unknown.length > 0)
+    throw scopeError(inEachLanguage((language) => DATABASE_STOP_WITH.scopeFieldsUnknown[language](unknown)));
   const before = scope.completedBefore === undefined ? undefined : Date.parse(scope.completedBefore);
-  if (before !== undefined && Number.isNaN(before)) throw scopeError("--before 需要一個 ISO 8601 時間。");
+  if (before !== undefined && Number.isNaN(before)) throw scopeError(DATABASE_STOP.scopeBeforeInvalid);
   const byRow = scope.projectId !== undefined || scope.sessionId !== undefined || before !== undefined;
   if (!scope.all && !byRow && fields.length === 0) {
-    throw scopeError("私密區塊整理需要範圍：--all、--project、--session、--before 或 --field 至少一項。");
+    throw scopeError(DATABASE_STOP.scopeMissing);
   }
-  if (scope.all && (byRow || fields.length > 0)) throw scopeError("--all 不可和其他範圍一起使用。");
+  if (scope.all && (byRow || fields.length > 0)) throw scopeError(DATABASE_STOP.scopeAllAlone);
   if (!byRow) return undefined;
   // One read of the Sessions: a row of a Session takes its project and its time from it.
   const sessions = new Map(
@@ -1113,7 +1114,7 @@ export function redactDatabase(options: {
 }): DatabaseRedactionResult {
   const apply = options.apply ?? false;
   if (options.databasePath === ":memory:" || !existsSync(options.databasePath)) {
-    throw new DatabaseRedactionError("DATABASE_MISSING", "找不到已建立的資料庫；敏感資料整理沒有執行。");
+    throw new DatabaseRedactionError("DATABASE_MISSING", DATABASE_STOP.redactMissing);
   }
 
   let database: DatabaseSync;
@@ -1127,20 +1128,16 @@ export function redactDatabase(options: {
   } catch (error) {
     if (isDatabaseBusyError(error)) throw inUseError(error);
     if (isNotDatabaseError(error)) {
-      throw new DatabaseRedactionError(
-        "DATABASE_INVALID",
-        "無法讀取這個檔案；它不是 Work Intelligence 資料庫或已損壞。敏感資料整理沒有執行。",
-        { cause: error },
-      );
+      throw new DatabaseRedactionError("DATABASE_INVALID", DATABASE_STOP.redactUnreadable, { cause: error });
     }
     // Any other error is the factory's own answer (a file with an unfinished change, `DATABASE_NEEDS_RECOVERY`): unchanged.
     if (!isDiskIoError(error)) throw error;
-    throw new DatabaseRedactionError("DATABASE_INVALID", "無法開啟資料庫；敏感資料整理沒有執行。", { cause: error });
+    throw new DatabaseRedactionError("DATABASE_INVALID", DATABASE_STOP.redactNotOpened, { cause: error });
   }
 
   try {
     if (!tableExists(database, "sessions") || !tableExists(database, "projects")) {
-      throw new DatabaseRedactionError("DATABASE_INVALID", "指定檔案不是 Work Intelligence 資料庫。");
+      throw new DatabaseRedactionError("DATABASE_INVALID", DATABASE_STOP.redactOtherFile);
     }
     // A scope that names nothing valid is refused before the backup and before any row is read.
     if (options.privateBlocks) scopedRows(database, options.privateBlocks);
@@ -1153,7 +1150,7 @@ export function redactDatabase(options: {
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, options.databasePath, options.backup).created.fileName;
     } catch (error) {
-      throw new DatabaseRedactionError("DATABASE_BACKUP_FAILED", "整理前備份失敗；資料庫沒有變更。", {
+      throw new DatabaseRedactionError("DATABASE_BACKUP_FAILED", DATABASE_STOP.redactBackupFailed, {
         cause: error,
       });
     }
@@ -1178,7 +1175,7 @@ export function redactDatabase(options: {
         // Preserve the original maintenance failure if SQLite already rolled back.
       }
       if (error instanceof DatabaseRedactionError) throw error;
-      throw new DatabaseRedactionError("DATABASE_REDACTION_FAILED", "資料庫敏感資料整理失敗；變更已回復。", {
+      throw new DatabaseRedactionError("DATABASE_REDACTION_FAILED", DATABASE_STOP.redactFailed, {
         cause: error,
       });
     }

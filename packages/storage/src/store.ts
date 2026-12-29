@@ -314,6 +314,7 @@ import {
   type LeftOutNow,
   type RequestedLink,
 } from "./finalize-first-write.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
@@ -382,6 +383,7 @@ import {
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
+import { DATABASE_STOP } from "./database-error-text.js";
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
@@ -843,15 +845,14 @@ function repeatedEvidence(
     return {
       outcome: "evidence_voided",
       evidence: toEvidence(existing),
-      reason:
-        "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
+      reason: REASON_TEXT.evidenceVoided["zh-TW"],
     };
   }
   // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
   if (summary !== summaryAsCompared(existing.summary)) {
     return {
       outcome: "idempotency_conflict",
-      reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
+      reason: REASON_TEXT.evidenceDiffers["zh-TW"],
     };
   }
   return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
@@ -940,10 +941,7 @@ export class AgentStore {
       throw new Error("A read-only or existing-database WorkIntelligenceStore requires an existing database file.");
     }
     if (options.requireExistingDatabase && !existingOnly && databasePath !== ":memory:" && !existsSync(databasePath)) {
-      throw new DatabaseInitializationError(
-        "DATABASE_FILE_MISSING",
-        "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
-      );
+      throw new DatabaseInitializationError("DATABASE_FILE_MISSING", DATABASE_STOP.fileMissing);
     }
     const { lockTimeoutMs, upgradeFence } = options;
     const initialization = { lockTimeoutMs, upgradeFence };
@@ -2628,7 +2626,7 @@ export class AgentStore {
       if (!current.allowed) return { refused: refusal(current, { sessionId }) };
       const { project } = current;
       if (session.voided_at) {
-        const reason = "已作廢的 Session 不可附加證據；請先還原。";
+        const reason = REASON_TEXT.voidedTakesNoEvidence["zh-TW"];
         const voided = { projectStatus: project.status, reason, cause: "session_voided" } as const;
         return { refused: refusal(voided, { sessionId }) };
       }
@@ -2652,8 +2650,7 @@ export class AgentStore {
       if (input.correctsVoidedAt !== undefined) {
         return {
           outcome: "idempotency_conflict",
-          reason:
-            "這台電腦沒有這筆證據，這次沒有寫入。要更正請先匯入另一台電腦的資料；若是新的觀察，請拿掉 correctsVoidedAt。",
+          reason: REASON_TEXT.evidenceNotHere["zh-TW"],
         };
       }
 
@@ -3906,7 +3903,7 @@ export class AgentStore {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: input.idempotencyKey,
-        reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
+        reason: REASON_TEXT.keyHeldByOtherRecord["zh-TW"],
       };
     }
     const { record: existing, entry } = stored;
@@ -3923,9 +3920,7 @@ export class AgentStore {
         sessionId: existing.id,
         existingSummary: existing.summary,
         ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
-        reason: unconfirmed
-          ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
-          : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
+        reason: unconfirmed ? REASON_TEXT.finalizeUnconfirmed["zh-TW"] : REASON_TEXT.finalizeDiffers["zh-TW"],
         // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
         ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
           ? {}

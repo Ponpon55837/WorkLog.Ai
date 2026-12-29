@@ -58,6 +58,10 @@ export const mcpAliases = [
     replacement: fileURLToPath(new URL("../../packages/shared/src/file-identity.ts", import.meta.url)),
   },
   {
+    find: "@work-intelligence/shared/language-error",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/language-error.ts", import.meta.url)),
+  },
+  {
     find: "@work-intelligence/shared/app-version",
     replacement: fileURLToPath(new URL("../../packages/shared/src/app-version.ts", import.meta.url)),
   },

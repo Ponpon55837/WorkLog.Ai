@@ -6,6 +6,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { boundedText, MISSING_PROJECT_ROOT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { inEachLanguage, type LanguageText } from "@work-intelligence/shared/language-error";
+import { DATABASE_STOP_WITH } from "./database-error-text.js";
 import { brokenConstraint } from "./foreign-key-violations.js";
 import { quoteIdentifier } from "./stored-times.js";
 
@@ -95,7 +97,7 @@ export function addMissingProjects(db: DatabaseSync): void {
  * row of a WITHOUT ROWID table no rowid, so those rows are counted by the condition they break. A message holds an id
  * only as `boundedText`: it is text from the database. Cost: the check, and one scan per such table.
  */
-export function describeMissingParents(db: DatabaseSync): string | undefined {
+export function describeMissingParents(db: DatabaseSync): LanguageText | undefined {
   const rows = db.prepare("PRAGMA foreign_key_check").all() as Array<{
     table: string;
     rowid: number | null;
@@ -111,20 +113,19 @@ export function describeMissingParents(db: DatabaseSync): string | undefined {
     found.set(table, group);
   }
   if (found.size === 0) return undefined;
-  return [...found]
-    .map(([table, { rowids, constraints }]) => {
-      const [rowid] = rowids;
-      if (rowid === undefined) {
-        const broken = [...constraints].map(([id, parent]) => `(${brokenConstraint(db, table, parent, id).condition})`);
-        const { n } = db
-          .prepare(`SELECT count(*) AS n FROM ${quoteIdentifier(table)} c WHERE ${broken.join(" OR ")}`)
-          .get() as { n: number };
-        return `${table} ${n} 筆（第一筆 ID 無法取得）`;
-      }
-      const row = columnNames(db, table).includes("id")
-        ? (db.prepare(`SELECT id FROM ${quoteIdentifier(table)} WHERE rowid = ?`).get(rowid) as { id: unknown })
-        : undefined;
-      return `${table} ${rowids.size} 筆（第一筆 ID ${boundedText(String(row?.id ?? rowid))}）`;
-    })
-    .join("、");
+  const groups = [...found].map(([table, { rowids, constraints }]) => {
+    const [rowid] = rowids;
+    if (rowid === undefined) {
+      const broken = [...constraints].map(([id, parent]) => `(${brokenConstraint(db, table, parent, id).condition})`);
+      const { n } = db
+        .prepare(`SELECT count(*) AS n FROM ${quoteIdentifier(table)} c WHERE ${broken.join(" OR ")}`)
+        .get() as { n: number };
+      return { table, rows: n, first: undefined };
+    }
+    const row = columnNames(db, table).includes("id")
+      ? (db.prepare(`SELECT id FROM ${quoteIdentifier(table)} WHERE rowid = ?`).get(rowid) as { id: unknown })
+      : undefined;
+    return { table, rows: rowids.size, first: boundedText(String(row?.id ?? rowid)) };
+  });
+  return inEachLanguage((language) => DATABASE_STOP_WITH.missingParents[language](groups));
 }

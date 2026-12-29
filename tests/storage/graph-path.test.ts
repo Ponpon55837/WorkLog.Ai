@@ -598,6 +598,35 @@ describe("graph path search", () => {
     expect(ask(f, query)).toMatchObject({ found: false, completeness: { state: "complete" } });
   });
 
+  it("says it in the language asked for, and never that a relation not looked at is missing", () => {
+    const f = fixture({ onDisk: true });
+    const owner = f.project("wording");
+    const a = f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts"] });
+    const other = f.project("other wording");
+    f.finalize(other, "b", { completedAt: at(2), files: ["src/b.ts"] });
+    settle(f.db, SESSION_PATHS);
+    const reasons = (query: GraphPathQuery): Array<string | undefined> =>
+      ([undefined, "zh-TW", "en-US"] as const).map(
+        (language) => (f.store.getGraphPath({ ...query, language }) as unknown as PathResult).reason,
+      );
+    const [from, to] = [`file:${owner.id}:src/a.ts`, `file:${other.id}:src/b.ts`];
+    const none = "在已記錄的關係中找不到連結這兩個節點的路徑。";
+    expect(reasons({ from, to })).toEqual([none, none, "No path joins these two nodes in the recorded relations."]);
+
+    const joined = f.store.getGraphPath({ from: `project:${owner.id}`, to: from, language: "en-US" });
+    expect((joined as unknown as PathResult).steps.map((step) => step.reason)).toEqual([
+      'Project "Repro wording" contains Session "Session a"',
+      'Session "Session a" changed src/a.ts',
+    ]);
+
+    f.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/c.ts\"]' WHERE id = ?").run(a);
+    const [plain, zh, en] = whileWriteLocked(f.db, () => reasons({ from, to }));
+    expect(zh).toBe(plain);
+    expect(zh).toContain("檔案索引沒有涵蓋所有紀錄");
+    expect(en).toContain("The file index does not cover every record yet.");
+    expect(en).not.toMatch(/\p{Script=Han}/u);
+  });
+
   it("finds a file whose name holds half a surrogate pair by the name the graph gives it", () => {
     const f = fixture();
     const owner = f.project("p");

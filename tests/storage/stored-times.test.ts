@@ -17,7 +17,11 @@ import {
   TIME_JSON_FIELDS,
   type TimeColumn,
 } from "../../packages/core/src/index.js";
-import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
+import {
+  DatabaseMaintenanceError,
+  maintainDatabase,
+  repairStoredTimes,
+} from "../../packages/storage/src/database-maintenance.js";
 import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import {
@@ -1127,6 +1131,10 @@ describe("readings given to db:repair-instants (M1, T7)", () => {
     }
     expect(refused).toMatchObject({ code: "TIME_READING_CONFLICT" });
     expect((refused as Error).message).toContain("0000-01-01T01:00:00.000Z、1999-09-09T09:09:09.000Z");
+    expect(refused).toBeInstanceOf(DatabaseMaintenanceError);
+    expect((refused as DatabaseMaintenanceError).describe("en-US")).toContain(
+      "was given two different times (0000-01-01T01:00:00.000Z, 1999-09-09T09:09:09.000Z); each text can have only one.",
+    );
     expect(sha(here.path)).toBe(before);
     expect(backupCount(here.backups)).toBe(0);
 

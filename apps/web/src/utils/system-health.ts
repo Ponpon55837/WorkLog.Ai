@@ -5,6 +5,7 @@ import {
   agentSeenLeaseNoteKey,
   databaseInspectionStatus,
   desktopLoginItemStatusVisual,
+  mcpRuntimeNote,
   mcpRuntimeStatusVisual,
   userServiceStatusVisual,
   type StatusVisual,
@@ -91,7 +92,7 @@ function connectionProblems(status: SystemStatus): HealthProblem[] {
       {
         key: "mcp",
         text: t("systemStatus.mcpNeedsToReconnect"),
-        detail: mcp.message ?? t("systemStatus.theWorkIntelligenceMcpBuild"),
+        detail: mcpRuntimeNote(mcp),
         fold: "connections",
       },
     ];
@@ -101,7 +102,7 @@ function connectionProblems(status: SystemStatus): HealthProblem[] {
       {
         key: "mcp",
         text: t("systemStatus.cannotConfirmTheMcpBuild"),
-        detail: mcp.message ?? t("systemStatus.cannotConfirmTheMcpBuildOnDisk"),
+        detail: mcpRuntimeNote(mcp),
         fold: "connections",
       },
     ];

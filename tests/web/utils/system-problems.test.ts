@@ -55,10 +55,12 @@ describe("systemProblems", () => {
 
   it("asks for a reconnect, then for a check, before reading the connection state", () => {
     const mcp = (parts: Record<string, unknown>) => systemProblems(reading({ mcp: { ...healthy.mcp, ...parts } }));
-    expect(mcp({ restartRequired: true, message: "rebuilt" })).toMatchObject([{ detail: "rebuilt" }]);
-    expect(mcp({ restartRequired: true })).toHaveLength(1);
-    expect(mcp({ monitoringAvailable: false, message: "no lease" })).toMatchObject([{ detail: "no lease" }]);
-    expect(mcp({ monitoringAvailable: false })).toHaveLength(1);
+    expect(mcp({ restartRequired: true, message: "of the server" })).toMatchObject([
+      { detail: "磁碟上的 Work Intelligence MCP 建置已更新，請重新連線 MCP。" },
+    ]);
+    expect(mcp({ monitoringAvailable: false, message: "of the server" })).toMatchObject([
+      { detail: "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。" },
+    ]);
     expect(mcp({ activeProcesses: 0, agentObservedWithoutLease: true })).toMatchObject([{ key: "mcp" }]);
     expect(mcp({ activeProcesses: 0 })).toEqual([]);
   });

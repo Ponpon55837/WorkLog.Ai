@@ -1706,6 +1706,8 @@ export interface GraphPathQuery {
   from: string;
   to: string;
   includeDerived?: boolean;
+  /** Of the reasons in the answer; zh-TW when absent. */
+  language?: "zh-TW" | "en-US";
 }
 
 export interface GraphPathStep {

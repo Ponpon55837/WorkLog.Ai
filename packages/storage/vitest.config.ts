@@ -31,6 +31,9 @@ export const storageAliases = {
     new URL("../shared/src/database-location.ts", import.meta.url),
   ),
   "@work-intelligence/shared/file-identity": fileURLToPath(new URL("../shared/src/file-identity.ts", import.meta.url)),
+  "@work-intelligence/shared/language-error": fileURLToPath(
+    new URL("../shared/src/language-error.ts", import.meta.url),
+  ),
   "@work-intelligence/shared/app-version": fileURLToPath(new URL("../shared/src/app-version.ts", import.meta.url)),
   "@work-intelligence/shared/windows-system-tool": fileURLToPath(
     new URL("../shared/src/windows-system-tool.ts", import.meta.url),

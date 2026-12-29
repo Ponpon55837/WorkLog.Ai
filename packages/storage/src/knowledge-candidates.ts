@@ -80,6 +80,7 @@ import {
   UNENDED_CANDIDATE_STATUSES,
   unpacedStatusSql,
 } from "./request-statuses.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -623,7 +624,7 @@ export function sourceBlocksAcceptance(
   return !!sessionId && !liveSourceIds(db, projectId, [sessionId]).size;
 }
 
-const SOURCE_VOIDED_REASON = "來源 Session 已作廢或不在這個專案；這次沒有寫入，候選仍待審。";
+const SOURCE_VOIDED_REASON = REASON_TEXT.candidateSourceVoided["zh-TW"];
 
 export class KnowledgeCandidateService {
   private readonly backlogSnapshots: DataRevisionCache<BacklogCounts>;
@@ -655,7 +656,7 @@ export class KnowledgeCandidateService {
       if (!created) {
         return {
           outcome: "knowledge_candidates_not_needed",
-          reason: "這個專案沒有尚未整理的 Session。",
+          reason: REASON_TEXT.candidatesNotNeeded["zh-TW"],
         };
       }
       return {
@@ -973,7 +974,7 @@ export class KnowledgeCandidateService {
     if (recorded.outcome === "idempotency_conflict") {
       return {
         outcome: "idempotency_conflict",
-        reason: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
+        reason: REASON_TEXT.candidateKeyTaken["zh-TW"],
       };
     }
     if (recorded.outcome !== "knowledge_recorded") {

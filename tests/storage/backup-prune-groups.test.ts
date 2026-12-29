@@ -342,8 +342,8 @@ describe("G: a standalone backup a write follows is made under a lock that keeps
     expect(moment?.replaced.length).toBeGreaterThan(0);
     for (const answer of moment!.answers) {
       expect(answer).not.toMatch(/^exit 0/);
-      expect(answer).toMatch(/database is locked|無法取得獨佔鎖/);
-      expect(answer).not.toMatch(/NEEDS_RECOVERY|找不到/);
+      expect(answer).toMatch(/database is locked|無法取得獨佔鎖|could not be locked for exclusive use/);
+      expect(answer).not.toMatch(/NEEDS_RECOVERY|找不到|No database was found/);
     }
     expect(names(target).sort()).toEqual([source.created.fileName, restored.safetyBackup].sort());
   }, 120_000);

@@ -83,6 +83,7 @@ import {
 import { closedRequestReason, currentRequest, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
+import { REASON_TEXT } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
@@ -1007,9 +1008,7 @@ export class AgentReviewService {
         return {
           outcome: "agent_review_not_needed",
           projectId,
-          reason:
-            "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。" +
-            "你推翻過的項目不再送審，請到「需要處理」自己決定。",
+          reason: REASON_TEXT.agentReviewNotNeeded["zh-TW"],
         };
       }
       const id = randomUUID();

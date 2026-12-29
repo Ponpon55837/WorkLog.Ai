@@ -551,6 +551,10 @@ The repair also updates the database, and this is not a place to update one: it 
     "zh-TW": () => "請指定要匯入的 JSON 檔案。",
     "en-US": () => "Give the JSON file to import.",
   },
+  importFileTooLarge: {
+    "zh-TW": (mebibytes: number) => `匯入檔不可超過 ${mebibytes} MiB。`,
+    "en-US": (mebibytes: number) => `The import file cannot be larger than ${mebibytes} MiB.`,
+  },
   locationSkipped: {
     "zh-TW": (name: string) => `略過「${name}」：選擇的位置不是可用資料夾。`,
     "en-US": (name: string) => `Skipping "${name}": the chosen location is not a usable folder.`,
