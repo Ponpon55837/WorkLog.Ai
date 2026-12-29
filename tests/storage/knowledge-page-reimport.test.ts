@@ -178,7 +178,7 @@ describe("the same file imported twice", () => {
     }
   });
 
-  it.fails.each(IMPORT_PATHS)(
+  it.each(IMPORT_PATHS)(
     "moves how far a page was reviewed the first time, also when it brings an older text of the page (%s)",
     (path) => {
       const { second, further, file } = fileWithTheOlderText(path);
@@ -187,7 +187,7 @@ describe("the same file imported twice", () => {
     },
   );
 
-  it.fails.each(IMPORT_PATHS)("writes nothing the second time when it brought an older text (%s)", (path) => {
+  it.each(IMPORT_PATHS)("writes nothing the second time when it brought an older text (%s)", (path) => {
     const { second, file } = fileWithTheOlderText(path);
     expectNothingWrittenAgain(second, file);
   });

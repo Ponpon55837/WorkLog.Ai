@@ -1238,14 +1238,6 @@ function pageBodyOf(
   versions: readonly ProjectDataRow[],
 ): PageBody | { unknown: string } {
   if (equalRows("knowledge_pages", current, imported, PAGE_NON_BODY_COLUMNS)) return { same: true, imported: false };
-  const history = pageHistoryOf(db, String(current.id), versions);
-  // A page never written has no body, however late its update was asked for.
-  const written = Number(imported.version) !== 0;
-  if (history.added.length > 0) {
-    const newest = newestPageVersion(history);
-    if (!newest) return { unknown: PAGE_UNPROVABLE_ORDER_REASON };
-    return { same: false, imported: written && newest.row !== undefined, newest };
-  }
   if (
     sharesCurrentVersion(db, current, imported, versions) &&
     equalRows("knowledge_pages", withoutCheckTimes(current), withoutCheckTimes(imported), PAGE_NON_BODY_COLUMNS)
@@ -1253,6 +1245,14 @@ function pageBodyOf(
     // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
     // version that is the same content, and the times held here stay.
     return { same: true, imported: false };
+  }
+  const history = pageHistoryOf(db, String(current.id), versions);
+  // A page never written has no body, however late its update was asked for.
+  const written = Number(imported.version) !== 0;
+  if (history.added.length > 0) {
+    const newest = newestPageVersion(history);
+    if (!newest) return { unknown: PAGE_UNPROVABLE_ORDER_REASON };
+    return { same: false, imported: written && newest.row !== undefined, newest };
   }
   if (!written || importedBodyIsSettledHistory(history, imported, versions)) return { same: false, imported: false };
   return { unknown: CONTENT_DIFFERS_REASON };
