@@ -10,7 +10,7 @@ import { TOOL_CONTRACT_RESOURCE_URI } from "../../apps/mcp/src/agent-resources.j
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { gitSpawn, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
+import { gitSpawn, isHeadCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
 import { createMonorepo, git, PARENT_FOLDER, sameFolder, SUBPROJECTS, type Monorepo } from "../helpers/monorepo.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -525,7 +525,7 @@ describe("the project's row changes while Git runs (M18)", () => {
       const during = (projectId: string) => {
         let changed = 0;
         gitSpawn.after = (call) => {
-          if (!call.sync || subcommandOf(call) !== "rev-parse" || changed > 0) return;
+          if (!call.sync || !isHeadCall(call) || changed > 0) return;
           changed += Number(db.prepare(statement).run(projectId).changes);
         };
         return () => {
@@ -763,6 +763,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
     "the project moves": "UPDATE projects SET root_path = root_path || '-moved' WHERE id = ?",
   };
   const BACKFILL = { completedAt: "2026-09-14T10:00:00.000Z" };
+  const resolvesCommit = (call: GitSpawnCall) => subcommandOf(call) === "cat-file";
   const UNCONFIRMED = { outcome: "rejected", code: "commit_unresolvable", field: "git.commitSha" };
 
   /** Three projects bound, and two commits: `older` is not HEAD, so a claim of it differs from an observation. */
@@ -774,10 +775,10 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
     const older = made.mono.head;
     expect(head).not.toBe(older);
     /** The change comes with the named process of the call: after the gate, and before the write. */
-    const during = (projectId: string, statement: string, subcommand: string) => {
+    const during = (projectId: string, statement: string, isNamed: (call: GitSpawnCall) => boolean) => {
       let changed = 0;
       gitSpawn.after = (call) => {
-        if (!call.sync || subcommandOf(call) !== subcommand || changed > 0) return;
+        if (!call.sync || !isNamed(call) || changed > 0) return;
         changed += Number(made.db.prepare(statement).run(projectId).changes);
       };
       return () => {
@@ -816,7 +817,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
         // Unchanged, the same call stores the whole id as a claim (a backfill is never observed).
         await finalize(at("Assistant"), "control", { ...BACKFILL, git: commit });
         expect(stored("control")).toMatchObject({ commit_sha: older, checkout: null });
-        const changed = during(ids.Assistant, statement, "cat-file");
+        const changed = during(ids.Assistant, statement, resolvesCommit);
         const receipt = await finalize(at("Assistant"), "late", { git: commit });
         expect(changed()).toBe(1);
         expect(receipt).toMatchObject(refused);
@@ -827,7 +828,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
 
   it("a complete id asks Git nothing, so it is kept as a claim whatever changes", async () => {
     const { ids, at, older, during, stored, finalize } = await twoCommits();
-    const changed = during(ids.Assistant, changes["the grant ends"], "rev-parse");
+    const changed = during(ids.Assistant, changes["the grant ends"], isHeadCall);
     const receipt = await finalize(at("Assistant"), "full", { git: { commitSha: older } });
     expect(changed()).toBe(1);
     expect(receipt).toMatchObject({ outcome: "finalized" });
@@ -846,7 +847,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
     expect(stored("control")).toMatchObject({ commit_sha: older });
     const before = stored("done");
     expect(before).toMatchObject({ commit_sha: null });
-    const changed = during(ids.Assistant, changes["the grant ends"], "cat-file");
+    const changed = during(ids.Assistant, changes["the grant ends"], resolvesCommit);
     const answer = await correct(sessionId, {
       git: { commitSha: older.slice(0, 8) },
       verification: { status: "failed" },
@@ -871,7 +872,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
     const {
       session: { id: prefix },
     } = await start(at("Assistant"), "prefix");
-    let changed = during(ids.Assistant, changes["the grant ends"], "rev-parse");
+    let changed = during(ids.Assistant, changes["the grant ends"], isHeadCall);
     const receipt = await correct(late, complete);
     expect(changed()).toBe(1);
     expect(receipt).toMatchObject({ gitOmitted: "unreadable" });
@@ -879,7 +880,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
 
     await rebind(ids.Assistant, mono.top);
     const before = stored("prefix");
-    changed = during(ids.Assistant, changes["the grant ends"], "cat-file");
+    changed = during(ids.Assistant, changes["the grant ends"], resolvesCommit);
     const refused = await correct(prefix, { ...complete, git: { commitSha: older.slice(0, 8) } });
     expect(changed()).toBe(1);
     expect(refused).toMatchObject(UNCONFIRMED);

@@ -43,6 +43,9 @@ export const isWitnessCall = (call: GitSpawnCall): boolean =>
   call.args[BASE_LENGTH + 2] === "rev-parse" &&
   call.args[BASE_LENGTH + 3] === "--absolute-git-dir";
 
+/** The witness that reads HEAD: it asks for the commit and the name after its four lines. */
+export const isHeadCall = (call: GitSpawnCall): boolean => isWitnessCall(call) && call.args.includes("HEAD^{commit}");
+
 /** A process pinned to a repository: `--git-dir=` right after `-C <T>`. The subcommand follows the pin. */
 export const isPinnedCall = (call: GitSpawnCall): boolean =>
   call.args[BASE_LENGTH + 2]?.startsWith("--git-dir=") === true;
