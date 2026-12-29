@@ -47,6 +47,7 @@ export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Sto
     "search",
     "searchForAgent",
     "getContext",
+    "getContextForAgent",
     "searchKnowledgeForAgent",
     "searchKnowledgeCompactForAgent",
     "getRelatedWork",

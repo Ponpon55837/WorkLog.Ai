@@ -647,6 +647,22 @@ export interface WorkSessionRecord {
 /** `main`: the project's own checkout; `linked:<name>`: a linked worktree of it. A read leaves the key out when nothing was observed (the column is NULL). */
 export type SessionCheckout = "main" | `linked:${string}`;
 
+/** A Session's `checkout` in an Agent's answer: always there, `unknown` when nothing was observed (an old record, an imported one, or what an Agent claimed). */
+export type SessionSource = SessionCheckout | "unknown";
+
+/** Where the request that starts work stands now, as a finalize sent from the same folder would find it. */
+export interface WorkPosition {
+  /** `unconfirmed`: which checkout the Agent works in cannot be told (`gitOmitted` says why); `none`: no Git checkout. */
+  checkout: SessionCheckout | "unconfirmed" | "none";
+  /** Absent for a project that is a folder of the checkout. */
+  checkoutRoot?: string;
+  /** Absent with a `head`: the HEAD is detached. */
+  branch?: string;
+  /** Absent without a `gitOmitted`: there is no commit yet. */
+  head?: string;
+  gitOmitted?: Exclude<NonNullable<FinalizedSessionResult["gitOmitted"]>, "backfill">;
+}
+
 export interface VoidState {
   at: string;
   reason: string;
@@ -2722,6 +2738,7 @@ export interface FinalizeKeyCandidate {
   inProgress: boolean;
   /** Made under this key on this computer, not brought in by an import. */
   madeHere: boolean;
+  checkout: SessionSource;
 }
 
 /**
@@ -2864,11 +2881,14 @@ export interface MetadataBackfillItem {
 }
 
 /** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
+/** `MetadataBackfillItem` as an Agent is given it: REST keeps the other. */
+export type AgentMetadataBackfillItem = MetadataBackfillItem & { checkout: SessionSource };
+
 export interface MetadataBackfillPreviewCursorQuery {
   projectRoot?: string;
   cursor?: string;
   limit?: number;
-  budget?: AnswerBudget<MetadataBackfillItem>;
+  budget?: AnswerBudget<AgentMetadataBackfillItem>;
 }
 
 /**
@@ -2876,7 +2896,7 @@ export interface MetadataBackfillPreviewCursorQuery {
  * scoped read's project. No totals: they would count a scan of every Session on every page.
  */
 export type MetadataBackfillPreviewCursorResult =
-  | ({ outcome: "backfill_preview"; items: MetadataBackfillItem[]; completeness: Completeness } & Pick<
+  | ({ outcome: "backfill_preview"; items: AgentMetadataBackfillItem[]; completeness: Completeness } & Pick<
       ListFrame,
       "project"
     >)
@@ -2999,7 +3019,7 @@ export interface MetadataBackfillRequestContextQuery {
   requestId: string;
   cursor?: string;
   limit?: number;
-  budget?: AnswerBudget<MetadataBackfillItem, { request: MetadataBackfillRequest }>;
+  budget?: AnswerBudget<AgentMetadataBackfillItem, { request: MetadataBackfillRequest }>;
 }
 
 /**
@@ -3024,6 +3044,11 @@ export interface MetadataBackfillRequestNotReadyResult {
   request: MetadataBackfillRequest;
   reason: string;
 }
+
+/** `MetadataBackfillRequestContextQueryResult` in the Agent's form. */
+export type AgentMetadataBackfillContextQueryResult =
+  | (Omit<MetadataBackfillRequestContextResult, "items"> & { items: AgentMetadataBackfillItem[] })
+  | Exclude<MetadataBackfillRequestContextQueryResult, MetadataBackfillRequestContextResult>;
 
 export type MetadataBackfillRequestContextQueryResult =
   | MetadataBackfillRequestContextResult
@@ -3522,6 +3547,7 @@ export interface KnowledgeCandidateSourceSession {
   id: string;
   title: string;
   completedAt: string;
+  checkout: SessionSource;
   /** How many items each section stores, whatever `workSummary` shows of them. */
   sections: Record<KnowledgeCandidateSection, number>;
   /** A handoff text exists; `work_get_session` reads it. */
@@ -3901,6 +3927,7 @@ export interface KnowledgePageContextSession {
   id: string;
   title: string;
   completedAt: string;
+  checkout: SessionSource;
   workSummary: Pick<WorkSummarySections, "outcomes" | "decisions" | "nextSteps">;
   truncated?: boolean;
   reasons?: KnowledgePageContextSessionReason[];
@@ -3909,6 +3936,7 @@ export interface KnowledgePageContextSession {
 export interface KnowledgePageContextSessionStub {
   id: string;
   title: string;
+  checkout: SessionSource;
   reasons: KnowledgePageContextSessionReason[];
   previewSeen: true;
 }
@@ -3972,7 +4000,7 @@ export interface KnowledgePageReviewContext {
   size: KnowledgePageSize;
   splitSuggestion?: KnowledgePageSplitSuggestion;
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
-  unmappedSessions: Array<Pick<KnowledgePageContextSession, "id" | "title" | "completedAt">>;
+  unmappedSessions: Array<Pick<KnowledgePageContextSession, "id" | "title" | "completedAt" | "checkout">>;
   checkedThroughCandidate?: string;
   omittedSessionFields: KnowledgePageContext["omittedSessionFields"];
   sessionReadWith: "work_get_session";
@@ -4348,6 +4376,24 @@ export interface ContextResult {
   completeness: Completeness;
 }
 
+export type AgentContextSupplement =
+  | Extract<ContextSupplementIndicator, { type: "knowledge" }>
+  | (Extract<ContextSupplementIndicator, { type: "session" }> & { checkout: SessionSource });
+
+/** `ContextResult` as `work_get_context` answers it: REST keeps the other. */
+export type AgentContextResult = Omit<ContextResult, "project" | "recentSessions" | "relevant"> & {
+  project?: Pick<ProjectRecord, "id" | "name" | "rootPath">;
+  position?: WorkPosition;
+  recentSessions: Array<
+    Omit<ProjectScopedItem<SessionDigest>, "checkout" | "updatedAt"> & { checkout: SessionSource; updatedAt?: string }
+  >;
+  relevant?: Omit<RelevantContext, "knowledge" | "sessions" | "supplements"> & {
+    knowledge: Array<Omit<RelevantContext["knowledge"][number], "type">>;
+    sessions: Array<Omit<RelevantContext["sessions"][number], "type"> & { checkout: SessionSource }>;
+    supplements?: AgentContextSupplement[];
+  };
+};
+
 export interface ContextOmission {
   section: string;
   count: number;
@@ -4713,6 +4759,16 @@ export type OutstandingCleanupContextResult =
   | { outcome: "invalid_cursor"; reason: string }
   | KnowledgeCandidateSkippedResult
   | OutstandingCleanupFailure;
+/** `OutstandingCleanupContextResult` in the Agent's form: every Session says where it was made. */
+export type AgentOutstandingCleanupResult =
+  | (Omit<CleanupContextListed, "sessions" | "completedAfterRequest"> & {
+      sessions: Array<Omit<OutstandingCleanupSession, "checkout"> & { checkout: SessionSource }>;
+      completedAfterRequest?: Omit<OutstandingCleanupCompletedAfterRequest, "sessions"> & {
+        sessions: Array<OutstandingCleanupCompletedAfterRequest["sessions"][number] & { checkout: SessionSource }>;
+      };
+    })
+  | Exclude<OutstandingCleanupContextResult, CleanupContextListed>;
+type CleanupContextListed = Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }>;
 export type SubmitOutstandingCleanupProposalsResult =
   | {
       outcome: "outstanding_cleanup_proposals_submitted";
@@ -4848,6 +4904,7 @@ export interface AgentReviewSessionContext {
   title: string;
   titleTruncated?: boolean;
   completedAt: string;
+  checkout: SessionSource;
   outcomes: string[];
   outcomesTruncated?: boolean;
   otherDecisions: string[];
@@ -4896,7 +4953,7 @@ export interface AgentReviewContextItem {
   doubt?: AgentReviewKnowledgeDoubt;
   createdAt?: string;
   lastConfirmedAt?: string;
-  laterSessions?: AgentReviewLaterSession[];
+  laterSessions?: Array<AgentReviewLaterSession & { checkout: SessionSource }>;
   laterSessionsOmitted?: number;
   overlaps: KnowledgeCandidateOverlap[];
   /** The whole length of a list this answer shows a part of; absent when the list is whole. */
@@ -5412,6 +5469,9 @@ export interface SkippedProjectContextResult extends SkippedContextResult {
   tracked: false;
 }
 
+/** `ContextQueryResult` in the Agent's form. */
+export type AgentContextQueryResult = AgentContextResult | Exclude<ContextQueryResult, ContextResult>;
+
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
 /** The other checkouts of a folder's repository, and the registered projects at them. */
@@ -5447,9 +5507,16 @@ export interface ProjectStatusResult {
 
 export type RawSnapshotSummary = Omit<RawSnapshotRecord, "content"> & { contentLength: number };
 
-export interface SessionDetailResult extends Omit<SessionDetail, "session" | "rawSnapshots" | "nextStepStatuses"> {
+/** A linked Session as an Agent is given it: REST keeps `SessionLinkRecord`. */
+export type AgentSessionLink = SessionLinkRecord & { checkout: SessionSource };
+
+export interface SessionDetailResult extends Omit<
+  SessionDetail,
+  "session" | "rawSnapshots" | "nextStepStatuses" | "links"
+> {
   outcome: "session_detail";
-  session: WorkSessionRecord & AgentSessionRevision;
+  session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
+  links: Page<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }
 
@@ -5513,11 +5580,10 @@ export interface SessionProjectionResult {
         | "changedFileChanges"
         | "commitSha"
         | "gitBranch"
-        | "checkout"
       >
-    > & { workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
+    > & { checkout: SessionSource; workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
   decisions?: SessionDecisionRecord[];
-  links?: Page<SessionLinkRecord>;
+  links?: Page<AgentSessionLink>;
   verificationHistory?: VerificationUpdateRecord[];
   voidHistory?: VoidAuditRecord[];
   events?: WorkEventRecord[];
@@ -5532,8 +5598,11 @@ export interface SessionUnchangedResult {
   outcome: "session_unchanged";
   session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision"> & AgentSessionRevision;
 }
+export type AgentSessionLinkPageResult =
+  | ({ outcome: "session_links_page"; sessionId: string } & Page<AgentSessionLink>)
+  | Exclude<SessionLinkPageResult, { outcome: "session_links_page" }>;
 export type SessionAgentReadResult =
-  SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | SessionLinkPageResult;
+  SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | AgentSessionLinkPageResult;
 
 export interface SessionNotFoundResult {
   outcome: "not_found";

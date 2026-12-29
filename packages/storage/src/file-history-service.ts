@@ -54,6 +54,7 @@ import {
   rowsOfSpelling,
   spellingTag,
 } from "./session-path-rows.js";
+import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 
@@ -105,6 +106,7 @@ interface SessionTextRow {
   id: string;
   completed_at: string;
   title: string;
+  checkout: string | null;
   work_summary_json: string | null;
   /** The rename list is above `HINT_BYTES` and was not loaded. */
   changes_over: number;
@@ -665,6 +667,7 @@ export class FileHistoryService {
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
       verificationStatus: STATUS_NAMES[row.status]!,
+      checkout: storedSource(text.checkout),
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),
@@ -748,7 +751,7 @@ export class FileHistoryService {
     if (rows.length === 0) return new Map();
     const texts = this.db
       .prepare(
-        `SELECT s.id, s.completed_at, s.title, s.work_summary_json,
+        `SELECT s.id, s.completed_at, s.title, s.checkout, s.work_summary_json,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
              THEN s.changed_file_changes_json END AS changes

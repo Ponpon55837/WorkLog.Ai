@@ -671,7 +671,7 @@ describe("the continuation hint of a synthesis context", () => {
       const page = store.getReportSynthesisContext({ requestId: request.id, limit: 1, ...(cursor ? { cursor } : {}) });
       if (page.outcome !== "report_context") throw new Error(page.outcome);
       // The Agent's answer is what the hint is for.
-      const answer = toAgentReportContext(page, 24_000);
+      const answer = toAgentReportContext(page, 24_000, store.sessionSources());
       if (!("sessions" in answer)) throw new Error(answer.outcome);
       for (const session of answer.sessions) seen.set(session.id!, session.continuation);
       cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;

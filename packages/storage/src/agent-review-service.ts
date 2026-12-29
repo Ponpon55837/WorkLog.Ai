@@ -108,6 +108,7 @@ import {
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
 import { lastConfirmationOf } from "./knowledge-feedback.js";
+import { SessionSources, storedSource } from "./session-source.js";
 import { runReadTransaction, supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
@@ -219,6 +220,7 @@ type SessionRow = {
   summary_start: string;
   completed_at: string;
   voided_at: string | null;
+  checkout: string | null;
   work_summary_json: string | null;
 };
 
@@ -1308,6 +1310,8 @@ export class AgentReviewService {
     ].filter((id) => !sessionContexts.has(id));
     const reviewSessionIds = openKnowledge.flatMap((record) => record.review?.sessionId ?? []);
     const sessions = this.sessions(request.projectId, [...new Set([...sessionIds, ...reviewSessionIds])]);
+    const sources = new SessionSources(this.db);
+    sources.of([...rows.later.values()].flatMap(({ shown }) => shown?.sessions.map(({ id }) => id) ?? []));
     const siblings = this.siblingDecisions(request.id, sessionIds);
     for (const id of sessionIds) {
       const context = this.sessionContext(sessions.get(id), siblings.get(id) ?? []);
@@ -1358,7 +1362,7 @@ export class AgentReviewService {
       } else if (item.item_kind === "knowledge") {
         const record = knowledgeById.get(item.item_id)!;
         const scans = record.appliesTo.length > 0 ? rows.scans : [];
-        result = entry(this.knowledgeContext(base, record, rows.later.get(record.id)?.shown, sessions), scans);
+        result = entry(this.knowledgeContext(base, record, rows.later.get(record.id)?.shown, sessions, sources), scans);
       } else {
         const sourceSessionId =
           item.source_session_id && sessionContexts.has(item.source_session_id) ? item.source_session_id : undefined;
@@ -1424,13 +1428,13 @@ export class AgentReviewService {
     record: KnowledgeRecord,
     later: LaterSessions["shown"],
     sessions: Map<string, SessionRow>,
+    sources: SessionSources,
   ): AgentReviewContextItem {
     const review = record.review;
     const reviewSession = review?.sessionId ? sessions.get(review.sessionId) : undefined;
-    const shown = (later?.sessions ?? []).map((session) => ({
-      ...session,
-      title: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text,
-    }));
+    const shown = sources
+      .mark(later?.sessions ?? [], ({ id }) => id)
+      .map((session) => ({ ...session, title: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text }));
     const omitted = Math.max((later?.counts.sessionCount ?? shown.length) - shown.length, 0);
     return {
       ...base,
@@ -1483,6 +1487,7 @@ export class AgentReviewService {
       title: title.text,
       ...(title.truncated ? { titleTruncated: true } : {}),
       completedAt: session.completed_at,
+      checkout: storedSource(session.checkout),
       outcomes: shownOutcomes.map((value) => value.text),
       ...(outcomes.length > shownOutcomes.length || shownOutcomes.some((value) => value.truncated)
         ? { outcomesTruncated: true }
@@ -2020,7 +2025,7 @@ export class AgentReviewService {
     const rows = this.db
       .prepare(
         `SELECT id, title, substr(summary, 1, ${SESSION_SUMMARY_LIMIT + 1}) AS summary_start, completed_at, voided_at,
-           work_summary_json
+           checkout, work_summary_json
          FROM sessions
          WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))`,
       )

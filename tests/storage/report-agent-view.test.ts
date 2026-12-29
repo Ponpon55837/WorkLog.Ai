@@ -9,6 +9,7 @@ import {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
+  toFullReport,
 } from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { SESSION_DIGESTS_PAGE_LIMIT } from "../../packages/schema/src/index.js";
@@ -58,12 +59,12 @@ function agentReport(store: WorkIntelligenceStore, maxCharacters = 24_000, curso
     limit: SESSION_DIGESTS_PAGE_LIMIT,
     budget: {
       capacity: maxCharacters,
-      frame: (frame) => agentReportFrameLength(frame, maxCharacters),
+      frame: (frame) => agentReportFrameLength(frame, maxCharacters, store.sessionSources()),
       weigh: agentSourceWeight,
     },
   });
   if (result.outcome !== "report_sources") throw new Error(result.outcome);
-  return toAgentReport(result, maxCharacters);
+  return toAgentReport(result, maxCharacters, store.sessionSources());
 }
 
 function readAll(store: WorkIntelligenceStore, maxCharacters: number) {
@@ -89,11 +90,12 @@ function agentContext(
       ...(cursor ? { cursor } : {}),
       budget: {
         capacity: maxCharacters,
-        frame: (frame) => agentContextFrameLength(frame, maxCharacters, extra),
+        frame: (frame) => agentContextFrameLength(frame, maxCharacters, store.sessionSources(), extra),
         weigh: agentSourceWeight,
       },
     }),
     maxCharacters,
+    store.sessionSources(),
     extra,
   );
   if (view.outcome !== "report_context") throw new Error(view.outcome);
@@ -317,7 +319,12 @@ describe("Agent report context pages", () => {
     expect(cut.summary).toBe(`${"s".repeat(238)}…`);
 
     store.cancelReportSynthesisRequest(requestId);
-    const closed = toAgentReportContext(store.getReportSynthesisContext({ requestId }), 12_000, { server });
+    const closed = toAgentReportContext(
+      store.getReportSynthesisContext({ requestId }),
+      12_000,
+      store.sessionSources(),
+      { server },
+    );
     expect(closed).toMatchObject({ outcome: "report_synthesis_request_not_ready", sourceSessionCount: 30 });
     expect(JSON.stringify(closed).length).toBeLessThanOrEqual(12_000);
   });
@@ -333,7 +340,7 @@ describe("Agent report context pages", () => {
     const total = context.outcome === "report_context" ? context.evidence.length : 0;
     // One entry is under 300 characters, so these sizes meet every position of the cut within an entry.
     for (let size = 12_000; size < 12_300; size += 1) {
-      const answer = toAgentReportContext(context, size);
+      const answer = toAgentReportContext(context, size, store.sessionSources());
       if (answer.outcome !== "report_context") throw new Error(answer.outcome);
       const { evidence, projection } = answer;
       expect(evidence.length + projection.budgetOmitted.evidence!).toBe(total);
@@ -355,7 +362,7 @@ describe("Agent report context pages", () => {
     db.prepare("UPDATE report_synthesis_requests SET project_id = ?").run(projectId);
     const refused = store.getReportSynthesisContext({ requestId: created.request.id });
     expect(refused).toMatchObject({ outcome: "skipped", projectId });
-    const answer = toAgentReportContext(refused, 24_000);
+    const answer = toAgentReportContext(refused, 24_000, store.sessionSources());
     expect(answer).toMatchObject({ outcome: "skipped", projectIdOmitted: "too_wide" });
     expect(answer).not.toHaveProperty("projectId");
   });
@@ -363,7 +370,7 @@ describe("Agent report context pages", () => {
   it("passes other outcomes through", () => {
     const { store } = setup(1);
     const missing = store.getReportSynthesisContext({ requestId: "missing-request" });
-    expect(toAgentReportContext(missing, 24_000)).toEqual(missing);
+    expect(toAgentReportContext(missing, 24_000, store.sessionSources())).toEqual(missing);
   });
 
   it("keeps a pending report block and reserves its wider completeness", () => {
@@ -372,7 +379,24 @@ describe("Agent report context pages", () => {
     if (read.outcome !== "report_sources" || !read.report) throw new Error("Expected a first page");
     const completeness = { state: "pending", projection: "session_paths", reason: "newer_version" } as const;
     const report = { ...read.report, completeness };
-    expect(agentReportFrameLength({ ...read, report }, 24_000)).toBeGreaterThan(agentReportFrameLength(read, 24_000));
-    expect(toAgentReport({ ...read, report }, 24_000).completeness).toMatchObject(completeness);
+    const sources = store.sessionSources();
+    expect(agentReportFrameLength({ ...read, report }, 24_000, sources)).toBeGreaterThan(
+      agentReportFrameLength(read, 24_000, sources),
+    );
+    expect(toAgentReport({ ...read, report }, 24_000, sources).completeness).toMatchObject(completeness);
+  });
+
+  it("keeps the full report whole, each Session row with where it was made", () => {
+    const { store } = setup(2);
+    const report = store.getReport({ language: "zh-TW", ...WEEK });
+    if (report.outcome !== "report") throw new Error("Expected a report");
+    const missing = store.getReport({ language: "zh-TW", ...WEEK, projectId: "missing-project" });
+    const sourced = <Row extends object>(rows: readonly Row[]) => rows.map((row) => ({ ...row, checkout: "unknown" }));
+    expect(toFullReport(report, store.sessionSources())).toEqual({
+      ...report,
+      sessions: sourced(report.sessions),
+      completedWork: sourced(report.completedWork),
+    });
+    expect(toFullReport(missing, store.sessionSources())).toBe(missing);
   });
 });

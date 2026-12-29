@@ -333,8 +333,10 @@ export function countedSources<Request extends { sourceSessionIds: string[] }>(
  */
 export type AgentOutstandingItem = Omit<
   OutstandingItem,
-  "status" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "projectId" | "projectName"
+  "status" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "projectId" | "projectName" | "updatedAt"
 > & {
+  /** Absent when it is `createdAt`: the item is as it was made. */
+  updatedAt?: string;
   textTruncated?: true;
 };
 
@@ -349,7 +351,6 @@ export const LIGHTEST_OUTSTANDING_ITEM: AgentOutstandingItem = {
   position: 0,
   text: "",
   createdAt: INSTANT_LAYOUT,
-  updatedAt: INSTANT_LAYOUT,
 };
 
 /**

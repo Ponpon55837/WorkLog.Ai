@@ -20,7 +20,6 @@ import {
   type KnowledgePageContextResult,
   type KnowledgePageContextSession,
   type KnowledgePageContextSessionReason,
-  type KnowledgePageContextSessionStub,
   type KnowledgePageFocusedContext,
   type KnowledgePageListQuery,
   type KnowledgePageListResult,
@@ -126,8 +125,10 @@ import { countReadable } from "./projector/knowledge-page-state.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import { budgetedLength, isOnlyNew, type PageSession } from "./knowledge-page-agent-form.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, type SectionMark } from "./knowledge-page-source-marks.js";
 import { windowHit } from "./query/scan-window.js";
+import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
@@ -231,6 +232,7 @@ type ContextSessionRow = {
   id: string;
   title: string;
   completed_at: string;
+  checkout: string | null;
   work_summary_json: string | null;
   receipt_revision?: number;
 };
@@ -266,10 +268,8 @@ interface ReviewSources {
 
 type ContextSessionEntry = { row: ContextSessionRow; reasons?: KnowledgePageContextSessionReason[] };
 
-type ContextSessionItem = KnowledgePageContextSession | KnowledgePageContextSessionStub;
-
 interface BudgetedSessions {
-  sessions: ContextSessionItem[];
+  sessions: PageSession[];
   shown: ContextSessionEntry[];
   stubbed: boolean;
 }
@@ -280,7 +280,7 @@ type SessionsLeft = Pick<KnowledgePageNotListed, "waiting" | "changedSources" | 
 interface ContextSessions {
   /** `ReviewTokenContent.unreturned` of this read. */
   unreturned?: CoveragePoint;
-  sessions: ContextSessionItem[];
+  sessions: PageSession[];
   left: SessionsLeft;
   through: CoveragePoint;
   given?: CoveragePoint;
@@ -468,10 +468,8 @@ function previewWorkSummary(sections: WorkSummarySections | undefined): {
   return { workSummary, truncated };
 }
 
-function sessionPreview(
-  row: ContextSessionRow,
-  reasons: KnowledgePageContextSessionReason[] | undefined,
-): KnowledgePageContextSession {
+/** What a preview shows of the Session's own words: a token holds the digest of these (`previewsDigest`). */
+function previewText(row: ContextSessionRow): Omit<KnowledgePageContextSession, "checkout" | "reasons"> {
   const preview = previewWorkSummary(parseWorkSummarySections(row.work_summary_json));
   return {
     id: row.id,
@@ -479,24 +477,30 @@ function sessionPreview(
     completedAt: row.completed_at,
     workSummary: preview.workSummary,
     ...(preview.truncated ? { truncated: true } : {}),
-    ...(reasons ? { reasons } : {}),
   };
+}
+
+function sessionPreview(
+  row: ContextSessionRow,
+  reasons: KnowledgePageContextSessionReason[] | undefined,
+): KnowledgePageContextSession {
+  return { ...previewText(row), checkout: storedSource(row.checkout), ...(reasons ? { reasons } : {}) };
 }
 
 function previewOrStub(
   row: ContextSessionRow,
   reasons: KnowledgePageContextSessionReason[] | undefined,
   seen: ReadonlySet<string>,
-): ContextSessionItem {
-  if (reasons?.length === 1 && reasons[0] === "new" && seen.has(row.id)) {
-    return { id: row.id, title: row.title, reasons, previewSeen: true };
+): PageSession {
+  if (reasons && isOnlyNew(reasons) && seen.has(row.id)) {
+    return { id: row.id, title: row.title, checkout: storedSource(row.checkout), reasons, previewSeen: true };
   }
   return sessionPreview(row, reasons);
 }
 
 function previewsDigest(rows: readonly ContextSessionRow[]): string {
   const hash = createHash("sha256");
-  for (const row of rows) hash.update(`${JSON.stringify(sessionPreview(row, undefined))}\n`);
+  for (const row of rows) hash.update(`${JSON.stringify(previewText(row))}\n`);
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -720,7 +724,7 @@ function encodeReviewToken(content: ReviewTokenContent): string {
 function pageContext(
   page: KnowledgePageRecord,
   mode: KnowledgePageContext["mode"],
-  sessions: ContextSessionItem[],
+  sessions: PageSession[],
   notListed: KnowledgePageNotListed | undefined,
   reviewToken: string,
 ): KnowledgePageContext {
@@ -2882,7 +2886,7 @@ export class KnowledgePageService {
     if (!from) return [];
     return this.db
       .prepare(
-        `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
+        `SELECT id, title, completed_at, checkout, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
          WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id >= ?)
          ORDER BY completed_at ASC, id ASC
          LIMIT ?`,
@@ -2954,7 +2958,7 @@ export class KnowledgePageService {
   ): Pick<ContextSessions, "sessions" | "readStart"> & { shown: ContextSessionRow[] } {
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
+        `SELECT id, title, completed_at, checkout, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
          WHERE ${READABLE_SESSIONS} ${before ? "AND completed_at <= ? AND (completed_at < ? OR id < ?)" : ""}
          ORDER BY completed_at DESC, id DESC
          LIMIT ?`,
@@ -2996,13 +3000,13 @@ export class KnowledgePageService {
   ): BudgetedSessions {
     let stubbed = false;
     let budget = CONTEXT_CHAR_BUDGET;
-    const sessions: ContextSessionItem[] = [];
+    const sessions: PageSession[] = [];
     const shown: ContextSessionEntry[] = [];
     for (const entry of entries) {
       const { row, reasons } = entry;
       const session = previewOrStub(row, reasons, seen);
       const isStub = "previewSeen" in session;
-      const size = JSON.stringify(session).length;
+      const size = budgetedLength(session);
       if (size > budget) break;
       budget -= size;
       sessions.push(session);
@@ -3410,13 +3414,13 @@ export class KnowledgePageService {
     const changedOnly = changedRows.filter((session) => !consideredIds.has(session.id));
     let budget = CONTEXT_CHAR_BUDGET;
     let unmappedBudget = UNMAPPED_SESSION_CHAR_BUDGET;
-    const sessions: ContextSessionItem[] = [];
+    const sessions: PageSession[] = [];
     const shownNewRows: ContextSessionRow[] = [];
     let stubbed = false;
     const unmappedSessions: KnowledgePageReviewContext["unmappedSessions"] = [];
     for (const session of changedOnly) {
       const preview = sessionPreview(session, ["source_changed"]);
-      const size = JSON.stringify(preview).length;
+      const size = budgetedLength(preview);
       if (size > budget) break;
       budget -= size;
       sessions.push(preview);
@@ -3428,15 +3432,20 @@ export class KnowledgePageService {
         if (mapped.has(session.id) || changedIds.has(session.id)) {
           const kind = lateIds.has(session.id) ? "late" : "new";
           const preview = previewOrStub(session, changedIds.has(session.id) ? [kind, "source_changed"] : [kind], seen);
-          const size = JSON.stringify(preview).length;
+          const size = budgetedLength(preview);
           if (size > budget) break;
           budget -= size;
           sessions.push(preview);
           if ("previewSeen" in preview) stubbed = true;
           else if (kind === "new") shownNewRows.push(session);
         } else {
-          const listed = { id: session.id, title: session.title, completedAt: session.completed_at };
-          const size = JSON.stringify(listed).length;
+          const listed = {
+            id: session.id,
+            title: session.title,
+            completedAt: session.completed_at,
+            checkout: storedSource(session.checkout),
+          };
+          const size = budgetedLength(listed);
           if (size > unmappedBudget) break;
           unmappedBudget -= size;
           unmappedSessions.push(listed);
@@ -3586,7 +3595,7 @@ export class KnowledgePageService {
     );
     const candidates = this.db
       .prepare(
-        `SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision
+        `SELECT s.id, s.title, s.completed_at, s.checkout, s.work_summary_json, s.receipt_revision
          FROM ${throughIndex("idx_sessions_project_receipt", "s")}
          WHERE ${range}${related ? ` AND ${related}` : ""}
          ORDER BY s.receipt_revision ASC, s.id ASC
@@ -3633,7 +3642,7 @@ export class KnowledgePageService {
       (
         this.db
           .prepare(
-            `SELECT s.id, s.title, s.completed_at, s.work_summary_json
+            `SELECT s.id, s.title, s.completed_at, s.checkout, s.work_summary_json
              FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?`,
           )
           .all(idListJson(ids), projectId) as ContextSessionRow[]
@@ -3645,7 +3654,7 @@ export class KnowledgePageService {
   private newSessionRows(projectId: string, after: CoveragePoint): ContextSessionRow[] {
     return this.db
       .prepare(
-        `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
+        `SELECT id, title, completed_at, checkout, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
          WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id > ?)
          ORDER BY completed_at ASC, id ASC
          LIMIT ?`,
@@ -3669,7 +3678,7 @@ export class KnowledgePageService {
     if (changedIds.length === 0) return [];
     return this.db
       .prepare(
-        `SELECT s.id, s.title, s.completed_at, s.work_summary_json
+        `SELECT s.id, s.title, s.completed_at, s.checkout, s.work_summary_json
          FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
          ORDER BY s.completed_at ASC, s.id ASC`,
       )

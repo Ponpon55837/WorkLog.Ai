@@ -30,6 +30,9 @@ import type {
   ChangedFileChange,
   RedactionSummary,
   AttachEvidenceResult,
+  AgentContextQueryResult,
+  AgentMetadataBackfillContextQueryResult,
+  AgentOutstandingCleanupResult,
   ContextQueryResult,
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
@@ -251,6 +254,7 @@ import type {
   UpdateKnowledgeResult,
   VerificationSummary,
   WaitingKnowledgeResult,
+  WorkPosition,
   WorkSessionRecord,
   WorkSummarySections,
   PrivateSelectionField,
@@ -420,7 +424,7 @@ import { SessionDecisionService } from "./session-decision-service.js";
 import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
-import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
+import { OutstandingCleanupService, SOURCED_SESSIONS, STORED_SESSIONS } from "./outstanding-cleanup-service.js";
 import { readSessionVoidImpact } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
@@ -539,6 +543,8 @@ import { readWaitingKnowledge } from "./waiting-knowledge.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
+import { SessionSources } from "./session-source.js";
+import { positionOf } from "./work-position.js";
 import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
@@ -585,6 +591,9 @@ type MaskedSessionText = ReturnType<WorkIntelligenceStore["maskSessionText"]>;
 
 /** A HEAD a caller remembers, with the identity (`localIdentityOf`) of the checkout it was read in. */
 export type SeenHead = HeadObservation & { readonly place: string };
+
+/** What one read of a folder's Git gives the start of work: the position its answer names, and the HEAD its segment keeps. */
+export type StartObservation = { readonly position: WorkPosition; readonly head?: SeenHead };
 
 export type FinalizeSessionContext = {
   agentClient?: string;
@@ -1503,9 +1512,15 @@ export class AgentStore {
   }
 
   public getMetadataBackfillContext(
-    options: MetadataBackfillRequestContextQuery,
+    options: Omit<MetadataBackfillRequestContextQuery, "budget">,
   ): MetadataBackfillRequestContextQueryResult {
     return this.metadataBackfillService.getMetadataBackfillContext(options);
+  }
+
+  public getMetadataBackfillContextForAgent(
+    options: MetadataBackfillRequestContextQuery,
+  ): AgentMetadataBackfillContextQueryResult {
+    return this.metadataBackfillService.getMetadataBackfillContextForAgent(options);
   }
 
   public observeMetadataBackfill(input: MetadataBackfillApplyInput): MetadataBackfillObservation {
@@ -2229,7 +2244,11 @@ export class AgentStore {
   }
 
   public getOutstandingCleanupContext(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {
-    return this.outstandingCleanup.context(input);
+    return this.outstandingCleanup.context(input, STORED_SESSIONS);
+  }
+
+  public getOutstandingCleanupContextForAgent(input: OutstandingCleanupContextQuery): AgentOutstandingCleanupResult {
+    return this.outstandingCleanup.context(input, SOURCED_SESSIONS);
   }
 
   public listOutstandingCleanupProposals(input: OutstandingCleanupProposalQuery): OutstandingCleanupProposalListResult {
@@ -2817,13 +2836,21 @@ export class AgentStore {
 
   /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together), with the identity of that checkout. */
   public observeHeadAt(projectRoot: string): SeenHead | undefined {
+    return this.observeStart(projectRoot)?.head;
+  }
+
+  /** Where a request that starts work in `projectRoot` stands now, and the HEAD seen there; undefined for a folder of no tracked project. */
+  public observeStart(projectRoot: string): StartObservation | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     // A start no record can be made of (an unconfirmed checkout) is not a base for anything.
     const standing = locate(decision);
     const scope = confirmedScope(standing);
     const head = scope && observeHead(scope);
-    return head && { ...head, place: localIdentityOf(this.db, decision.project.id, standing) };
+    return {
+      position: positionOf(standing, head),
+      ...(head ? { head: { ...head, place: localIdentityOf(this.db, decision.project.id, standing) } } : {}),
+    };
   }
 
   public observeFinalize(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeObservation {
@@ -3489,6 +3516,20 @@ export class AgentStore {
     return this.contextRecallService.getContext(projectRoot, focus);
   }
 
+  /** The default argument observes, as `finalizeSession` does; a caller that remembers the HEAD passes the observation it made. */
+  public getContextForAgent(
+    projectRoot?: string,
+    focus: ContextFocus = {},
+    start: StartObservation | undefined = projectRoot === undefined ? undefined : this.observeStart(projectRoot),
+  ): AgentContextQueryResult {
+    return this.contextRecallService.getContextForAgent(projectRoot, focus, start?.position);
+  }
+
+  /** Where each Session was made, for the rows of an answer that hold no more of it than its id. */
+  public sessionSources(): SessionSources {
+    return new SessionSources(this.db);
+  }
+
   public recall(input: RecallInput): RecallQueryResult {
     return this.contextRecallService.recall(input);
   }
@@ -3661,7 +3702,9 @@ export class AgentStore {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { sessionId });
     }
-    return this.sessionRecords.listSessionLinks({ sessionId, cursor });
+    const page = this.sessionRecords.listSessionLinks({ sessionId, cursor });
+    if (!("items" in page)) return page;
+    return { ...page, items: this.sessionSources().mark(page.items, (link) => link.sessionId) };
   }
 
   private resolveTrackedScope(scope: TrackedScopeInput):
