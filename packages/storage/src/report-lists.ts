@@ -67,9 +67,15 @@ interface ListPlace extends SessionKeyRow {
   readonly revision: number;
 }
 
+interface ListedItems<Item> {
+  readonly items: Item[];
+  readonly next?: SessionKey;
+}
+
 interface ListRead<Item> {
-  page(after: SessionKey | undefined): { items: Item[]; next?: SessionKey };
-  total(): number;
+  page(after: SessionKey | undefined): ListedItems<Item>;
+  /** How many the whole list has; `first` is its first page. */
+  total(first: ListedItems<Item>): number;
 }
 
 /** The Sessions one step of a walk reads. */
@@ -178,12 +184,13 @@ export class ReportListReader {
     const place = cursor === undefined ? undefined : this.placeOf(cursor, query);
     if (place && "outcome" in place) return place;
     const read = this.reads(scope, filter)[list]();
-    const { items, next } = read.page(place);
+    const page = read.page(place);
+    const { items, next } = page;
     return {
       outcome: "report_list",
       list,
       items,
-      ...(place ? {} : { total: read.total() }),
+      ...(place ? {} : { total: read.total(page) }),
       completeness: next
         ? { state: "partial", reason: "page_limit", nextCursor: this.cursor(query, next, place) }
         : COMPLETE,
@@ -242,7 +249,9 @@ export class ReportListReader {
       evidence: () => {
         const read = this.made(scope, evidenceOf, `(${kinds.join(" + ")})`);
         // The text is compared in Node.js (`filterReportEvidence`), so only reading the period tells how much holds it.
-        return evidenceQuery?.trim() ? { ...read, total: () => this.countEvidence(scope, evidenceOf) } : read;
+        return evidenceQuery?.trim()
+          ? { ...read, total: (first) => this.countEvidence(scope, evidenceOf, first) }
+          : read;
       },
       pendingDecisions: () => this.pendingDecisions(scope),
       startedEarlier: () => this.spanning((after) => startedEarlierSql(range, projectId, after)),
@@ -300,14 +309,17 @@ export class ReportListReader {
   private countEvidence(
     scope: ReportListScope,
     evidenceOf: (sessions: readonly WorkSessionRecord[]) => ReportSource[],
+    first: ListedItems<ReportSource>,
   ): number {
-    let total = 0;
-    let next: SessionKey | undefined;
-    do {
+    const pieces = (sources: readonly ReportSource[]) =>
+      sources.reduce((sum, { evidence }) => sum + evidence.length, 0);
+    let total = pieces(first.items);
+    let { next } = first;
+    while (next) {
       const step = this.walk(scope, next, STEP);
-      for (const { evidence } of evidenceOf(step.items)) total += evidence.length;
+      total += pieces(evidenceOf(step.items));
       next = step.next;
-    } while (next);
+    }
     return total;
   }
 
