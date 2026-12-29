@@ -187,6 +187,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An Agent review request no longer closes on `complete: true` when that submission has a verdict the Agent can send again (`not_read`, `knowledge_rejected`). It used to close at once, so the verdict the answer asked for could not be sent. What the submission applied stays applied.
+  Agent 審查帶 `complete: true` 送出時，只要那次有可以重送的裁決（`not_read`、`knowledge_rejected`），請求就不會關閉。以前會直接關掉，回應要求重送的裁決就送不進去。同一次已套用的裁決照樣保留。
 - An imported project name longer than any this app accepts (120 characters) no longer pushes the start-of-work context, recall, search, file history or the review context past their size limit: it is cut and marked (`nameTruncated`, `projectNameTruncated`). Every other name is answered whole, as before.
   匯入的專案名稱比可以填寫的上限（120 個字）更長時，開工脈絡、回想、搜尋、檔案歷程與審查內容不再超過大小上限：名稱會被截短並標示（`nameTruncated`、`projectNameTruncated`）。其他名稱照舊完整。
 - Knowledge recorded directly (`work_record_knowledge`, `POST /api/knowledge`) with a voided Session as its source is refused with `cause: "session_voided"` and nothing is written, as accepting a candidate already was. Knowledge recorded before the void, and Knowledge that names no Session, are unchanged.

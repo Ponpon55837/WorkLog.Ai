@@ -332,6 +332,11 @@ const SEEN_LENGTH = 16;
 const JUDGED_FIELDS = ["text", "title", "body", "tags", "references", "appliesTo"] as const;
 const RATIONALE_LIMIT = 600;
 const KNOWLEDGE_REASON_LIMIT = 200;
+/** The outcomes that write nothing to the item, so it stays open for another verdict. */
+const RESENDABLE_OUTCOMES: ReadonlySet<AgentReviewVerdictResult["outcome"]> = new Set([
+  "not_read",
+  "knowledge_rejected",
+]);
 const LATER_SESSIONS_SHOWN = 5;
 const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
@@ -577,6 +582,11 @@ function itemState(item: ItemRow, rows: CurrentRows): AgentReviewItemState {
   if (!current) return "stale";
   if (!current.pending) return "reviewed";
   return current.fingerprint === item.fingerprint ? "open" : "stale";
+}
+
+/** `complete` closes a request unless this submission has a verdict that a new read, or a corrected draft, can send again. */
+function closesRequest(complete: boolean | undefined, results: readonly AgentReviewVerdictResult[]): boolean {
+  return complete === true && !results.some(({ outcome }) => RESENDABLE_OUTCOMES.has(outcome));
 }
 
 function knowledgeRejected(failure: KnowledgeWriteFailure): Decided {
@@ -1582,7 +1592,7 @@ export class AgentReviewService {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results.value), at);
-    if (input.complete === true) this.close(request, "completed", at);
+    if (closesRequest(input.complete, results.value)) this.close(request, "completed", at);
     else this.settle(request.id, at);
     return { applied: { results: results.value, redactions: combineRedactionSummaries(...redactions) } };
   }
