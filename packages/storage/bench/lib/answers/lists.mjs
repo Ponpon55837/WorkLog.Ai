@@ -59,6 +59,7 @@ export function storeFacts(db) {
     audits: countOf(db, `SELECT COUNT(*) FROM agent_read_audit WHERE project_id IS NULL OR project_id IN ${TRACKED}`),
     pages: countOf(db, `SELECT COUNT(*) FROM knowledge_pages WHERE project_id IN ${TRACKED}`),
     waitingRequests: countOf(db, `SELECT COUNT(*) ${WAITING}`),
+    requestedPages: countOf(db, `SELECT COUNT(DISTINCT page_id) ${WAITING}`),
     listedRequests: countOf(
       db,
       `SELECT COALESCE(SUM(MIN(waiting, ${REQUESTS_SHOWN})), 0)
