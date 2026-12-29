@@ -228,6 +228,7 @@ test.describe("screenshots for review", () => {
         await shot(name("2-works"));
         const mail = workItems(box).nth(4);
         await mail.locator("summary").click();
+        await workItems(box).nth(5).locator("summary").click();
         await at(mail);
         await shot(name("3-sources"));
         await at(box.getByTestId("report-others"));
