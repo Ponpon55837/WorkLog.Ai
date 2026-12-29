@@ -5,6 +5,7 @@ import {
   isSafeRepositoryUrl,
   countedVersion,
   isVersionedTable,
+  joinAlikeVersions,
   joinVersions,
   standingOf,
   KNOWLEDGE_CONVENTION_LIMIT,
@@ -98,6 +99,7 @@ import {
   planItemSets,
   type ItemSetPlan,
 } from "./project-data-item-sets.js";
+import { drawnByPlace } from "./finalize-drawings.js";
 import { firstVersion } from "./first-versions.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
@@ -1332,7 +1334,7 @@ function mergedPage(row: ProjectDataRow, copies: PageCopies): ProjectDataRow {
 /** What becomes of the title and the question: a change of theirs is counted, a new body is not. */
 function pageNamesOf(current: ProjectDataRow, imported: ProjectDataRow, rules: RowRules): RowVerdict {
   const alike = equalRows("knowledge_pages", current, imported, uncomparedColumns("knowledge_pages"));
-  return alike ? { take: false } : verdictOf(imported, current, rules);
+  return alike ? { take: false } : verdictOf("knowledge_pages", imported, current, rules);
 }
 
 /**
@@ -1638,6 +1640,16 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
+/** Every change either side has seen; two copies that say the same need no first code of this side beside the file's. */
+function joinedVersion(
+  table: ProjectDataTable,
+  here: ProjectDataRow & { vv: string },
+  row: ProjectDataRow & { vv: string },
+): string {
+  const [joined, alike] = [joinVersions(here.vv, row.vv), joinAlikeVersions(here.vv, row.vv)];
+  return joined !== alike && isVersionedTable(table) && sameContent(table, here, row, []) ? alike : joined;
+}
+
 /** Reads one copy of an item with the status of the other. */
 function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
   for (const column of ["status", "updated_at", "retired_at"]) to[column] = from[column] ?? null;
@@ -1695,7 +1707,7 @@ function planVersionedRow(
     planSameContent(table, current, full, rules);
     return;
   }
-  const verdict = verdictOf(row, current, rules);
+  const verdict = verdictOf(table, row, current, rules);
   if (verdict.take) planNewerRow(db, table, { current, row, full }, rules);
   else if (!verdict.category) rules.addPlan(table, row, "keep");
   else if (DECIDED_BY_PERSON.has(verdict.category) && belongsToAnotherOwner(table, current, row)) {
@@ -1962,9 +1974,14 @@ function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): 
     rows.session_links.map((row) => ({ ...linkRowOf(row), ...(hasVersion(row) ? { vv: row.vv } : {}) })),
   );
   // Last, when each row is as its computer has it after the upgrade.
+  const drawings = rowsBy(input.bundle.tables.session_diagrams, "session_id");
+  const drawnOf = (table: VersionedTable, row: ProjectDataRow) =>
+    table === "sessions"
+      ? drawnByPlace(String(row.idempotency_key), (drawings.get(String(row.id)) ?? []).map(hydrateRow))
+      : undefined;
   for (const table of VERSIONED_TABLES) {
     rows[table] = rows[table].map((row) =>
-      hasVersion(row) ? row : { ...row, vv: firstVersion(table, hydrateRow(row)) },
+      hasVersion(row) ? row : { ...row, vv: firstVersion(table, hydrateRow(row), drawnOf(table, row)) },
     );
   }
   return {
@@ -2128,7 +2145,7 @@ class ImportPlanner {
   private settleVersion(table: ProjectDataTable, { row, disposition }: PlannedRow): void {
     if (!hasVersion(row)) return;
     const here = this.stored(table, row);
-    const joined = here && hasVersion(here) ? joinVersions(here.vv, row.vv) : row.vv;
+    const joined = here && hasVersion(here) ? joinedVersion(table, here, row) : row.vv;
     const masked = this.isMasked(table, row);
     // What is stored of a masked row is a change made here.
     if (disposition === "add" || disposition === "update") row.vv = masked ? this.countedHere(joined) : joined;

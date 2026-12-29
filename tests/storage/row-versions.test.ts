@@ -132,7 +132,7 @@ describe("what counts as a change", () => {
     expect(() => versionChangedSql("sessions", ["title", "mood"])).toThrow(/sessions.mood is not classified/);
   });
 
-  it("is written by the triggers, the upgrade, the import and a change of the drawings, and nowhere else", () => {
+  it("is written by the triggers, the upgrade, the import, a change of the drawings and a masking, and nowhere else", () => {
     const writers = readdirSync(STORAGE, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".ts"))
       .filter((file) =>
@@ -143,6 +143,7 @@ describe("what counts as a change", () => {
       "finalize-drawings.ts",
       "first-versions.ts",
       "project-data-transfer.ts",
+      "row-versions.ts",
       "schema-migrations.ts",
     ]);
   });
