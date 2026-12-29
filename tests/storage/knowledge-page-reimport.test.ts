@@ -192,6 +192,7 @@ describe("the same file imported twice", () => {
     expectNothingWrittenAgain(second, file);
   });
 
+  // Passes once each request is a row of its own (migration 94): then `it.each`.
   it.fails.each(IMPORT_PATHS)("does not bring back an update request the page here answers (%s)", (path) => {
     const { second, file } = fileWithAnAnsweredRequest(path);
     expectNothingWrittenAgain(second, file);
