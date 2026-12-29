@@ -1,5 +1,5 @@
 // The six silent losses and the one question without an end that the random run of the backbone's model stopped at,
-// played by the product. `it.fails` says what should hold and does not yet.
+// played by the product.
 import { afterAll, describe, expect, it } from "vitest";
 import { firstVersion } from "../../../packages/storage/src/first-versions.js";
 import { alike, answerFile, later, listed, oldFile, redact, upgrade } from "./seven.js";
@@ -58,12 +58,12 @@ describe("what a computer of 1.7 changed after another one took its earlier text
     const [a, b] = takenBack();
     expect(conflicts(bring(b, oldFile(a)))).toEqual(["evidence:order_unknown"]);
   });
-  it.fails("H: is asked about, or stays, on the third computer", () => {
+  it("H: is asked about, or stays, on the third computer", () => {
     const [, b, c] = takenBack();
     const told = listed(bring(c, fileOf(b)));
     expect(told.length > 0 || !isVoided(c)).toBe(true);
   });
-  it.fails("H: is asked about, or stays, on the computer it was made on", () => {
+  it("H: is asked about, or stays, on the computer it was made on", () => {
     const [a, b, c] = takenBack();
     const told = listed(bring(c, fileOf(b)));
     const upgraded = upgrade(a);
@@ -71,7 +71,7 @@ describe("what a computer of 1.7 changed after another one took its earlier text
     expect(told.length > 0 || !isVoided(upgraded)).toBe(true);
   });
 
-  it.fails("H: seed 23722, the Knowledge a decision was turned into", () => {
+  it("H: seed 23722, the Knowledge a decision was turned into", () => {
     const [a, b, c] = alike("ABC", withTargets) as Three;
     point(a, "n1");
     point(c, "n2");

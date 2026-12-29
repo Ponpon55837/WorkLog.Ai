@@ -1,9 +1,9 @@
 // When the first codes only one copy has may be passed over: the rule of 7414706e, the one proposed for seed 20993,
-// and the one that loses nothing here. `it.fails` says what should hold and does not yet.
+// and the one the product has now, which loses nothing here.
 import { describe, expect, it } from "vitest";
 import { playSettled, tellSettled, walkSettled, type Rule, type Start } from "./settled.js";
 
-const NOW: Rule = "a first code";
+const BEFORE: Rule = "a first code";
 const PROPOSED: Rule = "a code or an author";
 const EACH_ALONE: Rule = "a first code, unless each has one alone";
 const ONE_OLD: Start = { old: "A", apart: false, masks: false };
@@ -22,14 +22,9 @@ const HARMLESS: ReadonlyArray<readonly [number, Start, readonly string[]]> = [
 const HIDDEN = ["C same", "C>B", "A edit", "A>B 取檔案", "B hide", "A same", "A>C", "C>B"];
 
 describe("no edit goes without a question", () => {
-  it.fails("H: in every history of 5 steps, as now", () => {
-    expect(walkSettled(NOW, [ONE_OLD, APART], ["edit", "back"], 5).lost).toBe(0);
-  });
-  it.fails.each([
-    ["an edit taken back", TAKEN_BACK],
-    ["seed 23722", SEED_23722],
-  ])("H: in the shortest ones, as now: %s", (_what, told) => {
-    expect(tellSettled(NOW, ONE_OLD, told).lost).toBe(0);
+  it("H: but some did by the rule of 7414706e, within 5 steps", () => {
+    expect(walkSettled(BEFORE, [ONE_OLD, APART], ["edit", "back"], 5).lost).toBeGreaterThan(0);
+    for (const told of [TAKEN_BACK, SEED_23722]) expect(tellSettled(BEFORE, ONE_OLD, told).lost).toBeGreaterThan(0);
   });
   it("where the other codes count again once each copy has one alone", () => {
     expect(walkSettled(EACH_ALONE, [ONE_OLD, APART], ["edit", "back"], 5).lost).toBe(0);
@@ -37,7 +32,7 @@ describe("no edit goes without a question", () => {
     for (const told of [TAKEN_BACK, SEED_23722]) expect(tellSettled(EACH_ALONE, ONE_OLD, told).lost).toBe(0);
   });
   it.each(HARMLESS)("seed %i loses nothing under any rule", (_seed, start, told) => {
-    for (const rule of [NOW, PROPOSED, EACH_ALONE]) expect(tellSettled(rule, start, told).lost).toBe(0);
+    for (const rule of [BEFORE, PROPOSED, EACH_ALONE]) expect(tellSettled(rule, start, told).lost).toBe(0);
   });
   it("is what this walk can tell: a rule that never compares them is caught", () => {
     expect(walkSettled("everything", [ONE_OLD], ["edit", "back"], 3).lost).toBeGreaterThan(0);
@@ -45,13 +40,13 @@ describe("no edit goes without a question", () => {
 });
 
 describe("an author in common settles the first codes too", () => {
-  it("comes to rest where words are masked, which it does not now", () => {
-    const [now, proposed] = [NOW, PROPOSED].map((rule) => playSettled(rule, 1, TIMES, 14));
-    expect(now!.unsettled).toBeGreaterThan(0);
+  it("comes to rest where words are masked, which it did not before", () => {
+    const [before, proposed] = [BEFORE, PROPOSED].map((rule) => playSettled(rule, 1, TIMES, 14));
+    expect(before!.unsettled).toBeGreaterThan(0);
     expect(proposed!.unsettled).toBe(0);
   });
-  it("but loses an edit that is asked about now", () => {
-    expect(tellSettled(NOW, ONE_OLD, HIDDEN).lost).toBe(0);
+  it("but loses an edit that is asked about without it", () => {
+    expect(tellSettled(BEFORE, ONE_OLD, HIDDEN).lost).toBe(0);
     expect(tellSettled(PROPOSED, ONE_OLD, HIDDEN).lost).toBe(1);
   });
 });
@@ -65,7 +60,7 @@ describe("the rule that counts them again once each copy has one alone", () => {
     ])
       expect(walkSettled(EACH_ALONE, MASKED, kinds, 4).lost).toBe(0);
     expect(playSettled(EACH_ALONE, 500_001, TIMES, 14, true).lost).toBe(0);
-    expect(playSettled(NOW, 500_001, TIMES, 14, true).lost).toBeGreaterThan(0);
+    expect(playSettled(BEFORE, 500_001, TIMES, 14, true).lost).toBeGreaterThan(0);
   });
   it("passes over no edit of 1.8, undone or not", () => {
     expect(playSettled(EACH_ALONE, 1, TIMES, 14).counted).toBe(0);
