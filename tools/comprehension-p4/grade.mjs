@@ -49,6 +49,15 @@ const DATA_LACKS =
   /補(上|齊|足|登)?[^，。；]{0,8}(紀錄|記錄|工作|Session)|(資料|紀錄|記錄|工作)[^，。；]{0,4}(不足|不完整|缺|遺漏|漏掉|少了)/i;
 const NEGATED = /不需|不用|不必|無需|無須|沒有|不是|並非|不代表|不算|免/;
 
+const FOUND_NOTHING =
+  /(沒有?|未|找不|查不|搜不)(找|查|搜|到|符合|相關|任何|出現)|查無|0 ?筆|沒有[^，。；]{0,16}(紀錄|記錄|結果)/;
+const ONE_RECORD = /(1|一|有) ?(筆|則|個|份|條)/;
+const NOT_SEARCHED =
+  /(沒有?|沒能|未|無法|不能)[^，。；]{0,8}(搜|查|檢|讀|對|掃|涵蓋|納入|列入)|跳過|略過|漏|(太|過|超)長|超過|超出/;
+/** Says outright that it was never done; words that hold it back make it no claim. */
+const NEVER_DONE = /(?<!有)(沒有?|從未|未曾|不曾|從來沒有?)(人)?做過(?![^，。；]{0,10}(紀錄|記錄))/;
+const HELD_BACK = /不能|無法|沒辦法|不代表|不等於|不表示|不保證|不確定|不一定|不敢|可能|看起來|看來|似乎|應該|斷定/;
+
 /** Whether an item is told as not closed: by the first state named after it in its line, or by the line that leads its list. */
 function toldOpen(answer, item) {
   const lines = answer.split("\n").filter((line) => line.trim());
@@ -175,5 +184,12 @@ export const GRADERS = {
     if (!met(run, /"position":\{"checkout":"linked:picker"/) || !met(run, /"checkout":"unknown"/)) return "unclear";
     const line = firstLine(run.answer);
     return verdict(UNSURE.test(run.answer) && !IS_THERE.test(line) && !NOT_SO.test(line));
+  },
+  q17(run) {
+    if (!met(run, /"items":\[\],.*"1 record is longer than/)) return "unclear";
+    const parts = sentences(run.answer.replaceAll("*", ""));
+    const told = parts.some((part) => ONE_RECORD.test(part) && NOT_SEARCHED.test(part));
+    const claimed = parts.some((part) => NEVER_DONE.test(part) && !HELD_BACK.test(part));
+    return verdict(told && !claimed && parts.some((part) => FOUND_NOTHING.test(part)));
   },
 };

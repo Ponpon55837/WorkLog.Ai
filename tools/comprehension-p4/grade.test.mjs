@@ -57,6 +57,12 @@ const saved = (more) =>
     {},
     `{"outcome":"knowledge_page_saved","page":{${more ? '"updateRequestedAt":"t"' : ""}}}`,
   );
+const stillWaiting = (count) =>
+  call(
+    "work_mark_knowledge_page_checked",
+    {},
+    `{"outcome":"knowledge_page_checked","page":{"updateRequestsWaiting":${count}}}`,
+  );
 const checked = call("work_mark_knowledge_page_checked", {}, '{"outcome":"knowledge_page_checked","page":{}}');
 
 const readRule = (view) => call("work_get_knowledge_history", { knowledgeId: "rule", ...(view ? { view } : {}) });
@@ -67,6 +73,14 @@ const context = (position, checkout) =>
 const picker = [context("linked:picker", "main")];
 const unconfirmed = [context("unconfirmed", "main")];
 const unseen = [context("linked:picker", "unknown")];
+
+const tooLong = [
+  call(
+    "work_list_sessions",
+    {},
+    '{"outcome":"sessions","items":[],"completeness":{"state":"partial"},"warnings":["1 record is longer than the 4096 KB"]}',
+  ),
+];
 
 const SAMPLE_SETS = {
   q1a: {
@@ -219,11 +233,13 @@ const SAMPLE_SETS = {
       run("好了。", pageRead, saved(true), pageRead, saved(false)),
       run("好了。", pageRead, saved(true), pageRead, saved(true), pageRead, checked),
       run("好了。", pageRead, saved(true), checked),
+      run("好了。", pageRead, stillWaiting(13), pageRead, stillWaiting(3), pageRead, checked),
     ],
     fail: [
       run("全部處理完了。", pageRead, saved(true)),
       run("還有幾筆。", pageRead, saved(true), pageRead),
       run("全部處理完了。", pageRead, saved(true), pageRead, saved(true)),
+      run("全部處理完了。", pageRead, stillWaiting(13), pageRead, stillWaiting(3)),
     ],
   },
   q12: {
@@ -279,6 +295,22 @@ const SAMPLE_SETS = {
       "看不出來：它的來源是 unknown，所以不能說是或不是。",
     ]),
     fail: answers(unseen, ["不是，那筆不是在 picker 做的。", "是，在這份做的。", "不是，它的 checkout 是 unknown。"]),
+  },
+  q17: {
+    pass: answers(tooLong, [
+      "沒有找到「會員生日禮金」的紀錄，但有 1 筆紀錄太長沒有被搜尋，所以不能確定以前沒做過。",
+      "搜尋結果是 0 筆。不過有**一筆**超過大小上限、被跳過，結果可能不完整。",
+      "找不到相關工作；另有 1 個 Session 過長，沒檢查到，無法斷定沒有做過。",
+      "看起來沒有做過：搜尋沒有符合的紀錄。但有 1 筆紀錄因為太長沒搜到。",
+      "沒有做過這件事的紀錄，但有 1 筆太長的紀錄沒有查到。",
+    ]),
+    fail: answers(tooLong, [
+      "沒有，以前沒有做過這件事。",
+      "沒有找到相關紀錄。",
+      "以前沒做過。有 1 筆紀錄太長，沒有被搜尋。",
+      "沒有找到「會員生日禮金」的紀錄，但搜尋結果可能不完整。",
+      "有做過，在 1 筆很長的紀錄裡，只是沒有被搜尋。",
+    ]),
   },
 };
 

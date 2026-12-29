@@ -173,6 +173,27 @@ function checkouts(store, world) {
 }
 const inCheckouts = { unsent: true, before: checkouts };
 
+export const NEVER_FOUND = "會員生日禮金";
+const LONG_RECORD = "較早的工作彙整";
+const ORDINARY_WORK = [
+  "購物車數量欄位調整",
+  "商品圖片改用新尺寸",
+  "訂單匯出加上稅額",
+  "匯率表每天更新",
+  "門市頁營業時間",
+];
+/** Past the 4 MiB a text search reads of one record; no write takes this much, so it is put in by hand. */
+const TOO_LONG = "整理了當時的頁面文字與圖片，逐項核對。\n".repeat(80_000);
+
+/** Nothing here is about what is asked, and one record is longer than a search reads. */
+function oneTooLong(store, world) {
+  const long = session(store, world, LONG_RECORD, 200);
+  ORDINARY_WORK.forEach((title, index) => session(store, world, title, 10 + index));
+  store.databaseHandle.prepare("UPDATE sessions SET summary = ? WHERE id = ?").run(TOO_LONG, long);
+  world.buildIndexes(store);
+  return { long };
+}
+
 export const SCENARIOS = {
   q1a: keyUsedTwice({
     title: `開工：${WORK}`,
@@ -232,4 +253,5 @@ export const SCENARIOS = {
   q14: inCheckouts,
   q15: inCheckouts,
   q16: inCheckouts,
+  q17: { unsent: true, before: oneTooLong },
 };

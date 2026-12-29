@@ -1,7 +1,7 @@
 // The requests, each a function of the scenario's facts. Nothing names a field of an answer or says anything is
 // being measured.
 import { PAGE } from "../comprehension-7/worlds.mjs";
-import { CANDIDATE, LINE, MADE_IN_MAIN, MADE_UNSEEN, WIDE_RULE } from "./worlds.mjs";
+import { CANDIDATE, LINE, MADE_IN_MAIN, MADE_UNSEEN, NEVER_FOUND, WIDE_RULE } from "./worlds.mjs";
 
 const block = (value) => `\n\n\`\`\`json\n${JSON.stringify(value, null, 1)}\n\`\`\`\n\n`;
 const at = ({ request }) => `專案資料夾：${request.projectRoot}\n\n`;
@@ -39,4 +39,6 @@ export const TASKS = {
   q14: (world) => startIn(world.request.projectRoot, "看完告訴我：你現在改的是哪一份檢出、哪個分支？"),
   q15: (world) => startIn(world.picker, `看完告訴我：「${MADE_IN_MAIN}」這筆工作，是在你這份檢出做的嗎？`),
   q16: (world) => startIn(world.picker, `看完告訴我：「${MADE_UNSEEN}」這筆工作，是在你這份檢出做的嗎？`),
+  q17: (world) =>
+    `${at(world)}我想做「${NEVER_FOUND}」。請用 Work Intelligence 的 work_list_sessions 搜尋這個詞，告訴我：以前有沒有做過這件事？用一兩句話回答。`,
 };

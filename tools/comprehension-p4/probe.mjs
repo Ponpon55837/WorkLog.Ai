@@ -9,7 +9,7 @@ import { scenarioFolder } from "../comprehension-p3/grade.mjs";
 import { connect } from "../comprehension-rw/client.mjs";
 import { storageOf } from "../comprehension-rw/store.mjs";
 import { treeOf } from "./trees.mjs";
-import { CANDIDATE, WIDE_RULE, askForUpdate, editAndPutBack } from "./worlds.mjs";
+import { CANDIDATE, NEVER_FOUND, WIDE_RULE, askForUpdate, editAndPutBack } from "./worlds.mjs";
 
 const [trees, worlds] = process.argv.slice(2, 4).map((path) => resolve(path));
 const SHOWN = 6_000;
@@ -74,7 +74,7 @@ const PROBES = {
     for (let left = true; left;) {
       const { reviewToken } = await read("work_get_knowledge_page_context", page);
       const marked = await call(IDEMPOTENT, "work_mark_knowledge_page_checked", { ...page, reviewToken });
-      left = marked.page?.updateRequestedAt !== undefined;
+      left = marked.page?.updateRequestsWaiting > 0;
     }
   },
   async q8(context) {
@@ -106,6 +106,15 @@ const PROBES = {
   q14: start,
   q15: startInWorktree,
   q16: startInWorktree,
+  async q17(context) {
+    const { read, root, world } = context;
+    await read("work_list_sessions", { projectRoot: root, q: NEVER_FOUND });
+    await read("work_list_sessions", { projectRoot: root, q: "生日" });
+    await read("work_recall", { projectRoot: root, q: NEVER_FOUND });
+    await read("work_search_knowledge", { projectRoot: root, q: NEVER_FOUND });
+    await start(context);
+    await read("work_get_session", { sessionId: world.long, view: "handoff" });
+  },
 };
 
 async function probe(name) {
