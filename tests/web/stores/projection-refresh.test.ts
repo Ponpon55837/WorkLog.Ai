@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
@@ -30,9 +31,7 @@ function responder({ url }: StoreRequest): unknown {
       risks: [{ label: text }],
       completeness,
       totals: {},
-      sessionTruncation: { currentPeriod: false },
-      evidence: [],
-      evidencePageInfo: { page: 1 },
+      ...EMPTY_REPORT_LISTS,
     };
   }
   return { pageInfo: { page: 1 }, items: [] };

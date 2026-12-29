@@ -1,5 +1,6 @@
 import type {
   ReportInsightKind,
+  ReportRiskCode,
   ReportWorkState,
   SessionVerificationFilter,
   VerificationSummary,
@@ -23,8 +24,6 @@ interface Params {
   evidenceFilterNote: { kind: boolean; keyword: boolean; count: number };
 }
 
-export type ReportRiskCode = "not_supplied" | "not_run" | "failed" | "gaps" | "no_handoff" | "no_files";
-
 interface Wording {
   label: string;
   detail: string;
@@ -41,10 +40,6 @@ interface MarkdownParams {
   scope: { value: string };
   allProjects: void;
   timeZone: { value: string };
-  coverageHeading: void;
-  currentCut: void;
-  listed: { shown: number; total: number };
-  coverageRule: void;
   summaryHeading: void;
   comparisonHeading: void;
   metric: void;
@@ -72,7 +67,6 @@ interface MarkdownParams {
   noDecisions: void;
   inProgressHeading: void;
   inProgressRule: void;
-  moreInProgress: { count: number };
   started: { at: string };
   completed: { at: string };
   updated: { at: string };
@@ -328,24 +322,6 @@ export const REPORT_MARKDOWN_TEXT: {
     "zh-TW": ({ value }) => `時區：${value}`,
     "en-US": ({ value }) => `Time zone: ${value}`,
   },
-  coverageHeading: {
-    "zh-TW": () => "資料範圍提醒",
-    "en-US": () => "Data coverage",
-  },
-  currentCut: {
-    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，Session 清單只列出最新 200 筆。",
-    "en-US": () => "More than 200 Sessions match this period, so the Session list holds the newest 200 only.",
-  },
-  listed: {
-    "zh-TW": ({ shown, total }) => `Session 明細：顯示 ${shown}／共 ${total}。`,
-    "en-US": ({ shown, total }) => `Session details: ${shown} of ${total} shown.`,
-  },
-  coverageRule: {
-    "zh-TW": () =>
-      "期間摘要、上一期比較、專案分布、verification 統計、風險、趨勢與時段涵蓋整個期間；完成事項、決策與來源證據只依列出的 Session 計算。",
-    "en-US": () =>
-      "The period summary, comparison, project distribution, verification counts, risks, trend and time slots cover the whole period; completed work, decisions and source evidence come from the listed Sessions only.",
-  },
   summaryHeading: {
     "zh-TW": () => "期間摘要",
     "en-US": () => "Period summary",
@@ -455,10 +431,6 @@ export const REPORT_MARKDOWN_TEXT: {
     "zh-TW": () => "這些是尚未完成的工作記錄（verification 為 in_progress），不計入上方的完成數字。",
     "en-US": () =>
       "These work records are not finished (verification is in_progress) and are not in the completed numbers above.",
-  },
-  moreInProgress: {
-    "zh-TW": ({ count }) => `另有 ${count} 筆未列出`,
-    "en-US": ({ count }) => `${count} more not listed`,
   },
   started: {
     "zh-TW": ({ at }) => `開始 ${at}`,

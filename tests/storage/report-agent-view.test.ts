@@ -9,7 +9,6 @@ import {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
-  toFullReport,
 } from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { SESSION_DIGESTS_PAGE_LIMIT } from "../../packages/schema/src/index.js";
@@ -375,15 +374,5 @@ describe("Agent report context pages", () => {
     const report = { ...read.report, completeness };
     expect(agentReportFrameLength({ ...read, report }, 24_000)).toBeGreaterThan(agentReportFrameLength(read, 24_000));
     expect(toAgentReport({ ...read, report }, 24_000).completeness).toMatchObject(completeness);
-  });
-
-  it("keeps the full report whole except sessionTruncation and the Web's evidence page", () => {
-    const { store } = setup(2);
-    const report = store.getReport({ language: "zh-TW", ...WEEK, includeAllEvidence: true });
-    if (report.outcome !== "report") throw new Error("Expected a report");
-    const missing = store.getReport({ language: "zh-TW", ...WEEK, projectId: "missing-project" });
-    const { sessionTruncation: _legacy, evidencePageInfo: _page, ...rest } = report;
-    expect(toFullReport(report)).toEqual(rest);
-    expect(toFullReport(missing)).toBe(missing);
   });
 });

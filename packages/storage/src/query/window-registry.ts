@@ -36,11 +36,11 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/report-service.ts",
     constant: "REPORT_SESSION_LIMIT",
     limit: 200,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 4,
+    signal: "completeness",
+    resumable: true,
+    removedIn: "kept",
     reason:
-      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. Every number, the risks and each project's sources included, counts the whole period, so the total of the list is exact. An Agent reads every source by cursor (`work_get_report`); what remains is reading on over REST and in the Web.",
+      "The first page of a period's Sessions. Every number counts the whole period, so the total beside the page is exact, and both readers go on from it: the Web by `GET /api/reports/lists/:list`, an Agent by the cursor of `work_get_report`. An Agent's one-piece answer (`view=full`) and its `decisions` still stop here, which `completeness` says; an export has no such page (#659).",
   },
   {
     id: "page.lateSessions",
@@ -247,9 +247,10 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     constant: "REPORT_IN_PROGRESS_LIMIT",
     limit: 20,
     signal: "legacy-flag",
-    resumable: false,
+    resumable: true,
     removedIn: "kept",
-    reason: "A sample of in-progress Sessions in a report; the exact total is returned next to it.",
+    reason:
+      "The first in-progress Sessions of a report, with the exact total next to them; the Web goes on from them by `GET /api/reports/lists/:list` (#659).",
   },
   {
     id: "sessions.searchRowBytes",

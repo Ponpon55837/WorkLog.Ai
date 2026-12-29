@@ -111,6 +111,7 @@ describe("keyset callers", () => {
         "PAGE_VERSIONS_BY_VERSION",
         "PRESENTATION_HISTORY_BY_REVISION",
         "PUT_AWAY",
+        "REPORT_LIST",
         "REPORT_REQUEST_SOURCES",
         "REVIEWED_KNOWLEDGE",
         "REVIEW_CONTEXT_ITEMS",

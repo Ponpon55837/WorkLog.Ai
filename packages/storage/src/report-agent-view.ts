@@ -10,7 +10,6 @@ import type {
   ReportPageFrame,
   ReportProjectSummary,
   ReportQueryArguments,
-  ReportQueryResult,
   ReportSource,
   ReportSourcePreview,
   ReportSourcesResult,
@@ -343,8 +342,6 @@ function blockOf(report: WorkReport): ReportBlock {
     sessions: _sessions,
     completedWork: _completed,
     evidence: _evidence,
-    evidencePageInfo: _page,
-    sessionTruncation: _legacy,
     ...block
   } = report;
   return block;
@@ -438,18 +435,6 @@ export function toAgentReport(input: ReportSourcesResult, maxCharacters: number)
   const completeness = combineCompleteness(input.completeness, [input.report.completeness]);
   const answer = { ...frame, ...page, completeness };
   return fitAnswer(answer, blockFields(answer));
-}
-
-/**
- * MCP view=full: the whole report in one answer, every evidence entry included, without `sessionTruncation` or the
- * Web's evidence page (`completeness` is the one place that says the period was cut; REST keeps both).
- */
-export function toFullReport(
-  input: ReportQueryResult,
-): Omit<WorkReport, "sessionTruncation" | "evidencePageInfo"> | Exclude<ReportQueryResult, WorkReport> {
-  if (input.outcome !== "report") return input;
-  const { sessionTruncation: _legacy, evidencePageInfo: _page, ...report } = input;
-  return report;
 }
 
 function agentRequest(request: ReportSynthesisRequest): AgentRequest {

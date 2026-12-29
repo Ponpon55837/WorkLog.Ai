@@ -27,7 +27,6 @@ function attachments(store: WorkIntelligenceStore, day: string, projectId?: stri
     language: "zh-TW",
     period: "day",
     date: day,
-    includeAllEvidence: true,
     ...(projectId ? { projectId } : {}),
   });
   if (report.outcome !== "report") throw new Error(report.outcome);
@@ -72,7 +71,7 @@ describe("a report attachment's identity", () => {
     const detail = store.getSessionDetail(sessionId);
     expect(detail?.evidence.map((item) => item.id).sort()).toEqual([...ids].sort());
     // Only an attachment has one: the other evidence of a report opens its Session.
-    const report = store.getReport({ language: "zh-TW", period: "day", date: "2030-01-10", includeAllEvidence: true });
+    const report = store.getReport({ language: "zh-TW", period: "day", date: "2030-01-10" });
     if (report.outcome !== "report") throw new Error(report.outcome);
     for (const item of report.evidence.filter((entry) => entry.kind !== "attached"))
       expect(item).not.toHaveProperty("evidenceId");

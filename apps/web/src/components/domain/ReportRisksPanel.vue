@@ -1,62 +1,44 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
-import { storeToRefs } from "pinia";
 import { PhCheck, PhXCircle } from "@phosphor-icons/vue";
-import type { SessionDecisionRecord, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportPage, SessionDecisionRecord, WorkSessionRecord } from "@work-intelligence/core";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiFlash from "../ui/UiFlash.vue";
+import ReportListFoot from "./ReportListFoot.vue";
 import UiStack from "../ui/UiStack.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
-import { useRowLimit } from "../../composables/useRowLimit";
-import { DECIDED_DECISION_LIMIT, useReportsStore } from "../../stores/reports";
+import type { ReportLists } from "../../composables/useReportLists";
+import { useReportsStore } from "../../stores/reports";
 import { formatDate, formatRelative } from "../../utils/format";
 import { reportReminder } from "../../utils/report-reminders";
-import { sessionVerificationVisual, verificationStatus } from "../../utils/status";
+import { sessionVerificationVisual } from "../../utils/status";
 import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
-const { report } = defineProps<{ report: WorkReport }>();
+const { report, lists } = defineProps<{
+  report: ReportPage;
+  lists: Pick<ReportLists, "unverified" | "pendingDecisions" | "decidedDecisions">;
+}>();
 const emit = defineEmits<{
   "open-report-session": [sessionId: string | undefined];
 }>();
 const reportsStore = useReportsStore();
-const { reportDecisionRecords } = storeToRefs(reportsStore);
-const { limit, more } = useRowLimit();
-
-const sessionsById = computed(() => new Map(report.sessions.map((session) => [session.id, session])));
 
 /** The period's Sessions that changed files and did not verify all of it. */
 const unverified = computed(() =>
-  report.sessions
-    .map((session) => ({ session, visual: sessionVerificationVisual(session) }))
-    .filter(
-      ({ session, visual }) => session.changedFiles.length > 0 && visual.label !== verificationStatus.passed.label,
-    ),
+  lists.unverified.items.map((session) => ({ session, visual: sessionVerificationVisual(session) })),
+);
+
+/** The report holds the newest ones; the list says all of them once it is read. */
+const pending = computed(() =>
+  lists.pendingDecisions.loaded ? lists.pendingDecisions.items : report.agentAutonomousDecisions.pendingItems,
 );
 
 /** The other risks: a verification one whose Sessions are all in the list above is left out. */
-const reminders = computed(() => {
-  const listed = new Set(unverified.value.map(({ session }) => session.id));
-  return report.risks
-    .filter(
-      ({ kind, sourceSessionCount, sourceSessionIds }) =>
-        kind !== "verification" ||
-        sourceSessionCount > sourceSessionIds.length ||
-        sourceSessionIds.some((id) => !listed.has(id)),
-    )
-    .map((risk) => reportReminder(risk, sessionsById.value));
-});
-
-/** The decisions of the period's work that no longer wait for the user. */
-const decided = computed(() =>
-  (reportDecisionRecords.value ?? []).filter(
-    (decision) => decision.reviewStatus !== "pending" && sessionsById.value.has(decision.sessionId),
-  ),
+const reminders = computed(() =>
+  report.risks.filter(({ kind, withoutFiles }) => kind !== "verification" || withoutFiles !== 0).map(reportReminder),
 );
-
-const truncated = computed(() => reportDecisionRecords.value?.length === DECIDED_DECISION_LIMIT);
 
 function missingText(session: WorkSessionRecord): string {
   const { verification } = session;
@@ -72,8 +54,8 @@ function originText({ origin }: SessionDecisionRecord): string {
   return t(origin === "agent_autonomous" ? "reports.originAgent" : "reports.originUnknown");
 }
 
-onMounted(() => reportsStore.setReportDecisionsActive(true));
-onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
+onMounted(() => reportsStore.setReportRisksActive(true));
+onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
 </script>
 
 <template>
@@ -85,9 +67,12 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
     aria-labelledby="report-tab-risks"
   >
     <p class="report-chapter__lead">{{ t("reports.risksAreListedNotJudged") }}</p>
-    <ReportSection v-if="unverified.length > 0" :title="t('reports.notFullyVerified')">
-      <div role="list" :aria-label="t('reports.notFullyVerified')">
-        <div v-for="{ session, visual } in unverified.slice(0, limit('unverified'))" :key="session.id" role="listitem">
+    <ReportSection
+      v-if="unverified.length > 0 || lists.unverified.hasMore || lists.unverified.error"
+      :title="t('reports.notFullyVerified')"
+    >
+      <div v-if="unverified.length > 0" role="list" :aria-label="t('reports.notFullyVerified')">
+        <div v-for="{ session, visual } in unverified" :key="session.id" role="listitem">
           <UiBoxRow clickable :title="session.title" @select="emit('open-report-session', session.id)">
             <template #leading>
               <span class="report-chapter__icon" role="img" :aria-label="visual.label" :title="visual.label">
@@ -98,29 +83,14 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
           </UiBoxRow>
         </div>
       </div>
-      <div v-if="unverified.length > limit('unverified')">
-        <UiButton size="sm" variant="invisible" @click="more('unverified')">
-          {{ t("reports.loadMoreRows", { count: unverified.length - limit("unverified") }) }}
-        </UiButton>
-      </div>
+      <ReportListFoot name="unverified" :list="lists.unverified" />
     </ReportSection>
     <ReportSection :title="t('reports.decisionsAwaitingYou')" data-testid="report-agent-autonomous-decisions">
-      <UiFlash
-        v-if="report.agentAutonomousDecisions.pending > report.agentAutonomousDecisions.pendingItems.length"
-        tone="attention"
-      >
-        {{
-          t("reports.showingTheLatestOfAwaiting", {
-            length: report.agentAutonomousDecisions.pendingItems.length,
-            pending: report.agentAutonomousDecisions.pending,
-          })
-        }}
-      </UiFlash>
-      <p v-if="report.agentAutonomousDecisions.pendingItems.length === 0" class="report-chapter__muted">
+      <p v-if="report.agentAutonomousDecisions.pending === 0" class="report-chapter__muted">
         {{ t("reports.nothingAwaiting") }}
       </p>
-      <div v-else role="list" :aria-label="t('reports.agentAutonomousDecisionsToConfirm')">
-        <div v-for="decision in report.agentAutonomousDecisions.pendingItems" :key="decision.id" role="listitem">
+      <div v-else-if="pending.length > 0" role="list" :aria-label="t('reports.agentAutonomousDecisionsToConfirm')">
+        <div v-for="decision in pending" :key="decision.id" role="listitem">
           <UiBoxRow clickable :title="decision.text" @select="emit('open-report-session', decision.sessionId)">
             <template #labels
               ><UiLabel tone="attention">{{ t("common.unconfirmed") }}</UiLabel></template
@@ -134,16 +104,14 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
           </UiBoxRow>
         </div>
       </div>
+      <ReportListFoot name="pendingDecisions" :list="lists.pendingDecisions" />
     </ReportSection>
     <ReportSection :title="t('reports.alreadyDecided')">
-      <p v-if="truncated" class="report-chapter__muted">
-        {{ t("reports.decidedTruncated", { limit: DECIDED_DECISION_LIMIT }) }}
-      </p>
-      <p v-if="reportDecisionRecords && decided.length === 0" class="report-chapter__muted">
+      <p v-if="lists.decidedDecisions.loaded && lists.decidedDecisions.total === 0" class="report-chapter__muted">
         {{ t("reports.nothingDecided") }}
       </p>
-      <div v-else-if="decided.length > 0" role="list" :aria-label="t('reports.decidedList')">
-        <div v-for="decision in decided.slice(0, limit('decided'))" :key="decision.id" role="listitem">
+      <div v-else-if="lists.decidedDecisions.items.length > 0" role="list" :aria-label="t('reports.decidedList')">
+        <div v-for="decision in lists.decidedDecisions.items" :key="decision.id" role="listitem">
           <UiBoxRow clickable :title="decision.text" @select="emit('open-report-session', decision.sessionId)">
             <template #leading>
               <span
@@ -160,17 +128,12 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
               </span>
             </template>
             <template #meta
-              >{{ originText(decision) }} ·
-              {{ t("reports.fromWork", { title: sessionsById.get(decision.sessionId)!.title }) }}</template
+              >{{ originText(decision) }} · {{ t("reports.fromWork", { title: decision.sessionTitle }) }}</template
             >
           </UiBoxRow>
         </div>
       </div>
-      <div v-if="decided.length > limit('decided')">
-        <UiButton size="sm" variant="invisible" @click="more('decided')">
-          {{ t("reports.loadMoreRows", { count: decided.length - limit("decided") }) }}
-        </UiButton>
-      </div>
+      <ReportListFoot name="decidedDecisions" :list="lists.decidedDecisions" />
       <UiDisclosure
         v-if="report.decisions.length > 0"
         plain
@@ -196,10 +159,10 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
       <div role="list" :aria-label="t('reports.reportRisksList')">
         <div v-for="reminder in reminders" :key="reminder.key" role="listitem">
           <UiBoxRow
-            :clickable="reminder.sessionIds.length > 0"
+            :clickable="reminder.sessionId !== undefined"
             :title="reminder.title"
             :meta="reminder.detail || undefined"
-            @select="emit('open-report-session', reminder.sessionIds[0])"
+            @select="emit('open-report-session', reminder.sessionId)"
           />
         </div>
       </div>

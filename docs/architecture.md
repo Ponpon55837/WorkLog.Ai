@@ -106,7 +106,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
 | `attention.list` | `attention-walk.ts` `ATTENTION_EXAMINE_LIMIT` | 5,000 | 精確 | 是 | 保留 |
-| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
+| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | completeness | 是 | 保留 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 精確 | 是 | 保留 |
 | `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |
 | `outstanding.changedFiles` | `applies-to-match.ts` `MAX_STORED_CHANGED_FILES_JSON_BYTES` | 1,200,602 | completeness | 否 | 保留 |
@@ -124,7 +124,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
 | `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 保留 |
 | `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | completeness | 是 | 保留 |
-| `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
+| `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 是 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
@@ -140,7 +140,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 
 沒有列入登錄表的上限有三類：
 
-- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/` 的 `not-read-window-constants.json`（前者）與 `query-contract-allowlist.json`（後者）標明；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
+- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`、`REPORT_SPANNING_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/not-read-window-constants.json` 標明；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
 - 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
 
 ### 讀取計量（meter）：三種形式

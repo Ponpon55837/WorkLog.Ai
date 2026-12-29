@@ -129,13 +129,11 @@ describe("custom-range reports", () => {
       throw new Error("Expected a current-period report");
     }
     expect(currentReport.sessions).toHaveLength(200);
-    expect(currentReport.sessionTruncation).toEqual({ currentPeriod: true });
     expect(currentReport.completeness).toEqual({
       state: "partial",
       reason: "scan_window",
       unresumable: { window: "report.sessions", examined: 200, limit: 200 },
     });
-    // The Agent view says it once, in completeness: no legacy flags beside it.
     const sources = store.getReportSources({
       language: "zh-TW",
       period: "day",
@@ -156,8 +154,6 @@ describe("custom-range reports", () => {
           ? currentReport.completeness.unresumable
           : {},
     });
-    expect(agent).not.toHaveProperty("sessionTruncation");
-    expect(agent).not.toHaveProperty("evidencePageInfo");
     expect(currentReport.totals).toMatchObject({ sessions: 201, verification: { passed: 201 } });
     expect(currentReport.comparison.sessions).toMatchObject({ current: 201, previous: 200, delta: 1 });
     expect(currentReport.projects).toMatchObject([{ projectName: "Apiary", sessionCount: 201 }]);
@@ -170,12 +166,11 @@ describe("custom-range reports", () => {
       to: "2030-01-02",
       format: "markdown",
     });
-    expect(markdown.outcome === "report_export" ? markdown.content : "").toContain("Session 清單只列出最新 200 筆");
+    expect(markdown.outcome === "report_export" && markdown.report.sessions).toHaveLength(201);
 
     const followingReport = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-03", to: "2030-01-03" });
     expect(followingReport).toMatchObject({
       outcome: "report",
-      sessionTruncation: { currentPeriod: false },
       completeness: { state: "complete" },
       comparison: { sessions: { current: 0, previous: 201 } },
     });

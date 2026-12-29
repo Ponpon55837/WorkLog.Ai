@@ -7,7 +7,6 @@ import {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
-  toFullReport,
 } from "../../packages/storage/src/report-agent-view.js";
 import { JANUARY, seedPeriod, type PeriodSeed } from "../helpers/report-period.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
@@ -101,7 +100,7 @@ describe("an Agent's report answers", () => {
     const seed = seedPeriod(f, total, { beside: 25 });
     expect({
       paged: digest(agentPages(f), seed),
-      full: digest(toFullReport(f.store.getReport({ ...JANUARY, includeAllEvidence: true })), seed),
+      full: digest(f.store.getReport(JANUARY), seed),
       context: digest(synthesisContext(f), seed),
     }).toEqual({ paged, full, context });
   });

@@ -234,7 +234,7 @@ describe("report counts beyond the 200-Session detail limit", () => {
     }
   });
 
-  it("states how many Sessions the Markdown export lists when the detail is cut off", () => {
+  it("lists every Session of the period in the Markdown export", () => {
     const { store, addProject, finalize } = setup();
     const { root } = addProject("Apiary");
     for (let index = 0; index < 201; index += 1) {
@@ -243,7 +243,12 @@ describe("report counts beyond the 200-Session detail limit", () => {
 
     const exported = store.exportReport({ language: "zh-TW", period: "day", date: "2030-01-02", format: "markdown" });
     const content = exported.outcome === "report_export" ? exported.content : "";
-    expect(content).toContain("Session 明細：顯示 200／共 201。");
+    expect(
+      content
+        .split("## 主要完成事項")[1]!
+        .split("\n## ")[0]!
+        .match(/^- \*\*/gm),
+    ).toHaveLength(201);
     expect(content).toContain("| 12:00–15:59 | 201 | 603 |");
   });
 });

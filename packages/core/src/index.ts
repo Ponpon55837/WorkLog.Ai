@@ -1,5 +1,6 @@
 import { requestStatuses } from "./request-statuses.js";
 import type { WorkReportProblem } from "./report-works.js";
+import type { AttentionCursorRefusal } from "./attention.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -1924,10 +1925,6 @@ export interface WorkReport {
   periodSummary: string;
   sourceSessionIds: string[];
   sessions: WorkSessionRecord[];
-  /** Legacy for the Web, derived from `completeness`. */
-  sessionTruncation: {
-    currentPeriod: boolean;
-  };
   /** Partial (window report.sessions) when the period has more Sessions than the listed newest 200. */
   completeness: ScanCompleteness;
   completedWork: WorkSessionRecord[];
@@ -1959,9 +1956,6 @@ export interface WorkReport {
   /** Start records (verification in_progress) of the period; they are not counted as completed work. */
   inProgress: ReportInProgressSessions;
   evidence: ReportEvidence[];
-  evidencePageInfo: PageInfo;
-  /** Only when the reader asked for it (the Web report page). */
-  knowledge?: ReportKnowledgeCounts;
 }
 
 export interface SkippedReportResult extends Refused {
@@ -1972,6 +1966,88 @@ export interface SkippedReportResult extends Refused {
 }
 
 export type ReportQueryResult = WorkReport | SkippedReportResult | CalendarRangeIssue;
+
+/** How many rows a list of a report has over the whole period, and where it is read on when more than the ones given. */
+export interface ReportListHead {
+  total: number;
+  /** For `GET /api/reports/lists/:list`. */
+  nextCursor?: string;
+}
+
+/** The lists whose first rows a report page holds itself. */
+export type ReportHeadList = "sessions" | "startedEarlier" | "continuedLater" | "updatedInPeriod" | "inProgress";
+
+export type ReportRiskCode = "not_supplied" | "not_run" | "failed" | "gaps" | "no_handoff" | "no_files";
+
+/** A risk of a report page: what the page needs to say it in its own words and to open the work behind it. */
+export interface ReportPageRisk extends Omit<ReportInsight, "sourceSessionIds"> {
+  code: ReportRiskCode | "hotspot";
+  /** The newest Session it holds for. */
+  newestSessionId?: string;
+  /** Not on a hotspot: how many of its Sessions changed no file, so the `unverified` list leaves them out. */
+  withoutFiles?: number;
+  /** Only on a hotspot: how many of its Sessions failed verification. */
+  failedCount?: number;
+}
+
+/**
+ * The report as the Web reads it: every number counts the whole period, and each list holds its first rows with its
+ * total and the cursor of the rest. The lists of `ReportListItems` that are not here are read on their own.
+ */
+export type ReportPage = Omit<WorkReport, "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks"> & {
+  projects: Array<Omit<ReportProjectSummary, "sourceSessionIds">>;
+  risks: ReportPageRisk[];
+  lists: Record<ReportHeadList, ReportListHead>;
+  /** The period's days with finished Sessions. */
+  days: TimelineDayTotal[];
+  /** Only when the reader asked for it. */
+  knowledge?: ReportKnowledgeCounts;
+};
+
+export type ReportPageResult = ReportPage | SkippedReportResult | CalendarRangeIssue;
+
+/** What a row of each list of a report is. */
+export interface ReportListItems {
+  sessions: WorkSessionRecord;
+  /** The Sessions that changed files and did not verify all of it. */
+  unverified: WorkSessionRecord;
+  startedEarlier: ReportSpanningSession;
+  continuedLater: ReportSpanningSession;
+  updatedInPeriod: ReportSpanningSession;
+  inProgress: ReportSpanningSession;
+  /** An Agent's decisions that wait for the user. */
+  pendingDecisions: SessionDecisionRecord;
+  /** Every other decision of the period's work. */
+  decidedDecisions: SessionDecisionRecord;
+  /** The Sessions that have evidence the filter keeps, each with that evidence. */
+  evidence: ReportSource;
+}
+
+export const REPORT_LISTS = [
+  "sessions",
+  "unverified",
+  "startedEarlier",
+  "continuedLater",
+  "updatedInPeriod",
+  "inProgress",
+  "pendingDecisions",
+  "decidedDecisions",
+  "evidence",
+] as const satisfies readonly (keyof ReportListItems)[];
+export type ReportListName = (typeof REPORT_LISTS)[number];
+
+/** One page of a list of a report, newest completion first. */
+export interface ReportListPage<Name extends ReportListName = ReportListName> {
+  outcome: "report_list";
+  list: Name;
+  items: ReportListItems[Name][];
+  /** On the first page: how many rows the whole period has; for `evidence`, the pieces of evidence. */
+  total?: number;
+  completeness: Completeness;
+}
+
+export type ReportListResult<Name extends ReportListName = ReportListName> =
+  ReportListPage<Name> | AttentionCursorRefusal | SkippedReportResult | CalendarRangeIssue;
 
 export interface ReportExport {
   outcome: "report_export";
@@ -2226,10 +2302,7 @@ export interface ReportSourcePreview {
 }
 
 /** The period's report without its source Sessions and their evidence, which a report read pages (`ReportSource`). */
-export type ReportBlock = Omit<
-  WorkReport,
-  "sourceSessionIds" | "sessions" | "completedWork" | "evidence" | "evidencePageInfo" | "sessionTruncation"
->;
+export type ReportBlock = Omit<WorkReport, "sourceSessionIds" | "sessions" | "completedWork" | "evidence">;
 
 /** A source Session of a report page with the evidence it carries: a page is cut between sources, never inside one. */
 export interface ReportSource {

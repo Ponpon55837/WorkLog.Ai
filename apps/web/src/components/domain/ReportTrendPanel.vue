@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { PhChartBar } from "@phosphor-icons/vue";
-import type { WorkReport } from "@work-intelligence/core";
+import type { ReportPage } from "@work-intelligence/core";
 import ActivityHeatmap from "./ActivityHeatmap.vue";
 import ReportStackBars from "./ReportStackBars.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
@@ -18,11 +18,11 @@ import { useActivityStore } from "../../stores/activity";
 import { useReportsStore } from "../../stores/reports";
 import { formatPeriodRange, formatReportTrendLabel, localDate } from "../../utils/format";
 import { verifyMarks } from "../../utils/verify-marks";
-import { sessionBars, type TrendBar } from "../../utils/report-trend";
+import { trendBars, type TrendBar } from "../../utils/report-trend";
 import ReportSection from "./ReportSection.vue";
 import { intlLocale, t } from "../../i18n";
 
-const { report } = defineProps<{ report: WorkReport }>();
+const { report } = defineProps<{ report: ReportPage }>();
 const emit = defineEmits<{ "open-day": [date: string]; "open-period": [range: { from: string; to: string }] }>();
 const reportsStore = useReportsStore();
 const { reportTrendBars } = storeToRefs(reportsStore);
@@ -43,13 +43,13 @@ const periods = computed(() =>
   })),
 );
 
-/** The shown period point by point; its stacks are known only while the report carries every Session. */
+/** The shown period point by point. */
 const points = computed(() => {
   const ranges = report.trends.map(({ date }) => ({
     from: date,
     to: report.trendGranularity === "month" ? monthEnd(date) : date,
   }));
-  const bars = report.sessionTruncation.currentPeriod ? [] : sessionBars(ranges, report.sessions, report.timezone);
+  const bars = trendBars(ranges, [], [report.days]);
   return report.trends.map((point, index) => ({
     ...point,
     name: formatReportTrendLabel(point.date, report.trendGranularity),

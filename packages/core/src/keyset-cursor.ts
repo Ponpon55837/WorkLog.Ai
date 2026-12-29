@@ -39,6 +39,8 @@ export const KEYSET_CURSOR_SHAPES = {
   cleanupLaterSessions: { name: "outstandingCleanup.laterSessions", version: 1, kinds: ["timestamp", "integer"] },
   auditHistory: { name: "knowledge.auditHistory", version: 3, kinds: ["timestamp", "integer", "integer"] },
   feedbackHistory: { name: "knowledge.feedbackHistory", version: 3, kinds: ["timestamp", "integer"] },
+  /** The key of `sessions.list`, then the data revision of the first page. */
+  reportLists: { name: "report.lists", version: 1, kinds: ["timestamp", "integer", "integer"] },
   pagesList: { name: "pages.list", version: 1, kinds: ["integer", "integer"] },
   pageVersions: { name: "page.versions", version: 3, kinds: ["integer", "integer"] },
   presentationHistory: { name: "report.presentationHistory", version: 1, kinds: ["integer"] },

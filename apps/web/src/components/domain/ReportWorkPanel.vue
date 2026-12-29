@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { ReportSpanningSession, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportPage, ReportSpanningSession, WorkSessionRecord } from "@work-intelligence/core";
 import SessionRow from "./SessionRow.vue";
-import UiButton from "../ui/UiButton.vue";
-import { useRowLimit } from "../../composables/useRowLimit";
+import ReportListFoot from "./ReportListFoot.vue";
+import type { ReportList, ReportLists } from "../../composables/useReportLists";
 import VerificationBreakdown from "./VerificationBreakdown.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
@@ -17,14 +17,17 @@ import { t } from "../../i18n";
 
 type SpanningListRow =
   | { kind: "group"; key: string; title: string }
-  | { kind: "session"; key: string; sessionId: string; title: string; meta: string };
+  | { kind: "session"; key: string; sessionId: string; title: string; meta: string }
+  | { kind: "more"; key: string; list: ReportList<ReportSpanningSession> };
 
-const { report } = defineProps<{ report: WorkReport }>();
+const { report, lists } = defineProps<{
+  report: ReportPage;
+  lists: Pick<ReportLists, "sessions" | "startedEarlier" | "continuedLater" | "updatedInPeriod" | "inProgress">;
+}>();
 const emit = defineEmits<{
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
   "open-report-session": [sessionId: string | undefined];
 }>();
-const { limit, more } = useRowLimit();
 
 const verificationCounts = computed(() => ({
   passed: report.totals.verification.passed,
@@ -35,13 +38,12 @@ const verificationCounts = computed(() => ({
   notSupplied: report.totals.verification.not_supplied,
 }));
 const spanningGroups = computed(() => {
-  const spanning = report.spanning;
   const project = (item: ReportSpanningSession) => (item.projectName ? `${item.projectName} · ` : "");
   return [
     {
       key: "startedEarlier",
       title: t("reports.startedEarlierCompletedInThis"),
-      items: spanning.startedEarlier,
+      list: lists.startedEarlier,
       meta: (item: ReportSpanningSession) =>
         t("reports.started", {
           project: project(item),
@@ -51,7 +53,7 @@ const spanningGroups = computed(() => {
     {
       key: "continuedLater",
       title: t("reports.startedInThisPeriodCompleted"),
-      items: spanning.continuedLater,
+      list: lists.continuedLater,
       meta: (item: ReportSpanningSession) =>
         t("reports.startedCompleted", {
           project: project(item),
@@ -62,7 +64,7 @@ const spanningGroups = computed(() => {
     {
       key: "updatedInPeriod",
       title: t("reports.completedEarlierChangedInThis"),
-      items: spanning.updatedInPeriod,
+      list: lists.updatedInPeriod,
       meta: (item: ReportSpanningSession) =>
         t("reports.completedUpdated", {
           project: project(item),
@@ -73,7 +75,7 @@ const spanningGroups = computed(() => {
     {
       key: "inProgress",
       title: t("reports.inProgressNotCounted"),
-      items: report.inProgress.sessions,
+      list: lists.inProgress,
       meta: (item: ReportSpanningSession) =>
         t("reports.started", {
           project: project(item),
@@ -85,9 +87,9 @@ const spanningGroups = computed(() => {
 const spanningRows = computed<SpanningListRow[]>(() => {
   const rows: SpanningListRow[] = [];
   for (const group of spanningGroups.value) {
-    if (group.items.length === 0) continue;
+    if (group.list.items.length === 0) continue;
     rows.push({ kind: "group", key: `${group.key}-heading`, title: group.title });
-    for (const item of group.items) {
+    for (const item of group.list.items) {
       rows.push({
         kind: "session",
         key: `${group.key}-${item.id}`,
@@ -96,6 +98,7 @@ const spanningRows = computed<SpanningListRow[]>(() => {
         meta: group.meta(item),
       });
     }
+    if (group.list.paged) rows.push({ kind: "more", key: group.key, list: group.list });
   }
   return rows;
 });
@@ -119,7 +122,7 @@ const completedGroups = computed(() => {
   ];
   const rank = (label: string) => (order.indexOf(label) + order.length + 1) % (order.length + 1);
   const groups = new Map<string, WorkSessionRecord[]>();
-  const labelled = report.sessions
+  const labelled = lists.sessions.items
     .map((session) => ({ session, label: sessionVerificationVisual(session).label }))
     .sort((left, right) => rank(left.label) - rank(right.label));
   for (const { session, label } of labelled) {
@@ -130,7 +133,7 @@ const completedGroups = computed(() => {
 });
 
 function openCompletedSession(session: WorkSessionRecord): void {
-  emit("open", session, report.sessions);
+  emit("open", session, lists.sessions.items);
 }
 </script>
 
@@ -147,21 +150,18 @@ function openCompletedSession(session: WorkSessionRecord): void {
     </p>
     <ReportSection v-for="group in completedGroups" :key="group.title" :title="group.title">
       <div role="list" :aria-label="t('reports.outcomesOfStatus', { status: group.title })">
-        <div v-for="session in group.sessions.slice(0, limit(group.title))" :key="session.id" role="listitem">
+        <div v-for="session in group.sessions" :key="session.id" role="listitem">
           <SessionRow :session="session" aside="work" @open="openCompletedSession" />
         </div>
       </div>
-      <div v-if="group.sessions.length > limit(group.title)">
-        <UiButton size="sm" variant="invisible" @click="more(group.title)">
-          {{ t("reports.loadMoreRows", { count: group.sessions.length - limit(group.title) }) }}
-        </UiButton>
-      </div>
     </ReportSection>
+    <ReportListFoot name="work" :list="lists.sessions" />
     <ReportSection :title="t('reports.crossPeriodWork')" data-testid="report-spanning">
       <p v-if="spanningRows.length === 0" class="report-chapter__muted">{{ t("reports.noSpanningWork") }}</p>
       <div v-else role="list" :aria-label="t('reports.crossPeriodWorkList')">
-        <div v-for="item in spanningRows.slice(0, limit('spanning'))" :key="item.key" role="listitem">
+        <div v-for="item in spanningRows" :key="item.key" role="listitem">
           <UiGroupLabel v-if="item.kind === 'group'">{{ item.title }}</UiGroupLabel>
+          <ReportListFoot v-else-if="item.kind === 'more'" :name="item.key" :list="item.list" />
           <UiBoxRow
             v-else
             clickable
@@ -170,11 +170,6 @@ function openCompletedSession(session: WorkSessionRecord): void {
             @select="emit('open-report-session', item.sessionId)"
           />
         </div>
-      </div>
-      <div v-if="spanningRows.length > limit('spanning')">
-        <UiButton size="sm" variant="invisible" @click="more('spanning')">
-          {{ t("reports.loadMoreRows", { count: spanningRows.length - limit("spanning") }) }}
-        </UiButton>
       </div>
       <p v-if="spanningRows.length > 0" class="report-chapter__muted">
         {{ t("reports.numbersCountOnlySessionsCompleted") }}

@@ -108,6 +108,7 @@ import type {
   GraphQueryResult,
   ActivityQuery,
   ActivityResult,
+  Hotspot,
   HotspotQuery,
   HotspotSessionsQuery,
   HotspotSessionsResult,
@@ -165,6 +166,9 @@ import type {
   ReportPeriod,
   ReportEvidenceKind,
   ReportInsight,
+  ReportListName,
+  ReportListResult,
+  ReportPageResult,
   ReportQueryResult,
   WorkReport,
   ReportPageFrame,
@@ -352,6 +356,7 @@ import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
+import { ReportListReader } from "./report-lists.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
@@ -884,6 +889,7 @@ export class WorkIntelligenceStore {
   private readonly handoffImportService = new HandoffImportService();
   private readonly projectDataTransfer: ProjectDataTransferService;
   private readonly reportReader: ReportReadService;
+  private readonly reportLists: ReportListReader;
   private readonly reportSynthesis: ReportSynthesisService;
   private readonly metadataBackfillService: MetadataBackfillService;
   private readonly contextRecallService: ContextRecallService;
@@ -1012,6 +1018,7 @@ export class WorkIntelligenceStore {
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
       listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
     });
+    this.reportLists = new ReportListReader(this.db, this.sessions);
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -1792,18 +1799,52 @@ export class WorkIntelligenceStore {
     return this.readReport(options).report;
   }
 
-  private readReport(options: ReportReadOptions): { report: ReportQueryResult; evidenceRows?: ReportEvidenceRows } {
+  /**
+   * The report as the Web reads it: its numbers cover the period, and its lists go on with `getReportList`.
+   * `knowledgeCounts`: also what the period did to Knowledge; only a reader that shows it pays for it.
+   */
+  public getReportPage({
+    knowledgeCounts,
+    ...options
+  }: ReportReadOptions & { knowledgeCounts?: boolean }): ReportPageResult {
+    this.hotspots.catchUp(this.readOnly);
     return runReadTransaction(this.db, () => {
-      const { report, range, risks = [], evidenceRows } = this.reportReader.readReport(options);
+      const { report, range, ...read } = this.readReport({ ...options, rows: "page" });
+      if (report.outcome !== "report") return report;
+      const scope = { range: range!, projectId: report.project?.id };
+      const page = this.reportLists.page(report, scope, read);
+      return knowledgeCounts
+        ? { ...page, knowledge: this.reportReader.knowledgeCounts(scope.range, scope.projectId) }
+        : page;
+    });
+  }
+
+  /** The rows of one list of a report after `cursor`, or its first ones with their total. */
+  public getReportList<Name extends ReportListName>(
+    list: Name,
+    options: Omit<ReportReadOptions, "language" | "rows"> & { cursor?: string },
+  ): ReportListResult<Name> {
+    return runReadTransaction(this.db, () => {
+      const scope = this.reportReader.reportScope(options);
+      if ("outcome" in scope) return scope;
+      const { cursor, evidenceKind, evidenceQuery } = options;
+      return this.reportLists.list(
+        list,
+        { range: scope.range, projectId: scope.project?.id },
+        { cursor, evidenceKind, evidenceQuery },
+      );
+    });
+  }
+
+  private readReport(
+    options: ReportReadOptions,
+  ): ReturnType<ReportReadService["readReport"]> & { hotspots?: readonly Hotspot[] } {
+    return runReadTransaction(this.db, () => {
+      const read = this.reportReader.readReport(options);
+      const { report, range, risks = [] } = read;
       if (report.outcome !== "report") return { report };
       const { language } = options;
-      const answer = this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
-      return {
-        report: options.knowledgeCounts
-          ? { ...answer, knowledge: this.reportReader.knowledgeCounts(range!, report.project?.id) }
-          : answer,
-        evidenceRows,
-      };
+      return { ...read, ...this.withHotspotRisks(reportInLanguage(report, risks, language), range, language) };
     });
   }
 
@@ -1812,8 +1853,12 @@ export class WorkIntelligenceStore {
    * caller's read transaction, after it tried to catch the path index up. While the index is not current the report says
    * so; unreadable, it adds no hotspot risk.
    */
-  private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
-    const hotspots = this.hotspots.hotspots(
+  private withHotspotRisks(
+    report: WorkReport,
+    range: HotspotOptions["range"],
+    language: DisplayLanguage,
+  ): { report: WorkReport; hotspots: readonly Hotspot[] } {
+    const { items, completeness } = this.hotspots.hotspots(
       {
         projectId: report.project?.id,
         range,
@@ -1824,25 +1869,25 @@ export class WorkIntelligenceStore {
       },
       new Map(report.projects.map((project) => [project.projectId, project.projectName])),
     );
-    const risks = hotspots.items
-      .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
-      .map((hotspot): ReportInsight => ({
-        kind: "hotspot",
-        ...REPORT_HOTSPOT_TEXT[language]({
-          path: hotspot.path,
-          sessions: hotspot.sessionCount,
-          failed: hotspot.failedCount,
-          notRun: hotspot.notRunCount,
-        }),
-        sourceSessionCount: hotspot.sessionCount,
-        sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
-      }));
+    const hotspots = items.filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS);
+    const risks = hotspots.map((hotspot): ReportInsight => ({
+      kind: "hotspot",
+      ...REPORT_HOTSPOT_TEXT[language]({
+        path: hotspot.path,
+        sessions: hotspot.sessionCount,
+        failed: hotspot.failedCount,
+        notRun: hotspot.notRunCount,
+      }),
+      sourceSessionCount: hotspot.sessionCount,
+      sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
+    }));
     return {
-      ...report,
-      completeness: combineCompleteness(report.completeness, [
-        hotspots.completeness as ScanCompleteness,
-      ]) as ScanCompleteness,
-      risks: [...report.risks, ...risks],
+      report: {
+        ...report,
+        completeness: combineCompleteness(report.completeness, [completeness as ScanCompleteness]) as ScanCompleteness,
+        risks: [...report.risks, ...risks],
+      },
+      hotspots,
     };
   }
 
@@ -1879,7 +1924,7 @@ export class WorkIntelligenceStore {
     if (options.cursor === undefined) {
       const period = this.reportReader.readReport(options);
       if (period.report.outcome !== "report") return period.report;
-      report = this.withHotspotRisks(period.report, period.range, "zh-TW");
+      ({ report } = this.withHotspotRisks(period.report, period.range, "zh-TW"));
       ({ evidenceRows } = period);
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
@@ -1941,12 +1986,10 @@ export class WorkIntelligenceStore {
     projectId?: string;
     timeZone?: string;
     format: ReportExportFormat;
-    evidencePage?: number;
-    evidencePageSize?: number;
     evidenceKind?: ReportEvidenceKind;
     evidenceQuery?: string;
   }): ReportExportResult {
-    return this.reportReader.exportReport(options);
+    return runReadTransaction(this.db, () => this.reportReader.exportReport(options));
   }
 
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {

@@ -237,8 +237,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
       // the question, said back: the kind of answer, the period and its days, the place of the page asked for
       [
         "fixed",
-        `.outcome .pageInfo.from .pageInfo.page .pageInfo.pageSize .report.evidencePageInfo.from
-         .report.evidencePageInfo.page .report.evidencePageInfo.pageSize .report.outcome .report.period
+        `.outcome .pageInfo.from .pageInfo.page .pageInfo.pageSize .report.outcome .report.period
          .report.previousRange.from .report.previousRange.to .report.project .report.range.from .report.range.to
          .report.timezone .report.trendGranularity .report.trends[].date`,
       ],
@@ -247,11 +246,10 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
       [
         "fixed",
         `.completeness.reason .completeness.state .pageInfo.hasNext .pageInfo.hasPrevious .pageInfo.to
-         .pageInfo.truncated .report.completeness.state .report.evidencePageInfo.hasNext
-         .report.evidencePageInfo.hasPrevious .report.evidencePageInfo.to .report.evidencePageInfo.truncated`,
+         .pageInfo.truncated .report.completeness.state`,
       ],
       // ⌈total / pageSize⌉: another only when total, which is not here, crosses a page
-      ["some", `.pageInfo.totalPages .report.evidencePageInfo.totalPages`],
+      ["some", `.pageInfo.totalPages`],
       // counts of Sessions by sessions.verification_json$.status: STATUSES by turns over a count that falls by two
       [
         "some",
@@ -282,7 +280,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .report.comparison.changedFiles.previous .report.comparison.events.direction
          .report.comparison.events.previous .report.comparison.sessions.direction
          .report.comparison.sessions.previous .report.decisions .report.inProgress.sessions
-         .report.inProgress.total .report.sessionTruncation.currentPeriod
+         .report.inProgress.total 
          .report.spanning.continuedLater .report.spanning.startedEarlier
          .report.spanning.updatedInPeriod .report.timeSlots .report.totals.changedFilesOversizedSessions
          .report.totals.verification.in_progress .report.totals.verification.not_supplied`,
@@ -647,6 +645,24 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     expect(atSomeVersion).toContainEqual(value);
   });
 
+  // The report the Web reads and exports, and a list of it. Its fields are not measured one by one, so this too holds the
+  // one-transaction half: the page is not made of a count, a list and a cursor of three versions.
+  it.each<[string, (store: WorkIntelligenceStore) => { outcome: string }]>([
+    ["getReportPage", (store) => store.getReportPage({ language: "zh-TW", ...month, knowledgeCounts: true })],
+    ["getReportList", (store) => store.getReportList("evidence", month)],
+    ["exportReport", (store) => store.exportReport({ language: "zh-TW", ...month, format: "json" })],
+  ])("%s", (_name, read) => {
+    const context = world();
+    const { value, steps } = withInterleavedCommits(context.db, context.commit, context.searchIndex, () =>
+      read(context.store),
+    );
+    expect(value.outcome).toMatch(/^report/);
+    const snapshot = steps.filter((step) => step.place === "snapshot");
+    expect(steps.filter((step) => step.place !== "sync" && step.place !== "snapshot")).toEqual([]);
+    expect(snapshot.length).toBeGreaterThan(1);
+    expect(new Set(snapshot.map((step) => step.version)).size).toBe(1);
+  });
+
   // Nothing is named that need not be: every entry of the three lists is something an answer above reads or holds.
   it("names no column, table or field that every answer varies", () => {
     if (finished < ANSWERS.length) return; // an answer above is red: what it reads and holds was not all seen
@@ -677,8 +693,11 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     // hotspot-projection.test.ts) and the report, whose hotspot read getReportSources' first page makes the same way.
     // Their snapshots are not tested here.
     const excluded = ["getSessionDetailForAgent", "getHotspots", "private readReport"];
-    // The first is tested on its own above; the second is what the lists read through.
-    const alone = ["getAdjacentSessions", "private readSessionList"];
+    // The first four are tested on their own above; the last is what the lists read through.
+    const alone = [
+      ...["getAdjacentSessions", "getReportPage", "getReportList", "exportReport"],
+      "private readSessionList",
+    ];
     expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...alone, ...excluded])].sort());
   });
 });
