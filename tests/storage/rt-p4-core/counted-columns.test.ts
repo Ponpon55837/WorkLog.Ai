@@ -104,7 +104,7 @@ describe("the drawings of a Session count as a change of the Session", () => {
       source: DIAGRAM(label),
     })),
   });
-  it.fails.each([
+  it.each([
     ["one drawn again", [["Valve", "Valve 2"]]],
     [
       "one more",

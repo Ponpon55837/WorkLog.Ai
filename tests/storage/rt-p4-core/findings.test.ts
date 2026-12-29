@@ -112,7 +112,7 @@ describe("H2: the diagrams of a Session whose text is the same", () => {
     const told = conflicts(bring(b, fileOf(a)));
     expect(row(b, "session_diagrams").title === "Valve 2" || told.includes("session_diagrams:both_changed")).toBe(true);
   });
-  it.fails("a second diagram A drew is not taken from both computers when B only wrote another title", () => {
+  it("a second diagram A drew is not taken from both computers when B only wrote another title", () => {
     const a = first("A", drawn("Valve"));
     const b = twin(a, "B");
     b.store.updateSessionTitle({ sessionId: sessionOf(b), title: "By B" });
@@ -120,7 +120,7 @@ describe("H2: the diagrams of a Session whose text is the same", () => {
     const told = [conflicts(bring(b, fileOf(a))), conflicts(bring(a, fileOf(b)))];
     expect([titles(a), titles(b), told]).not.toEqual([["Valve"], ["Valve"], [[], []]]);
   });
-  it.fails("a diagram A left out does not come back with an older file", () => {
+  it("a diagram A left out does not come back with an older file", () => {
     const a = first("A", drawn("Pump", "Valve"));
     const older = fileOf(a);
     finalize(a, drawn("Valve"));
@@ -130,7 +130,7 @@ describe("H2: the diagrams of a Session whose text is the same", () => {
 });
 
 describe("H2: a diagram left out on B", () => {
-  it.fails("and restored on A is not deleted here without a word", () => {
+  it("and restored on A is not deleted here without a word", () => {
     const drawn = (...titles: string[]) => ({
       verification: { status: "in_progress" },
       diagrams: titles.map((title) => ({ kind: "architecture", formatVersion: 1, title, source: DIAGRAM(title) })),
