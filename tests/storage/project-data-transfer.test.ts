@@ -1645,7 +1645,7 @@ describe("portable project data transfer", () => {
     const { id: arriving, idempotency_key: taken } = bundle.tables.sessions[1]!;
     expect(preview.conflicts.sessions).toBe(1);
     expect(preview.additions.sessions).toBe(1);
-    expect(preview.conflictDetails.map((item) => item.reason)).toContain("兩台電腦各自改過這筆資料，保留本機內容。");
+    expect(preview.conflictDetails.map((item) => item.category)).toContain("order_unknown");
     destination.importProjectData({ bundle });
     expect(destination.getSessionById(String(bundle.tables.sessions[0]?.id ?? ""))?.summary).toBe(
       "不同內容的既有 Session",

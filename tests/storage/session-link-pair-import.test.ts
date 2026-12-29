@@ -110,7 +110,7 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     ].map(([from, to]) => [from!, to!, to === a ? "file" : "local"] as const)) {
       const result = send(from, to);
       expect(result).toMatchObject({ changed: false, conflicts: { session_links: 1 } });
-      expect(result.conflictDetails).toMatchObject([{ table: "session_links", category: "both_changed", newer }]);
+      expect(result.conflictDetails).toMatchObject([{ table: "session_links", category: "order_unknown", newer }]);
     }
     expect([links(a), links(b)]).toEqual([onA, onB]);
 

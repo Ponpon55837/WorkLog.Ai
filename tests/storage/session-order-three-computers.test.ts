@@ -131,8 +131,8 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
 
     expect(told(take(c, a))).toEqual([]);
     for (let round = 0; round < 2; round += 1) {
-      expect(told(take(c, b))).toEqual([["sessions", "both_changed", expect.anything()]]);
-      expect(told(take(b, c))).toEqual([["sessions", "both_changed", expect.anything()]]);
+      expect(told(take(c, b))).toEqual([["sessions", "order_unknown", expect.anything()]]);
+      expect(told(take(b, c))).toEqual([["sessions", "order_unknown", expect.anything()]]);
     }
 
     expect([row(b, id).title, row(c, id).title]).toEqual(["Edited on B", "Title one"]);
@@ -152,7 +152,7 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     c.updateSessionSummary({ sessionId: id, idempotencyKey: "on-top", mode: "replace", summary: "Written on C." });
 
     expect(told(take(b, c))).toEqual([]);
-    expect(told(take(a, c))).toEqual([["sessions", "both_changed", "file"]]);
+    expect(told(take(a, c))).toEqual([["sessions", "order_unknown", "file"]]);
 
     for (const store of [b, c]) {
       expect(store.getSessionDetail(id)).toMatchObject({
@@ -175,17 +175,11 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     expect(row(b, id)).toEqual(before);
   });
 
-  it("takes an edit made after the first exchange that followed the upgrade, whatever its time", () => {
+  it("takes an edit made after the upgrade, whatever its time", () => {
     const fixture = computers();
     const { id, other, upgrade } = fixture;
     clock(9);
     const [a, b, c] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b"), upgrade(fixture.c, "c")];
-    // Each copy counts as changed once on its own computer until both computers said that they hold the same.
-    for (const [to, from] of [
-      [b, a],
-      [b, c],
-    ] as const)
-      expect(told(take(to, from))).toEqual([]);
     clock(2);
     title(b, id, "Edited on B");
     clock(6);
@@ -227,7 +221,7 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
       [a, b],
       [b, a],
     ] as const)
-      expect(told(take(to, from))).toEqual([["session_decisions", "both_changed", null]]);
+      expect(told(take(to, from))).toEqual([["session_decisions", "order_unknown", null]]);
 
     expect([decision(a), decision(b)]).toEqual(kept);
   });
@@ -279,13 +273,13 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
         [b, a],
       ] as const)
         expect(told(importThrough(path, to, exportOf(from), { strategy }))).toEqual([
-          ["sessions", "both_changed", expect.anything()],
+          ["sessions", "order_unknown", expect.anything()],
         ]);
     }
     expect([row(a, id).title, row(b, id).title]).toEqual(["Edited on A, upgraded", "Edited on B, not upgraded"]);
   });
 
-  it("lists an edit of this release against the copy a backup from before the upgrade puts back", () => {
+  it("takes an edit of this release over the copy a backup from before the upgrade puts back", () => {
     const fixture = computers();
     const { id, upgrade, saveAsOlder } = fixture;
     const { upgraded, restore } = saveAsOlder(fixture.a, "a");
@@ -298,9 +292,9 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     const a = restore(upgraded);
     expect(row(a, id)).toMatchObject({ title: "Title one", content_updated_at: null });
 
-    expect(told(take(b, a))).toEqual([["sessions", "both_changed", expect.anything()]]);
-    expect(told(take(a, b))).toEqual([["sessions", "both_changed", expect.anything()]]);
+    expect(told(take(b, a))).toEqual([]);
+    expect(told(take(a, b))).toEqual([]);
 
-    expect([row(a, id).title, row(b, id).title]).toEqual(["Title one", "Edited after the upgrade"]);
+    expect([row(a, id).title, row(b, id).title]).toEqual(["Edited after the upgrade", "Edited after the upgrade"]);
   });
 });

@@ -16,7 +16,7 @@ export const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優�
 /** Why neither of two copies is taken where nothing proves which one was made knowing the other. */
 export const UNPROVED_REASONS = {
   both_changed: "兩台電腦各自改過這筆資料，保留本機內容。",
-  order_unknown: "匯入檔沒有記下這筆資料的修改次數，看不出哪一邊較新，保留本機內容。",
+  order_unknown: "這筆資料在升級到 1.8.0 之前就不同，或是兩台各自建立的，沒有留下先後的依據，保留本機內容。",
 } as const;
 const REWRITTEN_REASON = "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。";
 

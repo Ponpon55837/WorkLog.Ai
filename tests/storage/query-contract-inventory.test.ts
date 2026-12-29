@@ -18,6 +18,7 @@ const allowlist = JSON.parse(
 /** Product reads of `session_links` go through query/link-candidates.ts; each other file is here for its own reason. */
 const SESSION_LINK_FILES = [
   "database-schema.ts", // index definitions
+  "first-versions.ts", // the columns of a first count
   "project-data-export-preview.ts", // counts the links an export leaves out
   "project-data-export-rows.ts", // the export copies the table
   "project-data-fields.ts", // classifies the table's columns

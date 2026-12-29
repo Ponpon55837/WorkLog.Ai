@@ -5,10 +5,10 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { TIME_COLUMN_LIST, VERSIONED_TABLES, type ProjectDataExport } from "../../packages/core/src/index.js";
-import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
+import { TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { columnsOf, exportOf17 } from "../helpers/export-of-17.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { copyOf17Database } from "../helpers/time-hash-fixture.js";
@@ -32,9 +32,6 @@ function open(path: string, backups: string): WorkIntelligenceStore {
   stores.push(store);
   return store;
 }
-
-const columnsOf = (db: DatabaseSync, table: string) =>
-  (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).map((column) => column.name);
 
 /** Runs `task` with the triggers of `db` off (some 1.7 tables are append-only). */
 function withoutTriggers(db: DatabaseSync, task: () => void): void {
@@ -61,40 +58,11 @@ function spellings(text: string): string[] {
   ];
 }
 
-/** The rows a 1.7 export of `db` holds: each exported column the schema has, by ID; format 1. */
-function exportOf17(db: DatabaseSync): ProjectDataExport {
-  const tables = Object.fromEntries(
-    Object.entries(projectDataExportTableColumns).map(([table, exported]) => {
-      const present = columnsOf(db, table);
-      const columns = exported.filter((column) => present.includes(column));
-      if (columns.length === 0) return [table, []];
-      const order = table === "outstanding_item_events" ? "created_at, id" : "id";
-      return [
-        table,
-        db
-          .prepare(`SELECT ${columns.join(", ")} FROM "${table}" ORDER BY ${order}`)
-          .all()
-          .map((row) => ({ ...row })),
-      ];
-    }),
-  );
-  return {
-    format: "work-intelligence-export",
-    formatVersion: 1,
-    schemaVersion: 46,
-    exportedAt: "2026-12-05T00:00:00.000Z",
-    scope: { type: "all" },
-    tables,
-  } as unknown as ProjectDataExport;
-}
-
 /** What the two databases may differ in by design: a new project starts paused; 1.7 exported no audit step number. */
 function comparable(bundle: ProjectDataExport): Rows {
   const tables = structuredClone(rowsOf(bundle));
   for (const project of tables.projects!) delete project.status;
   for (const audit of tables.knowledge_audit!) delete audit.sequence;
-  // Each database is the first to count the changes of a row, under its own code.
-  for (const table of VERSIONED_TABLES) for (const row of tables[table] ?? []) delete row.vv;
   // The version time of a Session: the upgrade keeps a content time that is not before `updated_at`, an import of an
   // older file takes none.
   for (const session of tables.sessions!) session.content_updated_at ??= session.updated_at;

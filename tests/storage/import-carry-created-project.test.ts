@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { withoutTableTriggers } from "../../packages/storage/src/table-triggers.js";
 import { IMPORT_PATHS, type ImportPath, importThrough } from "../helpers/import-paths.js";
 import { insertShared } from "../helpers/shared-request.js";
 import { buildProjections } from "../helpers/build-projections.js";
@@ -28,13 +29,6 @@ function open(): { store: WorkIntelligenceStore; db: DatabaseSync } {
   buildProjections(store);
   stores.push(store);
   return { store, db: (store as unknown as { db: DatabaseSync }).db };
-}
-
-function dropTriggers(db: DatabaseSync, table: string): void {
-  const triggers = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
-    .all(table) as Array<{ name: string }>;
-  for (const { name } of triggers) db.exec(`DROP TRIGGER "${name}"`);
 }
 
 /** A Session completed after the rule (04:00Z), touching its file: the rule has one more later Session. */
@@ -81,16 +75,15 @@ function file(offset: boolean, sibling = false): { bundle: ProjectDataExport; re
     changedFiles: ["src/synthetic.ts"],
   }) as { session: { id: string } };
   if (offset) {
-    dropTriggers(db, "knowledge");
-    dropTriggers(db, "sessions");
-    db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ? WHERE id = ?").run(
-      "2026-12-01T12:00:00+08:00",
-      "2026-12-01T12:00:00+08:00",
-      rule.knowledge.id,
+    withoutTableTriggers(db, "knowledge", () =>
+      db
+        .prepare("UPDATE knowledge SET created_at = ?, updated_at = ? WHERE id = ?")
+        .run("2026-12-01T12:00:00+08:00", "2026-12-01T12:00:00+08:00", rule.knowledge.id),
     );
-    db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(
-      "2026-12-01T13:00:00+08:00",
-      contradiction.session.id,
+    withoutTableTriggers(db, "sessions", () =>
+      db
+        .prepare("UPDATE sessions SET completed_at = ? WHERE id = ?")
+        .run("2026-12-01T13:00:00+08:00", contradiction.session.id),
     );
   }
   const review = store.requestAgentReview({ projectRoot: ROOT, idempotencyKey: "review" }) as {

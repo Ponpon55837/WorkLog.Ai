@@ -230,7 +230,7 @@ describe("a content time the old backfill took from a completion time after the 
 
     const { conflictDetails } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
 
-    expect(conflictDetails).toMatchObject([{ table: "sessions", id, category: "both_changed", newer: "file" }]);
+    expect(conflictDetails).toMatchObject([{ table: "sessions", id, category: "order_unknown", newer: "file" }]);
     expect(row(a, id).title).toBe("Title one");
   });
 });

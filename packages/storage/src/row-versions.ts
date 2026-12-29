@@ -7,7 +7,7 @@ import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
 const AUTHOR = "FROM change_revisions WHERE singleton = 1";
 const AUTHOR_PATH = `(SELECT '$."' || author || '"' ${AUTHOR})`;
 
-/** The vector of a row this database made or was the first to count (`version-vector.ts`). */
+/** The vector of a row this database made (`version-vector.ts`). */
 export const FIRST_VERSION_SQL = `(SELECT json_object(author, 1) ${AUTHOR})`;
 /** The row's vector with one more change made here. The authors stay in order, so that one vector has one text. */
 export const NEXT_VERSION_SQL = `CASE WHEN json_extract(vv, ${AUTHOR_PATH}) IS NULL
@@ -25,15 +25,6 @@ export function newVersionAuthor(): string {
 
 export function renewVersionAuthor(db: DatabaseSync): void {
   db.prepare("UPDATE change_revisions SET author = ? WHERE singleton = 1").run(newVersionAuthor());
-}
-
-/**
- * Counts every stored row as changed once here. Written so that nothing in it can abort (a value rather than a function
- * call, OR ROLLBACK for NOT NULL): SQLite then keeps no copy of the table in the temporary folder.
- */
-export function firstVersionsSql(db: DatabaseSync, table: VersionedTable): string {
-  const { first } = db.prepare(`SELECT ${FIRST_VERSION_SQL} AS first`).get() as { first: string };
-  return `UPDATE OR ROLLBACK ${table} SET vv = '${first}';`;
 }
 
 export function readVersionAuthor(db: DatabaseSync): string {

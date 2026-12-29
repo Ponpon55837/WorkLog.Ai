@@ -2,7 +2,8 @@ import type { ProjectDataTable } from "./index.js";
 
 /**
  * How many times each database has changed what a row says, by the database's author code: `{"<author>": n}`. A column of
- * the tables below, counted by their triggers. `{}` is a row whose changes were not counted: one of an older file.
+ * the tables below, counted by their triggers. A row from before changes were counted starts with one change by a code
+ * made from its content (`first-versions.ts`).
  */
 export const VERSION_COLUMN = "vv";
 
@@ -25,7 +26,7 @@ export const isVersionedTable = (table: string): table is VersionedTable =>
   (VERSIONED_TABLES as readonly string[]).includes(table);
 
 /** An author is 64 random bits in base64url; a count stays below 10^15, so adding to one is exact. */
-const VECTOR_TEXT = /^\{(?:"[\w-]{11}":[1-9]\d{0,14}(?:,(?!\})|(?=\})))*\}$/;
+const VECTOR_TEXT = /^\{(?:"[\w-]{11}":[1-9]\d{0,14}(?:,(?!\})|(?=\})))+\}$/;
 
 /** The counts of a stored vector; undefined for a text no database of ours writes, a repeated author included. */
 export function parseVersionVector(text: unknown): Map<string, number> | undefined {
@@ -50,17 +51,20 @@ export function countedVersion(version: string, author: string): string {
   return joinVersions(version, JSON.stringify({ [author]: count + 1 }));
 }
 
-/** `newer`: made knowing all of the other; `diverged`: each changed without the other; `unknown`: one was not counted. */
+/**
+ * `newer`: made knowing all of the other; `diverged`: each changed since one state both knew; `unknown`: no code says
+ * both knew one, as of two rows that differed before changes were counted.
+ */
 export type VersionStanding = "same" | "newer" | "older" | "diverged" | "unknown";
 
 /** Where a file's copy of a row stands against the one here. Nothing but the counts says it, no time does. */
 export function standingOf(file: string, here: string): VersionStanding {
   const [theirs, ours] = [parseVersionVector(file), parseVersionVector(here)];
-  if (!theirs?.size || !ours?.size) return "unknown";
+  if (!theirs || !ours) return "unknown";
   const exceeds = (left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>) =>
     [...left].some(([author, count]) => count > (right.get(author) ?? 0));
   const [fileSaysMore, hereSaysMore] = [exceeds(theirs, ours), exceeds(ours, theirs)];
-  if (fileSaysMore && hereSaysMore) return "diverged";
+  if (fileSaysMore && hereSaysMore) return [...theirs.keys()].some((code) => ours.has(code)) ? "diverged" : "unknown";
   if (fileSaysMore) return "newer";
   return hereSaysMore ? "older" : "same";
 }
