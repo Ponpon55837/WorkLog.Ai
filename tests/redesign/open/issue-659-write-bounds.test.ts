@@ -1,7 +1,7 @@
 // #659 mcp-a round 7 (invariants advice V3, V4, V5): an import's refusal bounds must be at least the largest value a
 // write can store, and three resource bounds are not: 2,000,000 characters per value (a metadata merge and a summary
 // append have no total), 200,000 rows in all, and 100 levels of JSON nesting. A product write can store what the
-// product's own export then cannot import. Known, and to close in phase 3 and before 1.8.0 (changed files and summaries
+// product's own export then cannot import. Known, and to close in phase 4 and before 1.8.0 (changed files and summaries
 // by the data structure that replaces the lists, the row count by the import plan's memory model, the depth by a bound
 // on the write). Target: what a write stores exports and imports again, on both import paths.
 // Written only against calls that exist on the base ref (3028c80a); synthetic data only.

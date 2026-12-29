@@ -10,8 +10,7 @@ export interface ReadBudget {
   readonly bytesFixed: number;
   /**
    * A page-number list's exact total: the statement, by its SQL, whose `COUNT(*)` is the list's `pageInfo.total`. Its
-   * aggregated rows grow with the matches until Phase 3 replaces it with a counter, and the scale bench's `aggregated`
-   * gate measures them; the budget holds the page and every other count the path runs (`budgetRows`).
+   * aggregated rows grow with the matches, by the steps scale-answer-costs.json gives each; the budget holds the page and every other count the path runs (`budgetRows`).
    */
   readonly exactTotal?: RegExp;
 }
