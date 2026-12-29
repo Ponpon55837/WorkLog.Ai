@@ -99,7 +99,7 @@ const WRITERS: Array<[name: string, counted: string, act: (pc: Pc) => unknown]> 
   ],
   [
     "a save of the work summary names another origin",
-    "session_decisions",
+    "sessions + session_decisions",
     (pc) =>
       done(
         pc.store.updateSessionWorkSummary({
@@ -111,7 +111,7 @@ const WRITERS: Array<[name: string, counted: string, act: (pc: Pc) => unknown]> 
   ],
   [
     "a finalize at the same times names another origin",
-    "session_decisions",
+    "sessions + session_decisions",
     (pc) => {
       const { started_at: startedAt, completed_at: completedAt } = session(pc);
       finalize(pc, {
@@ -186,14 +186,13 @@ describe("every writer of the decisions and the items of a Session", () => {
     const told = conflicts(bring(a, fileOf(b)));
     return { mine, told, now: part() };
   };
-  // The others count on the Session too, so B's list is a question there.
-  const alone = WRITERS.filter(([, counted]) => !counted.startsWith("sessions"));
-  const origin = ([name]: (typeof WRITERS)[number]) => name.endsWith("another origin");
-  it.each(alone.filter((writer) => !origin(writer)))("%s: stays where B leaves it out", (_name, counted, act) => {
+  const isAsked = ([, counted]: (typeof WRITERS)[number]) => counted.startsWith("sessions");
+  it.each(WRITERS.filter((writer) => !isAsked(writer)))("%s: stays where B leaves it out", (_name, counted, act) => {
     const { mine, now } = leftOut(counted, act);
     expect(now).toEqual(mine);
   });
-  it.fails.each(alone.filter(origin))("%s: stays, or A is told, where B leaves it out", (_name, counted, act) => {
+  // These count on the Session too, so B's list is a question there.
+  it.each(WRITERS.filter(isAsked))("%s: stays, or A is told, where B leaves it out", (_name, counted, act) => {
     const { mine, told, now } = leftOut(counted, act);
     expect(told.length > 0 || JSON.stringify(now) === JSON.stringify(mine)).toBe(true);
   });

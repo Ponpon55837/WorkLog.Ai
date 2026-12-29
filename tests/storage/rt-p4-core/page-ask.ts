@@ -14,9 +14,14 @@ export interface AskSetting {
   current: "last number" | "shown";
   /**
    * `held`: a history that holds the other wins, as decided. `not one gone past`: unless it shows a version that the
-   * other has too and shows no more; then it is a question.
+   * other has too and shows no more; then it is a question. `no such rule`: the four rules of 7ead6ff24. Two pages that
+   * show one text join, two in order show the latest, and the rest is a question, except that a file with nothing new
+   * leaves a text alone that it does not have. "Does not have" is of the version, not of its words: `… by its words` is
+   * the mistake.
    */
-  contains: "held" | "not one gone past";
+  contains: "held" | "not one gone past" | "no such rule" | "no such rule, by its words";
+  /** A computer may also save again the first text its history has, as a person who takes back a later one does. */
+  restores?: boolean;
   /** Which of two versions of one time has the greater ID. */
   laterIdLast: boolean;
 }
@@ -24,11 +29,13 @@ export const FINDS = [
   /** A text saved over by one of the versions there is chosen, though the computer or the file showed a right one. */
   "held: a right text is lost",
   "both in order: a right text is lost",
-  /** The same where neither side showed a right text any more: 1.7 had lost it before. */
-  "wrong on both sides before",
+  /** The same where a side showed a text its own history has saved over, as its last by time: no file tells of it. */
+  "lost at 1.7 before, and nothing tells",
   /** Asked though every version is dated after all that it was saved over. */
   "asked, no time went back",
   "asked",
+  /** The answer was saved, and the same file asks again or changes the page. */
+  "asked again after the answer",
   "one history, two texts",
 ] as const;
 export type Find = (typeof FINDS)[number];
@@ -36,6 +43,8 @@ export type Finds = Record<Find, { count: number; shortest: string; steps: numbe
 
 interface Version {
   at: number;
+  /** What it says: the ID of the first version that said it. */
+  text: number;
   /** The versions read before it was saved: bits. */
   over: number;
 }
@@ -45,17 +54,26 @@ interface Computer {
   order: readonly number[];
   shown: number;
 }
-type Step = { kind: "save" | "back"; at: number; from?: undefined } | { kind: "import"; from: number; at: number };
+type Step =
+  { kind: "save" | "back" | "restore"; at: number; from?: undefined } | { kind: "import"; from: number; at: number };
 
 const NAMES = "ABCD";
-const WORDS = { save: "存", back: "時鐘倒退" };
+const WORDS = { save: "存", back: "時鐘倒退", restore: "存回第一版的字" };
 const has = (set: number, id: number) => (set & (1 << id)) !== 0;
 
-export function walkPageAsk({ computers, steps: [before, after], current, contains, laterIdLast }: AskSetting): Finds {
+export function walkPageAsk({
+  computers,
+  steps: [before, after],
+  current,
+  contains,
+  laterIdLast,
+  restores,
+}: AskSetting): Finds {
   const all = Array.from({ length: computers }, (_, at) => at);
   const steps: Step[] = [
     ...all.map((at) => ({ kind: "save" as const, at })),
     { kind: "back", at: 0 },
+    ...(restores ? all.map((at) => ({ kind: "restore" as const, at })) : []),
     ...all.flatMap((from) => all.filter((at) => at !== from).map((at) => ({ kind: "import" as const, from, at }))),
   ];
   const versions: Version[] = [];
@@ -71,15 +89,19 @@ export function walkPageAsk({ computers, steps: [before, after], current, contai
   const byTime = (left: number, right: number) =>
     versions[left]!.at - versions[right]!.at || (laterIdLast ? left - right : right - left);
   const lastOf = (order: readonly number[]) => [...order].sort(byTime).at(-1)!;
-  const currentOf = (page: Computer) => (current === "shown" ? page.shown : page.order.at(-1)!);
+  const textOf = (id: number) => (id < 0 ? -1 : versions[id]!.text);
+  /** A page has no more than its text, so of the versions that say it the latest stands for it. */
+  const currentOf = (page: Computer) =>
+    current === "shown" ? lastOf(page.order.filter((id) => textOf(id) === textOf(page.shown))) : page.order.at(-1)!;
   const inOrder = (page: Computer) => currentOf(page) === lastOf(page.order);
-  const savedOver = (order: readonly number[], id: number) => order.some((other) => has(versions[other]!.over, id));
+  const savedOver = (order: readonly number[], id: number) =>
+    order.every((one) => textOf(one) !== textOf(id) || order.some((other) => has(versions[other]!.over, one)));
 
-  function saved(page: Computer, order: readonly number[], over: number): Computer {
+  function saved(page: Computer, order: readonly number[], over: number, text?: number): Computer {
     const latest = Math.max(-Infinity, ...order.map((id) => versions[id]!.at));
     const now = path.length + page.clock;
-    versions.push({ at: page.released ? now : Math.max(now, latest + 1), over });
-    const id = versions.length - 1;
+    const id = versions.length;
+    versions.push({ at: page.released ? now : Math.max(now, latest + 1), over, text: text ?? id });
     return { ...page, order: [...order, id], shown: id };
   }
   const readOf = ({ shown }: Computer) => (shown < 0 ? 0 : versions[shown]!.over | (1 << shown));
@@ -97,36 +119,63 @@ export function walkPageAsk({ computers, steps: [before, after], current, contai
     return { ...here, order, shown: added.includes(last) ? file.shown : here.shown };
   }
 
-  function ask(here: Computer, file: Computer): Computer {
+  function ask(here: Computer, file: Computer): Computer[] {
     const union = [...here.order, ...file.order.filter((id) => !here.order.includes(id))];
     note("asked");
     const wentBack = union.some((id) =>
       union.some((other) => has(versions[id]!.over, other) && byTime(id, other) <= 0),
     );
     if (!wentBack) note("asked, no time went back");
-    // The answer is a version of its own over all that both had.
-    return saved(here, union.sort(byTime), readOf(here) | readOf(file));
+    // The answer is a version of its own over all that both had, with the text of one of them.
+    const order = union.sort(byTime);
+    return [here, file].map(({ shown }) => {
+      const answered = saved(here, order, readOf(here) | readOf(file), textOf(shown));
+      const next = decided(answered, file);
+      if (!next || next.shown !== answered.shown) note("asked again after the answer");
+      return answered;
+    });
   }
 
-  function taken(here: Computer, file: Computer): Computer {
+  /** The page as an import leaves it, or nothing where a person is asked. */
+  function decided(here: Computer, file: Computer): Computer | undefined {
     const more = file.order.some((id) => !here.order.includes(id));
     const less = here.order.some((id) => !file.order.includes(id));
-    if (!more && !less) return here.shown === file.shown ? here : ask(here, file);
-    const settle = (next: Computer, kind: Find): Computer => {
-      if (!savedOver(next.order, next.shown)) return next;
-      const right = [here, file].some(({ shown }) => shown >= 0 && !savedOver(next.order, shown));
-      note(right ? kind : "wrong on both sides before");
-      return next;
-    };
+    const union = () => [...new Set([...here.order, ...file.order])].sort(byTime);
+    const alike = textOf(here.shown) === textOf(file.shown);
+    if (contains.startsWith("no such rule")) {
+      if (alike) return more ? { ...here, order: union() } : here;
+      if (here.order.length === 0) return { ...here, order: file.order, shown: file.shown };
+      const itHas =
+        contains === "no such rule"
+          ? file.order.includes(currentOf(here))
+          : file.order.some((id) => textOf(id) === textOf(here.shown));
+      if (!inOrder(here) || !inOrder(file)) return !more && !itHas ? here : undefined;
+      return more ? { ...here, order: union(), shown: lastOf(union()) } : here;
+    }
+    if (!more && !less) return alike ? here : undefined;
     if (!more || !less) {
       const [large, small] = more ? [file, here] : [here, file];
       const past = small.shown >= 0 && large.shown !== small.shown && small.order.includes(large.shown);
-      if (contains === "not one gone past" && past) return ask(here, file);
-      return settle(more ? { ...here, order: file.order, shown: file.shown } : here, FINDS[0]);
+      if (contains === "not one gone past" && past) return undefined;
+      return more ? { ...here, order: file.order, shown: file.shown } : here;
     }
-    if (!inOrder(here) || !inOrder(file)) return ask(here, file);
-    const order = [...new Set([...here.order, ...file.order])].sort(byTime);
-    return settle({ ...here, order, shown: order.at(-1)! }, FINDS[1]);
+    return inOrder(here) && inOrder(file) ? { ...here, order: union(), shown: lastOf(union()) } : undefined;
+  }
+
+  function taken(here: Computer, file: Computer): Computer[] {
+    const next = decided(here, file);
+    if (!next) return ask(here, file);
+    if (savedOver(next.order, next.shown)) {
+      const sides = [here, file].filter(({ shown }) => shown >= 0);
+      const past = sides.some((side) => savedOver(side.order, side.shown) && inOrder(side));
+      const right = sides.some(({ shown }) => !savedOver(next.order, shown));
+      if (past || !right) note(FINDS[2]);
+      else {
+        const holds = [here, file].some((side) => side.order.length === next.order.length);
+        note(holds ? FINDS[0] : FINDS[1]);
+      }
+    }
+    return [next];
   }
 
   function walk(state: readonly Computer[]): void {
@@ -141,22 +190,29 @@ export function walkPageAsk({ computers, steps: [before, after], current, contai
       path.push(
         step.from !== undefined ? `${NAMES[step.from]}→${NAMES[step.at]}` : `${NAMES[step.at]} ${WORDS[step.kind]}`,
       );
-      let next = page;
-      if (step.kind === "save") next = saved(page, page.order, readOf(page));
-      else if (step.kind === "back") next = page.clock < -50 ? page : { ...page, clock: page.clock - 100 };
+      let ends: readonly Computer[] = [page];
+      if (step.kind === "save") ends = [saved(page, page.order, readOf(page))];
+      else if (step.kind === "restore") {
+        const first = page.order.find((id) => !versions[id]!.over);
+        if (first !== undefined && textOf(first) !== textOf(page.shown))
+          ends = [saved(page, page.order, readOf(page), textOf(first))];
+      } else if (step.kind === "back") ends = page.clock < -50 ? [] : [{ ...page, clock: page.clock - 100 }];
       else if (step.from !== undefined) {
         const file = state[step.from]!;
-        if (file.order.length > 0) next = page.released ? takenByReleased(page, file) : taken(page, file);
+        if (file.order.length > 0) ends = page.released ? [takenByReleased(page, file)] : taken(page, file);
       }
-      if (next !== page) {
+      for (const next of ends) {
+        if (next === page) continue;
         const then = state.map((old, at) => (at === step.at ? next : old));
         if (step.kind === "import" && !next.released)
           for (const other of then)
             if (
               !other.released &&
-              other.shown !== next.shown &&
+              textOf(other.shown) !== textOf(next.shown) &&
               other.order.length === next.order.length &&
-              other.order.every((id) => next.order.includes(id))
+              other.order.every((id) => next.order.includes(id)) &&
+              // Where 1.7 left two texts, the two are asked when they meet.
+              decided(next, other)
             )
               note("one history, two texts");
         walk(then);

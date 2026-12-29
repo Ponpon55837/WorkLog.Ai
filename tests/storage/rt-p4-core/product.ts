@@ -15,6 +15,8 @@ import { bringCopy, spell, union, type Answer, type Copy, type Letter } from "./
 interface Subject {
   /** What the row says, as one text. */
   says: string;
+  /** Where a disagreement is listed, if not on the row: the diagrams of a finalize are one question on the Session. */
+  asked?: VersionedTable;
   edit: (pc: Pc, project: Project, k: number, now: string) => void;
 }
 interface Project {
@@ -101,6 +103,7 @@ export const SUBJECTS: Record<string, Subject & { table: VersionedTable }> = {
   },
   diagrams: {
     table: "session_diagrams",
+    asked: "sessions",
     says: "json_array(t.voided_at IS NULL, t.void_reason)",
     edit: (pc, p, k, now) =>
       void need(
@@ -242,7 +245,7 @@ export interface Walk {
 
 export function walk(name: string, all: readonly Letter[][], computers: number, streamed = false): Walk {
   const subject = SUBJECTS[name]!;
-  const { table } = subject;
+  const { table, asked = table } = subject;
   const read = (pc: Pc) =>
     new Map(
       (
@@ -352,14 +355,14 @@ export function walk(name: string, all: readonly Letter[][], computers: number, 
       }
       const listed: Record<string, number> = {};
       for (const g of result.conflictGroups)
-        if (g.table === table) listed[g.category] = (listed[g.category] ?? 0) + g.count;
+        if (g.table === asked) listed[g.category] = (listed[g.category] ?? 0) + g.count;
       if (JSON.stringify(Object.entries(listed).sort()) !== JSON.stringify(Object.entries(expected).sort()))
         out.wrong.push(`第 ${step + 1} 步列出 ${JSON.stringify(listed)}，應為 ${JSON.stringify(expected)}`);
       if ((result.updates[table] ?? 0) < taken)
         out.wrong.push(`第 ${step + 1} 步說更新 ${result.updates[table]} 筆，實際取代 ${taken} 筆`);
       // A page that conflicts names the versions it holds back too.
       const others = result.conflictGroups
-        .filter((g) => g.table !== table && !(table === "knowledge_pages" && g.table === "knowledge_page_versions"))
+        .filter((g) => g.table !== asked && !(table === "knowledge_pages" && g.table === "knowledge_page_versions"))
         .map((g) => `${g.table}:${g.category}`);
       if (others.length > 0) out.wrong.push(`第 ${step + 1} 步另外列出 ${[...new Set(others)]}`);
       const again = pc.store.importProjectData(streamed ? importInputThrough("stream", file, { strategy }) : input);
