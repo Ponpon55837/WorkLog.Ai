@@ -1,5 +1,4 @@
-// Red team of 64963b115: the first version code across an upgrade, a mask, a return to an earlier text and a pair link.
-// `it.fails` holds a finding: it passes while the product is wrong, and goes red when it is fixed.
+// Red team of 64963b115: the first version code across an upgrade, a mask, a return to an earlier text and a pair link. All hold since.
 import { afterAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
 import { firstVersion } from "../../../packages/storage/src/first-versions.js";
@@ -84,7 +83,7 @@ describe("one content with two first codes", () => {
     return { a: upgraded(a), b: upgraded(b), c: upgraded(c) };
   }
 
-  it.fails("M: a change on B is known to follow A's copy after both took the other's file", () => {
+  it("M: a change on B is known to follow A's copy after both took the other's file", () => {
     const { a, b } = three();
     const [ofA, ofB] = [fileOf(a), fileOf(b)];
     expect([bring(a, ofB), bring(b, ofA)].flatMap(conflicts)).toEqual([]);
@@ -93,14 +92,14 @@ describe("one content with two first codes", () => {
     expect(conflicts(bring(a, fileOf(b)))).toEqual([]);
   });
 
-  it.fails("M: a change on A is known to follow the copy of C, which nobody touched", () => {
+  it("M: a change on A is known to follow the copy of C, which nobody touched", () => {
     const { a, b, c } = three();
     expect(conflicts(bring(a, fileOf(b)))).toEqual([]);
     setVoid(a, true);
     expect(conflicts(bring(c, fileOf(a)))).toEqual([]);
   });
 
-  it.fails("M: removing a link is known to follow the link both computers made of the pair", () => {
+  it("M: removing a link is known to follow the link both computers made of the pair", () => {
     const one = first("A");
     const other = twin(one, "B");
     link(one, true);
@@ -127,7 +126,7 @@ describe("a masked row keeps no code made from the text it had", () => {
     return { a, b };
   }
 
-  it.fails.each([
+  it.each([
     ["a record", "knowledge", "title = 'K 0'"],
     ["a diagram", "session_diagrams", "1"],
     ["the Session of the diagram", "sessions", MAIN],
@@ -139,7 +138,7 @@ describe("a masked row keeps no code made from the text it had", () => {
     expect(codeOf(b, table, where)).not.toContain(ofFile);
   });
 
-  it.fails("M: a Session whose own words a person hid", () => {
+  it("M: a Session whose own words a person hid", () => {
     const a = upgraded(first("A"));
     const { id } = row(a, "sessions", MAIN);
     const summary = "A <private>fictional</private> summary.";
@@ -166,7 +165,7 @@ describe("a row changed back in 1.7 to what it said", () => {
       .run(JSON.stringify(Object.fromEntries([...codes, "CCCCCCCCCCC"].sort().map((code) => [code, 1]))));
   const firstCode = (pc: Pc, table: string, where: string) => Object.keys(JSON.parse(codeOf(pc, table, where)))[0]!;
 
-  it.fails("H: is told on its own computer before the other's earlier choice replaces it", () => {
+  it("H: is told on its own computer before the other's earlier choice replaces it", () => {
     const maker = first("B");
     const sessionId = String(row(maker, "sessions", MAIN).id);
     const start = uncounted(maker);
@@ -196,25 +195,25 @@ describe("a row changed back in 1.7 to what it said", () => {
   const [ONE, TWO, OWN] = ["~AAAAAAAAAAA", "~BBBBBBBBBBB", "CCCCCCCCCCC"];
   const rules = { masked: false, strategy: "newer-wins" } as const;
 
-  it.fails("H: is told where the row here was changed once more after it", () => {
+  it("H: is told where the row here was changed once more after it", () => {
     const codeAt = (day: number, title: string) =>
       Object.keys(JSON.parse(firstVersion("sessions", dated(day, title, []))) as object)[0]!;
     const back = dated(3, "First", [codeAt(3, "First")]);
     const here = dated(5, "Between, longer", [OWN, codeAt(1, "First"), codeAt(2, "Between")]);
-    expect(verdictOf("sessions", back, here, rules)).toMatchObject({ category: "order_unknown" });
+    expect(verdictOf(back, here, rules)).toMatchObject({ category: "order_unknown" });
   });
 
-  it.fails.each(["evidence", "knowledge"] as const)(
+  it.each(["evidence", "knowledge"] as const)(
     "M: a kept row is not asked about again by the file it was kept against (%s, whose code has the time)",
-    (table) => {
+    (_table) => {
       const [file, here] = [dated(3, "Theirs", [TWO]), dated(2, "Kept", [OWN, ONE, TWO])];
-      expect(verdictOf(table, file, here, rules)).toEqual({ take: false });
+      expect(verdictOf(file, here, rules)).toEqual({ take: false });
     },
   );
 });
 
 describe("a decision whose origin differed before the upgrade", () => {
-  it.fails("H: is told, or stays, where the other computer then leaves the decision out", () => {
+  it("H: is told, or stays, where the other computer then leaves the decision out", () => {
     const decide = (pc: Pc, decisions: ReadonlyArray<{ text: string; origin: string }>) =>
       finalize(pc, {
         ...OPEN,

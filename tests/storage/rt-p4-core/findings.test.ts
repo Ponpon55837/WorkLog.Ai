@@ -161,7 +161,7 @@ describe("M1: rows alike before the upgrade", () => {
 });
 
 describe("M2: a row masked as it was added", () => {
-  it.fails("is not told as changed on both computers when only A edited it", () => {
+  it("is not told as changed on both computers when only A edited it", () => {
     const a = first();
     const file = fileOf(a);
     file.tables.knowledge![0]!.body = SECRET;

@@ -1,6 +1,4 @@
 import {
-  isFirstCode,
-  parseVersionVector,
   standingOf,
   VERSION_COLUMN,
   type ProjectDataImportConflictCategory,
@@ -9,7 +7,6 @@ import {
   type VersionedTable,
 } from "@work-intelligence/core";
 import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
-import { versionRank } from "./version-rank.js";
 
 /** What an import does with a row that both sides hold with another content. */
 export type RowVerdict =
@@ -21,11 +18,6 @@ export const UNPROVED_REASONS = {
   both_changed: "兩台電腦各自改過這筆資料，保留本機內容。",
   order_unknown: "這筆資料在升級到 1.8.0 之前就不同，或是兩台各自建立的，沒有留下先後的依據，保留本機內容。",
 } as const;
-const ORDER_UNKNOWN: RowVerdict = {
-  take: false,
-  category: "order_unknown",
-  reason: UNPROVED_REASONS.order_unknown,
-};
 const REWRITTEN_REASON = "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。";
 
 /** Categories in which both copies stay readable: nothing that belongs to the row is refused for it. */
@@ -101,37 +93,22 @@ export function joinedAlike(table: VersionedTable, here: ProjectDataRow, file: P
 }
 
 /**
- * Whether the file's copy, whose changes were never counted, may be one changed back to what it said earlier: this
- * side has seen two such versions, and the file's was dated after the row here. The code of the earlier one is then no
- * proof that this side knows the last change. A time decides nothing here, it only makes a question.
- */
-function wentBack(table: VersionedTable, file: ProjectDataRow, here: ProjectDataRow): boolean {
-  const [theirs, ours] = [file, here].map((row) => [...(parseVersionVector(row.vv)?.keys() ?? [])]);
-  return (
-    theirs!.every(isFirstCode) &&
-    ours!.filter(isFirstCode).length > 1 &&
-    (versionRank(table, file) ?? 0) > (versionRank(table, here) ?? 0)
-  );
-}
-
-/**
  * Two copies with another content: only the one made knowing the other replaces it. `masked` is a copy the rules here
  * changed on reading, so what would be stored is no computer's version of the row.
  */
 export function verdictOf(
-  table: VersionedTable,
   file: ProjectDataRow,
   here: ProjectDataRow,
   { masked, strategy }: { masked: boolean; strategy: ProjectDataImportStrategy },
 ): RowVerdict {
   switch (standingOf(String(file.vv ?? ""), String(here.vv ?? ""))) {
     case "older":
-      return wentBack(table, file, here) ? ORDER_UNKNOWN : { take: false };
+      return { take: false };
     case "newer":
       if (strategy !== "newer-wins") return { take: false, category: "newer_content", reason: NEWER_CONTENT_REASON };
       return masked ? { take: false, category: "blocked", reason: REWRITTEN_REASON } : { take: true };
     case "unknown":
-      return ORDER_UNKNOWN;
+      return { take: false, category: "order_unknown", reason: UNPROVED_REASONS.order_unknown };
     default:
       return { take: false, category: "both_changed", reason: UNPROVED_REASONS.both_changed };
   }

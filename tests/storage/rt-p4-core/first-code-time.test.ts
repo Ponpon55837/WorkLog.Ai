@@ -1,5 +1,4 @@
 // Red team of the rules decided in df4423d34: every first code has the time in it, and no time is compared.
-// `it.fails` holds a finding: it passes while the product is wrong, and goes red when it is fixed.
 import { afterAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
@@ -70,7 +69,7 @@ describe("a file whose row is masked here", () => {
 });
 
 describe("a row the upgrade itself changes", () => {
-  it.fails("M: superseded Knowledge that 1.7 left active is one row in the file and after the upgrade", () => {
+  it("M: superseded Knowledge that 1.7 left active is one row in the file and after the upgrade", () => {
     const a = first("A");
     const old = String(row(a, "knowledge").id);
     a.store.recordKnowledge({

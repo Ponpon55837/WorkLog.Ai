@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, VERSION_COLUMN, type ProjectDataRow } from "@work-intelligence/core";
-import { countContentChanged, finalizeDrawings } from "./finalize-drawings.js";
+import { countContentChanged } from "./finalize-drawings.js";
+import { storedSessionParts } from "./session-content.js";
 import { SESSION_UNCOMPARED_COLUMNS, versionRank } from "./version-rank.js";
 
 /** What another computer compares of a Session: every exported column less its versions and what no import compares. */
@@ -23,30 +24,13 @@ export class SessionContentTimeError extends Error {
   }
 }
 
-/** What decision rows add to a Session's content: which row, where, its words, its source and whether it left the list. */
-function decisionContent(rows: readonly ProjectDataRow[]): string {
-  return JSON.stringify(
-    rows
-      .map((row) => [String(row.id), row.position, row.text, row.origin, (row.retired_at ?? null) !== null])
-      .sort((left, right) => (left[0]! < right[0]! ? -1 : 1)),
-  );
-}
-
-const storedDecisions = (db: DatabaseSync, sessionId: string) =>
-  db
-    .prepare("SELECT id, position, text, origin, retired_at FROM session_decisions WHERE session_id = ?")
-    .all(sessionId) as ProjectDataRow[];
-
 function readContent(db: DatabaseSync, sessionId: string) {
   const row = db
     .prepare(`SELECT ${CONTENT_COLUMNS.join(", ")}, content_updated_at, updated_at, vv FROM sessions WHERE id = ?`)
     .get(sessionId) as ProjectDataRow | undefined;
   if (!row) return undefined;
-  const said = JSON.stringify([
-    ...CONTENT_COLUMNS.map((column) => row[column]),
-    decisionContent(storedDecisions(db, sessionId)),
-  ]);
-  return { said, drawn: finalizeDrawings(db, sessionId), vv: String(row.vv), rank: versionRank("sessions", row)! };
+  const said = JSON.stringify([...CONTENT_COLUMNS.map((column) => row[column]), storedSessionParts(db, sessionId)]);
+  return { said, vv: String(row.vv), rank: versionRank("sessions", row)! };
 }
 
 /**
@@ -61,7 +45,7 @@ export function holdSessionContent(db: DatabaseSync, sessionId: string): (at: st
   const held = readContent(db, sessionId);
   return (at) => {
     const now = held && readContent(db, sessionId);
-    if (!now || (now.said === held.said && now.drawn === held.drawn)) return;
+    if (!now || now.said === held.said) return;
     countContentChanged(db, sessionId, held.vv);
     const next = Math.max(Date.parse(at), held.rank + 1);
     if (next > LAST_INSTANT) throw new SessionContentTimeError();

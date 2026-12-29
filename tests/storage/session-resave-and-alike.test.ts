@@ -318,8 +318,8 @@ describe("an import of equal content that stands later", () => {
 
     const result = importThrough(path, b, exportOf(a), { strategy: "merge" });
 
-    expect(result.conflicts).toMatchObject({ sessions: 0, session_decisions: 1 });
-    expect(row(b, id)).toEqual({ ...before, vv: row(b, id).vv });
+    expect(result.conflicts).toMatchObject({ sessions: 1, session_decisions: 1 });
+    expect(row(b, id)).toEqual(before);
     expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
   });
 

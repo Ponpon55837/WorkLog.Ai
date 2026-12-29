@@ -1,5 +1,4 @@
-// What the red team found in the drawings of a finalize, each as its shortest history. All held since 5d99e1cf7
-// but those with `it.fails`.
+// What the red team found in the drawings of a finalize, each as its shortest history. All hold now.
 import { afterAll, describe, expect, it } from "vitest";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
 import { bring, cleanup, conflicts, DIAGRAM, fileOf, finalize, first, openPc, row, twin, type Pc } from "./world.js";
@@ -120,7 +119,7 @@ describe("a drawing voided before the upgrade", () => {
 
 /** No export makes such a file: a drawing is refused, for the project or the Session it names, and its Session is not. */
 describe("a Session of which a drawing is refused", () => {
-  it.fails.each([
+  it.each([
     ["the other project of the file", "project_id", (b: Pc) => b.store.addProject("Two", `${b.root}-two`).id],
     ["a project that is not in the file", "project_id", () => "none"],
     ["a Session that is not in the file", "session_id", () => "none"],

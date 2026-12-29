@@ -11,7 +11,8 @@ import {
   type VersionedTable,
 } from "../../packages/core/src/index.js";
 import { hideSessionCopies, redactDatabase } from "../../packages/storage/src/database-redaction.js";
-import { drawnByPlace, finalizeDrawings } from "../../packages/storage/src/finalize-drawings.js";
+import { drawnByPlace } from "../../packages/storage/src/finalize-drawings.js";
+import { sessionParts, storedSessionParts } from "../../packages/storage/src/session-content.js";
 import { firstVersion } from "../../packages/storage/src/first-versions.js";
 import { verdictOf } from "../../packages/storage/src/project-data-row-verdict.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -134,10 +135,10 @@ describe("rows that differed before the upgrade", () => {
     expect(codeOf(again.db, "evidence", id)).not.toBe(codeOf(once.db, "evidence", id));
   });
 
-  it("are one version of a Session that says again what it said before: its times also move for a link", () => {
+  it("are two of a Session that says again what it said before: only its time tells that 1.7 changed it back", () => {
     const touched = upgraded((db) => db.exec("UPDATE sessions SET updated_at = '2026-12-20T00:00:00.000Z'"));
     const id = firstId(touched.db, "sessions");
-    expect(codeOf(touched.db, "sessions", id)).toBe(codeOf(upgraded().db, "sessions", id));
+    expect(codeOf(touched.db, "sessions", id)).not.toBe(codeOf(upgraded().db, "sessions", id));
   });
 });
 
@@ -224,20 +225,23 @@ describe("a backup from before the upgrade", () => {
 });
 
 describe("two first counts of one content", () => {
-  it.each(IMPORT_PATHS)("become one, and a later change is then known to follow it (%s)", (path) => {
+  it.each(IMPORT_PATHS)("both stay, and a later change is then known to follow it (%s)", (path) => {
     // The same state with another time: 1.7 may have voided and restored it, and nothing is left to choose.
     const [a, b] = ["2026-12-20T00:00:00.000Z", "2026-12-21T00:00:00.000Z"].map((at) =>
       upgraded((db) => db.prepare("UPDATE evidence SET state_changed_at = ?").run(at)),
     ) as [Computer, Computer];
     const evidenceId = firstId(a.db, "evidence");
-    const theirs = codeOf(b.db, "evidence", evidenceId);
-    expect(codeOf(a.db, "evidence", evidenceId)).not.toBe(theirs);
+    const [ours, theirs] = [a, b].map(({ db }) => codeOf(db, "evidence", evidenceId));
+    expect(ours).not.toBe(theirs);
     a.store.setEvidenceVoid({ evidenceId, voided: true, reason: "Synthetic." });
     a.store.setEvidenceVoid({ evidenceId, voided: false, reason: "Synthetic." });
     expect(bring(a, b, path).conflictDetails).toEqual([]);
-    // The code of A goes, the changes counted on A stay.
     const author = String(a.db.prepare("SELECT author FROM change_revisions").get()!.author);
-    expect(JSON.parse(codeOf(a.db, "evidence", evidenceId))).toEqual({ ...JSON.parse(theirs), [author]: 2 });
+    expect(JSON.parse(codeOf(a.db, "evidence", evidenceId))).toEqual({
+      ...(JSON.parse(ours!) as object),
+      ...(JSON.parse(theirs!) as object),
+      [author]: 2,
+    });
     a.store.setEvidenceVoid({ evidenceId, voided: true, reason: "Synthetic." });
     expect(bring(b, a, path).conflictDetails).toEqual([]);
     expect(b.db.prepare("SELECT voided_at IS NOT NULL AS voided FROM evidence").all()).toEqual([{ voided: 1 }]);
@@ -246,20 +250,28 @@ describe("two first counts of one content", () => {
     expect(versionsOf(b.db)).toEqual(before);
   });
 
-  it.each(IMPORT_PATHS)("stay both where the contents differ, though the rule of links kept one (%s)", (path) => {
-    // In 1.7 a person set the link on A; on B it is the one a finalize made.
-    const [a, b] = [upgraded((db) => db.exec("UPDATE session_links SET source = 'web'")), upgraded()];
-    const linkId = firstId(a.db, "session_links");
-    const [set, made] = [a, b].map(({ db }) => codeOf(db, "session_links", linkId));
-    expect(bring(a, b, path).conflictDetails).toEqual([]);
-    expect(JSON.parse(codeOf(a.db, "session_links", linkId))).toEqual({ ...JSON.parse(set!), ...JSON.parse(made!) });
-    const { session_id: sessionId, related_session_id: relatedSessionId } = b.db
-      .prepare("SELECT session_id, related_session_id FROM session_links")
-      .get() as { session_id: string; related_session_id: string };
-    b.store.linkSessions({ sessionId, relatedSessionId, relation: "continues", linked: true }, "web");
-    // B never saw what was set on A.
-    expect(bring(a, b, path).conflictDetails).toMatchObject([{ table: "session_links", category: "both_changed" }]);
-  });
+  it.each(IMPORT_PATHS)(
+    "stay both and count one more where the contents differ, though the rule of links kept one (%s)",
+    (path) => {
+      // In 1.7 a person set the link on A; on B it is the one a finalize made.
+      const [a, b] = [upgraded((db) => db.exec("UPDATE session_links SET source = 'web'")), upgraded()];
+      const linkId = firstId(a.db, "session_links");
+      const [set, made] = [a, b].map(({ db }) => codeOf(db, "session_links", linkId));
+      expect(bring(a, b, path).conflictDetails).toEqual([]);
+      const author = String(a.db.prepare("SELECT author FROM change_revisions").get()!.author);
+      expect(JSON.parse(codeOf(a.db, "session_links", linkId))).toEqual({
+        ...(JSON.parse(set!) as object),
+        ...(JSON.parse(made!) as object),
+        [author]: 1,
+      });
+      const { session_id: sessionId, related_session_id: relatedSessionId } = b.db
+        .prepare("SELECT session_id, related_session_id FROM session_links")
+        .get() as { session_id: string; related_session_id: string };
+      b.store.linkSessions({ sessionId, relatedSessionId, relation: "continues", linked: true }, "web");
+      // B never saw what was set on A.
+      expect(bring(a, b, path).conflictDetails).toMatchObject([{ table: "session_links", category: "both_changed" }]);
+    },
+  );
 });
 
 describe("what the first count is made from", () => {
@@ -273,7 +285,7 @@ describe("what the first count is made from", () => {
         VERSIONED_TABLES.map((table) => [
           table,
           (db.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as ProjectDataRow[]).map((row) =>
-            firstVersion(table, row, table === "sessions" ? finalizeDrawings(db, String(row.id)) : undefined),
+            firstVersion(table, row, table === "sessions" ? storedSessionParts(db, String(row.id)) : undefined),
           ),
         ]),
       );
@@ -329,31 +341,22 @@ describe("a masked row", () => {
   });
 });
 
-describe("a row that 1.7 may have changed back", () => {
-  const [FIRST, OTHER, OWN] = ["~AAAAAAAAAAA", "~BBBBBBBBBBB", "CCCCCCCCCCC"];
-  const row = (codes: readonly string[], day: number, title: string): ProjectDataRow => ({
+describe("two copies with a first code in common", () => {
+  const [ONE, OTHER, OWN] = ["~AAAAAAAAAAA", "~BBBBBBBBBBB", "CCCCCCCCCCC"];
+  const row = (codes: readonly string[], title: string): ProjectDataRow => ({
     id: "1",
     title,
-    created_at: "2026-01-01T00:00:00.000Z",
-    updated_at: `2026-01-0${day}T00:00:00.000Z`,
     vv: JSON.stringify(Object.fromEntries(codes.map((code) => [code, 1]))),
-  });
-  const verdict = (file: readonly string[], fileDay: number, here: readonly string[]) =>
-    verdictOf("sessions", row(file, fileDay, "Again"), row(here, 2, "Between"), {
-      masked: false,
-      strategy: "newer-wins",
-    });
-
-  it("is listed where this side saw both versions and the file was dated later", () => {
-    expect(verdict([FIRST], 3, [FIRST, OTHER])).toMatchObject({ take: false, category: "order_unknown" });
   });
 
   it.each([
-    ["the file was not dated later", [FIRST], 2, [FIRST, OTHER]],
-    ["this side saw one version and changed it", [FIRST], 3, [OWN, FIRST]],
-    ["the file's changes were counted", [OWN, FIRST], 3, [OWN, FIRST, OTHER]],
-  ] as const)("is older where %s", (_why, file, day, here) => {
-    expect(verdict(file, day, here)).toEqual({ take: false });
+    ["another first code tells nothing of the order", [ONE], [ONE, OTHER], "both_changed"],
+    ["a change counted here is the later one", [ONE, OTHER], [ONE, OWN], undefined],
+    ["a change counted there is the later one", [ONE, OWN], [ONE, OTHER], "take"],
+    ["with none in common the order is not known", [ONE, OWN], [OTHER], "order_unknown"],
+  ] as const)("%s", (_what, file, here, expected) => {
+    const verdict = verdictOf(row(file, "There"), row(here, "Here"), { masked: false, strategy: "newer-wins" });
+    expect(verdict.take ? "take" : verdict.category).toBe(expected);
   });
 });
 
@@ -438,13 +441,29 @@ describe("the first count of a row", () => {
       firstVersion(
         "sessions",
         SESSION,
-        drawnByPlace("key", [
-          { idempotency_key: `key:diagram:${place}`, title, kind: "timeline", format_version: 1, source: "{}" },
-          { idempotency_key: "attached by itself", title: "Not of the finalize" },
-        ]),
+        sessionParts(
+          drawnByPlace("key", [
+            { idempotency_key: `key:diagram:${place}`, title, kind: "timeline", format_version: 1, source: "{}" },
+            { idempotency_key: "attached by itself", title: "Not of the finalize" },
+          ]),
+          [],
+        ),
       );
     expect(new Set([code(), drawn(0, "One"), drawn(0, "Two"), drawn(1, "One")]).size).toBe(4);
-    expect(firstVersion("sessions", SESSION, drawnByPlace("key", [{ idempotency_key: "attached" }]))).toBe(code());
+    expect(
+      firstVersion("sessions", SESSION, sessionParts(drawnByPlace("key", [{ idempotency_key: "attached" }]), [])),
+    ).toBe(code());
+  });
+
+  it("is another where another made a decision it lists, and not for one it lists no more", () => {
+    const made = (origin: string, retiredAt: string | null = null) =>
+      firstVersion(
+        "sessions",
+        SESSION,
+        sessionParts(drawnByPlace("key", []), [{ position: 0, origin, retired_at: retiredAt }]),
+      );
+    expect(new Set([code(), made("agent"), made("user")]).size).toBe(3);
+    expect(made("user", "2026-01-01T00:00:00.000Z")).toBe(code());
   });
 
   it("is that of the pair, whatever ID each computer gave the link", () => {
@@ -466,12 +485,12 @@ describe("the first count of a row", () => {
       );
     expect(VERSIONED_TABLES.map((table) => firstVersion(table, row(table)))).toMatchInlineSnapshot(`
       [
-        "{"~SY2mmPXWYzs":1}",
+        "{"~WQxouVazNmA":1}",
         "{"~EmXt99fIEOA":1}",
         "{"~9n_DrQjEPBI":1}",
         "{"~jRVYe2t8NtY":1}",
         "{"~du3R5-DjFTw":1}",
-        "{"~9wBBidkg1HY":1}",
+        "{"~NuiqGGw8IwM":1}",
         "{"~R-1bJlnUrlI":1}",
         "{"~TGzaaCIG5h4":1}",
         "{"~wh_xZtJX75Y":1}",

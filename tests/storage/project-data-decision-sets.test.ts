@@ -700,7 +700,7 @@ describe("decision sets on import", () => {
     expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w0"]);
   });
 
-  it("keeps a stale file's rows, shared ids included, when the sets differ in length", () => {
+  it("tells of the Session where the sets differ in length, and still settles its rows", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("w0", "W0"), d("w1", "W1"), d("x2", "X2")], ["M0", "X2"], OLD);
     setDecisions(machines.b, machines, [d("m0", "M0"), d("x2", "X2")], ["M0", "X2"], OLD);
@@ -710,14 +710,14 @@ describe("decision sets on import", () => {
       [machines.a, "b"],
     ] as const) {
       const preview = target.previewProjectDataImport(fileOf(machines, from, "merge"));
-      expect(total(preview.conflicts)).toBe(0);
+      expect(preview.conflicts.sessions).toBe(1);
+      expect(total(preview.conflicts)).toBe(1);
     }
     const intoB = machines.b.importProjectData(fileOf(machines, "a", "merge"));
-    expect(intoB.changed).toBe(true);
+    expect(intoB.changed).toBe(false);
     const intoA = machines.a.importProjectData(fileOf(machines, "b", "merge"));
     expect(intoA.replacedLocal).toEqual({ session_decisions: 2 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
-    expect(retiredIds(machines.a, machines.sessionId)).toEqual(retiredIds(machines.b, machines.sessionId));
     expectConverged(machines, "a");
   });
 
@@ -868,8 +868,8 @@ describe("decision sets on import", () => {
           const preview = machines.a.previewProjectDataImport(input);
           expect(total(preview.conflicts)).toBe(0);
           expect(preview.keptLocal.session_decisions).toBe(2);
-          // The two Sessions say the same: neither is kept against the other.
-          expect(preview.skipped.sessions).toBe(1);
+          // Who made a decision is part of what its Session says.
+          expect(preview.keptLocal.sessions).toBe(1);
           machines.a.importProjectData(input);
         } finally {
           dispose();

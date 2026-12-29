@@ -5,7 +5,6 @@ import {
   isSafeRepositoryUrl,
   countedVersion,
   isVersionedTable,
-  joinAlikeVersions,
   joinVersions,
   standingOf,
   KNOWLEDGE_CONVENTION_LIMIT,
@@ -99,8 +98,9 @@ import {
   planItemSets,
   type ItemSetPlan,
 } from "./project-data-item-sets.js";
-import { drawnByPlace } from "./finalize-drawings.js";
-import { firstVersion } from "./first-versions.js";
+import { countFileRows, filePartsOf, maskedRowsOf, rowsBy } from "./project-data-file-versions.js";
+import { finalizeDiagramKeys } from "./finalize-drawings.js";
+import { listedOrigins } from "./session-content.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
@@ -117,6 +117,7 @@ import {
   linkPairKey,
   linkRowOf,
   readVersionedPairLink,
+  sameLink,
   settleLinks,
   writeLink,
 } from "./session-link-merge.js";
@@ -301,6 +302,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
 const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
+const DRAWING_REFUSED_REASON = "這筆工作紀錄有一張圖無法匯入，整筆保留本機內容。";
 const OTHER_OWNER_REASON = "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。";
 /**
  * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number and an
@@ -1334,7 +1336,7 @@ function mergedPage(row: ProjectDataRow, copies: PageCopies): ProjectDataRow {
 /** What becomes of the title and the question: a change of theirs is counted, a new body is not. */
 function pageNamesOf(current: ProjectDataRow, imported: ProjectDataRow, rules: RowRules): RowVerdict {
   const alike = equalRows("knowledge_pages", current, imported, uncomparedColumns("knowledge_pages"));
-  return alike ? { take: false } : verdictOf("knowledge_pages", imported, current, rules);
+  return alike ? { take: false } : verdictOf(imported, current, rules);
 }
 
 /**
@@ -1642,14 +1644,18 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
-/** Every change either side has seen; two copies that say the same need no first code of this side beside the file's. */
-function joinedVersion(
+/** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
+function countsChoice(
   table: ProjectDataTable,
   here: ProjectDataRow & { vv: string },
   row: ProjectDataRow & { vv: string },
-): string {
-  const [joined, alike] = [joinVersions(here.vv, row.vv), joinAlikeVersions(here.vv, row.vv)];
-  return joined !== alike && isVersionedTable(table) && sameContent(table, here, row, []) ? alike : joined;
+): boolean {
+  // A drawing goes with its Session, whose counts tell the choice.
+  if (!isVersionedTable(table) || table === "session_diagrams") return false;
+  const standing = standingOf(row.vv, here.vv);
+  if (standing === "newer" || standing === "older") return false;
+  if (table === "session_links") return !sameLink(linkRowOf(here), linkRowOf(row));
+  return !sameContent(table, here, hydrateRow(row), []);
 }
 
 /** Reads one copy of an item with the status of the other. */
@@ -1692,7 +1698,7 @@ function planVersionedRow(
     planSameContent(table, current, full, rules);
     return;
   }
-  const verdict = rules.taken ? { take: true as const } : verdictOf(table, row, current, rules);
+  const verdict = rules.taken ? { take: true as const } : verdictOf(row, current, rules);
   if (verdict.take) planNewerRow(db, table, { current, row, full }, rules);
   else if (!verdict.category) rules.addPlan(table, row, "keep");
   else if (DECIDED_BY_PERSON.has(verdict.category) && belongsToAnotherOwner(table, current, row)) {
@@ -1888,6 +1894,8 @@ interface FileContents {
   remappedPaths: ProjectDataImportPreview["remappedPaths"];
   /** Fills what an older file leaves out of a row, from the file's own history. */
   fillDerived: (table: ProjectDataTable, row: ProjectDataRow) => void;
+  /** Whether the rules here masked text of a row, a drawing its Session was finalized with included. */
+  isMasked: (table: ProjectDataTable, row: ProjectDataRow) => boolean;
 }
 
 /** One row of the file with what it stands against here. */
@@ -1907,7 +1915,7 @@ interface FileEntry {
 
 const NOT_IMPORTED_SESSION_REASON = "所屬的工作紀錄沒有匯入。";
 
-function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): FileContents {
+function fileContents(db: DatabaseSync, { input, rewritten }: ValidatedProjectDataImport): FileContents {
   const { tables: rows, missingParents } = bundleForScope(db, input.bundle, input.projectId);
   const sourceRootPaths = new Map(rows.projects.map((project) => [String(project.id), String(project.root_path)]));
   // Before anything is planned, digested or written from a Session row.
@@ -1958,17 +1966,9 @@ function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): 
   rows.session_links = settleLinks(
     rows.session_links.map((row) => ({ ...linkRowOf(row), ...(hasVersion(row) ? { vv: row.vv } : {}) })),
   );
+  const isMasked = maskedRowsOf(input.bundle.tables, (table, row) => rewritten.masked.has(rowKey(table, row)));
   // Last, when each row is as its computer has it after the upgrade.
-  const drawings = rowsBy(input.bundle.tables.session_diagrams, "session_id");
-  const drawnOf = (table: VersionedTable, row: ProjectDataRow) =>
-    table === "sessions"
-      ? drawnByPlace(String(row.idempotency_key), (drawings.get(String(row.id)) ?? []).map(hydrateRow))
-      : undefined;
-  for (const table of VERSIONED_TABLES) {
-    rows[table] = rows[table].map((row) =>
-      hasVersion(row) ? row : { ...row, vv: firstVersion(table, hydrateRow(row), drawnOf(table, row)) },
-    );
-  }
+  countFileRows(rows, input.bundle.tables, isMasked);
   return {
     rows,
     projects,
@@ -1980,6 +1980,7 @@ function fileContents(db: DatabaseSync, { input }: ValidatedProjectDataImport): 
     citationsEmptied,
     remappedPaths,
     fillDerived,
+    isMasked,
   };
 }
 
@@ -1988,18 +1989,6 @@ function perTable<Value>(value: (table: ProjectDataTable) => Value): Record<Proj
     ProjectDataTable,
     Value
   >;
-}
-
-/** The rows by the value of one column, in the order they come. */
-function rowsBy(rows: readonly ProjectDataRow[], column: string): Map<string, ProjectDataRow[]> {
-  const groups = new Map<string, ProjectDataRow[]>();
-  for (const row of rows) {
-    const key = String(row[column]);
-    const group = groups.get(key);
-    if (group) group.push(row);
-    else groups.set(key, [row]);
-  }
-  return groups;
 }
 
 /** The live conventions each project has here. */
@@ -2048,6 +2037,8 @@ class ImportPlanner {
 
   private author: string | undefined;
   private fileCorrections: ReadonlySet<string> | undefined;
+  private decisionsHere: ReadonlyMap<string, readonly ProjectDataRow[]> | undefined;
+  private decisionsInFile: ReadonlyMap<string, ProjectDataRow> | undefined;
   private writtenSessions: ReadonlyMap<string, ProjectDataRow> | undefined;
 
   /** `held` are the items of the groups this plan leaves as they are here, with their history (`importForks`). */
@@ -2055,6 +2046,8 @@ class ImportPlanner {
     private readonly db: DatabaseSync,
     private readonly validated: ValidatedProjectDataImport,
     private readonly held: ReadonlySet<string>,
+    /** Sessions left as they are here: the file has a drawing of theirs that is not taken in. */
+    private readonly heldSessions: ReadonlySet<string>,
   ) {
     const { input } = validated;
     this.strategy = input.strategy ?? "merge";
@@ -2063,7 +2056,8 @@ class ImportPlanner {
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
-      masked: (row) => this.isMasked("session_diagrams", row),
+      partsOf: filePartsOf(input.bundle.tables),
+      decisionsOf: (sessionId) => this.decisionsAfter(sessionId),
       asImported: (row) => importedForm("session_diagrams", row).row,
     });
     this.mergeRequest = requestMerge(this.existingRowsById, this.file.rows);
@@ -2085,11 +2079,14 @@ class ImportPlanner {
     }
     this.planProjects();
     for (const table of TABLE_ORDER) if (table !== "projects") this.planTable(table);
+    // Each plan holds more Sessions than the one before, and a held one is not written, so this ends.
+    const cut = this.cutSessions();
+    if (cut.length > 0) return makePlan(this.db, this.validated, this.held, new Set([...this.heldSessions, ...cut]));
 
     // Before the convention limit: a mark the tail withdraws gives its place back, or takes none.
     const tail = planKnowledgeTail(this.db, this.rows, this.existingRowsById.knowledge, this.held.size === 0);
     // The groups are apart, so leaving these out opposes no other: the second plan is the last.
-    if (tail.held.size > 0) return makePlan(this.db, this.validated, tail.held);
+    if (tail.held.size > 0) return makePlan(this.db, this.validated, tail.held, this.heldSessions);
     this.limitConventions(tail.effects);
     this.planMissingParents();
     for (const entry of this.rows.knowledge) {
@@ -2126,24 +2123,21 @@ class ImportPlanner {
     }
   };
 
-  /** What a row taken from the file, or alike in it, then counts: every change either side has seen. */
+  /**
+   * What a row that both sides hold counts once the file is merged: every change either side has seen, and one more
+   * where neither copy was made knowing the other and one was chosen (`countsChoice`). A row the rules here masked is
+   * no computer's version, so it adds nothing to the one here.
+   */
   private settleVersion(table: ProjectDataTable, { row, disposition }: PlannedRow): void {
-    if (!hasVersion(row)) return;
     const here = this.stored(table, row);
-    const joined = here && hasVersion(here) ? joinedVersion(table, here, row) : row.vv;
-    const masked = this.isMasked(table, row);
-    // What is stored of a masked row is a change made here.
-    if (disposition === "add" || disposition === "update") row.vv = masked ? this.countedHere(joined) : joined;
     // A link kept by its rule rather than by the counts has answered the file's copy too.
-    const settled = disposition === "skip" || (disposition === "keep" && table === "session_links");
-    if (settled && here && !masked && joined !== here.vv) {
-      this.joinedVersions[table].set(String(here.id), joined);
-    }
-  }
-
-  private isMasked(table: ProjectDataTable, row: ProjectDataRow): boolean {
-    if (this.validated.rewritten.masked.has(rowKey(table, row))) return true;
-    return table === "sessions" && this.drawings.hasMasked(String(row.id));
+    const settled =
+      disposition === "update" || disposition === "skip" || (disposition === "keep" && table === "session_links");
+    if (!settled || !here || !hasVersion(here) || !hasVersion(row)) return;
+    const joined = this.file.isMasked(table, row) ? here.vv : joinVersions(here.vv, row.vv);
+    const version = countsChoice(table, here, row) ? this.countedHere(joined) : joined;
+    if (disposition === "update") row.vv = version;
+    else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
   }
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {
@@ -2273,6 +2267,95 @@ class ImportPlanner {
     for (const row of table === "knowledge" ? orderKnowledgeRows(fileRows) : fileRows) {
       this.planRow(this.entryOf(table, row));
     }
+    if (table === "session_decisions") this.settleOrigins();
+  }
+
+  /** The Sessions the file's copy would replace without one of the drawings it was finalized with. */
+  private cutSessions(): string[] {
+    const refusedIds = new Set(
+      this.rows.session_diagrams.flatMap(({ row, disposition }) => (disposition === "conflict" ? [row.id] : [])),
+    );
+    const missing = this.file.missingParents.flatMap(({ table, row }) => (table === "session_diagrams" ? [row] : []));
+    const refused = [...missing, ...this.file.rows.session_diagrams.filter(({ id }) => refusedIds.has(id))];
+    if (refused.length === 0) return [];
+    // By its key, which names the finalize also where the row names no Session of the file.
+    const keys = new Set(refused.map((row) => String(row.idempotency_key)));
+    const written = new Set(
+      this.rows.sessions.flatMap(({ row, disposition }) => (disposition === "update" ? [String(row.id)] : [])),
+    );
+    return this.file.rows.sessions.flatMap(({ id, idempotency_key: madeUnder }) =>
+      written.has(String(id)) && finalizeDiagramKeys(String(madeUnder)).some((key) => keys.has(key))
+        ? [String(id)]
+        : [],
+    );
+  }
+
+  private localDecisions(): ReadonlyMap<string, readonly ProjectDataRow[]> {
+    this.decisionsHere ??= rowsBy(
+      this.db
+        .prepare(
+          `SELECT id, session_id, position, origin, retired_at, vv FROM session_decisions
+            WHERE session_id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(this.file.rows.sessions.map(({ id }) => id))) as ProjectDataRow[],
+      "session_id",
+    );
+    return this.decisionsHere;
+  }
+
+  /** The decisions of a Session here, each made by whom the file says where its copy is newer (`verdictOf`). */
+  private decisionsAfter(sessionId: string): ProjectDataRow[] {
+    const inFile = (this.decisionsInFile ??= new Map(
+      this.file.rows.session_decisions.map((row) => [String(row.id), row]),
+    ));
+    return (this.localDecisions().get(sessionId) ?? []).map((here) => {
+      const row = inFile.get(String(here.id));
+      const taken =
+        row &&
+        this.strategy === "newer-wins" &&
+        !this.file.isMasked("session_decisions", row) &&
+        standingOf(String(row.vv), String(here.vv)) === "newer";
+      return taken ? { ...here, origin: row.origin! } : here;
+    });
+  }
+
+  /**
+   * Who made the decisions a Session lists is part of what it says, and each decision is merged by its own counts. Where
+   * that leaves another list than the Session has that stays or comes, the Session was changed here once more.
+   */
+  private settleOrigins(): void {
+    const { rows, file, decisionSets } = this;
+    const refused = new Set(
+      rows.session_decisions.flatMap(({ row, disposition, category }) =>
+        disposition === "conflict" && !DECIDED_BY_PERSON.has(category!) ? [String(row.session_id)] : [],
+      ),
+    );
+    const writes = ({ disposition }: PlannedRow) => disposition === "add" || disposition === "update";
+    const written = rowsBy(
+      rows.session_decisions.filter(writes).map(({ row }) => row),
+      "session_id",
+    );
+    const inFile = rowsBy(file.rows.session_decisions, "session_id");
+    const removed = new Set(decisionSets.removeIds);
+    for (const { row: session, disposition } of rows.sessions) {
+      const id = String(session.id);
+      const [stored, comes] = [this.stored("sessions", session), written.get(id) ?? []];
+      const local = this.localDecisions().get(id) ?? [];
+      if (!stored || !hasVersion(stored) || refused.has(id) || local.length + comes.length === 0) continue;
+      const taken = disposition === "update";
+      const after = new Map(
+        [...local, ...comes]
+          .filter((row) => !removed.has(String(row.id)))
+          .map((row) => {
+            const place = decisionSets.place.get(String(row.id));
+            return [String(row.id), place ? { ...row, position: place.position, retired_at: place.retiredAt } : row];
+          }),
+      );
+      const expected = listedOrigins(taken ? (inFile.get(id) ?? []) : local);
+      if (JSON.stringify(listedOrigins([...after.values()])) === JSON.stringify(expected)) continue;
+      if (taken) session.vv = this.countedHere(String(session.vv));
+      else this.joinedVersions.sessions.set(id, this.countedHere(this.joinedVersions.sessions.get(id) ?? stored.vv));
+    }
   }
 
   /** The rows that stand for a list or set of their Session are placed together before any is planned by itself. */
@@ -2346,6 +2429,10 @@ class ImportPlanner {
       plan(table, row, "keep");
       return;
     }
+    if (table === "sessions" && this.heldSessions.has(String(row.id))) {
+      plan(table, row, "conflict", DRAWING_REFUSED_REASON, "dependency");
+      return;
+    }
     const leftOut = heldVerdict(table, row, current, writeOnce, this.held);
     if (leftOut) plan(table, row, ...leftOut);
     else if (dependencyError) {
@@ -2396,7 +2483,7 @@ class ImportPlanner {
       pages: this.pages,
       citations: writeOnce,
       corrections: () => (this.fileCorrections ??= correctionsInFile(this.validated.input.bundle.tables.work_events)),
-      masked: this.isMasked(table, row),
+      masked: this.file.isMasked(table, row),
       drawings: this.drawings,
       taken: this.diagramSets.taken.has(id),
       mergeRequest: this.mergeRequest,
@@ -2599,8 +2686,9 @@ function makePlan(
   db: DatabaseSync,
   validated: ValidatedProjectDataImport,
   held: ReadonlySet<string> = NO_IDS,
+  heldSessions: ReadonlySet<string> = NO_IDS,
 ): TransferPlan {
-  return new ImportPlanner(db, validated, held).plan();
+  return new ImportPlanner(db, validated, held, heldSessions).plan();
 }
 
 /**

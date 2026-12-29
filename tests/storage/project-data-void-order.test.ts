@@ -350,7 +350,7 @@ describe("void and restore ordering on import", () => {
         const store = machine();
         store.importProjectData({ bundle: local });
         const result = apply(store, fixture, read, incoming, "newer-wins");
-        expect(result.conflicts).toMatchObject({ evidence: 1, session_diagrams: 1 });
+        expect(result.conflicts).toMatchObject({ evidence: 1, sessions: 1 });
         expect(result.conflictDetails).toContainEqual(
           expect.objectContaining({ table: "evidence", category: "both_changed", newer: null }),
         );
