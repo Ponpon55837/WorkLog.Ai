@@ -1,17 +1,16 @@
-// The report draws a day twice: from its own Sessions, and in the trend chapter from the timeline's day counts. Work
+// The report draws a day twice: from the day counts it holds itself, and in the trend chapter from the timeline's. Work
 // still in progress is in neither, so one day reads the same in both.
 import { expect, it } from "vitest";
 import { fixture } from "../helpers/repro-fixture.js";
 
 type Span = { from: string; to: string };
 type Bars = Array<{ counts: { passed: number; partial: number; failed: number; none: number } | null }>;
-// The Web's own two functions. The path is held in a `string` so this project's type check, which resolves imports as
+// The Web's own function. The path is held in a `string` so this project's type check, which resolves imports as
 // Node does, does not follow them into sources written for the bundler.
 const webChart: string = "../../apps/web/src/utils/report-trend.ts";
 
 it("counts a day with a start record still in progress the same way in both charts", async () => {
-  const { sessionBars, trendBars } = (await import(webChart)) as {
-    sessionBars: (periods: Span[], sessions: readonly unknown[], timeZone: string) => Bars;
+  const { trendBars } = (await import(webChart)) as {
     trendBars: (periods: Span[], requests: Span[], answers: readonly unknown[]) => Bars;
   };
   const f = fixture();
@@ -31,11 +30,11 @@ it("counts a day with a start record still in progress the same way in both char
   const range = { from: "2026-01-05", to: "2026-01-11" };
   const days = ["2026-01-05", "2026-01-06"].map((date) => ({ from: date, to: date }));
 
-  const answer = f.store.getReport({ language: "zh-TW", period: "week", ...range, timeZone: "UTC" });
+  const answer = f.store.getReportPage({ language: "zh-TW", period: "week", ...range, timeZone: "UTC" });
   const page = f.store.getTimeline({ ...range, timeZone: "UTC" });
   if (answer.outcome !== "report" || page.outcome !== "timeline") throw new Error("Expected both answers.");
 
-  const own = sessionBars(days, answer.sessions, "UTC").map((bar) => bar.counts);
+  const own = trendBars(days, [], [answer.days]).map((bar) => bar.counts);
   const trend = trendBars(days, [range], [page.totals!.days]).map((bar) => bar.counts);
   expect(answer.inProgress.total).toBe(2);
   expect(own[1]).toEqual({ passed: 1, partial: 1, failed: 1, none: 1 });
