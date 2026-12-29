@@ -196,6 +196,39 @@ describe("a report written by work (#734)", () => {
       expect(others.includes(t(`reports.${key}`))).toBe(key === next);
   });
 
+  it.each([
+    [0, 0, 0],
+    [1, 1, 0],
+    [10, 10, 0],
+    [11, 11, 0],
+    [12, 10, 2],
+    [50, 10, 40],
+  ])("of %i sources no work cites, shows %i and folds %i, with the total of all", async (listed, open, folded) => {
+    const [source] = screenWorks().others;
+    const others = Array.from({ length: listed }, (_, index) => ({
+      ...source!,
+      sessionId: `other-${index}`,
+      title: `Record ${index}.`,
+    }));
+    for (const counted of [{}, { othersOmitted: [], voided: 0, unreadable: 0 }]) {
+      const html = await render({ works: screenWorks({ others, ...counted }) });
+      // The fixture counts 5 past the list, 2 voided and 3 unreadable.
+      const total = listed + ("voided" in counted ? 0 : 10);
+      const [section = ""] = byTestId(html, "report-others");
+      expect(section === "").toBe(total === 0);
+      if (total) expect(textOf(elements(section, /<h3/)[0]!)).toBe(`${zh.otherWork}\n${total}`);
+      const [rest = ""] = byTestId(section, "report-others-rest");
+      const ids = (part: string) => [...part.matchAll(/data-source="([^"]+)"/g)].map((match) => match[1]);
+      expect(ids(section)).toEqual(others.map(({ sessionId }) => sessionId));
+      expect(ids(rest)).toEqual(others.slice(open).map(({ sessionId }) => sessionId));
+      expect(ids(rest)).toHaveLength(folded);
+      expect(rest === "").toBe(folded === 0);
+      if (!folded) continue;
+      expect(rest).toMatch(/^<details(?![^>]* open)/);
+      expect(textOf(elements(rest, /<summary/)[0]!)).toBe(`${t("reports.workOthersRest")}\n${folded}`);
+    }
+  });
+
   it("lists what nothing picked up with its record, the rest as a number, and the way to the open items", async () => {
     const html = await render({
       works: screenWorks({ works: screenWorks().works.map((work) => ({ ...work, laterUnread: false })) }),

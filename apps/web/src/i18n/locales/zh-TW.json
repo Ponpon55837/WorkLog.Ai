@@ -1628,6 +1628,7 @@
     "workLaterUnknownNext": "這份報告沒有留下讀取時的位置。重新整理一次，新的版本就能比對。",
     "workLaterMoreNext": "展開每件工作的來源，可以看到各自的清單。",
     "workLaterUnlisted": "其中 {count} 筆沒有列在任何一件工作裡，請到歷程查看。",
+    "workOthersRest": "其餘",
     "workOthersOmittedNext": "要看沒列出的工作，請到歷程選擇專案。",
     "workOpenHistory": "開啟歷程",
     "workUnreadableNext": "請確認專案是否記錄中；不在這台電腦的記錄，要到原本的電腦查看。",

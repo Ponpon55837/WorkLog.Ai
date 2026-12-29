@@ -81,9 +81,10 @@ test("shows every state the backend gives, and every source once", async ({ page
 
   const cited = await workItems(box).locator(".synthesis-block__sources > div > ul > li").count();
   const others = box.getByTestId("report-others");
-  const listed = await others
-    .locator("[data-source]")
-    .evaluateAll((all) => all.map((one) => one.getAttribute("data-source")));
+  const rows = others.locator("[data-source]").filter({ visible: true });
+  await expect(rows).toHaveCount(10);
+  await others.getByTestId("report-others-rest").locator("summary").click();
+  const listed = await rows.evaluateAll((all) => all.map((one) => one.getAttribute("data-source")));
   expect(listed).toEqual(facts!.others.map(({ sessionId }) => sessionId));
   const counted = [...(await others.innerText()).matchAll(/另有 (\d+) 筆/g)].reduce(
     (sum, [, count]) => sum + Number(count),
@@ -91,6 +92,7 @@ test("shows every state the backend gives, and every source once", async ({ page
   );
   // One cited source is voided too: it stands in its work, so the count of voided ones leaves it out.
   expect(cited + listed.length + counted).toBe(facts!.sourceCount);
+  await expect(others.getByRole("heading").locator(".ui-counter")).toHaveText(String(listed.length + counted));
 });
 
 for (const locale of LOCALES) {
@@ -172,6 +174,28 @@ test("expands each work and reaches its sources with the keyboard", async ({ pag
   ).toBeVisible();
 });
 
+test("shows the rest of the other work in place with the keyboard", async ({ page, request }) => {
+  const { works: facts } = await presentationOf(request);
+  const others = (await openReport(page, works)).getByTestId("report-others");
+  const rows = others.locator("[data-source]").filter({ visible: true });
+  const rest = others.getByTestId("report-others-rest");
+  const address = page.url();
+  await rows.nth(9).getByRole("button").focus();
+  await page.keyboard.press("Tab");
+  await expect(rest.locator("summary")).toBeFocused();
+  const reads: string[] = [];
+  page.on("request", (sent) => reads.push(sent.url()));
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveCount(facts!.others.length);
+  expect(page.url()).toBe(address);
+  expect(reads.filter((url) => url.includes("/api/reports"))).toEqual([]);
+  await page.keyboard.press("Tab");
+  await expect(rows.nth(10).getByRole("button")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveCount(10);
+});
+
 test("opens a record made after the report, and the way on from what is left", async ({ page }) => {
   const box = await openReport(page, works);
   await box.getByTestId("report-later").getByText(TITLES.mailAfter).click();
@@ -240,6 +264,12 @@ test.describe("screenshots for review", () => {
         await shot(name("3-sources"));
         await at(box.getByTestId("report-others"));
         await shot(name("4-others"));
+        const rest = box.getByTestId("report-others-rest");
+        await at(rest);
+        await shot(name("4-others-folded"));
+        await rest.locator("summary").click();
+        await at(rest);
+        await shot(name("4-others-open"));
         await box.getByTestId("report-works-basis").scrollIntoViewIfNeeded();
         await shot(name("5-left"));
         await openReport(page, sections, locale);

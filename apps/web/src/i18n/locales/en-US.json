@@ -1628,6 +1628,7 @@
     "workLaterUnknownNext": "This report did not keep the point it was read at. Synthesize it again, and the new version can be compared.",
     "workLaterMoreNext": "Expand the source work of each one to see its own list.",
     "workLaterUnlisted": "{count} of them is not listed under any work; look in History.|{count} of them are not listed under any work; look in History.",
+    "workOthersRest": "The rest",
     "workOthersOmittedNext": "For the work not listed, choose the project in History.",
     "workOpenHistory": "Open History",
     "workUnreadableNext": "Check that the project is being recorded; a record kept on another computer can only be read there.",

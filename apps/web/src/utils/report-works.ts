@@ -1,4 +1,5 @@
 import {
+  cappedReportRows,
   reportDecisionsAcross,
   reportLaterAbout,
   reportOtherAbout,
@@ -31,6 +32,9 @@ export interface ReportWorkRecordRow {
   about: string;
   visual: StatusVisual;
 }
+
+/** How many sources no work cites show before the rest is folded. */
+const OTHER_ROWS = 10;
 
 /** The order of a report by work; a section the reader pinned goes before it. */
 const WORK_REPORT_ORDER: readonly ReportSectionKey[] = ["highlights", "decisions", "risks"];
@@ -77,13 +81,25 @@ export function laterRow(reading: ReportWorksReading, record: ReportLaterRecord)
   };
 }
 
-export function otherRow(reading: ReportWorksReading, source: ReportOtherSource): ReportWorkRecordRow {
+function otherRow(reading: ReportWorksReading, source: ReportOtherSource): ReportWorkRecordRow {
   return {
     sessionId: source.sessionId,
     title: reading.line(source.title),
     about: reportOtherAbout(reading, source),
     visual: reportWorkVisual({ state: source.state, verification: source.next?.verification ?? source.verification }),
   };
+}
+
+/** The listed sources no work cites: the first of them, and the rest to fold. */
+export function otherRows(reading: ReportWorksReading): Record<"first" | "rest", ReportWorkRecordRow[]> {
+  const rows = reading.facts.others.map((source) => otherRow(reading, source));
+  const first = cappedReportRows(rows, OTHER_ROWS);
+  return { first: [...first], rest: rows.slice(first.length) };
+}
+
+/** Every source no work cites, also those the report only counts. */
+export function otherCount({ others, othersOmitted, voided, unreadable }: ReportWorks): number {
+  return others.length + othersOmitted.reduce((sum, { count }) => sum + count, 0) + voided + unreadable;
 }
 
 /** The records that came or changed after the report and that no work lists, because each lists only so many. */

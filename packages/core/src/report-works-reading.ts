@@ -45,7 +45,7 @@ function topLimits(days: number, works: number) {
 }
 
 /** The first `limit`, or all of them where only one would be left to "one more". */
-function capped<T>(items: readonly T[], limit: number): readonly T[] {
+export function cappedReportRows<T>(items: readonly T[], limit: number): readonly T[] {
   return items.length - limit === 1 ? items : items.slice(0, limit);
 }
 
@@ -129,7 +129,7 @@ export function reportTopWorks({ days, works }: ReportWorksReading): readonly Re
 /** The decisions at the top; none for a short day. */
 export function reportTopDecisions({ days, works, decisions }: ReportWorksReading): readonly Block[] {
   const limits = topLimits(days, works.length);
-  return limits ? capped(decisions, limits.decisions) : [];
+  return limits ? cappedReportRows(decisions, limits.decisions) : [];
 }
 
 /** The first of what came or changed after the report, and how many more there are. */
@@ -143,7 +143,7 @@ export function reportLaterRecords({ facts, works }: ReportWorksReading): {
   // Every work is shown or, with its section hidden, none is, so the count over all works is this list's.
   if (!later.length) return { first: [], more: 0 };
   // A list some work cut holds far more than the lines here, so this never ends on "one more" for one line.
-  const first = capped(later, SINCE_LINES);
+  const first = cappedReportRows(later, SINCE_LINES);
   return { first, more: facts.laterCount - first.length };
 }
 
