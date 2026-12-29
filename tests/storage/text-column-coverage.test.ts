@@ -165,7 +165,12 @@ function unaccounted(db: DatabaseSync): string[] {
       .all() as Array<{ name: string; sql: string }>
   ).filter((table) => !/^(search_fts|session_text_(fts|terms))/.test(table.name));
   const found: string[] = [];
-  for (const table of tables) {
+  for (const { name, sql } of tables) {
+    // This one says how two keys go together, not which values either has.
+    const table = {
+      name,
+      sql: sql.replace(/CHECK\s*\(first_idempotency_key IS NULL OR idempotency_key = [^)]*\)/, ""),
+    };
     const keys = new Set(
       (db.prepare(`PRAGMA foreign_key_list(${table.name})`).all() as Array<{ from: string }>).map((key) => key.from),
     );

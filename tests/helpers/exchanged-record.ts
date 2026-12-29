@@ -164,10 +164,15 @@ export class ExchangedRecord {
     return `write-${(this.keys += 1)}`;
   }
 
+  /** The key of the record where it is: the one it was started under, or its address on a computer that took it. */
+  private recordKey(on: Computer): string {
+    return on.store.getSessionById(this.sessionId)?.idempotencyKey ?? KEY;
+  }
+
   private finalize(on: Computer, input: Partial<FinalizeSessionInput> & { title: string }): string {
     const result = on.store.finalizeSession({
       projectRoot: this.root,
-      idempotencyKey: KEY,
+      idempotencyKey: this.recordKey(on),
       externalSessionId: KEY,
       summary: "Synthetic.",
       workSummary: { outcomes: ["Done"], scope: [], decisions: [], verification: [], nextSteps: [] },

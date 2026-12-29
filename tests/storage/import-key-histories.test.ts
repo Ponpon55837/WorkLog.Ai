@@ -18,7 +18,7 @@ import {
 } from "../helpers/two-computers.js";
 
 const STEPS = Number(process.env.WI_IMPORT_KEY_STEPS ?? 180);
-const SEED = Number(process.env.WI_IMPORT_KEY_SEED ?? 1000);
+const SEED = Number(process.env.WI_IMPORT_KEY_SEED ?? 1060);
 const HISTORY = 60;
 const KEYS = ["k1", "k2"];
 

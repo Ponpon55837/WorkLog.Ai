@@ -8,7 +8,7 @@ import { throughIndex } from "./database-schema.js";
 import { deletionsUnderKey, isDeletedSession } from "./deletion-record.js";
 import { readFinalizeCell } from "./finalize-log-entry.js";
 import { prepared } from "./prepared-statements.js";
-import { byIdList, idListJson, SESSION_BY_KEY } from "./query/single-candidate.js";
+import { SESSION_BY_KEY } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { recordKeyOf, recordNamedBy } from "./record-key.js";
 
@@ -40,10 +40,11 @@ const KEYED_SESSIONS_SQL = `
     FROM ${throughIndex("idx_sessions_first_key", "s")} WHERE s.project_id = ? AND s.first_idempotency_key = ?
   ORDER BY made_here DESC, completed_at DESC, id`;
 
+/** Parameter: the id. */
 const OFFERED_SQL = `
-  SELECT s.id, s.title, substr(s.summary, 1, ${OFFERED_SUMMARY_LENGTH}) AS summary, s.completed_at,
+  SELECT s.title, substr(s.summary, 1, ${OFFERED_SUMMARY_LENGTH}) AS summary, s.completed_at,
       ${SESSION_VERIFICATION_SQL("s")} = 'in_progress' AS in_progress
-    FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`;
+    FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`;
 
 /** The Sessions of a project that a key was used for, here or on the computer that made them. */
 export function sessionsUnderKey(db: DatabaseSync, projectId: string, key: string): KeyedSession[] {
@@ -51,17 +52,14 @@ export function sessionsUnderKey(db: DatabaseSync, projectId: string, key: strin
 }
 
 function offered(db: DatabaseSync, sessions: readonly KeyedSession[]): FinalizeKeyCandidate[] {
-  const shown = sessions.slice(0, OFFERED_RECORDS);
-  const rows = prepared(db, OFFERED_SQL).all(idListJson(shown.map(({ id }) => id))) as unknown as Array<{
-    id: string;
-    title: string;
-    summary: string;
-    completed_at: string;
-    in_progress: 0 | 1;
-  }>;
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return shown.map(({ id, made_here }) => {
-    const { title, summary, completed_at, in_progress } = byId.get(id)!;
+  const read = prepared(db, OFFERED_SQL);
+  return sessions.slice(0, OFFERED_RECORDS).map(({ id, made_here }) => {
+    const { title, summary, completed_at, in_progress } = read.get(id) as {
+      title: string;
+      summary: string;
+      completed_at: string;
+      in_progress: 0 | 1;
+    };
     return {
       sessionId: id,
       idempotencyKey: recordKeyOf(id),

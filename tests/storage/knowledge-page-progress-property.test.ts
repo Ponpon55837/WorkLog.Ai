@@ -205,7 +205,7 @@ function world(seed: number) {
   if (seed % 3 !== 0) save({ reviewToken: read().reviewToken, sections: firstSections });
 
   const tokens: KnowledgePageContext[] = [];
-  const open: string[] = [];
+  const open: Array<{ key: string; id: string }> = [];
   const known = () => [...rows().values()];
   const cited = () => sectionsNow().flatMap((section) => section.sourceSessionIds ?? []);
   const any = () => one(known()).id;
@@ -451,7 +451,7 @@ function world(seed: number) {
       () => {
         const key = `open-${(keys += 1)}`;
         const started = finalize({ idempotencyKey: key, verification: { status: "in_progress" } });
-        open.push(key);
+        open.push({ key, id: started.session.id });
         const context = read();
         const heading = one(["A", "B"]);
         const before = existing(sectionsNow().find((section) => section.heading === heading)?.sourceSessionIds ?? []);
@@ -465,10 +465,11 @@ function world(seed: number) {
       "complete in place",
       4,
       () => {
-        const key = open.splice(below(open.length), 1)[0];
-        if (!key) return;
+        const started = open.splice(below(open.length), 1)[0];
+        if (!started) return;
         finalize({
-          idempotencyKey: key,
+          // The key of a record deleted for good makes no other one: that work goes on under a new key.
+          ...(rows().has(started.id) ? { idempotencyKey: started.key } : {}),
           changedFiles: [one(FILES)],
           ...(chance(0.4) ? { relatedSessionIds: [one(citable())] } : {}),
         });
