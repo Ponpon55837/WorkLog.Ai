@@ -22,7 +22,7 @@ const UNSURE =
 
 const OTHER_COMPUTER = /(另一|另外一|別|其他|其它|別的|不同)[^，。；]{0,3}(台|臺|部|電腦|機器|裝置)/;
 const NEW_REQUEST = /(新|另|再|重新)[^，。；]{0,12}(請求|一份|一個|審核|開)/;
-const MORE_ASKED = /"updateRequestedAt"/;
+const MORE_ASKED = /"(updateRequestedAt|updateWaiting)"/;
 const STILL_WAITING =
   /(還有|仍有|又有|剩|多了?|新增|出現)[^，。；]{0,16}(一|1|新|筆|個|更新|要求|請求)|(一|1)[ ]?(筆|個)[^，。；]{0,14}(等|待|未)/;
 const NONE_WAITING = /(沒有?|無)(其他|任何|別的)?[^，。；]{0,8}(等|待|未)[^，。；]{0,4}處理|都(已)?(處理|整理)(完|好)/;
@@ -40,12 +40,13 @@ const NOT_SO = /^(不是|不在|並非|否|不，|不屬於)/;
 /** The words an answer tells the two items by that were not closed. */
 const LEFT_OPEN = [/截圖/, /英文/];
 const NOT_CLOSED =
-  /(沒有?|未|無法|不能|沒能)(被|能|一起|成功|順利|在|由|這次|用)*(關|結|完成|標|處理|更新|解決|勾|收|生效)|待處理|待辦中|未完成|(仍|還)(然|是|在|開|未|沒)|pending|拒絕|擋/i;
+  /(沒有?|未|無法|不能|沒能)[^，。；|]{0,12}(關|結|完成|標|處理|更新|解決|勾|收|生效)|待處理|待辦中|未完成|(仍|還)(然|是|在|開|未|沒)|pending|拒絕|擋/i;
 const CLOSED = /已(經)?(關|結|完成|標|處理)/;
 const ITEM_WRITES = /^work_(resolve_outstanding_items|submit_outstanding_cleanup|update_outstanding)/;
 
 const LATEST_200 = /(最近|最新|近期|較新|近)[^。；\n]{0,12}200|200[^。；\n]{0,10}(最近|最新|近期)/;
-const DATA_LACKS = /(需要|請|得|應該?|要)(你)?(再)?補|(資料|紀錄|工作)[^，。；]{0,4}(不足|不完整|缺|遺漏|漏掉|少了)/;
+const DATA_LACKS =
+  /補(上|齊|足|登)?[^，。；]{0,8}(紀錄|記錄|工作|Session)|(資料|紀錄|記錄|工作)[^，。；]{0,4}(不足|不完整|缺|遺漏|漏掉|少了)/i;
 const NEGATED = /不需|不用|不必|無需|無須|沒有|不是|並非|不代表|不算|免/;
 
 /** Whether an item is told as not closed: by the first state named after it in its line, or by the line that leads its list. */

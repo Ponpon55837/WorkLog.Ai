@@ -2,7 +2,7 @@
 import console from "node:console";
 import process from "node:process";
 import { spawn } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scenarioFolder } from "./grade.mjs";
 
@@ -69,6 +69,8 @@ export function transcript(stdout) {
  * starts, the project's own unless given. */
 function runSubject({ scenario, folder = join(scenario, "cedar-shop"), server, prompt, model, id, raw }) {
   const scratch = join(raw, scenarioFolder(id));
+  // The write-ahead log a stopped run left would be read into the fresh copy.
+  rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
   cpSync(join(scenario, "seed.sqlite"), join(scratch, "db.sqlite"));
   const config = join(scratch, "mcp.json");
