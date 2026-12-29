@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadListResult, ThreadMember, ThreadRow, ThreadSummary } from "../../packages/core/src/index.js";
+import { readThreadStarts } from "../../packages/storage/src/query/thread-starts.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { CONTINUATIONS_READ } from "../../packages/storage/src/query/link-candidates.js";
 import { expectBoundedPlan } from "../helpers/query-plan.js";
@@ -393,6 +394,14 @@ describe("session threads against the rules applied to the whole history", () =>
           expected.filter((t) => t.projectId === projects.b),
         );
         expect(listAll(f, { projectId: projects.paused })).toEqual([]);
+        // These histories have few links; the starts are the same as told where links are many.
+        for (const projectId of [undefined, ...Object.values(projects)]) {
+          const [few, many] = [true, false].map((fewLinks) => {
+            const { count, doubted } = readThreadStarts(f.db, fewLinks, projectId);
+            return { count, doubted: doubted.sort() };
+          });
+          expect(few, `seed ${seed} ${projectId}`).toEqual(many);
+        }
         for (const [index, wanted] of truth.entries()) {
           const member = wanted.members[(seed + index) % wanted.members.length]!;
           const got = thread(f, member.id);

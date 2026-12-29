@@ -39,13 +39,25 @@ const linksOf = ({ own, index }: Side, id: string, alias = "l") =>
 const hasLinkSql = (id: string) =>
   `(EXISTS (SELECT 1 ${linksOf(MADE, id)}) OR EXISTS (SELECT 1 ${linksOf(RECEIVED, id)}))`;
 
-const ENDS_SQL = `WITH ends(place) AS MATERIALIZED (
-  SELECT s.rowid FROM (${everyLinkSql(MADE)} UNION ALL ${everyLinkSql(RECEIVED)}) linked
-  CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")} ON s.id = linked.id)`;
+/** The Session of every end of a live link, as `s`; `UNION` tells one of several links once. */
+const endsSql = (union: "UNION" | "UNION ALL") =>
+  `(${everyLinkSql(MADE)} ${union} ${everyLinkSql(RECEIVED)}) linked
+  CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")} ON s.id = linked.id`;
+
+const ENDS_SQL = `WITH ends(place) AS MATERIALIZED (SELECT s.rowid FROM ${endsSql("UNION ALL")})`;
 
 /** `idx_sessions_walk_place` holds every column this reads, where a Session's row is wide. */
 const SESSION_PLACES = throughIndex("idx_sessions_walk_place", "s");
 const LISTED_PLACE = throughIndex("idx_sessions_walk_place", "place");
+
+/** Every Session a thread can be told by: where links are few, those that have one; else all, passed in one walk. */
+const sessionsSql = (fewLinks: boolean) =>
+  fewLinks
+    ? `known(id, project_id, voided) AS MATERIALIZED (SELECT s.id, s.project_id, s.rowid IN (
+        SELECT v.rowid FROM ${throughIndex("idx_sessions_project_voided_walk", "v")} WHERE v.voided_at IS NOT NULL)
+      FROM ${endsSql("UNION")})`
+    : `known(id, project_id, voided) AS NOT MATERIALIZED (
+        SELECT s.id, s.project_id, s.voided_at IS NOT NULL FROM ${SESSION_PLACES})`;
 
 /**
  * Two visible members show from the voided Session `voided.id`: two next to it, or one with another next to it, none of
@@ -73,10 +85,9 @@ const SHOWS_TWO_SQL = (() => {
  *   - a link between the scope and the rest: its end in the scope;
  *   - a voided member, unless two visible ones show right next to it.
  */
-function startsSql(scoped: boolean): string {
+function startsSql(scoped: boolean, fewLinks: boolean): string {
   const scope = scoped
-    ? `scoped(id) AS MATERIALIZED (SELECT s.id FROM ${SESSION_PLACES} 
-    WHERE s.project_id = (${TRACKED_PROJECT_IDS_SQL} AND p.id = ?)),`
+    ? `scoped(id) AS MATERIALIZED (SELECT id FROM known WHERE project_id = (${TRACKED_PROJECT_IDS_SQL} AND p.id = ?)),`
     : "";
   const ends = scoped
     ? `SELECT scoped.id, (SELECT MIN(l.walk_seq) ${linksOf(MADE, "scoped.id")}) AS followed,
@@ -95,10 +106,10 @@ function startsSql(scoped: boolean): string {
           ON l.${side.own} = scoped.id AND ${live("l")} WHERE l.${side.other} NOT IN scoped`
       : `SELECT l.${side.other} FROM untracked CROSS JOIN ${throughIndex(side.index, "l")}
           ON l.${side.own} = untracked.id AND ${live("l")}`;
-  return `WITH ${scope}
-  untracked(id) AS MATERIALIZED (SELECT s.id FROM ${SESSION_PLACES}
-    WHERE EXISTS (SELECT 1 FROM projects WHERE status <> 'tracked') AND s.project_id NOT IN (${TRACKED_PROJECT_IDS_SQL})),
-  hidden(id) AS MATERIALIZED (SELECT s.id FROM ${SESSION_PLACES} WHERE s.voided_at IS NOT NULL),
+  return `WITH ${sessionsSql(fewLinks)}, ${scope}
+  untracked(id) AS MATERIALIZED (SELECT id FROM known
+    WHERE EXISTS (SELECT 1 FROM projects WHERE status <> 'tracked') AND project_id NOT IN (${TRACKED_PROJECT_IDS_SQL})),
+  hidden(id) AS MATERIALIZED (SELECT id FROM known WHERE voided),
   odd(id, forked) AS MATERIALIZED (SELECT ends.id, ends.made > 1 FROM (${ends}) ends
     WHERE ends.made > 1 OR EXISTS (SELECT 1 ${linksOf(RECEIVED, "ends.id")} AND l.walk_seq < ends.followed)),
   forked(id) AS MATERIALIZED (SELECT id FROM odd WHERE forked),
@@ -114,17 +125,17 @@ function startsSql(scoped: boolean): string {
 }
 
 /** Of the whole history, or of the Sessions of one project. */
-export function readThreadStarts(db: DatabaseSync, projectId?: string): ThreadStarts {
+export function readThreadStarts(db: DatabaseSync, fewLinks: boolean, projectId?: string): ThreadStarts {
   const { count, doubted } = db
-    .prepare(startsSql(projectId !== undefined))
+    .prepare(startsSql(projectId !== undefined, fewLinks))
     .get(...(projectId === undefined ? [] : [projectId])) as { count: number; doubted: string };
   return { count, doubted: JSON.parse(doubted) as string[] };
 }
 
-/** Up to this many live links, the Sessions at their ends are sorted; above it, the Sessions are walked in order. */
+/** Up to this many live links, a read starts from the Sessions at their ends; above it, it walks the Sessions. */
 const FEW_LINKS = 8_192;
 
-function hasFewLinks(db: DatabaseSync): boolean {
+export function hasFewLinks(db: DatabaseSync): boolean {
   const { links } = db
     .prepare(`SELECT COUNT(*) AS links FROM (${everyLinkSql(MADE)} LIMIT ${FEW_LINKS + 1})`)
     .get() as { links: number };
@@ -138,11 +149,12 @@ function hasFewLinks(db: DatabaseSync): boolean {
 export function linkedSessionsByCompleted(
   db: DatabaseSync,
   plan: KeysetPlan,
+  fewLinks: boolean,
   projectId?: string,
 ): Generator<LinkedSessionKey, void, undefined> {
   const given = projectId === undefined ? [] : [projectId];
   const index = "idx_sessions_project_voided_completed";
-  if (hasFewLinks(db)) {
+  if (fewLinks) {
     // The ids are looked up outside the sort, for the rows that are taken.
     const sql = `${ENDS_SQL} SELECT place.id, s.completed_at, s.walk_seq FROM (
         SELECT s.completed_at, s.walk_seq FROM ${perTrackedProject(index, "s", given.length > 0)}
