@@ -192,11 +192,11 @@ export function continuationReader(
   return (read, endpoint) => [...(statements[read].iterate(endpoint, 0) as IterableIterator<LinkCandidate>)];
 }
 
-export interface ContinuationRow {
+export type ContinuationRow = {
   walk_seq: number;
   session_id: string;
   related_session_id: string;
-}
+};
 
 /** The live `continues` links the Sessions of a list made and received, each side in a statement of its own. */
 export function readContinuationsOf(db: DatabaseSync, sessionIds: readonly string[]): ContinuationRow[] {
@@ -208,7 +208,7 @@ export function readContinuationsOf(db: DatabaseSync, sessionIds: readonly strin
           `SELECT l.walk_seq, l.session_id, l.related_session_id FROM ${byIdList(index, "l")} ON l.${side} = ids.value
            WHERE l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}`,
         )
-        .all(list) as unknown as ContinuationRow[],
+        .all(list) as ContinuationRow[],
   );
 }
 
