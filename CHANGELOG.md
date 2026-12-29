@@ -42,6 +42,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- Finalize answers faster when next steps and outstanding items name very many issue numbers: the numbers are compared in one pass instead of every pair. / 下一步與未結項寫了大量 issue 編號時，finalize 回覆更快：編號改成一次掃過，不再逐對比較。
 - How to page an answer is now stated once, in the operation index, and says that the same query is sent again with the cursor; 13 operation contracts repeated it without saying so.
 - `work_get_file_history` leads to the earlier records of a renamed file (#572): `renamedFrom` with one certain source also carries a `cursor`; sent with that previous path, it returns the Sessions before the rename first, however often the old name was used for another file since. Two sources, or renames chained in one Session, get none, and nothing is guessed where no rename was recorded. An answer about several very long paths now shortens the path labels (`pathTruncated`, `resolvedTruncated`) and counts Knowledge in `knowledgeOmitted` rather than pass its size limit.
 - `work_get_file_history` takes every path a record can hold (#592): up to 1,000 characters (was 500), and names such as `~tmp/a.ts`, `x:notes/a.ts` or one with a tab or a leading space. An empty path, a leading separator, a `..` segment and U+0000 are still refused. `path` and `resolved` of a long path full of escaped characters are cut and marked (`pathTruncated`, `resolvedTruncated`), so an answer stays in its 4,000 characters plus 3,000 per extra path.

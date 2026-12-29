@@ -7,7 +7,7 @@ import { filesHolding, filesIn, listedFiles } from "./listed-files.js";
 import {
   compareBinary,
   identifiersIn,
-  issueSpansIn,
+  mergedIssueSpansIn,
   sharesIdentifier,
   spansOverlap,
 } from "./outstanding-item-relevance.js";
@@ -43,7 +43,7 @@ interface RelatedPendingQuestion {
   keyOf: (stored: string) => string;
   sources: string[];
   identifiers: Set<string>;
-  nextStepSpans: Array<ReturnType<typeof issueSpansIn>>;
+  nextStepSpans: Array<ReturnType<typeof mergedIssueSpansIn>>;
 }
 
 /** The part of an item's score and place that is its source Session's, worked out once for all of its items. */
@@ -122,7 +122,7 @@ function relatedPendingQuestion(db: DatabaseSync, input: OutstandingItemFocus): 
     keyOf,
     sources: firstDistinct(input.sourceSessionIds ?? [], MAX_SOURCES),
     identifiers: identifiersIn(input.identifierText ?? ""),
-    nextStepSpans: (input.nextSteps ?? []).map(issueSpansIn),
+    nextStepSpans: (input.nextSteps ?? []).map(mergedIssueSpansIn),
   };
   const { terms, paths, sources, identifiers, nextStepSpans } = question;
   return terms.length || paths.length || sources.length || identifiers.size || nextStepSpans.some((s) => s.length)
@@ -198,7 +198,7 @@ function itemScorer(question: RelatedPendingQuestion): (row: ItemRow, source: So
   const { identifiers, nextStepSpans } = question;
   const namesIssue = nextStepSpans.some((spans) => spans.length);
   const stepOf = (text: string) => {
-    const spans = issueSpansIn(text);
+    const spans = mergedIssueSpansIn(text);
     return nextStepSpans.findIndex((stepSpans) => spansOverlap(stepSpans, spans));
   };
   return (row, source) => {
