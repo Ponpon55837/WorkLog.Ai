@@ -77,6 +77,15 @@ export const ANSWERS: Record<string, (fixture: ReadBudgetFixture, size: number) 
       },
     };
   },
+  timeline: ({ store }) => ({
+    [`${OWN}timeline`]: {
+      sessions: countOf(
+        store.databaseHandle,
+        `SELECT COUNT(*) FROM sessions WHERE voided_at IS NULL AND completed_at >= '2025-12-31' AND completed_at < '2026-01-03'
+           AND project_id IN (SELECT id FROM projects WHERE status = 'tracked')`,
+      ),
+    },
+  }),
   "knowledgePages.list": ({ store }) => ({ "knowledgePages.list": storeFacts(store.databaseHandle) }),
   "knowledge.history": (fixture, size) => {
     const personConfirmations = confirmationsOf(fixture, [fixture.historyKnowledgeId]);

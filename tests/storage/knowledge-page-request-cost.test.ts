@@ -8,6 +8,10 @@ import { holdClock, PageComputer, SLUG } from "../helpers/page-request-world.js"
 
 const FEW = 10;
 const MANY = 10_000;
+/** With the one of every test, more requests than the ten a page is listed with. */
+const MORE_THAN_SHOWN = 11;
+/** One more index entry in the count of the waiting requests. */
+const STEPS_PER_COUNTED = 3;
 
 const READS: Record<string, (computer: PageComputer) => object> = {
   "the page list": (c) => c.store.listKnowledgePages({ projectRoot: c.root }),
@@ -21,15 +25,15 @@ const READS: Record<string, (computer: PageComputer) => object> = {
 
 let computer: PageComputer;
 
-/** Brings the page to `total` answered requests, half of them newer than the waiting one. */
-function answered(db: DatabaseSync, total: number): void {
+/** Brings the page to `total` old requests, half of them newer than the waiting one: answered, or waiting as well. */
+function oldRequests(db: DatabaseSync, total: number, answer: "done" | null = "done"): void {
   db.prepare(
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
      INSERT INTO knowledge_page_update_requests (id, page_id, project_id, requested_at, answered_by)
-     SELECT 'old-' || i, k.id, k.project_id, strftime('%Y-%m-%dT%H:%M:%fZ', '2030-01-01', ((i % 2 * 2 - 1) * i) || ' minutes'), 'done'
+     SELECT 'old-' || i, k.id, k.project_id, strftime('%Y-%m-%dT%H:%M:%fZ', '2030-01-01', ((i % 2 * 2 - 1) * i) || ' minutes'), ?
      FROM n, knowledge_pages k WHERE k.slug = ?
      ON CONFLICT DO NOTHING`,
-  ).run(total, SLUG);
+  ).run(total, answer, SLUG);
 }
 
 const requestReads = (reads: ObservedRead[]) =>
@@ -48,11 +52,11 @@ describe.each([true, false])("reads of a page with answered update requests, its
     const db = computer.store.databaseHandle;
     // Twice, as the queue the projections keep of the last change is read too: both measures follow a second change.
     for (const total of [FEW - 1, FEW]) {
-      answered(db, total);
+      oldRequests(db, total);
       project();
     }
     const few = observeReads(db, () => read(computer)).reads;
-    answered(db, MANY);
+    oldRequests(db, MANY);
     project();
     expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge_page_update_requests").get()).toEqual({ n: MANY + 2 });
     const many = observeReads(db, () => read(computer)).reads;
@@ -73,12 +77,41 @@ describe("a page with answered update requests", () => {
       const page = computer.page();
       return requestReads(observeReads(db, () => computer.webAnswer(page, "checked")).reads);
     };
-    answered(db, FEW);
+    oldRequests(db, FEW);
     settle();
     const few = settle();
-    answered(db, MANY);
+    oldRequests(db, MANY);
     const many = settle();
     expect(few.length).toBeGreaterThan(0);
     expect(many.map(({ rows, vmSteps }) => [rows, vmSteps])).toEqual(few.map(({ rows, vmSteps }) => [rows, vmSteps]));
+  });
+});
+
+describe("a page with very many waiting update requests", () => {
+  it("shows ten of them, says how many there are, and pays for the others only their count", () => {
+    const db = computer.store.databaseHandle;
+    const list = () => {
+      const { result, reads } = observeReads(db, () =>
+        computer.store.listKnowledgePages({ projectRoot: computer.root }),
+      );
+      return { page: "items" in result ? result.items[0] : undefined, reads: requestReads(reads) };
+    };
+    oldRequests(db, MORE_THAN_SHOWN, null);
+    list();
+    const few = list();
+    oldRequests(db, MANY, null);
+    const many = list();
+
+    expect(few.reads.length).toBeGreaterThan(0);
+    const lookups = many.reads.flatMap(({ plan }) => plan.split("\n").filter((step) => step.includes("SEARCH q ")));
+    expect(lookups.length).toBeGreaterThan(0);
+    expect(lookups.filter((step) => !step.includes("USING COVERING INDEX"))).toEqual([]);
+    expect(many.reads.map(({ rows }) => rows)).toEqual(few.reads.map(({ rows }) => rows));
+    if (few.reads[0]!.vmSteps !== undefined) {
+      const steps = (of: typeof few) => of.reads.reduce((sum, { vmSteps }) => sum + vmSteps!, 0);
+      expect(steps(many) - steps(few)).toBeLessThanOrEqual(STEPS_PER_COUNTED * (MANY - MORE_THAN_SHOWN));
+    }
+    expect([few, many].map(({ page }) => page?.updateRequestsWaiting)).toEqual([MORE_THAN_SHOWN + 1, MANY + 1]);
+    expect([few, many].map(({ page }) => page?.updateRequests?.length)).toEqual([10, 10]);
   });
 });

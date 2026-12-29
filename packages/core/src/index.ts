@@ -267,6 +267,7 @@ export interface ProjectDeletionCounts {
   agentReviewRequestItems: number;
   knowledgePages: number;
   knowledgePageVersions: number;
+  knowledgePageUpdateRequests: number;
   knowledgeFeedback: number;
   sessionDiagrams: number;
   searchChunks: number;
@@ -4234,6 +4235,7 @@ export type KnowledgePageVersionResult =
 
 export interface KnowledgePageDeletionCounts {
   knowledgePageVersions: number;
+  knowledgePageUpdateRequests: number;
   attentionPreferences: number;
 }
 

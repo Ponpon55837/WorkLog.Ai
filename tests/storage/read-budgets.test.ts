@@ -116,7 +116,14 @@ function withMore(read: BudgetRead, match: string[] | undefined, more: Partial<R
   return { ...read, totals: { ...add(read.totals), bySql } };
 }
 
-describe("read budgets", () => {
+/** What this engine leaves unchecked, in the name of every test: a pass here says nothing of the steps then. */
+const NOT_CHECKED = !vmStepsAvailable()
+  ? ` (VM steps NOT checked: Node ${process.version} does not count them)`
+  : stepsNotJudged
+    ? ` (steps of the formulas NOT checked: ${stepsNotJudged})`
+    : "";
+
+describe(`read budgets${NOT_CHECKED}`, () => {
   it("covers exactly the declared paths", () => {
     expect(READ_BUDGET_PATHS.map((path) => path.name).sort()).toEqual(Object.keys(READ_BUDGETS).sort());
   });
@@ -198,9 +205,6 @@ describe("read budgets", () => {
     beforeAll(() => {
       small = measure(SMALL_HISTORY);
       large = measure(LARGE_HISTORY);
-      if (!vmStepsAvailable())
-        console.warn(`VM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
-      else if (stepsNotJudged) console.warn(`The steps of the formulas are not checked: ${stepsNotJudged}`);
     }, 180_000);
 
     const problemsOf = (name: string, worse: (read: BudgetRead, history: number) => BudgetRead = (read) => read) =>

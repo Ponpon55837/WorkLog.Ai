@@ -3623,6 +3623,7 @@ export class AgentStore {
     const result = this.sessions.listByCursor(options, {
       cursor: input.cursor,
       limit: input.limit,
+      searched: "capped",
       ...(budget
         ? {
             budget: {

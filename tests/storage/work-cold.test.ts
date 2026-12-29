@@ -19,6 +19,7 @@ import {
   resultHash,
   seedDatabaseId,
 } from "../../packages/storage/bench/lib/work-result.mjs";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { clearAppliesToCaches, setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import {
   CONNECTION_IDENTITY_SQL,
@@ -480,7 +481,7 @@ describe("result and (fixture) say the same thing on every run", () => {
     // The move leaves no other mark: a trigger would count it as a revision.
     for (const { name } of copy.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'").all())
       copy.exec(`DROP TRIGGER "${name}"`);
-    copy.prepare("UPDATE projects SET root_path = ?").run(second.root);
+    copy.prepare("UPDATE projects SET root_path = ?").run(canonicalizeProjectRoot(second.root));
     const moved = hashOf(dirname(second.path));
     const { changes } = copy
       .prepare("UPDATE knowledge_waiting SET context = ?")

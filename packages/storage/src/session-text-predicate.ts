@@ -77,7 +77,7 @@ function sessionTextClause(words: readonly string[], text: SearchedText): { sql:
 export function withWords(
   filter: SessionConditions,
   words: readonly string[],
-  searched: SearchedText = "capped",
+  searched: SearchedText = "every",
 ): SessionConditions {
   if (words.length === 0) return filter;
   const text = sessionTextClause(words, searched);

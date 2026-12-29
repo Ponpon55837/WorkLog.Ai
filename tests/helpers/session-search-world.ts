@@ -114,10 +114,6 @@ const newestFirst = (a: Fact, b: Fact): number =>
 const holds = (session: Fact, { words }: Query): boolean =>
   words.every((word) => session.values.some((value) => value.includes(word)));
 
-/** A list by cursor leaves out the text of a Session over the size cap; the other lists read every one. */
-const listedByCursor = (session: Fact, query: Query): boolean =>
-  holds(session, query) && (query.words.length === 0 || session.summary !== LONG);
-
 class SearchHistory {
   readonly counts: Record<string, number> = {};
   checks = 0;
@@ -161,7 +157,7 @@ class SearchHistory {
       new Map(
         this.facts().map((session) => [
           session.id,
-          `${session.completed_at} ${accepts(session) && listedByCursor(session, query)}`,
+          `${session.completed_at} ${accepts(session) && holds(session, query)}`,
         ]),
       );
     const steady = matching();
@@ -433,11 +429,9 @@ class SearchHistory {
     for (let asked = 0; asked < 3; asked += 1) {
       const query = this.pick(QUERIES);
       const { options, accepts } = this.filter();
-      const matches = facts.filter((session) => accepts(session) && holds(session, query));
-      const wanted = matches.map(({ id }) => id);
-      const byCursor = matches.filter((session) => listedByCursor(session, query)).map(({ id }) => id);
+      const wanted = facts.filter((session) => accepts(session) && holds(session, query)).map(({ id }) => id);
       const label = JSON.stringify({ q: query.q, options });
-      this.checkAnswers(store, { ...options, query: query.q }, { wanted, byCursor }, facts, label);
+      this.checkAnswers(store, { ...options, query: query.q }, wanted, facts, label);
       this.checks += 1;
       if (wanted.length > 0 && query.words.length > 0) this.count("asked with matches");
     }
@@ -446,7 +440,7 @@ class SearchHistory {
   private checkAnswers(
     store: WorkIntelligenceStore,
     query: SessionListQuery,
-    { wanted, byCursor }: { wanted: readonly string[]; byCursor: readonly string[] },
+    wanted: readonly string[],
     facts: readonly Fact[],
     label: string,
   ): void {
@@ -471,7 +465,7 @@ class SearchHistory {
       walked.push(...answer.items.map(({ id }) => id));
       cursor = "nextCursor" in answer.completeness ? answer.completeness.nextCursor : undefined;
     } while (cursor);
-    assert.deepEqual(walked, byCursor, `${label} by cursor`);
+    assert.deepEqual(walked, wanted, `${label} by cursor`);
     if (facts.length === 0) return;
     const { id } = this.pick(facts);
     const at = wanted.indexOf(id);

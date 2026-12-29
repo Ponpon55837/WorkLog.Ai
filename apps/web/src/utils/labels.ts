@@ -120,6 +120,7 @@ export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, str
   agentReviewSubmissions: "labels.agentReviewSubmissions",
   knowledgePages: "common.knowledgePages",
   knowledgePageVersions: "labels.knowledgePageVersions",
+  knowledgePageUpdateRequests: "labels.dataTable.knowledgePageUpdateRequests",
   knowledgeFeedback: "labels.knowledgeConfirmationAndContradictionRecords",
   sessionDiagrams: "labels.sessionDiagrams",
   searchChunks: "labels.searchIndexChunks",

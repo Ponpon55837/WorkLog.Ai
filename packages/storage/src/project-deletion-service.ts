@@ -41,6 +41,7 @@ const COUNTS_ADDED_LATER = new Set<keyof ProjectDeletionCounts>([
   "sessionDecisions",
   "knowledgePages",
   "knowledgePageVersions",
+  "knowledgePageUpdateRequests",
   "knowledgeFeedback",
   "sessionDiagrams",
   "outstandingItems",
@@ -79,6 +80,7 @@ const projectDeletionCountKeys = [
   "sessionDecisions",
   "knowledgePages",
   "knowledgePageVersions",
+  "knowledgePageUpdateRequests",
   "knowledgeFeedback",
   "sessionDiagrams",
   "outstandingItems",
@@ -359,6 +361,11 @@ function makeDeletionCounts(
     knowledgePageVersions: countRows(
       db,
       "SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE project_id = ?",
+      projectId,
+    ),
+    knowledgePageUpdateRequests: countRows(
+      db,
+      "SELECT COUNT(*) AS count FROM knowledge_page_update_requests WHERE project_id = ?",
       projectId,
     ),
     knowledgeFeedback: countRows(
