@@ -24,9 +24,9 @@ Work Intelligence 桌面 App 支援 Windows 11（x64）與 macOS。請到 [GitHu
 
 ## 三步驟保存第一筆 Session
 
-1. **選擇要記錄的專案。** 開啟 App，按「使用預設設定開始」。若找到既有資料庫，也可以選「沿用這份資料」。設定完成後 Dashboard 會自動開啟，之後可以從工作列選單按「開啟 Dashboard」。到「專案 → 加入專案」選擇資料夾，將狀態設為「記錄中」。只有你能開啟專案記錄。
+1. **選擇要記錄的專案。** 開啟 App，按「使用預設設定開始」。若找到既有資料庫，也可以選「沿用這份資料」。設定完成後 Dashboard 會自動開啟，之後可以從工作列選單按「開啟 Dashboard」。到「管理 → 專案」按「加入專案」選擇資料夾，再把「要不要記錄」設為「記錄中」。只有你能開啟專案記錄。
 2. **連接 Agent。** 在桌面 App 的「Agent」分頁選 Codex 或 Claude Code，按「預覽變更」，核對要修改的檔案後按「套用變更」，再按右上角的三個點，選「測試連線」。在記錄中的專案開一個新的 Agent 對話。
-3. **保存並確認結果。** 完成一項工作後，告訴 Agent：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」到 Dashboard 的「工作歷程」點開新存的 Session。
+3. **保存並確認結果。** 完成一項工作後，告訴 Agent：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」到 Dashboard 的「歷程」點開新存的 Session。
 
 **應該看到的結果。** Session 列出這次的成果、決策、驗證過的項目和未結項。Agent 用過 Work Intelligence 的工具後，「Agent」分頁的卡片會變成「已連線」。
 
@@ -57,9 +57,9 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 
 ### 做法怎麼變成 Knowledge，之後又怎麼維護？
 
-一筆 Session 記下單次改動。若這次的做法也適用於其他工作，Agent 可以提出 Knowledge 候選，並附上來源 Session。在「工作知識」核對證據後，按「接受」「修改後接受」或「拒絕」。也可以明確請 Agent 審查待確認項目。
+一筆 Session 記下單次改動。若這次的做法也適用於其他工作，Agent 可以提出 Knowledge 候選，並附上來源 Session。在「知識」的「待確認」分頁核對證據後，按「接受」「修改後接受」或「拒絕」。也可以明確請 Agent 審查待確認項目。
 
-後續 Session 改了某筆 Knowledge 適用的檔案，或回報內容已不成立時，它會標示為「可能過時」或「需要檢視」。若某筆沒有完成過時檢查，會標示為「過時未檢查」，列表上方也會提示本頁有幾筆；這不代表它仍然有效。你可以按「確認仍有效」、編輯內容或封存。請 Agent 審查時，它也可以改寫出一筆新的 Knowledge 來取代，舊的那筆會封存。封存不會刪除資料，每筆 Knowledge 都保留變更紀錄。[工作知識操作說明](docs/user-guide.md#工作知識)
+後續 Session 改了某筆 Knowledge 適用的檔案，或回報內容已不成立時，它會標示為「可能過時」或「需要檢視」。過時檢查還沒跟上時，列表上方會說明；沒有標示不代表它仍然有效。你可以按「確認仍有效」、更新內容或封存。請 Agent 審查時，它也可以改寫出一筆新的 Knowledge 來取代，舊的那筆會封存。封存不會刪除資料，每筆 Knowledge 都保留變更紀錄。[知識操作說明](docs/user-guide.md#知識)
 
 ![候選附有來源 Session，接受後成為 Knowledge。標示為可能過時或需要檢視時，可以確認仍有效、改寫後取代或封存。](docs/images/zh-TW/knowledge-lifecycle.svg)
 
@@ -78,15 +78,15 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 
 | 頁面 | 用途 |
 | --- | --- |
-| 工作總覽 | 查看近期工作與「需要處理」清單。 |
-| 工作歷程 | 依關鍵字、專案與完成日期搜尋 Session，點開後可以閱讀或編輯。 |
-| 未結項 | 查看後續事項、回看來源 Session，並將已處理的項目標記為完成。 |
-| 工作報告 | 依日、週、月、季、年或自訂區間，從已保存的 Session 產生報告，可下載 Markdown 或 JSON。 |
-| 工作知識 | 處理「待確認決策」與「候選」，查閱已接受的 Knowledge 與知識頁。 |
+| 今天 | 查看「待處理」清單與今天完成的工作。 |
+| 歷程 | 依關鍵字、專案與日期搜尋 Session，點開後可以閱讀或編輯。 |
+| 未結項 | 在「歷程」的「未結項」分頁查看後續事項、回看來源 Session，並將已處理的項目標記為完成。 |
+| 報告 | 依日、週、月、季、年或自訂區間，從已保存的 Session 產生報告，可下載 Markdown 或 JSON。 |
+| 知識 | 在「待確認」處理決策與候選，在「條目」與「知識頁」查閱已確認的內容。 |
 | 關聯 | 「脈絡」把用「接續」串起的工作排成一條線並寫出還欠什麼，「時間軸」依驗證結果顯示每天的工作，「常改的檔案」列出被最多 Session 修改的檔案。 |
-| 管理 | 加入專案、設定狀態。備份、匯出與匯入在「備份與還原」。 |
-| 用量 | 讀取這台電腦上 Claude Code 與 Codex 的紀錄，統計 Token 與工具呼叫次數。 |
-| 系統狀態 | MCP 連線、資料庫的可回收空間，以及語言、編輯器等個人偏好。 |
+| 管理 | 加入專案、設定要不要記錄。備份、匯出與匯入在「備份與還原」，語言與編輯器在「偏好設定」。 |
+| 用量 | 在「管理」裡。讀取這台電腦上 Claude Code 與 Codex 的紀錄，統計 Token 與工具呼叫次數。 |
+| 系統狀態 | 在「管理」裡。查看要處理的事、程式版本、資料庫與備份狀況。 |
 
 任何頁面按 `Ctrl+K`（macOS 為 `⌘K`）開啟搜尋，可以找 Session、Knowledge、知識頁內文與功能頁面。選知識頁的結果會直接開在命中的段落。
 
@@ -95,34 +95,34 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 展開想看的頁面，跟著畫面上的高亮提示操作。
 
 <details open>
-<summary>工作總覽 · 從提醒找到待辦事項</summary>
+<summary>今天 · 從提醒找到待辦事項</summary>
 
-先看工作熱度，再從「需要處理」的提醒跳到對應的未結項。
+從「待處理」選一筆，右邊會列出原因與來源，處理完可以直接標記完成。
 
-![查看工作熱度，再從需要處理的提醒開啟未結項](docs/images/zh-TW/walkthroughs/overview.gif)
+![從待處理的提醒開啟未結項](docs/images/zh-TW/walkthroughs/overview.gif)
 
 </details>
 
 <details>
-<summary>工作歷程 · 搜尋並查看 Session</summary>
+<summary>歷程 · 搜尋並查看 Session</summary>
 
-輸入關鍵字，點開符合的 Session，查看成果、驗證結果和證據。標記為「部分驗證」的 Session 會列出尚未驗證的範圍。
+在「更多篩選」輸入關鍵字，點開符合的 Session，查看完成的事、驗證結果和證據。標記為「部分驗證」的 Session 會列出尚未驗證的範圍。
 
-![搜尋工作歷程，再開啟 Session 查看驗證結果與未結項](docs/images/zh-TW/walkthroughs/history.gif)
+![在歷程搜尋，再開啟 Session 查看驗證結果與未結項](docs/images/zh-TW/walkthroughs/history.gif)
 
 </details>
 
 <details>
 <summary>未結項 · 回看來源並標記完成</summary>
 
-點開來源 Session 了解脈絡。完成後續事項後，按下該項目的勾號來標記完成。
+選一筆未結項，從「從哪次工作留下」點開來源 Session。完成後續事項後，按「標記完成」。
 
 ![開啟未結項的來源 Session，並將該項目標記為完成](docs/images/zh-TW/walkthroughs/open-items.gif)
 
 </details>
 
 <details>
-<summary>工作報告 · 下載 Markdown 週報</summary>
+<summary>報告 · 下載 Markdown 週報</summary>
 
 選擇「週」，再從「匯出」選單點選「下載 Markdown」。
 
@@ -131,18 +131,18 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 </details>
 
 <details>
-<summary>工作知識 · 從知識頁追溯來源</summary>
+<summary>知識 · 從知識頁追溯來源</summary>
 
-切到「知識頁」選取一頁，點選段落下方的來源就能回到原始 Session。
+切到「知識頁」選取一頁，點選段落的來源就能回到原始 Session。
 
 ![開啟知識頁，從段落引用回到來源 Session](docs/images/zh-TW/walkthroughs/knowledge.gif)
 
 </details>
 
 <details>
-<summary>管理 · 查看記錄狀態與備份與還原</summary>
+<summary>管理 · 查看記錄狀態與備份</summary>
 
-查看專案的記錄狀態，再切到「備份與還原」找到備份、匯出與匯入。
+選一個專案查看記錄狀態，再開啟「備份與還原」找到備份、匯出與匯入。
 
 ![查看專案的記錄狀態並開啟備份與還原](docs/images/zh-TW/walkthroughs/projects.gif)
 
@@ -160,7 +160,7 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 <details>
 <summary>系統狀態 · 查看 Agent 連線</summary>
 
-重新整理狀態後，到「Agent 連線」查看 Codex 和 Claude Code。
+開啟「管理 → Agent 連線」，查看 Codex 和 Claude Code。
 
 ![重新整理系統狀態並找到 Agent 連線區塊](docs/images/zh-TW/walkthroughs/system-status.gif)
 
@@ -193,7 +193,7 @@ Agent host 可能依自身政策將工具結果傳給遠端模型。備份與匯
 | 升級前資料庫不在本機磁碟 | 先把資料庫搬到本機磁碟。在雲端同步資料夾、網路磁碟、外接磁碟，或檔案有其他硬連結時，桌面 App 不會在原地更新它；但如果是 Agent 或指令先用新版打開它，會直接更新。 |
 | 複製到本機後啟動失敗 | 複製出來的檔案會留下，每試一次多一份。確認不需要後自行刪除。 |
 | 換新電腦 | 在新電腦還原備份。備份記錄的專案資料夾不在這台電腦上時，App 會問你它們現在在哪裡。 |
-| 合併兩台電腦的紀錄 | 在一台按「匯出專案資料（JSON）」，另一台按「匯入專案資料（JSON）」。寫入前會先顯示預覽。工作報告留在原本的電腦。 |
+| 合併兩台電腦的紀錄 | 在一台到「備份與還原」按「匯出 JSON」，另一台在同一頁的「匯入」選擇這個檔案。寫入前會先顯示預覽。工作報告留在原本的電腦。 |
 | 把備份放到別的資料夾 | 在「設定」分頁按「更換備份位置…」。已有的備份留在原來的資料夾。 |
 
 ## 常見問題
@@ -208,7 +208,7 @@ Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `1
 <details>
 <summary>Agent 可以自己開始記錄某個專案嗎？</summary>
 
-不行。專案要由你在「專案」頁設為「記錄中」才會開始記錄，Agent 不能更改這個狀態。
+不行。專案要由你在「管理 → 專案」設為「記錄中」才會開始記錄，Agent 不能更改這個狀態。
 
 </details>
 
@@ -222,20 +222,20 @@ Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `1
 <details>
 <summary>支援哪些 Agent？</summary>
 
-「Agent」分頁可以設定 Codex 與 Claude Code。Claude Desktop 需要另外設定，見[設定 Agent](docs/agent-setup.md)。
+「Agent」分頁可以設定 Codex 與 Claude Code。Claude Desktop 的 Code 分頁讀 Claude Code 的設定；一般對話要改它自己的設定檔，見[設定 Agent](docs/agent-setup.md#claude-desktop)。
 
 </details>
 
 <details>
 <summary>有 Linux 安裝檔嗎？</summary>
 
-沒有。發行頁面只提供 Windows 與 macOS 的安裝檔。命令列使用者可以改用[獨立套件](docs/standalone.md)，需要 Node.js 24.24.0 以上的 24.x，或 26.15.1 以上。
+沒有。發行頁面只提供 Windows 與 macOS 的安裝檔。CLI 使用者可以改用[獨立套件](docs/standalone.md)，需要 Node.js 24.24.0 以上的 24.x，或 26.15.1 以上。
 
 </details>
 
 遇到問題時，請看[疑難排解](docs/troubleshooting.md)。
 
-## 給開發者與命令列使用者
+## 給開發者與 CLI 使用者
 
 從原始碼啟動：在專案目錄執行 `pnpm bootstrap`，完成後以 `pnpm start` 啟動本機 Dashboard。環境需求與測試指令見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -243,7 +243,7 @@ Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `1
 
 | 文件 | 什麼時候讀 |
 | --- | --- |
-| [使用手冊](docs/user-guide.md) | 想了解 Dashboard 每一頁與 App 每個分頁，包含[用量](docs/user-guide.md#用量)、[工作報告](docs/user-guide.md#報告與-knowledge)與[關聯](docs/user-guide.md#關聯)。 |
+| [使用手冊](docs/user-guide.md) | 想了解 Dashboard 每一頁與 App 每個分頁，包含[用量](docs/user-guide.md#用量)、[報告](docs/user-guide.md#報告)與[關聯](docs/user-guide.md#關聯)。 |
 | [設定 Agent](docs/agent-setup.md) | Agent 卡片不是「已連線」，或想知道 App 寫入了什麼。 |
 | [疑難排解](docs/troubleshooting.md) | App、連線或匯入出現錯誤。 |
 | [獨立套件](docs/standalone.md) · [登入自動啟動](docs/service.md) | 用命令列執行 Work Intelligence。 |

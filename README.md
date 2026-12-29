@@ -24,9 +24,9 @@ To update later, open the App’s **Settings** tab and select **Check for update
 
 ## Save your first Session in three steps
 
-1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Recording**. Only you can enable recording for a project.
+1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Manage → Projects**, select **Add project**, choose your folder, then set it to **Recording**. Only you can enable recording for a project.
 2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes**, open the three dots at the top right and choose **Test the connection**. Open a new Agent conversation in the tracked project.
-3. **Save and check the result.** After completing a task, ask “Please save this work in WorkLog.Ai, including what we tested and what’s still open.” In the Dashboard, open **Work history** and select the new Session.
+3. **Save and check the result.** After completing a task, ask “Please save this work in WorkLog.Ai, including what we tested and what’s still open.” In the Dashboard, open **History** and select the new Session.
 
 **What you should see.** The Session lists the outcome, the decisions, what was verified and what is still open. On the **Agent** tab, the card changes to **Connected** once the Agent has used a Work Intelligence tool.
 
@@ -57,9 +57,9 @@ Codex can save that a report fix passed the UTC test and that the daylight-savin
 
 ### How does a lesson become Knowledge, and how is it kept correct?
 
-A Session describes one change. If its lesson applies more broadly, an Agent can propose a Knowledge candidate that cites the source Session. On the **Work knowledge** page, check the evidence and choose **Accept**, **Edit and accept** or **Reject**. You can also explicitly ask an Agent to review pending items.
+A Session describes one change. If its lesson applies more broadly, an Agent can propose a Knowledge candidate that cites the source Session. On the **To confirm** tab of **Knowledge**, check the evidence and choose **Accept**, **Edit and accept** or **Reject**. You can also explicitly ask an Agent to review pending items.
 
-When a later Session changes the files an entry applies to, or reports that it no longer holds, the entry is flagged **Possibly stale** or **Needs review**. If the staleness check did not finish for an entry, it is flagged **Staleness not checked** instead, and a notice above the list counts those on the current page; this does not mean it is still valid. You can mark it **Still valid**, edit it or archive it. An Agent you ask to review it can also write a new entry that replaces it; the old entry is archived. Archiving deletes nothing, and each entry keeps its change history. [Knowledge review guide (Traditional Chinese)](docs/user-guide.md#工作知識)
+When a later Session changes the files an entry applies to, or reports that it no longer holds, the entry is flagged **Possibly stale** or **Needs review**. While the staleness check is still catching up, a notice above the list says so; an entry without a flag is not proven valid. You can mark it **Still valid**, update it or archive it. An Agent you ask to review it can also write a new entry that replaces it; the old entry is archived. Archiving deletes nothing, and each entry keeps its change history. [Knowledge review guide (Traditional Chinese)](docs/user-guide.md#知識)
 
 ![A candidate cites a source Session and becomes Knowledge when accepted. When it is flagged as possibly stale or needing review, you can mark it still valid, replace it or archive it.](docs/images/en-US/knowledge-lifecycle.svg)
 
@@ -78,15 +78,15 @@ When a later Session changes the files an entry applies to, or reports that it n
 
 | Page | What you do there |
 | --- | --- |
-| **Work overview** | See recent activity and the **Needs attention** list. |
-| **Work history** | Search Sessions by keyword, project and completion date, then open one to read or edit it. |
-| **Open items** | Review follow-ups, open their source Sessions and mark finished items as done. |
-| **Work reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
-| **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
+| **Today** | See the **Needs attention** list and the work finished today. |
+| **History** | Search Sessions by keyword, project and date, then open one to read or edit it. |
+| **Open items** | On the **Open items** tab of **History**, review follow-ups, open their source Sessions and mark finished items as done. |
+| **Reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
+| **Knowledge** | Work through decisions and candidates in **To confirm**, and read confirmed content in **Entries** and **Knowledge pages**. |
 | **Connections** | **Threads** shows Sessions joined by “continues” links as one line, with what is still owed. **Timeline** shows each day's work by verification result. **Often changed files** lists the files changed by the most Sessions. |
-| **Manage** | Add a project and set its status. **Backup and restore** holds backups, exports and imports. |
-| **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
-| **System status** | MCP connections, reclaimable database space, and your preferences for language and editor. |
+| **Manage** | Add a project and choose whether to record it. **Backup and restore** holds backups, exports and imports; **Preferences** holds language and editor. |
+| **Usage** | Under **Manage**. Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
+| **System status** | Under **Manage**. See what needs fixing, the app version, and the state of the database and backups. |
 
 Press `Ctrl+K` (`⌘K` on macOS) on any page to search Sessions, Knowledge, the text of Knowledge pages and the app pages. A Knowledge page result opens at the matching section.
 
@@ -95,34 +95,34 @@ Press `Ctrl+K` (`⌘K` on macOS) on any page to search Sessions, Knowledge, the 
 Expand a page to see its guided demo. The highlights show where to click.
 
 <details open>
-<summary>Work overview · Follow a reminder</summary>
+<summary>Today · Follow a reminder</summary>
 
-Check the activity calendar, then follow a reminder in **Needs attention** to its open item.
+Select a reminder in **Needs attention**. The right side shows its reason and source, and you can mark it done there.
 
-![The activity calendar and a Needs attention reminder that opens its source item](docs/images/en-US/walkthroughs/overview.gif)
+![A Needs attention reminder that opens its open item](docs/images/en-US/walkthroughs/overview.gif)
 
 </details>
 
 <details>
-<summary>Work history · Search and inspect a Session</summary>
+<summary>History · Search and inspect a Session</summary>
 
-Enter a keyword and open a matching Session to read its outcomes, verification, and evidence. A **Partially verified** Session lists the coverage gaps at the time of verification.
+Enter a keyword under **More filters** and open a matching Session to read its outcomes, verification, and evidence. A **Partially verified** Session lists the coverage gaps at the time of verification.
 
-![Searching Work history and opening a Session to review its verification and open items](docs/images/en-US/walkthroughs/history.gif)
+![Searching History and opening a Session to review its verification and open items](docs/images/en-US/walkthroughs/history.gif)
 
 </details>
 
 <details>
 <summary>Open items · Review and close a follow-up</summary>
 
-Open the source Session for context. After completing the follow-up, use the item's checkmark to mark it done.
+Select an open item and open its source Session from the reader. After completing the follow-up, choose **Mark done**.
 
 ![Opening a follow-up's source Session and marking the item done](docs/images/en-US/walkthroughs/open-items.gif)
 
 </details>
 
 <details>
-<summary>Work reports · Download a weekly report</summary>
+<summary>Reports · Download a weekly report</summary>
 
 Select **Week**, then choose **Download Markdown** from **Export**.
 
@@ -131,7 +131,7 @@ Select **Week**, then choose **Download Markdown** from **Export**.
 </details>
 
 <details>
-<summary>Work knowledge · Trace a page to its source</summary>
+<summary>Knowledge · Trace a page to its source</summary>
 
 Open **Knowledge pages**, select a page, and follow a section's citation to its source Session.
 
@@ -140,9 +140,9 @@ Open **Knowledge pages**, select a page, and follow a section's citation to its 
 </details>
 
 <details>
-<summary>Projects · Check tracking and find backups</summary>
+<summary>Manage · Check tracking and find backups</summary>
 
-Check a project's tracking status, then open **Backup and restore** to find backup, export, and import options.
+Select a project to see whether it is recorded, then open **Backup and restore** to find backup, export, and import options.
 
 ![Finding a project's tracking status and opening Backup and restore](docs/images/en-US/walkthroughs/projects.gif)
 
@@ -160,7 +160,7 @@ Choose the projects and date range, then select **Scan again** to see token usag
 <details>
 <summary>System status · Check Agent connections</summary>
 
-Refresh the status, then find Codex and Claude Code under **Agent connections**.
+Open **Manage → Agent connections** to see Codex and Claude Code.
 
 ![Refreshing system status and finding the Agent connections section](docs/images/en-US/walkthroughs/system-status.gif)
 
@@ -193,7 +193,7 @@ Your Agent host may send tool results to a remote model under its own policy. Ba
 | Upgrade with a database that is not on a local disk | Move the database to a local disk first. The desktop App does not update it in place in a synced folder, on a network or external drive, or when the file has other hard links, but an Agent or a command that opens it with the new version first updates it where it is. |
 | A start fails after copying to a local disk | The copied file is kept, one more for each try. Delete it yourself once you are sure you do not need it. |
 | Move to a new computer | Restore the backup there. If project folders recorded in the backup are not on that computer, the App asks where they are now. |
-| Combine records from two computers | Use **Export project data (JSON)** on one and **Import project data (JSON)** on the other. The import shows a preview before anything is written. Reports stay on the computer that made them. |
+| Combine records from two computers | Under **Backup and restore**, use **Export JSON** on one, then choose that file under **Import** on the other. The import shows a preview before anything is written. Reports stay on the computer that made them. |
 | Keep backups in another folder | On the **Settings** tab, select **Change the backup location…**. Existing backups stay where they are. |
 
 ## Common questions
@@ -208,7 +208,7 @@ Work Intelligence stores records in a local SQLite database, and its service lis
 <details>
 <summary>Can an Agent start recording a project by itself?</summary>
 
-No. A project is recorded only after you set it to **Recording** on the **Projects** page. An Agent cannot change that status.
+No. A project is recorded only after you set it to **Recording** under **Manage → Projects**. An Agent cannot change that status.
 
 </details>
 
@@ -222,7 +222,7 @@ No. A Session is saved when the Agent saves it, usually because you asked. Agent
 <details>
 <summary>Which Agents are supported?</summary>
 
-The **Agent** tab sets up Codex and Claude Code. Claude Desktop needs manual setup. See [Agent setup (Traditional Chinese)](docs/agent-setup.md).
+The **Agent** tab sets up Codex and Claude Code. The Code tab in Claude Desktop reads the Claude Code setup; its regular chats use a separate config file that you edit yourself. See [Agent setup (Traditional Chinese)](docs/agent-setup.md#claude-desktop).
 
 </details>
 
@@ -235,7 +235,7 @@ No. Releases include installers for Windows and macOS only. Command-line users c
 
 Something not working? See [Troubleshooting (Traditional Chinese)](docs/troubleshooting.md).
 
-## For developers and command-line users
+## For developers and CLI users
 
 Working from a checkout: run `pnpm bootstrap`, then `pnpm start` to open the local dashboard. Prerequisites and test commands are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -245,7 +245,7 @@ The guides below are in Traditional Chinese.
 
 | Document | When to read it |
 | --- | --- |
-| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告與-knowledge) and the [Connections](docs/user-guide.md#關聯). |
+| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告) and the [Connections](docs/user-guide.md#關聯). |
 | [Agent setup](docs/agent-setup.md) | An Agent card is not **Connected**, or you want to know what the App writes. |
 | [Troubleshooting](docs/troubleshooting.md) | The App, the connection or an import shows an error. |
 | [Standalone package](docs/standalone.md) · [Start at login](docs/service.md) | You run Work Intelligence from the command line. |
