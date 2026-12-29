@@ -1,5 +1,6 @@
 // What an Agent is answered about a report, byte for byte. Recorded before the Web could read past its first page
 // (#659), and again when each Session row came to say where it was made (#706), which left the full report as it was.
+// The pages were recorded once more when a passed check with gaps came to say so (`partiallyVerified`) in every list.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { ReportSpanningSessions, WorkReport } from "../../packages/core/src/index.js";
@@ -90,19 +91,19 @@ describe("an Agent's report answers", () => {
     ],
     [
       200,
-      "9349d95ba687bf1eb50d7da3098693e401f30c311015fa4bf315178b8cb761e7",
+      "6806c45f021e9ce1648e00fbab88918a7c958c5196df800d23743acb7bebfadd",
       "08c02c771d545e844f6ebe643e64f7faecca6c26c24cf2c5330083276cb7b2b4",
       "f3c623d5fd3b6aab5a132f287f3a3506dd17678c49e2fa791e84555b12ed914b",
     ],
     [
       201,
-      "89755a6dc208436199d6988d79be4fff83a08092ad54c951377c8c656a807827",
+      "723baa1672118ed3bd1fba31ab3bff3984cfdf91bbed386f82b296075d13796f",
       "125a806f287be0f6f53325012490d1c275bd1903e474ccbe663a885a3085b66b",
       "228ae00da05634c550217c0623abf74aabe7538e49520f1586b0d0adcae27433",
     ],
     [
       450,
-      "4eec406c4269abeb0a66b9fbfabd9a267b8865fe6c81c6ec4ee1a0fc1f05dd23",
+      "1f3d0f090b1fd298ec91fcfa164e1e79432ff0b4a72c1e384d3d1ee2d5849e12",
       "16e7e8b5817dd981df73109a4ee7c9ee6ebee555035036e1435872c6d2a25811",
       "646770bd64be64f8cbedc48e4c213aaca39e2c19b5e4480932c2c958cdeafaf0",
     ],
@@ -121,7 +122,7 @@ describe("an Agent's report answers", () => {
     const seed = seedPeriod(f, 200);
     noteOnTheOldest(f);
     expect(digest([agentPages(f), synthesisContext(f)], seed)).toBe(
-      "2b23f50578b18fa2dfb319a82cbee7f4e6cfa78b89bc300d1c1499bcd85800e5",
+      "16456e967045148d7ef87ea306527c0e4d92b256788c5446bea7ec4c394c796d",
     );
   });
 
