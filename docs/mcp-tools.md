@@ -653,7 +653,7 @@ Web 在「歷程」的 Session 渲染原生架構圖。歷史 Mermaid 與未知�
 
 ## `work_record_knowledge` / `work_search_knowledge`
 
-Knowledge 必須由 Agent 明確提交，不會因為 finalize、handoff 或 source 內容看起來像知識就自動抽取。`kind` 可用 `decision`、`pattern`、`gotcha`、`procedure` 或 `skill`；建議每筆 Knowledge 都提供唯一的 `idempotencyKey`，並在有對應工作時填入 `sessionId`，讓使用者可以回到來源 Session。
+Knowledge 必須由 Agent 明確提交，不會因為 finalize、handoff 或 source 內容看起來像知識就自動抽取。`kind` 可用 `decision`、`pattern`、`gotcha`、`procedure` 或 `skill`；建議每筆 Knowledge 都提供唯一的 `idempotencyKey`，並在有對應工作時填入 `sessionId`，讓使用者可以回到來源 Session。`sessionId` 指向已作廢的 Session 時回 `skipped` 與 `cause: "session_voided"`，什麼都不寫入，和採納 Knowledge 候選是同一條規則：作廢有誤時請使用者先還原；內容仍成立但與那筆工作無關時，不帶 `sessionId` 再記錄。作廢前已經記錄的，用同一個 `idempotencyKey` 重送仍回原本那一筆。
 
 ```json
 {

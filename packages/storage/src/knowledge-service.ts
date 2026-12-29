@@ -43,6 +43,7 @@ import type {
 import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
+import { sourceBlocksKnowledge } from "./knowledge-candidates.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
   broadChangesSince,
@@ -153,6 +154,8 @@ const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k", ["change_seq"])
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
 const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
+const SOURCE_VOIDED_REASON =
+  "來源 Session 已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。";
 const FORK_RULES_LIMIT = 20;
 /** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
 const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
@@ -817,6 +820,14 @@ export class KnowledgeService {
       foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
     return writeAdmitted(this.db, admit, replay, ({ read: foreign }): RecordKnowledgeResult => {
       if (foreign !== undefined) return { outcome: "not_found", sessionId: foreign };
+      if (sourceBlocksKnowledge(this.db, project.id, sessionId)) {
+        const refused = {
+          projectStatus: project.status,
+          reason: SOURCE_VOIDED_REASON,
+          cause: "session_voided",
+        } as const;
+        return refusal(refused, { projectRoot: decision.canonicalRoot });
+      }
       const createdAt = nowIso();
       const knowledge: KnowledgeRecord = {
         id: randomUUID(),

@@ -600,7 +600,7 @@ export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS 
   LEFT JOIN sessions s ON s.id = c.session_id`;
 
 /**
- * The Sessions among `ids` a candidate may be stored or accepted from: stored, not void, and of the project. Read it in
+ * The Sessions among `ids` new Knowledge or a candidate may come from: stored, not void, and of the project. Read it in
  * the transaction that writes. One primary-key seek per distinct id.
  */
 function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (string | undefined)[]): Set<string> {
@@ -612,10 +612,11 @@ function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (strin
 }
 
 /**
- * Whether a candidate's source stops it being accepted: it names a Session that is not live. One whose source was
- * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, ask this.
+ * Whether its source stops Knowledge being written: it names a Session that is not live. A candidate whose source was
+ * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, and a direct
+ * record ask this.
  */
-export function sourceBlocksAcceptance(
+export function sourceBlocksKnowledge(
   db: DatabaseSync,
   projectId: string,
   sessionId: string | null | undefined,
@@ -951,7 +952,7 @@ export class KnowledgeCandidateService {
         .run(decidedAt, candidate.id);
       return { outcome: "knowledge_candidate_decided", candidate: this.getCandidate(candidate.id)! };
     }
-    if (sourceBlocksAcceptance(this.db, candidate.projectId, candidate.sessionId)) {
+    if (sourceBlocksKnowledge(this.db, candidate.projectId, candidate.sessionId)) {
       return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
     }
     const edits = input.edits ?? {};

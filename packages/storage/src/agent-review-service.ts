@@ -71,7 +71,7 @@ import {
   WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
-  sourceBlocksAcceptance,
+  sourceBlocksKnowledge,
 } from "./knowledge-candidates.js";
 import {
   OVERLAP_WINDOW_ID,
@@ -1655,7 +1655,7 @@ export class AgentReviewService {
     let knowledgeId: string | null = null;
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
-      if (sourceBlocksAcceptance(this.db, row.project_id, row.session_id)) {
+      if (sourceBlocksKnowledge(this.db, row.project_id, row.session_id)) {
         return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
       }
       const edits = verdict.edits ?? {};

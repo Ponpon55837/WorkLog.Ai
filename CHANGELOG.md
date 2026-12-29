@@ -185,6 +185,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Knowledge recorded directly (`work_record_knowledge`, `POST /api/knowledge`) with a voided Session as its source is refused with `cause: "session_voided"` and nothing is written, as accepting a candidate already was. Knowledge recorded before the void, and Knowledge that names no Session, are unchanged.
+  直接記錄 Knowledge（`work_record_knowledge`、`POST /api/knowledge`）時，來源 Session 已作廢就回 `cause: "session_voided"`、不寫入，和採納候選一致。作廢前已記錄的，以及沒有指名 Session 的，都不變。
 - An Agent no longer reads a Session that passed with parts left unverified as a full pass: wherever an answer lists only the status, that Session is now marked `partiallyVerified: true`. Answers about Sessions without such gaps are unchanged.
   通過但列有未驗證範圍的 Session，Agent 不再讀成完整通過：只列狀態的回覆現在都會標上 `partiallyVerified: true`。沒有缺口的 Session，回覆不變。
 - Two computers that used one `idempotencyKey` for different work both keep their record after an import, whichever file comes first (#659). A finalize whose key does not say which record it means is asked about with a list of candidates and writes nothing; the same call sent again is still answered with its record, and work deleted for good does not come back through a resend. A key that begins with `record:` cannot be chosen for new work.
