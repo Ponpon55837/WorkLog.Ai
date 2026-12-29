@@ -345,6 +345,23 @@
     "lastFive": "最近五次"
   },
   "knowledge": {
+    "fork": {
+      "title": "{count} 條規則同時有效",
+      "explain": "這幾條都取代了同一筆規則，現在都有效。排列順序不代表哪一條比較對；如果互相矛盾，由你決定留下哪些。",
+      "settled": "這幾條規則已經不需要再決定，現在有效的都列在這裡。",
+      "archive": "封存這條",
+      "archiveNamed": "封存這條「{title}」",
+      "keepAll": "都保留（{count} 條）",
+      "kept": "已決定都保留，這幾條規則都繼續有效。",
+      "changed": "規則在你按下之前已經變了，所以什麼都沒有寫入。下面是重新讀到的內容，請再看一次後決定。",
+      "reread": "讀取途中規則又變了，請再讀一次。",
+      "nothingSaved": "規則在你按下之前已經在別處處理了，這次沒有寫入任何決定。",
+      "replaced": "原本被取代的規則",
+      "noSource": "沒有記錄來源工作",
+      "mark": "另有 {count} 條並存",
+      "others": "另有 {count} 條規則跟這條同時有效，還沒決定怎麼處理。",
+      "decide": "查看全部並決定"
+    },
     "agentDecidedRow": "Agent 自己決定的，還沒有人確認",
     "allKinds": "全部種類",
     "couldNotCheckKnowledgeProject": "無法確認這筆 Knowledge 所屬的專案，所以還沒有開啟。連結已保留，請稍後重新整理頁面。",

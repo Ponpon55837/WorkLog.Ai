@@ -212,6 +212,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
         queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
         queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
+        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
         queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);
@@ -238,6 +239,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       // A read refresh must not turn a committed write into an editor failure.
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
+        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
         queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);

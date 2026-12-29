@@ -197,6 +197,7 @@ function rowMarkLabel(item: KnowledgeRecord): string {
   return [
     item.review ? knowledgeTrustVisual.needsReview.label : "",
     item.possiblyStale ? knowledgeTrustVisual.possiblyStale.label : "",
+    item.forkedWith ? t("knowledge.fork.mark", { count: item.forkedWith.total }) : "",
   ]
     .filter(Boolean)
     .join(t("common.listSeparator"));
@@ -206,6 +207,7 @@ function rowText(item: KnowledgeRecord): string {
   return [
     item.conventionConfirmedAt ? t("knowledge.convention") : "",
     item.status !== "active" ? knowledgeStatusLabels[item.status] : "",
+    item.forkedWith ? t("knowledge.fork.mark", { count: item.forkedWith.total }) : "",
     firstSentence(item.body),
   ]
     .filter(Boolean)
@@ -213,7 +215,7 @@ function rowText(item: KnowledgeRecord): string {
 }
 
 function rowState(item: KnowledgeRecord) {
-  if (item.review || item.possiblyStale) return { icon: PhWarning, tone: "tone-attention" };
+  if (item.review || item.possiblyStale || item.forkedWith) return { icon: PhWarning, tone: "tone-attention" };
   return { icon: PhDotOutlineFill, tone: "" };
 }
 

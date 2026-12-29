@@ -11,6 +11,8 @@ import type {
   RecordKnowledgeInput,
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
+  KeepKnowledgeForkResult,
+  KnowledgeForkQueryResult,
 } from "@work-intelligence/core";
 import type { KnowledgeRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
@@ -56,6 +58,12 @@ export interface KnowledgeApi {
     input: { projectRoot: string; confirmed: boolean },
     signal?: AbortSignal,
   ): Promise<SetKnowledgeConventionResult>;
+  getKnowledgeFork(knowledgeId: string, projectRoot: string, signal?: AbortSignal): Promise<KnowledgeForkQueryResult>;
+  keepKnowledgeFork(
+    knowledgeId: string,
+    input: { projectRoot: string; ruleIds: string[] },
+    signal?: AbortSignal,
+  ): Promise<KeepKnowledgeForkResult>;
 }
 
 export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
@@ -157,6 +165,30 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
       return client.write<SetKnowledgeConventionResult>(
         `/api/knowledge/${encodeURIComponent(knowledgeId)}/convention`,
         "PUT",
+        input,
+        signal,
+      );
+    },
+
+    getKnowledgeFork(
+      knowledgeId: string,
+      projectRoot: string,
+      signal?: AbortSignal,
+    ): Promise<KnowledgeForkQueryResult> {
+      return client.request<KnowledgeForkQueryResult>(
+        appendQuery(`/api/knowledge/${encodeURIComponent(knowledgeId)}/fork`, { projectRoot }),
+        { signal },
+      );
+    },
+
+    keepKnowledgeFork(
+      knowledgeId: string,
+      input: { projectRoot: string; ruleIds: string[] },
+      signal?: AbortSignal,
+    ): Promise<KeepKnowledgeForkResult> {
+      return client.write<KeepKnowledgeForkResult>(
+        `/api/knowledge/${encodeURIComponent(knowledgeId)}/fork/keep`,
+        "POST",
         input,
         signal,
       );

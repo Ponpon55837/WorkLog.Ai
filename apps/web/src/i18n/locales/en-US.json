@@ -345,6 +345,23 @@
     "lastFive": "Last five"
   },
   "knowledge": {
+    "fork": {
+      "title": "{count} rule is in effect|{count} rules are in effect side by side",
+      "explain": "These all replaced the same rule and all are in effect now. The order says nothing about which one is right; if they contradict each other, you decide which stay.",
+      "settled": "There is nothing left to decide about these rules. Those in effect now are listed here.",
+      "archive": "Archive this one",
+      "archiveNamed": "Archive this one: {title}",
+      "keepAll": "Keep all ({count})",
+      "kept": "All of them stay in effect.",
+      "changed": "The rules changed before you decided, so nothing was saved. Below is what holds now; look again before you decide.",
+      "reread": "The rules changed while they were being read. Read them again.",
+      "nothingSaved": "The rules were settled elsewhere before you decided, so nothing was saved.",
+      "replaced": "The rule they replaced",
+      "noSource": "No source work recorded",
+      "mark": "{count} other in effect too|{count} others in effect too",
+      "others": "{count} other rule is in effect beside this one, and nobody has decided about them yet.|{count} other rules are in effect beside this one, and nobody has decided about them yet.",
+      "decide": "See them all and decide"
+    },
     "agentDecidedRow": "Decided by the Agent; nobody has confirmed it yet",
     "allKinds": "All kinds",
     "couldNotCheckKnowledgeProject": "Could not check the project this Knowledge belongs to, so it has not opened yet. The link is kept; reload the page later.",

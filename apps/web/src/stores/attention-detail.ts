@@ -31,8 +31,6 @@ type AttentionContent =
       /** Why it is not told yet whether later work put it in doubt. */
       pending?: PendingReason;
     }
-  /** What several rules replaced: an archived record, which nobody confirms or rewrites. */
-  | { kind: "knowledge_fork"; replaced: KnowledgeRecord }
   | { kind: "knowledge_page"; page: KnowledgePageRecord }
   | { kind: "outstanding"; items: OutstandingItem[]; total: number; source?: SessionDetail }
   | { kind: "synthesis"; request: ReportSynthesisRequest }
@@ -80,7 +78,6 @@ async function readKnowledge(item: AttentionItem, projectRoot: string, signal: A
   if (result.outcome === "skipped") return off;
   if (result.outcome !== "knowledge_history") return gone;
   const { knowledge } = result;
-  if (item.reason === "forked") return { kind: "knowledge_fork", replaced: knowledge };
   if (knowledge.status !== "active") return gone;
   return {
     kind: "knowledge",
