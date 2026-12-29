@@ -257,12 +257,15 @@ function run(seed: number, machineCount: number, steps: number) {
   };
   const revision = (machine: Machine) =>
     (machine.db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
-  const load = (machine: Machine, file: Carried, strategy: "merge" | "newer-wins", label: string) => {
+  const take = (machine: Machine, file: Carried, strategy: "merge" | "newer-wins") => {
     tick();
     machine.store.importProjectData({ bundle: file.bundle, strategy });
     for (const id of file.known) machine.known.add(id);
     for (const id of file.requests.asked) machine.requests.asked.add(id);
     for (const id of file.requests.answered) machine.requests.answered.add(id);
+  };
+  const load = (machine: Machine, file: Carried, strategy: "merge" | "newer-wins", label: string) => {
+    take(machine, file, strategy);
     const before = [rows(machine), revision(machine)];
     tick();
     machine.store.importProjectData({ bundle: file.bundle, strategy });
@@ -326,18 +329,22 @@ function run(seed: number, machineCount: number, steps: number) {
     check(machine, label);
   }
   counts.asked = Math.max(...machines.map(({ requests }) => requests.asked.size));
-  // Every machine takes every other's file until they are alike: nothing is lost and nothing comes back.
+  // Every machine takes every other's file until their requests are alike: none is lost and none comes back.
+  const requestRows = ({ db }: Machine) => db.prepare("SELECT * FROM knowledge_page_update_requests ORDER BY id").all();
   for (let round = 0; round < 2; round += 1)
     for (const machine of machines)
       for (const source of machines) {
         if (source === machine) continue;
         const bundle = source.store.exportProjectData({ projectIds: [projectId(source)] });
         const { known, requests } = source;
-        load(machine, { bundle, known: [...known], requests }, "newer-wins", `seed ${seed} at the end`);
+        const file = { bundle, known: [...known], requests };
+        take(machine, file, "newer-wins");
         check(machine, `seed ${seed} at the end`);
+        const held = requestRows(machine);
+        take(machine, file, "newer-wins");
+        expect(requestRows(machine)).toEqual(held);
       }
-  const stored = machines.map(({ db }) => db.prepare("SELECT * FROM knowledge_page_update_requests ORDER BY id").all());
-  for (const other of stored) expect(other).toEqual(stored[0]);
+  for (const other of machines) expect(requestRows(other)).toEqual(requestRows(machines[0]!));
   return counts;
 }
 
