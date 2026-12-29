@@ -6,6 +6,7 @@ import {
   privateBlocksOf,
   PROJECT_DATA_EXPORT_COLUMNS,
   projectListRow,
+  VERSION_COLUMN,
   type PrivateSelectionField,
   type ProjectDataExcess,
   type ProjectDataTable,
@@ -21,6 +22,7 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { finishDeletion } from "./projector/maintenance.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
+import { holdEveryDrawing } from "./finalize-drawings.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
@@ -1101,6 +1103,15 @@ function applyToDatabase(
   };
 }
 
+/** A database from before changes were counted has nothing to count: its upgrade reads the masked rows. */
+function applyCounted(database: DatabaseSync, scope: PrivateBlockCleanupScope | undefined): DatabaseRedactionResult {
+  if (!columnsFor(database, "sessions").has(VERSION_COLUMN)) return applyToDatabase(database, true, scope);
+  const countDrawings = holdEveryDrawing(database);
+  const result = applyToDatabase(database, true, scope);
+  countDrawings();
+  return result;
+}
+
 export function redactDatabase(options: {
   databasePath: string;
   apply?: boolean;
@@ -1161,7 +1172,7 @@ export function redactDatabase(options: {
     let result: DatabaseRedactionResult;
     try {
       database.exec("BEGIN IMMEDIATE");
-      result = applyToDatabase(database, true, options.privateBlocks);
+      result = applyCounted(database, options.privateBlocks);
       // Derived rows may copy text that was just masked; all of them go, whether or not they held any.
       clearDerived(database);
       oweFileRewrite(database);

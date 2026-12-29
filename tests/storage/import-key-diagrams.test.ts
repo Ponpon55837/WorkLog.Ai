@@ -89,9 +89,8 @@ describe("the diagrams of one record written on two computers", () => {
     expect(kept.conflictGroups).toEqual([]);
     const taken = bringIn(a, files[1]);
     expect([held(a, id), held(b, id)]).toEqual([expected, expected]);
-    expect(taken.replacedLocal.session_diagrams ?? 0).toBe(
-      Math.max(0, ofA.length - 1) + (ofA.length > 0 && ofB.length === 0 ? 1 : 0),
-    );
+    // B drew every place again, so none of A's rows is left.
+    expect(taken.replacedLocal.session_diagrams ?? 0).toBe(ofA.length);
     expect(bringIn(a, exportOf(b)).writesData).toBe(false);
   });
 

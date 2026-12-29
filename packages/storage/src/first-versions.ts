@@ -124,7 +124,7 @@ export function firstVersion(table: VersionedTable, row: ProjectDataRow): string
     String(times.reduce((latest, column) => Math.max(latest, Date.parse(String(row[column])) || 0), 0)),
   ];
   const digest = createHash("sha256").update(JSON.stringify([table, row.id, ...content]));
-  return JSON.stringify({ [digest.digest().subarray(0, 8).toString("base64url")]: 1 });
+  return JSON.stringify({ [`~${digest.digest().subarray(0, 8).toString("base64url")}`]: 1 });
 }
 
 /** Gives every stored row its first count, a few at a time. The caller has taken the table's triggers away. */

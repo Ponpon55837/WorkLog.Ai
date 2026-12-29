@@ -25,8 +25,13 @@ export type VersionedTable = (typeof VERSIONED_TABLES)[number];
 export const isVersionedTable = (table: string): table is VersionedTable =>
   (VERSIONED_TABLES as readonly string[]).includes(table);
 
-/** An author is 64 random bits in base64url; a count stays below 10^15, so adding to one is exact. */
-const VECTOR_TEXT = /^\{(?:"[\w-]{11}":[1-9]\d{0,14}(?:,(?!\})|(?=\})))+\}$/;
+/**
+ * An author is 64 random bits in base64url; a count stays below 10^15, so adding to one is exact. With "~" before it, a
+ * code is no computer's: it is made from the content of a row whose changes were not counted.
+ */
+const VECTOR_TEXT = /^\{(?:"~?[\w-]{11}":[1-9]\d{0,14}(?:,(?!\})|(?=\})))+\}$/;
+
+export const isFirstCode = (code: string): boolean => code.startsWith("~");
 
 /** The counts of a stored vector; undefined for a text no database of ours writes, a repeated author included. */
 export function parseVersionVector(text: unknown): Map<string, number> | undefined {

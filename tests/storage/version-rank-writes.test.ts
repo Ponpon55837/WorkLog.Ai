@@ -395,7 +395,7 @@ describe("every public write ranks the rows it changes above what they replace",
         ],
       });
     sketch("in_progress", "Fictional shed")();
-    step(fixture, "replace diagrams", ["sessions", "session_diagrams"], sketch("passed", "Fictional barn"));
+    step(fixture, "replace diagrams", ["sessions"], sketch("passed", "Fictional barn"));
     step(fixture, "rewrite decisions", ["sessions"], () =>
       store.updateSessionWorkSummary({
         sessionId: jobId,
