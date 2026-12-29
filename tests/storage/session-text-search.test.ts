@@ -184,7 +184,7 @@ describe("what a word finds", () => {
     write(huge, "summary", "word ".repeat(900_000));
     const page = () => store.listSessionsPage({ query: "word huge" });
     const walked = () => store.listSessionsByCursor({ query: "word huge" }, { limit: 10 });
-    const forAgent = () => store.listSessionsForAgent({ q: "nowhere", limit: 10 });
+    const forAgent = () => store.listSessionsForAgent({ q: "word huge", limit: 10 });
     const before = [page(), walked(), forAgent()];
     build();
     expect([page(), walked(), forAgent()]).toEqual(before);
