@@ -46,6 +46,7 @@ const EXPECTED_ROUTES = [
   "GET /api/insights/hotspots/sessions",
   "GET /api/insights/timeline",
   "GET /api/knowledge",
+  "GET /api/knowledge/waiting",
   "GET /api/outstanding-items",
   "GET /api/outstanding-items/ids",
   "POST /api/outstanding-cleanup/requests",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Completeness, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
+import type { Completeness, TimelineQuery, TimelineResult, TimelineTotals } from "../../packages/core/src/index.js";
 import { calendarDateIn, dayStartIn } from "../../packages/core/src/index.js";
 import { capture, expectBoundedPlan } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
@@ -108,6 +108,14 @@ function walk(f: Fixture, query: TimelineQuery) {
   return pages;
 }
 
+/** The entries a reader of every page sees, from the totals alone. */
+function countOf({ days, completedAfterRange, knowledgeEvents }: TimelineTotals): number {
+  return [...days.map((day) => day.sessions), completedAfterRange.sessions, ...Object.values(knowledgeEvents)].reduce(
+    (sum, count) => sum + count,
+    0,
+  );
+}
+
 /** The whole stream from the tables, in the stream's order: time, then source (s, r, f, c), then the row ID. */
 function expectedStream(f: Fixture, zone = "UTC") {
   const start = dayStartIn(zone, FROM)!;
@@ -160,8 +168,30 @@ describe("timeline stream (timeline.stream)", () => {
       offset += size;
       expect(page.completeness.state === "partial").toBe(page !== pages[pages.length - 1]);
       expect(page).not.toHaveProperty("truncated");
-      expect(page.totals === undefined).toBe(page !== pages[0]);
+      expect(page.totals).toEqual(pages[0]!.totals);
+      expect(countOf(page.totals)).toBe(stream.length);
     }
+  });
+
+  it("counts what the tables hold past one page, without voided Sessions and paused projects, on every page", () => {
+    const { f, owners } = seeded(300);
+    f.store.updateProject(owners[1]!.id, { status: "paused" });
+    const owner = owners[0]!.id;
+    const held = f.db
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM sessions WHERE project_id = ?1 AND voided_at IS NULL AND completed_at >= ?2)
+           + (SELECT COUNT(*) FROM knowledge WHERE project_id = ?1 AND created_at >= ?2 AND created_at < ?3)
+           + (SELECT COUNT(*) FROM knowledge WHERE project_id = ?1 AND supersedes_id IS NOT NULL AND created_at >= ?2
+                AND created_at < ?3)
+           + (SELECT COUNT(*) FROM knowledge_feedback b LEFT JOIN sessions s ON s.id = b.session_id
+                WHERE b.project_id = ?1 AND b.reversed_at IS NULL AND s.voided_at IS NULL AND b.occurred_at >= ?2
+                AND b.occurred_at < ?3) AS n`,
+      )
+      .get(owner, `${FROM}T00:00:00.000Z`, "2031-03-29T00:00:00.000Z") as { n: number };
+    const pages = walk(f, { from: FROM, to: TO, limit: 97 });
+    expect(pages.length).toBeGreaterThan(3);
+    expect(pages.map((page) => countOf(page.totals))).toEqual(pages.map(() => held.n));
+    expect(pages.reduce((sum, page) => sum + page.sessions.length + page.knowledgeEvents.length, 0)).toBe(held.n);
   });
 
   it("counts days and events over the whole range in SQL, in the caller's zone", () => {

@@ -61,7 +61,6 @@ const {
   knowledgeLoaded,
   knowledgeLoading,
   knowledgeError,
-  knowledgeSkippedRecords,
   knowledgePending,
   openedKnowledge,
   knowledgeHistoryError,
@@ -364,9 +363,6 @@ onBeforeUnmount(() => {
         <template #actions
           ><UiButton size="sm" @click="retryKnowledge">{{ t("common.retry") }}</UiButton></template
         >
-      </UiFlash>
-      <UiFlash v-else-if="knowledgeSkippedRecords > 0" tone="attention" data-testid="knowledge-search-incomplete">
-        {{ t("common.searchSkippedRecords", { count: knowledgeSkippedRecords }) }}
       </UiFlash>
       <!-- A list of the possibly stale alone is itself short of records. -->
       <PendingNotice

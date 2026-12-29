@@ -226,6 +226,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     onSettled: async (_result, _error, input) => {
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
+        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
         queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
         queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
       ]);
@@ -238,6 +239,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       // A read refresh must not turn a committed write into an editor failure.
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
+        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
         queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);
@@ -261,6 +263,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       if (result.outcome !== "knowledge_candidate_decided" && result.outcome !== "already_decided") return;
       const invalidations = [
         queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
+        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
         queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
       ];
       if (variables.input.decision === "accept") {
@@ -297,10 +300,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
   const knowledgeLoading = computed(() => listQuery.isLoading.value);
   const knowledgeLoaded = computed(() => listQuery.data.value !== undefined);
-  const knowledgeSkippedRecords = computed(() => {
-    const data = listQuery.data.value;
-    return data?.outcome === "knowledge" ? (data.searchSkippedRecords ?? 0) : 0;
-  });
   const knowledgePending = computed<PendingReason | undefined>(() => {
     const data = listQuery.data.value;
     return data?.outcome === "knowledge" ? data.completeness?.reason : undefined;
@@ -371,10 +370,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   /** The history could not be read, which says nothing about whether the record exists. */
   const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
   const candidates = candidatePages.items;
-  /** Every pending candidate the list holds, beyond the pages loaded so far. */
-  const candidateTotal = computed(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.total ?? 0) : 0,
-  );
   const candidatesHasMore = computed(() => candidatePages.hasMore.value);
   const candidatesLoadingMore = computed(() => candidatePages.loading.value);
   const candidatesMoreError = computed(() => candidatePages.error.value);
@@ -575,7 +570,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeTotals,
     knowledgeLoading,
     knowledgeLoaded,
-    knowledgeSkippedRecords,
     knowledgePending,
     knowledgeError,
     setKnowledgeListActive,
@@ -608,7 +602,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,
-    candidateTotal,
     candidatesHasMore,
     candidatesLoadingMore,
     candidatesMoreError,

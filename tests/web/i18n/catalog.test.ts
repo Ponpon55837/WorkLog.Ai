@@ -175,7 +175,6 @@ describe("t()", () => {
     ["manage.lastBackupDone", "time"],
     ["manage.lastWorkStored", "time"],
     ["threads.lead", "time"],
-    ["threads.leadAtLeast", "time"],
     ["threads.fold", "day"],
     ["threads.foldSmooth", "day"],
     ["threads.foldWith", "day"],

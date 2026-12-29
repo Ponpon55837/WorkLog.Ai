@@ -172,10 +172,10 @@ describe("what a thread's latest Session left unverified", () => {
     expect(gaps).toBeGreaterThan(5);
   });
 
-  it("is not listed while the thread is longer than one request reads: its counts stay lower bounds", () => {
+  it("is of the latest alone in a thread of any length", () => {
     const f = chain(Array.from({ length: 2_100 }, () => ({ verification: gapsOf("passed", "Maybe seen to later.") })));
     const got = read(f, idOf(0));
-    expect(got.thread).toMatchObject({ atLeast: true, owedCount: 0 });
+    expect(got.thread).toMatchObject({ sessionCount: 2_100, owedCount: 1 });
   }, 60_000);
 
   it("costs the text of one Session however many have gaps", () => {

@@ -11,6 +11,7 @@ import type {
   RecordKnowledgeInput,
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
+  WaitingKnowledgeResult,
 } from "@work-intelligence/core";
 import type { KnowledgeRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
@@ -40,6 +41,8 @@ export interface KnowledgeApi {
     input: DecideKnowledgeCandidateInput,
     signal?: AbortSignal,
   ): Promise<DecideKnowledgeCandidateResult>;
+  /** Of every tracked project without a `projectId`. */
+  getWaitingKnowledge(projectId?: string, signal?: AbortSignal): Promise<WaitingKnowledgeResult>;
   searchKnowledge(options?: KnowledgeRequest, signal?: AbortSignal): Promise<KnowledgeSearchResult>;
   getKnowledgeHistory(
     knowledgeId: string,
@@ -74,6 +77,10 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
         appendQuery("/api/knowledge/candidates", { projectRoot, reviewedBy, limit: page?.limit, cursor: page?.cursor }),
         { signal },
       );
+    },
+
+    getWaitingKnowledge(projectId?: string, signal?: AbortSignal): Promise<WaitingKnowledgeResult> {
+      return client.request<WaitingKnowledgeResult>(appendQuery("/api/knowledge/waiting", { projectId }), { signal });
     },
 
     requestKnowledgeCandidates(projectRoot: string, signal?: AbortSignal): Promise<RequestKnowledgeCandidatesResult> {

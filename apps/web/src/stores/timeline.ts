@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { TimelineQuery, TimelineResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
-import { useCursorPages } from "../composables/useCursorPages";
+import { useCursorPages, type CursorPage } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, localDate, toDateInputValue } from "../utils/format";
 import { queryKeys } from "./query-keys";
@@ -17,10 +17,13 @@ type TimelineRow =
   | { kind: "knowledgeEvent"; row: TimelinePage["knowledgeEvents"][number] }
   | { kind: "link"; row: TimelinePage["links"][number] };
 
-/** The API's default page; the counts come from the first page's totals, so the drawing needs no more rows than this. */
+/** A page of rows with the totals of the whole period, counted in the page's snapshot. */
+type TimelineRows = CursorPage<TimelineRow> & Pick<TimelinePage, "totals">;
+
+/** The API's default page; the counts come from the totals, so the drawing needs no more rows than this. */
 const TIMELINE_PAGE = 500;
 
-function rowsOf(page: TimelinePage): { items: TimelineRow[]; completeness: TimelinePage["completeness"] } {
+function rowsOf(page: TimelinePage): TimelineRows {
   return {
     items: [
       ...page.sessions.map((row) => ({ kind: "session" as const, row })),
@@ -28,6 +31,7 @@ function rowsOf(page: TimelinePage): { items: TimelineRow[]; completeness: Timel
       ...page.links.map((row) => ({ kind: "link" as const, row })),
     ],
     completeness: page.completeness,
+    totals: page.totals,
   };
 }
 
@@ -58,7 +62,7 @@ export const useTimelineStore = defineStore("timeline", () => {
   });
   const firstPage = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
   // The server's change event invalidates the first page; the later pages are read again after it (the live contract).
-  const laterPages = useCursorPages<TimelineRow>({
+  const laterPages = useCursorPages<TimelineRow, TimelineRows>({
     key: () => [...queryKeys.views.timeline, scope()],
     firstPage: () => (firstPage.value ? rowsOf(firstPage.value) : undefined),
     loadPage: async (cursor, signal) => {
@@ -83,6 +87,7 @@ export const useTimelineStore = defineStore("timeline", () => {
     const rows = laterPages.items.value;
     return {
       ...first,
+      totals: laterPages.latest.value?.totals ?? first.totals,
       sessions: rows.flatMap((item) => (item.kind === "session" ? [item.row] : [])),
       knowledgeEvents: rows.flatMap((item) => (item.kind === "knowledgeEvent" ? [item.row] : [])),
       links: rows.flatMap((item) => (item.kind === "link" ? [item.row] : [])),

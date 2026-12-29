@@ -25,6 +25,7 @@ import {
   type AttentionPage,
   type AttentionPreference,
   type AttentionQuery,
+  type PutAwayRecord,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import {
@@ -373,6 +374,13 @@ class AttentionReading {
     });
   }
 
+  public recordsPutAway(): PutAwayRecord[] {
+    return [...this.everythingPutAway()].map(([item, { sourceId: id }]) => {
+      const { state, snoozed_until: until } = this.choices.get(item)!;
+      return state === "snoozed" ? { id, state, snoozedUntil: until! } : { id, state: "hidden" };
+    });
+  }
+
   private everythingPutAway(): ReadonlyMap<string, AttentionRow> {
     if (!this.away) {
       const choices = this.choicesInScope();
@@ -485,6 +493,7 @@ class AttentionReading {
 
 export class AttentionWalk {
   private readonly forks: DataRevisionCache<UndecidedFork[]>;
+  private readonly away: DataRevisionCache<PutAwayRecord[]>;
   /** Of the walk read last. */
   private last?: { readonly of: string; readonly constants: WalkConstants };
 
@@ -494,6 +503,7 @@ export class AttentionWalk {
     private readonly limits: AttentionLimits = { examine: ATTENTION_EXAMINE_LIMIT, now: nowIso },
   ) {
     this.forks = new DataRevisionCache(db);
+    this.away = new DataRevisionCache(db);
   }
 
   /**
@@ -528,6 +538,25 @@ export class AttentionWalk {
         }
       }
     });
+  }
+
+  /**
+   * The records the reminders of `kind` that are put away now are about. The caller's transaction has the snapshot. Until the
+   * next write only the end of a snooze changes them, so what each is about is compared once per data revision.
+   */
+  public putAway(kind: AttentionKind, projectId?: string): PutAwayRecord[] {
+    const query = { kind, projectId };
+    const asOf = this.limits.now();
+    const away = this.away.get(JSON.stringify([kind, projectId]), () => {
+      const known: Known = {
+        failed: new Set(),
+        forks: this.keptForks(query),
+        revision: currentDataRevision(this.db),
+        asOf,
+      };
+      return new AttentionReading(this.db, this.dependencies, query, known, this.limits).recordsPutAway();
+    });
+    return away.filter(({ snoozedUntil: until }) => until === undefined || until > asOf);
   }
 
   /** The undecided forks: finding them walks every replacement, and pages follow each other at one revision. */

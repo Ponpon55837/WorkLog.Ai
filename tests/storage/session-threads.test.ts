@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ThreadMember, ThreadRow, ThreadSummary } from "../../packages/core/src/index.js";
+import type { ThreadListResult, ThreadMember, ThreadRow, ThreadSummary } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { CONTINUATIONS_READ } from "../../packages/storage/src/query/link-candidates.js";
 import { expectBoundedPlan } from "../helpers/query-plan.js";
@@ -252,7 +252,6 @@ function truthSummary(thread: TruthThread, projects: World["projects"]) {
     sessionCount: thread.visible.length,
     voidedCount: thread.members.length - thread.visible.length,
     owedCount: thread.visible.reduce((total, spec) => total + owes(spec) + gapsOwed(thread, spec), 0),
-    atLeast: false,
   };
 }
 
@@ -264,20 +263,29 @@ const picked = (summary: ThreadSummary) => ({
   sessionCount: summary.sessionCount,
   voidedCount: summary.voidedCount,
   owedCount: summary.owedCount,
-  atLeast: summary.atLeast,
 });
 
-function listAll(f: Fixture, request: { projectId?: string; q?: string; limit?: number } = {}): ThreadSummary[] {
-  const items: ThreadSummary[] = [];
+type ThreadsPage = Extract<ThreadListResult, { outcome: "threads_page" }>;
+
+function pagesOf(f: Fixture, request: { projectId?: string; q?: string; limit?: number } = {}): ThreadsPage[] {
+  const pages: ThreadsPage[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 5_000; page += 1) {
     const result = f.store.listThreads({ ...request, ...(cursor ? { cursor } : {}) });
     if (result.outcome !== "threads_page") throw new Error(result.outcome);
-    items.push(...result.items);
-    if (result.completeness.state !== "partial" || !("nextCursor" in result.completeness)) return items;
+    pages.push(result);
+    if (result.completeness.state !== "partial" || !("nextCursor" in result.completeness)) return pages;
     cursor = result.completeness.nextCursor;
   }
   throw new Error("The thread list did not end.");
+}
+
+/** Every thread of the list. Each page says how many there are, whatever it lists. */
+function listAll(f: Fixture, request: { projectId?: string; q?: string; limit?: number } = {}): ThreadSummary[] {
+  const pages = pagesOf(f, request);
+  const items = pages.flatMap((page) => page.items);
+  expect(pages.map((page) => page.total)).toEqual(pages.map(() => items.length));
+  return items;
 }
 
 function thread(f: Fixture, sessionId: string) {
@@ -552,25 +560,27 @@ describe("session threads", () => {
     });
   });
 
-  it("answers a thread longer than one request reads with lower bounds, within the meter", () => {
-    const { specs, links } = chain(2_100);
-    const { f } = world(specs, links);
-    const linkRows = (bySql: Map<string, { rows: number }>) =>
-      [...bySql].filter(([sql]) => sql.includes("session_links")).reduce((sum, [, t]) => sum + t.rows, 0);
-    const detail = withReadProbe(f.db, () => f.store.getThread("c-02099"));
-    expect(linkRows(detail.totals.bySql)).toBeLessThanOrEqual(2_001);
-    if (detail.value.outcome !== "thread") throw new Error(detail.value.outcome);
-    expect(detail.value.thread.atLeast).toBe(true);
-    expect(detail.value.thread.sessionCount).toBeGreaterThanOrEqual(2_000);
-    expect(detail.value.thread.rows.length).toBeLessThanOrEqual(23);
-    expect(detail.value.owed.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+  it("counts a thread of 2,100 Sessions, some voided, owing and in a paused project, as the history does", () => {
+    const base = chain(2_100);
+    const specs = base.specs.map((spec, i): Spec => ({
+      ...spec,
+      // The first and the last show, and no paused Session is on the way, or the chain would end there.
+      voided: i % 7 === 3,
+      items: i % 5 === 0 ? 1 : 0,
+      pending: i % 11 === 0 ? 1 : 0,
+      verification: i % 13 === 0 ? "failed" : "passed",
+    }));
+    const hidden: Spec = { id: "hidden", project: "paused", time: 5_000, items: 3 };
+    const links = [...base.links, { from: hidden.id, to: "c-01000" }];
+    const { f, projects } = world([...specs, hidden], links);
+    const [truth] = truthThreads([...specs, hidden], links);
 
-    const page = withReadProbe(f.db, () => f.store.listThreads());
-    expect(linkRows(page.totals.bySql)).toBeLessThanOrEqual(2_001);
-    if (page.value.outcome !== "threads_page") throw new Error(page.value.outcome);
-    expect(page.value.items).toMatchObject([{ latestSessionId: "c-02099", atLeast: true }]);
-    expect(page.value.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
-    expect(listAll(f).map((t) => t.latestSessionId)).toEqual(["c-02099"]);
+    const expected = truthSummary(truth!, projects);
+    expect(expected.sessionCount).toBe(1_800);
+    for (const id of ["c-00000", "c-01003", "c-02099"]) expect(picked(thread(f, id).thread)).toEqual(expected);
+    expect(f.store.listThreads()).toMatchObject({ outcome: "threads_page", total: 1, items: [expected] });
+    const { rows } = thread(f, "c-02099").thread;
+    expect(rows.reduce((sum, row) => sum + (row.kind === "fold" ? row.count : 1), 0)).toBe(expected.sessionCount);
   }, 60_000);
 
   it("is a thread from its start too when the records read after it are all voided", () => {
@@ -578,8 +588,9 @@ describe("session threads", () => {
     const links = specs.slice(1).map((spec): Link => ({ from: spec.id, to: "c-00000" }));
     const { f } = world(specs, links);
 
-    expect(f.store.getThread("c-01999")).toMatchObject({ outcome: "thread" });
-    expect(f.store.getThread("c-00000")).toMatchObject({ outcome: "thread", thread: { atLeast: true } });
+    const counted = { sessionCount: 2, voidedCount: 1_998 };
+    expect(f.store.getThread("c-01999")).toMatchObject({ outcome: "thread", thread: counted });
+    expect(f.store.getThread("c-00000")).toMatchObject({ outcome: "thread", thread: counted });
   }, 60_000);
 
   it("counts what a fold still owes and what failed in it", () => {
@@ -607,21 +618,85 @@ describe("session threads", () => {
     ]);
   });
 
-  it("reads no more links than the meter over many short threads, and lists each once", () => {
-    const specs: Spec[] = [];
-    const links: Link[] = [];
-    for (let i = 0; i < 700; i += 1) {
-      specs.push({ id: `a-${i}`, project: "a", time: 2 * i }, { id: `b-${i}`, project: "a", time: 2 * i + 1 });
-      // Each continues the one written later in time, so no follower check settles a record at once.
-      links.push({ from: `a-${i}`, to: `b-${i}` });
+  it("fills every page and gives each the total of the whole list, at one page, one more and all of them", () => {
+    const pairs = 61;
+    const specs = Array.from({ length: 2 * pairs }, (_, i): Spec => ({ id: `s-${i}`, project: "a", time: i }));
+    const { f } = world(
+      specs,
+      Array.from({ length: pairs }, (_, i): Link => ({ from: `s-${2 * i}`, to: `s-${2 * i + 1}` })),
+    );
+    for (const [limit, lengths] of [
+      [1, Array(pairs).fill(1)],
+      [pairs - 1, [pairs - 1, 1]],
+      [pairs, [pairs]],
+    ] as const) {
+      expect(pagesOf(f, { limit }).map((page) => [page.items.length, page.total])).toEqual(
+        lengths.map((length) => [length, pairs]),
+      );
     }
-    const { f } = world(specs, links);
-    const page = withReadProbe(f.db, () => f.store.listThreads({ limit: 100 }));
-    if (page.value.outcome !== "threads_page") throw new Error(page.value.outcome);
-    const rows = [...page.totals.bySql].filter(([sql]) => sql.includes("session_links"));
-    expect(rows.reduce((sum, [, t]) => sum + t.rows, 0)).toBeLessThanOrEqual(2_001);
-    expect(listAll(f, { limit: 100 })).toHaveLength(700);
+  });
+
+  it("counts, on a later page, the threads as they are when that page is read", () => {
+    const specs = Array.from({ length: 6 }, (_, i): Spec => ({ id: `s-${i}`, project: "a", time: i }));
+    const { f } = world(specs, [
+      { from: "s-1", to: "s-0" },
+      { from: "s-3", to: "s-2" },
+      { from: "s-5", to: "s-4" },
+    ]);
+    const first = f.store.listThreads({ limit: 1 });
+    if (first.outcome !== "threads_page" || first.completeness.state !== "partial") throw new Error("One page.");
+    expect(first.total).toBe(3);
+    f.store.setSessionVoid({ sessionId: "s-0", voided: true, reason: "Wrong." });
+    const { nextCursor: cursor } = first.completeness as { nextCursor: string };
+    expect(f.store.listThreads({ limit: 1, cursor })).toMatchObject({ total: 2, items: [{ latestSessionId: "s-3" }] });
+  });
+
+  it("reads a page in the same statements and rows however many threads there are", () => {
+    const read = (pairs: number) => {
+      const specs = Array.from({ length: 2 * pairs }, (_, i): Spec => ({ id: `s-${i}`, project: "a", time: i }));
+      const links = Array.from({ length: pairs }, (_, i): Link => ({ from: `s-${2 * i + 1}`, to: `s-${2 * i}` }));
+      const { f } = world(specs, links);
+      const { totals } = withReadProbe(f.db, () => f.store.listThreads({ limit: 10 }));
+      const each = [...totals.bySql].map(([, statement]) => statement);
+      return {
+        calls: each.reduce((sum, { executions }) => sum + executions, 0),
+        rows: each.reduce((sum, { rows }) => sum + rows, 0),
+      };
+    };
+    for (const pairs of [1, 2, 9, 10]) expect(read(pairs)).toEqual({ calls: 9 * pairs + 5, rows: 7 * pairs + 4 });
+    // The thread after the page tells that there is more.
+    for (const pairs of [11, 20, 700]) expect(read(pairs)).toEqual({ calls: 9 * 10 + 10, rows: 7 * 10 + 8 });
   }, 60_000);
+
+  it("lists and counts the same threads where the links are too many to sort", () => {
+    const pairs = 8_300;
+    const specs = Array.from({ length: 2 * pairs }, (_, i): Spec => {
+      const pair = Math.floor(i / 2);
+      const project = pair % 7 === 3 ? "paused" : pair % 3 === 0 ? "b" : "a";
+      return { id: `s-${i}`, project, time: i, voided: pair % 10 === 1 && i % 2 === 1 };
+    });
+    const { f, projects } = world(
+      specs,
+      Array.from({ length: pairs }, (_, i): Link => ({ from: `s-${2 * i + 1}`, to: `s-${2 * i}` })),
+    );
+    const latest = specs.filter((spec, i) => i % 2 === 1 && !spec.voided && spec.project !== "paused").reverse();
+    for (const projectId of [undefined, projects.b]) {
+      const wanted = latest.filter((spec) => projectId === undefined || spec.project === "b").map((spec) => spec.id);
+      const items = pagesOf(f, { limit: 100, ...(projectId ? { projectId } : {}) }).flatMap((page) => {
+        expect(page.total).toBe(wanted.length);
+        return page.items;
+      });
+      expect(items.map((item) => item.latestSessionId)).toEqual(wanted);
+    }
+  }, 60_000);
+
+  it("counts again after a project is paused", () => {
+    const { specs, links } = chain(2);
+    const { f, projects } = world(specs, links);
+    expect(f.store.listThreads()).toMatchObject({ total: 1 });
+    f.store.updateProject(projects.a, { status: "paused" });
+    expect(f.store.listThreads()).toMatchObject({ total: 0, items: [] });
+  });
 
   it("reads the continuations of a record through one index range", () => {
     const { specs, links } = chain(3);

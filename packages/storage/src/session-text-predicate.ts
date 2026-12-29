@@ -38,17 +38,23 @@ export const SESSION_TEXT_VALUES_SQL = `SELECT LOWER(s.title) AS value FROM sess
   UNION ALL SELECT LOWER(file.value) FROM sessions s, ${CHANGED_FILES_SQL} WHERE s.id = ${SESSION_ID}
   UNION ALL SELECT LOWER(e.summary) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ${SESSION_ID}`;
 
+/** Whether a search leaves out a Session larger than the row cap (`runListSearchScan` counts it), or reads every one. */
+export type SearchedText = "capped" | "every";
+
 /**
  * True for a Session that holds every word, compared as `instr(LOWER(value), word)`. The check sits in a CASE WHEN
  * condition, which SQLite evaluates left to right and short-circuits; in a THEN branch every field was searched for
  * every word. No SQL comment: a ledger keys the statement by its text with whitespace runs made one space, which would
  * join a `--` comment with what follows it.
  */
-function sessionTextClause(words: readonly string[]): { sql: string; parameters: string[] } {
+function sessionTextClause(words: readonly string[], text: SearchedText): { sql: string; parameters: string[] } {
   const cap = listSearchRowCap(SESSION_SEARCH_ROW_BYTES);
+  const row = (index: number) =>
+    text === "every" ? "" : `${listSearchRowGuard("s.rowid", COLUMN_BYTES_SQL, index, cap)} AND`;
+  const events = text === "every" ? "" : `${listSearchMoreGuard("s.rowid", EVENT_BYTES_SQL)} AND`;
   const perWord = words.map(
     (_, index) =>
-      `CASE WHEN ${listSearchRowGuard("s.rowid", COLUMN_BYTES_SQL, index, cap)} AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
+      `CASE WHEN ${row(index)} (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
           OR EXISTS (
             SELECT 1
             FROM ${SUMMARY_LINES_SQL}
@@ -59,7 +65,7 @@ function sessionTextClause(words: readonly string[]): { sql: string; parameters:
             FROM ${CHANGED_FILES_SQL}
             WHERE instr(LOWER(file.value), ?) > 0
           )
-          OR ${listSearchMoreGuard("s.rowid", EVENT_BYTES_SQL)} AND EXISTS (
+          OR ${events} EXISTS (
             SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "search_events")}
             WHERE search_events.session_id = s.id AND instr(LOWER(search_events.summary), ?) > 0
           )) THEN 1 ELSE 0 END`,
@@ -68,8 +74,12 @@ function sessionTextClause(words: readonly string[]): { sql: string; parameters:
 }
 
 /** `filter` for the Sessions whose text holds every word: last, so that a row the rest rejects is not read. */
-export function withWords(filter: SessionConditions, words: readonly string[]): SessionConditions {
+export function withWords(
+  filter: SessionConditions,
+  words: readonly string[],
+  searched: SearchedText = "capped",
+): SessionConditions {
   if (words.length === 0) return filter;
-  const text = sessionTextClause(words);
+  const text = sessionTextClause(words, searched);
   return { clauses: [...filter.clauses, text.sql], parameters: [...filter.parameters, ...text.parameters] };
 }

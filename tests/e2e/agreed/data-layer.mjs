@@ -380,12 +380,11 @@ async function graphLayer(url, projectNames) {
 
 /** What waits under 歷程 and 知識, counted for the navigation. */
 async function badgeValues(url) {
-  const [open, decisions, candidates] = await Promise.all([
+  const [open, waiting] = await Promise.all([
     read(`${url}/api/outstanding-items?status=pending`),
-    read(`${url}/api/session-decisions?status=pending&limit=1`),
-    read(`${url}/api/knowledge/candidates?limit=1`),
+    read(`${url}/api/knowledge/waiting`),
   ]);
-  return { log: open.pageInfo.total, know: decisions.pendingCount + (candidates.total ?? 0) };
+  return { log: open.pageInfo.total, know: waiting.total };
 }
 
 /** Everything the agreed file has to be told, read back from the two running servers. */

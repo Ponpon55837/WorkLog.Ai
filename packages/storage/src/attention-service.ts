@@ -7,6 +7,7 @@ import type {
   AttentionQuery,
   AttentionResult,
   PolicyDecision,
+  PutAwayRecord,
   UpdateAttentionPreference,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
@@ -55,6 +56,11 @@ export class AttentionService {
     // Between two pages nothing is moved by the read itself.
     const page = this.walk.page(query, query.cursor === undefined ? this.unrefreshed(query) : []);
     return "outcome" in page ? page : { outcome: "attention", ...page };
+  }
+
+  /** The records the reminders of `kind` that are put away now are about. The caller has caught up and holds the snapshot. */
+  public putAway(kind: AttentionKind, projectId?: string): PutAwayRecord[] {
+    return this.walk.putAway(kind, projectId);
   }
 
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {

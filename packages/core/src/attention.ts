@@ -123,6 +123,13 @@ export interface AttentionPreference {
   state: "visible" | "hidden" | "snoozed";
   snoozedUntil?: string;
 }
+
+/** A record whose reminder is put away now. */
+export interface PutAwayRecord extends Pick<AttentionPreference, "snoozedUntil"> {
+  id: string;
+  state: Exclude<AttentionPreference["state"], "visible">;
+}
+
 export interface UpdateAttentionPreference {
   projectId: string;
   kind: AttentionKind;

@@ -72,6 +72,12 @@ describe("timeline pages", () => {
       verificationStatus: "passed",
     });
     const link = { sessionId: "s-new", relatedSessionId: "s-old", relation: "related" };
+    // One Session completed in the range's days and one after them: the total counts both.
+    const totals = {
+      days: [{ date: "2031-03-01", sessions: 1, passed: 1, failed: 0, partial: 0 }],
+      completedAfterRange: { sessions: 1, passed: 1, failed: 0, partial: 0 },
+      knowledgeEvents: { created: 0, confirmed: 0, contradicted: 0, superseded: 0 },
+    };
     harness.setResponder((input) => {
       if (input.url.pathname !== "/api/insights/timeline") return responder(input);
       const base = { outcome: "timeline", from: "2031-02-19", to: "2031-03-20", projects: [], knowledgeEvents: [] };
@@ -82,6 +88,7 @@ describe("timeline pages", () => {
             links: [link],
             completeness: { state: "complete" },
             truncated: false,
+            totals,
           }
         : {
             ...base,
@@ -89,12 +96,7 @@ describe("timeline pages", () => {
             links: [],
             completeness: { state: "partial", reason: "page_limit", nextCursor: "page-2" },
             truncated: true,
-            totals: {
-              // One Session completed in the range's days and one after them: the total counts both.
-              days: [{ date: "2031-03-01", sessions: 1, passed: 1, failed: 0, partial: 0 }],
-              completedAfterRange: { sessions: 1, passed: 1, failed: 0, partial: 0 },
-              knowledgeEvents: { created: 0, confirmed: 0, contradicted: 0, superseded: 0 },
-            },
+            totals,
           };
     });
     const store = useTimelineStore();

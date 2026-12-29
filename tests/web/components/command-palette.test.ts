@@ -454,13 +454,6 @@ describe("what is said when a source could not search everything", () => {
     expect((await searched()).status()).toEqual([sourceFailed(source)]);
   });
 
-  it.each(SOURCES)("names %s when it left records out", async (source, path, outcome) => {
-    none();
-    instead.set(path, () => found(outcome, [], { searchSkippedRecords: 1 }));
-    const notice = t("common.searchSkippedRecords", { count: 1 });
-    expect((await searched()).status()).toEqual([t("palette.sourceNotice", { source, notice })]);
-  });
-
   it("keeps what one source found when the other failed", async () => {
     none();
     instead.set("/api/sessions", () => Response.json({ error: "boom" }, { status: 500 }));

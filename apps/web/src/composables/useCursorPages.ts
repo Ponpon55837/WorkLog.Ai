@@ -14,6 +14,8 @@ export interface CursorPages<Item, Page extends CursorPage<Item> = CursorPage<It
   first: Ref<Page | undefined>;
   /** The pages after the first, in order. */
   pages: Ref<Page[]>;
+  /** The last page read: a total it carries is the newest count of the list on show. */
+  latest: ComputedRef<Page | undefined>;
   /** The items of `first` and `pages`: what the list shows. A newer first page joins them with the pages read after it. */
   items: ComputedRef<Item[]>;
   hasMore: ComputedRef<boolean>;
@@ -71,10 +73,9 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     },
   });
   const items = computed(() => [...(first.value?.items ?? []), ...pages.value.flatMap((page) => page.items)]);
+  const latest = computed(() => pages.value.at(-1) ?? first.value);
   const hasMore = computed(() => Boolean(cursor.value) || (newer.value !== undefined && pageError.value !== ""));
-  const checkedNothing = computed(
-    () => Boolean(cursor.value) && !newer.value && (pages.value.at(-1) ?? first.value)?.items.length === 0,
-  );
+  const checkedNothing = computed(() => Boolean(cursor.value) && !newer.value && latest.value?.items.length === 0);
   const loading = computed(() => loadingMore.value);
   const error = computed(() => pageError.value);
 
@@ -176,5 +177,16 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     { immediate: true, flush: "sync" },
   );
 
-  return { first, pages, items, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
+  return {
+    first,
+    pages,
+    latest,
+    items,
+    hasMore,
+    checkedNothing,
+    loading,
+    error,
+    loadMore,
+    settled: async () => reading,
+  };
 }

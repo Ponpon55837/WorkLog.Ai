@@ -6,7 +6,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { PageInfo } from "@work-intelligence/core";
 import type { SessionKeyRow } from "./query/keyset-specs.js";
-import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { withWords, type SearchedText, type SessionConditions } from "./session-text-predicate.js";
 
 /** A place in the list as `keyBoundsSql` writes it, and the completion time no match inside it is newer than. */
 export interface KeyBound {
@@ -39,6 +39,7 @@ export interface SessionTextQuery {
   /** The source already names a few Sessions, so their text is read rather than looked up. */
   readonly sourceIsNarrow: boolean;
   readonly completed: { readonly from?: string; readonly before?: string };
+  readonly searched: SearchedText;
   /** The list's filter besides the words. */
   readonly filter: SessionConditions;
 }
@@ -46,10 +47,7 @@ export interface SessionTextQuery {
 export const pageSlice = (ids: readonly string[], { page, pageSize }: PageInfo): string[] =>
   ids.slice((page - 1) * pageSize, page * pageSize);
 
-/**
- * Every Session of the source is tested, and with words the text of those the filter leaves is compared, within
- * `runListSearchScan`'s size cap per Session.
- */
+/** Every Session of the source is tested, and with words the text of those the filter leaves is compared. */
 export class ScannedTextMatches implements SessionTextMatches {
   private readonly from: string;
   private readonly parameters: SessionConditions["parameters"];
@@ -58,7 +56,7 @@ export class ScannedTextMatches implements SessionTextMatches {
     private readonly db: DatabaseSync,
     query: SessionTextQuery,
   ) {
-    const { clauses, parameters } = withWords(query.filter, query.words);
+    const { clauses, parameters } = withWords(query.filter, query.words, query.searched);
     this.from = `FROM ${query.source} WHERE ${clauses.join(" AND ") || "1"}`;
     this.parameters = parameters;
   }

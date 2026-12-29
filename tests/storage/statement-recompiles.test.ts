@@ -115,7 +115,7 @@ describe("a statement run once per row", () => {
     ["the projections caught up", () => buildProjections(store)],
     ["the hotspots", () => void store.getHotspots({ limit: RECORDS })],
     ["the graph", () => void store.getGraph({})],
-    ["the threads", () => void store.listThreads({ limit: RECORDS })],
+    ["a thread", () => void store.getThread(sessions[0]!)],
   ];
 
   it.each(CALLS)("is compiled once: %s", (name, call) => {

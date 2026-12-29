@@ -50,7 +50,7 @@ const props = defineProps<{
   conventionCount?: number;
   /** Where the record stands in the list, from 1; 0 when the list does not hold it. */
   position: number;
-  total: number;
+  total: number | undefined;
   hasPrevious: boolean;
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */

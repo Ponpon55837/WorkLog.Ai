@@ -27,6 +27,10 @@ export function decisionKey(id: string): string {
   return `decision:${id}`;
 }
 
+export function staleKey(id: string): string {
+  return `stale:${id}`;
+}
+
 /** What waits for a decision, or what the Agent already decided, in the groups the list shows. */
 export function usePendingEntries() {
   const { decisions, decisionsLoaded, decisionsError } = storeToRefs(useSessionDecisionsStore());
@@ -76,7 +80,7 @@ export function usePendingEntries() {
         }
       : {
           id: "stale",
-          entries: staleKnowledge.value.map((item) => ({ key: `stale:${item.id}`, kind: "stale", item })),
+          entries: staleKnowledge.value.map((item) => ({ key: staleKey(item.id), kind: "stale", item })),
         };
     return [decisionSection, other, candidateSection];
   });

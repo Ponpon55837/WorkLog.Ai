@@ -188,7 +188,8 @@ export function storedShape(table: string, column: string): StoredShape | undefi
   return shape ? compile(shape) : undefined;
 }
 
-const REPORT_BLOCK_COLUMNS: Readonly<Record<ReportSectionKey, string>> = {
+/** The stored column of each report section. */
+export const REPORT_BLOCK_COLUMNS: Readonly<Record<ReportSectionKey, string>> = {
   themes: "themes_json",
   highlights: "highlights_json",
   verification: "verification_json",

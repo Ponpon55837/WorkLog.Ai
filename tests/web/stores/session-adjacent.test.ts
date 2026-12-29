@@ -11,7 +11,6 @@ vi.mock("../../../apps/web/src/composables/useToast", () => ({
 const ids = Array.from({ length: 12 }, (_, index) => `s${index + 1}`);
 let harness: ReturnType<typeof createStoreHarness>;
 let listed: string[];
-let skipped: number;
 
 /** Answers the list by page and the neighbors over all of `listed`, as the server does. */
 function respond({ url }: StoreRequest): unknown {
@@ -36,13 +35,11 @@ function respond({ url }: StoreRequest): unknown {
     nextId: listed[index + 1] ?? null,
     position: index + 1,
     total: listed.length,
-    ...(skipped ? { searchSkippedRecords: skipped } : {}),
   };
 }
 
 beforeEach(() => {
   listed = [...ids];
-  skipped = 0;
   harness = createStoreHarness(respond);
 });
 
@@ -136,12 +133,6 @@ describe("previous and next of a listed Session", () => {
     store.closeSessionDetail();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(store.sessionPage).toBe(1);
-  });
-
-  it("marks the position as a lower bound when the search skipped records", async () => {
-    skipped = 1;
-    const store = await openFromList("s2");
-    expect(store.positionIsLowerBound).toBe(true);
   });
 
   it("keeps a fixed list to its own ids and asks no neighbors for it", async () => {

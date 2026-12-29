@@ -12,7 +12,7 @@ const empty: Impact = {
   outcome: "session_void_impact",
   sessionId: "s1",
   pages: { items: [], total: 0 },
-  reports: { items: [], count: 0, completeness: { state: "complete" } },
+  reports: { items: [], count: 0 },
 };
 
 const cited: Impact = {
@@ -21,20 +21,6 @@ const cited: Impact = {
   reports: {
     items: [{ id: "r1", title: "Fictional week", period: "week", rangeFrom: "2031-03-10", rangeTo: "2031-03-16" }],
     count: 1,
-    completeness: { state: "complete" },
-  },
-};
-
-const atLeast: Impact = {
-  ...empty,
-  reports: {
-    items: [],
-    count: 0,
-    completeness: {
-      state: "partial",
-      reason: "work_budget",
-      unresumable: { window: "voidImpact.reports", examined: 2, limit: 1 },
-    },
   },
 };
 
@@ -70,12 +56,8 @@ describe("what cites the Session about to be voided", () => {
     expect(html).not.toContain(t("session.voidImpactLoading"));
   });
 
-  it("says nothing cites it only when the read was complete", async () => {
+  it("says nothing cites it once the read counted nothing", async () => {
     expect(await render({ impact: empty, failed: false })).toContain(t("session.voidImpactNone"));
-
-    const partial = await render({ impact: atLeast, failed: false });
-    expect(partial).toContain(t("session.voidImpactSummaryAtLeast", { pages: 0, reports: 0 }));
-    expect(partial).not.toContain(t("session.voidImpactNone"));
   });
 
   it("summarises the citations and links to each", async () => {

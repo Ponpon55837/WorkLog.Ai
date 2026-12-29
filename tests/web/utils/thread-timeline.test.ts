@@ -39,32 +39,28 @@ function shape(line: ReturnType<typeof threadTimeline>): string[] {
 
 describe("threadTimeline", () => {
   it("prints a day only where it changes", () => {
-    const line = threadTimeline(rows(member("a", main, 1), member("b", main, 1), member("c", main, 2)), none, false);
+    const line = threadTimeline(rows(member("a", main, 1), member("b", main, 1), member("c", main, 2)), none);
     expect(shape(line)).toEqual(["day", "a", "b", "day", "c"]);
   });
 
   it("writes a move only where the recorded folder differs from the one before", () => {
-    const line = threadTimeline(
-      rows(member("a", main), member("b", tree), member("c", tree), member("d", main)),
-      none,
-      false,
-    );
+    const line = threadTimeline(rows(member("a", main), member("b", tree), member("c", tree), member("d", main)), none);
     expect(shape(line)).toEqual(["day", "a", "move:resume-upload", "b*", "c*", "move:", "d"]);
     expect(line.wholeWorktree).toBe("");
   });
 
   it("neither moves the work nor colours the line for a member with nothing recorded", () => {
-    const line = threadTimeline(rows(member("a", tree), member("b", unrecorded), member("c", tree)), none, false);
+    const line = threadTimeline(rows(member("a", tree), member("b", unrecorded), member("c", tree)), none);
     expect(shape(line)).toEqual(["day", "move:resume-upload", "a*", "b", "c*"]);
   });
 
   it("says once that everything was done in one worktree", () => {
-    const line = threadTimeline(rows(member("a", tree), member("b", tree)), none, false);
+    const line = threadTimeline(rows(member("a", tree), member("b", tree)), none);
     expect(line.wholeWorktree).toBe("resume-upload");
     expect(shape(line)).toEqual(["day", "a*", "b*"]);
   });
 
-  it("does not say so while members are hidden or the thread was not read whole", () => {
+  it("does not say so while members are hidden", () => {
     const fold: ThreadRow = {
       kind: "fold",
       afterSessionId: "a",
@@ -76,12 +72,11 @@ describe("threadTimeline", () => {
       allSmooth: true,
     };
     const around: ThreadRow[] = [...rows(member("a", tree)), fold, ...rows(member("d", tree))];
-    expect(threadTimeline(around, none, false).wholeWorktree).toBe("");
+    expect(threadTimeline(around, none).wholeWorktree).toBe("");
     const partly = new Map([["a>d", { items: [member("b", tree)], hasMore: true }]]);
-    expect(shape(threadTimeline(around, partly, false))).toContain("fold-more");
-    expect(threadTimeline(around, partly, false).wholeWorktree).toBe("");
+    expect(shape(threadTimeline(around, partly))).toContain("fold-more");
+    expect(threadTimeline(around, partly).wholeWorktree).toBe("");
     const all = new Map([["a>d", { items: [member("b", tree), member("c", tree)], hasMore: false }]]);
-    expect(threadTimeline(around, all, false).wholeWorktree).toBe("resume-upload");
-    expect(threadTimeline(rows(member("a", tree)), none, true).wholeWorktree).toBe("");
+    expect(threadTimeline(around, all).wholeWorktree).toBe("resume-upload");
   });
 });

@@ -18,7 +18,6 @@ const props = defineProps<{
   /** The records behind the members the thread only counts something of. */
   noted: ReadonlyMap<string, SessionDetail>;
   latestId: string;
-  atLeast: boolean;
   selectedId: string;
 }>();
 const emit = defineEmits<{
@@ -27,7 +26,7 @@ const emit = defineEmits<{
   "more-fold": [key: string];
 }>();
 
-const timeline = computed(() => threadTimeline(props.rows, props.folds, props.atLeast));
+const timeline = computed(() => threadTimeline(props.rows, props.folds));
 
 /** One note each when the texts are known, else one that counts them. */
 function listed(label: string, texts: string[], count: number, counted: string, tone?: Note["tone"]): Note[] {

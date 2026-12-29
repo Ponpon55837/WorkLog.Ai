@@ -244,6 +244,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
   VerificationSummary,
+  WaitingKnowledgeResult,
   WorkSessionRecord,
   WorkSummarySections,
   PrivateSelectionField,
@@ -411,7 +412,7 @@ import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
-import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
+import { readSessionVoidImpact } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
@@ -525,8 +526,9 @@ import {
   type BaselineReattribution,
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
+import { readWaitingKnowledge } from "./waiting-knowledge.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
-import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
@@ -899,6 +901,7 @@ export class WorkIntelligenceStore {
   private readonly projectGitSources: ProjectGitSourceService;
   private readonly knowledgeCandidates: KnowledgeCandidateService;
   private readonly agentReviews: AgentReviewService;
+  private readonly threadTotals: DataRevisionCache<number>;
   private readonly policyGate: ProjectPolicyGate;
   public readonly insightProvider: InsightProvider;
   private readonly readOnly: boolean;
@@ -1121,6 +1124,7 @@ export class WorkIntelligenceStore {
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince, verdictId) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince, verdictId),
     });
+    this.threadTotals = new DataRevisionCache(this.db);
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
@@ -1769,6 +1773,23 @@ export class WorkIntelligenceStore {
     return this.attention.list(query);
   }
 
+  public getWaitingKnowledge(projectId?: string): WaitingKnowledgeResult {
+    if (projectId) {
+      const decision = this.checkProjectById(projectId);
+      if (!decision.allowed) return refusal(decision, { projectId });
+    }
+    catchUpStaleness(this.db, this.readOnly);
+    return readWaitingKnowledge(
+      this.db,
+      {
+        doubt: this.knowledgeDoubt,
+        countPendingDecisions: (id) => this.sessionDecisions.countPending(id),
+        putAway: (kind, id) => this.attention.putAway(kind, id),
+      },
+      projectId,
+    );
+  }
+
   public getDashboardSummary(): DashboardSummary {
     const trackedProjects = this.db
       .prepare("SELECT COUNT(*) AS count FROM projects WHERE status = 'tracked'")
@@ -2166,7 +2187,7 @@ export class WorkIntelligenceStore {
   public listThreads(
     input: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
   ): ThreadListResult {
-    return readThreads(this.db, input);
+    return readThreads(this.db, this.threadTotals, input);
   }
 
   public getThread(sessionId: string): ThreadResult {
@@ -2380,20 +2401,15 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.setSessionVoid(input);
   }
 
-  public getSessionVoidImpact(sessionId: string, budget?: VoidImpactBudget): SessionVoidImpactResult {
-    const reports = new ReportPresentationService(this.db, (id, current) =>
-      this.reportSynthesis.getReportSummaryById(id, current),
-    );
+  public getSessionVoidImpact(sessionId: string): SessionVoidImpactResult {
     return readSessionVoidImpact(
       this.db,
       {
         writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
-        reportBase: (id, current) => reports.base(id, current),
       },
       sessionId,
-      budget,
     );
   }
 
