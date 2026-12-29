@@ -395,7 +395,7 @@ function logDifferences(
 function chosenOptions(
   { bundle: _bundle, ...options }: ProjectDataImportInput,
   { differences, planDigest }: ProjectDataImportPreview,
-  take: ImportTake,
+  take: ImportTake = "undecided",
 ): Omit<ProjectDataImportInput, "bundle"> {
   const cells = new Map(
     (differences?.groups ?? []).map(({ projectId, table }) => [`${table} ${projectId}`, { projectId, table, take }]),
@@ -409,6 +409,31 @@ function chosenOptions(
 
 function logTaken({ taken }: ProjectDataImportResult, log: (message: string) => void, language: DisplayLanguage): void {
   if (taken) log(CLI_TEXT.differencesTaken[language](taken.file, taken.local, taken.undecided));
+}
+
+function printImportResult(
+  result: ProjectDataImportResult,
+  print: (message: string) => void,
+  language: DisplayLanguage,
+): void {
+  const { additions, updates, keptLocal, skipped, conflicts } = result;
+  print(
+    CLI_TEXT.imported[language](
+      totalCounts(additions),
+      totalCounts(updates),
+      totalCounts(keptLocal),
+      totalCounts(skipped),
+      totalCounts(conflicts),
+    ),
+  );
+  logTaken(result, print, language);
+  logReplacedLocal(result.replacedLocal, print, language);
+  if (result.backupFileName) print(CLI_TEXT.importBackup[language](result.backupFileName));
+  if (result.changed) {
+    print(CLI_TEXT.importedPaused[language]());
+  } else {
+    print(CLI_TEXT.importChangedNothing[language]());
+  }
 }
 
 function printImportPreview(
@@ -877,28 +902,9 @@ export async function runDatabaseCli(
           if (dryRun) {
             print(CLI_TEXT.previewOnly[language]());
           } else if (await confirmImport()) {
-            validatedInput = withOptions(
-              chosenOptions(validatedInput.input, preview, choices.differences ?? "undecided"),
-            );
+            validatedInput = withOptions(chosenOptions(validatedInput.input, preview, choices.differences));
             const result = runWithStore((store) => store.importProjectData(validatedInput));
-            const { additions, updates, keptLocal, skipped, conflicts } = result;
-            print(
-              CLI_TEXT.imported[language](
-                totalCounts(additions),
-                totalCounts(updates),
-                totalCounts(keptLocal),
-                totalCounts(skipped),
-                totalCounts(conflicts),
-              ),
-            );
-            logTaken(result, print, language);
-            logReplacedLocal(result.replacedLocal, print, language);
-            if (result.backupFileName) print(CLI_TEXT.importBackup[language](result.backupFileName));
-            if (result.changed) {
-              print(CLI_TEXT.importedPaused[language]());
-            } else {
-              print(CLI_TEXT.importChangedNothing[language]());
-            }
+            printImportResult(result, print, language);
           } else {
             print(CLI_TEXT.importCancelled[language]());
           }

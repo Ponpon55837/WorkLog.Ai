@@ -1344,6 +1344,23 @@ function pageNamesOf(current: ProjectDataRow, imported: ProjectDataRow, rules: R
   return alike ? { take: false } : settled(verdictOf(imported, current, rules), rules);
 }
 
+/** Which body the page ends with, or why nothing of the file's page is taken. */
+function pageBodyTaken(
+  db: DatabaseSync,
+  { current, row, imported }: Record<"current" | "row" | "imported", ProjectDataRow>,
+  versions: readonly ProjectDataRow[],
+  strategy: ProjectDataImportStrategy,
+): PageBody | { refused: [string, ProjectDataImportConflictCategory] } {
+  if (!samePage(current, imported)) {
+    const elsewhere = belongsToAnotherOwner("knowledge_pages", current, row);
+    return { refused: elsewhere ? [OTHER_OWNER_REASON, "dependency"] : [CONTENT_DIFFERS_REASON, "content"] };
+  }
+  const body = pageBodyOf(db, current, imported, versions);
+  if ("unknown" in body) return { refused: [body.unknown, "content"] };
+  if (body.imported && strategy !== "newer-wins") return { refused: [NEWER_CONTENT_REASON, "newer_content"] };
+  return body;
+}
+
 /**
  * The body (sections, sources, version number) follows the newest history version, whatever the page's times say. The
  * review progress never takes the further of two positions: what it does is decided by `PageImport` and written after
@@ -1353,21 +1370,10 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
   const { strategy, addPlan, pages, pageVersions } = rules;
   const versions = pageVersions.get(String(row.id)) ?? [];
   const imported = hydrateRow(row);
-  if (!samePage(current, imported)) {
-    if (belongsToAnotherOwner("knowledge_pages", current, row)) {
-      addPlan("knowledge_pages", row, "conflict", OTHER_OWNER_REASON, "dependency");
-    } else addPlan("knowledge_pages", row, "conflict", CONTENT_DIFFERS_REASON, "content");
-    return;
-  }
-  const identical = equalRows("knowledge_pages", current, row);
-  const body = pageBodyOf(db, current, imported, versions);
-  if ("unknown" in body) {
-    addPlan("knowledge_pages", row, "conflict", body.unknown, "content");
-    return;
-  }
   // Before the names: nobody can answer for a page that stays as it is here.
-  if (body.imported && strategy !== "newer-wins") {
-    addPlan("knowledge_pages", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
+  const body = pageBodyTaken(db, { current, row, imported }, versions, strategy);
+  if ("refused" in body) {
+    addPlan("knowledge_pages", row, "conflict", ...body.refused);
     return;
   }
   const names = pageNamesOf(current, imported, rules);
@@ -1388,7 +1394,7 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
   const takes = adopted && strategy === "newer-wins";
   if (!takes && !same?.writes && equalRows("knowledge_pages", current, merged)) {
     if (same) pages.transfers.push(same.transfer);
-    addPlan("knowledge_pages", row, identical ? "skip" : "keep");
+    addPlan("knowledge_pages", row, equalRows("knowledge_pages", current, row) ? "skip" : "keep");
     return;
   }
   // Under a merge the names are the file's only where a person took them.
@@ -1639,8 +1645,7 @@ function settled(verdict: RowVerdict, { ask }: Pick<RowRules, "ask">): Settled {
 function irreplaceable(
   db: DatabaseSync,
   table: ProjectDataTable,
-  current: ProjectDataRow,
-  row: ProjectDataRow,
+  { current, row }: Record<"current" | "row", ProjectDataRow>,
   releasedIds: ReadonlySet<string>,
 ): [string, ProjectDataImportConflictCategory] | undefined {
   if (belongsToAnotherOwner(table, current, row)) return [OTHER_OWNER_REASON, "dependency"];
@@ -1655,7 +1660,7 @@ function planNewerRow(
   { current, row, full }: Record<"current" | "row" | "full", ProjectDataRow>,
   { addPlan, onConventionWithdrawn, releasedIds }: RowRules,
 ): void {
-  const refused = irreplaceable(db, table, current, row, releasedIds);
+  const refused = irreplaceable(db, table, { current, row }, releasedIds);
   if (refused) {
     addPlan(table, row, "conflict", ...refused);
     return;
@@ -1677,6 +1682,13 @@ const sameContent = (
   sameStates(table, current, full) &&
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
+
+/**
+ * Whether a row that stays as it is here has answered the file's copy: both say the same, a person chose this one, or a
+ * link was kept by its rule rather than by the counts.
+ */
+const answersFile = (table: ProjectDataTable, { disposition, taken }: Pick<PlannedRow, "disposition" | "taken">) =>
+  disposition === "skip" || (disposition === "keep" && (taken !== undefined || table === "session_links"));
 
 /** Reads one copy of an item with the status of the other. */
 function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
@@ -1719,7 +1731,7 @@ function planVersionedRow(
   }
   const verdict = rules.answered ? { take: rules.answered === "file" } : verdictOf(row, current, rules);
   // Nobody can choose a copy that cannot be written, so it is no question.
-  const refused = "ask" in verdict ? irreplaceable(db, table, current, row, rules.releasedIds) : undefined;
+  const refused = "ask" in verdict ? irreplaceable(db, table, { current, row }, rules.releasedIds) : undefined;
   if (refused) {
     rules.addPlan(table, row, "conflict", ...refused);
     return;
@@ -2170,16 +2182,13 @@ class ImportPlanner {
     const masked = this.validated.rewritten.masked.has(rowKey(table, row));
     // What is stored of a masked row is a change made here, and so is a choice between two copies: it follows both, so
     // the other computer takes it instead of asking again.
-    if (disposition === "add" || disposition === "update") row.vv = masked || taken ? this.countedHere(joined) : joined;
-    else if (taken && here && (disposition === "keep" || disposition === "skip")) {
-      this.joinedVersions[table].set(String(here.id), this.countedHere(joined));
+    if (disposition === "add" || disposition === "update") {
+      row.vv = masked || taken ? this.countedHere(joined) : joined;
       return;
     }
-    // A link kept by its rule rather than by the counts has answered the file's copy too.
-    const settled = disposition === "skip" || (disposition === "keep" && table === "session_links");
-    if (settled && here && !masked && joined !== here.vv) {
-      this.joinedVersions[table].set(String(here.id), joined);
-    }
+    if (!here || !answersFile(table, { disposition, taken }) || (masked && !taken)) return;
+    const version = taken ? this.countedHere(joined) : joined;
+    if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
   }
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {
