@@ -922,6 +922,18 @@ function existingUniqueRow(
   return undefined;
 }
 
+/** Why a new row's unique values are taken, by a row here or by one the import writes; undefined when they are free. */
+function takenValueReason(
+  db: DatabaseSync,
+  table: ProjectDataTable,
+  row: ProjectDataRow,
+  planned: ReadonlySet<string>,
+  releasedIds: ReadonlySet<string>,
+): string | undefined {
+  if (existingUniqueRow(db, table, row, undefined, releasedIds)) return UNIQUE_TAKEN_REASON;
+  return plannedUniqueKeysForRow(table, row).some((key) => planned.has(key)) ? DUPLICATE_IN_FILE_REASON : undefined;
+}
+
 function countPlan(plan: TransferPlan): Record<PlannedRow["disposition"], ProjectDataCounts> {
   const counts = {
     add: emptyCounts(),
@@ -2149,13 +2161,9 @@ function makePlan(
         continue;
       }
 
-      const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);
-      if (unique) {
-        addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
-        continue;
-      }
-      if (plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))) {
-        addPlan(table, row, "conflict", DUPLICATE_IN_FILE_REASON, "unique");
+      const taken = takenValueReason(db, table, row, plannedUniqueKeys[table], decisionSets.released);
+      if (taken) {
+        addPlan(table, row, "conflict", taken, "unique");
         continue;
       }
       existingIds[table].add(id);
