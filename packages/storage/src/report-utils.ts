@@ -15,12 +15,15 @@ import type {
 export interface ReportTimelineRow {
   completedAt: string;
   events: number;
+}
+
+/** A Session of a period as a report page counts it; the flags are 0 or 1. */
+export interface ReportPeriodSession extends ReportTimelineRow {
+  id: string;
   /** The state its verification is shown in (`SESSION_VERIFICATION_SQL`). */
   status: SessionVerificationFilter;
-  /** Only in a read that names the Sessions behind its numbers (`rows: "page"`); the flags are 0 or 1. */
-  id?: string;
-  noFiles?: number;
-  noHandoff?: number;
+  noFiles: number;
+  noHandoff: number;
 }
 
 export interface ReportEventRow {
@@ -134,10 +137,13 @@ export function buildReportTrends(
 }
 
 /** The days with Sessions, each with its verification counts as the timeline gives them. */
-export function buildReportDays(days: ReportCalendarParts["days"], timeline: ReportTimelineRow[]): TimelineDayTotal[] {
+export function buildReportDays(
+  days: ReportCalendarParts["days"],
+  sessions: readonly ReportPeriodSession[],
+): TimelineDayTotal[] {
   const starts = days.map((day) => day.start);
   const totals = new Map<string, TimelineDayTotal>();
-  for (const { completedAt, status } of timeline) {
+  for (const { completedAt, status } of sessions) {
     const { date } = days[lastStartAtOrBefore(starts, Date.parse(completedAt))]!;
     const day = totals.get(date) ?? { date, sessions: 0, passed: 0, failed: 0, partial: 0 };
     day.sessions += 1;

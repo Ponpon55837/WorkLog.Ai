@@ -58,6 +58,7 @@ import {
   compareReportMetric,
   getReportRange,
   getReportTrendGranularity,
+  type ReportPeriodSession,
   type ReportTimelineRow,
   type ReportEventRow,
 } from "./report-utils.js";
@@ -203,6 +204,8 @@ interface ReportPeriodMetrics {
   noHandoff: number;
   /** Empty when only the totals are read: each Session of the period. */
   timeline: ReportTimelineRow[];
+  /** The same Sessions with what a report page counts of each; empty for any other read. */
+  periodSessions: ReportPeriodSession[];
 }
 
 type ReportProjectMetricsRow = {
@@ -220,7 +223,7 @@ type ReportProjectMetricsRow = {
   not_supplied: number;
   no_files: number;
   no_handoff: number;
-  /** JSON: [completed_at, events, verification state] per Session. */
+  /** JSON per Session: [completed_at, events], and with `sessions` the rest of a `ReportPeriodSession`. */
   timeline: string;
 };
 
@@ -236,7 +239,7 @@ export const NO_FILES_SQL = `CASE WHEN NOT json_valid(s.changed_files_json) THEN
                     OR NOT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
 /** What a period's read adds to its totals: nothing, the data risks and each Session, or each Session by its id. */
 const PERIOD_DETAIL_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
-                json_group_array(json_array(completed_at, events, status)) AS timeline`;
+                json_group_array(json_array(completed_at, events)) AS timeline`;
 const PERIOD_SESSIONS_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events, status, id, no_files, no_handoff)) AS timeline`;
 const NO_PERIOD_DETAIL_SQL = "0 AS no_files, 0 AS no_handoff, '[]' AS timeline";
@@ -365,7 +368,7 @@ interface ReportReading {
   report: ReportQueryResult;
   risks?: ReportRiskFact[];
   evidenceRows?: ReportEvidenceRows;
-  /** The period's days with finished Sessions. */
+  /** The period's days with finished Sessions; empty but for a page. */
   days?: TimelineDayTotal[];
 }
 
@@ -545,7 +548,7 @@ export class ReportReadService {
 
     const riskFacts =
       rows === "page"
-        ? periodRiskFacts(currentMetrics.timeline)
+        ? periodRiskFacts(currentMetrics.periodSessions)
         : reportRiskFacts(riskCounts(currentMetrics), sources, (sessionId) => snapshotsBySession.has(sessionId));
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
@@ -592,7 +595,7 @@ export class ReportReadService {
       inProgress,
       evidence: filterReportEvidence(evidence, options),
     };
-    const days = buildReportDays(periods.calendar.days, currentMetrics.timeline);
+    const days = buildReportDays(periods.calendar.days, currentMetrics.periodSessions);
     return { report, risks: riskFacts, evidenceRows, days };
   }
 
@@ -641,6 +644,7 @@ export class ReportReadService {
       noHandoff: 0,
       projects: [],
       timeline: [],
+      periodSessions: [],
     };
     for (const row of rows) {
       metrics.sessions += row.sessions;
@@ -661,10 +665,14 @@ export class ReportReadService {
       });
       metrics.noHandoff += row.no_handoff;
       metrics.noFiles += row.no_files;
-      for (const [completedAt, events, status, id, noFiles, noHandoff] of JSON.parse(row.timeline) as Array<
-        [string, number, ReportTimelineRow["status"], string?, number?, number?]
-      >)
-        metrics.timeline.push({ completedAt, events, status, id, noFiles, noHandoff });
+      for (const [completedAt, events, ...session] of JSON.parse(row.timeline) as Array<
+        [string, number] | [string, number, ReportPeriodSession["status"], string, number, number]
+      >) {
+        metrics.timeline.push({ completedAt, events });
+        if (session.length === 0) continue;
+        const [status, id, noFiles, noHandoff] = session;
+        metrics.periodSessions.push({ completedAt, events, status, id, noFiles, noHandoff });
+      }
     }
     return metrics;
   }
