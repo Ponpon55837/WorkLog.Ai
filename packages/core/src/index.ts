@@ -4212,7 +4212,7 @@ export interface ContextResult {
   };
   /** User-confirmed project conventions (at most 5, titles at most 60 characters); never trimmed by the budget. */
   conventions?: {
-    readWith: "work_get_knowledge_history";
+    readWith: "work_get_knowledge_history (view current)";
     items: Array<{ id: string; title: string; forked?: true }>;
   };
   relevant?: RelevantContext;
