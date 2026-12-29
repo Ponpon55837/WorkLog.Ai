@@ -260,6 +260,15 @@ const commands = {
     const every = Number(option.every);
     const later = "2027-01-01T00:00:00.000Z";
     const where = `project_id IN (SELECT value FROM json_each(?)) AND rowid % ${every} = 0`;
+    // Another computer writes under its own author code (#659). Without this the edited copy's counts are the very ones
+    // this database would give next, and the import's version write changes nothing.
+    if (
+      db
+        .prepare("PRAGMA table_info(change_revisions)")
+        .all()
+        .some(({ name }) => name === "author")
+    )
+      db.prepare("UPDATE change_revisions SET author = ? WHERE singleton = 1").run("b3RoZXItcGM");
     db.exec("BEGIN IMMEDIATE");
     const sessions = db
       .prepare(
