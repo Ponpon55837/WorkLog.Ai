@@ -89,10 +89,11 @@ import {
   UNPROVED_REASONS,
   NEWER_CONTENT_REASON,
   NON_BLOCKING_CONFLICTS,
+  sameChoices,
   sameStates,
   uncomparedColumns,
   verdictOf,
-  withLaterTimes,
+  joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
 import {
@@ -1637,7 +1638,10 @@ const sameContent = (
   current: ProjectDataRow,
   full: ProjectDataRow,
   citations: readonly string[],
-) => sameStates(table, current, full) && equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
+) =>
+  sameStates(table, current, full) &&
+  sameChoices(table, current, full) &&
+  equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
 /** Reads one copy of an item with the status of the other. */
 function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
@@ -1651,7 +1655,7 @@ function planSameContent(
   row: ProjectDataRow,
   { strategy, followsSession, citations, addPlan }: RowRules,
 ): void {
-  const next = withLaterTimes(table, current, row);
+  const next = joinedAlike(table, current, row);
   // An item closed by leaving its list says so by both of its times, which therefore come from one copy.
   if (table === "outstanding_items" && laterTimestamp(current.updated_at, row.updated_at)) takeStatus(row, next);
   for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])]) next[column] = row[column] ?? null;

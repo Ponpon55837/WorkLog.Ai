@@ -6,6 +6,7 @@ import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataCarriedTable } from "@work
  * - `id`, `project`: the row's identity and the project it belongs to (the file's own id; an import may map it).
  * - `parent`: the row goes when the target goes.
  * - `ref`: the target's permanent deletion empties the column and the row stays.
+ * - `choice`: a `ref` that a person or an Agent chooses: another target is another content, an emptied column is not.
  * - `names`: says the id of another row; the row neither belongs to it nor loses the column with it.
  * - `content`: another value is another content.
  * - `state`: a state kept as a time; content only by whether there is one.
@@ -20,6 +21,7 @@ type FieldKind =
   | "project"
   | "parent"
   | "ref"
+  | "choice"
   | "names"
   | "content"
   | "state"
@@ -166,7 +168,7 @@ export const PROJECT_DATA_FIELDS = {
     id: "id",
     session_id: { kind: "parent", target: "sessions" },
     project_id: "project",
-    knowledge_id: { kind: "ref", target: "knowledge" },
+    knowledge_id: { kind: "choice", target: "knowledge" },
     review_request_id: { kind: "ref", target: "agent_review_requests" },
     origin: "content",
     review_status: "content",
@@ -262,7 +264,7 @@ export const PROJECT_DATA_FIELDS = {
     request_id: { kind: "parent", target: "knowledge_candidate_requests" },
     project_id: "project",
     session_id: { kind: "ref", target: "sessions" },
-    knowledge_id: { kind: "ref", target: "knowledge" },
+    knowledge_id: { kind: "choice", target: "knowledge" },
     review_request_id: { kind: "ref", target: "agent_review_requests" },
     kind: "content",
     title: "content",
@@ -424,6 +426,9 @@ export interface FieldTarget {
   kind: FieldKind;
   target: ProjectDataCarriedTable;
 }
+
+/** Whether the permanent deletion of the target empties the column, and the row stays. */
+export const emptiesWithTarget = (kind: FieldKind): kind is "ref" | "choice" => kind === "ref" || kind === "choice";
 
 /** Every column that holds the id of a row of a known table, in table and column order. */
 export const FIELD_TARGETS: readonly FieldTarget[] = Object.entries(PROJECT_DATA_FIELDS).flatMap(([table, fields]) =>

@@ -54,6 +54,8 @@ export function versionChangedSql(table: VersionedTable, columns: readonly strin
       // A parent is part of what the row says: a link turned around changes nothing else.
       const kind = typeof field === "object" ? field.kind : field;
       if (kind === "content" || kind === "parent") return [`${read("NEW")} IS NOT ${read("OLD")}`];
+      // Emptied, it says nothing: its target was deleted for good, or the status beside it says what a person took back.
+      if (kind === "choice") return [`(NEW.${column} IS NOT NULL AND NEW.${column} IS NOT OLD.${column})`];
       if (kind === "state") return [`(NEW.${column} IS NULL) IS NOT (OLD.${column} IS NULL)`];
       return [];
     })

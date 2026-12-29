@@ -1,5 +1,5 @@
 import type { ProjectDataCarriedTable, ProjectDataTable } from "@work-intelligence/core";
-import { FIELD_TARGETS } from "./project-data-fields.js";
+import { emptiesWithTarget, FIELD_TARGETS } from "./project-data-fields.js";
 
 /** What a row and its parent must say alike; `reason` is what an import answers when they do not. */
 interface ParentAgreement {
@@ -322,7 +322,7 @@ function withParent(rule: ReferenceRule): ProjectDataReference {
   if (rule.when) return { ...rule, parent: rule.when.parent };
   const field = FIELD_TARGETS.find(({ table, column }) => table === rule.table && column === rule.column);
   if (!field) throw new Error(`${rule.table}.${rule.column} has no target in the field table.`);
-  return { ...rule, parent: field.target, optional: rule.optional ?? field.kind === "ref" };
+  return { ...rule, parent: field.target, optional: rule.optional ?? emptiesWithTarget(field.kind) };
 }
 
 /**

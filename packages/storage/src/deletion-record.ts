@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
+import { emptiesWithTarget, FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
 import { renewVersionAuthor } from "./row-versions.js";
 
 /**
@@ -17,10 +17,10 @@ import { renewVersionAuthor } from "./row-versions.js";
  */
 
 /** A reference as `cleared_refs` keeps it. */
-export type Reference = FieldTarget & { kind: "ref" };
+export type Reference = FieldTarget & { kind: "ref" | "choice" };
 
 /** @internal test-only */
-export const REFERENCES = FIELD_TARGETS.filter((field): field is Reference => field.kind === "ref");
+export const REFERENCES = FIELD_TARGETS.filter((field): field is Reference => emptiesWithTarget(field.kind));
 const PARENTS = groupedBy<FieldTarget, ProjectDataTable>(
   FIELD_TARGETS.filter(({ kind }) => kind === "parent"),
   ({ table }) => table,

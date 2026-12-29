@@ -17,7 +17,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
-import { sameStates, uncomparedColumns } from "../../packages/storage/src/project-data-row-verdict.js";
+import { sameChoices, sameStates, uncomparedColumns } from "../../packages/storage/src/project-data-row-verdict.js";
 import { versionChangedSql } from "../../packages/storage/src/row-versions.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -84,14 +84,17 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
       if (["id", "vv", "walk_seq", "change_seq", "content_seq", "status_overridden"].includes(column)) continue;
       const write = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = 'row'`);
       write.run("first");
-      count += Number(["content", "parent", "state"].includes(kind));
+      count += Number(["content", "parent", "state", "choice"].includes(kind));
       expect(versionOf(db, table, "row"), `${column} written`).toEqual({ [author]: count });
       write.run("first");
       expect(versionOf(db, table, "row"), `${column} written again`).toEqual({ [author]: count });
       write.run("second");
       // A state is only whether it is there.
-      count += Number(["content", "parent"].includes(kind));
+      count += Number(["content", "parent", "choice"].includes(kind));
       expect(versionOf(db, table, "row"), `${column} changed`).toEqual({ [author]: count });
+      if (kind !== "choice") continue;
+      write.run(null);
+      expect(versionOf(db, table, "row"), `${column} emptied`).toEqual({ [author]: count });
     }
     expect(count).toBeGreaterThan(1);
   });
@@ -101,7 +104,11 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
     const counted = (column: string) => versionChangedSql(table, [column]) !== "";
     const compared = (column: string) => {
       const [without, present] = [{ [column]: null }, { [column]: "2030-01-01T00:00:00.000Z" }];
-      return !uncomparedColumns(table).includes(column) || !sameStates(table, without, present);
+      return (
+        !uncomparedColumns(table).includes(column) ||
+        !sameStates(table, without, present) ||
+        !sameChoices(table, { [column]: "one" }, { [column]: "two" })
+      );
     };
     expect(columns.filter(compared)).toEqual(columns.filter(counted));
   });
