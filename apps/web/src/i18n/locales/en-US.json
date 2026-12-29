@@ -1620,7 +1620,20 @@
     "busiestColumn": "Busiest: {label}. Pick a column for that period's report.",
     "piecesCount": "{count}",
     "shareDetail": "{percent}% of the work, {events} {events:event|events}",
-    "moreNumbers": "More numbers"
+    "moreNumbers": "More numbers",
+    "workDecisionsStated": "Each decision of this report is stated with its work.",
+    "workChanged": "Changed since the report",
+    "workOmittedNext": "For what is not listed, expand the source work below and open the record.",
+    "workLaterUnreadNext": "Some works have more later links than were read, so where they stand may be incomplete. Expand the source work, open the newest record and follow its related work.",
+    "workLaterUnknownNext": "This report did not keep the point it was read at. Synthesize it again, and the new version can be compared.",
+    "workLaterMoreNext": "Expand a work's sources to see its own list.",
+    "workLaterUnlisted": "{count} of them is not listed under any work; look in History.|{count} of them are not listed under any work; look in History.",
+    "workOthersOmittedNext": "For the work not listed, choose the project in History.",
+    "workOpenHistory": "Open History",
+    "workUnreadableNext": "Check that the project is being recorded; a record kept on another computer can only be read there.",
+    "workOpenProjects": "Open Projects",
+    "workUnhandledUnknown": "Not all later links were read, so what nothing picked up can't be told.",
+    "workOpenOutstanding": "See open items"
   },
   "session": {
     "exitFullPage": "Back to the list (F)",
@@ -2002,7 +2015,8 @@
     "agentReviewPageUnconfirmed": "Preparing",
     "promotedToKnowledge": "Promoted to Knowledge",
     "supersededByAgent": "Replaced",
-    "acknowledgedLimitation": "Recorded as known limitation"
+    "acknowledgedLimitation": "Recorded as known limitation",
+    "earlierFailure": "An earlier one did not pass"
   },
   "systemStatus": {
     "agentConnections": "Agent connections",

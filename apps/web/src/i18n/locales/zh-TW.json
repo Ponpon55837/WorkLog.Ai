@@ -1620,7 +1620,20 @@
     "busiestColumn": "最忙的是 {label}。點一條看那一期的報告。",
     "piecesCount": "{count} 筆",
     "shareDetail": "占 {percent}%，{events} 個事件",
-    "moreNumbers": "更多數字"
+    "moreNumbers": "更多數字",
+    "workDecisionsStated": "這份報告的決定都寫在各件工作裡。",
+    "workChanged": "報告後有變動",
+    "workOmittedNext": "沒列出的項目，請展開下面的來源工作，打開紀錄查看。",
+    "workLaterUnreadNext": "有些工作的後續連結沒有讀完，現況可能不完整。請展開來源工作，打開最新一筆，從它的相關工作往下看。",
+    "workLaterUnknownNext": "這份報告沒有留下讀取時的位置。重新整理一次，新的版本就能比對。",
+    "workLaterMoreNext": "展開每件工作的來源，可以看到各自的清單。",
+    "workLaterUnlisted": "其中 {count} 筆沒有列在任何一件工作裡，請到歷程查看。",
+    "workOthersOmittedNext": "要看沒列出的工作，請到歷程選擇專案。",
+    "workOpenHistory": "開啟歷程",
+    "workUnreadableNext": "請確認專案是否記錄中；不在這台電腦的記錄，要到原本的電腦查看。",
+    "workOpenProjects": "開啟專案",
+    "workUnhandledUnknown": "後續連結沒有讀完，無法判斷還有哪些沒人處理。",
+    "workOpenOutstanding": "到未結項查看"
   },
   "session": {
     "exitFullPage": "回到清單（F）",
@@ -2002,7 +2015,8 @@
     "agentReviewPageUnconfirmed": "整理中",
     "promotedToKnowledge": "已轉為 Knowledge",
     "supersededByAgent": "已取代",
-    "acknowledgedLimitation": "記錄為已知限制"
+    "acknowledgedLimitation": "記錄為已知限制",
+    "earlierFailure": "前面有沒通過的"
   },
   "systemStatus": {
     "agentConnections": "Agent 連線",
