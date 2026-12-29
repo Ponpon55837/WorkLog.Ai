@@ -11,6 +11,8 @@ import {
   LATEST_SCHEMA_VERSION,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
+import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 
@@ -264,6 +266,61 @@ describe("MCP completeness contract", () => {
     const action = COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesTo.match"];
     expect(action).not.toMatch(/fewer|narrow/);
     expect(action).toContain("work_search_knowledge");
+  });
+
+  it("names the search that finds a Session the list's text search skipped for its size", async () => {
+    const { client, store, root } = await connect();
+    const LONG = "fictional filler ".repeat(300);
+    setListSearchScanProbe({ maxRowBytes: 2_000, scans: [] });
+    cleanups.push(() => setListSearchScanProbe(undefined));
+    const save = (key: string, input: Partial<FinalizeSessionInput>) => {
+      const saved = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: key,
+        title: `Synthetic ${key}`,
+        summary: "Fictional work.",
+        changedFiles: [],
+        verification: { status: "passed" },
+        ...input,
+      });
+      if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
+      return saved.session.id;
+    };
+    const workSummary = {
+      outcomes: [`${LONG} quaggaoutcome`],
+      scope: [],
+      decisions: [],
+      verification: [],
+      nextSteps: [],
+    };
+    const skipped = {
+      quaggasummary: save("summary", { summary: `${LONG} quaggasummary` }),
+      quaggaoutcome: save("outcome", { workSummary }),
+      quaggafile: save("file", {
+        changedFiles: [...Array(200).keys()].map((n) => `src/f${n}.ts`).concat("quaggafile.ts"),
+      }),
+      quaggaevent: save("event", { events: [{ type: "execution", summary: `${LONG} quaggaevent` }] }),
+    };
+
+    for (const [q, id] of Object.entries(skipped)) {
+      const listed = JSON.parse((await call(client, "work_read", "work_list_sessions", { projectRoot: root, q })).text);
+      expect(listed, q).toMatchObject({
+        items: [],
+        completeness: { unresumable: { window: "sessions.searchRowBytes" } },
+        warnings: [expect.stringMatching(/not searched.* Search the same words with work_search, which reads them\.$/)],
+      });
+      const found = JSON.parse((await call(client, "work_read", "work_search", { projectRoot: root, q })).text);
+      expect(found.hits, q).toMatchObject([{ id }]);
+    }
+    const voided = store.setSessionVoid({ sessionId: skipped.quaggaevent, voided: true, reason: "Fictional reason." });
+    expect(voided.outcome).toBe("session_void_updated");
+    for (const q of ["quaggaevent", "uaggasummar"]) {
+      const read = await call(client, "work_read", "work_search", { projectRoot: root, q });
+      expect(JSON.parse(read.text).hits, q).toEqual([]);
+    }
+    const action = COMPLETENESS_WINDOW_ACTIONS["sessions.searchRowBytes"];
+    expect(action).toContain("work_search");
+    expect(action).toMatch(/whole words.*voided/);
   });
 
   it("keeps the completeness rule in the index and out of the operation descriptions", async () => {

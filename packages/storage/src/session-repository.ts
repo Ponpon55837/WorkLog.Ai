@@ -319,6 +319,8 @@ type ListedSessionRow = SessionRow & SessionKeyRow;
 
 /** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
 const SESSION_SEARCH_ROW_BYTES_ID = "sessions.searchRowBytes";
+/** The ranked search reads its own index, which holds these records whole. */
+const SKIPPED_SESSIONS_NEXT = " Search the same words with work_search, which reads them.";
 
 /** The filters a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
 const KEYSET_RANGE_FILTERS = ["completedIn"] as const;
@@ -484,7 +486,10 @@ export class SessionRepository {
       capacity:
         budget.capacity -
         budget.frame({
-          warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES)] : [])],
+          warnings: [
+            ...warnings,
+            ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES, SKIPPED_SESSIONS_NEXT)] : []),
+          ],
           windows: terms.length > 0 ? [SESSION_SEARCH_ROW_BYTES_ID] : [],
         }),
       weigh: (row: ListedSessionRow) => budget.weigh(toUnnamed(row), () => nameOf(row)),
@@ -524,7 +529,7 @@ export class SessionRepository {
         ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
         : { value: read(), scan: undefined };
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    const truncated = scan ? listSearchOverBoundWarning(scan) : undefined;
+    const truncated = scan ? listSearchOverBoundWarning(scan, SKIPPED_SESSIONS_NEXT) : undefined;
     const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "sessions",
