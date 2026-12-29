@@ -273,6 +273,7 @@ const WRITERS: Record<string, string> = {
   "query/page-anchors.ts: INSERT": "never: a temporary table",
   "request-merge.ts: UPDATE": "never: request tables",
   "request-status-migration.ts: INSERT": "never: request tables",
+  "row-versions.ts: UPDATE": "never: the counts",
   "schema-migrations.ts: UPDATE": "never: stamps, counts and walk order",
   "sqlite-fts.ts: DELETE": "never: search tables",
   "sqlite-fts.ts: INSERT": "never: search tables",

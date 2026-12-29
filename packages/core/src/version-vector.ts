@@ -50,6 +50,24 @@ export function joinVersions(left: string, right: string): string {
   return JSON.stringify(Object.fromEntries([...joined].sort(([one], [other]) => (one < other ? -1 : 1))));
 }
 
+/**
+ * What a row counts that says the same in the file. Where the file tells of a change unknown here, a first code of this
+ * side alone goes: it stands for the content both have, and kept it would make the two copies differ for ever.
+ */
+export function joinAlikeVersions(here: string, file: string): string {
+  const joined = joinVersions(here, file);
+  const theirs = parseVersionVector(file);
+  if (joined === here || !theirs) return joined;
+  const counts = Object.entries(JSON.parse(joined) as Record<string, number>);
+  return JSON.stringify(Object.fromEntries(counts.filter(([code]) => !isFirstCode(code) || theirs.has(code))));
+}
+
+/** `version` without the codes made from content, as a masked row counts: none of what it said is left. */
+export function withoutFirstCodes(version: string): string | undefined {
+  const own = [...(parseVersionVector(version) ?? [])].filter(([code]) => !isFirstCode(code));
+  return own.length > 0 ? JSON.stringify(Object.fromEntries(own)) : undefined;
+}
+
 /** `version` with one more change by `author`. */
 export function countedVersion(version: string, author: string): string {
   const count = parseVersionVector(version)?.get(author) ?? 0;

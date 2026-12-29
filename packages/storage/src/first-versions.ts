@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, VersionedTable } from "@work-intelligence/core";
+import { drawnByPlace, finalizeDrawings } from "./finalize-drawings.js";
+import { linkPairKey, linkRowOf } from "./session-link-merge.js";
 
 interface CountedContent {
   /** What the row says. */
@@ -16,10 +18,10 @@ interface CountedContent {
  * these tables later does not belong here, and a value that a later version respells only makes an order unknown.
  *
  * Left out are what differs between two computers that hold one row (the project, the address of an imported Session),
- * what a deletion empties, places in lists and derived values. A Session and a page have no time either: theirs also
- * moves for rows that travel on their own (links, evidence, page versions), and that is no change of the row.
+ * what a deletion empties, places in lists and derived values.
  */
 const COUNTED_CONTENT: Readonly<Record<VersionedTable, CountedContent>> = {
+  // No time: its times also move for its links and its evidence. The drawings it was finalized with are added to it.
   sessions: {
     says: [
       "title",
@@ -42,31 +44,38 @@ const COUNTED_CONTENT: Readonly<Record<VersionedTable, CountedContent>> = {
     ],
     states: ["voided_at"],
   },
+  // With its time: voided and restored it says again what it said.
   evidence: {
     says: ["kind", "reference", "summary", "void_reason"],
     states: ["voided_at"],
     times: ["captured_at", "voided_at", "state_changed_at"],
   },
+  // With its time: removed and linked again it says again what it said.
   session_links: {
     says: ["session_id", "related_session_id", "relation", "source"],
     states: ["removed_at", "changed_at"],
     times: ["created_at", "removed_at", "changed_at"],
   },
+  // With its time: only a change of what it says moves it.
   knowledge: {
     says: ["kind", "title", "body", "tags_json", "references_json", "status", "applies_to_json"],
     times: ["created_at", "updated_at"],
   },
+  // With its time: a review taken back and given again says again what it said.
   session_decisions: {
     says: ["knowledge_id", "origin", "review_status", "reviewed_by", "review_reason"],
     states: ["reviewed_at"],
     times: ["reviewed_at"],
   },
+  // No time: its times also move for its versions.
   knowledge_pages: { says: ["title", "question"] },
+  // With its time: voided and restored it says again what it said.
   session_diagrams: {
     says: ["title", "kind", "format_version", "source", "void_reason"],
     states: ["voided_at"],
     times: ["created_at", "voided_at", "state_changed_at"],
   },
+  // With its time: a decision taken back and given again says again what it said.
   knowledge_candidates: {
     says: [
       "knowledge_id",
@@ -83,12 +92,16 @@ const COUNTED_CONTENT: Readonly<Record<VersionedTable, CountedContent>> = {
     ],
     times: ["created_at", "decided_at"],
   },
+  // With its time: opened again it says again what it said.
   outstanding_items: { says: ["status"], times: ["created_at", "updated_at"] },
 };
 
+/** What a Session with no drawing was finalized with. */
+const NO_DRAWINGS = drawnByPlace("", []);
 /** The one list whose order says nothing. */
 const UNORDERED = "changed_files_provenance_json";
 const ROWS_AT_ONCE = 500;
+const DRAWN_SQL = "EXISTS (SELECT 1 FROM session_diagrams d WHERE d.session_id = sessions.id)";
 
 /** One text per JSON value, whatever the order of its keys. */
 function spelled(value: unknown, unordered = false): string {
@@ -114,16 +127,19 @@ function said(row: ProjectDataRow, column: string): string {
 /**
  * The vector of a row whose changes were not counted: one change, by a code made from the row itself instead of a
  * computer's. Two copies that say the same are one version on every computer; two that do not share no code, so nothing
- * says which came first. The row's ID keeps a short text from being looked up by its code.
+ * says which came first. The row's ID keeps a short text from being looked up by its code; a link has the pair instead,
+ * as two computers that link one pair give it two IDs. `drawn` is what a Session was finalized with (`drawnByPlace`).
  */
-export function firstVersion(table: VersionedTable, row: ProjectDataRow): string {
+export function firstVersion(table: VersionedTable, row: ProjectDataRow, drawn = NO_DRAWINGS): string {
   const { says, states = [], times = [] } = COUNTED_CONTENT[table];
   const content = [
     ...says.map((column) => said(row, column)),
     ...states.map((column) => String(Boolean(row[column]))),
+    ...(table === "sessions" ? [drawn] : []),
     String(times.reduce((latest, column) => Math.max(latest, Date.parse(String(row[column])) || 0), 0)),
   ];
-  const digest = createHash("sha256").update(JSON.stringify([table, row.id, ...content]));
+  const identity = table === "session_links" ? linkPairKey(linkRowOf(row)) : row.id;
+  const digest = createHash("sha256").update(JSON.stringify([table, identity, ...content]));
   return JSON.stringify({ [`~${digest.digest().subarray(0, 8).toString("base64url")}`]: 1 });
 }
 
@@ -131,12 +147,17 @@ export function firstVersion(table: VersionedTable, row: ProjectDataRow): string
 export function writeFirstVersions(db: DatabaseSync, table: VersionedTable): void {
   const { says, states = [], times = [] } = COUNTED_CONTENT[table];
   const columns = [...new Set(["id", ...says, ...states, ...times])].join(", ");
-  const read = db.prepare(`SELECT rowid AS at, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`);
+  const drawn = table === "sessions" ? DRAWN_SQL : "0";
+  const read = db.prepare(
+    `SELECT rowid AS at, ${drawn} AS drawn, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+  );
   const write = db.prepare(`UPDATE ${table} SET vv = ? WHERE rowid = ?`);
   let at = Number.MIN_SAFE_INTEGER;
   for (;;) {
-    const rows = read.all(at, ROWS_AT_ONCE) as Array<ProjectDataRow & { at: number }>;
-    for (const row of rows) write.run(firstVersion(table, row), row.at);
+    const rows = read.all(at, ROWS_AT_ONCE) as Array<ProjectDataRow & { at: number; drawn: number }>;
+    for (const row of rows) {
+      write.run(firstVersion(table, row, row.drawn ? finalizeDrawings(db, String(row.id)) : undefined), row.at);
+    }
     if (rows.length < ROWS_AT_ONCE) return;
     at = rows.at(-1)!.at;
   }
