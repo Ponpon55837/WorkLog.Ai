@@ -30,3 +30,14 @@ describe("the update requests a deletion takes along", () => {
     expect(Object.values(deletedCounts)).toContain(2);
   });
 });
+
+describe("the update request an older file holds in its page", () => {
+  it("is told as left out, with the page deleted here", () => {
+    const { on, pageId } = twiceAsked();
+    const file = on.olderFile(93);
+    on.store.deleteKnowledgePage(pageId);
+    const { conflicts } = on.take(file, on.root);
+    expect(conflicts).toMatchObject({ knowledge_pages: 1, knowledge_page_update_requests: 1 });
+    expect(on.requests()).toEqual([]);
+  });
+});
