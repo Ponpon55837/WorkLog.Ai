@@ -1122,13 +1122,13 @@ export class AgentStore {
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, { decision }),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
     });
     this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, verdictId) => this.recordKnowledge(input, "agent", verdictId),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
       updateKnowledge: (input, actor, verdictId) => this.updateKnowledge(input, actor, verdictId),
       pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans, staleness) =>

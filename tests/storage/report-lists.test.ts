@@ -273,6 +273,15 @@ describe("what lies past the first 200 Sessions", () => {
     expect(value).toMatchObject({ total: readOn(f, "evidence", { evidenceQuery }).ids.length });
   });
 
+  it("reads the projects once for all the steps of one answer", () => {
+    const f = fixture();
+    seedPeriod(f, 450);
+    const read = () => f.store.getReportList("evidence", { ...JANUARY, evidenceQuery: "zzqxnomatch" });
+    const { totals } = withReadProbe(f.store.databaseHandle, read);
+    const reads = [...totals.bySql].filter(([sql]) => /^SELECT (p\.id, p\.name|tracked\.value AS id) FROM /.test(sql));
+    expect(reads.map(([, { executions }]) => executions)).toEqual([1, 1]);
+  });
+
   it("pages 250 Sessions of one millisecond", () => {
     const f = fixture();
     seedPeriod(f, 250, { completedAt: () => "2030-01-15T12:00:00.000Z" });

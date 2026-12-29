@@ -137,12 +137,14 @@ export interface LaterSessions {
 }
 
 /** Where a record comes from, when that is not an Agent's own call. */
-interface RecordOrigin {
+export interface RecordOrigin {
   actor?: KnowledgeConventionActor;
   /** The Agent review verdict this replaces `supersedesId` for, already judged. */
   verdictId?: VerdictId;
   /** That of the input's folder, from a caller whose transaction has asked for it. */
   decision?: PolicyDecision;
+  /** The caller's transaction has found the source Session live. */
+  sourceIsLive?: boolean;
 }
 
 interface AppliedKnowledgeRow {
@@ -805,7 +807,8 @@ export class KnowledgeService {
 
   /** Without `origin` an Agent's own write. */
   public recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin = {}): RecordKnowledgeResult {
-    const { actor = "agent", verdictId, decision = this.dependencies.checkProjectRoot(input.projectRoot) } = origin;
+    const { actor = "agent", verdictId, sourceIsLive } = origin;
+    const { decision = this.dependencies.checkProjectRoot(input.projectRoot) } = origin;
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
@@ -819,7 +822,7 @@ export class KnowledgeService {
       foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
     return writeAdmitted(this.db, admit, replay, ({ read: foreign }): RecordKnowledgeResult => {
       if (foreign !== undefined) return { outcome: "not_found", sessionId: foreign };
-      if (sourceBlocksKnowledge(this.db, project.id, sessionId)) {
+      if (!sourceIsLive && sourceBlocksKnowledge(this.db, project.id, sessionId)) {
         const refused = {
           projectStatus: project.status,
           reason: REASON_ZH.knowledgeSourceVoided,

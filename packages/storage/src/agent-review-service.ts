@@ -114,7 +114,7 @@ import { runReadTransaction, supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
-import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
+import type { LaterSessions, RecordOrigin, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
 import { flagsTold, stalenessOnce, WIDEST_LATER_CHANGE_PENDING, type StalenessOnce } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
@@ -144,7 +144,7 @@ interface PendingCountRow {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput, verdictId?: VerdictId): RecordKnowledgeResult;
+  recordKnowledge(input: RecordKnowledgeInput, origin?: RecordOrigin): RecordKnowledgeResult;
   updateKnowledge(input: UpdateKnowledgeInput, actor: "user" | "agent", verdictId?: VerdictId): UpdateKnowledgeResult;
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(
@@ -1676,7 +1676,7 @@ export class AgentReviewService {
         return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
       }
       const edits = verdict.edits ?? {};
-      const recorded = this.dependencies.recordKnowledge({
+      const accepted = {
         projectRoot: rootPath,
         idempotencyKey: `agent-review-${request.id}-${row.id}`,
         kind: edits.kind ?? row.kind,
@@ -1686,7 +1686,8 @@ export class AgentReviewService {
         tags: edits.tags ?? parseList(row.tags_json),
         references: edits.references ?? parseList(row.references_json),
         appliesTo: edits.appliesTo ?? parseList(row.applies_to_json),
-      });
+      };
+      const recorded = this.dependencies.recordKnowledge(accepted, { sourceIsLive: true });
       if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
       knowledgeId = recorded.knowledge.id;
       redactions = recorded.redactions;
@@ -1752,7 +1753,7 @@ export class AgentReviewService {
         appliesTo: draft.appliesTo ?? old.appliesTo,
         supersedesId: old.id,
       },
-      item.id,
+      { verdictId: item.id },
     );
     if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
     return {

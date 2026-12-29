@@ -50,7 +50,12 @@ import { reportSources } from "./report-source-evidence.js";
 import type { ReportRiskFact } from "./report-wording.js";
 import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { currentDataRevision } from "./session-receipt.js";
-import { SESSION_NOT_IN_PROGRESS_SQL, type SessionKey, type SessionRepository } from "./session-repository.js";
+import {
+  SESSION_NOT_IN_PROGRESS_SQL,
+  type SessionKey,
+  type SessionRepository,
+  type WalkReads,
+} from "./session-repository.js";
 
 /** The finished Sessions of a period: what every list of a report is made of. */
 export interface ReportListScope {
@@ -61,6 +66,11 @@ export interface ReportListScope {
 export interface ReportListFilter {
   readonly evidenceKind?: ReportEvidenceKind;
   readonly evidenceQuery?: string;
+}
+
+/** `scope`, with what the steps of one answer's walk have read of its projects. */
+interface WalkedScope extends ReportListScope {
+  readonly reads: WalkReads;
 }
 
 interface ListPlace extends SessionKeyRow {
@@ -183,7 +193,7 @@ export class ReportListReader {
     const query = this.queryOf(list, scope, filter);
     const place = cursor === undefined ? undefined : this.placeOf(cursor, query);
     if (place && "outcome" in place) return place;
-    const read = this.reads(scope, filter)[list]();
+    const read = this.reads({ ...scope, reads: { names: new Map() } }, filter)[list]();
     const page = read.page(place);
     const { items, next } = page;
     return {
@@ -219,7 +229,7 @@ export class ReportListReader {
   }
 
   private reads(
-    scope: ReportListScope,
+    scope: WalkedScope,
     filter: ReportListFilter,
   ): { [Name in ReportListName]: () => ListRead<ReportListItems[Name]> } {
     const { range, projectId } = scope;
@@ -269,7 +279,7 @@ export class ReportListReader {
 
   /** A list made of the period's Sessions: what `itemsOf` makes of them, and `countSql`, how many that is for one `s`. */
   private made<Item>(
-    scope: ReportListScope,
+    scope: WalkedScope,
     itemsOf: (sessions: readonly WorkSessionRecord[]) => Item[],
     countSql: string,
   ): ListRead<Item> {
@@ -290,12 +300,17 @@ export class ReportListReader {
   }
 
   private walk(
-    { range, projectId }: ReportListScope,
+    { range, projectId, reads }: WalkedScope,
     after: SessionKey | undefined,
     limit: number,
     inProgress: "exclude" | "only" = "exclude",
   ) {
-    return this.sessions.listAfter({ completedIn: range, projectId, trackedOnly: true, inProgress }, after, limit);
+    return this.sessions.listAfter(
+      { completedIn: range, projectId, trackedOnly: true, inProgress },
+      after,
+      limit,
+      reads,
+    );
   }
 
   private sum({ range, projectId }: ReportListScope, sql: string, state?: "in_progress"): number {
@@ -307,7 +322,7 @@ export class ReportListReader {
   }
 
   private countEvidence(
-    scope: ReportListScope,
+    scope: WalkedScope,
     evidenceOf: (sessions: readonly WorkSessionRecord[]) => ReportSource[],
     first: ListedItems<ReportSource>,
   ): number {
