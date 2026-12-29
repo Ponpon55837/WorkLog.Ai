@@ -134,7 +134,8 @@ export interface NotNeededItems {
 
 const HELD_BY_CLEANUP_HINT =
   "held_by_cleanup 的項目由 reasons[].requestId 指向的整理請求保護：請在該請求內用 work_submit_outstanding_cleanup_proposals 提交 completed 判定（證據 Session 可以是請求開立後完成的），不要先把所有項目標為已檢查；或請使用者取消該請求。";
-const FINALIZE_WARNING_MESSAGE = "部分指定項目無效、已處理、跨專案或正在整理待審，因此未標記完成或不再需要，維持原狀。";
+const FINALIZE_WARNING_MESSAGE =
+  "部分指定項目無效、已處理、跨專案、來源不早於本 Session 或正在整理待審，因此未標記完成或不再需要，維持原狀。";
 
 const NEXT_STEPS_REWRITE_MESSAGE =
   "這些項目已從 nextSteps 移除，狀態為 not_needed；若其實已完成，應在同一次 finalize 列入 resolvedOutstandingItemIds。";
@@ -144,7 +145,7 @@ interface RejectedRequest {
   unsupersededIds: readonly string[];
   ambiguous: ReadonlySet<string>;
   hasNextSteps: boolean;
-  later?: { actorSessionId: string; actorCompletedAt: string };
+  later: { actorSessionId: string; actorCompletedAt: string };
 }
 
 type RejectionRow = {
@@ -947,46 +948,30 @@ export class OutstandingItemService {
     };
   }
 
-  public resolvePendingInTransaction(
-    itemIds: readonly string[],
-    projectId: string,
-    actorSessionId: string,
-    updatedAt: string,
-  ): { resolvedIds: string[]; unresolvedIds: string[] } {
-    return this.transitionPendingInTransaction(itemIds, projectId, actorSessionId, updatedAt, "completed");
-  }
-
-  public supersedePendingInTransaction(
-    itemIds: readonly string[],
-    projectId: string,
-    actorSessionId: string,
-    updatedAt: string,
-  ): { resolvedIds: string[]; unresolvedIds: string[] } {
-    return this.transitionPendingInTransaction(itemIds, projectId, actorSessionId, updatedAt, "not_needed");
-  }
-
   public transitionForFinalize(
     request: Pick<FinalizeSessionInput, "resolvedOutstandingItemIds" | "supersededOutstandingItemIds">,
     projectId: string,
     actorSessionId: string,
-    updatedAt: string,
+    actorCompletedAt: string,
   ): FinalizeItemRefusals {
-    const resolution = this.resolvePendingInTransaction(
-      request.resolvedOutstandingItemIds ?? [],
-      projectId,
-      actorSessionId,
-      updatedAt,
-    );
-    const supersession = this.supersedePendingInTransaction(
-      request.supersededOutstandingItemIds ?? [],
-      projectId,
-      actorSessionId,
-      updatedAt,
-    );
-    const refused = { unresolvedIds: resolution.unresolvedIds, unsupersededIds: supersession.unresolvedIds };
+    // Its own items are those of the start record this call completes.
+    const move = (ids: readonly string[] | undefined, status: "completed" | "not_needed") =>
+      this.transitionPendingInTransaction(ids ?? [], projectId, actorSessionId, actorCompletedAt, status, {
+        actorCompletedAt,
+        allowOwn: true,
+      }).unresolvedIds;
+    const refused = {
+      unresolvedIds: move(request.resolvedOutstandingItemIds, "completed"),
+      unsupersededIds: move(request.supersededOutstandingItemIds, "not_needed"),
+    };
     return {
       ...refused,
-      reasons: this.explainRejections(projectId, { ...refused, ambiguous: new Set(), hasNextSteps: true }),
+      reasons: this.explainRejections(projectId, {
+        ...refused,
+        ambiguous: new Set(),
+        hasNextSteps: true,
+        later: { actorSessionId, actorCompletedAt },
+      }),
     };
   }
 
@@ -1017,7 +1002,6 @@ export class OutstandingItemService {
       if (row.source_voided_at) return "source_voided";
       if (row.held_request_id) return "held_by_cleanup";
       const { later } = rejected;
-      if (!later) return undefined;
       const own = row.source_session_id === later.actorSessionId;
       const notEarlier = own
         ? list === "supersededOutstandingItemIds"
@@ -1213,17 +1197,12 @@ export class OutstandingItemService {
     actorSessionId: string,
     updatedAt: string,
     status: "completed" | "not_needed",
-    later?: { actorCompletedAt: string; allowOwn?: boolean },
+    later: { actorCompletedAt: string; allowOwn?: boolean },
   ): { resolvedIds: string[]; unresolvedIds: string[] } {
     const requestedIds = [...new Set(itemIds)];
     if (requestedIds.length === 0) return { resolvedIds: [], unresolvedIds: [] };
     const placeholders = requestedIds.map(() => "?").join(", ");
-    const laterSql = later
-      ? later.allowOwn
-        ? "AND (s.id = ? OR s.completed_at < ?)"
-        : "AND s.id <> ? AND s.completed_at < ?"
-      : "";
-    const laterParams = later ? [actorSessionId, later.actorCompletedAt] : [];
+    const laterSql = later.allowOwn ? "(s.id = ? OR s.completed_at < ?)" : "s.id <> ? AND s.completed_at < ?";
     const pending = prepared(
       this.db,
       `SELECT i.id FROM outstanding_items i
@@ -1233,9 +1212,9 @@ export class OutstandingItemService {
              SELECT 1 FROM ${OPEN_CLEANUP_SNAPSHOTS}
              WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
            )
-           ${laterSql}
+           AND ${laterSql}
            AND i.id IN (${placeholders})`,
-    ).all(projectId, ...laterParams, ...requestedIds) as Array<{ id: string }>;
+    ).all(projectId, actorSessionId, later.actorCompletedAt, ...requestedIds) as Array<{ id: string }>;
     const update = prepared(
       this.db,
       `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}

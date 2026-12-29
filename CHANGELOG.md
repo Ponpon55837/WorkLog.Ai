@@ -189,6 +189,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Finalizing earlier work with its own `completedAt` no longer closes an outstanding item that a later Session, or one of the same time, left: the item stays pending and the receipt says `not_earlier`, as a repeat and `work_resolve_outstanding_items` already did.
+  補記過去的工作時，存檔不再把同時或之後的 Session 留下的未結項結掉：項目維持待處理，回條寫 `not_earlier`，和重送、`work_resolve_outstanding_items` 一致。
 - An Agent review request no longer closes on `complete: true` when that submission has a verdict the Agent can send again (`not_read`, `knowledge_rejected`). It used to close at once, so the verdict the answer asked for could not be sent. What the submission applied stays applied.
   Agent 審查帶 `complete: true` 送出時，只要那次有可以重送的裁決（`not_read`、`knowledge_rejected`），請求就不會關閉。以前會直接關掉，回應要求重送的裁決就送不進去。同一次已套用的裁決照樣保留。
 - An imported project name longer than any this app accepts (120 characters) no longer pushes the start-of-work context, recall, search, file history or the review context past their size limit: it is cut and marked (`nameTruncated`, `projectNameTruncated`). Every other name is answered whole, as before.

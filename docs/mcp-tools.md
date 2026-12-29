@@ -132,7 +132,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 `not_found`、`other_project`、`related_not_found`、`related_not_tracked` 不回顯 id，只給 `index`（該 id 在請求那份清單中的位置，0 起算；`parentSessionId` 只有一個值，不帶 `index`），其餘給 `id`。同一份清單裡重複的 id 只列一次；同時寫在 `parentSessionId` 與 `relatedSessionIds` 的 Session 只列在 `parentSessionId`。放不下時各份清單輪流各取一筆，其餘計入 `omitted`。
 
-`not_earlier` 是來源 Session 不早於本 Session（本 Session 自己的項目在 `resolvedOutstandingItemIds` 可結案，在 `supersededOutstandingItemIds` 仍不行）。來源 Session 自己結案自己的項目時，未結項的 `closedBy` 顯示為 `later_session`（`source_session` 只代表從 `nextSteps` 移除）。伺服器在同一個交易內用一次查詢判斷，筆數不超過請求的 id 數。
+`not_earlier` 是來源 Session 不早於本 Session，第一次 finalize、重送與 `work_resolve_outstanding_items` 用同一條規則，所以補記過去的工作不會結掉之後才留下的未結項（本 Session 自己的項目在 `resolvedOutstandingItemIds` 可結案，在 `supersededOutstandingItemIds` 仍不行）。來源 Session 自己結案自己的項目時，未結項的 `closedBy` 顯示為 `later_session`（`source_session` 只代表從 `nextSteps` 移除）。伺服器在同一個交易內用一次查詢判斷，筆數不超過請求的 id 數。
 
 `continued` 是這次 finalize 實際建立關聯（`parentSessionId`、`relatedSessionIds` 且通過檢查）的 Session 仍為 pending 的未結項，`related` 是與本次 Session 相關的其他 pending 項目；兩者每筆只有 `id` 與 `sourceSessionId`，重複 finalize（同 `idempotencyKey`）也不回傳，且 `continued` 的項目不會再出現在 `related`。`related` 會把與本次 Session 的標題、摘要或 outcomes 共用 issue 編號（`#N`、`/issues/N`、`/pull/N`，整數必須完全相同，`#48` 不會比對到 `#481`）或版本號（`x.y.z`，可帶 `v`）的項目排在前面，並標示 `possiblyDone: true`。這只是優先核對的提示，不是完成證據；Agent 仍要讀來源後才用 `work_resolve_outstanding_items` 結案。另外，同專案、非本 Session 建立的 pending 項目若與本 Session 已儲存的某一筆 nextStep 共用 issue 編號（範圍如 `#483–#490` 涵蓋被提到的編號也算），會排在最前面並標示 `possibleDuplicateOf`（該 nextStep 在儲存清單中的索引，0 起算）；確認該 nextStep 已取代它時，以 `supersededOutstandingItemIds`（finalize 或 `work_resolve_outstanding_items`）結案。
 
