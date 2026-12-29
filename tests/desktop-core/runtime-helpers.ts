@@ -1,3 +1,4 @@
+import nodeFs from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { inject } from "vitest";
@@ -13,8 +14,8 @@ import {
 import type { DesktopRuntimeFixtures } from "./runtime-global-setup.js";
 
 export const IS_WINDOWS = process.platform === "win32";
-/** The most a hook may pay for one extra step of the launcher: the budget of the `[hook cost]` measurement. */
-export const HOOK_BUDGET_MS = 5;
+/** The most an extra step of the launcher may take beside its own file operations done alone, as a ratio of medians. */
+export const MAX_COST_OF_BARE_FILE_OPERATIONS = 5;
 export const INERT_LEASE_HOST = {
   acquireLease: () => ({ refresh: () => undefined, remove: () => undefined }),
   onExit: () => undefined,
@@ -110,4 +111,49 @@ export async function flipFirstByte(file: string): Promise<void> {
   const content = await fs.readFile(file);
   content[0] = (content[0] as number) ^ 0x01;
   await fs.writeFile(file, content);
+}
+
+/** The synchronous file operations `run` starts, in order; what Node itself calls within one is not counted. */
+export function fileOperations(run: () => void): string[] {
+  const operations: string[] = [];
+  let within = false;
+  const names = (Object.keys(nodeFs) as Array<keyof typeof nodeFs>).filter((name) => name.endsWith("Sync"));
+  const originals = names.map((name) => [name, Object.getOwnPropertyDescriptor(nodeFs, name)!] as const);
+  for (const [name, { value }] of originals)
+    Object.defineProperty(nodeFs, name, {
+      configurable: true,
+      writable: true,
+      value: (...args: unknown[]) => {
+        if (within) return Reflect.apply(value, nodeFs, args);
+        operations.push(name);
+        within = true;
+        try {
+          return Reflect.apply(value, nodeFs, args);
+        } finally {
+          within = false;
+        }
+      },
+    });
+  try {
+    run();
+  } finally {
+    for (const [name, descriptor] of originals) Object.defineProperty(nodeFs, name, descriptor);
+  }
+  return operations;
+}
+
+/** Median milliseconds of `step` and of `bare`, one after the other in each round, so a busy runner slows both. */
+export function costBeside(step: () => void, bare: () => void): { medianMs: number; bareMs: number } {
+  const elapsed = (run: () => void): number => {
+    const started = performance.now();
+    run();
+    return performance.now() - started;
+  };
+  const rounds = Array.from({ length: 101 }, (_, round) => {
+    const bareFirst = round % 2 === 0 ? elapsed(bare) : undefined;
+    const ms = elapsed(step);
+    return { ms, bare: bareFirst ?? elapsed(bare) };
+  });
+  const median = (values: number[]): number => values.sort((left, right) => left - right)[50] ?? Number.NaN;
+  return { medianMs: median(rounds.map(({ ms }) => ms)), bareMs: median(rounds.map((round) => round.bare)) };
 }

@@ -153,7 +153,12 @@ describe("pnpm doctor read-only checks", () => {
   it("warns about a WAL-reset-affected SQLite with the same verdict as /api/health", () => {
     // A Node.js at the minimum built against an older system SQLite (`--shared-sqlite`).
     const finding = nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "3.46.1" }, "zh-TW");
-    expect(getSqliteRuntimeStatus("3.46.1")).toEqual({ version: "3.46.1", walResetFixed: false, fixedIn: "3.50.7" });
+    expect(getSqliteRuntimeStatus("3.46.1")).toEqual({
+      version: "3.46.1",
+      walResetFixed: false,
+      fixedIn: "3.50.7",
+      searchRankingDrifts: true,
+    });
     expect(getSqliteRuntimeStatus()).toEqual(getSqliteRuntimeStatus(process.versions.sqlite));
     expect(finding.severity).toBe("warning");
     expect(finding.detail).toContain("SQLite 3.46.1（可能受 WAL-reset 資料庫損毀問題影響）");
@@ -166,6 +171,25 @@ describe("pnpm doctor read-only checks", () => {
       severity: "warning",
       recommendation: expect.stringContaining("請升級到已修正 WAL-reset 的版本。"),
     });
+  });
+
+  it("says what a SQLite before 3.54 does to search ranking and what to do, on the same row", () => {
+    const at = (version: string, language: "zh-TW" | "en-US" = "zh-TW") =>
+      nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version }, language, "pnpm db:maintain");
+    expect(getSqliteRuntimeStatus("3.53.4")).toEqual({
+      version: "3.53.4",
+      walResetFixed: true,
+      searchRankingDrifts: true,
+    });
+    expect(at("3.54.0")).toMatchObject({ severity: "ok", recommendation: undefined });
+    expect(at("3.53.4").severity).toBe("warning");
+    expect(at("3.53.4").recommendation).toMatch(/搜尋結果的排序.*記錄內容不受影響.*3\.54 以上.*pnpm db:maintain/);
+    expect(at("3.53.4", "en-US").recommendation).toMatch(
+      /order of search results.*not affected.*3\.54.*pnpm db:maintain/,
+    );
+    expect(at("3.53.4").recommendation).not.toContain("WAL-reset");
+    // Both problems are told, the one that can damage the file first.
+    expect(at("3.46.1").recommendation).toMatch(/3\.50\.7 以上。SQLite 低於 3\.54/);
   });
 
   it("warns about top-level SQLite files in the repository root without reading or removing them", async () => {

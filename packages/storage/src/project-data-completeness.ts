@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataTable, ProjectDataValue } from "@work-intelligence/core";
-import { isFoundBy, JSON_IDS, namesItsProject, rowsOfProjects } from "./project-data-export-rows.js";
+import { idsOfProjects, isFoundBy, JSON_IDS, namesItsProject, rowsOfProjects } from "./project-data-export-rows.js";
 import { parentTableOf, PROJECT_DATA_REFERENCES, type ProjectDataReference } from "./project-data-references.js";
 
 /** Rows of one table that keep an export from being written: how many, and the first of their ids. */
@@ -56,11 +56,11 @@ function wrongParent(reference: ProjectDataReference, projectIds: readonly strin
 
 /** Rows of another project whose parent is of the projects: the file would leave them out without a word. */
 function leftBehind(reference: ProjectDataReference, projectIds: readonly string[]): Condition {
-  const { where, values } = rowsOfProjects(reference.parent, projectIds);
+  const { where, values } = idsOfProjects(reference.parent, projectIds);
   const cited = citing(reference);
   return {
     sql: `SELECT c.id FROM ${reference.table} c
-          WHERE c.${reference.column} IN (SELECT id FROM ${reference.parent} WHERE ${where})
+          WHERE c.${reference.column} IN ${where}
             AND c.project_id NOT IN ${JSON_IDS} AND ${cited.sql}`,
     values: [...values, JSON.stringify(projectIds), ...cited.values],
   };
@@ -86,6 +86,7 @@ export function completenessChecks(projectIds: readonly string[]): Array<Conditi
  *
  * and the export is written only when V(S) is empty. A row that says a project of S while its parent is of no project of S
  * is found where an index leads to it; for the tables of `FOUND_BY` only an export of the parent's project finds it.
+ * It runs inside `withExportSessions`.
  */
 export function incompleteTables(db: DatabaseSync, projectIds: readonly string[]): IncompleteExportTable[] {
   const found = new Map<ProjectDataTable, Set<string>>();

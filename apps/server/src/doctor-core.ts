@@ -17,6 +17,7 @@ import type {
   AgentRegistrationSource,
   SystemAgentConnections,
   UserServiceStatus,
+  SqliteRuntimeStatus,
 } from "@work-intelligence/core";
 import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
@@ -596,12 +597,25 @@ async function probeSqlite(): Promise<SqliteProbe> {
   }
 }
 
+function sqliteFixes(running: SqliteRuntimeStatus | undefined, language: DisplayLanguage, maintain: string): string[] {
+  const fixes: string[] = [];
+  if (running?.walResetFixed === false)
+    fixes.push(DOCTOR_TEXT.nodeWalFix[language](SUPPORTED_NODE_RANGE, running.fixedIn));
+  if (running?.searchRankingDrifts) fixes.push(DOCTOR_TEXT.nodeRankingFix[language](SUPPORTED_NODE_RANGE, maintain));
+  return fixes;
+}
+
 /**
  * An error when Node.js cannot run the store (no node:sqlite, no FTS5, outside the supported range: the store refuses to open
- * on the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug, judged by the same status
- * `/api/health` and `/api/system/status` report; a Node.js linked against an older system SQLite gets here.
+ * on the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug or lets search ranking drift, judged by
+ * the same status `/api/health` and `/api/system/status` report; a Node.js linked against an older system SQLite gets here.
  */
-export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe, language: DisplayLanguage): DoctorFinding {
+export function nodeFinding(
+  nodeVersion: string,
+  sqlite: SqliteProbe,
+  language: DisplayLanguage,
+  maintain = commandName("db:maintain"),
+): DoctorFinding {
   const missing = !sqlite.sqlite
     ? DOCTOR_TEXT.nodeNoSqlite[language]()
     : !sqlite.fts5
@@ -609,18 +623,15 @@ export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe, language: 
       : unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion, language) !== undefined
         ? DOCTOR_TEXT.nodeOutOfRange[language](SUPPORTED_NODE_RANGE)
         : undefined;
-  const walReset = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;
-  const walResetAffected = walReset !== undefined && !walReset.walResetFixed;
-  const wal = walReset ? { version: walReset.version, affected: walResetAffected } : undefined;
+  const running = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;
+  const fixes = missing
+    ? [DOCTOR_TEXT.nodeMissingFix[language](SUPPORTED_NODE_RANGE, missing)]
+    : sqliteFixes(running, language, maintain);
   return {
-    severity: missing ? "error" : walResetAffected ? "warning" : "ok",
+    severity: missing ? "error" : fixes.length > 0 ? "warning" : "ok",
     title: "Node.js",
-    detail: DOCTOR_TEXT.nodeDetail[language](nodeVersion, sqlite.sqlite, sqlite.fts5, wal, SUPPORTED_NODE_RANGE),
-    recommendation: missing
-      ? DOCTOR_TEXT.nodeMissingFix[language](SUPPORTED_NODE_RANGE, missing)
-      : walResetAffected
-        ? DOCTOR_TEXT.nodeWalFix[language](SUPPORTED_NODE_RANGE, walReset.fixedIn ?? undefined)
-        : undefined,
+    detail: DOCTOR_TEXT.nodeDetail[language](nodeVersion, sqlite.sqlite, sqlite.fts5, running, SUPPORTED_NODE_RANGE),
+    recommendation: fixes.length > 0 ? fixes.join(language === "zh-TW" ? "" : " ") : undefined,
   };
 }
 
@@ -859,7 +870,7 @@ export async function collectDoctorFindings(
   const findings: DoctorFinding[] = [];
 
   const sqlite = await probeSqlite();
-  findings.push(nodeFinding(process.versions.node, sqlite, language));
+  findings.push(nodeFinding(process.versions.node, sqlite, language, cmd("db:maintain")));
 
   if (standalone) {
     addStandalonePackageFindings(

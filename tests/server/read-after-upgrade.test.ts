@@ -58,7 +58,8 @@ async function fixture() {
   });
   if (made.outcome !== "finalized") throw new Error(made.outcome);
   buildProjections(store);
-  const server: Server = createServer(createApiHandler(store));
+  // No idle limit: a blocked thread would close a kept connection just as the next request is sent on it.
+  const server: Server = createServer({ keepAliveTimeout: 0 }, createApiHandler(store));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => {
     server.closeAllConnections();
