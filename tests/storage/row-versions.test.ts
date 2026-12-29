@@ -23,6 +23,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { oneRow } from "../helpers/one-row.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
@@ -48,24 +49,9 @@ const versionsOf = (db: DatabaseSync) =>
     VERSIONED_TABLES.map((table) => [table, db.prepare(`SELECT id, vv FROM ${table} ORDER BY id`).all()]),
   );
 
-/** A database with one row in a table and no rule but the stamps': any value can be written. */
-function oneRow(table: VersionedTable): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
+function opened(table: VersionedTable): DatabaseSync {
+  const db = oneRow(table);
   undo.push(() => db.close());
-  initializeWorkIntelligenceDatabase(db, ":memory:");
-  db.exec("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON");
-  const triggers = db
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? AND name NOT LIKE 'trg_stamp_%' AND name NOT LIKE 'trg_queue_%'",
-    )
-    .all(table) as Array<{ name: string }>;
-  for (const { name } of triggers) db.exec(`DROP TRIGGER ${name}`);
-  const columns = (
-    db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string; notnull: number; dflt_value: unknown }>
-  ).filter(({ name, notnull, dflt_value }) => name !== "id" && notnull === 1 && dflt_value === null);
-  db.exec(
-    `INSERT INTO ${table} (id${columns.map(({ name }) => `, ${name}`).join("")}) VALUES ('row'${", 'a'".repeat(columns.length)})`,
-  );
   return db;
 }
 
@@ -74,7 +60,7 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
   const local = PROJECT_DATA_LOCAL_ONLY_COLUMNS[table] ?? [];
 
   it("moves once with a value of the content and with nothing else", () => {
-    const db = oneRow(table);
+    const db = opened(table);
     const author = authorOf(db);
     let count = 1;
     expect(versionOf(db, table, "row")).toEqual({ [author]: count });
@@ -116,7 +102,7 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
 
 describe("what counts as a change", () => {
   it("is not the archive a newer version shows over an active item, and is a person's archive of it", () => {
-    const db = oneRow("knowledge");
+    const db = opened("knowledge");
     db.exec("UPDATE knowledge SET status = 'active'");
     const before = versionOf(db, "knowledge", "row");
     db.exec("UPDATE knowledge SET status = 'archived', status_overridden = 1");
@@ -176,7 +162,7 @@ describe("a vector's text", () => {
   it.each(["-----------", "mmmmmmmmmmm", "zzzzzzzzzzz"])(
     "is one for one vector, whoever changes it first (%s)",
     (author) => {
-      const db = oneRow("knowledge");
+      const db = opened("knowledge");
       db.prepare("UPDATE change_revisions SET author = ?").run(author);
       const others = { AAAAAAAAAAA: 2, nnnnnnnnnnn: 1 };
       db.prepare("UPDATE knowledge SET vv = ?").run(JSON.stringify(others));

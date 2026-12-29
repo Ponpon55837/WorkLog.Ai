@@ -123,7 +123,7 @@ export const SUBJECTS: Record<string, Subject & { table: VersionedTable }> = {
   },
   candidates: {
     table: "knowledge_candidates",
-    says: J("status", "title"),
+    says: J("status", "title", "knowledge_id"),
     edit: (pc, p, k) =>
       void need(
         pc.store.decideKnowledgeCandidate(

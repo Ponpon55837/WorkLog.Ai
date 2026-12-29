@@ -1,4 +1,4 @@
-// The findings of the report, each as its shortest history. `it.fails` says what should hold and does not at 0202424e.
+// The findings of the red team, each as its shortest history. `it.fails` says what should hold and does not yet.
 import { afterAll, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../../packages/storage/src/backup.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
@@ -37,7 +37,7 @@ const review = (pc: Pc, reviewStatus: "promoted" | "rejected", knowledgeId?: str
     decisionId: String(row(pc, "session_decisions").id),
     projectRoot: pc.root,
     reviewStatus,
-    knowledgeId,
+    ...(knowledgeId ? { knowledgeId } : {}),
   });
 const rewrite = (pc: Pc, body: string) =>
   pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: String(row(pc, "knowledge").id), body });
@@ -61,21 +61,21 @@ function promoted() {
 }
 afterAll(cleanup);
 
-describe("H1: the Knowledge a decision or a candidate became is neither counted nor compared", () => {
-  it.fails("(a) another choice on A reaches B", () => {
+describe("H1: the Knowledge a decision or a candidate became is counted and compared", () => {
+  it("(a) another choice on A reaches B", () => {
     const { a, b, k2 } = promoted();
     review(a, "promoted", k2);
     bring(b, fileOf(a));
     expect(chosen(b)).toBe(k2);
   });
-  it.fails("(b) another choice on B is not replaced without a word by a review on A", () => {
+  it("(b) another choice on B is not replaced without a word by a review on A", () => {
     const { a, b, k2 } = promoted();
     review(b, "promoted", k2);
     review(a, "rejected");
     const told = conflicts(bring(b, fileOf(a)));
     expect([chosen(b), told]).toEqual([k2, ["session_decisions:both_changed"]]);
   });
-  it.fails("(c) another choice after the preview refuses the import", () => {
+  it("(c) another choice after the preview refuses the import", () => {
     const { a, b, k2 } = promoted();
     review(a, "rejected");
     const input = { bundle: fileOf(a), strategy: "newer-wins" as const };
@@ -83,7 +83,7 @@ describe("H1: the Knowledge a decision or a candidate became is neither counted 
     review(b, "promoted", k2);
     expect(() => b.store.importProjectData({ ...input, expectedPlanDigest: planDigest })).toThrow();
   });
-  it.fails("(d) two choices made apart are listed", () => {
+  it("(d) two choices made apart are listed", () => {
     const a = first();
     const b = twin(a, "B");
     review(a, "promoted", learn(a, "KA"));
@@ -105,7 +105,7 @@ describe("H2: the diagrams of a Session whose text is the same", () => {
       .prepare("SELECT title FROM session_diagrams ORDER BY title")
       .all()
       .map(({ title }) => title);
-  it.fails("a diagram A drew again reaches B, or B is told", () => {
+  it("a diagram A drew again reaches B, or B is told", () => {
     const a = first("A", drawn("Valve"));
     const b = twin(a, "B");
     finalize(a, drawn("Valve 2"));
@@ -147,7 +147,7 @@ describe("H2: a diagram left out on B", () => {
 });
 
 describe("M1: rows alike before the upgrade", () => {
-  it.fails("an edit on one computer alone travels when the files only go one way", () => {
+  it("an edit on one computer alone travels when the files only go one way", () => {
     let a = first();
     let b = twin(a, "B");
     [a, b] = [upgraded(a), upgraded(b)];
@@ -239,14 +239,24 @@ describe("what was tried and holds", () => {
     expect(conflicts(bring(a, fileOf(b)))).toContain("knowledge:both_changed");
     expect(row(a, "knowledge").body).toBe("b1");
   });
-  it("a file without counts: alike writes nothing, a later change here is kept and told", () => {
+  it("a file without counts: once taken in it is an older copy, and one that differed before is told", () => {
+    const uncounted = (pc: Pc) => {
+      const file = fileOf(pc);
+      for (const rows of Object.values(file.tables)) for (const each of rows!) delete each.vv;
+      return file;
+    };
     const a = first();
-    const file = fileOf(a);
-    for (const rows of Object.values(file.tables)) for (const each of rows!) delete each.vv;
-    expect([bring(a, file).changed, conflicts(bring(a, file))]).toEqual([false, []]);
+    const file = uncounted(a);
+    // The first time joins the count the file's copy has from what it says.
+    expect([bring(a, file).changed, bring(a, file).changed]).toEqual([true, false]);
     rewrite(a, "later");
-    expect(conflicts(bring(a, file))).toEqual(["knowledge:order_unknown"]);
+    expect(conflicts(bring(a, file))).toEqual([]);
     expect(row(a, "knowledge").body).toBe("later");
+    const c = first();
+    const unseen = uncounted(c);
+    rewrite(c, "later");
+    expect(conflicts(bring(c, unseen))).toEqual(["knowledge:order_unknown"]);
+    expect(row(c, "knowledge").body).toBe("later");
   });
   it("a page body saved on B after the preview of A's body refuses the import", () => {
     const a = first();

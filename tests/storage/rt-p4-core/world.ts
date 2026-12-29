@@ -86,7 +86,7 @@ export function twin(of: Pc, name: string): Pc {
 }
 export const row = (pc: Pc, table: string, where = "1") =>
   pc.db.prepare(`SELECT * FROM ${table} WHERE ${where}`).get() as Record<string, string | null>;
-export const conflicts = (r: { conflictDetails: ReadonlyArray<{ table: string; category: string }> }) =>
+export const conflicts = (r: { conflictDetails: ReadonlyArray<{ table: string; category?: string }> }) =>
   r.conflictDetails.map(({ table, category }) => `${table}:${category}`);
 export const allVectors = (pc: Pc) =>
   Object.fromEntries(VERSIONED_TABLES.map((t) => [t, pc.db.prepare(`SELECT id, vv FROM ${t} ORDER BY id`).all()]));
