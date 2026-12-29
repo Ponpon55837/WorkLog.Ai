@@ -2,6 +2,7 @@
 // `it.fails` holds a finding: it passes while the product is wrong, and goes red when it is fixed.
 import { afterAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
+import { firstVersion } from "../../../packages/storage/src/first-versions.js";
 import { verdictOf } from "../../../packages/storage/src/project-data-row-verdict.js";
 import { readSessionRevision } from "../../../packages/storage/src/session-text-writes.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
@@ -115,7 +116,7 @@ describe("one content with two first codes", () => {
 describe("a masked row keeps no code made from the text it had", () => {
   const token = `ghp_${"D".repeat(36)}`;
   /** The file of a computer whose rules let the token stand, taken by one that masks it. */
-  function taken(): Pc {
+  function taken(): { a: Pc; b: Pc } {
     const a = upgraded(first("A"));
     const file = structuredClone(fileOf(a));
     file.tables.knowledge!.find(({ title }) => title === "K 0")!.body = `Dry ${token}`;
@@ -123,7 +124,7 @@ describe("a masked row keeps no code made from the text it had", () => {
     const b = empty(a, "B");
     b.store.importProjectData({ bundle: file, strategy: "newer-wins" });
     expect(row(b, "knowledge", "title = 'K 0'").body).not.toContain(token);
-    return b;
+    return { a, b };
   }
 
   it.fails.each([
@@ -131,8 +132,11 @@ describe("a masked row keeps no code made from the text it had", () => {
     ["a diagram", "session_diagrams", "1"],
     ["the Session of the diagram", "sessions", MAIN],
   ])("M: %s masked as it is taken in", (_what, table, where) => {
-    const b = taken();
-    expect(codeOf(b, table, where)).not.toContain("~");
+    const { a, b } = taken();
+    // One made from the masked text may stand there: it tells nothing of what was masked.
+    const [ofFile] = Object.keys(JSON.parse(codeOf(a, table, where)) as object);
+    expect(ofFile).toMatch(/^~/);
+    expect(codeOf(b, table, where)).not.toContain(ofFile);
   });
 
   it.fails("M: a Session whose own words a person hid", () => {
@@ -177,7 +181,6 @@ describe("a row changed back in 1.7 to what it said", () => {
     // Later, still in 1.7, B says the first text again, and upgrades.
     maker.store.updateSessionTitle({ sessionId, title: "Title 0" });
     const b = upgraded(maker);
-    expect(firstCode(b, "sessions", MAIN)).toBe(had);
     const told = conflicts(bring(b, fileOf(taker)));
     expect(told.length > 0 || row(b, "sessions", MAIN).title === "Title 0").toBe(true);
   });
@@ -194,7 +197,10 @@ describe("a row changed back in 1.7 to what it said", () => {
   const rules = { masked: false, strategy: "newer-wins" } as const;
 
   it.fails("H: is told where the row here was changed once more after it", () => {
-    const [back, here] = [dated(3, "First", [ONE]), dated(5, "Between, longer", [OWN, ONE, TWO])];
+    const codeAt = (day: number, title: string) =>
+      Object.keys(JSON.parse(firstVersion("sessions", dated(day, title, []))) as object)[0]!;
+    const back = dated(3, "First", [codeAt(3, "First")]);
+    const here = dated(5, "Between, longer", [OWN, codeAt(1, "First"), codeAt(2, "Between")]);
     expect(verdictOf("sessions", back, here, rules)).toMatchObject({ category: "order_unknown" });
   });
 
@@ -228,8 +234,6 @@ describe("a decision whose origin differed before the upgrade", () => {
     decide(one, [{ ...dry!, origin: "user_requested" }, cold!]);
     decide(other, [dry!, cold!]);
     const [a, b] = [upgraded(one), upgraded(other)];
-    // The Sessions have one code though their decisions differ.
-    expect(codeOf(a, "sessions", MAIN)).toBe(codeOf(b, "sessions", MAIN));
     decide(b, [cold!]);
     const told = conflicts(bring(a, fileOf(b)));
     expect(told.length > 0 || row(a, "session_decisions", DRY)?.origin === "user_requested").toBe(true);
