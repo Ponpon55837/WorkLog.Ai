@@ -11,7 +11,7 @@ import { prepared } from "./prepared-statements.js";
 import { SESSION_BY_KEY } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { recordKeyOf, recordNamedBy } from "./record-key.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 
 /** How many records a question offers, and how much of each summary: the answer names the exact total. */
 const OFFERED_RECORDS = 5;
@@ -142,9 +142,9 @@ export function recordToWrite(
 }
 
 const QUESTIONS = {
-  which_record: REASON_TEXT.keyNamesSeveralRecords["zh-TW"],
-  record_not_here: REASON_TEXT.keyNamesRecordElsewhere["zh-TW"],
-  record_deleted: REASON_TEXT.keyNamesDeletedRecord["zh-TW"],
+  which_record: REASON_ZH.keyNamesSeveralRecords,
+  record_not_here: REASON_ZH.keyNamesRecordElsewhere,
+  record_deleted: REASON_ZH.keyNamesDeletedRecord,
 } as const;
 
 /** The answer to a call whose key is a question. It names records of the call's own project only. */

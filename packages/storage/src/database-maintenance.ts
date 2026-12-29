@@ -6,7 +6,7 @@ import { inEachLanguage, LanguageError, type LanguageText } from "@work-intellig
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
-import { DATABASE_STOP, DATABASE_STOP_WITH } from "./database-error-text.js";
+import { COMMAND_STOP, COMMAND_STOP_WITH } from "./database-error-text.js";
 import { DatabaseInitializationError, openDatabaseConnection } from "./database-connection.js";
 import {
   acquireMaintenanceLock,
@@ -90,7 +90,7 @@ function tableExists(database: DatabaseSync, table: string): boolean {
 function assertDatabaseIntegrity(database: DatabaseSync): void {
   const rows = database.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check?: string }>;
   if (rows.length === 0 || rows.some((row) => row.integrity_check !== "ok")) {
-    throw new DatabaseMaintenanceError("DATABASE_INTEGRITY_FAILED", DATABASE_STOP.integrityFailed);
+    throw new DatabaseMaintenanceError("DATABASE_INTEGRITY_FAILED", COMMAND_STOP.integrityFailed);
   }
 }
 
@@ -98,9 +98,9 @@ function assertDatabaseIntegrity(database: DatabaseSync): void {
 // for example) must not send the user off to stop servers that are not running.
 function lockOrFileError(error: unknown): DatabaseMaintenanceError {
   if (isDatabaseBusyError(error)) {
-    return new DatabaseMaintenanceError("DATABASE_IN_USE", DATABASE_STOP.inUse, { cause: error });
+    return new DatabaseMaintenanceError("DATABASE_IN_USE", COMMAND_STOP.inUse, { cause: error });
   }
-  return new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.maintainUnreadable, { cause: error });
+  return new DatabaseMaintenanceError("DATABASE_INVALID", COMMAND_STOP.maintainUnreadable, { cause: error });
 }
 
 /**
@@ -115,7 +115,7 @@ function openForMaintenance(databasePath: string, backupDirectory: string | unde
   } catch (error) {
     if (isDatabaseBusyError(error) || isNotDatabaseError(error)) throw lockOrFileError(error);
     if (!isDiskIoError(error)) throw error;
-    throw new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.maintainNotOpened, {
+    throw new DatabaseMaintenanceError("DATABASE_INVALID", COMMAND_STOP.maintainNotOpened, {
       cause: error,
     });
   }
@@ -158,7 +158,7 @@ export function maintainDatabase(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError(
       "DATABASE_MISSING",
-      inEachLanguage((language) => DATABASE_STOP_WITH.maintainMissing[language]()),
+      inEachLanguage((language) => COMMAND_STOP_WITH.maintainMissing[language]()),
     );
   }
 
@@ -167,12 +167,12 @@ export function maintainDatabase(options: {
   try {
     acquireMaintenanceLock(database, lockOrFileError);
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
-      throw new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.maintainOtherFile);
+      throw new DatabaseMaintenanceError("DATABASE_INVALID", COMMAND_STOP.maintainOtherFile);
     }
     assertDatabaseIntegrity(database);
     // Read under the maintenance lock: another process can change the version after any earlier look.
     if (options.currentVersionOnly && readMigrationState(database).migrationPending) {
-      throw new DatabaseMaintenanceError("DATABASE_NEEDS_MIGRATION", DATABASE_STOP.maintainNeedsMigration);
+      throw new DatabaseMaintenanceError("DATABASE_NEEDS_MIGRATION", COMMAND_STOP.maintainNeedsMigration);
     }
 
     initializeWorkIntelligenceDatabase(database, databasePath, options.backup);
@@ -181,7 +181,7 @@ export function maintainDatabase(options: {
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, databasePath, options.backup).created.fileName;
     } catch (error) {
-      throw new DatabaseMaintenanceError("DATABASE_BACKUP_FAILED", DATABASE_STOP.maintainBackupFailed, {
+      throw new DatabaseMaintenanceError("DATABASE_BACKUP_FAILED", COMMAND_STOP.maintainBackupFailed, {
         cause: error,
       });
     }
@@ -233,7 +233,7 @@ export function maintainDatabase(options: {
       }
       throw new DatabaseMaintenanceError(
         "DATABASE_MAINTENANCE_FAILED",
-        inEachLanguage((language) => DATABASE_STOP_WITH.maintainFailedAfterBackup[language]()),
+        inEachLanguage((language) => COMMAND_STOP_WITH.maintainFailedAfterBackup[language]()),
         { cause: error },
       );
     }
@@ -246,7 +246,7 @@ export function maintainDatabase(options: {
     }
     throw new DatabaseMaintenanceError(
       "DATABASE_MAINTENANCE_FAILED",
-      inEachLanguage((language) => DATABASE_STOP_WITH.maintainFailed[language]()),
+      inEachLanguage((language) => COMMAND_STOP_WITH.maintainFailed[language]()),
       { cause: error },
     );
   } finally {
@@ -268,14 +268,14 @@ function givenReadings(
     if (!listedTexts.has(reading.read)) {
       throw new DatabaseMaintenanceError(
         "TIME_READING_NOT_LISTED",
-        inEachLanguage((language) => DATABASE_STOP_WITH.readingNotListed[language](JSON.stringify(reading.read))),
+        inEachLanguage((language) => COMMAND_STOP_WITH.readingNotListed[language](JSON.stringify(reading.read))),
       );
     }
     const stored = storedReading(reading.as);
     if (stored === undefined) {
       throw new DatabaseMaintenanceError(
         "TIME_READING_INVALID",
-        inEachLanguage((language) => DATABASE_STOP_WITH.readingInvalid[language](reading.as)),
+        inEachLanguage((language) => COMMAND_STOP_WITH.readingInvalid[language](reading.as)),
       );
     }
     const earlier = given.get(reading.read);
@@ -283,7 +283,7 @@ function givenReadings(
       throw new DatabaseMaintenanceError(
         "TIME_READING_CONFLICT",
         inEachLanguage((language) =>
-          DATABASE_STOP_WITH.readingConflict[language](JSON.stringify(reading.read), earlier, stored),
+          COMMAND_STOP_WITH.readingConflict[language](JSON.stringify(reading.read), earlier, stored),
         ),
       );
     }
@@ -352,7 +352,7 @@ export function repairStoredTimes(options: {
 }): StoredTimeRepairResult {
   const { databasePath, readings = [] } = options;
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
-    throw new DatabaseMaintenanceError("DATABASE_MISSING", DATABASE_STOP.repairMissing);
+    throw new DatabaseMaintenanceError("DATABASE_MISSING", COMMAND_STOP.repairMissing);
   }
   const database = openForMaintenance(databasePath, options.backup?.directory);
   try {
@@ -365,7 +365,7 @@ export function repairStoredTimes(options: {
       throw error;
     }
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
-      throw new DatabaseMaintenanceError("DATABASE_INVALID", DATABASE_STOP.repairOtherFile);
+      throw new DatabaseMaintenanceError("DATABASE_INVALID", COMMAND_STOP.repairOtherFile);
     }
     if (!storedTimesPending(database)) return { upgraded: false, remaining: [], warnings: [] };
     const preflight = readStoredTimePreflight(database);

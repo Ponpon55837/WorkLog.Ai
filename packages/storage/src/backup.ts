@@ -54,7 +54,7 @@ import { addsNoViolation, countViolations, foreignKeyViolations } from "./foreig
 import { projectRootMoves, remapPathPrefix } from "./project-path-remap.js";
 import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { currentKey, hashOpenFile, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -881,7 +881,7 @@ export function deleteDatabaseBackup(
     }
     unlinkSync(target);
   } catch {
-    return { outcome: "backup_unavailable", reason: REASON_TEXT.backupNotDeleted["zh-TW"] };
+    return { outcome: "backup_unavailable", reason: REASON_ZH.backupNotDeleted };
   }
 
   return {

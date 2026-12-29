@@ -15,7 +15,7 @@ import { inEachLanguage, LanguageError, type LanguageText } from "@work-intellig
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
-import { DATABASE_STOP, DATABASE_STOP_WITH, type TooLargeRow } from "./database-error-text.js";
+import { COMMAND_STOP, COMMAND_STOP_WITH, type TooLargeRow } from "./database-error-text.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
 import { oweFileRewrite } from "./file-rewrite.js";
 import { clearDerived } from "./projector/derived-tables.js";
@@ -491,7 +491,7 @@ function columnsFor(database: DatabaseSync, table: string): Set<string> {
 }
 
 function inUseError(error: unknown): DatabaseRedactionError {
-  return new DatabaseRedactionError("DATABASE_IN_USE", DATABASE_STOP.inUse, { cause: error });
+  return new DatabaseRedactionError("DATABASE_IN_USE", COMMAND_STOP.inUse, { cause: error });
 }
 
 function emptySummary(): RedactionSummary {
@@ -554,9 +554,9 @@ class RowsTooLarge {
     throw new DatabaseRedactionError(
       "PRIVATE_BLOCK_TOO_LARGE",
       inEachLanguage((language) =>
-        DATABASE_STOP_WITH.tooLarge[language](
+        COMMAND_STOP_WITH.tooLarge[language](
           this.total,
-          this.named.map((row) => DATABASE_STOP_WITH.tooLargeRow[language](row)),
+          this.named.map((row) => COMMAND_STOP_WITH.tooLargeRow[language](row)),
         ),
       ),
     );
@@ -582,14 +582,14 @@ function scopedRows(database: DatabaseSync, scope: PrivateBlockCleanupScope): ((
   );
   const unknown = fields.filter((field) => !known.has(field));
   if (unknown.length > 0)
-    throw scopeError(inEachLanguage((language) => DATABASE_STOP_WITH.scopeFieldsUnknown[language](unknown)));
+    throw scopeError(inEachLanguage((language) => COMMAND_STOP_WITH.scopeFieldsUnknown[language](unknown)));
   const before = scope.completedBefore === undefined ? undefined : Date.parse(scope.completedBefore);
-  if (before !== undefined && Number.isNaN(before)) throw scopeError(DATABASE_STOP.scopeBeforeInvalid);
+  if (before !== undefined && Number.isNaN(before)) throw scopeError(COMMAND_STOP.scopeBeforeInvalid);
   const byRow = scope.projectId !== undefined || scope.sessionId !== undefined || before !== undefined;
   if (!scope.all && !byRow && fields.length === 0) {
-    throw scopeError(DATABASE_STOP.scopeMissing);
+    throw scopeError(COMMAND_STOP.scopeMissing);
   }
-  if (scope.all && (byRow || fields.length > 0)) throw scopeError(DATABASE_STOP.scopeAllAlone);
+  if (scope.all && (byRow || fields.length > 0)) throw scopeError(COMMAND_STOP.scopeAllAlone);
   if (!byRow) return undefined;
   // One read of the Sessions: a row of a Session takes its project and its time from it.
   const sessions = new Map(
@@ -1114,7 +1114,7 @@ export function redactDatabase(options: {
 }): DatabaseRedactionResult {
   const apply = options.apply ?? false;
   if (options.databasePath === ":memory:" || !existsSync(options.databasePath)) {
-    throw new DatabaseRedactionError("DATABASE_MISSING", DATABASE_STOP.redactMissing);
+    throw new DatabaseRedactionError("DATABASE_MISSING", COMMAND_STOP.redactMissing);
   }
 
   let database: DatabaseSync;
@@ -1128,16 +1128,16 @@ export function redactDatabase(options: {
   } catch (error) {
     if (isDatabaseBusyError(error)) throw inUseError(error);
     if (isNotDatabaseError(error)) {
-      throw new DatabaseRedactionError("DATABASE_INVALID", DATABASE_STOP.redactUnreadable, { cause: error });
+      throw new DatabaseRedactionError("DATABASE_INVALID", COMMAND_STOP.redactUnreadable, { cause: error });
     }
     // Any other error is the factory's own answer (a file with an unfinished change, `DATABASE_NEEDS_RECOVERY`): unchanged.
     if (!isDiskIoError(error)) throw error;
-    throw new DatabaseRedactionError("DATABASE_INVALID", DATABASE_STOP.redactNotOpened, { cause: error });
+    throw new DatabaseRedactionError("DATABASE_INVALID", COMMAND_STOP.redactNotOpened, { cause: error });
   }
 
   try {
     if (!tableExists(database, "sessions") || !tableExists(database, "projects")) {
-      throw new DatabaseRedactionError("DATABASE_INVALID", DATABASE_STOP.redactOtherFile);
+      throw new DatabaseRedactionError("DATABASE_INVALID", COMMAND_STOP.redactOtherFile);
     }
     // A scope that names nothing valid is refused before the backup and before any row is read.
     if (options.privateBlocks) scopedRows(database, options.privateBlocks);
@@ -1150,7 +1150,7 @@ export function redactDatabase(options: {
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, options.databasePath, options.backup).created.fileName;
     } catch (error) {
-      throw new DatabaseRedactionError("DATABASE_BACKUP_FAILED", DATABASE_STOP.redactBackupFailed, {
+      throw new DatabaseRedactionError("DATABASE_BACKUP_FAILED", COMMAND_STOP.redactBackupFailed, {
         cause: error,
       });
     }
@@ -1175,7 +1175,7 @@ export function redactDatabase(options: {
         // Preserve the original maintenance failure if SQLite already rolled back.
       }
       if (error instanceof DatabaseRedactionError) throw error;
-      throw new DatabaseRedactionError("DATABASE_REDACTION_FAILED", DATABASE_STOP.redactFailed, {
+      throw new DatabaseRedactionError("DATABASE_REDACTION_FAILED", COMMAND_STOP.redactFailed, {
         cause: error,
       });
     }

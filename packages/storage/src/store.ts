@@ -314,7 +314,7 @@ import {
   type LeftOutNow,
   type RequestedLink,
 } from "./finalize-first-write.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
@@ -845,14 +845,14 @@ function repeatedEvidence(
     return {
       outcome: "evidence_voided",
       evidence: toEvidence(existing),
-      reason: REASON_TEXT.evidenceVoided["zh-TW"],
+      reason: REASON_ZH.evidenceVoided,
     };
   }
   // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
   if (summary !== summaryAsCompared(existing.summary)) {
     return {
       outcome: "idempotency_conflict",
-      reason: REASON_TEXT.evidenceDiffers["zh-TW"],
+      reason: REASON_ZH.evidenceDiffers,
     };
   }
   return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
@@ -2626,7 +2626,7 @@ export class AgentStore {
       if (!current.allowed) return { refused: refusal(current, { sessionId }) };
       const { project } = current;
       if (session.voided_at) {
-        const reason = REASON_TEXT.voidedTakesNoEvidence["zh-TW"];
+        const reason = REASON_ZH.voidedTakesNoEvidence;
         const voided = { projectStatus: project.status, reason, cause: "session_voided" } as const;
         return { refused: refusal(voided, { sessionId }) };
       }
@@ -2650,7 +2650,7 @@ export class AgentStore {
       if (input.correctsVoidedAt !== undefined) {
         return {
           outcome: "idempotency_conflict",
-          reason: REASON_TEXT.evidenceNotHere["zh-TW"],
+          reason: REASON_ZH.evidenceNotHere,
         };
       }
 
@@ -3903,7 +3903,7 @@ export class AgentStore {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: input.idempotencyKey,
-        reason: REASON_TEXT.keyHeldByOtherRecord["zh-TW"],
+        reason: REASON_ZH.keyHeldByOtherRecord,
       };
     }
     const { record: existing, entry } = stored;
@@ -3920,7 +3920,7 @@ export class AgentStore {
         sessionId: existing.id,
         existingSummary: existing.summary,
         ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
-        reason: unconfirmed ? REASON_TEXT.finalizeUnconfirmed["zh-TW"] : REASON_TEXT.finalizeDiffers["zh-TW"],
+        reason: unconfirmed ? REASON_ZH.finalizeUnconfirmed : REASON_ZH.finalizeDiffers,
         // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
         ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
           ? {}

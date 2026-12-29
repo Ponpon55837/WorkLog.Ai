@@ -60,6 +60,10 @@ export const DATABASE_STOP = {
     "en-US":
       "The copy to restore did not pass the integrity check after its upgrade. The current database was not replaced. Use another backup file.",
   },
+} satisfies Record<string, LanguageText>;
+
+/** The same for a command run on the database: maintenance, cleanup, repair, rebuild. The bundled MCP server runs none and leaves these out. */
+export const COMMAND_STOP = {
   inUse: {
     "zh-TW": "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
     "en-US":
@@ -225,6 +229,10 @@ export const DATABASE_STOP_WITH = {
         )
         .join(", "),
   },
+} satisfies TextTable;
+
+/** The commands' sentences that name what a stop met. */
+export const COMMAND_STOP_WITH = {
   maintainMissing: {
     "zh-TW": () => `找不到已建立的資料庫；請先執行 ${commandName("start")} 建立資料庫，再執行維護。`,
     "en-US": () => `No database was found. Run ${commandName("start")} to create one before you run maintenance.`,

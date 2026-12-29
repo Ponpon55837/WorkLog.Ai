@@ -14,7 +14,7 @@ import {
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 
 /**
@@ -180,7 +180,7 @@ export function replayVerdict(
   return "unconfirmed";
 }
 
-const UNCONFIRMED_KEY_REASON = REASON_TEXT.updateKeyUnconfirmed["zh-TW"];
+const UNCONFIRMED_KEY_REASON = REASON_ZH.updateKeyUnconfirmed;
 
 /** Why a used key is refused, as a code and as a sentence: `differs` is the operation's own for another request. */
 export function keyConflict(

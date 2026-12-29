@@ -83,7 +83,7 @@ import {
 import { closedRequestReason, currentRequest, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
@@ -1008,7 +1008,7 @@ export class AgentReviewService {
         return {
           outcome: "agent_review_not_needed",
           projectId,
-          reason: REASON_TEXT.agentReviewNotNeeded["zh-TW"],
+          reason: REASON_ZH.agentReviewNotNeeded,
         };
       }
       const id = randomUUID();

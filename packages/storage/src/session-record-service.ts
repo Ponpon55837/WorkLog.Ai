@@ -49,7 +49,7 @@ import type {
 } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import type { RequestedLink } from "./finalize-first-write.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { automaticLink, putLink, readPairLink, type LinkRow } from "./session-link-merge.js";
 import { LINK_REFUSALS, pairRelation, readSessionLinks, requestedLink } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
@@ -1067,7 +1067,7 @@ export class SessionRecordService {
         outcome: "summary_update_idempotency_conflict",
         sessionId: input.sessionId,
         idempotencyKey: input.idempotencyKey,
-        ...keyConflict(verdict, REASON_TEXT.summaryKeyTaken["zh-TW"]),
+        ...keyConflict(verdict, REASON_ZH.summaryKeyTaken),
       };
     }
 
@@ -1247,7 +1247,7 @@ export class SessionRecordService {
             return refusal(
               {
                 projectStatus: project.status,
-                reason: REASON_TEXT.voidedTakesNoTitle["zh-TW"],
+                reason: REASON_ZH.voidedTakesNoTitle,
                 cause: "session_voided",
               },
               { sessionId: input.sessionId },
@@ -1367,7 +1367,7 @@ export class SessionRecordService {
         outcome: "work_summary_update_idempotency_conflict",
         sessionId: input.sessionId,
         idempotencyKey: input.idempotencyKey,
-        ...keyConflict(verdict, REASON_TEXT.workSummaryKeyTaken["zh-TW"]),
+        ...keyConflict(verdict, REASON_ZH.workSummaryKeyTaken),
       };
     }
 
@@ -1425,7 +1425,7 @@ export class SessionRecordService {
       ? undefined
       : JSON.stringify(withOrigins(redactValue(sentPatch).value));
     if (voided) {
-      const reason = REASON_TEXT.voidedTakesNoWorkSummary["zh-TW"];
+      const reason = REASON_ZH.voidedTakesNoWorkSummary;
       const decision = { projectStatus: project.status, reason, cause: "session_voided" } as const;
       return { refused: refusal(decision, { sessionId: input.sessionId }) };
     }
@@ -1539,7 +1539,7 @@ export class SessionRecordService {
         sessionId: input.sessionId,
         idempotencyKey: input.idempotencyKey,
         // A row with no print is of a summary update of an earlier version, which no save can repeat.
-        ...keyConflict("conflict", REASON_TEXT.editsKeyTaken["zh-TW"]),
+        ...keyConflict("conflict", REASON_ZH.editsKeyTaken),
       };
     }
     return {
@@ -1631,7 +1631,7 @@ export class SessionRecordService {
             return refusal(
               {
                 projectStatus: project.status,
-                reason: REASON_TEXT.voidedTakesNoEdits["zh-TW"],
+                reason: REASON_ZH.voidedTakesNoEdits,
                 cause: "session_voided",
               },
               { sessionId: input.sessionId },

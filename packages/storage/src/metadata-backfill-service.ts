@@ -37,7 +37,7 @@ import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
@@ -456,7 +456,7 @@ export class MetadataBackfillService {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: named.idempotency_key,
-        reason: REASON_TEXT.backfillKeyTaken["zh-TW"],
+        reason: REASON_ZH.backfillKeyTaken,
       };
     }
     const request = toMetadataBackfillRequest(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named));
@@ -502,7 +502,7 @@ export class MetadataBackfillService {
         return {
           outcome: "metadata_backfill_not_needed",
           scannedSessions: preview.scannedSessions,
-          reason: REASON_TEXT.backfillNotNeeded["zh-TW"],
+          reason: REASON_ZH.backfillNotNeeded,
         };
       }
       const id = randomUUID();
@@ -661,7 +661,7 @@ export class MetadataBackfillService {
           outcome: "metadata_backfill_cancel_rejected",
           requestId,
           status: request.status,
-          reason: REASON_TEXT.backfillNotCancellable["zh-TW"],
+          reason: REASON_ZH.backfillNotCancellable,
         };
       }
 
@@ -723,7 +723,7 @@ export class MetadataBackfillService {
         request,
         reason:
           request.status === "cancelled"
-            ? REASON_TEXT.backfillCancelledBeforeRead["zh-TW"]
+            ? REASON_ZH.backfillCancelledBeforeRead
             : (request.failureReason ?? BACKFILL_REQUESTS.failureReason),
       };
     }
@@ -773,7 +773,7 @@ export class MetadataBackfillService {
         return {
           outcome: "metadata_backfill_request_not_ready",
           request,
-          reason: REASON_TEXT.backfillCancelledBeforeWrite["zh-TW"],
+          reason: REASON_ZH.backfillCancelledBeforeWrite,
         };
       }
       const now = nowIso();

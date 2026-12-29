@@ -47,8 +47,8 @@
 ## 做完的樣子
 
 - 改了 21 個簽名：表中前兩列的 19 個，加上帶參數的句子在產生處選語言所需的 `sendStagedImportError` 與 `StagedImportError` 建構式。`eval:recall` 的 4 個沒有做。
-- 固定的 `reason` 在 `packages/storage/src/result-reason-text.ts`，依 `outcome` 列出；使用者或 Agent 寫的理由照原文。
-- 資料庫停止時的句子在 `database-error-text.ts` 與 `upgrade-stop-text.ts`，錯誤用 `LanguageError` 帶兩種語言。
+- 固定的 `reason` 在 `packages/storage/src/result-reason-text.ts`，依 `outcome` 列出；使用者或 Agent 寫的理由照原文。中文和英文各是一個常數，MCP 不載入英文那一份。
+- 資料庫停止時的句子在 `database-error-text.ts` 與 `upgrade-stop-text.ts`，錯誤用 `LanguageError` 帶兩種語言；維護、整理與重建命令的句子另成 `COMMAND_STOP`，MCP 不載入。
 - 盤點時漏了一處：知識頁「需確認的來源」把後端的「來源無法存取」當連結文字，現在由網頁語系檔顯示。
 - `tests/scripts/interface-language.test.ts` 擋新增的寫死中文、只有一種語言的字表，以及兩個不同的中文共用一句英文。剩下的中文逐檔列在那裡，並寫明誰看得到。
 
@@ -148,6 +148,8 @@
 | 清理提案證據對應的提案發生衝突或不存在。 | The proposal of the cleanup proposal evidence is in conflict or missing. |
 | Agent 審查項目的來源 Session 與它引用的決策所屬的 Session 不一致。 | The Agent review item's source Session is not the Session its decision belongs to. |
 | Agent 審查項目引用的 Knowledge 發生衝突或不存在。 | The Knowledge the Agent review item references is in conflict or missing. |
+
+知識頁更新請求的兩句（`PAGE_OF_REQUEST`）在併入時就寫成兩種語言，出口換字時一起接上。
 
 ### project-data-stored-lists.ts
 

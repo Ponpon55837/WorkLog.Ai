@@ -58,7 +58,7 @@ import {
   type StalenessState,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { runAfterImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import {
   readAuditPage,
@@ -898,7 +898,7 @@ export class KnowledgeService {
     if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
       return {
         outcome: "idempotency_conflict",
-        reason: REASON_TEXT.knowledgeKeyTaken["zh-TW"],
+        reason: REASON_ZH.knowledgeKeyTaken,
       };
     }
     return this.trustedOnceCommitted({

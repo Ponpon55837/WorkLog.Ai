@@ -2,7 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { REASON_TEXT, REASONS_OF_OUTCOME, reasonInLanguage } from "../../packages/storage/src/result-reason-text.js";
+import {
+  REASON_EN,
+  REASON_ZH,
+  REASONS_OF_OUTCOME,
+  reasonInLanguage,
+} from "../../packages/storage/src/result-reason-text.js";
 
 const SOURCE = join(import.meta.dirname, "../../packages/storage/src");
 const HAN = /\p{Script=Han}/u;
@@ -18,7 +23,7 @@ const MCP_ONLY = new Map([
 interface WordedReason {
   file: string;
   outcome: string;
-  /** The entries of `REASON_TEXT` the reason names. */
+  /** The entries of `REASON_ZH` the reason names. */
   entries: string[];
   /** The Chinese the reason holds itself. */
   chinese: string[];
@@ -42,7 +47,7 @@ function wordedReasons(): WordedReason[] {
             found.push({
               file,
               outcome: /^"(\w+)"/.exec(outcome)?.[1] ?? outcome,
-              entries: [...reason.getText(source).matchAll(/REASON_TEXT\.(\w+)/g)].map((match) => match[1]!),
+              entries: [...reason.getText(source).matchAll(/REASON_ZH\.(\w+)/g)].map((match) => match[1]!),
               chinese: [...reason.getText(source).matchAll(/["`]([^"`]*)["`]/g)]
                 .map((match) => match[1]!)
                 .filter((text) => HAN.test(text)),
@@ -65,7 +70,7 @@ describe("the fixed reason of an answer", () => {
     expect(worded.length).toBeGreaterThan(20);
     const unlisted = worded.flatMap(({ file, outcome, entries }) =>
       entries
-        .filter((entry) => !REASONS_OF_OUTCOME[outcome]?.includes(REASON_TEXT[entry as keyof typeof REASON_TEXT]))
+        .filter((entry) => !REASONS_OF_OUTCOME[outcome]?.includes(entry as keyof typeof REASON_ZH))
         .map((entry) => `${file} ${outcome} ${entry}`),
     );
     expect(unlisted).toEqual([]);
@@ -77,32 +82,30 @@ describe("the fixed reason of an answer", () => {
   });
 
   it("belongs to an outcome, every entry of the table", () => {
-    const listed = new Set(everyListed.flatMap(([, entries]) => entries));
-    expect(Object.entries(REASON_TEXT).filter(([, entry]) => !listed.has(entry))).toEqual([]);
+    const listed = new Set<string>(everyListed.flatMap(([, entries]) => entries));
+    expect(Object.keys(REASON_ZH).filter((entry) => !listed.has(entry))).toEqual([]);
   });
 
   it("is answered in English for every outcome, and as it is in zh-TW", () => {
     for (const [outcome, entries] of everyListed) {
       for (const entry of entries) {
-        const answer = { outcome, reason: entry["zh-TW"], kept: 1 };
-        expect(reasonInLanguage(answer, "en-US")).toEqual({ outcome, reason: entry["en-US"], kept: 1 });
+        const answer = { outcome, reason: REASON_ZH[entry], kept: 1 };
+        expect(reasonInLanguage(answer, "en-US")).toEqual({ outcome, reason: REASON_EN[entry], kept: 1 });
         expect(reasonInLanguage(answer, "zh-TW")).toBe(answer);
       }
     }
   });
 
   it("stays as it was written when a user or an Agent wrote the very same sentence", () => {
-    const [outcome, [entry]] = [
-      "metadata_backfill_request_not_ready",
-      [REASON_TEXT.backfillCancelledBeforeRead],
-    ] as const;
-    const recorded = { outcome, reason: entry["zh-TW"], request: { failureReason: entry["zh-TW"] } };
+    const outcome = "metadata_backfill_request_not_ready";
+    const sentence = REASON_ZH.backfillCancelledBeforeRead;
+    const recorded = { outcome, reason: sentence, request: { failureReason: sentence } };
     expect(reasonInLanguage(recorded, "en-US")).toBe(recorded);
     for (const written of [
-      { reason: entry["zh-TW"] },
-      { outcome: "saved", reason: entry["zh-TW"] },
-      { outcome: "rejected", reason: entry["zh-TW"] },
-      { outcome, message: entry["zh-TW"], request: { reason: entry["zh-TW"] } },
+      { reason: sentence },
+      { outcome: "saved", reason: sentence },
+      { outcome: "rejected", reason: sentence },
+      { outcome, message: sentence, request: { reason: sentence } },
     ]) {
       expect(reasonInLanguage(written, "en-US")).toEqual(written);
     }

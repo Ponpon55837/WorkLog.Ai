@@ -80,7 +80,7 @@ import {
   UNENDED_CANDIDATE_STATUSES,
   unpacedStatusSql,
 } from "./request-statuses.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -624,7 +624,7 @@ export function sourceBlocksAcceptance(
   return !!sessionId && !liveSourceIds(db, projectId, [sessionId]).size;
 }
 
-const SOURCE_VOIDED_REASON = REASON_TEXT.candidateSourceVoided["zh-TW"];
+const SOURCE_VOIDED_REASON = REASON_ZH.candidateSourceVoided;
 
 export class KnowledgeCandidateService {
   private readonly backlogSnapshots: DataRevisionCache<BacklogCounts>;
@@ -656,7 +656,7 @@ export class KnowledgeCandidateService {
       if (!created) {
         return {
           outcome: "knowledge_candidates_not_needed",
-          reason: REASON_TEXT.candidatesNotNeeded["zh-TW"],
+          reason: REASON_ZH.candidatesNotNeeded,
         };
       }
       return {
@@ -974,7 +974,7 @@ export class KnowledgeCandidateService {
     if (recorded.outcome === "idempotency_conflict") {
       return {
         outcome: "idempotency_conflict",
-        reason: REASON_TEXT.candidateKeyTaken["zh-TW"],
+        reason: REASON_ZH.candidateKeyTaken,
       };
     }
     if (recorded.outcome !== "knowledge_recorded") {

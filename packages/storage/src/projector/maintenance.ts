@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { inEachLanguage, LanguageError } from "@work-intelligence/shared/language-error";
 import { openDatabaseConnection } from "../database-connection.js";
-import { DATABASE_STOP, DATABASE_STOP_WITH } from "../database-error-text.js";
+import { COMMAND_STOP, COMMAND_STOP_WITH } from "../database-error-text.js";
 import { owesFileRewrite, rewriteFile } from "../file-rewrite.js";
 import { duringLongWrite } from "../long-write.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
@@ -184,15 +184,15 @@ export function rebuildProjections({
   const selected = projections.filter((projection) => name === undefined || projection.name === name);
   if (name !== undefined && selected.length === 0) {
     const known = projections.map((each) => each.name);
-    throw new LanguageError(inEachLanguage((language) => DATABASE_STOP_WITH.projectionUnknown[language](name, known)));
+    throw new LanguageError(inEachLanguage((language) => COMMAND_STOP_WITH.projectionUnknown[language](name, known)));
   }
   if (selected.length === 0) return [];
-  if (!existsSync(databasePath)) throw new LanguageError(DATABASE_STOP.projectionsMissing);
+  if (!existsSync(databasePath)) throw new LanguageError(COMMAND_STOP.projectionsMissing);
   const db = openDatabaseConnection(databasePath, { backupDirectory });
   try {
     // The gate's own message asks for a restart, which is wrong for a database older than this build.
     if (Math.max(0, ...getAppliedSchemaVersions(db)) < LATEST_SCHEMA_VERSION) {
-      throw new LanguageError(DATABASE_STOP.projectionsNeedMigration);
+      throw new LanguageError(COMMAND_STOP.projectionsNeedMigration);
     }
     const gate = new SchemaWriteGate(db, LATEST_SCHEMA_VERSION);
     setImmediateTransactionGate(db, () => gate.assertCompatible());
@@ -223,7 +223,7 @@ export function rebuildProjectionOn(
     }
   };
   const insist = (attempt: () => SliceResult): void => {
-    if (untilFree(attempt, REBUILD_BUSY_PAUSES) === undefined) throw new LanguageError(DATABASE_STOP.projectionsBusy);
+    if (untilFree(attempt, REBUILD_BUSY_PAUSES) === undefined) throw new LanguageError(COMMAND_STOP.projectionsBusy);
   };
   insist(reset);
   for (;;) {

@@ -66,7 +66,7 @@ import {
   storedCalendar,
   type StoredReportCalendar,
 } from "./report-service.js";
-import { REASON_TEXT } from "./result-reason-text.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
 import {
@@ -721,7 +721,7 @@ export class ReportSynthesisService {
         outcome: "report_summary_request_not_ready",
         requestId: row.id,
         status: row.status,
-        reason: REASON_TEXT.summaryVersionGone["zh-TW"],
+        reason: REASON_ZH.summaryVersionGone,
       };
     }
     return {
@@ -749,7 +749,7 @@ export class ReportSynthesisService {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey,
-        reason: REASON_TEXT.synthesisKeyTaken["zh-TW"],
+        reason: REASON_ZH.synthesisKeyTaken,
       };
     }
     return {
@@ -1021,7 +1021,7 @@ export class ReportSynthesisService {
           outcome: "report_synthesis_retry_rejected",
           requestId,
           status: now?.status ?? row.status,
-          reason: REASON_TEXT.synthesisRetryRejected["zh-TW"],
+          reason: REASON_ZH.synthesisRetryRejected,
         };
       }
       const nextRow = this.insertRequest({
@@ -1053,7 +1053,7 @@ export class ReportSynthesisService {
           outcome: "report_synthesis_cancel_rejected",
           requestId,
           status: request.status,
-          reason: REASON_TEXT.synthesisNotCancellable["zh-TW"],
+          reason: REASON_ZH.synthesisNotCancellable,
         };
       }
 
@@ -1371,7 +1371,7 @@ export class ReportSynthesisService {
       return {
         outcome: "report_synthesis_request_not_ready",
         request,
-        reason: REASON_TEXT.synthesisCancelled["zh-TW"],
+        reason: REASON_ZH.synthesisCancelled,
       };
     }
     const calendar = storedCalendar(row);
@@ -1379,7 +1379,7 @@ export class ReportSynthesisService {
       return {
         outcome: "report_synthesis_request_not_ready",
         request,
-        reason: REASON_TEXT.synthesisWithoutCalendar["zh-TW"],
+        reason: REASON_ZH.synthesisWithoutCalendar,
       };
     }
     if (request.status === "failed") {
