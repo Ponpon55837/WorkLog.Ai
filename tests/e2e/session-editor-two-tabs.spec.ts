@@ -144,6 +144,10 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
 
   // 6. B opens again: the form holds the marker, and a save succeeds.
   const reopenedB = await openEditor(other, sessionId);
+  // The notice of the save before is still up, and leaves the editor's buttons free.
+  const notice = await toast(other, tt("session.sessionUpdated")).boundingBox();
+  const saveButton = await reopenedB.getByRole("button", { name: tt("common.saveChanges") }).boundingBox();
+  expect(notice!.y + notice!.height).toBeLessThanOrEqual(saveButton!.y);
   await expect(summaryBox(reopenedB)).toHaveValue(`Deploy done ${MARKER}.`);
   await expect(reopenedB.getByTestId("session-editor-private-blocks")).toHaveCount(0);
   await outcomesBox(reopenedB).fill("First outcome\nSaved from the second tab");

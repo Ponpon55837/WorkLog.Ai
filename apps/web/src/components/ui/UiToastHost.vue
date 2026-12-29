@@ -14,8 +14,10 @@ const desktop = useMediaQuery("(min-width: 640px)");
 
 const host = ref<HTMLElement | null>(null);
 const bottomOffset = ref<number | null>(null);
+// A dialog that opens while a toast is up puts its buttons under the toast; every dialog is a child of the body.
+const dialogs = new MutationObserver(placeAboveFooters);
 
-function placeAbovePagers(): void {
+function placeAboveFooters(): void {
   const element = host.value;
   if (!element || !desktop.value || toasts.value.length === 0) {
     bottomOffset.value = null;
@@ -25,7 +27,7 @@ function placeAbovePagers(): void {
   const baseOffset = parseFloat(style.getPropertyValue("--space-4")) || 16;
   const gap = parseFloat(style.getPropertyValue("--space-2")) || 8;
   const rect = element.getBoundingClientRect();
-  const obstacles = [...document.querySelectorAll<HTMLElement>(".ui-box__footer")].map((footer) =>
+  const obstacles = [...document.querySelectorAll<HTMLElement>(".ui-box__footer, .ui-dialog__footer")].map((footer) =>
     footer.getBoundingClientRect(),
   );
   const offset = toastBottomOffset({
@@ -38,10 +40,16 @@ function placeAbovePagers(): void {
   bottomOffset.value = offset === baseOffset ? null : offset;
 }
 
-watch([() => toasts.value.length, desktop], () => nextTick(placeAbovePagers));
+watch([() => toasts.value.length, desktop], () => nextTick(placeAboveFooters));
 
-onMounted(() => window.addEventListener("resize", placeAbovePagers));
-onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
+onMounted(() => {
+  window.addEventListener("resize", placeAboveFooters);
+  dialogs.observe(document.body, { childList: true });
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", placeAboveFooters);
+  dialogs.disconnect();
+});
 </script>
 
 <template>
