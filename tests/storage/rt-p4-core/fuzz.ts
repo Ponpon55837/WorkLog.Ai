@@ -211,6 +211,29 @@ export const OPS: Record<string, Op> = {
   },
 };
 
+/** The rows still counted, or asked about anew, after two computers took each other's files again and again. */
+export function restless(a: Pc, b: Pc, rounds = 4): string[] {
+  const asked = new Set<string>();
+  const round = () => {
+    const now = new Set<string>();
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ] as const)
+      for (const { table, id, category } of bring(to, fileOf(from)).conflictDetails)
+        now.add(`${to.name} ${table}|${id} ${category}`);
+    return now;
+  };
+  for (let time = 0; time < rounds; time += 1) for (const one of round()) asked.add(one);
+  const before = [read(a), read(b)];
+  const more = [...round()].filter((one) => !asked.has(one)).map((one) => `${one} 新列出`);
+  return [a, b].reduce((out, pc, i) => {
+    for (const [key, { vv }] of read(pc))
+      if (before[i]!.get(key)?.vv !== vv) out.push(`${pc.name} ${key} ${before[i]!.get(key)?.vv} → ${vv}`);
+    return out;
+  }, more);
+}
+
 export interface Found {
   kind: string;
   text: string;
@@ -381,6 +404,7 @@ export function play(
       );
     }
   }
+  if (found.length === 0) for (const text of restless(pcs[0]!, pcs[1]!)) say("互匯不停", text);
   for (const pc of pcs) pc.store.close();
   return { found, imports, edits };
 }
