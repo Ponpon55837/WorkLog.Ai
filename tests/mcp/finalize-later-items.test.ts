@@ -22,12 +22,6 @@ afterEach(() => world.close());
 
 const work = (nextSteps: string[]) => ({ outcomes: [], scope: [], decisions: [], verification: [], nextSteps });
 
-/** The pending item a Session of the given hour leaves. */
-function leave(step: string, at: number): string {
-  world.seedSession(step, { completedAt: hour(at), workSummary: work([step]) });
-  return items().find(({ text }) => text === step)!.id;
-}
-
 const items = () =>
   world.store.databaseHandle.prepare("SELECT id, text, status FROM outstanding_items").all() as Array<{
     id: string;
@@ -35,6 +29,12 @@ const items = () =>
     status: string;
   }>;
 const statusOf = (id: string) => items().find((item) => item.id === id)!.status;
+
+/** The pending item a Session of the given hour leaves. */
+function leave(step: string, at: number): string {
+  world.seedSession(step, { completedAt: hour(at), workSummary: work([step]) });
+  return items().find(({ text }) => text === step)!.id;
+}
 
 /** A finalize that gives its completion time, as one written afterwards does. */
 async function finalize(at: number, change: object, key = "late"): Promise<Receipt> {
