@@ -47,12 +47,12 @@ type Machine = ReturnType<typeof machine>;
 const fileOf = (from: Machine): ProjectDataExport =>
   structuredClone(from.store.exportProjectData({ projectIds: [from.projectId] }));
 
-function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from)) {
+function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from), listed: string[] = []) {
   tick();
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
   const result = to.store.importProjectData(importInputThrough(path, file, { remap, strategy: "newer-wins" }));
   to.store.updateProject(to.projectId, { status: "tracked" });
-  expect(result.conflictDetails).toEqual([]);
+  expect(result.conflictDetails.map(({ id }) => id)).toEqual(listed);
   return result;
 }
 
@@ -105,10 +105,11 @@ function replacedOnFirst(path: ImportPath, count: number) {
   return { a, others, x, y: record(a, "y", x) };
 }
 
-describe("what an import archives by itself", () => {
+describe("what an import shows as archived by itself", () => {
   it.each(IMPORT_PATHS)("keeps the latest text of two machines (%s)", (path) => {
     const { a, others, x } = replacedOnFirst(path, 2);
     const b = others[0]!;
+    load(b, a, path);
     update(b, x, { body: "edit one" });
     const older = fileOf(b);
     update(b, x, { body: "edit two" });
@@ -125,8 +126,10 @@ describe("what an import archives by itself", () => {
   it.each(IMPORT_PATHS)("keeps the latest text of three machines (%s)", (path) => {
     const { a, others, x } = replacedOnFirst(path, 3);
     const [b, c] = others as [Machine, Machine];
+    load(b, a, path);
     update(b, x, { body: "edit one" });
     const older = fileOf(b);
+    load(c, b, path);
     update(c, x, { body: "edit two" });
     load(a, b, path, older);
     load(b, a, path);
@@ -151,7 +154,8 @@ describe("what an import archives by itself", () => {
       edited.find((row) => row.id === y)!,
       knowledge(a, y),
     );
-    for (const column of ["change_seq", "walk_seq"]) delete edited.find((row) => row.id === y)![column];
+    for (const column of ["change_seq", "walk_seq", "status_overridden"])
+      delete edited.find((row) => row.id === y)![column];
     update(b, x, { body: "restored text" });
     load(a, b, path, older);
     expect(knowledge(a, x).status).toBe("archived");
@@ -163,29 +167,37 @@ describe("what an import archives by itself", () => {
     expect(knowledge(a, y).status).toBe("archived");
   });
 
-  it.each(IMPORT_PATHS)("is dated by the row it archives, in the row, its audit and its convention (%s)", (path) => {
-    const a = machine();
-    const x = record(a, "x");
-    const b = machine(a.projectId);
-    load(b, a, path);
-    record(b, "y", x);
-    update(a, x, { body: "later edit" });
-    tick();
-    expect(a.store.setKnowledgeConvention({ projectRoot: a.root, knowledgeId: x, confirmed: true }).outcome).toBe(
-      "knowledge_updated",
-    );
-    const rank = String(knowledge(a, x).updated_at);
-    load(a, b, path);
+  it.each(IMPORT_PATHS)(
+    "is no version of the row it hides: its time and history stay, and its convention ends (%s)",
+    (path) => {
+      const a = machine();
+      const x = record(a, "x");
+      const b = machine(a.projectId);
+      load(b, a, path);
+      record(b, "y", x);
+      update(a, x, { body: "later edit" });
+      tick();
+      expect(a.store.setKnowledgeConvention({ projectRoot: a.root, knowledgeId: x, confirmed: true }).outcome).toBe(
+        "knowledge_updated",
+      );
+      const { updated_at } = knowledge(a, x);
+      // Both computers changed x, each without the other's change: it is listed, and y hides it here all the same.
+      load(a, b, path, fileOf(b), [x]);
+      expect(load(a, b, path, fileOf(b), [x]).changed).toBe(false);
 
-    const next = new Date(Date.parse(rank) + 1).toISOString();
-    const row = knowledge(a, x);
-    expect(row).toMatchObject({ status: "archived", updated_at: next, convention_confirmed_at: null });
-    expect(JSON.parse(String(row.convention_withdrawal_json))).toMatchObject({ at: next, reason: "superseded" });
-    expect(
-      a.db
-        .prepare("SELECT occurred_at FROM knowledge_audit WHERE knowledge_id = ? AND action = 'archived'")
-        .all(x)
-        .map((audit) => audit.occurred_at),
-    ).toContain(next);
-  });
+      const row = knowledge(a, x);
+      expect(row).toMatchObject({
+        status: "archived",
+        status_overridden: 1,
+        updated_at,
+        convention_confirmed_at: null,
+      });
+      expect(JSON.parse(String(row.convention_withdrawal_json))).toMatchObject({ reason: "superseded" });
+      // The one entry is what the user did on the other computer.
+      const archivedIn = (m: Machine) =>
+        m.db.prepare("SELECT * FROM knowledge_audit WHERE knowledge_id = ? AND action = 'archived'").all(x);
+      expect(archivedIn(b)).toHaveLength(1);
+      expect(archivedIn(a).map(({ id }) => id)).toEqual(archivedIn(b).map(({ id }) => id));
+    },
+  );
 });

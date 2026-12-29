@@ -230,6 +230,11 @@ export const SEARCH_UNINDEXED_COLUMNS: Readonly<Record<string, readonly string[]
     "knowledge.kind",
     "knowledge.status",
   ],
+  "how often each computer changed the row, which only an import reads": [
+    "sessions.vv",
+    "knowledge.vv",
+    "knowledge_pages.vv",
+  ],
   "who wrote the record and where it was seen, not what it says": [
     "sessions.agent_client",
     "sessions.agent_model",

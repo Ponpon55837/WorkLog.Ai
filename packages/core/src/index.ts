@@ -25,6 +25,7 @@ export * from "./missing-project.js";
 export * from "./path-key.js";
 export * from "./private-selection.js";
 export * from "./project-data-columns.js";
+export * from "./version-vector.js";
 export * from "./project-data-limits.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
@@ -5891,13 +5892,26 @@ export interface ProjectDataImportInput {
 export type ProjectDataCounts = Partial<Record<ProjectDataTable, number>>;
 
 export type ProjectDataImportConflictCategory =
-  "path" | "newer_content" | "content" | "unique" | "dependency" | "missing_parent";
+  | "path"
+  | "newer_content"
+  | "content"
+  /** Both computers changed the row, each without knowing the other's change; the local one stays. */
+  | "both_changed"
+  /** The file does not count the changes of the row, so neither copy can be shown to come after the other. */
+  | "order_unknown"
+  /** The file's copy comes after the local one but holds text that is masked here. */
+  | "blocked"
+  | "unique"
+  | "dependency"
+  | "missing_parent";
 
 export interface ProjectDataImportConflict {
   table: ProjectDataTable;
   id: string;
   reason: string;
   category?: ProjectDataImportConflictCategory;
+  /** Of `both_changed`, `order_unknown` and `blocked`: the copy with the later time; `null` where the times say nothing. */
+  newer?: "file" | "local" | null;
 }
 
 export interface ProjectDataImportConflictGroup {

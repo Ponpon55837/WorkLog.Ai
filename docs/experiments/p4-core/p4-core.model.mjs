@@ -1,0 +1,1287 @@
+// 第四階段主幹的合起來的模型：旗標、版本向量、「看過」的憑證、關聯、刪除與放回同時存在。
+// node docs/experiments/p4-core/p4-core.model.mjs          全部（四個工作執行緒，約一分鐘）
+// node docs/experiments/p4-core/p4-core.model.mjs --quick   只跑直接情境與較短的歷史
+//
+// 不讀產品、不讀時鐘；同樣的程式與種子每次印出同樣的結果。
+// 真值是每一列的編輯歷史 h（做過的修改的集合，一次修改一個位元）。規則看不到 h，檢查看不到 vv、作者、旗標。
+import { isMainModule } from "../../../scripts/main-module.mjs";
+import { fileURLToPath } from "node:url";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+
+// ---------------------------------------------------------------- 規則的開關：每個名稱都是一個錯版
+let wrongNow = new Set();
+const wrong = (name) => wrongNow.has(name);
+
+// ---------------------------------------------------------------- 版本向量
+export const covers = (x, y) => Object.keys(y).every((author) => (x[author] ?? 0) >= y[author]);
+export const joined = (x, y) =>
+  Object.fromEntries(
+    [...new Set([...Object.keys(x), ...Object.keys(y)])].sort().map((a) => [a, Math.max(x[a] ?? 0, y[a] ?? 0)]),
+  );
+const plusOne = (vv, author) => joined(vv, { [author]: (vv[author] ?? 0) + 1 });
+const shares = (x, y) => Object.keys(y).some((author) => author in x);
+
+/**
+ * 沒有計過次的列（升級前的、舊檔的）的第一個版本碼：由列的 ID、內容和版本時間算出，次數 1。同一份在哪台算都一樣。
+ * 工作的內容時間在 1.7 不可信（多了關聯、證據也會動），所以不放進去。
+ * 代價：在 1.7 改了又改回原樣的工作，看起來就是沒改過（見情境「已知限制」）。
+ */
+function firstVersion(m, row) {
+  if (wrong("an upgrade counts under this computer")) return { [m.author]: 1 };
+  const at = row.t === "session" || wrong("the first code leaves out the time") ? "" : row.at;
+  const said = row.t === "link" ? [row.c, row.src] : row.c;
+  return { [`#${row.id} ${JSON.stringify(said)} ${at}`]: 1 };
+}
+
+/** 兩個版本的先後："unknown"（沒有共同的作者：計次以來沒有交換過）、"equal"、"file"、"local"、"diverged"。 */
+function orderOf(file, local) {
+  const [up, down] = [covers(file, local), covers(local, file)];
+  if (up && down) return "equal";
+  if (up) return "file";
+  if (down || (wrong("an unproved copy is older") && !shares(file, local))) return "local";
+  return shares(file, local) || wrong("no common author says both changed") ? "diverged" : "unknown";
+}
+
+// ---------------------------------------------------------------- 內容
+const LIMIT = 2; // 憑證最多列幾個 Session；更多就不發
+const SESSION_CHILDREN = new Set(["evidence", "link", "item", "decision", "diagram"]);
+
+/** 顯示的狀態：自己封存的，或被啟用中的後代取代的。 */
+const shown = (row) => (row.held ? "archived" : row.c.own);
+const statusCompared = (row) => (wrong("the shown status is the content") ? shown(row) : row.c.own);
+
+/**
+ * 決策指到哪一筆知識是人選的，算內容。目標永久刪除只清空、不計次，所以一邊空的時候：次數證明得了先後就照次數，否則不算不同。
+ */
+function samePick(x, y) {
+  if (x.c.k === y.c.k || wrong("what a decision points to is no content")) return true;
+  return (x.c.k === null || y.c.k === null) && !["file", "local"].includes(orderOf(x.vv, y.vv));
+}
+
+function sameContent(x, y) {
+  if (x.t === "decision") return x.c.status === y.c.status && samePick(x, y);
+  if (x.t !== "knowledge") return JSON.stringify(x.c) === JSON.stringify(y.c);
+  return x.c.title === y.c.title && x.c.sup === y.c.sup && statusCompared(x) === statusCompared(y);
+}
+
+/** 本機規則寫進去之前會改掉的字（遮蔽）。 */
+const rewritten = (m, c) => (m.redacts && c.title?.startsWith("s") ? { ...c, title: `x${c.title.slice(1)}` } : c);
+
+// ---------------------------------------------------------------- 取代鏈
+const knowledgeOf = (rows) => [...rows.values()].filter((row) => row.t === "knowledge");
+
+/** below(u)：沿 supersedes 回到 u 的每一列，不含 u。 */
+function below(rows, u) {
+  const out = [];
+  for (let level = [u]; level.length > 0;) {
+    level = knowledgeOf(rows).flatMap((row) => (level.includes(row.c.sup) && !out.includes(row.id) ? [row.id] : []));
+    out.push(...level);
+  }
+  return out.filter((id) => id !== u);
+}
+const aliveBelow = (rows, u) => below(rows, u).some((id) => rows.get(id).c.own === "active");
+
+/** 匯入尾端與每次寫入之後：只寫顯示的格。 */
+function settleHeld(m) {
+  for (const row of knowledgeOf(m.rows)) {
+    const held = row.c.own === "active" && aliveBelow(m.rows, row.id);
+    if (held === row.held) continue;
+    const vv = wrong("the derived archive is a version") ? plusOne(row.vv, m.author) : row.vv;
+    m.rows.set(row.id, { ...row, held, vv });
+  }
+}
+
+// ---------------------------------------------------------------- 寫入：版本只在這裡配發
+const newest = (now, ...rows) => Math.max(now, ...rows.map((row) => row.at + 1));
+
+/** 指向改了：清空不算（永久刪除）；人撤回時狀態也會變。 */
+const pickOnly = (row, c) => row.t === "decision" && row.c.status === c.status;
+
+function writeLocal(w, m, row, change, extra = {}) {
+  const c = rewritten(m, { ...row.c, ...change });
+  if (JSON.stringify(c) === JSON.stringify(row.c) && extra.src === undefined) return;
+  const counted = !(wrong("what a decision points to is no content") && pickOnly(row, c));
+  const vv = counted ? plusOne(row.vv, m.author) : row.vv;
+  const next = { ...row, at: newest(w.now(m), row), ...extra, c, vv, h: row.h | w.event() };
+  m.rows.set(row.id, next);
+}
+function create(w, m, t, id, c, extra = {}) {
+  const held = t === "knowledge" ? { held: false } : {};
+  const row = { t, id, c: rewritten(m, c), at: w.now(m), vv: { [m.author]: 1 }, h: w.event(), ...held, ...extra };
+  m.rows.set(id, row);
+}
+/** 人的取代：它後面還啟用的都真的封存，並配發。 */
+function archiveBehind(w, m, id) {
+  if (m.rows.get(id).c.own !== "active") return;
+  for (const row of knowledgeOf(m.rows))
+    if (row.c.own === "active" && below(m.rows, row.id).includes(id)) writeLocal(w, m, row, { own: "archived" });
+}
+
+// ---------------------------------------------------------------- 回報與憑證
+const valid = (m, report) => report.rev === null && !m.gone.has(report.s);
+const contradictions = (m, k) =>
+  [...m.reports.values()].filter((r) => r.k === k && r.kind === "contradicted" && valid(m, r));
+const idsIn = (reports) => reports.map(({ s }) => s).sort();
+
+/** 現在這條知識的憑證；N(k) 被截掉時沒有。 */
+function credentialOf(k, reports) {
+  const ids = idsIn(reports);
+  if (ids.length > LIMIT && !wrong("a cut list still gives a credential")) return undefined;
+  if (wrong("the credential omits the Sessions of N(k)")) return `${k}:${ids.length}`;
+  return `${k}:${ids.slice(0, LIMIT).join(",")}`;
+}
+function seenBy(m, k, credential) {
+  const now = contradictions(m, k);
+  const matches = credential !== undefined && credential === credentialOf(k, now);
+  return matches || wrong("a use without a credential has seen all") ? idsIn(now) : [];
+}
+const joinSeen = (x, y) => (x === null ? y : y === null ? x : [...new Set([...x, ...y])].sort());
+const joinReport = (x, y) => ({
+  ...x,
+  at: Math.min(x.at, y.at),
+  rev: x.rev === null ? y.rev : y.rev === null ? x.rev : Math.min(x.rev, y.rev),
+  seen: joinSeen(x.seen, y.seen),
+  got: joinSeen(x.got, y.got),
+});
+function putReport(m, report) {
+  const stored = m.reports.get(report.id);
+  m.reports.set(report.id, stored ? joinReport(stored, report) : report);
+}
+
+/** 有效的確認；同一個 Session 兩樣都說的不算。 */
+function confirmations(m, k) {
+  const against = new Set(idsIn(contradictions(m, k)));
+  return [...m.reports.values()].filter(
+    (r) => r.k === k && r.kind !== "contradicted" && valid(m, r) && !against.has(r.s),
+  );
+}
+function settles(confirmation, d) {
+  if (confirmation.seen === null) return confirmation.at >= d.at;
+  if (wrong("a later use settles unseen (rule as written)") && confirmation.at > d.at) return true;
+  return confirmation.seen.includes(d.s);
+}
+/** 待複查 ⟺ 有一個有效反駁沒被任何有效確認看過。 */
+const inDoubt = (m, k) => contradictions(m, k).some((d) => !confirmations(m, k).some((e) => settles(e, d)));
+
+// ---------------------------------------------------------------- 關聯
+/** 明確 > 自動；明確取最晚；自動先比具體程度（接續 > 相關）再取最早；同時間移除贏；其餘用固定的字序。`rule` 是錯版的名字。 */
+function compareLinks(x, y, rule) {
+  const set = (row) => Number(row.src === "set");
+  const says = Number(x.c.rel === "continues") - Number(y.c.rel === "continues");
+  const auto = x.src !== "set";
+  const inTime = auto && rule !== "the latest automatic link wins" ? y.at - x.at : x.at - y.at;
+  const text = (row) => `${row.c.rel} ${row.rid}`;
+  return (
+    (rule === "what a link says comes before who said it" ? says : 0) ||
+    set(x) - set(y) ||
+    (auto && rule !== "automatic links compare times only" ? says : 0) ||
+    inTime ||
+    Number(x.c.removed) - Number(y.c.removed) ||
+    (text(x) < text(y) ? -1 : Number(text(x) > text(y)))
+  );
+}
+const LINK_RULES = [
+  "what a link says comes before who said it",
+  "the latest automatic link wins",
+  "automatic links compare times only",
+];
+const maxLink = (x, y) => (compareLinks(x, y, LINK_RULES.find(wrong)) >= 0 ? x : y);
+/** 檢查用的正確答案，不受錯版影響。 */
+const rightLink = (x, y) => (compareLinks(x, y) >= 0 ? x : y);
+
+// ---------------------------------------------------------------- 匯入：每一列的判定
+/** @returns {{ kind: "same"|"keep"|"apply"|"list"|"max", row?: object, reason?: string }} */
+function verdict(w, m, file, local) {
+  const order = orderOf(file.vv, local.vv);
+  if (sameContent(file, local)) return { kind: "same", row: mergedSame(w, m, file, local) };
+  if (file.t === "link") return linkVerdict(w, m, file, local, order);
+  if (order === "file") return { kind: "apply", row: file };
+  if (order === "local") return { kind: "keep" };
+  if (order === "diverged" && wrong("divergence takes the later"))
+    return file.at > local.at ? { kind: "apply", row: file } : { kind: "keep" };
+  return { kind: "list", reason: order };
+}
+function mergedSame(w, m, file, local) {
+  const vv = wrong("the same content keeps its own vector") ? local.vv : joined(file.vv, local.vv);
+  const kept = file.t === "link" ? maxLink(local, file) : local;
+  const c = file.t === "decision" ? { ...kept.c, k: kept.c.k ?? file.c.k } : kept.c;
+  return { ...kept, c, vv, h: local.h | file.h };
+}
+function linkVerdict(w, m, file, local, order) {
+  const later = maxLink(local, file);
+  if (wrong("links compare times before vectors")) return later === file ? { kind: "apply", row: file } : { kind: "keep" };
+  if (order === "file") return { kind: "apply", row: file };
+  if (order === "local") return { kind: "keep" };
+  const decided = file.src === "set" && local.src === "set";
+  if (order === "equal" || (decided && !(order === "unknown" && wrong("links of an old file compare times")))) return { kind: "list", reason: order };
+  if (order === "diverged") return { kind: "max", row: { ...later, vv: joined(file.vv, local.vv), h: file.h | local.h } };
+  if (later === local) return { kind: "keep", ruledByTime: true };
+  return { kind: "max", row: { ...file, vv: joined(file.vv, local.vv), h: file.h | local.h } };
+}
+
+/** 本機沒有的列：被本機規則改過的再加一。 */
+function added(w, m, file) {
+  const c = rewritten(m, file.c);
+  return c !== file.c ? { ...file, c, vv: plusOne(file.vv, m.author), h: file.h | w.event() } : file;
+}
+
+const blocked = (m, row) => m.gone.has("P") || (SESSION_CHILDREN.has(row.t) && m.gone.has("S")) || m.gone.has(row.id);
+
+/** 收尾圖表是工作文字的一部分：工作列出來等人選的時候，不同的圖跟著同一題；其他時候照圖自己的次數。 */
+function goesWithSession(m, file, local, out, fileRows) {
+  if (file.t !== "diagram" || sameContent(file, local)) return false;
+  const question = out.questions.find(({ ids }) => ids.includes("S"));
+  if (question) question.ids.push(file.id);
+  const session = fileRows.get("S");
+  const alike = session && m.rows.has("S") && sameContent(session, m.rows.get("S"));
+  return Boolean(question || (alike && wrong("a set stays where the Sessions are alike")));
+}
+
+function plan(w, m, fileRows, { onlyNew }) {
+  const out = { writes: new Map(), questions: [], newer: [] };
+  for (const file of fileRows.values()) {
+    if (blocked(m, file)) continue;
+    const local = m.rows.get(file.id);
+    if (!local) {
+      out.writes.set(file.id, added(w, m, file));
+      continue;
+    }
+    if (goesWithSession(m, file, local, out, fileRows)) continue;
+    const said = verdict(w, m, file, local);
+    const changes = said.kind === "apply" || said.kind === "max";
+    if (said.kind === "same") out.writes.set(file.id, said.row);
+    else if (said.kind === "list") out.questions.push({ reason: said.reason, ids: [file.id] });
+    else if (changes && onlyNew) out.newer.push(file.id);
+    else if (changes && rewritten(m, said.row.c) !== said.row.c && !wrong("a rewritten row is applied"))
+      out.questions.push({ reason: "rewritten", ids: [file.id] });
+    else if (changes) out.writes.set(file.id, { ...said.row, c: rewritten(m, said.row.c) });
+  }
+  if (!wrong("opposite verdicts are not looked for")) holdOpposed(m, fileRows, out);
+  return out;
+}
+
+/** 兩台裁決相反：被取代者之下，本機啟用、檔案啟用、合併後都不啟用。整組不動。 */
+function holdOpposed(m, fileRows, out) {
+  const inFile = new Map([...fileRows].filter(([, row]) => !blocked(m, row)));
+  const every = new Map([...inFile, ...m.rows]);
+  const asked = new Set();
+  for (let again = true; again;) {
+    again = false;
+    const after = new Map([...m.rows, ...out.writes]);
+    for (const { id: u } of knowledgeOf(every)) {
+      if (asked.has(u) || !aliveBelow(m.rows, u) || !aliveBelow(inFile, u) || aliveBelow(after, u)) continue;
+      asked.add(u);
+      again = true;
+      const ids = [u, ...below(every, u)].filter((id) => m.rows.has(id));
+      const held = wrong("only one row of the group is held") ? ids.slice(-1) : ids;
+      for (const id of held) out.writes.delete(id);
+      out.questions.push({ reason: "opposed", ids: ids.filter((id) => inFile.has(id)) });
+      break;
+    }
+  }
+}
+
+/** 回答寫題目的每一列：vv = 兩邊聯集再加本機一次。 */
+function answer(w, m, fileRows, question, choice, now) {
+  for (const id of question.ids) {
+    const [file, local] = [fileRows.get(id), m.rows.get(id)];
+    const chosen = choice === "file" ? file : local;
+    if (wrong("an answer skips the rows that are alike") && question.ids.length > 1 && sameContent(file, local)) continue;
+    const base = wrong("an answer takes one side's vector") ? chosen.vv : joined(file.vv, local.vv);
+    const at = wrong("an answered link keeps its time") ? chosen.at : newest(now, file, local);
+    const h = file.h | local.h | w.event();
+    m.rows.set(id, { ...chosen, c: withoutGone(m, rewritten(m, chosen.c)), at, vv: plusOne(base, m.author), h });
+  }
+}
+
+/** 這台已經永久刪除的目標不再指過去。比較用檔案原來的值：清空了再比，會把「各自指到不同的」看成沒有不同。 */
+const withoutGone = (m, c) => (c.k && m.gone.has(c.k) ? { ...c, k: null } : c);
+
+/** 兩條匯入路：整包在記憶體；或先讀精簡列、寫入時再讀整列。只有讀法不同，判定是同一個。 */
+function readRows(w, m, file, path) {
+  const read = (row) => {
+    const c = wrong("a pick deleted here is compared as empty") ? withoutGone(m, row.c) : row.c;
+    const uncounted = row.vv === undefined || (path === "file" && wrong("the streamed rows drop the vector"));
+    return [row.id, { ...row, c, vv: uncounted ? firstVersion(m, row) : row.vv }];
+  };
+  const rows = [...file.rows.values()];
+  // 工作先於它的圖表判定（`TABLE_ORDER`）。
+  const order = path === "bundle" ? rows : rows.reverse();
+  return new Map([...order.filter(({ t }) => t === "session"), ...order.filter(({ t }) => t !== "session")].map(read));
+}
+const readEvents = (file, path) =>
+  [...file.events.values()].map((event) =>
+    path === "file" && wrong("the streamed rows drop an event's source") ? { ...event, source: undefined } : event,
+  );
+
+/** 放回刪掉的專案：這台從這裡起是另一個作者。 */
+function takeBack(w, m) {
+  if (!m.gone.delete("P")) return;
+  if (!wrong("taking back keeps the author")) m.author = w.author();
+}
+
+/** @param {{ onlyNew?: boolean, answers?: "local"|"file"|undefined, takeBack?: boolean, path?: "bundle"|"file" }} how */
+function importFile(w, m, file, how = {}) {
+  if (how.takeBack) takeBack(w, m);
+  const now = w.now(m);
+  const rows = readRows(w, m, file, how.path ?? "bundle");
+  const made = plan(w, m, rows, how);
+  for (const [id, row] of made.writes) m.rows.set(id, { ...row, c: withoutGone(m, row.c) });
+  if (how.answers) for (const question of made.questions) answer(w, m, rows, question, how.answers, now);
+  for (const report of file.reports.values())
+    if (!m.gone.has("P") && !m.gone.has(report.s) && m.rows.has(report.k)) putReport(m, report);
+  for (const event of readEvents(file, how.path))
+    if (m.rows.has(event.owner) && ["web", "agent"].includes(event.source)) m.events.set(event.id, event);
+  settleHeld(m);
+  return made;
+}
+
+// ---------------------------------------------------------------- 電腦與檔案
+const snapshot = ({ rows, reports, events, gone }) => ({
+  rows: new Map(rows),
+  reports: new Map(reports),
+  events: new Map(events),
+  gone: new Set(gone),
+});
+const exported = (m) => (m.gone.has("P") ? undefined : snapshot(m));
+/** 更新前的版本匯出的檔案：沒有向量、沒有旗標（只有顯示的狀態）、沒有看過的反駁。 */
+function oldFormat(w, file) {
+  const rows = [...file.rows].map(([id, row]) => {
+    const c = row.t === "knowledge" ? { ...row.c, own: shown(row) } : row.c;
+    const old = { ...row, c, vv: undefined, ...(row.t === "knowledge" ? { held: false } : {}) };
+    return [id, { ...old, h: w.uncounted(old) }];
+  });
+  const reports = [...file.reports].map(([id, r]) => [id, { ...r, seen: null, got: null }]);
+  return { ...file, rows: new Map(rows), reports: new Map(reports) };
+}
+/** 現行正文＝最新的歷史版本；歷史版號＝依時間、ID 的名次。兩者都不存、不搬。 */
+const versionsOf = (m, page) =>
+  [...m.events.values()]
+    .filter(({ owner, body }) => owner === page && body !== undefined)
+    .sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1));
+
+export class World {
+  constructor(machines) {
+    this.seq = 0;
+    this.machines = machines;
+    this.saved = [];
+    this.first = new Map();
+  }
+  static start(count, { upgraded = false, apart = false, forked = false, redacts = false, skew = [] } = {}) {
+    const w = new World([]);
+    w.machines = Array.from({ length: count }, (_, i) => ({
+      name: "ABC"[i],
+      author: `u${i}`,
+      skew: skew[i] ?? 0,
+      redacts: redacts && i === count - 1,
+      rows: new Map(),
+      reports: new Map(),
+      events: new Map(),
+      gone: new Set(),
+      reads: new Map(),
+      before: undefined,
+    }));
+    const [first, ...others] = w.machines;
+    create(w, first, "session", "S", { title: "t" });
+    create(w, first, "knowledge", "K1", { title: "t", own: "active", sup: null });
+    create(w, first, "evidence", "E", { text: "t", voided: false });
+    create(w, first, "item", "I", { status: "open" });
+    create(w, first, "page", "G", { title: "t" });
+    create(w, first, "decision", "J", { status: "open", k: null });
+    create(w, first, "diagram", "D", { drawn: "t" });
+    if (forked) {
+      for (const id of ["K2", "K3"]) create(w, first, "knowledge", id, { title: id, own: "active", sup: "K1" });
+      writeLocal(w, first, first.rows.get("K1"), { own: "archived" });
+    }
+    for (const m of others) for (const [id, row] of first.rows) m.rows.set(id, row);
+    if (apart)
+      for (const [id, change] of [["K1", { title: "old" }], ["E", { voided: true }], ["J", { status: "promoted", k: "N2" }]]) {
+        const row = w.machines[1].rows.get(id);
+        w.machines[1].rows.set(id, { ...row, c: { ...row.c, ...change }, at: w.seq++ });
+      }
+    // 升級起點：同一份內容是同一個版本；不同的，誰先誰後沒有證據，所以真值也各是一件事。
+    if (upgraded || apart)
+      for (const m of w.machines)
+        for (const row of m.rows.values()) m.rows.set(row.id, { ...row, vv: firstVersion(m, row), h: w.uncounted(row) });
+    return w;
+  }
+  clone() {
+    const w = new World(
+      this.machines.map((m) => ({ ...m, ...snapshot(m), reads: new Map(m.reads) })),
+    );
+    w.seq = this.seq;
+    w.saved = [...this.saved];
+    w.first = new Map(this.first);
+    return w;
+  }
+  /** 沒有計過次的一份：同一列、同樣內容、同一個時間寫的是同一次修改，不管在哪台、哪個檔案看到。 */
+  uncounted(row) {
+    const key = JSON.stringify([row.id, row.c, row.src, row.t === "session" ? null : row.at]);
+    if (!this.first.has(key)) this.first.set(key, this.event());
+    return this.first.get(key);
+  }
+  event() {
+    return 1n << BigInt(this.seq++);
+  }
+  now(m) {
+    return this.seq + m.skew;
+  }
+  author() {
+    return `r${this.seq++}`;
+  }
+}
+
+// ---------------------------------------------------------------- 人與 Agent 的動作
+const knows = (m, id) => m.rows.get(id);
+const live = (m, id) => m.rows.get(id)?.c.own === "active" && !m.rows.get(id).held;
+const editKnowledge = (id, change) => (w, m) => {
+  const row = knows(m, id);
+  if (!row) return;
+  writeLocal(w, m, row, change(w));
+};
+function setStatus(id, own) {
+  return (w, m) => {
+    const row = knows(m, id);
+    // 表單只送改過的欄：顯示已經是這個狀態就沒有要寫的；有啟用中的後代時不准啟用。
+    if (!row || shown(row) === own || (own === "active" && aliveBelow(m.rows, id))) return;
+    writeLocal(w, m, row, { own });
+    archiveBehind(w, m, id);
+  };
+}
+function supersede(id) {
+  return (w, m) => {
+    if (!live(m, id)) return;
+    const next = `K${w.seq}`;
+    create(w, m, "knowledge", next, { title: `t${w.seq}`, own: "active", sup: id });
+    archiveBehind(w, m, next);
+  };
+}
+const contradict = (s) => (w, m) => {
+  if (!knows(m, "K1") || m.gone.has(s)) return;
+  putReport(m, { id: `${s} no`, k: "K1", s, kind: "contradicted", at: w.now(m), rev: null, seen: null, got: null });
+  w.seq++;
+};
+const retract = (s) => (w, m) => {
+  const report = m.reports.get(`${s} no`);
+  if (report && report.rev === null) m.reports.set(report.id, { ...report, rev: w.now(m) });
+  w.seq++;
+};
+/** 讀到知識：送達的反駁（真值）和一起給的憑證。 */
+const read = (reader) => (w, m) => {
+  if (!knows(m, "K1")) return;
+  const now = contradictions(m, "K1");
+  m.reads.set(reader, { credential: credentialOf("K1", now), got: idsIn(now).slice(0, LIMIT) });
+};
+const confirm = (reader, { bare = false } = {}) => (w, m) => {
+  if (!knows(m, "K1") || m.gone.has(reader)) return;
+  const { credential, got } = m.reads.get(reader) ?? { credential: undefined, got: [] };
+  const [kind, id] = reader === "person" ? ["manual", `person ${w.seq}`] : ["applied", `${reader} yes`];
+  const seen = seenBy(m, "K1", bare ? undefined : credential);
+  putReport(m, { id, k: "K1", s: reader, kind, at: w.now(m), rev: null, seen, got });
+  w.seq++;
+};
+const LINK = "L";
+const setLink = (rel) => (w, m) => {
+  if (m.gone.has("S") || m.gone.has("P")) return;
+  const row = knows(m, LINK);
+  if (!row) create(w, m, "link", LINK, { rel, removed: false }, { src: "set", rid: `id${w.seq}` });
+  else if (row.src !== "set" || row.c.removed || row.c.rel !== rel)
+    writeLocal(w, m, row, { rel, removed: false }, { src: "set" });
+};
+const removeLink = (w, m) => {
+  const row = knows(m, LINK);
+  if (row && !row.c.removed) writeLocal(w, m, row, { removed: true }, { src: "set" });
+};
+/** 收工：沒有關聯就建立；自動建立的「相關」升級成「接續」，沿用原列與時間；人決定過的不動。 */
+const finalizeLink = (rel) => (w, m) => {
+  if (m.gone.has("S") || m.gone.has("P")) return;
+  const row = knows(m, LINK);
+  if (!row) create(w, m, "link", LINK, { rel, removed: false }, { src: "auto", rid: `id${w.seq}` });
+  else if (row.src === "auto" && row.c.rel === "related" && rel === "continues")
+    writeLocal(w, m, row, { rel }, { src: "auto", at: row.at });
+};
+const voidEvidence = (voided) => (w, m) => {
+  const row = knows(m, "E");
+  if (row && row.c.voided !== voided) writeLocal(w, m, row, { voided });
+};
+/** 人選了決策整理成哪一筆知識；目標已經永久刪除就選不到。 */
+const point = (k) => (w, m) => {
+  const row = knows(m, "J");
+  if (row && !m.gone.has(k)) writeLocal(w, m, row, { status: "promoted", k });
+};
+const reviewDecision = (status) => (w, m) => {
+  const row = knows(m, "J");
+  if (row) writeLocal(w, m, row, { status, k: null });
+};
+/** 永久刪除一筆知識：指向它的格清空，不是修改。 */
+const deleteTarget = (k) => (w, m) => {
+  if (m.gone.has("P")) return;
+  m.gone.add(k);
+  const row = knows(m, "J");
+  if (row?.c.k === k) m.rows.set("J", { ...row, c: { ...row.c, k: null } });
+};
+const redraw = (w, m) => {
+  const row = knows(m, "D");
+  if (row) writeLocal(w, m, row, { drawn: `d${w.seq}` });
+};
+const editSession = (w, m) => {
+  const row = knows(m, "S");
+  if (row) writeLocal(w, m, row, { title: `t${w.seq}` });
+};
+const titleSession = (title) => (w, m) => {
+  const row = knows(m, "S");
+  if (row && row.c.title !== title) writeLocal(w, m, row, { title });
+};
+const cleanUp = (w, m) => {
+  const row = knows(m, "I");
+  if (!row || row.c.status === "done") return;
+  writeLocal(w, m, row, { status: "done" });
+  m.events.set(`e${w.seq}`, { id: `e${w.seq}`, owner: "I", source: "web", to: "done", at: w.now(m) });
+};
+const savePage = (w, m) => {
+  if (!knows(m, "G")) return;
+  m.events.set(`v${w.seq}`, { id: `v${w.seq}`, owner: "G", source: "agent", body: `b${w.seq}`, at: w.now(m) });
+  w.seq++;
+};
+const deleteSession = (w, m) => {
+  if (!m.rows.has("S")) return;
+  m.gone.add("S");
+  for (const row of [...m.rows.values()]) if (row.id === "S" || SESSION_CHILDREN.has(row.t)) m.rows.delete(row.id);
+  for (const report of [...m.reports.values()]) if (report.s === "S") m.reports.delete(report.id);
+  for (const event of [...m.events.values()]) if (!m.rows.has(event.owner)) m.events.delete(event.id);
+  // 知識的來源 Session 欄被清空，不是修改。
+  if (wrong("a cleared reference is a version"))
+    for (const row of knowledgeOf(m.rows)) m.rows.set(row.id, { ...row, vv: plusOne(row.vv, m.author) });
+};
+const deleteProject = (w, m) => {
+  m.gone.add("P");
+  for (const part of [m.rows, m.reports, m.events]) part.clear();
+};
+const restore = (w, m) => {
+  if (!m.before) return;
+  Object.assign(m, snapshot(m.before));
+  if (!wrong("a restore keeps the author")) m.author = w.author();
+};
+
+const ACTIONS = {
+  "edit K1": editKnowledge("K1", (w) => ({ title: `t${w.seq}` })),
+  "same edit K1": editKnowledge("K1", () => ({ title: "same" })),
+  "secret edit K1": editKnowledge("K1", (w) => ({ title: `s${w.seq}` })),
+  "archive K1": setStatus("K1", "archived"),
+  "activate K1": setStatus("K1", "active"),
+  "supersede K1": supersede("K1"),
+  "archive newest": (w, m) => setStatus(newestKnowledge(m), "archived")(w, m),
+  "activate newest": (w, m) => setStatus(newestKnowledge(m), "active")(w, m),
+  "archive oldest fork": (w, m) => setStatus(oldestFork(m), "archived")(w, m),
+  "activate oldest fork": (w, m) => setStatus(oldestFork(m), "active")(w, m),
+  "S contradicts": contradict("S"),
+  "X contradicts": contradict("X"),
+  "Z contradicts": contradict("Z"),
+  "X retracts": retract("X"),
+  "Y reads": read("Y"),
+  "Y applies": confirm("Y"),
+  "Y applies bare": confirm("Y", { bare: true }),
+  "person reads": read("person"),
+  "person confirms": confirm("person"),
+  "link continues": setLink("continues"),
+  "link related": setLink("related"),
+  "remove link": removeLink,
+  "finalize link": finalizeLink("related"),
+  "finalize continues": finalizeLink("continues"),
+  "void E": voidEvidence(true),
+  "unvoid E": voidEvidence(false),
+  "clean up I": cleanUp,
+  "save page": savePage,
+  "point J at N1": point("N1"),
+  "point J at N2": point("N2"),
+  "reopen J": reviewDecision("open"),
+  "reject J": reviewDecision("rejected"),
+  "delete N1": deleteTarget("N1"),
+  "redraw D": redraw,
+  "edit S": editSession,
+  "title S anew": titleSession("new"),
+  "title S back": titleSession("t"),
+  "delete S": deleteSession,
+  "delete project": deleteProject,
+};
+const newestKnowledge = (m) => knowledgeOf(m.rows).at(-1)?.id;
+const oldestFork = (m) => knowledgeOf(m.rows).find((row) => row.c.sup !== null)?.id;
+
+const IMPORTS = {
+  import: {},
+  "import, answer local": { answers: "local" },
+  "import, answer file": { answers: "file" },
+  "import only new": { onlyNew: true },
+  "import old copy": { from: "before" },
+  "import old format": { format: "old" },
+  "import old format, answer file": { format: "old", answers: "file" },
+  "import, take back": { takeBack: true },
+  "import old copy, take back": { from: "before", takeBack: true },
+};
+
+// ---------------------------------------------------------------- 檢查：只看內容、列出了什麼、與 h
+class Fault extends Error {}
+const fault = (kind, detail) => {
+  throw new Fault(`${kind}: ${detail}`);
+};
+const within = (x, y) => (x & ~y) === 0n;
+const sameTruth = (x, y) => {
+  if (x.t === "decision" && x.c.status === y.c.status && (x.c.k === null || y.c.k === null)) return true;
+  return JSON.stringify(x.c) === JSON.stringify(y.c) && (x.t !== "link" || (x.src === "set") === (y.src === "set"));
+};
+
+const tally = () => ({ steps: 0, imports: 0, questions: 0, unknown: 0, blankQuestions: 0, faults: new Map(), first: undefined });
+
+/** 列出來的列：回答之前不可以動；能證明先後的不必問。 */
+function checkAsked(before, file, after, asked, how, count) {
+  if (!how.answers && !sameTruth(before, after)) fault("changed before an answer", file.id);
+  if (asked === "unknown") {
+    const alike = file.t === "knowledge" && file.c.title === before.c.title && shown(file) === shown(before);
+    count.unknown += 1;
+    count.blankQuestions += Number(alike);
+  }
+  const known = within(before.h, file.h) || within(file.h, before.h);
+  if (known && !["unknown", "opposed", "rewritten", "newer", "with its Session"].includes(asked))
+    fault("asked though the order is known", file.id);
+  if (["unknown", "diverged"].includes(asked) && (asked === "unknown") !== ((before.h & file.h) === 0n))
+    fault("says what nobody knows", `${file.id} ${asked}`);
+}
+
+/** 沒有列出來的列：只能是能證明的後者；證明不了的只有關聯可以取 max（兩邊都是人的決定的除外）。 */
+function checkUntold(before, file, after) {
+  if (within(file.h, before.h)) {
+    if (!sameTruth(before, after)) fault("silent loss", `${file.id}: a later local change went`);
+    return;
+  }
+  if (within(before.h, file.h)) {
+    if (!sameTruth(file, after)) fault("a later change stayed out", file.id);
+    return;
+  }
+  const explicit = file.src === "set" && before.src === "set";
+  if (file.t !== "link" || explicit) fault("silent loss", `${file.id}: both changed and nobody was told`);
+  if (!sameTruth(after, rightLink(before, file))) fault("silent loss", "the link is not the maximum");
+}
+
+/** 每一列：兩邊的修改都還在，或者列出來了。 */
+function checkRow(before, file, after, asked, how, count) {
+  if (!sameTruth(before, file)) {
+    if (asked) checkAsked(before, file, after, asked, how, count);
+    else checkUntold(before, file, after);
+  } else if (!asked && !sameTruth(before, after)) {
+    fault("silent loss", `${file.id} changed though both were alike`);
+  }
+}
+
+/** 每一台都有人留著一個版本，匯入之後卻一個也不剩：要列出來。 */
+function checkOneLeft(before, file, m, made, how) {
+  const active = (rows, u) => below(rows, u).filter((id) => rows.get(id).c.own === "active").length > 0;
+  for (const { id: u } of knowledgeOf(m.rows)) {
+    const lost = active(before.rows, u) && active(file.rows, u) && !active(m.rows, u);
+    const told = made.questions.some(({ reason, ids }) => reason === "opposed" && ids.some((id) => id === u || below(m.rows, u).includes(id)));
+    if (lost && !told && !how.answers) fault("no version is left in force", u);
+  }
+}
+
+function checkSettled(m) {
+  if (inDoubt(m, "K1")) return;
+  const heard = confirmations(m, "K1");
+  for (const d of contradictions(m, "K1")) {
+    const byOldRule = heard.some((e) => e.seen === null && e.at >= d.at);
+    if (!byOldRule && !heard.some((e) => e.got?.includes(d.s))) fault("settled unseen", `${d.s} was never delivered`);
+  }
+}
+const visible = (m) =>
+  JSON.stringify([
+    [...m.rows.values()].sort((x, y) => (x.id < y.id ? -1 : 1)).map((row) => ({ ...row, h: undefined })),
+    [...m.reports.values()].sort((x, y) => (x.id < y.id ? -1 : 1)),
+    [...m.events.keys()].sort(),
+    [...m.gone].sort(),
+  ]);
+
+function checkImport(w, index, file, how, count) {
+  const m = w.machines[index];
+  const before = snapshot(m);
+  const second = w.clone();
+  const made = importFile(w, m, file, how);
+  count.imports += 1;
+  count.questions += made.questions.length;
+  const asked = new Map(made.newer.map((id) => [id, "newer"]));
+  for (const { ids, reason } of made.questions) for (const id of ids) asked.set(id, id === "D" && ids[0] === "S" ? "with its Session" : reason);
+  for (const row of file.rows.values()) {
+    if (blocked(m, row)) continue;
+    const local = before.rows.get(row.id);
+    if (local) checkRow(local, row, m.rows.get(row.id), asked.get(row.id), how, count);
+    else if (!m.rows.has(row.id)) fault("silent loss", `${row.id} was not added`);
+  }
+  checkOneLeft(before, file, m, made, how);
+  for (const event of file.events.values())
+    if (m.rows.has(event.owner) && !m.events.has(event.id)) fault("silent loss", `${event.id} was refused`);
+  importFile(second, second.machines[index], file, { ...how, path: "file" });
+  if (visible(second.machines[index]) !== visible(m)) fault("the two import paths differ", m.name);
+  const again = w.clone();
+  const repeat = importFile(again, again.machines[index], file, { onlyNew: how.onlyNew });
+  if (visible(again.machines[index]) !== visible(m)) fault("the same file again changed something", m.name);
+  if (how.answers && repeat.questions.length > 0)
+    fault("an answered question came back", m.name);
+}
+
+/** 顯示的狀態就是公式算出來的，自己的狀態沒有被推導蓋掉。 */
+function checkHeld(m) {
+  for (const row of knowledgeOf(m.rows))
+    if (row.held !== (row.c.own === "active" && aliveBelow(m.rows, row.id))) fault("held is not the formula", row.id);
+}
+
+/** 答完各台相同：一直互匯並回答到沒有變更；刪掉專案的電腦不算，任一台刪掉的 Session 底下的列不算。 */
+function checkConverges(world, choice) {
+  const w = world.clone();
+  const here = w.machines.flatMap((m, i) => (m.gone.has("P") ? [] : [i]));
+  const round = () => {
+    const was = here.map((i) => visible(w.machines[i])).join();
+    for (const to of here)
+      for (const from of here)
+        if (to !== from) importFile(w, w.machines[to], exported(w.machines[from]), { answers: choice });
+    return was !== here.map((i) => visible(w.machines[i])).join();
+  };
+  let left = 10;
+  while (round() && left > 0) left -= 1;
+  if (left === 0) fault("answers do not settle", choice);
+  const noSession = here.some((i) => w.machines[i].gone.has("S"));
+  const targetGone = here.some((i) => w.machines[i].gone.has("N1"));
+  const view = (m) =>
+    JSON.stringify([
+      [...m.rows.values()]
+        .filter((row) => !noSession || !(row.id === "S" || SESSION_CHILDREN.has(row.t)))
+        .sort((x, y) => (x.id < y.id ? -1 : 1))
+        .map((row) => [row.id, targetGone ? { ...row.c, k: undefined } : row.c, row.vv, row.held, row.rid]),
+      noSession ? "" : inDoubt(m, "K1"),
+      versionsOf(m, "G").map(({ id }) => id),
+    ]);
+  const views = here.map((i) => view(w.machines[i]));
+  if (new Set(views).size > 1) fault("the computers differ after every answer", `${choice}\n${views.join("\n")}`);
+}
+
+// ---------------------------------------------------------------- 一步
+/** 步驟的寫法："A: edit K1"、"A<-B: import"、"A: restore"、"B: save file"、"A<-0: import"（存下的第 0 份檔案）。 */
+function step(w, name, count) {
+  const [place, action] = name.split(": ");
+  const [to, from] = place.split("<-");
+  const index = "ABC".indexOf(to);
+  const m = w.machines[index];
+  count.steps += 1;
+  if (action === "save file") {
+    const file = exported(m);
+    if (file) w.saved = [...w.saved, file].slice(-4);
+    return;
+  }
+  if (action === "restore") restore(w, m);
+  else if (from === undefined) {
+    m.before = snapshot(m);
+    ACTIONS[action](w, m);
+    settleHeld(m);
+  } else {
+    const how = IMPORTS[action];
+    const source = "ABC".includes(from) ? w.machines["ABC".indexOf(from)] : undefined;
+    let file = source ? (how.from === "before" ? source.before : exported(source)) : w.saved[Number(from)];
+    if (!file || file.gone.has("P")) return;
+    if (how.format === "old") file = oldFormat(w, file);
+    m.before = snapshot(m);
+    checkImport(w, index, file, how, count);
+  }
+  checkHeld(m);
+  checkSettled(m);
+}
+function record(count, error, path) {
+  if (!(error instanceof Fault)) throw error;
+  const kind = error.message.split(":")[0];
+  count.faults.set(kind, (count.faults.get(kind) ?? 0) + 1);
+  if (!count.first || path.length < count.first.path.length) count.first = { path: [...path], message: error.message };
+}
+
+// ---------------------------------------------------------------- 兩台窮舉
+const BOTH = ["import", "import, answer local", "import, answer file"];
+const PLAIN = [{}, { upgraded: true }, { apart: true }];
+const ALPHABETS = {
+  // 接合：每一種規則各出最能碰到別人的動作。
+  joined: {
+    depth: 4,
+    starts: PLAIN,
+    actions: [
+      ...["edit K1", "supersede K1", "archive newest", "S contradicts", "Y reads", "Y applies"],
+      ...["link continues", "remove link", "void E", "delete S", "delete project", "restore"],
+    ],
+    imports: ["import", "import, answer file", "import, take back"],
+  },
+  versions: {
+    depth: 5,
+    starts: PLAIN,
+    actions: ["edit K1", "same edit K1", "restore"],
+    imports: [...BOTH, "import old copy", "import old format"],
+  },
+  chains: {
+    depth: 5,
+    starts: [{ forked: true }, {}],
+    actions: ["edit K1", "supersede K1", "archive newest", "activate newest", "archive oldest fork"],
+    imports: BOTH,
+  },
+  seen: {
+    depth: 5,
+    starts: [{}],
+    actions: [
+      ...["S contradicts", "X contradicts", "X retracts", "Y reads", "Y applies"],
+      ...["person reads", "person confirms", "delete S"],
+    ],
+    imports: ["import"],
+  },
+  cut: {
+    depth: 5,
+    starts: [{}],
+    actions: ["S contradicts", "X contradicts", "Z contradicts", "Y reads", "Y applies"],
+    imports: ["import"],
+  },
+  links: {
+    depth: 5,
+    starts: PLAIN,
+    actions: ["link continues", "link related", "remove link", "finalize link", "finalize continues"],
+    imports: [...BOTH, "import old format"],
+  },
+  picks: {
+    depth: 5,
+    starts: PLAIN,
+    actions: ["point J at N1", "point J at N2", "reopen J", "reject J", "delete N1"],
+    imports: BOTH,
+  },
+  drawings: { depth: 5, starts: PLAIN, actions: ["redraw D", "edit S"], imports: BOTH },
+  "old files": { depth: 6, starts: PLAIN, actions: ["void E", "unvoid E"], imports: ["import", "import, answer file", "import old format"] },
+  "old Sessions": { depth: 6, starts: PLAIN, actions: ["title S anew", "title S back"], imports: ["import", "import, answer file", "import old format"] },
+  restores: { depth: 7, starts: [{}], actions: ["edit K1", "restore"], imports: ["import"] },
+  deletion: { depth: 5, starts: PLAIN, actions: ["edit K1", "void E", "delete S", "delete project"], imports: [...BOTH, "import, take back"] },
+  "taking back": {
+    depth: 7,
+    starts: [{}],
+    actions: ["edit K1", "delete project"],
+    imports: ["import", "import old copy, take back"],
+  },
+};
+const stepsOf = ({ actions, imports }) => [
+  ...["A", "B"].flatMap((m) => actions.map((action) => `${m}: ${action}`)),
+  ...["A<-B", "B<-A"].flatMap((pair) => imports.map((action) => `${pair}: ${action}`)),
+];
+/** 一步沒有改變任何東西時，後面的歷史較短的那一條已經走過，不再往下。 */
+const stateOf = (w) => w.machines.map((m) => visible(m) + m.author + JSON.stringify([...m.reads])).join("|");
+
+function exhaust(alphabet, depth, count, { part = 0, parts = 1 } = {}) {
+  const steps = stepsOf(alphabet);
+  const settled = new Set();
+  const walk = (w, path, state) => {
+    if (path.length === depth) return;
+    steps.forEach((name, i) => {
+      if (path.length === 1 && i % parts !== part) return;
+      const next = w.clone();
+      path.push(name);
+      try {
+        step(next, name, count);
+        const reached = stateOf(next);
+        if (reached !== state) {
+          if (!settled.has(reached)) for (const choice of ["local", "file"]) checkConverges(next, choice);
+          settled.add(reached);
+          walk(next, path, reached);
+        }
+      } catch (error) {
+        record(count, error, path);
+      }
+      path.pop();
+    });
+  };
+  for (const start of alphabet.starts) {
+    const w = World.start(2, start);
+    walk(w, [], stateOf(w));
+  }
+}
+
+// ---------------------------------------------------------------- 三台隨機
+export function random(seed) {
+  let state = seed >>> 0;
+  return (below_) => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), state | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) % below_;
+  };
+}
+const LENGTH = 30;
+function randomStep(pick, w) {
+  const to = pick(3);
+  const roll = pick(100);
+  const names = Object.keys(ACTIONS);
+  if (roll < 50) {
+    const action = names[pick(names.length)];
+    // 刪專案、刪 Session 太常發生就沒有別的可看。
+    return action.startsWith("delete") && pick(4) > 0 ? undefined : `${"ABC"[to]}: ${action}`;
+  }
+  if (roll < 55) return `${"ABC"[to]}: restore`;
+  if (roll < 60) return `${"ABC"[to]}: save file`;
+  const from = pick(4) === 0 && w.saved.length > 0 ? pick(w.saved.length) : "ABC"[(to + 1 + pick(2)) % 3];
+  const kinds = Object.keys(IMPORTS);
+  const action = w.machines[to].gone.has("P") ? "import, take back" : kinds[pick(kinds.length)];
+  return `${"ABC"[to]}<-${from}: ${action}`;
+}
+function randomHistories(from, histories, count) {
+  for (let seed = from; seed < from + histories; seed += 1) {
+    const pick = random(seed);
+    const w = World.start(3, { upgraded: pick(4) === 0, apart: pick(4) === 0, forked: pick(2) === 0, redacts: pick(4) === 0, skew: [0, pick(3) * 40, 0] });
+    const path = [];
+    try {
+      while (path.length < LENGTH) {
+        const name = randomStep(pick, w);
+        if (!name) continue;
+        path.push(name);
+        step(w, name, count);
+      }
+      for (const choice of ["local", "file"]) checkConverges(w, choice);
+    } catch (error) {
+      record(count, error, path);
+    }
+  }
+}
+
+/**
+ * 憑證規則多問幾次：三台照平常的順序工作。一個 Session 開始時讀知識，做完才回報用過；中間別人可能反駁、收回、匯入。
+ * `carried`：一百次回報裡帶憑證的次數。只算回報當下有反駁的那些。
+ */
+const askTally = () => ({ uses: 0, byTime: 0, byTimeUnseen: 0, settled: 0, neededAgain: 0, extraNoCredential: 0, extraChanged: 0 });
+function countUse(m, reader, carries, asks) {
+  const now = idsIn(contradictions(m, "K1"));
+  if (now.length === 0 || now.includes(reader)) return;
+  const { credential, got } = m.reads.get(reader) ?? { credential: undefined, got: [] };
+  const delivered = now.every((id) => got.includes(id));
+  const settled = carries && credential !== undefined && credential === credentialOf("K1", contradictions(m, "K1"));
+  asks.uses += 1;
+  asks.byTime += 1; // 時間規則：回報晚於反駁，全部結清
+  asks.byTimeUnseen += Number(!delivered);
+  asks.settled += Number(settled);
+  asks.neededAgain += Number(!delivered);
+  asks.extraNoCredential += Number(delivered && !carries);
+  asks.extraChanged += Number(delivered && carries && !settled);
+}
+function measureAsks(carried, histories) {
+  const asks = askTally();
+  for (let seed = 1; seed <= histories; seed += 1) {
+    const pick = random(seed);
+    const w = World.start(3);
+    const working = [undefined, undefined, undefined];
+    for (let turn = 0; turn < 60; turn += 1) {
+      const at = pick(3);
+      const m = w.machines[at];
+      const roll = pick(100);
+      if (roll < 15) importFile(w, m, exported(w.machines[(at + 1 + pick(2)) % 3]));
+      else if (roll < 22) contradict(`c${turn}`)(w, m);
+      else if (roll < 25 && contradictions(m, "K1").length > 0) retract(contradictions(m, "K1")[0].s)(w, m);
+      else if (working[at] === undefined) {
+        working[at] = `s${turn}`;
+        read(working[at])(w, m);
+      } else {
+        const carries = pick(100) < carried;
+        countUse(m, working[at], carries, asks);
+        confirm(working[at], { bare: !carries })(w, m);
+        working[at] = undefined;
+      }
+    }
+  }
+  return asks;
+}
+
+// ---------------------------------------------------------------- 錯版
+/** 名稱 → 窮舉哪一組、多深。沒有寫的只看隨機歷史與直接情境。 */
+const WRONG = {
+  "divergence takes the later": ["versions", 4],
+  "an answer takes one side's vector": ["versions", 4],
+  "a restore keeps the author": ["restores", 6],
+  "taking back keeps the author": ["taking back", 7],
+  "the derived archive is a version": ["chains", 5],
+  "the shown status is the content": ["chains", 4],
+  "opposite verdicts are not looked for": ["chains", 4],
+  "only one row of the group is held": ["chains", 4],
+  "the same content keeps its own vector": ["versions", 4],
+  "a cleared reference is a version": ["deletion", 4],
+  "an unproved copy is older": ["versions", 4],
+  "no common author says both changed": ["versions", 4],
+  "an upgrade counts under this computer": ["versions", 4],
+  "the first code leaves out the time": ["old files", 5],
+  "what a decision points to is no content": ["picks", 4],
+  "a pick deleted here is compared as empty": ["picks", 4],
+  "a set stays where the Sessions are alike": ["drawings", 4],
+  "a rewritten row is applied": undefined,
+  "links compare times before vectors": ["links", 4],
+  "an answered link keeps its time": undefined,
+  "links of an old file compare times": ["links", 4],
+  "what a link says comes before who said it": ["links", 4],
+  "the latest automatic link wins": undefined,
+  "automatic links compare times only": ["links", 4],
+  "the credential omits the Sessions of N(k)": ["seen", 5],
+  "a cut list still gives a credential": ["cut", 5],
+  "a use without a credential has seen all": ["seen", 4],
+  "a later use settles unseen (rule as written)": ["seen", 4],
+  "the streamed rows drop the vector": ["versions", 4],
+  "the streamed rows drop an event's source": undefined,
+};
+
+// ---------------------------------------------------------------- 直接情境
+function expect(name, real, wanted) {
+  const [x, y] = [JSON.stringify(real), JSON.stringify(wanted)];
+  if (x !== y) fault(name, `${x} instead of ${y}`);
+}
+/** 走一串步驟，回傳世界。 */
+function walked(names, { count = tally(), ...start } = {}) {
+  const w = World.start(2, start);
+  for (const name of names) step(w, name, count);
+  return w;
+}
+const [ONE, TWO] = [(w) => w.machines[0], (w) => w.machines[1]];
+const SCENES = {
+  "#536 a newer import of an older file voids nothing again": () => {
+    const names = ["A: void E", "A: save file", "A: unvoid E", "A<-0: import"];
+    const count = tally();
+    expect("evidence", ONE(walked(names, { count })).rows.get("E").c.voided, false);
+    expect("questions", count.questions, 0);
+  },
+  "#536 the same with a file from before the vectors: kept, and listed": () => {
+    const count = tally();
+    const names = ["A: void E", "A: save file", "A: unvoid E", "A<-0: import old format"];
+    expect("evidence", ONE(walked(names, { count })).rows.get("E").c.voided, false);
+    expect("questions", count.questions, 1);
+  },
+  "#534 a cleanup's audit event arrives by both import paths": () => {
+    const w = walked(["B: clean up I", "A<-B: import"]);
+    expect("events", [...ONE(w).events.values()].map(({ source, to }) => [source, to]), [["web", "done"]]);
+    expect("item", ONE(w).rows.get("I").c.status, "done");
+  },
+  "#588 a page's body is its newest version on both computers, and a resend writes nothing": () => {
+    const w = walked(["A: save page", "B: save page", "A: save page", "A<-B: import", "B<-A: import", "A<-B: import"]);
+    const said = w.machines.map((m) => versionsOf(m, "G").map(({ body }, i) => [i + 1, body]));
+    expect("versions", said[0], said[1]);
+    expect("count", said[0].length, 3);
+  },
+  "#466 #471 the same link made on both computers is one row and no question": () => {
+    const count = tally();
+    const names = ["A: link related", "B: link related", "A<-B: import", "B<-A: import", "A<-B: import"];
+    const w = walked(names, { count });
+    expect("questions", count.questions, 0);
+    expect("one ID", ONE(w).rows.get("L").rid, TWO(w).rows.get("L").rid);
+  },
+  "#613 a finalize says more of an automatic link, never of a person's": () => {
+    const said = (names, m = ONE) => (({ c, src, at }) => [c.rel, src, at])(m(walked(names)).rows.get("L"));
+    const both = ["A: finalize link", "B: finalize continues"];
+    expect("later continues", said([...both, "A<-B: import"]).slice(0, 2), ["continues", "auto"]);
+    expect("the other way", said([...both, "A<-B: import", "B<-A: import"], TWO), said([...both, "A<-B: import"]));
+    expect("in place", said(["A: finalize link", "A: finalize continues"])[2], said(["A: finalize link"])[2]);
+    expect("a person's", said(["A: link related", "B: finalize continues", "A<-B: import"]).slice(0, 2), ["related", "set"]);
+    const alike = ["A: finalize link", "B: finalize link", "A<-B: import"];
+    expect("the earliest", said(alike)[2], said(["A: finalize link"])[2]);
+  },
+  "an answered link is later than both copies": () => {
+    const apart = ["B: link related", "A: link continues"];
+    const time = (names, m) => m(walked(names)).rows.get("L").at;
+    const answered = time([...apart, "B<-A: import, answer local"], TWO);
+    expect("later", answered > Math.max(time(apart, ONE), time(apart, TWO)), true);
+  },
+  "an answered link stands against an old file with a later time": () => {
+    const w = walked(["A: link related", "B: link continues", "B: save file", "A<-B: import, answer local", "A<-0: import old format"]);
+    expect("link", ONE(w).rows.get("L").c.rel, "related");
+  },
+  "a decision pointed at other Knowledge arrives, and asks where both computers pointed it elsewhere": () => {
+    const count = tally();
+    const w = walked(["A: point J at N1", "B<-A: import", "A: point J at N2", "B<-A: import"], { count });
+    expect("points at", [TWO(w).rows.get("J").c.k, count.questions], ["N2", 0]);
+    for (const name of ["A: point J at N1", "B: reject J", "A<-B: import"]) step(w, name, count);
+    expect("stays", [ONE(w).rows.get("J").c.k, count.questions], ["N1", 1]);
+  },
+  "what is deleted for good empties a decision without changing it": () => {
+    const count = tally();
+    const w = walked(["A: point J at N1", "B<-A: import", "A: delete N1", "B<-A: import", "A<-B: import"], { count });
+    expect("points at", w.machines.map((m) => m.rows.get("J").c.k), [null, "N1"]);
+    expect("questions", count.questions, 0);
+  },
+  "a diagram drawn again by the same finalize arrives": () => {
+    const w = walked(["A: redraw D", "B<-A: import"]);
+    expect("drawn", TWO(w).rows.get("D").c, ONE(w).rows.get("D").c);
+  },
+  "a computer that only sends keeps being followed after the upgrade": () => {
+    const count = tally();
+    const w = walked(["B<-A: import", "A: edit K1", "B<-A: import", "A: edit K1", "B<-A: import"], { count, upgraded: true });
+    expect("title", [TWO(w).rows.get("K1").c.title, count.questions], [ONE(w).rows.get("K1").c.title, 0]);
+  },
+  "copies apart before the upgrade are listed as of unknown order": () => {
+    const w = World.start(2, { apart: true });
+    const { questions } = importFile(w, TWO(w), exported(ONE(w)));
+    expect("reasons", questions.map(({ reason, ids }) => [ids[0], reason]), [["K1", "unknown"], ["E", "unknown"], ["J", "unknown"]]);
+  },
+  "an older version's file that went back to an earlier content is listed": () => {
+    const count = tally();
+    const names = ["A: void E", "B<-A: import old format, answer file", "A: unvoid E", "B<-A: import old format"];
+    walked(names, { count, upgraded: true });
+    expect("questions", count.questions, 2);
+  },
+  "known limit: a Session an older version changed and changed back counts as not changed": () => {
+    const count = tally();
+    const names = ["A: title S anew", "B<-A: import old format, answer file", "A: title S back", "B<-A: import old format"];
+    const w = walked(names, { count, upgraded: true });
+    expect("questions", [count.questions, TWO(w).rows.get("S").c.title], [1, "new"]);
+  },
+  "a person's supersede of a held row archives it for good": () => {
+    const w = walked(["A: supersede K1", "B: edit K1", "B<-A: import"]);
+    expect("held", [TWO(w).rows.get("K1").held, TWO(w).rows.get("K1").c.own], [true, "active"]);
+    step(w, "B: archive newest", tally());
+    expect("in force again", TWO(w).rows.get("K1").held, false);
+    step(w, "B: activate newest", tally());
+    expect("archived", [TWO(w).rows.get("K1").held, TWO(w).rows.get("K1").c.own], [false, "archived"]);
+  },
+  "a contradiction that came by import after the reading stays open": () => {
+    const w = walked(["B: Y reads", "A: X contradicts", "B<-A: import", "B: Y applies"]);
+    expect("in doubt", inDoubt(TWO(w), "K1"), true);
+    for (const name of ["B: Y reads", "B: Y applies"]) step(w, name, tally());
+    expect("settled", inDoubt(TWO(w), "K1"), false);
+  },
+  "a contradiction that took another's place was not seen": () => {
+    const w = walked(["A: X contradicts", "A: Y reads", "A: X retracts", "A: S contradicts", "A: Y applies"]);
+    expect("in doubt", inDoubt(ONE(w), "K1"), true);
+  },
+  "after a restore, two new edits do not pass over the edit that was taken back": () => {
+    const count = tally();
+    walked(["A: edit K1", "B<-A: import", "A: restore", "A: edit K1", "A: edit K1", "B<-A: import"], { count });
+    expect("questions", count.questions, 1);
+  },
+  "two computers that each kept another version are asked, and nothing moves": () => {
+    const count = tally();
+    const w = walked(["A: archive newest", "B: archive oldest fork", "A<-B: import"], { count, forked: true });
+    expect("questions", count.questions, 1);
+    expect("in force", ["K2", "K3"].map((id) => ONE(w).rows.get(id).c.own), ["active", "archived"]);
+  },
+  "three contradictions give no credential": () => {
+    const w = walked(["A: S contradicts", "A: X contradicts", "A: Z contradicts", "A: Y reads", "A: Y applies"]);
+    expect("in doubt", inDoubt(ONE(w), "K1"), true);
+  },
+  "a rewritten row is not applied": () => {
+    const count = tally();
+    const w = walked(["A: secret edit K1", "B<-A: import"], { count, redacts: true });
+    expect("title", [TWO(w).rows.get("K1").c.title, count.questions], ["t", 1]);
+  },
+};
+
+function scenes() {
+  return Object.entries(SCENES).map(([name, run]) => {
+    try {
+      run();
+      return { name, passed: true };
+    } catch (error) {
+      if (!(error instanceof Fault)) throw error;
+      return { name, passed: false, message: error.message };
+    }
+  });
+}
+
+// ---------------------------------------------------------------- 執行
+const QUICK = process.argv.includes("--quick");
+const HISTORIES = QUICK ? 400 : 2000;
+const PARTS = 8;
+
+/** 裁定說「回答寫題目的每一列」；只寫內容不同的列在這個模型裡沒有反例，另外列，不算通過標準。 */
+const NOT_SEEN = "an answer skips the rows that are alike";
+
+function runJob(job) {
+  wrongNow = new Set(job.wrong ? [job.wrong] : []);
+  const count = tally();
+  if (job.kind === "exhaust") {
+    const { depth } = ALPHABETS[job.alphabet];
+    exhaust(ALPHABETS[job.alphabet], job.depth ?? depth, count, job);
+  }
+  if (job.kind === "random") randomHistories(job.from, job.histories, count);
+  const failed = job.kind === "scenes" || job.wrong ? scenes().filter(({ passed }) => !passed) : [];
+  return { job, count, failed };
+}
+const ONLY = process.argv.slice(2).find((word) => word.startsWith("--only="))?.slice(7);
+function jobs() {
+  const right = Object.keys(ALPHABETS).flatMap((alphabet) =>
+    Array.from({ length: PARTS }, (_, part) => ({ kind: "exhaust", alphabet, part, parts: PARTS, ...(QUICK ? { depth: 3 } : {}) })),
+  );
+  const chunk = HISTORIES / 8;
+  const histories = Array.from({ length: 8 }, (_, i) => ({ kind: "random", from: 1 + i * chunk, histories: chunk }));
+  const broken = Object.entries(WRONG).flatMap(([name, where]) => [
+    { kind: "random", wrong: name, from: 1, histories: 500 },
+    ...(where ? [{ kind: "exhaust", wrong: name, alphabet: where[0], depth: where[1] }] : []),
+  ]);
+  broken.push({ kind: "exhaust", wrong: NOT_SEEN, alphabet: "chains", depth: 5 }, { kind: "random", wrong: NOT_SEEN, from: 1, histories: 500 });
+  if (ONLY === "right") return [...right, ...histories];
+  if (ONLY === "wrong") return [...histories.slice(0, 1), ...broken];
+  return [...right, ...histories, ...broken];
+}
+function inWorkers(list) {
+  const results = [];
+  let next = 0;
+  const one = () =>
+    new Promise((resolve, reject) => {
+      const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { worker: true }, argv: process.argv.slice(2) });
+      const give = () => (next < list.length ? worker.postMessage({ at: next, job: list[next++] }) : worker.terminate().then(resolve));
+      worker.on("message", ({ at, result }) => {
+        results[at] = result;
+        give();
+      });
+      worker.on("error", reject);
+      give();
+    });
+  return Promise.all(Array.from({ length: 4 }, one)).then(() => results);
+}
+const sum = (list, key) => list.reduce((total, { count }) => total + count[key], 0);
+const faultsOf = (list) => list.reduce((n, { count }) => n + [...count.faults.values()].reduce((a, b) => a + b, 0), 0);
+const kindsOf = (list) => {
+  const all = new Map();
+  for (const { count } of list) for (const [kind, n] of count.faults) all.set(kind, (all.get(kind) ?? 0) + n);
+  return [...all].sort((x, y) => y[1] - x[1]).map(([kind, n]) => `${kind} ${n}`).join(", ");
+};
+const shortest = (list) =>
+  list.map(({ count }) => count.first).filter(Boolean).sort((x, y) => x.path.length - y.path.length)[0];
+
+function report(results) {
+  const right = results.filter(({ job }) => !job.wrong);
+  const line = (label, list) =>
+    console.log(`${label}: steps ${sum(list, "steps")}, imports ${sum(list, "imports")}, questions ${sum(list, "questions")}, counterexamples ${faultsOf(list)}`);
+  console.log("== the rules, two computers, every history");
+  for (const [name, { depth, ...alphabet }] of Object.entries(ALPHABETS)) {
+    const mine = right.filter(({ job }) => job.alphabet === name);
+    line(`${name} (depth ${QUICK ? 3 : depth}, ${stepsOf(alphabet).length} steps to choose from, ${alphabet.starts.length} starts)`, mine);
+  }
+  console.log("== the rules, three computers, random histories");
+  const histories = right.filter(({ job }) => job.kind === "random");
+  line(`${HISTORIES} histories of ${LENGTH} steps, seeds 1 to ${HISTORIES}`, histories);
+  console.log(`rows listed because a file has no vector: ${sum(histories, "unknown")}, of which both sides look alike on the screen: ${sum(histories, "blankQuestions")}`);
+  console.log("== what the credential costs: uses reported while a contradiction stands (1,000 histories of 60 turns, three computers)");
+  wrongNow = new Set();
+  for (const carried of [100, 90, 50, 0]) console.log(`${carried}% carry one: ${JSON.stringify(measureAsks(carried, 1000))}`);
+  console.log("== scenes");
+  wrongNow = new Set();
+  const played = scenes();
+  for (const { name, passed, message } of played) console.log(`${passed ? "ok " : "BAD"} ${name}${message ? ` (${message})` : ""}`);
+  console.log("== wrong versions: counterexamples in the same histories");
+  let unseen = 0;
+  for (const name of Object.keys(WRONG)) {
+    const mine = results.filter(({ job }) => job.wrong === name);
+    if (mine.length === 0) continue;
+    const first = shortest(mine);
+    const red = faultsOf(mine) + Math.max(...mine.map(({ failed }) => failed.length));
+    unseen += Number(red === 0);
+    console.log(`${red > 0 ? "RED " : "MISS"} ${name}: ${red} (${kindsOf(mine)}); scenes ${mine[0].failed.length}`);
+    if (first) console.log(`       ${first.path.join(" / ")} => ${first.message.split("\n")[0]}`);
+  }
+  const extra = results.filter(({ job }) => job.wrong === NOT_SEEN);
+  console.log(`(not required) ${NOT_SEEN}: ${faultsOf(extra)}`);
+  const n = faultsOf(right) + played.filter(({ passed }) => !passed).length;
+  const first = shortest(right);
+  if (first) console.log(`FIRST: ${first.path.join(" / ")} => ${first.message}`);
+  console.log(`== counterexamples ${n}, steps ${sum(right, "steps")}, wrong versions ${Object.keys(WRONG).length}, not seen ${unseen}`);
+  if (n > 0 || unseen > 0) process.exitCode = 1;
+}
+
+if (!isMainThread && workerData?.worker) {
+  parentPort.on("message", ({ at, job }) => parentPort.postMessage({ at, result: runJob(job) }));
+} else if (isMainModule(import.meta)) {
+  report(await inWorkers(jobs()));
+}

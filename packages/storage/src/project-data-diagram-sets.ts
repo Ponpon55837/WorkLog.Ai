@@ -9,13 +9,13 @@ import { hydrateRow } from "./project-data-spill.js";
  * a whole set: those of the side that lost go. A diagram attached by itself has a key of its own and is merged alone.
  */
 export interface DiagramSetPlan {
-  /** What becomes of a row of the file, where the set settles it. */
-  verdicts: ReadonlyMap<string, "keep" | "update">;
+  /** Rows of the file that must not be written: the local text stays, and its set with it. */
+  keepIds: ReadonlySet<string>;
   /** Local rows of a text that lost: they are deleted before the file's are written. */
   removed: ReadonlySet<string>;
 }
 
-export const NO_DIAGRAM_SETS: DiagramSetPlan = { verdicts: new Map(), removed: new Set() };
+export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), removed: new Set() };
 
 interface LocalSet {
   keys: ReadonlySet<unknown>;
@@ -48,9 +48,11 @@ function localSets(db: DatabaseSync, sessionIds: readonly string[]): Map<string,
  *
  *   the file's Session won     it replaces the local copy; every local row of the set without a copy in the file goes
  *   the two are the same       a row missing here comes in, unless another row holds its place
- *   the local Session stays    the local set stays
+ *   the local Session stays    the local set stays: no row of the file comes in
  *
- * A copy with the same content is left to the rule of its void state, and a row the import refuses replaces none. O(m) for m rows.
+ * A row that both sides hold stands by the counts of its own changes. Only where the Session is listed for a person does
+ * the local copy stay unasked: its drawings are part of that question. A row the import refuses replaces none. O(m) for
+ * m rows.
  */
 export function planDiagramSets(
   db: DatabaseSync,
@@ -63,7 +65,7 @@ export function planDiagramSets(
   const won = [...outcomes].flatMap(([id, disposition]) => (disposition === "update" ? [id] : []));
   const sets = localSets(db, [...new Set([...won, ...fileRows.map((row) => String(row.session_id))])]);
   const removed = new Set(won.flatMap((id) => [...(sets.get(id)?.ids.values() ?? [])]));
-  const verdicts = new Map<string, "keep" | "update">();
+  const keepIds = new Set<string>();
   for (const row of fileRows) {
     const id = String(row.id);
     const sessionId = String(row.session_id);
@@ -78,13 +80,12 @@ export function planDiagramSets(
     }
     if (stored) {
       const file = hydrateRow(row);
-      if (CONTENT.some((column) => file[column] !== stored[column]))
-        verdicts.set(id, outcome === "update" ? "update" : "keep");
+      if (outcome === "conflict" && CONTENT.some((column) => file[column] !== stored[column])) keepIds.add(id);
     } else if (outcome !== "update" && (outcome !== "skip" || set.ids.has(row.idempotency_key))) {
-      verdicts.set(id, "keep");
+      keepIds.add(id);
     }
   }
-  return { verdicts, removed };
+  return { keepIds, removed };
 }
 
 export function applyDiagramSets(db: DatabaseSync, { removed }: DiagramSetPlan): void {

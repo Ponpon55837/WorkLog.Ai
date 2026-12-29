@@ -277,7 +277,7 @@ describe("what a context hint costs", () => {
         run(
           db,
           `UPDATE copy SET id = ?, idempotency_key = ?, changed_files_json = ?, walk_seq = NULL, change_seq = 0,
-             content_seq = 0`,
+             content_seq = 0, vv = '{}'`,
           `s${i}`,
           `s${i}`,
           JSON.stringify([`d${i}/same.ts`]),

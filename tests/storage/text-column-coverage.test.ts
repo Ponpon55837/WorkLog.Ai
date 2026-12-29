@@ -9,7 +9,7 @@
 // and models, and the prompt version of a report, are masked like the rest.
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { TIME_COLUMNS } from "../../packages/core/src/index.js";
+import { TIME_COLUMNS, VERSIONED_TABLES } from "../../packages/core/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
 import { REDACTABLE_FIELDS } from "../../packages/storage/src/project-data-export.js";
@@ -64,6 +64,10 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "project_data_import_audits.source_digest",
     "sessions.request_fingerprint",
     "deletion_record.key_hash",
+  ],
+  "a random code of this database, and counts under such codes, which an import takes in no other form": [
+    "change_revisions.author",
+    ...VERSIONED_TABLES.map((table) => `${table}.vv`),
   ],
   "an id of a deleted record, or of one that is not here": [
     "deletion_record.with_project",

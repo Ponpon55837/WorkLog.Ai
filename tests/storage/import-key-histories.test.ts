@@ -2,7 +2,8 @@
 //
 //   S(k) = the records made under k, here or elsewhere, and the permanently deleted ones
 //   a call under k     the record it stored; a new one where S is empty; the only one, made here; else a question
-//   a file             each record under its address, the later text whole with its diagrams, no deleted one
+//   a file             each record under its address, the text made knowing the one here whole with its diagrams,
+//                      else the one here, no deleted one
 //
 // WI_IMPORT_KEY_STEPS sets how many steps are walked and WI_IMPORT_KEY_SEED where they begin.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +36,8 @@ interface Row {
   open: boolean;
   /** How many diagrams the finalize that wrote it had, and for which text. */
   diagrams: string[];
-  at: number;
+  /** How often each computer wrote the record: what a text was made knowing. */
+  counts: ReadonlyMap<string, number>;
   /** The call this computer stored last in the record. */
   print?: string;
 }
@@ -44,6 +46,8 @@ interface Model {
   rows: Map<string, Row>;
   /** The key each permanently deleted record was made under, by id. */
   deleted: Map<string, string>;
+  /** The name it counts under: another one after its project was put back. */
+  author: string;
 }
 
 const addressOf = (id: string) => `record:${id}`;
@@ -82,13 +86,22 @@ function answerOf({ rows, deleted }: Model, call: Call): Answer {
   return { is: "which_record", total: under.length, deleted: gone };
 }
 
+type Counts = Row["counts"];
+const atMost = (left: Counts, right: Counts) => [...left].every(([author, count]) => count <= (right.get(author) ?? 0));
+const joined = (left: Counts, right: Counts): Counts =>
+  new Map([...left, ...right].map(([author]) => [author, Math.max(left.get(author) ?? 0, right.get(author) ?? 0)]));
+const once = (counts: Counts, author: string): Counts => new Map(counts).set(author, (counts.get(author) ?? 0) + 1);
+
 function takeFile(into: Model, file: ReadonlyMap<string, Row>): void {
   for (const [id, sent] of file) {
     if (into.deleted.has(id)) continue;
     const here = into.rows.get(id);
-    const { text, open, diagrams, at } = sent;
-    if (!here) into.rows.set(id, { key: addressOf(id), first: madeUnder(sent), text, open, diagrams, at });
-    else if (at > here.at) into.rows.set(id, { ...here, text, open, diagrams, at });
+    const { text, open, diagrams, counts } = sent;
+    if (!here) {
+      into.rows.set(id, { key: addressOf(id), first: madeUnder(sent), text, open, diagrams, counts });
+    } else if ((text === here.text && open === here.open) || atMost(here.counts, counts)) {
+      into.rows.set(id, { ...here, text, open, diagrams, counts: joined(here.counts, counts) });
+    }
   }
 }
 
@@ -142,7 +155,7 @@ function walk(seed: number, length: number, count: Map<string, number>): void {
   const pick = <T>(items: readonly T[]): T => items[random(items.length)]!;
   const a = firstComputer();
   const computers = [a, nextComputer(a), nextComputer(a)];
-  const models: Model[] = computers.map(() => ({ rows: new Map(), deleted: new Map() }));
+  const models: Model[] = computers.map((_, on) => ({ rows: new Map(), deleted: new Map(), author: `${on}` }));
   const calls: Array<Call & { on: number }> = [];
   const ids: string[] = [];
   const history: string[] = [];
@@ -156,8 +169,9 @@ function walk(seed: number, length: number, count: Map<string, number>): void {
     count.set(answer.is, (count.get(answer.is) ?? 0) + 1);
     if (answer.is !== "new" && answer.is !== "rewritten") return;
     const { text, open } = made;
-    const kept = model.rows.get(answer.id!) ?? { key: made.key, first: null };
-    const written = { text, open, diagrams: diagramsOf(text), at: Date.now(), print: printOf(made) };
+    const kept = model.rows.get(answer.id!) ?? { key: made.key, first: null, counts: new Map() };
+    const counts = once(kept.counts, model.author);
+    const written = { text, open, diagrams: diagramsOf(text), counts, print: printOf(made) };
     model.rows.set(answer.id!, { ...kept, ...written });
     if (answer.is === "new") ids.push(answer.id!);
   };
@@ -186,7 +200,7 @@ function walk(seed: number, length: number, count: Map<string, number>): void {
       const text = `Corrected ${history.length}`;
       history.push(`update ${id} on ${on}`);
       computers[on]!.f.store.updateSessionSummary({ sessionId: id, idempotencyKey: text, summary: text });
-      model.rows.set(id, { ...row, text, at: Date.now() });
+      model.rows.set(id, { ...row, text, counts: once(row.counts, model.author) });
       return undefined;
     },
     delete: (on) => {
@@ -219,6 +233,7 @@ function walk(seed: number, length: number, count: Map<string, number>): void {
       });
       f.store.updateProject(id, { status: "tracked" });
       models[on]!.rows.clear();
+      models[on]!.author += "+";
       takeFile(models[on]!, models[from]!.rows);
       return undefined;
     },
@@ -244,14 +259,14 @@ function walk(seed: number, length: number, count: Map<string, number>): void {
       expect(stored(computer), `${index} after\n${history.join("\n")}`).toEqual(expected(models[index]!));
   }
 
-  // A computer that takes the three files holds the same whatever their order.
+  // As does a computer that takes the three files, in any order.
   for (const order of [
     [0, 1, 2],
     [2, 1, 0],
     [1, 0, 2],
   ]) {
     const last = nextComputer(a);
-    const model: Model = { rows: new Map(), deleted: new Map() };
+    const model: Model = { rows: new Map(), deleted: new Map(), author: "last" };
     for (const from of [0, ...order]) {
       bringIn(last, exportOf(computers[from]!));
       takeFile(model, models[from]!.rows);

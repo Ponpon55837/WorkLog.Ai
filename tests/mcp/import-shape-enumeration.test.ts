@@ -312,6 +312,12 @@ function projectRows(store: WorkIntelligenceStore): Tables {
   return { ...tables, projects: tables.projects.map((row) => ({ ...row, updated_at: row.created_at! })) };
 }
 
+/** The rows without the code each database counts a row under that the file does not count. */
+function alikeRows(store: WorkIntelligenceStore): string {
+  const { author } = store.databaseHandle.prepare("SELECT author FROM change_revisions").get() as { author: string };
+  return JSON.stringify(projectRows(store)).replaceAll(author, "");
+}
+
 /** One column of the rows by their ids. JSON null of a column that may be SQL NULL is stored as that. */
 const valuesById = (rows: Tables[ProjectDataCarriedTable], column: string): Record<string, unknown> =>
   Object.fromEntries(rows.map((row) => [String(row.id), row[column] === "null" ? null : row[column]]));
@@ -337,7 +343,7 @@ describe("every value at the edge of a column's shape is read (#659)", () => {
       const file = edgeOf(columns, turn);
       const [store, streamed] = IMPORT_PATHS.map((path) => imported(path, file));
       const exported = projectRows(store!);
-      expect(projectRows(streamed!), "both import paths store the same").toEqual(exported);
+      expect(alikeRows(streamed!), "both import paths store the same").toBe(alikeRows(store!));
       for (const { table, column, place } of columns.filter(({ place }) => place !== COMPUTED))
         expect(valuesById(exported[table], column), place).toEqual(valuesById(file.tables[table], column));
 

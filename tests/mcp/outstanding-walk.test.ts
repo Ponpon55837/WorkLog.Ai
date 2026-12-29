@@ -47,7 +47,7 @@ async function connectWithItems(count: number) {
     string,
     unknown
   >;
-  const columns = Object.keys(template).filter((column) => column !== "walk_seq" && column !== "change_seq");
+  const columns = Object.keys(template).filter((column) => !["walk_seq", "change_seq", "vv"].includes(column));
   const insert = db.prepare(
     `INSERT INTO outstanding_items (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );

@@ -422,7 +422,7 @@ describe("the upgrade that records which rows are listed", () => {
     const pick = <T>(values: readonly T[]) => values[below(values.length)]!;
     const columns = (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>)
       .map((column) => column.name)
-      .filter((name) => !["id", "idempotency_key", "work_summary_json", "walk_seq", "change_seq"].includes(name));
+      .filter((name) => !["id", "idempotency_key", "work_summary_json", "walk_seq", "change_seq", "vv"].includes(name));
     const clone = db.prepare(
       `INSERT INTO sessions (id, idempotency_key, work_summary_json, ${columns.join(", ")})
        SELECT ?, ?, ?, ${columns.join(", ")} FROM sessions WHERE id = ?`,

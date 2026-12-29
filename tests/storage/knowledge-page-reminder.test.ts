@@ -199,7 +199,7 @@ describe("the reminder of a finalize and the startup context's list of pages", (
       runImmediateTransaction(db, () => {
         const columns = (db.prepare("PRAGMA table_info(knowledge_pages)").all() as Array<{ name: string }>)
           .map(({ name }) => name)
-          .filter((name) => !["id", "slug", "walk_seq"].includes(name))
+          .filter((name) => !["id", "slug", "walk_seq", "vv"].includes(name))
           .join(", ");
         const copy = db.prepare(
           `INSERT INTO knowledge_pages (id, slug, ${columns}) SELECT ?1, ?1, ${columns} FROM knowledge_pages WHERE slug = ?2`,
@@ -228,7 +228,7 @@ describe("the reminder of a finalize and the startup context's list of pages", (
   it("costs the same however many Sessions the project has, up to the position of its page and after it", () => {
     const costOf = (upTo: number, after: number) => {
       const { store, db, source, finalize } = world();
-      const own = ["id", "idempotency_key", "completed_at", "walk_seq", "change_seq", "content_seq"];
+      const own = ["id", "idempotency_key", "completed_at", "walk_seq", "change_seq", "content_seq", "vv"];
       const columns = (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>)
         .map(({ name }) => name)
         .filter((name) => !own.includes(name))

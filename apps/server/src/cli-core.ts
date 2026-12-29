@@ -843,7 +843,7 @@ export async function runDatabaseCli(
             if (result.changed) {
               print(CLI_TEXT.importedPaused[language]());
             } else {
-              print(CLI_TEXT.importNothingNew[language]());
+              print(CLI_TEXT.importChangedNothing[language]());
             }
           } else {
             print(CLI_TEXT.importCancelled[language]());

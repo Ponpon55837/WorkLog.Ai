@@ -10,13 +10,9 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
 
 /*
- * Counterexamples to earlier orders of two copies of a Session (#659), each on three computers or with a start record:
- *
- *   known(r)        <=> content_updated_at(r) is not NULL
- *   a newer than b  <=> known(a) and not known(b), or known(a) = known(b) and time(a) > time(b)
- *
- * The last touch of a Session without a content time only bounds its content from above. Two such copies follow the rule
- * of the release before (9938447e): the last touch orders them, and a copy that reads the same takes the later one.
+ * Copies of a Session on three computers around the upgrade to counted changes (#659). The upgrade counts every row as
+ * changed once on its own computer, so two copies that say the same are joined by their first exchange, and two that do
+ * not cannot be shown to follow one another: they are listed and each computer keeps its own.
  */
 
 const HOUR = 3_600_000;
@@ -119,11 +115,11 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
   const take = (to: WorkIntelligenceStore, from: WorkIntelligenceStore) =>
     importThrough(path, to, exportOf(from), { strategy: "newer-wins" });
 
-  /*
-   * Known limit, the same answer as before this rule (9938447e). Computer A that only linked, and one that took the edit
-   * and undid it, leave the same rows on all three after the upgrade, and the third has to do the opposite.
-   */
-  it("lets a link made before the upgrade beat an edit made before it, as 9938447e did", () => {
+  /** What an import tells of the Session: the category and the copy with the later time. */
+  const told = (result: ReturnType<typeof take>) =>
+    result.conflictDetails.map(({ table, category, newer }) => [table, category, newer]);
+
+  it("lists an edit made before the upgrade against a computer that only linked, and keeps each copy", () => {
     const fixture = computers();
     const { id, other, upgrade } = fixture;
     clock(2);
@@ -133,65 +129,40 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     clock(5);
     const [a, b, c] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b"), upgrade(fixture.c, "c")];
 
-    take(c, a);
-    expect(take(c, b)).toMatchObject({ keptLocal: { sessions: 1 } });
+    expect(told(take(c, a))).toEqual([]);
+    for (let round = 0; round < 2; round += 1) {
+      expect(told(take(c, b))).toEqual([["sessions", "order_unknown", expect.anything()]]);
+      expect(told(take(b, c))).toEqual([["sessions", "order_unknown", expect.anything()]]);
+    }
 
-    expect(row(c, id)).toMatchObject({ title: "Title one", content_updated_at: null });
+    expect([row(b, id).title, row(c, id).title]).toEqual(["Edited on B", "Title one"]);
   });
 
-  it("keeps an edit undone before the upgrade undone on a third computer", () => {
+  it("takes what is edited on top of an edit where that edit is known, and lists it where it is not", () => {
     const fixture = computers();
     const { id, upgrade } = fixture;
-    clock(2);
-    title(fixture.b, id, "Edited on B");
-    clock(3);
-    take(fixture.a, fixture.b);
-    clock(4);
-    title(fixture.a, id, "Title one");
-    clock(5);
-    const [a, b, c] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b"), upgrade(fixture.c, "c")];
-
-    take(c, a);
-    take(c, b);
-
-    expect(row(c, id).title).toBe("Title one");
-  });
-
-  it("keeps an edit both computers hold when only links came after it, and what is edited on top of it", () => {
-    const fixture = computers();
-    const { id, other, upgrade } = fixture;
     clock(1);
     title(fixture.b, id, "Edited on B");
-    clock(2);
-    link(fixture.a, id, other);
     clock(3);
     take(fixture.c, fixture.b);
-    clock(4);
-    link(fixture.b, id, other);
     clock(5);
     const [a, b, c] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b"), upgrade(fixture.c, "c")];
-
     take(c, b);
-    take(c, a);
-    expect(row(c, id).title).toBe("Edited on B");
-
     clock(6);
     c.updateSessionSummary({ sessionId: id, idempotencyKey: "on-top", mode: "replace", summary: "Written on C." });
-    for (const [to, from] of [
-      [a, c],
-      [b, c],
-      [c, a],
-      [c, b],
-    ] as const)
-      take(to, from);
-    for (const store of [a, b, c]) {
+
+    expect(told(take(b, c))).toEqual([]);
+    expect(told(take(a, c))).toEqual([["sessions", "order_unknown", "file"]]);
+
+    for (const store of [b, c]) {
       expect(store.getSessionDetail(id)).toMatchObject({
         session: { title: "Edited on B", summary: "Written on C." },
       });
     }
+    expect(row(a, id).title).toBe("Title one");
   });
 
-  it("reports under merge that a copy without a content time was touched later, as 9938447e did", () => {
+  it("tells of nothing under merge where a link only touched the copy later", () => {
     const fixture = computers();
     const { id, other, upgrade } = fixture;
     clock(2);
@@ -199,90 +170,31 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     const [a, b] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b")];
     const before = row(b, id);
 
-    const result = importThrough(path, b, exportOf(a), { strategy: "merge" });
+    expect(told(importThrough(path, b, exportOf(a), { strategy: "merge" }))).toEqual([]);
 
-    expect(result.conflictDetails).toContainEqual(expect.objectContaining({ id, category: "newer_content" }));
     expect(row(b, id)).toEqual(before);
   });
 
-  it("does not let that link beat the same edit made after the upgrade, even at an earlier time", () => {
+  it("takes an edit made after the upgrade, whatever its time", () => {
     const fixture = computers();
     const { id, other, upgrade } = fixture;
-    clock(1);
-    const b = upgrade(fixture.b, "b");
+    clock(9);
+    const [a, b, c] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b"), upgrade(fixture.c, "c")];
     clock(2);
     title(b, id, "Edited on B");
-    clock(4);
-    link(fixture.a, id, other);
-    clock(5);
-    const [a, c] = [upgrade(fixture.a, "a"), upgrade(fixture.c, "c")];
+    clock(6);
+    link(a, id, other);
+    expect(row(a, id)).toMatchObject({ content_updated_at: null, updated_at: at(6) });
 
-    take(c, a);
-    take(c, b);
-    take(a, b);
+    expect(told(take(c, a))).toEqual([]);
+    expect(told(take(c, b))).toEqual([]);
+    expect(told(take(a, b))).toEqual([]);
 
     expect([row(a, id).title, row(c, id).title]).toEqual(["Edited on B", "Edited on B"]);
   });
 
-  it("does not turn the last touch of an upgraded copy into a content time at the next link", () => {
-    const fixture = computers();
-    const { id, other, upgrade } = fixture;
-    clock(4);
-    link(fixture.a, id, other);
-    clock(5);
-    const [a, b, c] = [upgrade(fixture.a, "a"), upgrade(fixture.b, "b"), upgrade(fixture.c, "c")];
-    title(b, id, "Edited on B");
-    clock(6);
-    link(a, id, other, false);
-    expect(row(a, id)).toMatchObject({ content_updated_at: null, updated_at: at(6) });
-
-    take(c, a);
-    take(c, b);
-
-    expect(row(c, id).title).toBe("Edited on B");
-  });
-
-  // A decision's source is stored beside the Session, so the two rows below read alike and only the last touch differs.
-  it("carries a decision's source set before the upgrade, and says so where it does not", () => {
-    const fixture = computers();
-    const { a: before, b: elsewhere, start, upgrade } = fixture;
-    const text = "Plant in rows";
-    const work = { outcomes: [], scope: [], verification: [], nextSteps: [] };
-    const id = start(before, {
-      idempotencyKey: "decided",
-      verification: { status: "passed" },
-      workSummary: { ...work, decisions: [{ text, origin: "agent_autonomous" }] },
-    });
-    take(elsewhere, before);
-    clock(2);
-    before.updateSessionWorkSummary({
-      sessionId: id,
-      idempotencyKey: "source",
-      mode: "patch",
-      workSummary: { decisions: [{ text, origin: "user_requested" }] },
-    });
-    const [a, b] = [upgrade(before, "a"), upgrade(elsewhere, "b")];
-    const origin = (store: WorkIntelligenceStore) =>
-      database(store).prepare("SELECT origin FROM session_decisions WHERE session_id = ?").get(id)!.origin;
-    expect([origin(a), origin(b)]).toEqual(["user_requested", "agent_autonomous"]);
-
-    expect(take(a, b)).toMatchObject({ keptLocal: { sessions: 1 }, updates: { sessions: 0 } });
-    expect(importThrough(path, b, exportOf(a), { strategy: "merge" }).conflictDetails).toMatchObject([
-      { table: "sessions", id, category: "newer_content" },
-    ]);
-    expect(take(b, a)).toMatchObject({ updates: { sessions: 1 } });
-
-    expect([origin(a), origin(b)]).toEqual(["user_requested", "user_requested"]);
-    expect(take(b, a)).toMatchObject({ updates: { sessions: 0 }, keptLocal: { sessions: 0 } });
-  });
-
-  // Each column of a decision row alone, set as stored so that the Session's own row reads alike on both computers.
-  it.each([
-    ["place", "position = position + 5"],
-    ["words", "text = 'Plant in circles'"],
-    ["source", "origin = 'user_requested'"],
-    ["withdrawal", `retired_at = '${at(1)}'`],
-  ])("does not take a copy for alike whose decision differs in its %s", (_kind, change) => {
+  // The words, the place and the withdrawal of a decision are the Session's list, which its own row carries.
+  it("lists a decision whose source differs since before the upgrade, and keeps each", () => {
     const fixture = computers();
     const { a: before, b: elsewhere, start, upgrade } = fixture;
     const id = start(before, {
@@ -297,12 +209,21 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
       },
     });
     take(elsewhere, before);
-    database(before).prepare(`UPDATE session_decisions SET ${change} WHERE session_id = ?`).run(id);
+    database(before).prepare("UPDATE session_decisions SET origin = 'user_requested' WHERE session_id = ?").run(id);
     database(before).prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(at(2), id);
     clock(3);
     const [a, b] = [upgrade(before, "a"), upgrade(elsewhere, "b")];
+    const decision = (store: WorkIntelligenceStore) =>
+      database(store).prepare("SELECT text, origin FROM session_decisions WHERE session_id = ?").get(id);
+    const kept = [decision(a), decision(b)];
 
-    expect(take(a, b)).toMatchObject({ keptLocal: { sessions: 1 } });
+    for (const [to, from] of [
+      [a, b],
+      [b, a],
+    ] as const)
+      expect(told(take(to, from))).toEqual([["session_decisions", "order_unknown", null]]);
+
+    expect([decision(a), decision(b)]).toEqual(kept);
   });
 
   it("keeps a start record's rename when the same start is sent again with one more event", () => {
@@ -322,7 +243,7 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     expect([row(a, started).title, row(b, started).title]).toEqual(["Renamed on B", "Renamed on B"]);
   });
 
-  it("dates a start record completed in place, once", () => {
+  it("dates a start record completed in place, and lists it against a rename made apart", () => {
     const { a, b, started, start } = computers();
     clock(1);
     title(b, started, "Renamed on B");
@@ -330,16 +251,12 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     start(a, { title: "Completed on A", verification: { status: "passed" }, completedAt: at(2) });
     expect(row(a, started).content_updated_at).toBe(at(2));
 
-    take(b, a);
+    expect(told(take(b, a))).toEqual([["sessions", "both_changed", "file"]]);
 
-    expect(row(b, started).title).toBe("Completed on A");
+    expect(row(b, started).title).toBe("Renamed on B");
   });
 
-  /*
-   * An older release refuses a file of this schema and cannot open its database, so content without a time never comes
-   * after content with one. An edit made there meanwhile was made apart; the one put aside is in the counts.
-   */
-  it("says so where an edit made by an older release at a later time is put aside", () => {
+  it("lists an edit made on one computer after the upgrade against one made on the other before it", () => {
     const fixture = computers();
     const { id, upgrade } = fixture;
     const a = upgrade(fixture.a, "a");
@@ -349,55 +266,35 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     title(fixture.b, id, "Edited on B, not upgraded");
     clock(3);
     const b = upgrade(fixture.b, "b");
-    const [fromA, fromB] = [exportOf(a), exportOf(b)];
 
-    for (const strategy of ["merge", "newer-wins"] as const)
-      expect(importThrough(path, a, fromB, { strategy })).toMatchObject({
-        keptLocal: { sessions: 1 },
-        updates: { sessions: 0 },
-      });
-    const merged = importThrough(path, b, fromA, { strategy: "merge" });
-    expect(merged.conflictDetails).toMatchObject([{ table: "sessions", id, category: "newer_content" }]);
-    expect(row(b, id).title).toBe("Edited on B, not upgraded");
-    expect(importThrough(path, b, fromA, { strategy: "newer-wins" })).toMatchObject({ updates: { sessions: 1 } });
-    expect([row(a, id).title, row(b, id).title]).toEqual(["Edited on A, upgraded", "Edited on A, upgraded"]);
+    for (const strategy of ["merge", "newer-wins"] as const) {
+      for (const [to, from] of [
+        [a, b],
+        [b, a],
+      ] as const)
+        expect(told(importThrough(path, to, exportOf(from), { strategy }))).toEqual([
+          ["sessions", "order_unknown", expect.anything()],
+        ]);
+    }
+    expect([row(a, id).title, row(b, id).title]).toEqual(["Edited on A, upgraded", "Edited on B, not upgraded"]);
   });
 
-  it("takes back an edit of this release after a backup from before the upgrade is restored", () => {
-    const fixture = computers();
-    const { id, other, upgrade, saveAsOlder } = fixture;
-    clock(4);
-    link(fixture.a, id, other);
-    const { upgraded, restore } = saveAsOlder(fixture.a, "a");
-    const b = upgrade(fixture.b, "b");
-    clock(3);
-    title(upgraded, id, "Edited after the upgrade");
-    take(b, upgraded);
-    clock(6);
-    const a = restore(upgraded);
-    expect(row(a, id)).toMatchObject({ title: "Title one", content_updated_at: null });
-
-    expect(take(b, a)).toMatchObject({ keptLocal: { sessions: 1 } });
-    take(a, b);
-
-    expect([row(a, id).title, row(b, id).title]).toEqual(["Edited after the upgrade", "Edited after the upgrade"]);
-  });
-
-  it("ranks an edit made on the restored copy after the upgrade by its time", () => {
+  it("takes an edit of this release over the copy a backup from before the upgrade puts back", () => {
     const fixture = computers();
     const { id, upgrade, saveAsOlder } = fixture;
     const { upgraded, restore } = saveAsOlder(fixture.a, "a");
     const b = upgrade(fixture.b, "b");
-    clock(1);
+    take(upgraded, b);
+    clock(3);
     title(upgraded, id, "Edited after the upgrade");
-    take(b, upgraded);
-    clock(2);
+    expect(told(take(b, upgraded))).toEqual([]);
+    clock(6);
     const a = restore(upgraded);
-    title(a, id, "Edited on the restored copy");
+    expect(row(a, id)).toMatchObject({ title: "Title one", content_updated_at: null });
 
-    take(b, a);
-    take(a, b);
+    expect(told(take(b, a))).toEqual([]);
+    expect(told(take(a, b))).toEqual([]);
 
-    expect([row(a, id).title, row(b, id).title]).toEqual(Array(2).fill("Edited on the restored copy"));
+    expect([row(a, id).title, row(b, id).title]).toEqual(["Edited after the upgrade", "Edited after the upgrade"]);
   });
 });

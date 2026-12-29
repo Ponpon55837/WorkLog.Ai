@@ -56,6 +56,7 @@ import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { currentKey, hashOpenFile, type RestoreExpectation, sourceKey } from "./restore-keys.js";
+import { newVersionAuthor } from "./row-versions.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
 
@@ -1752,6 +1753,7 @@ function buildCopy(
 /**
  * Rule V1 (closed form): R_new = max(R_replaced, R_source) + 1 for `data_revision` and `audit_revision` each, and a new
  * `database_id`, so a reader keyed by `(database_id, revision)` never takes the restored file for the one it replaced.
+ * The rows go back too, so the file counts what is changed from now on under a new author (`row-versions.ts`).
  * `replaced` is the set actually moved off the name, read under X (`holdKept`); `undefined` only when there was none,
  * it is damaged, or it holds side files and no database file (rule V2), counted as 0. A WAL without its database file
  * may hold pages of `change_revisions`, but SQLite reads a WAL only beside its database file, so that set is kept
@@ -1764,12 +1766,13 @@ function stamp(staging: string, replaced: ChangeRevisions | undefined): void {
     const restored = readChangeRevisions(db);
     db.prepare(
       `UPDATE change_revisions
-       SET database_id = ?, data_revision = ?, audit_revision = ?
+       SET database_id = ?, data_revision = ?, audit_revision = ?, author = ?
        WHERE singleton = 1`,
     ).run(
       randomUUID(),
       Math.max(replaced?.dataRevision ?? 0, restored.dataRevision) + 1,
       Math.max(replaced?.auditRevision ?? 0, restored.auditRevision) + 1,
+      newVersionAuthor(),
     );
   } finally {
     db.close();

@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataCounts, ProjectDataExport } from "../../packages/core/src/index.js";
 import { REFERENCES } from "../../packages/storage/src/deletion-record.js";
-import { FIELD_TARGETS } from "../../packages/storage/src/project-data-fields.js";
+import { emptiesWithTarget, FIELD_TARGETS } from "../../packages/storage/src/project-data-fields.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { copySample } from "../helpers/sample-copy.js";
@@ -101,7 +101,9 @@ afterEach(() => {
 describe("deletion record", () => {
   it("covers every reference that can be emptied, and no other column", () => {
     const { db } = machine();
-    const emptied = FIELD_TARGETS.filter(({ kind }) => kind === "ref").map(({ table, column }) => `${table}.${column}`);
+    const emptied = FIELD_TARGETS.filter(({ kind }) => emptiesWithTarget(kind)).map(
+      ({ table, column }) => `${table}.${column}`,
+    );
     expect(REFERENCES.map(({ table, column }) => `${table}.${column}`)).toEqual(emptied);
     const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE name LIKE 'trg_ref_set_%'").all() as Array<{
       sql: string;

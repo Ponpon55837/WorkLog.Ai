@@ -35,7 +35,9 @@ function imported(...added: number[]): SampleCopy {
   return sample;
 }
 
-const sessionsOf = (db: DatabaseSync) => db.prepare("SELECT * FROM sessions ORDER BY id").all() as Row[];
+/** The rows without their counts, which each database gives under its own code. */
+const uncounted = (rows: Row[]) => rows.map(({ vv: _counts, ...row }): Row => row);
+const sessionsOf = (db: DatabaseSync) => uncounted(db.prepare("SELECT * FROM sessions ORDER BY id").all() as Row[]);
 
 /** The sample upgraded, with no import in it. */
 const untouched = () => sessionsOf(open(imported()).db);
@@ -66,7 +68,7 @@ describe("migration 93", () => {
     const fileOf = (sample: SampleCopy) => {
       const { store, db } = open(sample);
       const projectIds = db.prepare("SELECT id FROM projects ORDER BY id").all();
-      return store.exportProjectData({ projectIds: projectIds.map(({ id }) => String(id)) }).tables.sessions;
+      return uncounted(store.exportProjectData({ projectIds: projectIds.map(({ id }) => String(id)) }).tables.sessions);
     };
     expect(fileOf(imported(2))).toEqual(fileOf(imported()));
   });

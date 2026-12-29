@@ -310,6 +310,14 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (94, 'knowledge-page-update-requests', 'fixture')",
   ).run();
+  // Migration 95 adds a column to `knowledge`, whose triggers these stubs lack; knowledge-own-status.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (95, 'knowledge-own-status', 'fixture')",
+  ).run();
+  // Migration 96 does the same to nine tables; row-versions.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (96, 'row-versions', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1143,7 +1151,7 @@ describe("database change revision migration", () => {
         .get() as { sql: string } | undefined;
       // Migration 88 adds the last column.
       expect(normalizeSql(changeRevisionsSql?.sql)).toBe(
-        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) , rewrite_owed_revision INTEGER)",
+        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) , rewrite_owed_revision INTEGER, author TEXT NOT NULL DEFAULT '')",
       );
       const laterSql = Array.from(
         { length: LATEST_SCHEMA_VERSION - 31 },
@@ -1166,12 +1174,17 @@ describe("database change revision migration", () => {
         ({ tbl_name }) =>
           !addedLater.has(tbl_name) || (migration31ProjectDataTables as readonly string[]).includes(tbl_name),
       );
-      // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update).
-      const replacedLater = new Set(
-        laterSql.flatMap((sql) =>
+      // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update). What 96
+      // replaced is not in its text here, which is made for tables that have the stamp.
+      const replacedLater = new Set([
+        ...["session_decisions", "session_diagrams"].flatMap((table) => [
+          `trg_data_revision_${table}_insert`,
+          `trg_data_revision_${table}_update`,
+        ]),
+        ...laterSql.flatMap((sql) =>
           [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name),
         ),
-      );
+      ]);
       const expectedRevisionTriggers = expectedMigration31RevisionTriggers().filter(
         ({ name }) => !replacedLater.has(name),
       );

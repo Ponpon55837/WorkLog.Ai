@@ -1,0 +1,9 @@
+Session title (one UPDATE): 771 -> 1036 vmSteps (+265)
+Session updated_at only: 1133 -> 1229 vmSteps (+96)
+decision review (one UPDATE): 168 -> 317 vmSteps (+149)
+item status (one UPDATE): 245 -> 375 vmSteps (+130)
+finalize a new Session: 3518 -> 3677 vmSteps (+159)
+finalize the same Session again: 134 -> 134 vmSteps (+0)
+vectors of the three Sessions: {"AbCdEfGhIjk":1} {"AbCdEfGhIjk":3} {"AbCdEfGhIjk":1}
+first exchange, 10000 rows alike: 0.02 s, data_revision moved 0
+first exchange, 100000 rows alike: 0.18 s, data_revision moved 0

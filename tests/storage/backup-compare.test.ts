@@ -119,7 +119,7 @@ describe("compareBackup counts", () => {
       raw(world.path, (db) => {
         const columns = (db.prepare("SELECT name FROM pragma_table_info('sessions')").all() as Array<{ name: string }>)
           .map((column) => column.name)
-          .filter((name) => !["walk_seq", "change_seq", "content_seq"].includes(name));
+          .filter((name) => !["walk_seq", "change_seq", "content_seq", "vv"].includes(name));
         const given: Record<string, string> = { id: "?1", idempotency_key: "?1", verification_json: "?2" };
         db.prepare(
           `INSERT INTO sessions (${columns}) SELECT ${columns.map((name) => given[name] ?? name)} FROM sessions LIMIT 1`,

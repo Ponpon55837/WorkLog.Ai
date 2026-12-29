@@ -66,28 +66,6 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
 }
 
 /**
- * Which of two copies is newer: positive when `left` is. A Session with a content time stands above one without: only
- * this schema or a later one writes the time (migration 81 and the import clear every older one), and an older release
- * refuses the files of this schema, so content without the time never comes after content that has it. Its `updated_at`
- * is only the latest the content can be from, and orders it against another copy without a time, as 1.7.x did.
- */
-export function compareVersions(
-  table: ProjectDataTable,
-  left: ProjectDataRow,
-  right: ProjectDataRow,
-): number | undefined {
-  const [leftRank, rightRank] = [versionRank(table, left), versionRank(table, right)];
-  if (leftRank === undefined || rightRank === undefined) return undefined;
-  const known = table === "sessions" ? Number(hasContentTime(left)) - Number(hasContentTime(right)) : 0;
-  return known || Math.sign(leftRank - rightRank);
-}
-
-/** Whether the time of a Session's content is known, not only bounded by its last touch. */
-export function hasContentTime(session: ProjectDataRow): boolean {
-  return (session.content_updated_at ?? null) !== null;
-}
-
-/**
  * `rank(row) + 1 ms`: the time of a write no person or Agent asked for. It is a function of the row, so the write gives
  * the same row on every machine and stays below any later edit of the text it was made on.
  */

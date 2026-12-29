@@ -24,6 +24,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -410,6 +411,7 @@ describe("one effective Agent decision", () => {
       const bundle = f.store.exportProjectData(everyProject(f.store));
       const row = bundle.tables.knowledge.find((entry) => entry.id === knowledgeId)!;
       row.title = "Orchard imported from another computer";
+      row.vv = countedUp(row);
       row.updated_at = new Date(Date.parse(String(row.updated_at)) + 3_600_000).toISOString();
       const imported = f.store.importProjectData({ bundle, strategy: "newer-wins" });
       expect(imported.updates?.knowledge ?? 0).toBe(1);

@@ -18,8 +18,12 @@ const STEPS = 14;
 interface Item {
   id: string;
   replaces: string | null;
+  /** As shown: archived too while a newer version is active. */
   active: boolean;
-  changedAt: string;
+  /** What a person last said of the item itself. */
+  own: boolean;
+  /** Every change this copy was made knowing. */
+  known: ReadonlySet<number>;
 }
 
 interface Decision {
@@ -34,25 +38,29 @@ interface Computer {
   root: string;
   projectId: string;
   decisions: Decision[];
+  known: Map<string, ReadonlySet<number>>;
 }
 
 type Strategy = "merge" | "newer-wins";
 
 let computers: Computer[] = [];
 let sequence = 0;
-/** How many imports left a group alone, so that the histories are seen to reach it. */
+let changes = 0;
+/** How many imports left a group alone, or listed an item both changed, so that the histories are seen to reach them. */
 let heldImports = 0;
+let apartImports = 0;
 
 beforeAll(() => {
   computers = [0, 1, 2].map(() => {
     const directory = mkdtempSync(join(tmpdir(), "wi-forks-random-"));
     const store = new WorkIntelligenceStore(join(directory, "worklog.db"));
-    return { store, directory, root: "", projectId: "", decisions: [] };
+    return { store, directory, root: "", projectId: "", decisions: [], known: new Map() };
   });
 }, 60_000);
 
 afterAll(() => {
-  if (process.env.FORK_HISTORIES) process.stderr.write(`Imports that held a group: ${heldImports}\n`);
+  if (process.env.FORK_HISTORIES)
+    process.stderr.write(`Imports that held a group: ${heldImports}, that listed an item: ${apartImports}\n`);
   for (const { store, directory } of computers) {
     store.close();
     rmSync(directory, { recursive: true, force: true });
@@ -68,22 +76,43 @@ function random(seed: number): (below: number) => number {
   };
 }
 
-/** Two changes in one millisecond have no order an import could follow. */
-function nextMillisecond(): void {
-  const now = Date.now();
-  while (Date.now() === now);
-}
-
 function itemsOf(c: Computer): Map<string, Item> {
   const rows = c.store.databaseHandle
-    .prepare("SELECT id, supersedes_id, status, updated_at FROM knowledge WHERE project_id = ? ORDER BY id")
-    .all(c.projectId) as Array<{ id: string; supersedes_id: string | null; status: string; updated_at: string }>;
+    .prepare("SELECT id, supersedes_id, status, status_overridden AS o FROM knowledge WHERE project_id = ? ORDER BY id")
+    .all(c.projectId) as Array<{ id: string; supersedes_id: string | null; status: string; o: number }>;
   return new Map(
     rows.map((row) => [
       row.id,
-      { id: row.id, replaces: row.supersedes_id, active: row.status === "active", changedAt: row.updated_at },
+      {
+        id: row.id,
+        replaces: row.supersedes_id,
+        active: row.status === "active",
+        own: row.status === "active" || row.o === 1,
+        known: c.known.get(row.id) ?? new Set<number>(),
+      },
     ]),
   );
+}
+
+/** Does `act` on a computer, and writes down each item it made or changed. */
+function changing<T>(c: Computer, act: () => T): T {
+  const before = itemsOf(c);
+  const result = act();
+  for (const [id, { own, known }] of itemsOf(c)) {
+    if (before.get(id)?.own !== own) c.known.set(id, new Set([...known, (changes += 1)]));
+  }
+  return result;
+}
+
+const knowsAll = (one: Item, other: Item) => [...other.known].every((change) => one.known.has(change));
+
+/** Which copy an import leaves, what that copy was made knowing, and whether nothing proves an order of the two. */
+function settle(mine: Item | undefined, theirs: Item | undefined, strategy: Strategy): Item & { apart: boolean } {
+  if (!mine || !theirs) return { ...(mine ?? theirs!), apart: false };
+  if (mine.own === theirs.own) return { ...mine, known: new Set([...mine.known, ...theirs.known]), apart: false };
+  const newer = knowsAll(theirs, mine);
+  if (newer && strategy === "newer-wins") return { ...theirs, apart: false };
+  return { ...mine, apart: !newer && !knowsAll(mine, theirs) };
 }
 
 /** `id` and everything that replaced it, however far. */
@@ -131,20 +160,14 @@ function heldBy(
   strategy: Strategy,
 ): Set<string> {
   const union = new Map([...there, ...here]);
-  const chosen = new Map(
-    [...union.keys()].map((id) => {
-      const [local, file] = [here.get(id), there.get(id)];
-      const newer = local && (strategy === "merge" || !file || file.changedAt <= local.changedAt) ? local : file!;
-      return [id, newer] as const;
-    }),
-  );
-  const alive = (rows: Map<string, Item>, ids: string[]) => ids.some((id) => rows.get(id)?.active);
+  const chosen = new Map([...union.keys()].map((id) => [id, settle(here.get(id), there.get(id), strategy)] as const));
+  const alive = (rows: Map<string, Item>, ids: string[]) => ids.some((id) => rows.get(id)?.own);
   const merged = new Map(
     [...chosen].map(([id, item]) => {
       const later = family(union, id)
         .slice(1)
         .map((each) => each.id);
-      return [id, { ...item, active: item.active && !alive(chosen, later) }] as const;
+      return [id, { ...item, own: item.own && !alive(chosen, later) }] as const;
     }),
   );
   const opposed = new Set<string>();
@@ -162,6 +185,15 @@ function heldBy(
     }
   }
   return new Set([...union.keys()].filter((id) => opposed.has(first(id))));
+}
+
+/** Everything stored of some items: until a person answers, an import leaves all of it as it is. */
+function storedOf(c: Computer, ids: ReadonlySet<string>): unknown[] {
+  const list = JSON.stringify([...ids]);
+  return ["knowledge WHERE id", "knowledge_audit WHERE knowledge_id", "knowledge_feedback WHERE knowledge_id"].map(
+    (from) =>
+      c.store.databaseHandle.prepare(`SELECT * FROM ${from} IN (SELECT value FROM json_each(?)) ORDER BY id`).all(list),
+  );
 }
 
 const undecided = (items: Map<string, Item>, decisions: readonly Decision[]) =>
@@ -209,14 +241,16 @@ function check(c: Computer): void {
 
 function record(c: Computer, replaces?: string): void {
   sequence += 1;
-  const result = c.store.recordKnowledge({
-    projectRoot: c.root,
-    idempotencyKey: `rule-${sequence}`,
-    kind: "decision",
-    title: `Rule ${sequence}`,
-    body: `Rule ${sequence}: prune in winter`,
-    ...(replaces ? { supersedesId: replaces } : {}),
-  });
+  const result = changing(c, () =>
+    c.store.recordKnowledge({
+      projectRoot: c.root,
+      idempotencyKey: `rule-${sequence}`,
+      kind: "decision",
+      title: `Rule ${sequence}`,
+      body: `Rule ${sequence}: prune in winter`,
+      ...(replaces ? { supersedesId: replaces } : {}),
+    }),
+  );
   expect(result.outcome).toBe("knowledge_recorded");
 }
 
@@ -239,12 +273,13 @@ function decide(c: Computer, about: string, pick: (below: number) => number): vo
   expect(history().n - before).toBe(accepted && truth.ask ? 1 : 0);
 }
 
-/** Imports `from`'s file and returns the items the definition says it leaves alone. */
-function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strategy = "newer-wins"): Set<string> {
+/** Imports `from`'s file; returns the items the definition says it leaves alone, and those it lists as changed by both. */
+function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strategy = "newer-wins") {
   const [here, there] = [itemsOf(to), itemsOf(from)];
   const seen = undecided(here, to.decisions);
   const held = heldBy(here, there, to.decisions, from.decisions, strategy);
   if (held.size > 0) heldImports += 1;
+  const untouched = storedOf(to, held);
   const input = () =>
     importInputThrough(path, from.store.exportProjectData({ projectIds: [from.projectId] }), {
       strategy,
@@ -252,10 +287,24 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
     });
   const preview = to.store.previewProjectDataImport(input());
   const result = to.store.importProjectData(input());
-  const listed = result.conflictDetails
-    .filter(({ table, reason }) => table === "knowledge" && reason.startsWith("兩台電腦"))
-    .map(({ id }) => id);
-  expect(listed.sort()).toEqual([...there.keys()].filter((id) => held.has(id)).sort());
+  expect(storedOf(to, held)).toEqual(untouched);
+  const listed = (told: (conflict: (typeof result.conflictDetails)[number]) => boolean) =>
+    result.conflictDetails
+      .filter((conflict) => conflict.table === "knowledge" && told(conflict))
+      .map(({ id }) => id)
+      .sort();
+  expect(listed(({ reason }) => reason.startsWith("兩台電腦對這組規則"))).toEqual(
+    [...there.keys()].filter((id) => held.has(id)).sort(),
+  );
+  const settled = new Map(
+    [...new Set([...here.keys(), ...there.keys()])]
+      .filter((id) => !held.has(id))
+      .map((id) => [id, settle(here.get(id), there.get(id), strategy)] as const),
+  );
+  const apart = new Set([...settled].flatMap(([id, item]) => (item.apart ? [id] : [])));
+  if (apart.size > 0) apartImports += 1;
+  expect(listed(({ category }) => category === "both_changed")).toEqual([...apart].sort());
+  for (const [id, { known }] of settled) to.known.set(id, known);
   for (const decision of from.decisions) {
     if (!held.has(decision.about) && !to.decisions.includes(decision)) to.decisions.push(decision);
   }
@@ -264,51 +313,54 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
     [...new Set([...here.keys(), ...[...there.keys()].filter((id) => !held.has(id))])].sort(),
   );
   for (const [id, item] of after) {
-    const [mine, theirs] = [here.get(id), there.get(id)];
     if (held.has(id)) {
-      expect(item).toEqual(mine);
+      expect(item).toEqual(here.get(id));
       continue;
     }
-    const newer = mine && (strategy === "merge" || !theirs || theirs.changedAt <= mine.changedAt) ? mine : theirs!;
-    // The only thing an import adds to the newer copy: an item that an active one came to replace is archived.
     const replaced = family(after, id)
       .slice(1)
-      .some(({ active }) => active);
-    expect([id, item.active]).toEqual([id, newer.active && !(replaced && !item.active)]);
+      .some(({ own }) => own);
+    const { own } = settled.get(id)!;
+    expect([id, item.own, item.active]).toEqual([id, own, own && !replaced]);
   }
   const added = [...undecided(after, to.decisions)].filter(
     ([id, { rules }]) => !rules.every((rule) => seen.get(id)?.rules.includes(rule)),
   );
   expect([preview.knowledgeForks ?? 0, result.knowledgeForks ?? 0]).toEqual([added.length, added.length]);
-  return held;
+  return { held, apart };
 }
 
-/** What a user does about a held group: archives or restores here until it says what the other computer says. */
-function answer(from: Computer, to: Computer, held: ReadonlySet<string>): void {
+/** What a user does about items left as they are: archives or restores here until it says what the other computer says. */
+function answer(from: Computer, to: Computer, left: ReadonlySet<string>): void {
   const there = itemsOf(from);
   for (const status of ["archived", "active"] as const) {
     for (const [id, item] of itemsOf(to)) {
       const other = there.get(id);
-      if (!held.has(id) || !other || other.active === item.active || other.active !== (status === "active")) continue;
-      nextMillisecond();
+      if (!left.has(id) || !other || other.own === item.own || other.own !== (status === "active")) continue;
       // A restore that is refused has an active replacement, which keeps the group all the same.
-      to.store.updateKnowledge({ projectRoot: to.root, knowledgeId: id, status });
+      changing(to, () => to.store.updateKnowledge({ projectRoot: to.root, knowledgeId: id, status }));
     }
   }
 }
 
-/** Every computer imports every other's file, answering what is held, until a whole round holds nothing. */
+/**
+ * Every computer imports every other's file, answering what is held, until a whole round holds nothing. An item that one
+ * person archived and that is only replaced on the other computer is shown archived on both: it stays listed, since an
+ * archive of what is shown archived writes nothing.
+ */
 function exchange(all: readonly Computer[], path: ImportPath): void {
   for (let round = 0; round < 8; round += 1) {
     let answered = false;
     for (const from of all) {
       for (const to of all) {
         if (from === to) continue;
-        const held = carry(from, to, path);
-        if (held.size === 0) continue;
+        const { held, apart } = carry(from, to, path);
+        const [mine, theirs] = [itemsOf(to), itemsOf(from)];
+        const differs = [...apart].some((id) => mine.get(id)!.active !== theirs.get(id)!.active);
+        if (held.size === 0 && !differs) continue;
         answered = true;
-        answer(from, to, held);
-        expect([...carry(from, to, path)]).toEqual([]);
+        answer(from, to, new Set([...held, ...apart]));
+        expect([...carry(from, to, path).held]).toEqual([]);
       }
     }
     if (!answered) return;
@@ -321,11 +373,10 @@ function step(all: readonly Computer[], pick: (below: number) => number, path: I
   const items = [...itemsOf(c).values()];
   const item = items[pick(items.length)]!;
   const act = pick(12);
-  nextMillisecond();
   if (act < 4) record(c, item.id);
   else if (act < 7) {
     const status = item.active ? "archived" : "active";
-    const result = c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: item.id, status });
+    const result = changing(c, () => c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: item.id, status }));
     const replaced = family(itemsOf(c), item.id)
       .slice(1)
       .some(({ active }) => active);
@@ -353,7 +404,7 @@ describe.each([2, 3])("the forks of %i computers", (count) => {
           mkdirSync(root);
           const project = c.store.addProject(`orchard ${count} ${history}`, canonicalizeProjectRoot(root));
           c.store.updateProject(project.id, { status: "tracked" });
-          Object.assign(c, { root, projectId: project.id, decisions: [] });
+          Object.assign(c, { root, projectId: project.id, decisions: [], known: new Map() });
           // Every history starts from a fork all the computers know, so that they soon have decisions to disagree on.
           if (index > 0) carry(all[0]!, c, path);
           else {

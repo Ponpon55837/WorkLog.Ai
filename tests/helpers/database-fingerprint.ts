@@ -12,6 +12,8 @@ export type DatabaseFingerprint = Record<string, TableFingerprint>;
 export interface FingerprintOptions {
   excludeTables?: readonly string[];
   ignoreColumns?: Readonly<Record<string, readonly string[]>>;
+  /** Reads the code this database counts its changes under as one word: two upgrades of one file each draw their own. */
+  ownAuthorAsOne?: boolean;
 }
 
 export function fingerprintConnection(db: DatabaseSync, options: FingerprintOptions = {}): DatabaseFingerprint {
@@ -20,6 +22,10 @@ export function fingerprintConnection(db: DatabaseSync, options: FingerprintOpti
     .all() as Array<{ name: string; sql: string | null }>;
   const virtualTables = tables.filter((table) => /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(table.sql ?? ""));
   const isShadow = (name: string): boolean => virtualTables.some((table) => name.startsWith(`${table.name}_`));
+  const own = options.ownAuthorAsOne
+    ? (db.prepare("SELECT * FROM change_revisions").get() as { author?: string } | undefined)?.author
+    : undefined;
+  const text = (value: unknown) => (own ? String(value).replaceAll(own, "this database") : String(value));
   const result: DatabaseFingerprint = {};
   for (const { name } of tables) {
     if (isShadow(name) || options.excludeTables?.includes(name)) continue;
@@ -30,7 +36,7 @@ export function fingerprintConnection(db: DatabaseSync, options: FingerprintOpti
     const list = columns.map((column) => `"${column}"`).join(", ");
     const rows = db.prepare(`SELECT ${list} FROM "${name}" ORDER BY ${list}`).all() as Array<Record<string, unknown>>;
     const hash = createHash("sha256");
-    for (const row of rows) hash.update(`${JSON.stringify(columns.map((column) => String(row[column])))}\n`);
+    for (const row of rows) hash.update(`${JSON.stringify(columns.map((column) => text(row[column])))}\n`);
     result[name] = { rows: rows.length, hash: hash.digest("hex") };
   }
   return result;

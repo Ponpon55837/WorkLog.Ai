@@ -55,6 +55,7 @@ const FATES = {
     content_updated_at: "derived",
     agent_client: "none",
     agent_model: "none",
+    vv: "derived",
   },
   evidence: {
     session_id: "fixed",
@@ -65,6 +66,7 @@ const FATES = {
     voided_at: "derived",
     void_reason: "own",
     state_changed_at: "derived",
+    vv: "derived",
   },
   session_links: {
     session_id: "fixed",
@@ -74,6 +76,7 @@ const FATES = {
     created_at: "fixed",
     removed_at: "none",
     changed_at: "derived",
+    vv: "derived",
   },
   knowledge: {
     session_id: "fixed",
@@ -93,6 +96,7 @@ const FATES = {
     review_json: "derived",
     convention_confirmed_at: "own",
     convention_withdrawal_json: "derived",
+    vv: "derived",
   },
   session_decisions: {
     session_id: "fixed",
@@ -106,6 +110,7 @@ const FATES = {
     review_reason: "none",
     review_request_id: "none",
     retired_at: "derived",
+    vv: "derived",
   },
   knowledge_pages: {
     slug: "fixed",
@@ -120,6 +125,7 @@ const FATES = {
     updated_at: "derived",
     covered_through_completed_at: "derived",
     covered_through_session_id: "derived",
+    vv: "derived",
   },
   // Both copies' answers join to the smaller one.
   knowledge_page_update_requests: { page_id: "fixed", requested_at: "fixed", answered_by: "local" },
@@ -134,6 +140,7 @@ const FATES = {
     voided_at: "derived",
     void_reason: "none",
     state_changed_at: "derived",
+    vv: "derived",
   },
   knowledge_feedback: {
     knowledge_id: "fixed",
@@ -170,6 +177,7 @@ const FATES = {
     reviewed_by: "none",
     review_reason: "none",
     review_request_id: "none",
+    vv: "derived",
   },
   outstanding_items: {
     source_session_id: "fixed",
@@ -179,6 +187,7 @@ const FATES = {
     created_at: "fixed",
     updated_at: "derived",
     retired_at: "derived",
+    vv: "derived",
   },
   outstanding_cleanup_requests: {
     idempotency_key: "fixed",
@@ -304,21 +313,25 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-/** A copy of the world whose row `id` of `table` holds `mark`ed values, its version moved to `at`. */
-function computer(table: ProjectDataCarriedTable, id: string, mark: string, at?: string) {
+/** A copy of the world whose row `id` of `table` was given the values of each mark in turn, the last dated `at`. */
+function computer(table: ProjectDataCarriedTable, id: string, marks: readonly string[], at?: string) {
   const path = join(directory, `copy-${copies++}.sqlite`);
   copyFileSync(source, path);
   const db = new DatabaseSync(path);
-  const values = Object.entries(MARKED[table]!).map(([column, value]) => [column, value(`${mark}-${column}`)] as const);
   const times =
     at === undefined
       ? []
       : [[VERSION_TIME_FIELDS[table]!.filter((field) => field !== "voided_at").at(-1)!, at] as const];
-  const set = [...values, ...times];
-  db.prepare(`UPDATE ${table} SET ${set.map(([column]) => `${column} = ?`).join(", ")} WHERE id = ?`).run(
-    ...set.map(([, value]) => value),
-    id,
-  );
+  for (const mark of marks) {
+    const values = Object.entries(MARKED[table]!).map(
+      ([column, value]) => [column, value(`${mark}-${column}`)] as const,
+    );
+    const set = [...values, ...times];
+    db.prepare(`UPDATE ${table} SET ${set.map(([column]) => `${column} = ?`).join(", ")} WHERE id = ?`).run(
+      ...set.map(([, value]) => value),
+      id,
+    );
+  }
   db.close();
   return { path, store: new WorkIntelligenceStore(path) };
 }
@@ -355,8 +368,8 @@ describe("what becomes of a value an import replaces", () => {
       )
       .get() as { id: string };
     world.close();
-    const here = computer(table, id, "old");
-    const there = computer(table, id, "new", "2090-01-01T00:00:00.000Z");
+    const here = computer(table, id, ["old"]);
+    const there = computer(table, id, ["old", "new"], "2090-01-01T00:00:00.000Z");
     const bundle = there.store.exportProjectData(everyProject(there.store));
     const result = here.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(result.updates[table], JSON.stringify(result.conflictGroups)).toBe(1);

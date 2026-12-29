@@ -28,6 +28,9 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     path: "路徑",
     newer_content: "匯入資料較新",
     content: "內容不同",
+    both_changed: "兩台各自改過",
+    order_unknown: "順序未知",
+    blocked: "含有會遮蔽的文字",
     unique: "唯一識別值",
     dependency: "依賴連帶",
     missing_parent: "匯入檔缺少上層資料",
@@ -36,6 +39,9 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     path: "Path",
     newer_content: "Imported data is newer",
     content: "Different content",
+    both_changed: "Changed on both computers",
+    order_unknown: "Order unknown",
+    blocked: "Contains text that is masked here",
     unique: "Unique identifier",
     dependency: "Dependent data",
     missing_parent: "Parent data missing from the import file",
@@ -582,9 +588,9 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": () =>
       "Newly imported projects are paused; after checking the project path, you can turn tracking on from the Projects page.",
   },
-  importNothingNew: {
-    "zh-TW": () => "檔案中的資料這裡都已經有了，資料沒有變更，也沒有建立備份。",
-    "en-US": () => "Everything in the file is already here; no data was changed and no backup was made.",
+  importChangedNothing: {
+    "zh-TW": () => "資料沒有變更，也沒有建立備份。",
+    "en-US": () => "No data was changed and no backup was made.",
   },
   importCancelled: {
     "zh-TW": () => "已取消匯入，資料沒有變更。",

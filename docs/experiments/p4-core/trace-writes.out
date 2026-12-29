@@ -1,0 +1,82 @@
+evidence	DELETE	pre-write-backup.ts#writeWithBackup	21	
+evidence	INSERT	project-data-transfer.ts#insertRow	7	
+evidence	INSERT	store.ts#WorkIntelligenceStore.attachEvidence	14	
+evidence	UPDATE	project-data-transfer.ts#updateRow	2	 summary, void_reason, voided_at,
+evidence	UPDATE	session-record-service.ts#SessionRecordService.correctVoidedEvidence	2	 summary, void_reason, voided_at,
+evidence	UPDATE	session-record-service.ts#SessionRecordService.setEvidenceVoid	6	 void_reason, voided_at,
+knowledge	DELETE	pre-write-backup.ts#writeWithBackup	27	
+knowledge	INSERT	knowledge-service.ts#KnowledgeService.recordKnowledge	56	
+knowledge	INSERT	project-data-transfer.ts#insertRow	17	
+knowledge	UPDATE	deletion-record.ts#returnReferences	1	 session_id,
+knowledge	UPDATE	knowledge-service.ts#KnowledgeService.storeEdited	49	 title, body, tags_json, references_json, status, applies_to_json, kind,
+knowledge	UPDATE	knowledge-service.ts#archiveKnowledge	17	 status,
+knowledge	UPDATE	pre-write-backup.ts#writeWithBackup	5	 session_id,
+knowledge	UPDATE	project-data-transfer.ts#updateRow	9	 applies_to_json, kind, title, body, tags_json, references_json, status,
+knowledge_candidates	DELETE	project-deletion-service.ts#deleteByIds	19	
+knowledge_candidates	INSERT	knowledge-candidates.ts#KnowledgeCandidateService.submit	8	
+knowledge_candidates	INSERT	project-data-transfer.ts#insertRow	7	
+knowledge_candidates	UPDATE	agent-review-service.ts#AgentReviewService.decide	4	 knowledge_id, review_request_id, status, reviewed_by, review_reason,
+knowledge_candidates	UPDATE	agent-review-service.ts#AgentReviewService.undoItemVerdict	3	 knowledge_id, review_request_id, status, reviewed_by, review_reason,
+knowledge_candidates	UPDATE	knowledge-candidates.ts#KnowledgeCandidateService.decideInTransaction	7	 status, reviewed_by, knowledge_id,
+knowledge_candidates	UPDATE	pre-write-backup.ts#writeWithBackup	1	 session_id,
+knowledge_pages	DELETE	pre-write-backup.ts#writeWithBackup	20	
+knowledge_pages	INSERT	knowledge-page-service.ts#write	31	
+knowledge_pages	INSERT	project-data-transfer.ts#insertRow	13	
+knowledge_pages	UPDATE	knowledge-page-import.ts#PageImport.settle	2	 checked_through_session_id,
+knowledge_pages	UPDATE	knowledge-page-service.ts#KnowledgePageService.writeProgress	26	 checked_through_session_id,
+knowledge_pages	UPDATE	knowledge-page-service.ts#KnowledgePageService.writeVersion	11	 title, checked_through_session_id,
+knowledge_pages	UPDATE	knowledge-page-service.ts#write	1	 question,
+knowledge_pages	UPDATE	pre-write-backup.ts#writeWithBackup	3	 checked_through_session_id,
+knowledge_pages	UPDATE	project-data-transfer.ts#updateRow	4	 checked_through_session_id,
+outstanding_items	DELETE	pre-write-backup.ts#writeWithBackup	24	
+outstanding_items	INSERT	outstanding-item-service.ts#OutstandingItemService.syncForSessionInTransaction	42	
+outstanding_items	INSERT	project-data-transfer.ts#insertRow	8	
+outstanding_items	INSERT	schema-migrations.ts#Object.addMissingListRows	1	
+outstanding_items	UPDATE	database-redaction.ts#hide	5	 text,
+outstanding_items	UPDATE	outstanding-cleanup-service.ts#OutstandingCleanupService.submit	5	 status,
+outstanding_items	UPDATE	outstanding-item-membership.ts#applyMembership	34	 position, retired_at, text,
+outstanding_items	UPDATE	outstanding-item-membership.ts#moveAside	18	 position,
+outstanding_items	UPDATE	outstanding-item-service.ts#OutstandingItemService.batchUpdateStatus	2	 status,
+outstanding_items	UPDATE	outstanding-item-service.ts#OutstandingItemService.syncForSessionInTransaction	10	 status,
+outstanding_items	UPDATE	outstanding-item-service.ts#OutstandingItemService.transitionPendingInTransaction	10	 status,
+outstanding_items	UPDATE	outstanding-item-service.ts#OutstandingItemService.updateStatus	10	 status,
+outstanding_items	UPDATE	project-data-transfer.ts#updateRow	4	 status, retired_at,
+session_decisions	DELETE	pre-write-backup.ts#writeWithBackup	25	
+session_decisions	DELETE	project-data-decision-sets.ts#applyDecisionSets	1	
+session_decisions	DELETE	session-decision-service.ts#replaceSessionDecisions	3	
+session_decisions	INSERT	project-data-transfer.ts#insertRow	12	
+session_decisions	INSERT	session-decision-service.ts#replaceSessionDecisions	39	
+session_decisions	UPDATE	agent-review-service.ts#AgentReviewService.decide	9	 knowledge_id, review_request_id, review_status, reviewed_by, review_reason, reviewed_at,
+session_decisions	UPDATE	agent-review-service.ts#AgentReviewService.undoItemVerdict	6	 review_request_id, review_status, reviewed_by, review_reason, reviewed_at, knowledge_id,
+session_decisions	UPDATE	database-redaction.ts#hide	3	 text, review_reason,
+session_decisions	UPDATE	deletion-record.ts#returnReferences	1	 review_request_id,
+session_decisions	UPDATE	outstanding-item-membership.ts#applyMembership	7	 position, retired_at, text,
+session_decisions	UPDATE	outstanding-item-membership.ts#moveAside	15	 position,
+session_decisions	UPDATE	project-data-transfer.ts#updateRow	6	 review_status, reviewed_at, reviewed_by, origin, review_reason, review_request_id,
+session_decisions	UPDATE	session-decision-service.ts#SessionDecisionService.review	8	 review_status, reviewed_by, reviewed_at, review_request_id, review_reason, knowledge_id,
+session_decisions	UPDATE	session-decision-service.ts#alignSessionDecisionTexts	2	 text,
+session_decisions	UPDATE	session-decision-service.ts#replaceSessionDecisions	20	 position, text, retired_at,
+session_diagrams	DELETE	pre-write-backup.ts#writeWithBackup	20	
+session_diagrams	INSERT	diagram-service.ts#DiagramService.insertDiagram	14	
+session_diagrams	INSERT	project-data-transfer.ts#insertRow	4	
+session_diagrams	UPDATE	database-redaction.ts#hide	2	 source,
+session_diagrams	UPDATE	diagram-service.ts#DiagramService.replaceWithFinalize	1	 title, source,
+session_diagrams	UPDATE	diagram-service.ts#DiagramService.setVoid	4	 void_reason, voided_at,
+session_diagrams	UPDATE	project-data-transfer.ts#updateRow	1	 void_reason, voided_at,
+session_links	DELETE	pre-write-backup.ts#writeWithBackup	7	
+session_links	INSERT	session-link-merge.ts#writeLink	38	
+session_links	UPDATE	session-link-merge.ts#writeLink	10	 removed_at, relation, source,
+sessions	DELETE	pre-write-backup.ts#writeWithBackup	50	
+sessions	INSERT	project-data-transfer.ts#insertRow	31	
+sessions	INSERT	store.ts#WorkIntelligenceStore.finalizeSession	102	
+sessions	UPDATE	database-redaction.ts#applyToDatabase	1	 summary,
+sessions	UPDATE	project-data-transfer.ts#updateRow	29	 summary, work_summary_json, changed_files_json, completed_at, changed_files_provenance_json, title, commit_sha, git_branch, verification_json, started_at, void_reason, voided_at, changed_files_confirmed,
+sessions	UPDATE	session-record-service.ts#SessionRecordService.applySummary	23	 summary,
+sessions	UPDATE	session-record-service.ts#SessionRecordService.applyTitle	16	 title,
+sessions	UPDATE	session-record-service.ts#SessionRecordService.applyVerification	23	 verification_json,
+sessions	UPDATE	session-record-service.ts#SessionRecordService.applyWorkSummary	24	 work_summary_json,
+sessions	UPDATE	session-record-service.ts#SessionRecordService.setSessionVoid	48	 void_reason, voided_at,
+sessions	UPDATE	session-record-service.ts#SessionRecordService.updateSessionMetadata	51	 changed_files_json, changed_files_provenance_json, changed_file_changes_json, changed_files_confirmed, completed_at, started_at,
+sessions	UPDATE	session-record-service.ts#writeStoredGit	7	 git_branch, commit_sha,
+sessions	UPDATE	store.ts#WorkIntelligenceStore.finalizeSession	30	 summary, completed_at, changed_files_json, changed_files_provenance_json, verification_json, started_at, work_summary_json, changed_files_confirmed, title, commit_sha, git_branch, changed_file_changes_json,
+sessions	UPDATE	stored-times.ts#respellStoredTimes	1	 completed_at,

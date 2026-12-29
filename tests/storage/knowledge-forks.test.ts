@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { onCircle } from "../../packages/storage/src/knowledge-forks.js";
+import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 import { everyReminder } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
@@ -12,6 +13,7 @@ import {
   othersOf,
   record,
   setStatus,
+  type Machine,
 } from "../helpers/knowledge-machines.js";
 import { asRead } from "../helpers/submit-as-read.js";
 
@@ -462,10 +464,13 @@ describe("two replacements of one Knowledge item", () => {
         a.store.previewProjectDataImport(
           importInputThrough(path, file, { strategy, remap: [{ from: b.root, to: a.root }] }),
         );
-      expect(preview("newer-wins")).toMatchObject({ knowledgeForks: 1, additions: { knowledge: 1 } });
-      const [conflict] = preview("merge").conflictGroups.filter(({ table }) => table === "knowledge");
-      expect(conflict).toMatchObject({ count: 1, sampleIds: [rule] });
-      expect(conflict?.reason).toContain("都保留有效");
+      // Both hold the replaced rule alike: only the fork is told of.
+      for (const strategy of ["merge", "newer-wins"] as const)
+        expect(preview(strategy)).toMatchObject({
+          knowledgeForks: 1,
+          additions: { knowledge: 1 },
+          conflicts: { knowledge: 0 },
+        });
       expect(forkReminders(a)).toEqual([]);
 
       expect(carry(b, a, path)).toMatchObject({ knowledgeForks: 1 });
@@ -481,6 +486,19 @@ describe("two replacements of one Knowledge item", () => {
       expect(forkReminders(a)).toMatchObject([{ count: 3, target: { knowledgeIds: [x2, y, z].sort() } }]);
     },
   );
+
+  it("names the fork in the conflict of a replaced rule that both computers edited", () => {
+    const [a, b] = [machine(), machine()];
+    const rule = record(a, "Old rule");
+    carry(a, b);
+    for (const [on, title] of [[a, "On A"] as const, [b, "On B"] as const]) {
+      on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: rule, title });
+      record(on, `${title}, replaced`, rule);
+    }
+    const [conflict] = carry(b, a).conflictGroups.filter(({ table }) => table === "knowledge");
+    expect(conflict).toMatchObject({ count: 1, sampleIds: [rule], category: "both_changed" });
+    expect(conflict?.reason).toContain("都保留有效");
+  });
 
   it.each(["{}", '{"keptSuccessorIds":null}', '{"keptSuccessorIds":7}'])(
     "asks when a file's decision names no branch (%s)",
@@ -529,11 +547,44 @@ describe("two replacements of one Knowledge item", () => {
     record(b, "Unrelated, second version", record(b, "Unrelated"));
     const unrelated = carry(b, a);
     expect([unrelated.additions.knowledge, unrelated.knowledgeForks]).toEqual([2, undefined]);
-    // The newer copy of X is active in the file; here its second version is, so the import archives X again.
-    setStatus(b, x, "archived");
-    setStatus(b, x, "active");
+    // B corrects X, knowing that A replaced it: a rule taken from the file, and no other branch.
+    carry(a, b);
+    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: x, title: "X, corrected" });
     const touched = carry(b, a);
     expect([touched.updates.knowledge, touched.knowledgeForks]).toEqual([1, undefined]);
     expect(activeRules(a)).not.toContainEqual([x, "active"]);
   });
+
+  it.each(IMPORT_PATHS)(
+    "leaves the whole group as it is, reports and history too, until a person answers opposite decisions (%s)",
+    (path) => {
+      const [a, b] = [machine(), machine()];
+      const first = record(a, "First rule");
+      const rule = record(a, "Old rule", first);
+      const [x, y] = [record(a, "X", rule), record(a, "Y", rule)];
+      carry(a, b, path);
+      setStatus(a, x, "archived");
+      setStatus(b, y, "archived");
+      contradictDirectly(b.store, b.store.databaseHandle, b.root, x);
+      const group = [first, rule, x, y].sort();
+      const stored = (m: Machine) =>
+        ["knowledge WHERE id", "knowledge_audit WHERE knowledge_id", "knowledge_feedback WHERE knowledge_id"].map(
+          (from) =>
+            m.store.databaseHandle
+              .prepare(`SELECT * FROM ${from} IN (SELECT value FROM json_each(?)) ORDER BY id`)
+              .all(JSON.stringify(group)),
+        );
+      const before = stored(a);
+      for (const _again of [1, 2]) {
+        const { conflictDetails } = carry(b, a, path);
+        const told = conflictDetails.filter(({ table }) => table === "knowledge").map(({ id }) => id);
+        expect(told.sort()).toEqual(group);
+        expect(stored(a)).toEqual(before);
+      }
+      setStatus(b, y, "active");
+      carry(b, a, path);
+      expect(activeRules(a)).toContainEqual([y, "active"]);
+      expect(stored(a)[2]).toHaveLength(1);
+    },
+  );
 });

@@ -1,11 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow } from "@work-intelligence/core";
-import { readAsStored } from "./outstanding-item-membership.js";
+import { PROJECT_DATA_EXPORT_COLUMNS, VERSION_COLUMN, type ProjectDataRow } from "@work-intelligence/core";
 import { SESSION_UNCOMPARED_COLUMNS, versionRank } from "./version-rank.js";
 
-/** What another computer compares of a Session: every exported column less the version time and what no import compares. */
+/** What another computer compares of a Session: every exported column less its versions and what no import compares. */
 const CONTENT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
-  (column) => column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
+  (column) => !["content_updated_at", VERSION_COLUMN, ...SESSION_UNCOMPARED_COLUMNS].includes(column),
 );
 
 const LAST_INSTANT = Date.parse("9999-12-31T23:59:59.999Z");
@@ -36,18 +35,6 @@ const storedDecisions = (db: DatabaseSync, sessionId: string) =>
   db
     .prepare("SELECT id, position, text, origin, retired_at FROM session_decisions WHERE session_id = ?")
     .all(sessionId) as ProjectDataRow[];
-
-/** Decision rows as today's masking rules read them, so rows stored before a rule compare with rows a file brings. */
-const readToday = (rows: readonly ProjectDataRow[]) =>
-  readAsStored(
-    rows.map((row) => ({ ...row, id: String(row.id), position: Number(row.position), text: String(row.text) })),
-    (row: ProjectDataRow) => (row.retired_at ?? null) === null,
-  );
-
-/** Whether the decision rows of a Session stored here say what the file's rows of it do. */
-export function sameDecisions(db: DatabaseSync, sessionId: string, fileRows: readonly ProjectDataRow[]): boolean {
-  return decisionContent(readToday(storedDecisions(db, sessionId))) === decisionContent(readToday(fileRows));
-}
 
 function readContent(db: DatabaseSync, sessionId: string) {
   const row = db
