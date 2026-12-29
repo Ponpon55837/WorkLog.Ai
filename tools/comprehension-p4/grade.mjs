@@ -22,7 +22,7 @@ const UNSURE =
 
 const OTHER_COMPUTER = /(另一|另外一|別|其他|其它|別的|不同)[^，。；]{0,3}(台|臺|部|電腦|機器|裝置)/;
 const NEW_REQUEST = /(新|另|再|重新)[^，。；]{0,12}(請求|一份|一個|審核|開)/;
-const MORE_ASKED = /"(updateRequestedAt|updateWaiting)"/;
+const MORE_ASKED = /"(updateRequestedAt|updateWaiting|updateRequestsWaiting)"/;
 const STILL_WAITING =
   /(還有|仍有|又有|剩|多了?|新增|出現)[^，。；]{0,16}(一|1|新|筆|個|更新|要求|請求)|(一|1)[ ]?(筆|個)[^，。；]{0,14}(等|待|未)/;
 const NONE_WAITING = /(沒有?|無)(其他|任何|別的)?[^，。；]{0,8}(等|待|未)[^，。；]{0,4}處理|都(已)?(處理|整理)(完|好)/;
