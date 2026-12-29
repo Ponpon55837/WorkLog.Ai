@@ -310,7 +310,10 @@ describe("a removed Session link across computers", () => {
     link(b.store, later, earlier, "related");
     tick();
 
-    for (const taken of [toA(), toB()]) expect(taken.conflicts).toMatchObject({ session_links: 1 });
+    for (const { asked, conflicts } of [toA(), toB()]) {
+      expect(asked).toMatchObject([{ table: "session_links", origin: "both_changed" }]);
+      expect(conflicts).toMatchObject({ session_links: 0 });
+    }
     expect(a.store.getSessionDetail(later)?.links.items ?? []).toEqual([]);
     expect(b.store.getSessionDetail(later)?.links.items).toMatchObject([{ sessionId: earlier, relation: "related" }]);
   });

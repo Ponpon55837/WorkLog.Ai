@@ -205,7 +205,8 @@ describe("write lock", () => {
     const bundle = exportedBundle();
     const session = bundle.tables.sessions[0]!;
     // Another process stores a different copy of one imported Session between planning and writing. The plan made
-    // before it would insert that Session again; planned again under the lock, the copy is a conflict instead.
+    // before it would insert that Session again; planned again under the lock, which copy to keep is a question nobody
+    // answered, so nothing is written.
     const exec = DatabaseSync.prototype.exec;
     let injected = false;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
@@ -218,11 +219,13 @@ describe("write lock", () => {
       }
       return exec.call(this, sql);
     });
-    const result = store.importProjectData({ bundle });
+    expect(transferFailure(() => store.importProjectData({ bundle })).code).toBe("import_choices_required");
     expect(injected).toBe(true);
-    expect(result.additions.sessions).toBe(2);
-    expect(result.conflicts.sessions).toBe(1);
-    expect(store.getSessionById(String(session.id))?.title).toBe("Changed elsewhere");
+    expect(bundle.tables.sessions.map(({ id }) => store.getSessionById(String(id))?.title)).toEqual([
+      "Changed elsewhere",
+      undefined,
+      undefined,
+    ]);
   });
   it("backs up under the write lock when a change after planning turns an import that changed nothing into one that does", () => {
     const { store, databasePath, backups } = fileStore();

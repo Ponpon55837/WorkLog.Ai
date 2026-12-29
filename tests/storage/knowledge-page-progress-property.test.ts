@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContext, KnowledgePageSection, ProjectDataExport } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /*
  * One machine, random writes. The invariant is checked by a model written here from the rows: every Session the page's
@@ -242,7 +243,7 @@ function world(seed: number) {
       const through = String(entry.covered_through_completed_at ?? "");
       return String(rows().get(id)?.completed_at) <= through;
     });
-    store.importProjectData({ bundle, strategy: "newer-wins" });
+    importChoosing(store, { bundle, strategy: "newer-wins" });
     if (passed) given.add(id);
   };
 

@@ -8,6 +8,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { LOCAL_DERIVED_FIELDS } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -50,9 +51,9 @@ const fileOf = (from: Machine): ProjectDataExport =>
 function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from), listed: string[] = []) {
   tick();
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
-  const result = to.store.importProjectData(importInputThrough(path, file, { remap, strategy: "newer-wins" }));
+  const result = importChoosing(to.store, importInputThrough(path, file, { remap, strategy: "newer-wins" }));
   to.store.updateProject(to.projectId, { status: "tracked" });
-  expect(result.conflictDetails.map(({ id }) => id)).toEqual(listed);
+  expect([...result.conflictDetails, ...result.asked].map(({ id }) => id)).toEqual(listed);
   return result;
 }
 

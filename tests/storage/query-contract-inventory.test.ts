@@ -19,6 +19,8 @@ const allowlist = JSON.parse(
 const SESSION_LINK_FILES = [
   "database-schema.ts", // index definitions
   "first-versions.ts", // the columns of a first count
+  "project-data-difference-fields.ts", // names the columns a person chooses by, per table
+  "project-data-difference-rows.ts", // names a listed link by its two Sessions
   "project-data-export-preview.ts", // counts the links an export leaves out
   "project-data-export-rows.ts", // the export copies the table
   "project-data-fields.ts", // classifies the table's columns

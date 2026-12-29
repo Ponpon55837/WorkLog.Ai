@@ -12,6 +12,7 @@ import { showSupersession, supersession, type ChainRow } from "../../packages/st
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -53,7 +54,7 @@ const update = (m: Machine, knowledgeId: string, change: { status?: "active" | "
 function bring(to: Machine, from: Machine, path: ImportPath) {
   const bundle = from.store.exportProjectData({ projectIds: [from.projectId] });
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
-  const result = to.store.importProjectData(importInputThrough(path, bundle, { remap, strategy: "newer-wins" }));
+  const result = importChoosing(to.store, importInputThrough(path, bundle, { remap, strategy: "newer-wins" }));
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }

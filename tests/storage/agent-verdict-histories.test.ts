@@ -15,6 +15,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js"
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { fixture } from "../helpers/repro-fixture.js";
 import { MCP_BUDGET } from "../helpers/review-budget.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const TOTAL = Number(process.env.HISTORIES ?? 96);
 const SEED = Number(process.env.SEED ?? 1);
@@ -269,7 +270,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
   observe(a, { actor: "person" });
 
   const move = (from: Computer, to: ReturnType<typeof fixture>, strategy: "newer-wins" | "merge") => {
-    const result = to.store.importProjectData({
+    const result = importChoosing(to.store, {
       bundle: from.store.exportProjectData({ projectIds: [from.projectId] }),
       strategy,
     } as never) as { outcome: string };

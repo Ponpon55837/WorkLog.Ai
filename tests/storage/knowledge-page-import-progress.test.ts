@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContext, KnowledgePageSection, ProjectDataExport } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -115,7 +116,7 @@ function setup() {
     };
     const load = (bundle: ProjectDataExport, strategy: "merge" | "newer-wins" = "newer-wins") => {
       tick();
-      const result = store.importProjectData({ bundle, strategy });
+      const result = importChoosing(store, { bundle, strategy });
       if (result.outcome !== "project_data_imported") throw new Error(result.outcome);
       return result;
     };
