@@ -6,6 +6,7 @@ import {
   type ProjectDataRow,
   type SessionLinkRelation,
   type VerificationUpdateSource,
+  type VersionStanding,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
@@ -194,17 +195,24 @@ export function linkRowOf(row: ProjectDataRow): LinkRow {
 }
 
 /**
- * What an import does with the file's link of a pair that has a row here: update where max(stored, file) is the file's.
- * A merge takes no newer content, so there it settles only two writes of one time.
+ * What an import does with the file's link of a pair that has a row here. A copy made knowing the other follows it.
+ * Where nothing proves that and a person or an Agent decided both, neither is taken; otherwise max(stored, file) stands,
+ * which an automatic link never is against a decided one. A merge takes no newer content, so there it settles only two
+ * writes of one time.
  */
 export function linkDisposition(
   stored: LinkRow,
   file: LinkRow,
+  standing: VersionStanding,
   strategy: ProjectDataImportStrategy,
-): "skip" | "keep" | "update" | "newer" {
+): "skip" | "keep" | "update" | "newer" | "diverged" | "order_unknown" {
   const alike = (["session_id", "relation"] as const).every((column) => stored[column] === file[column]);
   const same = alike && isLiveLink(stored) === isLiveLink(file);
-  if (mergeLink(stored, file) === stored) return same ? "skip" : "keep";
+  if (!same && standing === "older") return "keep";
+  if (!same && standing !== "newer" && isDecidedLink(stored) && isDecidedLink(file)) {
+    return standing === "unknown" ? "order_unknown" : "diverged";
+  }
+  if ((same || standing !== "newer") && mergeLink(stored, file) === stored) return same ? "skip" : "keep";
   if (strategy === "newer-wins" || rankOf(stored) === rankOf(file)) return "update";
   return same ? "skip" : "newer";
 }

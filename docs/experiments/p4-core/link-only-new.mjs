@@ -1,4 +1,5 @@
 // 「只新增」匯入關聯，結果為什麼隨檔案的順序不同。用產品自己的 linkDisposition（先 pnpm build）。
+// 檔案都接在這台之後，也就是不列出分歧的情形。
 // node docs/experiments/p4-core/link-only-new.mjs     （不到一秒）
 import { linkDisposition } from "../../../packages/storage/dist/session-link-merge.js";
 
@@ -27,7 +28,7 @@ function imported(files, strategy) {
   let told = 0;
   const kept = files.reduce((stored, file) => {
     if (stored === undefined) return file;
-    const answer = linkDisposition(stored, file, strategy);
+    const answer = linkDisposition(stored, file, "newer", strategy);
     told += Number(answer === "newer");
     return answer === "update" ? file : stored;
   }, undefined);

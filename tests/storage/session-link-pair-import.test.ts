@@ -74,19 +74,67 @@ function twoComputers(path: ImportPath = "bundle") {
 }
 
 describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s path)", (path) => {
-  it.each(["a first", "b first"])("leaves both computers with the later decision, %s", (order) => {
+  it.each(["a first", "b first"])("tells of two decisions made without knowing each other, %s", (order) => {
     const { a, b, one, two, send } = twoComputers(path);
     decide(a, one, two, "continues");
     decide(b, two, one, "related");
-    const [decision] = portable(b);
+    const [onA, onB] = [links(a), links(b)];
+
+    const [first, second] = order === "a first" ? [a, b] : [b, a];
+    for (const [from, to, newer] of [
+      [first, second],
+      [second, first],
+      [first, second],
+    ].map(([from, to]) => [from!, to!, to === a ? "file" : "local"] as const)) {
+      const result = send(from, to);
+      expect(result).toMatchObject({ changed: false, conflicts: { session_links: 1 } });
+      expect(result.conflictDetails).toMatchObject([{ table: "session_links", category: "diverged", newer }]);
+    }
+    expect([links(a), links(b)]).toEqual([onA, onB]);
+
+    // The next decision made here knows only what is here, so it settles nothing alone.
+    decide(a, one, two, "related");
+    expect(send(a, b).conflicts).toMatchObject({ session_links: 1 });
+    expect(links(b)).toEqual(onB);
+  });
+
+  it.each(["a first", "b first"])("leaves both computers with the decision made knowing the other, %s", (order) => {
+    const { a, b, one, two, send } = twoComputers(path);
+    decide(a, one, two, "continues");
+    send(a, b);
+    decide(b, two, one, "related");
+    // A clock that ran ahead made the replaced decision the later one.
+    a.db.prepare("UPDATE session_links SET changed_at = ?").run("2031-01-01T00:00:00.000Z");
+    const decision = links(b).map(({ walk_seq: _own, ...row }) => row);
 
     const [first, second] = order === "a first" ? [a, b] : [b, a];
     send(first, second);
     send(second, first);
     expect(send(first, second).changed).toBe(false);
+    for (const f of [a, b]) expect(links(f).map(({ walk_seq: _own, ...row }) => row)).toEqual(decision);
+  });
 
-    expect(portable(a)).toEqual([decision]);
-    expect(portable(b)).toEqual([decision]);
+  it("tells of two decisions whose file has no counts, and takes one over an automatic link", () => {
+    const { a, b, one, two, send, file, finalizeWithParent } = twoComputers(path);
+    const child = finalizeWithParent(a, "child", one);
+    send(a, b);
+    decide(a, one, two, "continues");
+    decide(b, two, one, "related");
+    decide(b, one, child, "related");
+    const old = file(b);
+    for (const rows of Object.values(old.tables)) for (const row of rows) delete row.vv;
+    const [pair] = links(a).filter(({ related_session_id: other }) => other === two);
+
+    const result = send(b, a, "newer-wins", old);
+
+    expect(result.conflictDetails).toMatchObject([
+      { table: "session_links", category: "order_unknown", id: links(b).find((row) => row.session_id === two)!.id },
+    ]);
+    expect(links(a).find(({ id }) => id === pair!.id)).toEqual(pair);
+    expect(portable(a).filter(({ id }) => id !== pair!.id)).toEqual(
+      portable(b).filter(({ session_id: from }) => from !== two),
+    );
+    expect(send(b, a, "newer-wins", old).changed).toBe(false);
   });
 
   it("keeps an earlier decision over a link a finalize made later, both ways", () => {
@@ -109,6 +157,7 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     const { a, b, one, two, send } = twoComputers(path);
     decide(a, one, two, "continues");
     const before = links(a)[0]!;
+    send(a, b);
     decide(b, two, one, "continues");
 
     const result = send(b, a);

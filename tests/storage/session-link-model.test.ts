@@ -19,6 +19,7 @@ describe("the rule of a pair's link on two computers, over every history", () =>
     ["R2 web over Agent", ["a decision did not take effect", "a finalize changed a decision"]],
     ["R3 later automatic wins", ["a finalize sent again changed the link"]],
     ["R5 no advanced time", ["a decision did not take effect"]],
+    ["R6 no counts", ["an import dropped a decision it did not know"]],
   ] as const)("finds what is wrong with %s", (name, expected) => {
     const { violations } = walk(RULES[name], 3, 25);
     expect([...violations.keys()]).toEqual(expect.arrayContaining([...expected]));

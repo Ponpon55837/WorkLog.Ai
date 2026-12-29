@@ -13,8 +13,11 @@ export type RowVerdict =
   { take: true } | { take: false; category?: ProjectDataImportConflictCategory; reason?: string };
 
 export const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
-const DIVERGED_REASON = "兩台電腦各自改過這筆資料，保留本機內容。";
-const ORDER_UNKNOWN_REASON = "匯入檔沒有記下這筆資料的修改次數，看不出哪一邊較新，保留本機內容。";
+/** Why neither of two copies is taken where nothing proves which one was made knowing the other. */
+export const UNPROVED_REASONS = {
+  diverged: "兩台電腦各自改過這筆資料，保留本機內容。",
+  order_unknown: "匯入檔沒有記下這筆資料的修改次數，看不出哪一邊較新，保留本機內容。",
+} as const;
 const REWRITTEN_REASON = "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。";
 
 /** Categories in which both copies stay readable: nothing that belongs to the row is refused for it. */
@@ -93,8 +96,8 @@ export function verdictOf(
       if (strategy !== "newer-wins") return { take: false, category: "newer_content", reason: NEWER_CONTENT_REASON };
       return masked ? { take: false, category: "blocked", reason: REWRITTEN_REASON } : { take: true };
     case "unknown":
-      return { take: false, category: "order_unknown", reason: ORDER_UNKNOWN_REASON };
+      return { take: false, category: "order_unknown", reason: UNPROVED_REASONS.order_unknown };
     default:
-      return { take: false, category: "diverged", reason: DIVERGED_REASON };
+      return { take: false, category: "diverged", reason: UNPROVED_REASONS.diverged };
   }
 }

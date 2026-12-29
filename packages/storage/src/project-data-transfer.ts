@@ -6,6 +6,7 @@ import {
   countedVersion,
   isVersionedTable,
   joinVersions,
+  standingOf,
   KNOWLEDGE_CONVENTION_LIMIT,
   MISSING_PROJECT_ROOT,
   PROJECT_DATA_CARRIED_TABLES,
@@ -85,6 +86,7 @@ import type { Placement } from "./outstanding-item-membership.js";
 import { readVersionAuthor } from "./row-versions.js";
 import {
   DECIDED_BY_PERSON,
+  UNPROVED_REASONS,
   NEWER_CONTENT_REASON,
   NON_BLOCKING_CONFLICTS,
   sameStates,
@@ -1480,7 +1482,7 @@ function planSameReport(local: ProjectDataRow, row: ProjectDataRow, addPlan: Add
   addPlan("knowledge_feedback", joined, changed ? "update" : "skip");
 }
 
-/** One row per pair: the larger of the two is kept, whichever ID it has (`compareLinks`). */
+/** One row per pair, whichever ID it has (`linkDisposition`). */
 function planLink(
   stored: ProjectDataRow,
   row: ProjectDataRow,
@@ -1492,9 +1494,13 @@ function planLink(
     addPlan("session_links", row, "conflict", OTHER_OWNER_REASON, "dependency");
     return;
   }
-  const disposition = linkDisposition(here, file, strategy);
-  if (disposition === "newer") addPlan("session_links", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
-  else addPlan("session_links", row, disposition);
+  const standing = standingOf(String(row.vv ?? ""), String(stored.vv ?? ""));
+  const disposition = linkDisposition(here, file, standing, strategy);
+  if (disposition === "diverged" || disposition === "order_unknown") {
+    addPlan("session_links", row, "conflict", UNPROVED_REASONS[disposition], disposition);
+  } else if (disposition === "newer") {
+    addPlan("session_links", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
+  } else addPlan("session_links", row, disposition);
 }
 
 /** A file's link stands against the row its pair has here, whatever ID that has. O(log n) per link. */
@@ -2094,7 +2100,7 @@ class ImportPlanner {
     const masked = this.validated.rewritten.masked.has(rowKey(table, row));
     // What is stored of a masked row is a change made here.
     if (disposition === "add" || disposition === "update") row.vv = masked ? this.countedHere(joined) : joined;
-    // A link kept by its rule has answered the file's copy too.
+    // A link kept by its rule rather than by the counts has answered the file's copy too.
     const settled = disposition === "skip" || (disposition === "keep" && table === "session_links");
     if (settled && here && !masked && joined !== here.vv) {
       this.joinedVersions[table].push([String(here.id), joined]);
