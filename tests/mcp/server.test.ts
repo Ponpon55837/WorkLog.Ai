@@ -3132,7 +3132,7 @@ describe("Work Intelligence MCP server", () => {
       sectionChanges: { replaced: [0], added: [1], removed: [0] },
     });
     expect(receipt.page).not.toHaveProperty("sections");
-    expect(receipt.page).toHaveProperty("updateRequestedAt");
+    expect(receipt.page).toMatchObject({ updateRequestsWaiting: 1 });
     expect(receipt).not.toHaveProperty("size");
     expect(receipt).not.toHaveProperty("splitSuggestion");
     expect(JSON.stringify(receipt)).not.toContain("sourcedThrough");

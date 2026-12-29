@@ -1184,7 +1184,7 @@ describe("synthetic retrieval quality regression", () => {
         page: { version: 1, status: "fresh" },
       });
       // The read showed the request, so saying that the page still holds answers it.
-      expect(requestedAfterCheck).not.toHaveProperty("page.updateRequestedAt");
+      expect(requestedAfterCheck).not.toHaveProperty("page.updateRequestsWaiting");
 
       vi.setSystemTime(Date.now() + 60_000);
       createSession("c2-session-after-check", root, {

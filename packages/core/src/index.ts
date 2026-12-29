@@ -3647,8 +3647,8 @@ export interface KnowledgePageRecord {
   updateRequestedAt?: string;
   /** The oldest 10 requests nothing has answered, oldest first; absent when there is none. A write answers those it names. */
   updateRequests?: KnowledgePageUpdateRequest[];
-  /** There are more: they are shown once these are answered. */
-  moreUpdateRequests?: true;
+  /** How many requests nothing has answered, shown or not; absent when there is none. */
+  updateRequestsWaiting?: number;
   createdAt: string;
   updatedAt: string;
   /**
@@ -3845,7 +3845,7 @@ export type KnowledgePageSectionReviewReason =
 
 export interface KnowledgePageContext {
   outcome: "knowledge_page_context";
-  page: KnowledgePageRecord;
+  page: Omit<KnowledgePageRecord, "updateRequestedAt">;
   mode: "full" | "review";
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
   omittedSessionFields: Array<"summary" | "workSummary.scope" | "workSummary.verification">;
@@ -3865,7 +3865,7 @@ export interface KnowledgePageFocusedContext {
   match: "sections" | "none";
   page: Pick<KnowledgePageRecord, "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt"> & {
     needsReview?: true;
-    updateRequestedAt?: string;
+    updateRequestsWaiting?: number;
   };
   sections: Array<KnowledgePageSection & { needsReview?: true }>;
   reviewToken: string;

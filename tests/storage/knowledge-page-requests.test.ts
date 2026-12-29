@@ -134,18 +134,17 @@ describe("an answer to update requests", () => {
     const ids = Array.from({ length: 12 }, () => (tick(), a.request()));
     const { page, reviewToken } = a.read();
     expect("updateRequests" in page && page.updateRequests?.map(({ id }) => id)).toEqual(ids.slice(0, 10));
-    expect(page).toMatchObject({
-      moreUpdateRequests: true,
-      updateRequestedAt: a.rows().find(({ id }) => id === ids[11])!.requested_at,
-    });
+    expect(page).toMatchObject({ updateRequestsWaiting: 12 });
+    expect(a.page().updateRequestedAt).toBe(a.rows().find(({ id }) => id === ids[11])!.requested_at);
     expect(reviewToken.length).toBeLessThan(1000);
     a.save(reviewToken);
     expect(a.pending()).toEqual(ids.slice(10).sort());
-    expect(a.read().page).not.toHaveProperty("moreUpdateRequests");
+    expect(a.read().page).toMatchObject({ updateRequestsWaiting: 2 });
     a.webSave(a.page());
     expect(a.pending()).toEqual([]);
     expect(a.page()).not.toHaveProperty("updateRequestedAt");
     expect(a.page()).not.toHaveProperty("updateRequests");
+    expect(a.page()).not.toHaveProperty("updateRequestsWaiting");
   });
 
   it("settles nothing without having shown it: no token, a part of the page, a section update", () => {

@@ -191,6 +191,11 @@ function focusedContext(
   };
 }
 
+/** The page as an Agent reads it: it follows how many requests wait, not when the newest came. */
+function agentPage({ updateRequestedAt: _newest, ...page }: KnowledgePageRecord): KnowledgePageContext["page"] {
+  return page;
+}
+
 function pageSummary(page: KnowledgePageRecord): KnowledgePageFocusedContext["page"] {
   return {
     slug: page.slug,
@@ -200,7 +205,7 @@ function pageSummary(page: KnowledgePageRecord): KnowledgePageFocusedContext["pa
     newSessionCount: page.newSessionCount,
     updatedAt: page.updatedAt,
     ...(page.needsReview ? { needsReview: true as const } : {}),
-    ...(page.updateRequestedAt ? { updateRequestedAt: page.updateRequestedAt } : {}),
+    ...(page.updateRequestsWaiting ? { updateRequestsWaiting: page.updateRequestsWaiting } : {}),
   };
 }
 
@@ -727,7 +732,7 @@ function pageContext(
   return {
     ...(notListed ? { notListed } : {}),
     outcome: "knowledge_page_context",
-    page,
+    page: agentPage(page),
     mode,
     sessions,
     omittedSessionFields: ["summary", "workSummary.scope", "workSummary.verification"],
@@ -1917,7 +1922,12 @@ export class KnowledgePageService {
           ...(row.last_author ? { lastAuthor: row.last_author } : {}),
           ...(row.sourced_through ? { sourcedThrough: row.sourced_through } : {}),
           ...(row.update_requested_at ? { updateRequestedAt: row.update_requested_at } : {}),
-          ...shownRequests(row.pending_requests_json),
+          ...(row.pending_requests > 0
+            ? {
+                updateRequests: shownRequests(row.pending_requests_json),
+                updateRequestsWaiting: row.pending_requests,
+              }
+            : {}),
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };

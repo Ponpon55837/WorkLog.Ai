@@ -24,9 +24,12 @@ export const NEWEST_REQUEST_SQL = (page: string) =>
 
 export const HAS_REQUEST_SQL = (page: string) => `EXISTS (SELECT 1 ${PENDING_OF(page)})`;
 
-/** `[[id, requested_at], …]`: the pending requests shown of `page`, oldest first, and one more when there are more. */
+/** |pending(page)|: the index entries of that page's pending requests, whatever else the table holds. */
+export const REQUEST_COUNT_SQL = (page: string) => `(SELECT COUNT(*) ${PENDING_OF(page)})`;
+
+/** `[[id, requested_at], …]`: the pending requests shown of `page`, oldest first. */
 export const PENDING_REQUESTS_SQL = (page: string) => `(SELECT json_group_array(json_array(id, requested_at)) FROM (
-    SELECT q.id, q.requested_at ${PENDING_OF(page)} ORDER BY q.requested_at, q.id LIMIT ${REQUESTS_SHOWN + 1}))`;
+    SELECT q.id, q.requested_at ${PENDING_OF(page)} ORDER BY q.requested_at, q.id LIMIT ${REQUESTS_SHOWN}))`;
 
 /**
  * The pages with a pending request as rows `(page_id, at)`, `at` their newest: of every tracked project, or with
@@ -42,29 +45,22 @@ export interface SeenRequests {
   readonly refs?: readonly string[];
 }
 
-interface ShownRequests {
-  updateRequests?: KnowledgePageUpdateRequest[];
-  moreUpdateRequests?: true;
-}
-
 /** The name of a request in a review token: 8 bytes of its id's hash, `REQUEST_REF` characters of base64url. */
 function requestRef(id: string): string {
   return createHash("sha256").update(id).digest().subarray(0, 8).toString("base64url");
 }
 
-/** What a page record says of its requests, from `PENDING_REQUESTS_SQL`. */
-export function shownRequests(pendingJson: string): ShownRequests {
+/** The requests of `PENDING_REQUESTS_SQL`. */
+export function shownRequests(pendingJson: string): KnowledgePageUpdateRequest[] {
   const pending = JSON.parse(pendingJson) as Array<[id: string, requestedAt: string]>;
-  if (pending.length === 0) return {};
-  return {
-    updateRequests: pending.slice(0, REQUESTS_SHOWN).map(([id, requestedAt]) => ({ id, requestedAt })),
-    ...(pending.length > REQUESTS_SHOWN ? { moreUpdateRequests: true } : {}),
-  };
+  return pending.map(([id, requestedAt]) => ({ id, requestedAt }));
 }
 
 /** The shown requests as a review token carries them. */
 export function shownRequestRefs(pendingJson: string): string {
-  return (shownRequests(pendingJson).updateRequests ?? []).map(({ id }) => requestRef(id)).join("");
+  return shownRequests(pendingJson)
+    .map(({ id }) => requestRef(id))
+    .join("");
 }
 
 /** What `shownRequestRefs` wrote. */

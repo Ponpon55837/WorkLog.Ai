@@ -44,6 +44,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- A Knowledge page with update requests waiting now tells the Agent how many (`updateRequestsWaiting`) in its reads and in the receipt of a save or a mark, so the number goes down round by round. It takes the place of `updateRequestedAt` there and of `moreUpdateRequests`, also over REST.
+  知識頁還有更新請求時，Agent 讀取頁面、儲存或標記的回條會給真正的筆數（`updateRequestsWaiting`），每處理一輪就看得到變少。它取代那裡的 `updateRequestedAt`，以及 `moreUpdateRequests`（REST 也是）。
 - Finalize answers faster when next steps and outstanding items name very many issue numbers: the numbers are compared in one pass instead of every pair. / 下一步與未結項寫了大量 issue 編號時，finalize 回覆更快：編號改成一次掃過，不再逐對比較。
 - How to page an answer is now stated once, in the operation index, and says that the same query is sent again with the cursor; 13 operation contracts repeated it without saying so.
 - `work_get_file_history` leads to the earlier records of a renamed file (#572): `renamedFrom` with one certain source also carries a `cursor`; sent with that previous path, it returns the Sessions before the rename first, however often the old name was used for another file since. Two sources, or renames chained in one Session, get none, and nothing is guessed where no rename was recorded. An answer about several very long paths now shortens the path labels (`pathTruncated`, `resolvedTruncated`) and counts Knowledge in `knowledgeOmitted` rather than pass its size limit.
