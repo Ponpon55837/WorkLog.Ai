@@ -813,6 +813,7 @@ async function measureTier(tier) {
       tier,
       directory: join(root, tier),
       repositoryRoot,
+      voidEvents: tier === "S" ? 1_000 : 10_000,
       log: (message) => console.log(`  ${message}`),
     });
     store = generated.store;

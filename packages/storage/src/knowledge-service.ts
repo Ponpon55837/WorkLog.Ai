@@ -63,6 +63,7 @@ import {
   readHistoryCursorPage,
 } from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
+import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import type { ReadScope } from "./read-scope.js";
@@ -1103,9 +1104,8 @@ export class KnowledgeService {
         (
           this.db
             .prepare(
-              `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-               WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
-                 AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}`,
+              `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_conventions", "k")}
+               WHERE k.project_id = ? AND ${CONFIRMED_CONVENTION_SQL("k.")} AND NOT ${IN_DOUBT_SQL("k")}`,
             )
             .get(project.id) as { total: number }
         ).total;
@@ -1239,9 +1239,8 @@ export class KnowledgeService {
   public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {
     const items = prepared(
       this.db,
-      `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
-           AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}
+      `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_conventions", "k")}
+         WHERE k.project_id = ? AND ${CONFIRMED_CONVENTION_SQL("k.")} AND NOT ${IN_DOUBT_SQL("k")}
          ORDER BY k.convention_confirmed_at ASC, k.id ASC LIMIT ?`,
     ).all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
     const forks = forkMarks(

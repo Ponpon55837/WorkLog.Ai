@@ -37,14 +37,8 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
-import { LENGTH_CLASS_SQL, LONG_SESSION_SQL } from "./query/session-index-sql.js";
-import {
-  LIVE_FEEDBACK_SQL,
-  SESSION_VERIFICATION_SQL,
-  STARTED_BEFORE_SQL,
-  effectiveStart,
-  longSessionWindows,
-} from "./query/validity.js";
+import { LIVE_BY_COMPLETION, overlapWalks } from "./query/overlap-walks.js";
+import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -70,7 +64,6 @@ export interface TimelineRows {
 const KNOWLEDGE_EXISTS_SQL = (id: string) =>
   `SELECT 1 FROM ${throughIndex("sqlite_autoindex_knowledge_1", "existing")} WHERE existing.id = ${id}`;
 /** A project's live Sessions by completion, through the index every timeline read of them names. */
-const LIVE_BY_COMPLETION = "idx_sessions_project_voided_completed" as const;
 const SESSIONS_BY_COMPLETION = throughIndex(LIVE_BY_COMPLETION, "s");
 
 /** Which list a stream row comes from. */
@@ -157,37 +150,6 @@ function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
 
 const SESSION_ROW_SQL = `SELECT 's' AS source, ${SOURCE_RANK.s} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
                 ${SESSION_VERIFICATION_SQL("s")} AS verification`;
-
-/**
- * The Sessions that overlap the period `[start, end)`, those that completed from `start` on and started before `end`,
- * as index walks. With `E = end`, `T` one day and `K` the top length class, that set is
- *
- *   { start <= c < E + T, s < E }  ∪  U(k = 0..K) { class k, E + T <= c < E + 2^(k+1) T, s < E },  class K unbounded,
- *
- * so the first walk reads every Session up to `E + T` and the others the long Sessions of one class each
- * (`longSessionWindows`): the work is bounded by the range, the day after it, each class's completions within twice its
- * longest length after the end, and the Sessions of `2^K` days or more completed later, not by all history since the
- * range. The walks are disjoint. `key` and `after` are the keyset key and cursor each walk's bounds are written on.
- */
-function overlapWalks(
-  key: readonly [KeyColumnSql, ...KeyColumnSql[]],
-  { start, end }: { start: string; end: string },
-  after: readonly CursorValue[] | undefined,
-) {
-  const windows = longSessionWindows(end);
-  return [
-    {
-      index: LIVE_BY_COMPLETION,
-      where: "s.voided_at IS NULL",
-      bounds: keyBoundsSql(key, { from: start, before: windows[0]?.from }, after),
-    },
-    ...windows.map(({ lengthClass, from, before }) => ({
-      index: "idx_sessions_long_completed" as const,
-      where: `${LENGTH_CLASS_SQL("s.")} = ${lengthClass} AND ${LONG_SESSION_SQL("s.")}`,
-      bounds: keyBoundsSql(key, { from, before }, after),
-    })),
-  ];
-}
 
 /**
  * One project's Sessions of the range, in key order: each walk is in key order through its index, so SQLite merges them

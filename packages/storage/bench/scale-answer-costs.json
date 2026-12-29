@@ -1714,19 +1714,15 @@
       },
       {
         "statement": "Sessions updated in the period but finished later or before",
-        "match": ["s.updated_at >= ?", "s.updated_at < ?", "LIMIT ?"],
+        "match": ["INDEXED BY idx_sessions_updated_later"],
         "perRow": [
           {
             "fact": "projects",
-            "steps": 15
-          },
-          {
-            "fact": "earlierSessions",
-            "steps": 9
+            "steps": 13
           }
         ],
-        "fixedSteps": 24,
-        "reason": "The Sessions finished before the period are read for one updated in it: 9 steps each, for no index holds the time of an update. The report lists none here. An index would be a migration, and is listed as such in the exit report of phase 3."
+        "fixedSteps": 27,
+        "reason": "A seek per project in the index of the Sessions changed after they were finished, which holds those few alone: the report lists none here."
       },
       {
         "statement": "Sessions of the period still in progress",
@@ -1746,19 +1742,19 @@
       },
       {
         "statement": "Sessions started in the period and finished later",
-        "match": ["s.started_at >= ?", "s.started_at < ?", "LIMIT ?"],
+        "match": ["UNION ALL", "s.started_at >= ?"],
         "perRow": [
           {
             "fact": "projects",
-            "steps": 16
+            "steps": 99
           },
           {
-            "fact": "laterSessions",
-            "steps": 7
+            "fact": "dayAfter",
+            "steps": 5
           }
         ],
-        "fixedSteps": 22,
-        "reason": "The Sessions finished after the period are read for one that started in it: 7 steps each are an index row and its start. The report lists them as work the period does not count."
+        "fixedSteps": 170,
+        "reason": "The walks of the timeline (query/overlap-walks.ts): a seek per project for the day after the period and one per class of long Sessions, of which there are none. A Session that finished on that day is read to see whether it started in the period."
       },
       {
         "statement": "decisions that wait for a review",
@@ -1766,7 +1762,7 @@
         "perRow": [
           {
             "fact": "projects",
-            "steps": 11
+            "steps": 18
           },
           {
             "fact": "decisions",
@@ -1774,24 +1770,16 @@
             "counted": "rows"
           },
           {
-            "fact": "earlierDecisions",
-            "steps": 25
-          },
-          {
-            "fact": "laterDecisions",
-            "steps": 27
-          },
-          {
             "fact": "listedDecisions",
-            "steps": 21
+            "steps": 23
           },
           {
             "fact": "pushedOutDecisions",
-            "steps": 11
+            "steps": 10
           }
         ],
-        "fixedSteps": 43,
-        "reason": "The report lists the newest 20 decisions of the period that wait and says how many there are: 71 steps each are its row, its Session's and its place in the order; 25 or 27 one of an earlier or later Session, which is left out; 21 a listed one, 11 one that is pushed out of the full list by a newer one."
+        "fixedSteps": 42,
+        "reason": "The report lists the newest 20 decisions of the period that wait and says how many there are. A seek per project in the list of the live Sessions with such a decision (open_sessions) reads those of the period alone: 71 steps each are the Session's entry there, the decision's row, the Session's and its place in the order; 23 a listed one, 10 one that is pushed out of the full list by a newer one."
       }
     ]
   },
@@ -2586,16 +2574,16 @@
       },
       {
         "statement": "Sessions of the open items",
-        "match": ["'[]' AS files FROM (SELECT DISTINCT i.project_id, i.source_session_id"],
+        "match": ["'[]' AS files FROM"],
         "perRow": [
           {
             "fact": "pendingSources",
-            "steps": 30,
+            "steps": 14,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 42,
-        "reason": "A row per Session with a pending item, whose title and summary the items are compared by: 30 steps are its seek and its columns."
+        "fixedSteps": 34,
+        "reason": "A row per live Session with a pending item, whose title and summary the items are compared by: 14 steps are its entry in the list of them (open_sessions), its seek and its columns."
       },
       {
         "statement": "rules of the closest files",
@@ -2619,42 +2607,21 @@
         "reason": "A row per Knowledge whose path names a folder or file of the closest Sessions' files (42 steps: its seek and its columns), and a seek per such name. The files are those of at most 5 Sessions."
       },
       {
-        "statement": "exact total of the open items",
-        "match": ["SELECT COUNT(*) AS count FROM outstanding_items"],
-        "perRow": [
-          {
-            "fact": "pendingItems",
-            "steps": 19,
-            "counted": "aggregatedRows"
-          }
-        ],
-        "fixedSteps": 15,
-        "reason": "The answer shows an exact number of pending items. Each is an index row and a seek of the Session that left it, 19 steps instead of 4, for the items of a voided Session are no longer open and the item's own row does not say so."
-      },
-      {
         "statement": "open items",
         "match": ["SELECT i.id, i.source_session_id, i.position, i.text FROM (SELECT p.id"],
         "perRow": [
           {
-            "fact": "comparedItems",
+            "fact": "pendingSources",
+            "steps": 9
+          },
+          {
+            "fact": "pendingItems",
             "steps": 8,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 29,
-        "reason": "A row per pending item of the project, one a voided Session left too: each is compared with the task to find the closest, so each is read. 8 steps are the index row and its four columns."
-      },
-      {
-        "statement": "conventions",
-        "match": ["k.convention_confirmed_at IS NOT NULL", "LIMIT ?", "SELECT k.id, k.title FROM knowledge k"],
-        "perRow": [
-          {
-            "fact": "knowledge",
-            "steps": 5
-          }
-        ],
-        "fixedSteps": 18,
-        "reason": "The first conventions of the project are looked for among its active Knowledge, 5 steps each: the kind and the confirmation are read from its row."
+        "fixedSteps": 32,
+        "reason": "A row per pending item of the live Sessions of the project: each is compared with the task to find the closest, and their number is the exact total of the answer. 8 steps are the index row and its four columns, 9 the Session's entry in the list of those with a pending item (open_sessions), which leaves the voided ones out."
       },
       {
         "statement": "exact total of the open decisions",
@@ -2797,13 +2764,17 @@
         "match": ["SELECT i.id, i.source_session_id, i.position, i.text FROM"],
         "perRow": [
           {
-            "fact": "comparedItems",
+            "fact": "otherSources",
+            "steps": 9
+          },
+          {
+            "fact": "otherItems",
             "steps": 8,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 29,
-        "reason": "A row per pending item of the project, one a voided Session left too: each is compared with the Session to find the closest, so each is read. 8 steps are the index row and its four columns."
+        "fixedSteps": 36,
+        "reason": "A row per pending item of the other live Sessions of the project: each is compared with the Session to find the closest. 8 steps are the index row and its four columns, 9 the Session's entry in the list of those with a pending item (open_sessions), which leaves the voided ones out."
       }
     ]
   },
@@ -2821,16 +2792,16 @@
     "statements": [
       {
         "statement": "related pending items' Session files",
-        "match": ["FROM (SELECT DISTINCT i.project_id, i.source_session_id"],
+        "match": ["END AS files FROM"],
         "perRow": [
           {
             "fact": "otherSources",
-            "steps": 34,
+            "steps": 18,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 46,
-        "reason": "A row per other Session with a pending item, with its title, its summary and its files, which the items are compared by: 34 steps are its seek and its columns."
+        "fixedSteps": 39,
+        "reason": "A row per other live Session with a pending item, with its title, its summary and its files, which the items are compared by: 18 steps are its entry in the list of them (open_sessions), its seek and its columns."
       }
     ]
   },

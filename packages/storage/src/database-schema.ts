@@ -1,9 +1,11 @@
 import { ATTENTION_INDEXES } from "./query/attention-index-sql.js";
+import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import {
   LENGTH_CLASS_SQL,
   LONG_SESSION_SQL,
   sessionNotInProgressSql,
   verificationStateSql,
+  UPDATED_LATER_SQL,
 } from "./query/session-index-sql.js";
 
 export const DATABASE_SCHEMA = `
@@ -314,6 +316,12 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
         WHERE voided_at IS NULL AND ${sessionNotInProgressSql("")}`,
   },
+  // Partial: a statement that names it states `UPDATED_LATER_SQL`.
+  idx_sessions_updated_later: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_updated_later ON sessions(project_id, updated_at, completed_at)
+        WHERE ${UPDATED_LATER_SQL("")}`,
+  },
   idx_knowledge_pages_project_walk: {
     table: "knowledge_pages",
     sql: "CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id)",
@@ -426,6 +434,12 @@ export const NAMED_READ_INDEXES = {
   idx_knowledge_project_status_updated_walk: {
     table: "knowledge",
     sql: "CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC)",
+  },
+  // Partial: a statement that names it states `CONFIRMED_CONVENTION_SQL`.
+  idx_knowledge_conventions: {
+    table: "knowledge",
+    sql: `CREATE INDEX idx_knowledge_conventions ON knowledge(project_id, convention_confirmed_at, id)
+        WHERE ${CONFIRMED_CONVENTION_SQL("")}`,
   },
   idx_sessions_commit_sha: {
     table: "sessions",
@@ -629,6 +643,11 @@ export const NAMED_READ_INDEXES = {
   idx_session_verification_updates_session: {
     table: "session_verification_updates",
     sql: "CREATE INDEX idx_session_verification_updates_session ON session_verification_updates(session_id, created_at DESC)",
+  },
+  // By the target: an import of 1.7 did not check that a Session's void row names that Session in `session_id` too.
+  idx_void_audit_target: {
+    table: "void_audit",
+    sql: `CREATE INDEX idx_void_audit_target ON void_audit(target_id, occurred_at) WHERE target_type = 'session'`,
   },
   idx_void_audit_session: {
     table: "void_audit",

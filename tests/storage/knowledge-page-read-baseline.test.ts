@@ -241,7 +241,7 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     const { db, duringRead, step, read, correctNow, save, sections, flagged, first, second } = setup();
     // The read has read the cited sources (stale); before its next statement another connection commits a correction
     // a millisecond later, and the clock moves on before the read finishes.
-    const token = duringRead("FROM void_audit", read, (other) => {
+    const token = duringRead("idx_void_audit_target", read, (other) => {
       step();
       correctNow(first, other);
       step();

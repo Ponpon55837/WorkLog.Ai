@@ -11,6 +11,13 @@ import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 92) {
+    db.exec(`DROP INDEX idx_sessions_updated_later;
+    DROP INDEX idx_knowledge_conventions;
+    DROP INDEX idx_void_audit_target;`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 90) {
     const { schema_version: stored } = db.prepare("PRAGMA schema_version").get() as { schema_version: number };
     db.enableDefensive(false);

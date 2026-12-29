@@ -457,16 +457,6 @@ export function recallFacts(db, { words }) {
 }
 
 /**
- * The pending items new work is compared with by their text, before the Session that left each is read: those of a voided
- * Session too, though no answer shows them.
- * @param {DatabaseSync} db
- * @param {string} projectId
- * @returns {number}
- */
-export const comparedItems = (db, projectId) =>
-  countOf(db, "SELECT COUNT(*) FROM outstanding_items WHERE project_id = ? AND status = 'pending'", projectId);
-
-/**
  * The feedback of a list of Knowledge by who gave it: a Session, live or voided, or a person; what a person withdrew; and
  * how many Knowledge have any. A contradiction of a voided Session, few in this data, counts as a contradiction.
  * @param {DatabaseSync} db

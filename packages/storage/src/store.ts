@@ -985,6 +985,7 @@ export class WorkIntelligenceStore {
       getProjectById: (projectId) => this.getProjectById(projectId),
       // Inside the report's read transaction.
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
+      listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
     });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
@@ -1133,7 +1134,7 @@ export class WorkIntelligenceStore {
       openKnowledgeCandidateRequests: (projectId) => this.knowledgeCandidates.openRequests(projectId),
       knowledgeCandidateBacklog: (projectId) => this.knowledgeCandidates.contextBacklog(projectId),
       countPendingAgentDecisions: (projectId) => this.sessionDecisions.countPending(projectId),
-      listOutstandingItems: (input) => this.outstandingItems.list(input),
+      contextPendingItems: (input) => this.outstandingItems.contextPending(input),
       listOutstandingCleanupRequests: (input) => this.outstandingCleanup.listRequests(input),
       pendingOutstandingItemsForSessions: (sessionIds) => this.outstandingItems.pendingForSessions(sessionIds),
       hasPendingOutstandingItems: (projectId, excluded) => this.outstandingItems.hasPending(projectId, excluded),

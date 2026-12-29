@@ -87,11 +87,18 @@ export function landSourceMarks(db: DatabaseSync): void {
        ${CHANGED_REVISION_SQL("sessions")} AS changed_revision
      FROM sessions WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))`,
   );
-  const eventsOf = db.prepare(
-    `SELECT target_id, action, occurred_at FROM void_audit
-     WHERE target_type = 'session' AND target_id IN (SELECT value FROM json_each(?))
-     ORDER BY occurred_at ASC, rowid ASC`,
-  );
+  // Read once for all pages: no index holds the target yet, so a read per page would pass every row for each.
+  const events = new Map<string, SourceVoidEvent[]>();
+  for (const event of db
+    .prepare(
+      `SELECT target_id, action, occurred_at FROM void_audit WHERE target_type = 'session'
+       ORDER BY occurred_at ASC, rowid ASC`,
+    )
+    .iterate() as unknown as Iterable<SourceVoidEvent & { target_id: string }>) {
+    const held = events.get(event.target_id);
+    if (held) held.push(event);
+    else events.set(event.target_id, [event]);
+  }
   const write = db.prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE id = ?");
   for (const page of pages) {
     const sections = parseStoredSections(page.sections_json);
@@ -99,10 +106,6 @@ export function landSourceMarks(db: DatabaseSync): void {
     const sources = new Map(
       (sourcesOf.all(page.project_id, cited) as unknown as ReleasedSource[]).map((source) => [source.id, source]),
     );
-    const events = new Map<string, SourceVoidEvent[]>();
-    for (const event of eventsOf.all(cited) as unknown as Array<SourceVoidEvent & { target_id: string }>) {
-      events.set(event.target_id, [...(events.get(event.target_id) ?? []), event]);
-    }
     const known = knownRevision(page.reviewed_through_revision, parseBasis(page.review_basis_json));
     const marks = sections.map((section): SectionMark => {
       const baseline = baselineOf(section, page.sourced_through);

@@ -66,7 +66,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 90 widens a CHECK that an older schema has not.
     (90, 'request-status-elsewhere', 'fixture'),
     -- Migration 91 puts triggers on tables and columns an older schema has not.
-    (91, 'deletion-record', 'fixture')`);
+    (91, 'deletion-record', 'fixture'),
+    -- Migration 92 adds indexes, which an older schema has not.
+    (92, 'answer-row-indexes', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

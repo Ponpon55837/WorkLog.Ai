@@ -23,7 +23,6 @@ import type {
   ResolveOutstandingItemsResult,
   OutstandingItemStatus,
   PolicyDecision,
-  ScanCompleteness,
   UpdateOutstandingItemStatusResult,
 } from "@work-intelligence/core";
 import {
@@ -50,7 +49,7 @@ import {
   type MemberRow,
   readAsStored,
 } from "./outstanding-item-membership.js";
-import { relatedPendingAnswer } from "./related-pending.js";
+import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
@@ -82,7 +81,25 @@ export interface OutstandingItemFocus {
   nextSteps?: readonly string[];
 }
 
+/** @internal test-only outside this file. */
 export type RelatedPendingItem = OutstandingItem & { possiblyDone?: true; possibleDuplicateOf?: number };
+
+export interface RelatedPending extends Omit<RelatedPendingAnswer, "picks"> {
+  items: RelatedPendingItem[];
+}
+
+export interface ContextPendingInput {
+  projectId?: string;
+  pageSize: number;
+  /** What the related items are compared with; without it only the newest are read. */
+  related?: OutstandingItemFocus;
+}
+
+export interface ContextPending {
+  related?: RelatedPending;
+  /** Absent when the project is not tracked. */
+  newest?: OutstandingItemListResult;
+}
 
 type OutstandingItemRow = {
   id: string;
@@ -401,6 +418,10 @@ function alreadyResolved(sessionId: string, found: AskedResolution): ResolveOuts
   };
 }
 
+const NONE_RELATED: RelatedPending = { items: [], total: 0, completeness: COMPLETE };
+
+type ItemScope = Exclude<ReturnType<OutstandingItemService["resolveScope"]>, { outcome: string }>;
+
 export class OutstandingItemService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -500,9 +521,7 @@ export class OutstandingItemService {
    * completion range or else the project's items of the status (one index range each); across projects it walks the
    * items of the status of each tracked project; with a source Session, that Session's items. O(matching items).
    */
-  private countMatching(
-    scope: Exclude<ReturnType<OutstandingItemService["resolveScope"]>, { outcome: string }>,
-  ): number {
+  private countMatching(scope: ItemScope): number {
     const countWalk = scope.sourceSessionId
       ? "idx_outstanding_items_session"
       : !scope.projectId
@@ -520,9 +539,13 @@ export class OutstandingItemService {
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
     const scope = this.resolveScope(input);
     if ("outcome" in scope) return scope;
+    return this.page(scope, input, this.countMatching(scope));
+  }
+
+  /** One page of the scope's items beside their total, which the caller has. */
+  private page(scope: ItemScope, input: ListOutstandingItemsInput, total: number): OutstandingItemListResult {
     const { params } = scope;
     const sessionsParams = sessionsParameters(scope);
-    const total = this.countMatching(scope);
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
     // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
     // every project before a rare status filled a page, so that list sorts the items of the status.
@@ -661,29 +684,41 @@ export class OutstandingItemService {
     );
   }
 
-  public relatedPending(input: OutstandingItemFocus): {
-    items: RelatedPendingItem[];
-    total: number;
-    completeness: ScanCompleteness;
-  } {
+  /**
+   * The pending items a context shows: those that match its focus, and the newest beside the exact total. One snapshot
+   * for both, so the total is the number of items the focus was compared with, and no item is listed that it leaves out.
+   */
+  public contextPending({ related: focus, ...page }: ContextPendingInput): ContextPending {
+    return runReadTransaction(this.db, () => {
+      const input = { ...page, status: "pending" as const, page: 1 };
+      const scope = this.resolveScope(input);
+      if ("outcome" in scope) return { related: focus && NONE_RELATED };
+      const related = focus && this.relatedOf(focus);
+      return { related, newest: this.page(scope, input, related?.pending ?? this.countMatching(scope)) };
+    });
+  }
+
+  public relatedPending(input: OutstandingItemFocus): RelatedPending {
     if (input.projectId) {
       const policy = this.dependencies.checkProjectById(input.projectId);
-      if (!policy.allowed || !policy.project) return { items: [], total: 0, completeness: COMPLETE };
+      if (!policy.allowed || !policy.project) return NONE_RELATED;
     }
-    return runReadTransaction(this.db, () => {
-      const { picks, total, completeness } = relatedPendingAnswer(this.db, input);
-      const rows = this.rowsOfItems(picks.map(({ id }) => id));
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      return {
-        items: picks.map(({ id, possiblyDone, possibleDuplicateOf }) => ({
-          ...toOutstandingItem(byId.get(id)!),
-          ...(possiblyDone ? { possiblyDone } : {}),
-          ...(possibleDuplicateOf === undefined ? {} : { possibleDuplicateOf }),
-        })),
-        total,
-        completeness,
-      };
-    });
+    return runReadTransaction(this.db, () => this.relatedOf(input));
+  }
+
+  /** Of a project the caller has checked, in the caller's snapshot. */
+  private relatedOf(focus: OutstandingItemFocus): RelatedPending {
+    const { picks, ...answer } = relatedPendingAnswer(this.db, focus);
+    const rows = this.rowsOfItems(picks.map(({ id }) => id));
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return {
+      items: picks.map(({ id, possiblyDone, possibleDuplicateOf }) => ({
+        ...toOutstandingItem(byId.get(id)!),
+        ...(possiblyDone ? { possiblyDone } : {}),
+        ...(possibleDuplicateOf === undefined ? {} : { possibleDuplicateOf }),
+      })),
+      ...answer,
+    };
   }
 
   /** Every project the items are in takes the write, or the answer of the first that does not. */

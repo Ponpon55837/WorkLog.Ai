@@ -61,7 +61,9 @@ function world69(): DatabaseSync {
     -- Migration 90 widens a CHECK that an older schema has not.
     (90, 'request-status-elsewhere', 'fixture'),
     -- Migration 91 puts triggers on tables and columns an older schema has not.
-    (91, 'deletion-record', 'fixture')`);
+    (91, 'deletion-record', 'fixture'),
+    -- Migration 92 adds indexes, which an older schema has not.
+    (92, 'answer-row-indexes', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

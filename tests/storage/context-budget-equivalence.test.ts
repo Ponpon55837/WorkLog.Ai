@@ -255,10 +255,13 @@ describe("getContext (task) projection under a byte budget", () => {
     const { databasePath, read } = setup(1);
     const base = read(databasePath);
     const branch = read(databasePath, (store) => {
-      const service = (store as unknown as { outstandingItems: { list: (input: { pageSize: number }) => unknown } })
-        .outstandingItems;
-      const list = service.list.bind(service);
-      vi.spyOn(service, "list").mockImplementation((input) => list({ ...input, pageSize: input.pageSize - 1 }));
+      const service = (
+        store as unknown as { outstandingItems: { contextPending: (input: { pageSize: number }) => unknown } }
+      ).outstandingItems;
+      const contextPending = service.contextPending.bind(service);
+      vi.spyOn(service, "contextPending").mockImplementation((input) =>
+        contextPending({ ...input, pageSize: input.pageSize - 1 }),
+      );
     });
     expect([shownIn(base, "o"), shownIn(branch, "o")]).toEqual([5, 4]);
     expect(Object.values(base.popped!).every((count) => count === 0)).toBe(true);

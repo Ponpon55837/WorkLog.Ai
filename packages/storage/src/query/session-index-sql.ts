@@ -54,3 +54,12 @@ export function LENGTH_CLASS_SQL(row: string): string {
   );
   return `CASE ${below.join(" ")} ELSE ${TOP_LENGTH_CLASS} END`;
 }
+
+/**
+ * A live Session changed after its completion, and more than a minute after it was recorded (the Web's "更新於" rule),
+ * which few are; `row` qualifies its columns.
+ */
+export function UPDATED_LATER_SQL(row: string): string {
+  return `${row}voided_at IS NULL AND ${row}updated_at > ${row}completed_at
+          AND ${row}updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', ${row}created_at, '+60 seconds')`;
+}

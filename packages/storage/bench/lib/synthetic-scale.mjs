@@ -209,6 +209,38 @@ export function addHashHolders(store, database) {
 }
 
 /**
+ * The history of the voided Sessions, each voided and restored in turns and voided last: `total` events between them.
+ * @param {DatabaseSync} database
+ * @param {number} total
+ */
+function addVoidHistory(database, total) {
+  const voided = database.prepare("SELECT id, project_id FROM sessions WHERE voided_at IS NOT NULL ORDER BY id").all();
+  const addEvent = copier(database, "void_audit", {
+    id: "",
+    target_type: "session",
+    target_id: "",
+    session_id: "",
+    project_id: "",
+    action: "voided",
+    reason: "synthetic",
+    occurred_at: "",
+  });
+  const rounds = Math.ceil(total / voided.length);
+  for (let index = 0; index < total; index += 1) {
+    const { id, project_id } = voided[index % voided.length];
+    const round = Math.floor(index / voided.length);
+    addEvent({
+      id: `va-${index}`,
+      target_id: id,
+      session_id: id,
+      project_id,
+      action: (rounds - round) % 2 === 1 ? "voided" : "restored",
+      occurred_at: new Date(START_MS + SPAN_MS - (rounds - round) * 60_000).toISOString(),
+    });
+  }
+}
+
+/**
  * Gives every copied Session the list its outstanding rows are of. The generator copies the template's list and writes
  * the rows on their own, so its Sessions list an item no row stands for, which no write leaves, and an upgrade answers
  * with the missing rows (migration 73). Called on a file that will be upgraded; the scale bench reads its file at the
@@ -271,10 +303,11 @@ function addRequestsOfTwoCalendars(database, projectId, count) {
 }
 
 /**
- * @param {{ tier: string, directory: string, repositoryRoot: string, log?: (message: string) => void }} options
+ * `voidEvents`: the void history of the voided Sessions, which no read of a page's sources may pass.
+ * @param {{ tier: string, directory: string, repositoryRoot: string, voidEvents?: number, log?: (message: string) => void }} options
  * @returns {Promise<{ store: import("../../src/index.js").WorkIntelligenceStore, databasePath: string, spec: (typeof TIERS)[string], refs: ScaleRefs, stats: Record<string, number> }>}
  */
-export async function generateScaleDatabase({ tier, directory, repositoryRoot, log = () => {} }) {
+export async function generateScaleDatabase({ tier, directory, repositoryRoot, voidEvents = 0, log = () => {} }) {
   const spec = TIERS[tier];
   if (!spec) throw new Error(`Unknown tier ${tier}`);
   const { WorkIntelligenceStore } = await import(
@@ -523,6 +556,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           .run(new Date(START_MS + SPAN_MS).toISOString(), ids[index]);
       }
     });
+    addVoidHistory(database, voidEvents);
     database.exec("COMMIT");
     log(`Knowledge copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
 

@@ -238,10 +238,10 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   "Knowledge that covers the changed files": "packages/storage/src/projector/knowledge-waiting.ts#matching:5374e2c6b8",
   // The same Knowledge, each given this Session as its latest change.
   "latest change of that Knowledge": "packages/storage/src/projector/knowledge-waiting.ts#store:b398c98cba",
-  // OutstandingItemService's related pending items (#659): every pending item of the project, scored in JS.
-  "related pending items": "packages/storage/src/related-pending.ts#readItems:d8adc3b2c5",
-  // The title, summary and changed files of each source Session with pending items, read once.
-  "related pending items' Session files": "packages/storage/src/related-pending.ts#readSources:dd83e61a94",
+  // OutstandingItemService's related pending items (#659): every pending item of the live Sessions in scope, scored in JS.
+  "related pending items": "packages/storage/src/related-pending.ts#readItems:a2152771a8",
+  // The title, summary and changed files of each live source Session with pending items, read once.
+  "related pending items' Session files": "packages/storage/src/related-pending.ts#readSources:265c4ed033",
 });
 
 const COUNTERS = ["executions", "rows", "sortedRows", "aggregatedRows", "bytes", "ms", "vmSteps"];

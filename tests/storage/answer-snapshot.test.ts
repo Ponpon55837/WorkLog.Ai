@@ -172,6 +172,8 @@ const UNVARIED: Record<string, string> = {
   evidence: "no row in this world; follow-up card (report reader)",
   raw_snapshots: "no row in this world; follow-up card (report reader)",
   session_decisions: "no row in this world; follow-up card (report reader)",
+  open_sessions:
+    "no row in this world: it holds a Session with a waiting decision or pending item, of which there is none",
   session_paths: "the path index: built at the seed and never caught up here, so behind every version (#659)",
   projection_state: "the path index's bookkeeping, as at the seed",
   projection_walks: "the path index's bookkeeping, as at the seed",

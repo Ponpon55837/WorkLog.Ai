@@ -23,7 +23,6 @@ import type {
   OutstandingCleanupRequestListResult,
   OutstandingCleanupRequestQuery,
   OutstandingItem,
-  OutstandingItemListQueryResult,
   PolicyDecision,
   ProjectRecord,
   ProjectScopedItem,
@@ -56,7 +55,12 @@ import {
   type CalendarRangeIssue,
 } from "@work-intelligence/core";
 import { serverClock, sliceWholeCharacters } from "@work-intelligence/shared";
-import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
+import type {
+  ContextPending,
+  ContextPendingInput,
+  OutstandingItemFocus,
+  RelatedPending,
+} from "./outstanding-item-service.js";
 import {
   DIGEST_ITEM_LENGTH,
   DIGEST_KNOWLEDGE_LENGTH,
@@ -194,19 +198,10 @@ interface ContextRecallStoreReader {
   knowledgePageTexts(projectId?: string): KnowledgePageText[];
   knowledgePageRecords(ids: readonly string[]): ReadonlyMap<string, KnowledgePageRecord>;
   pendingKnowledgePages(projectId?: string): ReturnType<KnowledgePageList["pendingRequests"]>;
-  listOutstandingItems(input: {
-    projectId?: string;
-    status: "pending";
-    page: number;
-    pageSize: number;
-  }): OutstandingItemListQueryResult;
+  contextPendingItems(input: ContextPendingInput): ContextPending;
   pendingOutstandingItemsForSessions(sessionIds: readonly string[]): OutstandingItem[];
   hasPendingOutstandingItems(projectId: string, excludeSourceSessionId?: string): boolean;
-  relatedPendingOutstandingItems(input: OutstandingItemFocus): {
-    items: RelatedPendingItem[];
-    total: number;
-    completeness: ScanCompleteness;
-  };
+  relatedPendingOutstandingItems(input: OutstandingItemFocus): RelatedPending;
   hotspotHints(projectId: string, paths: readonly string[]): BesideRead<HintAnswer>;
   withSharedReads<T>(read: () => T): T;
 }
@@ -673,6 +668,14 @@ function recallRange(range: DateRange): CalendarRange | CalendarRangeIssue | und
   return resolveCalendarRange(range, readingZone(range.timeZone), CALENDAR_RANGE_RULES.open);
 }
 
+/** The part of a context that follows its focus; both are absent without one. */
+interface FocusedContext {
+  /** Its `outstandingItems` are empty until `pendingItems` reads what `pendingFocus` names. */
+  relevant?: RelevantContext;
+  pendingFocus?: OutstandingItemFocus;
+  completeness: Completeness;
+}
+
 export class ContextRecallService {
   /** Always true in the product; docs/experiments/task-path-replay.mjs and tests turn it off. */
   private inferTaskPaths = true;
@@ -702,12 +705,12 @@ export class ContextRecallService {
     }
 
     const projects = this.store.listTrackedProjects();
-    const { relevant, completeness } = this.getRelevantContext(focus);
+    const { relevant, pendingFocus, completeness } = this.getRelevantContext(focus);
     const recentSessions = this.store.listSessions({ limit: 12, trackedOnly: true });
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const pending = this.pendingColumn(recentSessions, pendingBySession, relevant);
+    const pending = this.pendingItems(recentSessions, pendingBySession, { relevant, pendingFocus });
     const context: ContextResult = {
       outcome: "context",
       clock: serverClock(),
@@ -911,13 +914,13 @@ export class ContextRecallService {
   }
 
   private buildContext(project: ProjectRecord, focus: ContextFocus, decision?: PolicyDecision): ContextResult {
-    const { relevant, completeness } = this.getRelevantContext(focus, project.id);
+    const { relevant, pendingFocus, completeness } = this.getRelevantContext(focus, project.id);
     const conventions = this.getConventions(project.id);
     const recentSessions = this.store.listSessions({ projectId: project.id, limit: 12, trackedOnly: true });
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const pending = this.pendingColumn(recentSessions, pendingBySession, relevant, project.id);
+    const pending = this.pendingItems(recentSessions, pendingBySession, { relevant, pendingFocus }, project.id);
     // With a focus the matching pages are listed instead, and every page is named as left out.
     const pages: KnowledgePageDigests = hasFocus(focus)
       ? { pages: [], leftOut: [] }
@@ -956,25 +959,28 @@ export class ContextRecallService {
     return fitted;
   }
 
-  /** The fixed column of one project, or of every tracked project, beside the Session summaries of the answer. */
-  private pendingColumn(
+  /**
+   * The pending items of one project, or of every tracked project: those related to the focus go into `relevant`, and
+   * the fixed column beside the Session summaries is returned. Both are of one snapshot.
+   */
+  private pendingItems(
     recentSessions: readonly WorkSessionRecord[],
     pendingByRecent: ReadonlyMap<string, OutstandingItem[]>,
-    relevant: RelevantContext | undefined,
+    { relevant, pendingFocus }: Pick<FocusedContext, "relevant" | "pendingFocus">,
     projectId?: string,
   ): PendingColumn {
     const pendingBySession = new Map([...pendingByRecent, ...((relevant && pendingByRelevant.get(relevant)) ?? [])]);
     const listed = listedItemIds([...recentSessions, ...(relevant?.sessions ?? [])], pendingBySession);
-    const result = this.store.listOutstandingItems({
+    const { related, newest } = this.store.contextPendingItems({
       projectId,
-      status: "pending",
-      page: 1,
       pageSize: PENDING_COLUMN_SIZE + listed.size,
+      ...(pendingFocus ? { related: pendingFocus } : {}),
     });
-    if (result.outcome !== "outstanding_items") return new PendingColumn([], 0);
-    const items = result.items.map((item) => this.boundOutstandingItem(item));
+    if (relevant && related) relevant.outstandingItems = this.contextOutstandingItemDigest(related);
+    if (!newest) return new PendingColumn([], 0);
+    const items = newest.items.map((item) => this.boundOutstandingItem(item));
     const candidates = projectId ? items.map(withoutProjectFields) : items;
-    return new PendingColumn(candidates, result.pageInfo.total, pendingBySession);
+    return new PendingColumn(candidates, newest.pageInfo.total, pendingBySession);
   }
 
   private deduplicateContext(context: ContextResult, focus: ContextFocus): ContextResult {
@@ -1443,10 +1449,7 @@ export class ContextRecallService {
   }
 
   /** The task-first part of the context and the completeness of the Knowledge scans behind it (first round and inferred paths). */
-  private getRelevantContext(
-    focus: ContextFocus,
-    projectId?: string,
-  ): { relevant?: RelevantContext; completeness: Completeness } {
+  private getRelevantContext(focus: ContextFocus, projectId?: string): FocusedContext {
     const task = focus.task?.trim();
     const paths = (focus.paths ?? []).map((path) => path.trim()).filter(Boolean);
     if (!task && paths.length === 0) {
@@ -1552,15 +1555,7 @@ export class ContextRecallService {
       confidence: recalled.confidence,
       knowledgeConfidence: recalled.knowledgeConfidence,
       ...(knowledgeHint ? { knowledgeHint } : {}),
-      outstandingItems: this.contextOutstandingItemDigest(
-        this.store.relatedPendingOutstandingItems({
-          projectId,
-          task,
-          paths,
-          sourceSessionIds: recalled.hits.filter((hit) => hit.type === "session").map((hit) => hit.id),
-          ...(continued?.allIds.length ? { excludeItemIds: continued.allIds } : {}),
-        }),
-      ),
+      outstandingItems: { items: [], total: 0, omitted: 0 },
       ...(continued && continued.digest.total > 0
         ? { continuedOutstandingItems: this.contextContinuedDigest(continued.digest) }
         : {}),
@@ -1593,7 +1588,17 @@ export class ContextRecallService {
       if (inferred.matches.matchedIds.size > 0) inferredKnowledgeByRelevant.set(relevant, inferred.matches);
       beside.push(...inferred.scans);
     }
-    return { relevant, completeness: combineCompleteness(recalled.completeness, [...beside, ...scans]) };
+    return {
+      relevant,
+      pendingFocus: {
+        projectId,
+        task,
+        paths,
+        sourceSessionIds: recalled.hits.filter((hit) => hit.type === "session").map((hit) => hit.id),
+        ...(continued?.allIds.length ? { excludeItemIds: continued.allIds } : {}),
+      },
+      completeness: combineCompleteness(recalled.completeness, [...beside, ...scans]),
+    };
   }
 
   /** Never changes first-round content (relevant.*); when nothing fits, the response stays exactly as it was. */
