@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
-import type { KnowledgePageRecord, ProjectDataExport, ReportListName } from "../../packages/core/src/index.js";
+import type {
+  KnowledgePageRecord,
+  KnowledgePageSection,
+  ProjectDataExport,
+  ReportListName,
+} from "../../packages/core/src/index.js";
 import { REPORT_LISTS } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "./build-projections.js";
@@ -400,6 +405,36 @@ export function shownIds(page: Pick<KnowledgePageRecord, "updateRequests"> | obj
   return "updateRequests" in page ? (page.updateRequests ?? []).map(({ id }) => id) : [];
 }
 
+/**
+ * The text and sources of the given pages. The time a section was checked at is left out: a file says an earlier one
+ * when a source still needs a check, so that the computer that takes it asks for that check too.
+ */
+export function writtenPages(on: StackComputer, ids: ReadonlySet<string>) {
+  return on
+    .all<{ id: string; sections: string }>(
+      "SELECT id, version, title, sections_json AS sections, last_author FROM knowledge_pages ORDER BY id",
+    )
+    .filter((row) => ids.has(row.id))
+    .map((row) => ({
+      ...row,
+      sections: (JSON.parse(row.sections) as KnowledgePageSection[]).map(({ heading, content, sourceSessionIds }) => ({
+        heading,
+        content,
+        sourceSessionIds,
+      })),
+    }));
+}
+
+/** What the pages say to a reader: their text, their state, and what they ask to be read again. */
+export function shownPages(on: StackComputer) {
+  return SLUGS.map((slug) => {
+    const page = on.page(slug);
+    if (!page) return undefined;
+    const { sections, version, status, newSessionCount, lateSessionCount, reviewSections } = page;
+    return { slug, sections, version, status, newSessionCount, lateSessionCount, reviewSections };
+  });
+}
+
 /** A page waits in the list, on the Web and for an Agent exactly while one of its requests has no answer. */
 export function checkRequests(on: StackComputer): void {
   const waiting = (slug: string) => {
@@ -441,10 +476,12 @@ export function checkFile(on: StackComputer): void {
     const [{ n }] = on.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`) as [{ n: number }];
     expect(file.tables[table].length, `${table} in the file`).toBe(n);
   }
-  const again = on.take(file, on.root);
-  expect(again.changed, `its own file changes ${JSON.stringify(again.additions)}${JSON.stringify(again.updates)}`).toBe(
-    false,
-  );
+  const shown = shownPages(on);
+  const { additions, updates } = on.take(file, on.root);
+  // The review progress of a page, a number of this computer alone, may move past Sessions that need no review.
+  const changed = Object.entries(updates).filter(([table, count]) => count > 0 && table !== "knowledge_pages");
+  expect(Object.values(additions).some(Boolean) || changed.length > 0, "its own file changes rows").toBe(false);
+  expect(shownPages(on), "its own file changes what a page shows").toEqual(shown);
 }
 
 export function checkDatabase(on: StackComputer): void {

@@ -22,6 +22,7 @@ import {
   STATUSES,
   type RequestRow,
   type SessionRow,
+  writtenPages,
 } from "../helpers/stack-history.js";
 
 const HISTORIES = Number(process.env.WI_STACK_HISTORIES ?? 6);
@@ -356,11 +357,7 @@ class Walk {
     const shared = new Set(b.pages().flatMap(({ id }) => (common.has(id) ? [id] : [])));
     const of = (on: StackComputer) => on.requests().filter((row) => shared.has(row.page_id));
     expect(of(a)).toEqual(of(b));
-    const written = (on: StackComputer) =>
-      on
-        .all<{ id: string }>("SELECT id, version, title, sections_json, last_author FROM knowledge_pages ORDER BY id")
-        .filter((row) => shared.has(row.id));
-    if (!this.deleted) expect(written(a)).toEqual(written(b));
+    if (!this.deleted) expect(writtenPages(a, shared)).toEqual(writtenPages(b, shared));
     if (!this.deleted) expect(sharedFacts(a)).toEqual(sharedFacts(b));
     for (const on of this.computers) {
       checkRequests(on);
