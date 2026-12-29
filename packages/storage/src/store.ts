@@ -877,7 +877,7 @@ export class AgentStore {
   private readonly schemaWriteGate: SchemaWriteGate;
   protected readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
-  private readonly sessions: SessionRepository;
+  protected readonly sessions: SessionRepository;
   private readonly sessionRecords: SessionRecordService;
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
@@ -895,13 +895,12 @@ export class AgentStore {
   private readonly knowledgeSearch: KnowledgeSearchService;
   private readonly graphBuilder: GraphBuilder;
   private readonly handoffImportService = new HandoffImportService();
-  private readonly reportReader: ReportReadService;
-  private readonly reportLists: ReportListReader;
-  private readonly reportSynthesis: ReportSynthesisService;
+  protected readonly reportReader: ReportReadService;
+  protected readonly reportSynthesis: ReportSynthesisService;
   private readonly metadataBackfillService: MetadataBackfillService;
   private readonly contextRecallService: ContextRecallService;
   private readonly searchIndex: SearchRepository;
-  private readonly hotspots: HotspotRepository;
+  protected readonly hotspots: HotspotRepository;
   private readonly fileHistory: FileHistoryService;
   private readonly timelines: TimelineRepository;
   private readonly activity: ActivityRepository;
@@ -915,7 +914,7 @@ export class AgentStore {
   private readonly threadTotals: DataRevisionCache<number>;
   private readonly policyGate: ProjectPolicyGate;
   public readonly insightProvider: InsightProvider;
-  private readonly readOnly: boolean;
+  protected readonly readOnly: boolean;
   private stopSweep: (() => void) | undefined;
 
   public constructor(
@@ -1025,7 +1024,6 @@ export class AgentStore {
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
       listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
     });
-    this.reportLists = new ReportListReader(this.db, this.sessions);
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -1717,35 +1715,6 @@ export class AgentStore {
     };
   }
 
-  public getReportPresentation(summaryId: string): ReportPresentation {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).get(summaryId);
-  }
-
-  public listReportPresentationHistory(input: {
-    summaryId: string;
-    cursor?: string;
-    limit?: number;
-  }): ReportPresentationHistoryResult {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).history(input);
-  }
-
-  public exportReportPresentation(input: {
-    summaryId: string;
-    revision: number;
-    locale: "zh-TW" | "en-US";
-    sources?: "count" | "list";
-  }): ReportPresentationExport {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).export(input);
-  }
-
-  public updateReportPresentation(input: {
-    summaryId: string;
-    expectedRevision: number;
-    state: ReportPresentationState;
-  }): ReportPresentation {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).update(input);
-  }
-
   public getRelatedWork(sessionId: string): RelatedWorkResult {
     return new RelatedWorkService(this.db, { readOnly: this.readOnly }).get(sessionId);
   }
@@ -1798,44 +1767,7 @@ export class AgentStore {
     return this.readReport(options).report;
   }
 
-  /**
-   * The report as the Web reads it: its numbers cover the period, and its lists go on with `getReportList`.
-   * `knowledgeCounts`: also what the period did to Knowledge; only a reader that shows it pays for it.
-   */
-  public getReportPage({
-    knowledgeCounts,
-    ...options
-  }: ReportReadOptions & { knowledgeCounts?: boolean }): ReportPageResult {
-    this.hotspots.catchUp(this.readOnly);
-    return runReadTransaction(this.db, () => {
-      const { report, range, ...read } = this.readReport({ ...options, rows: "page" });
-      if (report.outcome !== "report") return report;
-      const scope = { range: range!, projectId: report.project?.id };
-      const page = this.reportLists.page(report, scope, read);
-      return knowledgeCounts
-        ? { ...page, knowledge: this.reportReader.knowledgeCounts(scope.range, scope.projectId) }
-        : page;
-    });
-  }
-
-  /** The rows of one list of a report after `cursor`, or its first ones with their total. */
-  public getReportList<Name extends ReportListName>(
-    list: Name,
-    options: Omit<ReportReadOptions, "language" | "rows"> & { cursor?: string },
-  ): ReportListResult<Name> {
-    return runReadTransaction(this.db, () => {
-      const scope = this.reportReader.reportScope(options);
-      if ("outcome" in scope) return scope;
-      const { cursor, evidenceKind, evidenceQuery } = options;
-      return this.reportLists.list(
-        list,
-        { range: scope.range, projectId: scope.project?.id },
-        { cursor, evidenceKind, evidenceQuery },
-      );
-    });
-  }
-
-  private readReport(
+  protected readReport(
     options: ReportReadOptions,
   ): ReturnType<ReportReadService["readReport"]> & { hotspots?: readonly Hotspot[] } {
     return runReadTransaction(this.db, () => {
@@ -4122,6 +4054,10 @@ export class AgentStore {
 /** The whole store, for the App and the CLI. */
 export class WorkIntelligenceStore extends AgentStore {
   private readonly projectDataTransfer = new ProjectDataTransferService(this.db, this.databasePath, this.backupOptions);
+  private readonly reportLists = new ReportListReader(this.db, this.sessions);
+  private readonly reportPresentations = new ReportPresentationService(this.db, (id) =>
+    this.reportSynthesis.getReportSummaryById(id),
+  );
 
   public listProjectDataCounts(): ProjectDataProjectCounts[] {
     return projectDataProjectCounts(this.db);
@@ -4147,5 +4083,71 @@ export class WorkIntelligenceStore extends AgentStore {
 
   public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
     return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
+  }
+
+  /**
+   * The report as the Web reads it: its numbers cover the period, and its lists go on with `getReportList`.
+   * `knowledgeCounts`: also what the period did to Knowledge; only a reader that shows it pays for it.
+   */
+  public getReportPage({
+    knowledgeCounts,
+    ...options
+  }: ReportReadOptions & { knowledgeCounts?: boolean }): ReportPageResult {
+    this.hotspots.catchUp(this.readOnly);
+    return runReadTransaction(this.db, () => {
+      const { report, range, ...read } = this.readReport({ ...options, rows: "page" });
+      if (report.outcome !== "report") return report;
+      const scope = { range: range!, projectId: report.project?.id };
+      const page = this.reportLists.page(report, scope, read);
+      return knowledgeCounts
+        ? { ...page, knowledge: this.reportReader.knowledgeCounts(scope.range, scope.projectId) }
+        : page;
+    });
+  }
+
+  /** The rows of one list of a report after `cursor`, or its first ones with their total. */
+  public getReportList<Name extends ReportListName>(
+    list: Name,
+    options: Omit<ReportReadOptions, "language" | "rows"> & { cursor?: string },
+  ): ReportListResult<Name> {
+    return runReadTransaction(this.db, () => {
+      const scope = this.reportReader.reportScope(options);
+      if ("outcome" in scope) return scope;
+      const { cursor, evidenceKind, evidenceQuery } = options;
+      return this.reportLists.list(
+        list,
+        { range: scope.range, projectId: scope.project?.id },
+        { cursor, evidenceKind, evidenceQuery },
+      );
+    });
+  }
+
+  public getReportPresentation(summaryId: string): ReportPresentation {
+    return this.reportPresentations.get(summaryId);
+  }
+
+  public listReportPresentationHistory(input: {
+    summaryId: string;
+    cursor?: string;
+    limit?: number;
+  }): ReportPresentationHistoryResult {
+    return this.reportPresentations.history(input);
+  }
+
+  public exportReportPresentation(input: {
+    summaryId: string;
+    revision: number;
+    locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
+  }): ReportPresentationExport {
+    return this.reportPresentations.export(input);
+  }
+
+  public updateReportPresentation(input: {
+    summaryId: string;
+    expectedRevision: number;
+    state: ReportPresentationState;
+  }): ReportPresentation {
+    return this.reportPresentations.update(input);
   }
 }
