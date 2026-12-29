@@ -62,6 +62,7 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import { DecisionOrigins } from "./project-data-decision-origins.js";
 import { applyDiagramSets, NO_DIAGRAM_SETS, DiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -100,7 +101,6 @@ import {
 } from "./project-data-item-sets.js";
 import { countFileRows, filePartsOf, maskedRowsOf, rowsBy } from "./project-data-file-versions.js";
 import { finalizeDiagramKeys } from "./finalize-drawings.js";
-import { listedOrigins } from "./session-content.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
@@ -1606,6 +1606,8 @@ interface RowRules {
   masked: boolean;
   /** The drawings the Sessions were finalized with, which are part of what they say. */
   drawings: DiagramSets;
+  /** Whether a person is asked who made a decision the Session lists. */
+  originAsked: boolean;
   /** Whether the row comes with its Session, whatever its own counts say. */
   taken: boolean;
   mergeRequest: RequestMerge;
@@ -1668,9 +1670,11 @@ function planSameContent(
   table: VersionedTable,
   current: ProjectDataRow,
   row: ProjectDataRow,
-  { strategy, followsSession, citations, addPlan }: RowRules,
+  { strategy, followsSession, citations, originAsked, addPlan }: RowRules,
 ): void {
   const next = joinedAlike(table, current, row);
+  // To join the counts is to have seen the other copy, and nobody has chosen between the makers of a decision yet.
+  if (originAsked) next[VERSION_COLUMN] = current[VERSION_COLUMN]!;
   // An item closed by leaving its list says so by both of its times, which therefore come from one copy.
   if (table === "outstanding_items" && laterTimestamp(current.updated_at, row.updated_at)) takeStatus(row, next);
   for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])]) next[column] = row[column] ?? null;
@@ -2029,6 +2033,7 @@ class ImportPlanner {
   private readonly joinedVersions = perTable(() => new Map<string, string>());
 
   private decisionSets = emptyDecisionSets();
+  private readonly origins: DecisionOrigins;
   private readonly drawings: DiagramSets;
   private diagramSets = NO_DIAGRAM_SETS;
   private itemSets = emptyItemSets();
@@ -2037,8 +2042,6 @@ class ImportPlanner {
 
   private author: string | undefined;
   private fileCorrections: ReadonlySet<string> | undefined;
-  private decisionsHere: ReadonlyMap<string, readonly ProjectDataRow[]> | undefined;
-  private decisionsInFile: ReadonlyMap<string, ProjectDataRow> | undefined;
   private writtenSessions: ReadonlyMap<string, ProjectDataRow> | undefined;
 
   /** `held` are the items of the groups this plan leaves as they are here, with their history (`importForks`). */
@@ -2055,9 +2058,15 @@ class ImportPlanner {
     this.existingIds = perTable((table) => getRows(db, table));
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
+    this.origins = new DecisionOrigins(
+      db,
+      this.file.rows,
+      this.existingRowsById.sessions,
+      (row) => this.strategy === "newer-wins" && !this.file.isMasked("session_decisions", row),
+    );
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
       partsOf: filePartsOf(input.bundle.tables),
-      decisionsOf: (sessionId) => this.decisionsAfter(sessionId),
+      originsOf: (sessionId) => this.origins.merged(sessionId),
       asImported: (row) => importedForm("session_diagrams", row).row,
     });
     this.mergeRequest = requestMerge(this.existingRowsById, this.file.rows);
@@ -2317,64 +2326,27 @@ class ImportPlanner {
     ];
   }
 
-  private localDecisions(): ReadonlyMap<string, readonly ProjectDataRow[]> {
-    this.decisionsHere ??= rowsBy(
-      this.db
-        .prepare(
-          `SELECT id, session_id, position, origin, retired_at, vv FROM session_decisions
-            WHERE session_id IN (SELECT value FROM json_each(?))`,
-        )
-        .all(JSON.stringify(this.file.rows.sessions.map(({ id }) => id))) as ProjectDataRow[],
-      "session_id",
-    );
-    return this.decisionsHere;
-  }
-
-  /** The decisions of a Session here, each made by whom the file says where its copy is newer (`verdictOf`). */
-  private decisionsAfter(sessionId: string): ProjectDataRow[] {
-    const inFile = (this.decisionsInFile ??= new Map(
-      this.file.rows.session_decisions.map((row) => [String(row.id), row]),
-    ));
-    return (this.localDecisions().get(sessionId) ?? []).map((here) => {
-      const row = inFile.get(String(here.id));
-      const taken =
-        row &&
-        this.strategy === "newer-wins" &&
-        !this.file.isMasked("session_decisions", row) &&
-        standingOf(String(row.vv), String(here.vv)) === "newer";
-      return taken ? { ...here, origin: row.origin! } : here;
-    });
-  }
-
   /**
    * Who made the decisions a Session lists is part of what it says, and each decision is merged by its own counts. Where
-   * that leaves another list than the Session has that stays or comes, the Session was changed here once more.
+   * that leaves another list than the Session has that stays or comes, the Session was changed here once more; not while
+   * a person is asked about one of them, as nothing is chosen before the answer.
    */
   private settleOrigins(): void {
-    const { rows, file, decisionSets } = this;
-    const writes = ({ disposition }: PlannedRow) => disposition === "add" || disposition === "update";
+    const { rows } = this;
+    const { place, removeIds } = this.decisionSets;
+    const sets = { place, removed: new Set(removeIds) };
     const written = rowsBy(
-      rows.session_decisions.filter(writes).map(({ row }) => row),
+      rows.session_decisions.flatMap(({ row, disposition }) =>
+        disposition === "add" || disposition === "update" ? [row] : [],
+      ),
       "session_id",
     );
-    const inFile = rowsBy(file.rows.session_decisions, "session_id");
-    const removed = new Set(decisionSets.removeIds);
     for (const { row: session, disposition } of rows.sessions) {
       const id = String(session.id);
-      const [stored, comes] = [this.stored("sessions", session), written.get(id) ?? []];
-      const local = this.localDecisions().get(id) ?? [];
-      if (!stored || !hasVersion(stored) || local.length + comes.length === 0) continue;
+      const stored = this.stored("sessions", session);
+      if (!stored || !hasVersion(stored) || this.origins.isAsked(id)) continue;
       const taken = disposition === "update";
-      const after = new Map(
-        [...local, ...comes]
-          .filter((row) => !removed.has(String(row.id)))
-          .map((row) => {
-            const place = decisionSets.place.get(String(row.id));
-            return [String(row.id), place ? { ...row, position: place.position, retired_at: place.retiredAt } : row];
-          }),
-      );
-      const expected = listedOrigins(taken ? (inFile.get(id) ?? []) : local);
-      if (JSON.stringify(listedOrigins([...after.values()])) === JSON.stringify(expected)) continue;
+      if (!this.origins.changedBy(taken ? session : stored, written.get(id) ?? [], sets, taken)) continue;
       if (taken) session.vv = this.countedHere(String(session.vv));
       else this.joinedVersions.sessions.set(id, this.countedHere(this.joinedVersions.sessions.get(id) ?? stored.vv));
     }
@@ -2508,6 +2480,7 @@ class ImportPlanner {
       corrections: () => (this.fileCorrections ??= correctionsInFile(this.validated.input.bundle.tables.work_events)),
       masked: this.file.isMasked(table, row),
       drawings: this.drawings,
+      originAsked: table === "sessions" && this.origins.isAsked(id),
       taken: this.diagramSets.taken.has(id),
       mergeRequest: this.mergeRequest,
     });

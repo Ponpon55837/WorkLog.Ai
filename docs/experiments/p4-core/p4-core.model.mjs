@@ -270,17 +270,33 @@ function added(m, file) {
 
 const blocked = (m, row) => m.gone.has("P") || (SESSION_CHILDREN.has(row.t) && m.gone.has("S")) || m.gone.has(row.id);
 
-/** 決策照自己的次數先判：工作拿合併後會有的出處去比，不然這次列出來、同一檔再匯卻變成相同。 */
+/** 誰決定的還在等人回答：兩台各改各的，或升級前就不同。只有審核或指向不同的、沒列著的，工作的內容沒有不同。 */
+function decisionAsked(m, fileRows) {
+  const [file, local] = [fileRows.get("J"), m.rows.get("J")];
+  const listed = [fileRows, m.rows].every((rows) => rows.get("S")?.c.lists);
+  return listed && Boolean(file && local) && file.c.origin !== local.c.origin && !["file", "local"].includes(orderOf(file.vv, local.vv));
+}
+
+/**
+ * 決策照自己的次數先判：工作拿合併後會有的出處去比，不然這次列出來、同一檔再匯卻變成相同。等人回答的那條不比：
+ * 題目在決策上，工作只比其他的。
+ */
 function withDecision(m, fileRows) {
   const [file, local] = [fileRows.get("J"), m.rows.get("J")];
-  const taken = file && local && !sameContent(file, local) && orderOf(file.vv, local.vv) === "file";
-  return taken && !wrong("a Session is compared before its decisions") ? new Map(m.rows).set("J", file) : m.rows;
+  if (!file || !local || sameContent(file, local)) return m.rows;
+  const order = orderOf(file.vv, local.vv);
+  const open = decisionAsked(m, fileRows);
+  if (order === "local" || (order === "file" && wrong("a Session is compared before its decisions"))) return m.rows;
+  if (open && (wrong("a decision asked about is compared with its Session") || (order === "unknown" && wrong("a difference from before the upgrade is asked about twice")))) return m.rows;
+  return new Map(m.rows).set("J", file);
 }
 
 /** 工作列的判定：文字相同而且圖表組相同才是同一份內容。 */
 function sessionVerdict(w, m, file, local, fileRows) {
   const alike = sameContent(file, local);
   const setAlike = sameBeside(fileRows, withDecision(m, fileRows)) || wrong("Sessions alike in text are alike");
+  // 次數聯集就是說看過了；還有一條決策等人回答，就還沒有。
+  if (alike && setAlike && decisionAsked(m, fileRows) && !wrong("a Session of which a decision is asked about joins the counts")) return { kind: "same", row: local };
   if (!alike || setAlike) return verdict(w, m, file, local);
   const said = verdict(w, m, { ...file, c: { ...file.c, set: beside(fileRows) } }, local);
   return said.kind === "apply" ? { ...said, row: file } : said;
@@ -348,8 +364,10 @@ function settleDecision(w, m, fileRows, out) {
     out.removed.add("J");
     after.delete("J");
   }
+  // 還沒回答，內容沒有選定：回答的時候才算一次。
+  if (decisionAsked(m, fileRows) && !wrong("a decision asked about counts on its Session")) return;
   const expected = decided(out.sessionTaken ? fileRows : m.rows);
-  if (same(decided(after), expected) || wrong("a decision that stays counts nothing on its Session")) return;
+  if (same(decided(after), expected) || wrong("a decision taken in counts nothing on its Session")) return;
   out.writes.set("S", { ...session, vv: plusOne(session.vv, m.author), h: session.h | (j?.oh ?? 0n) | w.event() });
 }
 
@@ -412,11 +430,13 @@ function answer(w, m, fileRows, question, choice, now) {
     const kept = file.t === "session" ? m.rows.get(id) : undefined;
     const vv = kept?.vv ?? plusOne(answered(local, base, choice), m.author);
     m.rows.set(id, { ...chosen, c: withoutGone(m, rewritten(m, chosen.c)), at, vv, h: h | (kept?.h ?? 0n) });
-    // 出處是工作的內容：回答換了它，工作也照回答合併再加一次。工作自己還在問就只加。
-    if (same(decided(m.rows), listed) || wrong("an answered decision counts nothing on its Session")) continue;
+    // 出處是工作的內容：在兩個出處之間選了一個，不管選哪個，工作也照回答合併再加一次。工作自己還在問就只加。
+    const chose = id === "J" && listed.length > 0 && file.c.origin !== local.c.origin && !wrong("an answer that keeps who decided counts nothing on its Session");
+    if ((same(decided(m.rows), listed) && !chose) || wrong("an answered decision counts nothing on its Session")) continue;
     const [session, theirs] = [m.rows.get("S"), fileRows.get("S")];
-    const seen = theirs && orderOf(theirs.vv, session.vv) === "local" ? joined(theirs.vv, session.vv) : session.vv;
-    m.rows.set("S", { ...session, vv: plusOne(seen, m.author), h: session.h | m.rows.get("J").oh | w.event() });
+    const settled = theirs && (orderOf(theirs.vv, session.vv) === "local" || (sameContent(theirs, session) && sameSet(fileRows, m.rows)));
+    const seen = settled ? unhidden(session, joined(theirs.vv, session.vv)) : session.vv;
+    m.rows.set("S", { ...session, vv: plusOne(seen, m.author), h: session.h | (settled ? theirs.h : 0n) | m.rows.get("J").oh | w.event() });
   }
 }
 
@@ -1033,6 +1053,19 @@ function checkHeld(m) {
     if (row.held !== (row.c.own === "active" && aliveBelow(m.rows, row.id))) fault("held is not the formula", row.id);
 }
 
+/** 沒有人回答也沒有人再改，互匯幾輪之後，次數和內容都不再變。 */
+function checkRests(world) {
+  const w = world.clone();
+  for (const m of w.machines) upgrade(w, m);
+  const here = w.machines.filter((m) => !m.gone.has("P"));
+  const round = () => {
+    for (const to of here) for (const from of here) if (to !== from) importFile(w, to, exported(from));
+    return here.map(visible).join();
+  };
+  for (let time = 0; time < 4; time += 1) round();
+  if (round() !== round()) fault("exchanges do not come to rest", here.map(({ name }) => name).join());
+}
+
 /** 答完各台相同：一直互匯並回答到沒有變更；刪掉專案的電腦不算，任一台刪掉的 Session 底下的列不算。 */
 function checkConverges(world, choice) {
   const w = world.clone();
@@ -1183,7 +1216,7 @@ const ALPHABETS = {
   "who decided": {
     depth: 5,
     starts: [...PLAIN, { old: "AB" }],
-    actions: ["J by a person", "J by the Agent", "leave J out", "reject J", "upgrade"],
+    actions: ["J by a person", "J by the Agent", "leave J out", "reject J", "edit S", "upgrade"],
     imports: ["import", "import, answer file"],
   },
   restores: { depth: 7, starts: [{}], actions: ["edit K1", "restore"], imports: ["import"] },
@@ -1215,7 +1248,10 @@ function exhaust(alphabet, depth, count, { part = 0, parts = 1 } = {}) {
         step(next, name, count);
         const reached = stateOf(next);
         if (reached !== state) {
-          if (!settled.has(reached)) for (const choice of ["local", "file"]) checkConverges(next, choice);
+          if (!settled.has(reached)) {
+            checkRests(next);
+            for (const choice of ["local", "file"]) checkConverges(next, choice);
+          }
           settled.add(reached);
           walk(next, path, reached);
         }
@@ -1270,6 +1306,7 @@ function randomHistories(from, histories, count) {
         path.push(name);
         step(w, name, count);
       }
+      checkRests(w);
       for (const choice of ["local", "file"]) checkConverges(w, choice);
     } catch (error) {
       record(count, error, path);
@@ -1353,7 +1390,12 @@ const WRONG = {
   "the first code leaves out who decided": ["who decided", 4],
   "who decided is no content of the Session": ["who decided", 4],
   "who decided is no change of the Session": ["who decided", 4],
-  "a decision that stays counts nothing on its Session": ["who decided", 5],
+  "a decision taken in counts nothing on its Session": ["who decided", 5],
+  "a decision asked about counts on its Session": ["who decided", 4],
+  "a decision asked about is compared with its Session": ["who decided", 4],
+  "an answer that keeps who decided counts nothing on its Session": ["who decided", 4],
+  "a Session of which a decision is asked about joins the counts": ["who decided", 5],
+  "a difference from before the upgrade is asked about twice": ["who decided", 5],
   "an answered decision counts nothing on its Session": ["who decided", 4],
   "every first code is compared": ["old rows", 5],
   "an answer brings the code of hidden words back": undefined,
@@ -1467,7 +1509,7 @@ const SCENES = {
   "copies apart before the upgrade are listed as of unknown order": () => {
     const w = World.start(2, { apart: true });
     const { questions } = importFile(w, TWO(w), exported(ONE(w)));
-    expect("reasons", questions.map(({ reason, ids }) => [ids[0], reason]), [["S", "unknown"], ["K1", "unknown"], ["E", "unknown"], ["J", "unknown"]]);
+    expect("reasons", questions.map(({ reason, ids }) => [ids[0], reason]), [["K1", "unknown"], ["E", "unknown"], ["J", "unknown"]]);
   },
   "an older version's file that went back to an earlier content is listed": () => {
     const count = tally();
@@ -1639,9 +1681,14 @@ const SCENES = {
       expect("told", [count.questions > 0, ONE(w).rows.has("J")], [true, true]);
     }
   },
-  "a decision kept beside a Session taken in is a change of the Session": () => {
-    const w = walked(["A: J by a person", "B: reject J", "B<-A: import"]);
-    expect("S", [TWO(w).rows.get("J").c.origin, covers(ONE(w).rows.get("S").vv, TWO(w).rows.get("S").vv)], ["agent", false]);
+  "a decision asked about counts nothing on the Session taken in, and its answer counts once": () => {
+    const names = ["A: J by a person", "A: edit S", "B: reject J", "B<-A: import"];
+    const w = walked(names);
+    expect("S", [TWO(w).rows.get("J").c.origin, TWO(w).rows.get("S").vv], ["agent", ONE(w).rows.get("S").vv]);
+    for (const choice of ["local", "file"]) {
+      const after = TWO(walked([...names, `B<-A: import, answer ${choice}`])).rows.get("S").vv;
+      expect(choice, after, plusOne(ONE(w).rows.get("S").vv, TWO(w).author));
+    }
   },
     "a person's supersede of a held row archives it for good": () => {
     const w = walked(["A: supersede K1", "B: edit K1", "B<-A: import"]);

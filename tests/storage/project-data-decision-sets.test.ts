@@ -312,6 +312,16 @@ describe("decision sets on import", () => {
     expectConverged(machines, "b", "newer-wins");
   });
 
+  it("counts nothing on a Session taken in with its list, whatever left the list here", () => {
+    const machines = newerMachines([d("w0", "W0", "pending"), d("w1", "W1")], [d("m0", "M0"), d("m1", "M1")]);
+    machines.a.importProjectData(fileOf(machines, "b", "newer-wins"));
+
+    expect(layout(machines.a, machines.sessionId).map(({ id }) => id)).toEqual(["m0", "m1"]);
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w1"]);
+    const [here, there] = [machines.a, machines.b].map((store) => read(store, "SELECT vv FROM sessions"));
+    expect(here).toEqual(there);
+  });
+
   it("replaces under newer-wins when the Session row is updated, and leaves the decisions alone under merge", () => {
     const machines = newerMachines(staleLocal, rewritten);
 
@@ -700,7 +710,7 @@ describe("decision sets on import", () => {
     expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w0"]);
   });
 
-  it("tells of the Session where the sets differ in length, and still settles its rows", () => {
+  it("keeps a stale file's rows, shared ids included, when the sets differ in length", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("w0", "W0"), d("w1", "W1"), d("x2", "X2")], ["M0", "X2"], OLD);
     setDecisions(machines.b, machines, [d("m0", "M0"), d("x2", "X2")], ["M0", "X2"], OLD);
@@ -710,14 +720,14 @@ describe("decision sets on import", () => {
       [machines.a, "b"],
     ] as const) {
       const preview = target.previewProjectDataImport(fileOf(machines, from, "merge"));
-      expect(preview.conflicts.sessions).toBe(1);
-      expect(total(preview.conflicts)).toBe(1);
+      expect(total(preview.conflicts)).toBe(0);
     }
     const intoB = machines.b.importProjectData(fileOf(machines, "a", "merge"));
-    expect(intoB.changed).toBe(false);
+    expect(intoB.changed).toBe(true);
     const intoA = machines.a.importProjectData(fileOf(machines, "b", "merge"));
     expect(intoA.replacedLocal).toEqual({ session_decisions: 2 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(retiredIds(machines.b, machines.sessionId));
     expectConverged(machines, "a");
   });
 

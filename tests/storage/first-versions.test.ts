@@ -12,7 +12,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { hideSessionCopies, redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { drawnByPlace } from "../../packages/storage/src/finalize-drawings.js";
-import { sessionParts, storedSessionParts } from "../../packages/storage/src/session-content.js";
+import { listedOrigins, sessionParts, storedSessionParts } from "../../packages/storage/src/session-content.js";
 import { firstVersion } from "../../packages/storage/src/first-versions.js";
 import { verdictOf } from "../../packages/storage/src/project-data-row-verdict.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -285,7 +285,7 @@ describe("what the first count is made from", () => {
         VERSIONED_TABLES.map((table) => [
           table,
           (db.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as ProjectDataRow[]).map((row) =>
-            firstVersion(table, row, table === "sessions" ? storedSessionParts(db, String(row.id)) : undefined),
+            firstVersion(table, row, table === "sessions" ? storedSessionParts(db, String(row.id), row) : undefined),
           ),
         ]),
       );
@@ -475,15 +475,15 @@ describe("the first count of a row", () => {
     ).toBe(code());
   });
 
-  it("is another where another made a decision it lists, and not for one it lists no more", () => {
-    const made = (origin: string, retiredAt: string | null = null) =>
-      firstVersion(
-        "sessions",
-        SESSION,
-        sessionParts(drawnByPlace("key", []), [{ position: 0, origin, retired_at: retiredAt }]),
-      );
+  it("is another where another made a decision it lists, and not for a row its summary does not list", () => {
+    const made = (origin: string, { position = 0, retiredAt = null as string | null } = {}) => {
+      const lists = { ...SESSION, work_summary_json: JSON.stringify({ decisions: ["Keep it dry."] }) };
+      const origins = listedOrigins(lists, [{ position, origin, retired_at: retiredAt }]);
+      return firstVersion("sessions", SESSION, sessionParts(drawnByPlace("key", []), origins));
+    };
     expect(new Set([code(), made("agent"), made("user")]).size).toBe(3);
-    expect(made("user", "2026-01-01T00:00:00.000Z")).toBe(code());
+    expect(made("user", { retiredAt: "2026-01-01T00:00:00.000Z" })).toBe(code());
+    expect(made("user", { position: 1 })).toBe(code());
   });
 
   it("is that of the pair, whatever ID each computer gave the link", () => {

@@ -29,7 +29,10 @@ function readContent(db: DatabaseSync, sessionId: string) {
     .prepare(`SELECT ${CONTENT_COLUMNS.join(", ")}, content_updated_at, updated_at, vv FROM sessions WHERE id = ?`)
     .get(sessionId) as ProjectDataRow | undefined;
   if (!row) return undefined;
-  const said = JSON.stringify([...CONTENT_COLUMNS.map((column) => row[column]), storedSessionParts(db, sessionId)]);
+  const said = JSON.stringify([
+    ...CONTENT_COLUMNS.map((column) => row[column]),
+    storedSessionParts(db, sessionId, row),
+  ]);
   return { said, vv: String(row.vv), rank: versionRank("sessions", row)! };
 }
 

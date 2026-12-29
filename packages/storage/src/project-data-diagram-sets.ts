@@ -38,8 +38,8 @@ export class DiagramSets {
     private readonly rules: {
       /** What a Session of the file says beside its columns (`sessionParts`). */
       partsOf: (session: ProjectDataRow) => string;
-      /** The decisions a Session here has once those of the file are merged with them. */
-      decisionsOf: (sessionId: string) => readonly ProjectDataRow[];
+      /** Who made each decision a Session here lists once those of the file are merged with them. */
+      originsOf: (sessionId: string) => readonly unknown[];
       /** A local drawing as an import would store it. */
       asImported: (row: ProjectDataRow) => ProjectDataRow;
     },
@@ -75,7 +75,7 @@ export class DiagramSets {
       const theirs = this.rules.partsOf(session);
       const drawings = this.here.has(sessionId) ? this.storedDrawings(sessionId) : [];
       const says = (rows: readonly ProjectDataRow[]) =>
-        sessionParts(drawnByPlace(String(session.idempotency_key), rows), this.rules.decisionsOf(sessionId));
+        sessionParts(drawnByPlace(String(session.idempotency_key), rows), this.rules.originsOf(sessionId));
       answer = theirs === says(drawings) || theirs === says(drawings.map(this.rules.asImported));
       this.answers.set(sessionId, answer);
     }
