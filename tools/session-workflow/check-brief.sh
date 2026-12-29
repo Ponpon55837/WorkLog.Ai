@@ -211,7 +211,7 @@ for k in "第一性原理" "疊床架屋" "數學式.*演算法.*一般程式碼
   grep -qE "$k" "$f" || { echo "缺（原則全文）：任務書本文要有「$k」；附上 redesign/principles-block.md"; fail=1; }; done
 # v23（12-26 使用者：「不過你這畫面跟新版介面風格是不是有落差阿」）：會畫畫面的任務（原型也算）要從新版介面開。
 # 判斷：任務書提到截圖且基準不含新版介面的提交，就擋；真的不看風格要寫明「畫面基準：不適用（原因）」。
-UI=3a9ea585ed088b613574f871d44f6ce516bb0d00; ub=$(grep -oE '^(畫面)?基準：[0-9a-f]{40}' "$f" | tail -1 | grep -oE '[0-9a-f]{40}')
+S0=${S0:-$(cd "$(dirname "$0")" && pwd)}; UI=3a9ea585ed088b613574f871d44f6ce516bb0d00; ub=$(grep -oE '^(畫面)?基準：[0-9a-f]{40}' "$f" | tail -1 | grep -oE '[0-9a-f]{40}')
 if grep -qE '截圖|螢幕畫面' "$f" && ! grep -qE '^畫面基準：不適用（.+）' "$f"; then
   git -C "$S0/w-ui" merge-base --is-ancestor $UI "${ub:-0}" 2>/dev/null || { echo "擋（畫面基準）：任務會產生畫面，基準要包含新版介面 ${UI:0:9}，或另寫「畫面基準：<SHA>」"; fail=1; }; fi
 # v29（12-27，第二階段預跑：storage 全套在 Node 24 有 4 個紅，開發時只跑 Node 26 沒人看到，CI 的 storage 腿會擋合併）
