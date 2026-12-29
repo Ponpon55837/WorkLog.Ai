@@ -8,7 +8,7 @@ import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 const base = mkdtempSync(join(tmpdir(), "rt-p4-"));
 const template = join(base, "template.sqlite");
 new WorkIntelligenceStore(template).close();
-let made = 0;
+const opened: WorkIntelligenceStore[] = [];
 export interface Pc {
   store: WorkIntelligenceStore;
   db: WorkIntelligenceStore["databaseHandle"];
@@ -19,12 +19,17 @@ export interface Pc {
 export function blank(name: string): Pc {
   const root = join(base, "root");
   mkdirSync(root, { recursive: true });
-  const path = join(base, `${(made += 1)}-${name}.sqlite`);
+  const path = join(base, `${opened.length}-${name}.sqlite`);
   copyFileSync(template, path);
   const store = new WorkIntelligenceStore(path);
+  opened.push(store);
   return { store, db: store.databaseHandle, root, projectId: "" };
 }
-export const cleanup = () => rmSync(base, { recursive: true, force: true });
+/** Windows removes no open file. */
+export function cleanup(): void {
+  for (const store of opened.splice(0)) store.close();
+  rmSync(base, { recursive: true, force: true });
+}
 
 /** A computer with one Session and one requested page. */
 export function first(name: string): Pc {
