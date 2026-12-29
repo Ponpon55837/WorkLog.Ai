@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { withAgentStore } from "./helpers/agent-store.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 
 const roots: string[] = [];
@@ -112,4 +114,44 @@ test("toasts do not climb over the bar of a panel to clear a pager in it, on a l
       timeout: 2_000,
     })
     .toBe(0);
+});
+
+test("only an answer of the Agent says that candidates arrived, not another project in the filter", async ({
+  page,
+  request,
+}) => {
+  const asked = await project(request, `Toasts Asked ${Date.now()}`);
+  const other = await project(request, `Toasts Other ${Date.now()}`);
+  const created = await request.post("/api/knowledge/candidate-requests", { data: { projectRoot: asked.root } });
+  const { request: open } = (await created.json()) as { request: { id: string } };
+  const arrived = page.getByText(
+    tt("knowledge.theAgentSubmittedKnowledgeCandidatesForPleaseReview", { project: asked.name }),
+  );
+  const requests = page.waitForResponse(/\/api\/knowledge\/candidates\?/);
+  await page.goto(`/knowledge/decisions?project=${asked.id}`);
+  await requests;
+  const filter = filterSelect(page.locator("header"), tt("common.project"));
+  for (const id of [other.id, "", other.id, asked.id]) {
+    await filter.selectOption(id);
+    // A notice goes away by itself, so waiting for none to be left would pass after a wrong one.
+    await expect(arrived.waitFor({ timeout: 1_500 })).rejects.toThrow();
+  }
+
+  withAgentStore((store) => {
+    store.getKnowledgeCandidateContext({ projectRoot: asked.root });
+    const sent = store.submitKnowledgeCandidates({
+      requestId: open.id,
+      candidates: [
+        {
+          sourceSessionId: asked.sessionId,
+          kind: "gotcha",
+          title: "Prune in winter",
+          body: "Fictional rule.",
+          rationale: "Fictional reason.",
+        },
+      ],
+    });
+    expect(sent.outcome).toBe("knowledge_candidates_submitted");
+  });
+  await expect(arrived).toBeVisible({ timeout: 15_000 });
 });

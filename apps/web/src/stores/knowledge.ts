@@ -608,6 +608,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     candidatesCheckedNothing,
     loadMoreCandidates: candidatePages.loadMore,
     openCandidateRequests,
+    candidateProjectRoot,
     elsewhereCandidateRequests,
     candidateBacklog,
     candidateRequesting,
