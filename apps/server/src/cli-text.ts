@@ -114,7 +114,7 @@ export const CLI_TEXT = {
     "zh-TW": () => `import 選項：
   --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
-  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時，用看過另一邊的內容之後才改的那一份
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
   --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
                                     沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
@@ -122,7 +122,7 @@ export const CLI_TEXT = {
     "en-US": () => `import options:
   --project <name or id>             import only this project from the file; all by default
   --remap-root <old path>=<new path> replace a path prefix when changing computers (repeatable); the same project ID keeps the local path automatically
-  --strategy <merge|newer-wins>     merge only adds (default); newer-wins overwrites with the newer one when the same ID differs, and keeps the local one if it is newer
+  --strategy <merge|newer-wins>     merge only adds (default); newer-wins takes, where the same ID differs, the copy that was changed after taking in the other one
   --take-back <name or id>          put back a project permanently deleted here (repeatable); records deleted by themselves stay out
   --differences <newer|local|file>   which side every record takes that differs on both sides with nothing to say which came later: newer takes the one changed later and leaves records without a time;
                                     without it they are left: the local content stays and the next import lists them again. To choose one by one, use the App
@@ -317,9 +317,9 @@ The repair also updates the database, and this is not a place to update one: it 
   },
   importChanges: {
     "zh-TW": (updates: number, kept: number, renumbered: number) =>
-      `將以匯入資料更新 ${updates} 筆、保留本機較新 ${kept} 筆、知識頁版本重新編號 ${renumbered} 筆。`,
+      `將以匯入資料更新 ${updates} 筆、保留本機 ${kept} 筆、知識頁版本重新編號 ${renumbered} 筆。`,
     "en-US": (updates: number, kept: number, renumbered: number) =>
-      `${updates} will be updated from the imported data, ${kept} newer local ones kept, ${renumbered} knowledge page version(s) renumbered.`,
+      `${updates} will be updated from the imported data, ${kept} local ones kept, ${renumbered} knowledge page version(s) renumbered.`,
   },
   notCarried: {
     "zh-TW": (count: number, kinds: readonly string[]) =>
