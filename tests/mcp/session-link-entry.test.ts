@@ -69,7 +69,8 @@ describe("a pair of Sessions linked by a person and named again when the later o
     const other = await entryComputer({ tracked: false });
     await carry(c, other);
     await link(c, a, later, "related");
-    await other.finalize("c", { parentSessionId: a });
+    // Here `c` is another computer's key: the record is finished by the key a repeat of `c` is offered.
+    await other.finalize(`record:${later}`, { parentSessionId: a });
     await carry(other, c);
     await carry(c, other);
     for (const computer of [c, other]) {
