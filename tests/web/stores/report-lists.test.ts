@@ -33,9 +33,10 @@ function pageOf(url: URL) {
 function respond({ url }: StoreRequest): unknown {
   const [, list] = /^\/api\/reports\/lists\/(\w+)$/.exec(url.pathname) ?? [];
   const page = pageOf(url);
+  if ("outcome" in page) return page;
+  const { ids, ...rest } = page;
   if (url.pathname === "/api/reports") {
-    const { ids = [], completeness } = page as ReturnType<typeof pageOf> & { ids: string[] };
-    const nextCursor = "nextCursor" in completeness! ? completeness.nextCursor : undefined;
+    const { nextCursor } = rest.completeness;
     return {
       outcome: "report",
       period: "week",
@@ -49,8 +50,6 @@ function respond({ url }: StoreRequest): unknown {
   if (url.pathname === "/api/sessions")
     return { sessions: [], pageInfo: { page: 1, pageSize: 20, total: 0, pageCount: 0 } };
   if (!list) return {};
-  if ("outcome" in page) return page;
-  const { ids, ...rest } = page;
   const items =
     list === "evidence" ? rows(ids).map((session) => ({ session, evidence: [{ kind: "event" }] })) : rows(ids);
   return { outcome: "report_list", list, items, ...rest };
