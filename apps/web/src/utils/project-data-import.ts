@@ -8,6 +8,14 @@ export interface ImportBreakdownRow {
   counts: Partial<Record<ImportCountKind, number>>;
 }
 
+/** What a preview and the result of an import both say. */
+type ImportAnswer = Pick<ProjectDataImportPreview, "selectedProjects" | "conflictGroups">;
+
+interface TableCount {
+  table: ProjectDataTable;
+  count: number;
+}
+
 export const importCountKinds: readonly ImportCountKind[] = [
   "additions",
   "updates",
@@ -21,7 +29,7 @@ export function totalCount(counts: ProjectDataCounts): number {
 }
 
 /** The record types that have a count, in the canonical table order. */
-export function countedTables(counts: ProjectDataCounts): Array<{ table: ProjectDataTable; count: number }> {
+export function countedTables(counts: ProjectDataCounts): TableCount[] {
   return PROJECT_DATA_TABLES.flatMap((table) => (counts[table] ? [{ table, count: counts[table] }] : []));
 }
 
@@ -46,10 +54,24 @@ export function importBreakdown(
   return rows;
 }
 
-/** Rows deleted on this computer when they are the only reason nothing imports, else 0. */
-export function deletedOnlyConflictCount(preview: ProjectDataImportPreview): number {
-  if (preview.writesData || preview.conflictGroups.length === 0) return 0;
-  if (!preview.conflictGroups.every((group) => group.category === "deleted" || group.category === "dependency"))
-    return 0;
-  return preview.conflictGroups.reduce((total, group) => total + (group.category === "deleted" ? group.count : 0), 0);
+/** Whether rows deleted on this computer are the only reason nothing imports. */
+export function onlyDeletedStaysOut(preview: ProjectDataImportPreview): boolean {
+  if (preview.writesData || !hasDeletedRows(preview)) return false;
+  return preview.conflictGroups.every(({ category }) => category === "deleted" || category === "dependency");
+}
+
+/** Whether the conflict counts of the answer include rows deleted on this computer. */
+export function hasDeletedRows({ conflictGroups }: ImportAnswer): boolean {
+  return conflictGroups.some(({ category }) => category === "deleted");
+}
+
+/**
+ * The Sessions and Knowledge pages left out because each was deleted by itself. `null` while a project deleted here is
+ * left out too: the answer counts the rows that went with it in the same group.
+ */
+export function deletedAlone({ selectedProjects, conflictGroups }: ImportAnswer): TableCount[] | null {
+  if (selectedProjects.some(({ deletedHere }) => deletedHere)) return null;
+  return conflictGroups.flatMap(({ category, table, count }) =>
+    category === "deleted" && (table === "sessions" || table === "knowledge_pages") ? [{ table, count }] : [],
+  );
 }

@@ -2,18 +2,19 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhArchive, PhArrowsClockwise, PhTrash } from "@phosphor-icons/vue";
-import type { ProjectDataImportConflictCategory } from "@work-intelligence/core";
+import type { ProjectDataImportConflictCategory, ProjectDataImportPreview } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
-import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
+import { databaseBackupKindLabels, projectDataTableLabels, tableCountsText } from "../../utils/labels";
 import {
   countedTables,
-  deletedOnlyConflictCount,
+  hasDeletedRows,
   importBreakdown,
   importCountKinds,
+  onlyDeletedStaysOut,
   totalCount,
 } from "../../utils/project-data-import";
 import type { ImportBreakdownRow, ImportCountKind } from "../../utils/project-data-import";
@@ -33,6 +34,8 @@ import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
 import ImportHistoryDisclosure from "./ImportHistoryDisclosure.vue";
+import ImportPutBack from "./ImportPutBack.vue";
+import ImportPutBackResult from "./ImportPutBackResult.vue";
 import { useDiscardImportOnLeave } from "../../composables/useDiscardImportOnLeave";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { t } from "../../i18n";
@@ -88,6 +91,7 @@ const exportProjectId = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
 const dropzone = ref<HTMLElement | null>(null);
 const chooseButton = ref<InstanceType<typeof UiButton> | null>(null);
+const putBackPanel = ref<InstanceType<typeof ImportPutBack> | null>(null);
 const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
@@ -121,21 +125,18 @@ const previewSummary = computed(() => {
     renumbered: totalCount(preview.renumbered),
     replacedLocal: totalCount(preview.replacedLocal),
     notCarried: totalCount(preview.notCarried ?? {}),
-    notCarriedKinds: countedTables(preview.notCarried ?? {})
-      .map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`)
-      .join(t("common.listSeparator")),
+    notCarriedKinds: tableCountsText(countedTables(preview.notCarried ?? {})),
     skipped: totalCount(preview.skipped),
     conflicts: totalCount(preview.conflicts),
     breakdown: importBreakdown(preview),
   };
 });
 const conflictCategories = computed(() => new Set(importPreview.value?.conflictGroups.map((group) => group.category)));
-const deletedOnlyCount = computed(() => (importPreview.value ? deletedOnlyConflictCount(importPreview.value) : 0));
 const blockedByConflicts = computed(
   () =>
     importPreview.value?.writesData === false &&
     (previewSummary.value?.conflicts ?? 0) > 0 &&
-    deletedOnlyCount.value === 0,
+    !onlyDeletedStaysOut(importPreview.value),
 );
 const canUseNewerWins = computed(
   () => importPreview.value?.strategy === "merge" && conflictCategories.value.has("newer_content"),
@@ -200,6 +201,11 @@ const autoRemappedSnapshotCount = computed(
   () => importPreview.value?.autoRemaps.reduce((total, item) => total + item.snapshots, 0) ?? 0,
 );
 
+function projectResolution(project: ProjectDataImportPreview["selectedProjects"][number]): string {
+  if (project.resolution === "conflict" && project.deletedHere) return t("importPutBack.notImported");
+  return importProjectResolutionLabels[project.resolution];
+}
+
 function breakdownCounts(row: ImportBreakdownRow): string {
   return importCountKinds
     .filter((kind) => row.counts[kind] !== undefined)
@@ -214,7 +220,8 @@ function chooseImportFile(): void {
 async function importFile(file: File): Promise<void> {
   await loadImportFile(file);
   await nextTick();
-  const panel = previewPanel.value;
+  const putBack = putBackPanel.value?.$el;
+  const panel = putBack instanceof HTMLElement ? putBack : previewPanel.value;
   if (!panel) return;
   panel.scrollIntoView({ behavior: reduceMotion.value ? "auto" : "smooth", block: "start" });
   panel.focus({ preventScroll: true });
@@ -490,7 +497,9 @@ onBeforeUnmount(() => {
             }}</UiButton>
           </template>
         </UiFlash>
+        <ImportPutBackResult />
       </div>
+      <ImportPutBack ref="putBackPanel" />
       <div
         v-if="importPreview && previewSummary"
         ref="previewPanel"
@@ -513,7 +522,7 @@ onBeforeUnmount(() => {
             <UiBoxRow
               class="transfer-preview__project-row"
               :title="item.name"
-              :meta="`${item.sourceRootPath}${item.rootPath !== item.sourceRootPath ? ` → ${item.rootPath}` : ''} · ${importProjectResolutionLabels[item.resolution]}`"
+              :meta="`${item.sourceRootPath}${item.rootPath !== item.sourceRootPath ? ` → ${item.rootPath}` : ''} · ${projectResolution(item)}`"
             >
               <template #trailing>
                 <span class="backup-section__folder-status">
@@ -564,7 +573,7 @@ onBeforeUnmount(() => {
             data-testid="project-import-conflicts"
             :label="t('projects.conflicts')"
             :value="previewSummary.conflicts"
-            :foot="t('projects.conflictsMeaning')"
+            :foot="hasDeletedRows(importPreview) ? t('importPutBack.conflictsInclude') : t('projects.conflictsMeaning')"
           />
         </UiStatGrid>
         <UiDisclosure
@@ -669,9 +678,6 @@ onBeforeUnmount(() => {
           <UiFlash tone="accent" :title="t('projects.nothingToImport')" data-testid="project-import-nothing">{{
             t("projects.nothingToImportDetail")
           }}</UiFlash>
-          <p v-if="deletedOnlyCount > 0" data-testid="project-import-deleted-note">
-            {{ t("projects.deletedHereNote", { count: deletedOnlyCount }) }}
-          </p>
           <UiButton class="transfer-preview__action" :disabled="importLoading" @click="finishImport">{{
             t("projects.finishImport")
           }}</UiButton>

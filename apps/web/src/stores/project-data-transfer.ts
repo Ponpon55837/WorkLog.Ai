@@ -48,6 +48,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   const importRemaps = ref<ProjectPathRemap[]>([]);
   // Importing between two computers that both keep working is the common case, so newer copies win by default.
   const importStrategy = ref<ProjectDataImportStrategy>("newer-wins");
+  const importTakeBack = ref<string[]>([]);
   const importPreviewInput = ref<{ stagingId: string; options: ProjectDataStagedImportOptions } | null>(null);
   const importPreviewVisible = ref(false);
   const importPreviewRequestId = ref(0);
@@ -58,6 +59,8 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   const importError = ref("");
   const importNotice = ref("");
   const importResult = ref<ProjectDataImportResult | null>(null);
+  /** The `takeBack` that `importResult` was made with. */
+  const importResultTakeBack = ref<string[]>([]);
   const transferError = ref("");
   const importHistoryActive = ref(false);
   let uploadRequestId = 0;
@@ -87,6 +90,14 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   });
   const importProjects = computed(() => importHeader.value?.projects ?? []);
   const importPreview = computed(() => (importPreviewVisible.value ? (importPreviewQuery.data.value ?? null) : null));
+  /** From the last answer, so the choice stays on the page while its next preview is computed or has failed. */
+  const importProjectsDeletedHere = computed(() =>
+    importStagingId.value
+      ? (importPreviewQuery.data.value?.selectedProjects ?? []).filter(
+          ({ id, deletedHere }) => deletedHere || importTakeBack.value.includes(id),
+        )
+      : [],
+  );
   const importLoading = computed(() => importPreviewLoading.value || importApplying.value || importUploading.value);
 
   function setImportHistoryActive(active: boolean): void {
@@ -105,10 +116,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   }
 
   function choicesKey(): string {
-    return JSON.stringify([importProjectId.value, importStrategy.value, importRemaps.value]);
+    return JSON.stringify([importProjectId.value, importStrategy.value, importRemaps.value, importTakeBack.value]);
   }
 
-  watch([importProjectId, importStrategy], () => {
+  watch([importProjectId, importStrategy, importTakeBack], () => {
     if (!importStagingId.value || choicesKey() === previewedChoices) return;
     cancelImportPreview();
     void previewProjectDataImport();
@@ -124,7 +135,13 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       ...(importProjectId.value ? { projectId: importProjectId.value } : {}),
       ...(remap.length > 0 ? { remap } : {}),
       strategy: importStrategy.value,
+      ...(importTakeBack.value.length > 0 ? { takeBack: [...importTakeBack.value] } : {}),
     };
+  }
+
+  function choosePutBack(projectId: string, chosen: boolean): void {
+    const others = importTakeBack.value.filter((id) => id !== projectId);
+    importTakeBack.value = chosen ? [...others, projectId] : others;
   }
 
   /** Cancels the staged file on the API; a failure only means it expires on its own. */
@@ -146,6 +163,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importFileName.value = "";
     importProjectId.value = "";
     importRemaps.value = [];
+    importTakeBack.value = [];
     importResult.value = null;
     importNotice.value = "";
     importUploading.value = false;
@@ -203,7 +221,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       importHeader.value = staged.header;
       const [first, ...others] = staged.header.projects;
       if (first && others.length === 0) importProjectId.value = first.id;
-      previewedChoices = JSON.stringify([importProjectId.value, strategy, []]);
+      previewedChoices = JSON.stringify([importProjectId.value, strategy, [], []]);
       queryCache.setQueryData(queryKeys.projects.projectDataImportPreview, staged.preview);
       importPreviewVisible.value = true;
       importUploading.value = false;
@@ -312,13 +330,12 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importError.value = "";
     importNotice.value = "";
     try {
-      const result = await importProjectDataMutation.mutateAsync({
-        stagingId,
-        options: { ...currentOptions(), expectedPlanDigest: preview.planDigest },
-      });
+      const options = { ...currentOptions(), expectedPlanDigest: preview.planDigest };
+      const result = await importProjectDataMutation.mutateAsync({ stagingId, options });
       // The API removes the staged file after a successful import, so nothing is left to discard.
       resetImportFile(false);
       importResult.value = result;
+      importResultTakeBack.value = options.takeBack ?? [];
     } catch (error) {
       if (isImportPlanChanged(error)) {
         await previewProjectDataImport();
@@ -442,11 +459,16 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importProjectId,
     importRemaps,
     importStrategy,
+    importTakeBack,
+    importProjectsDeletedHere,
     importLoading,
+    importPreviewLoading,
+    importApplying,
     importPreview,
     importError,
     importNotice,
     importResult,
+    importResultTakeBack,
     importHistory,
     importHistoryError,
     setImportHistoryActive,
@@ -455,6 +477,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     refuseMultipleImportFiles,
     clearImportResult,
     discardImportFile,
+    choosePutBack,
     previewProjectDataImport,
     chooseImportProjectLocation,
     applyProjectDataImport,

@@ -108,7 +108,8 @@ describe("a file with records deleted on this computer", () => {
       conflicts: { sessions: 3 },
       conflictGroups: [deleted(3)],
     });
-    expect(html).toContain(t("projects.deletedHereNote", { count: 3 }));
+    expect(html).toContain(t("importPutBack.aloneCounted", { kinds: `${projectDataTableLabels.sessions} 3` }));
+    expect(html).toContain(t("projects.nothingToImport"));
   });
 
   it("says how many are left out beside what is written", async () => {
@@ -125,6 +126,19 @@ describe("a file with records deleted on this computer", () => {
         samples: "fictional-1",
       }),
     );
+    expect(html).toContain(t("importPutBack.conflictsInclude"));
+  });
+});
+
+describe("a file without records deleted on this computer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("says nothing about putting back", async () => {
+    const html = await renderPreview({ additions: { sessions: 2 } });
+    expect(html).not.toMatch(/import-put-back|import-deleted-alone/);
+    expect(html).toContain(t("projects.conflictsMeaning"));
   });
 });
 

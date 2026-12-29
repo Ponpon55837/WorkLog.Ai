@@ -1364,7 +1364,6 @@
     "nothingToImport": "Nothing to import",
     "nothingToImportDetail": "Nothing in the file would be written to this computer, so importing would change nothing.",
     "finishImport": "Done",
-    "deletedHereNote": "Deleted on this computer, so not imported again: {count}.",
     "additionsMeaning": "Not here yet; will be added",
     "updatesMeaning": "Imported copy is newer; will update",
     "keptLocalMeaning": "Local version kept",
@@ -2708,5 +2707,26 @@
     "decisionPromoted": "turned into knowledge",
     "decisionNote": "{by}, {state}.",
     "timeAndDuration": "{time} · {duration}"
+  },
+  "importPutBack": {
+    "title": "Projects permanently deleted on this computer",
+    "intro": "These projects are not imported unless you choose them. Tick the ones to put back; nothing is put back until you press “Confirm and import”.",
+    "list": "Projects you can put back",
+    "putBack": "Put back “{name}”",
+    "staysOut": "Not ticked, so it is not imported this time.",
+    "recordsStayOut": "Not ticked, so its records deleted on this computer are not imported this time.",
+    "willReturn": "This import puts back the whole project.",
+    "willJoin": "This import puts it back into the project already on this computer at {path}",
+    "cannotReturn": "This project is in conflict and cannot be put back this time. The reason is in the conflicts below.",
+    "waiting": "No finished preview yet.",
+    "loading": "Working out the preview again. You can import once it is ready.",
+    "failed": "The preview could not be worked out, so you cannot import now. Nothing was changed.",
+    "aloneCounted": "Records permanently deleted by themselves stay out and cannot be put back here: {kinds}.",
+    "aloneUncounted": "Any Sessions and Knowledge pages permanently deleted by themselves stay out. How many cannot be told while a project here is not put back.",
+    "conflictsInclude": "Includes records deleted on this computer and not imported",
+    "notImported": "Permanently deleted on this computer, not imported",
+    "resultReturned": "Put back: {names}.",
+    "resultStayedOut": "Not imported, because permanently deleted on this computer: {names}.",
+    "resultConflictsInclude": "The conflict count includes records deleted on this computer and not imported."
   }
 }

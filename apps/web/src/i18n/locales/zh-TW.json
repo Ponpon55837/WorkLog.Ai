@@ -1364,7 +1364,6 @@
     "nothingToImport": "沒有需要匯入的變更",
     "nothingToImportDetail": "檔案中沒有會寫入這台電腦的資料，匯入不會改變任何東西。",
     "finishImport": "完成",
-    "deletedHereNote": "有 {count} 筆資料已在這台電腦刪除，不會再匯入。",
     "additionsMeaning": "本機沒有，將新增",
     "updatesMeaning": "匯入的較新，將更新本機",
     "keptLocalMeaning": "保留本機版本",
@@ -2708,5 +2707,26 @@
     "decisionPromoted": "已轉成知識",
     "decisionNote": "{by}，{state}。",
     "timeAndDuration": "{time} · {duration}"
+  },
+  "importPutBack": {
+    "title": "在這台永久刪除過的專案",
+    "intro": "這些專案預設不會匯入。勾選要放回的專案；按下「確認並匯入」才會真的放回。",
+    "list": "可以放回的專案",
+    "putBack": "放回「{name}」",
+    "staysOut": "沒有勾選，這次不會匯入。",
+    "recordsStayOut": "沒有勾選，在這台刪除過的紀錄這次不會匯入。",
+    "willReturn": "這次匯入會放回整個專案。",
+    "willJoin": "這次匯入會放回到這台現有的專案，位置：{path}",
+    "cannotReturn": "這個專案有衝突，這次放不回來。原因列在下方的衝突裡。",
+    "waiting": "還沒有算好的預覽。",
+    "loading": "正在重新計算預覽，算好之前不能匯入。",
+    "failed": "預覽沒有算成功，現在不能匯入。資料沒有變更。",
+    "aloneCounted": "單獨永久刪除的紀錄不會回來，也不能在這裡放回：{kinds}。",
+    "aloneUncounted": "先前單獨永久刪除的 Session 和知識頁（如果有）不會一起回來。還有專案沒放回時，算不出各有幾筆。",
+    "conflictsInclude": "含在這台刪除過、沒有匯入的紀錄",
+    "notImported": "在這台永久刪除過，不會匯入",
+    "resultReturned": "已放回：{names}。",
+    "resultStayedOut": "沒有匯入，因為在這台永久刪除過：{names}。",
+    "resultConflictsInclude": "衝突的筆數含在這台刪除過、沒有匯入的紀錄。"
   }
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { ProjectDataImportPreview } from "@work-intelligence/core";
+import type { ProjectDataImportPreview, ProjectDataTable } from "@work-intelligence/core";
 import {
-  deletedOnlyConflictCount,
+  deletedAlone,
+  hasDeletedRows,
   importBreakdown,
+  onlyDeletedStaysOut,
   recordedTotal,
   totalCount,
 } from "../../../apps/web/src/utils/project-data-import.js";
@@ -54,26 +56,54 @@ describe("project data import summary", () => {
   });
 });
 
-describe("deleted-only import conflicts", () => {
-  const group = (category: "deleted" | "dependency" | "unique", count: number) => ({
-    category,
-    table: "sessions" as const,
-    reason: "r",
-    count,
-    sampleIds: [],
+describe("rows deleted on this computer", () => {
+  const group = (
+    category: "deleted" | "dependency" | "unique",
+    count: number,
+    table: ProjectDataTable = "sessions",
+  ) => ({ category, table, reason: "r", count, sampleIds: [] });
+  const project = (deletedHere?: true) => ({
+    id: "p",
+    name: "Hive",
+    sourceRootPath: "/work/hive",
+    rootPath: "/work/hive",
+    resolution: "existing" as const,
+    ...(deletedHere ? { deletedHere } : {}),
   });
 
-  it("counts deleted rows when only deleted and dependency conflicts block the import", () => {
-    expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("deleted", 2), group("dependency", 5)] }))).toBe(
-      2,
-    );
+  it("are the only reason nothing imports beside the rows that depend on them", () => {
+    expect(onlyDeletedStaysOut(preview({ conflictGroups: [group("deleted", 2), group("dependency", 5)] }))).toBe(true);
   });
 
-  it("is zero with another conflict kind, with nothing deleted, or when the import writes data", () => {
-    expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("deleted", 2), group("unique", 1)] }))).toBe(0);
-    expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("dependency", 1)] }))).toBe(0);
-    expect(deletedOnlyConflictCount(preview({ writesData: true, conflictGroups: [group("deleted", 1)] }))).toBe(0);
-    expect(deletedOnlyConflictCount(preview({}))).toBe(0);
+  it("are not the only reason with another conflict kind, with nothing deleted, or when the import writes data", () => {
+    expect(onlyDeletedStaysOut(preview({ conflictGroups: [group("deleted", 2), group("unique", 1)] }))).toBe(false);
+    expect(onlyDeletedStaysOut(preview({ conflictGroups: [group("dependency", 1)] }))).toBe(false);
+    expect(onlyDeletedStaysOut(preview({ writesData: true, conflictGroups: [group("deleted", 1)] }))).toBe(false);
+    expect(onlyDeletedStaysOut(preview({}))).toBe(false);
+  });
+
+  it("are told from the other conflicts", () => {
+    expect(hasDeletedRows(preview({ conflictGroups: [group("unique", 1), group("deleted", 2)] }))).toBe(true);
+    expect(hasDeletedRows(preview({ conflictGroups: [group("unique", 1)] }))).toBe(false);
+  });
+
+  it("counts what was deleted by itself as the API does, without the rows under it", () => {
+    const conflictGroups = [
+      group("deleted", 9, "work_events"),
+      group("deleted", 2),
+      group("deleted", 1, "knowledge_pages"),
+      group("unique", 4),
+    ];
+    expect(deletedAlone(preview({ selectedProjects: [project()], conflictGroups }))).toEqual([
+      { table: "sessions", count: 2 },
+      { table: "knowledge_pages", count: 1 },
+    ]);
+    expect(deletedAlone(preview({ selectedProjects: [project()] }))).toEqual([]);
+  });
+
+  it("does not count them while a deleted project stays out, whose rows are in the same group", () => {
+    const selectedProjects = [project(), project(true)];
+    expect(deletedAlone(preview({ selectedProjects, conflictGroups: [group("deleted", 5)] }))).toBeNull();
   });
 });
 

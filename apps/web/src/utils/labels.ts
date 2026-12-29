@@ -14,6 +14,7 @@ import type {
   WorkReportPeriod,
   WorkSummarySections,
 } from "@work-intelligence/core";
+import type { deletedAlone } from "./project-data-import";
 import {
   knowledgeKindVisual,
   knowledgeStatusVisual,
@@ -21,7 +22,7 @@ import {
   trackingStatus,
   type StatusVisual,
 } from "./status";
-import { translatedOptions, translatedRecord } from "../i18n";
+import { t, translatedOptions, translatedRecord } from "../i18n";
 
 function labelsOf<K extends string>(visuals: Record<K, StatusVisual>): Record<K, string> {
   const labels = {} as Record<K, string>;
@@ -84,6 +85,17 @@ export const projectDataTableLabels: Record<ProjectDataTable, string> = translat
   agent_review_submissions: "labels.dataTable.agentReviewSubmissions",
   agent_review_request_items: "labels.dataTable.agentReviewRequestItems",
 });
+
+/** How many rows of each record type, by name: "Session 2、知識頁 1". */
+export function tableCountsText(counts: ReadonlyArray<{ table: ProjectDataTable; count: number }>): string {
+  return counts.map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`).join(t("common.listSeparator"));
+}
+
+/** What the page says about the answer of `deletedAlone`; empty when nothing was left out. */
+export function deletedAloneText(alone: ReturnType<typeof deletedAlone>): string {
+  if (alone === null) return t("importPutBack.aloneUncounted");
+  return alone.length > 0 ? t("importPutBack.aloneCounted", { kinds: tableCountsText(alone) }) : "";
+}
 
 export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, string> = translatedRecord({
   projects: "common.project",
