@@ -13,6 +13,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- `pnpm check` and System status say when Node.js runs on a SQLite older than 3.54, where the order of search results slowly drifts as records are updated, and how to fix it (#673). Nothing is refused; only a Node.js linked to a system SQLite can show it. `GET /api/system/status` adds `sqlite.searchRankingDrifts` then.
+  Node.js 使用的 SQLite 低於 3.54 時，搜尋排序會隨記錄更新慢慢偏移；`pnpm check` 與系統狀態現在會說明影響與解法（#673）。不會擋下任何操作，只有連到系統 SQLite 的 Node.js 會遇到。這時 `GET /api/system/status` 會多回 `sqlite.searchRankingDrifts`。
 - A project export can hold any choice of projects in one file (#742; REST, CLI). `POST /api/export` takes `{ "projectIds": [...] }` in place of `scope` and `projectId`, and `pnpm db:export --project` can be repeated. An empty list is refused and never means every project. A project that no longer exists stops the export, and the message names every missing one. The Web page keeps its choice of one or all; the screen for choosing several comes later.
   專案匯出可以把選的幾個專案放進同一個檔案（#742；REST、CLI）。`POST /api/export` 改收 `{ "projectIds": [...] }`，取代 `scope` 與 `projectId`；`pnpm db:export --project` 可以重複。空清單會被拒絕，不會變成全部專案。選的專案已經不存在時停止匯出，並列出每一個找不到的專案。網頁仍是選一個或全部，勾選多個的畫面之後再加。
 - REST numbers before an export: `GET /api/export/projects` counts each project's Sessions, Knowledge and Knowledge pages; `POST /api/export/preview` adds the links that would be left out, by the project they lead to, and how many reports with hand-written changes would stay behind.

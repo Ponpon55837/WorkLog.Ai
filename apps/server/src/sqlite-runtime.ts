@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type { SqliteRuntimeStatus } from "@work-intelligence/core";
-import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-version";
+import { assessSqliteWalResetFix, searchRankingDrifts } from "@work-intelligence/shared/sqlite-version";
 
 let runningVersion: string | undefined;
 
@@ -18,7 +18,7 @@ function runningSqliteVersion(): string {
 }
 
 /**
- * The one WAL-reset verdict that `/api/health`, `/api/system/status` and `pnpm check` report. The version defaults to
+ * The one verdict on this SQLite, the WAL-reset bug and the search ranking, that `/api/health`, `/api/system/status` and `pnpm check` report. The version defaults to
  * the SQLite this process runs; doctor passes the version it already read, and tests pass an affected one.
  */
 export function getSqliteRuntimeStatus(version = runningSqliteVersion()): SqliteRuntimeStatus {
@@ -27,5 +27,6 @@ export function getSqliteRuntimeStatus(version = runningSqliteVersion()): Sqlite
     version: assessment.version,
     walResetFixed: !assessment.affected,
     ...(assessment.fixedIn ? { fixedIn: assessment.fixedIn } : {}),
+    ...(searchRankingDrifts(version) ? { searchRankingDrifts: true as const } : {}),
   };
 }

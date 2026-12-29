@@ -5545,6 +5545,8 @@ export interface SqliteRuntimeStatus {
   version: string;
   walResetFixed: boolean;
   fixedIn?: string;
+  /** Only search ranking is affected: it drifts as records are updated. Absent when it does not. */
+  searchRankingDrifts?: true;
 }
 
 export interface SystemDesktopStatus {

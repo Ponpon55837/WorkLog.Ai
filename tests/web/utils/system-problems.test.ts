@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SystemStatus } from "../../../packages/core/src/index.js";
 import { systemProblems } from "../../../apps/web/src/utils/system-health";
+import { t } from "../../../apps/web/src/i18n";
 
 const healthy = {
   database: { state: "ok", bytes: 10, schemaVersion: 1 },
@@ -35,6 +36,15 @@ describe("systemProblems", () => {
     expect(keys(reading({ database: { state: "ok", bytes: null, schemaVersion: 1 } }))).toEqual([
       "database-unreadable",
     ]);
+  });
+
+  it("names the search ranking when that is all the SQLite version affects, and adds it to a graver problem", () => {
+    const sqlite = (walResetFixed: boolean) =>
+      systemProblems(reading({ sqlite: { version: "3.53.4", walResetFixed, searchRankingDrifts: true } }));
+    const ranking = t("systemStatus.sqliteRankingBody", { version: "3.53.4" });
+    expect(sqlite(true)).toEqual([{ key: "sqlite", text: t("systemStatus.sqliteRankingTitle"), detail: ranking }]);
+    expect(sqlite(false)).toMatchObject([{ key: "sqlite", text: t("systemStatus.sqliteWalResetTitle") }]);
+    expect(sqlite(false)[0]?.detail).toContain(ranking);
   });
 
   it("excuses a missing automatic backup only on the first day", () => {
