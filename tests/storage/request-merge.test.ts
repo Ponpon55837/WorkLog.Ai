@@ -350,6 +350,26 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     bring(b, a, path, bundle, "newer-wins");
     expect(rows(b, REVIEW)).toEqual([{ status: held, completed_at: at }]);
   });
+
+  it("of two completed copies of a review both computers keep the one completed later, though it was started first", () => {
+    const { a, b } = pair(path, ["Only choice."]);
+    tick();
+    const asked = a.store.requestAgentReview({ projectRoot: a.root });
+    if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
+    shareRequests(a.db, b.db, "agent_review_requests");
+    const at = (minute: number) => new Date(Date.UTC(2030, 0, 2, 9, minute)).toISOString();
+    const complete = (m: Machine, started: string, completed: string) =>
+      m.db
+        .prepare("UPDATE agent_review_requests SET status = 'completed', started_at = ?, completed_at = ?")
+        .run(started, completed);
+    complete(a, at(1), at(4));
+    complete(b, at(2), at(3));
+    const [ofA, ofB] = [file(a), file(b)];
+
+    bring(b, a, path, ofA, "newer-wins");
+    bring(a, b, path, ofB, "newer-wins");
+    for (const m of [a, b]) expect(rows(m, REVIEW)).toEqual([{ status: "completed", completed_at: at(4) }]);
+  });
 });
 
 const TABLES_OF_A_FILE = (bundle: ProjectDataExport) =>
