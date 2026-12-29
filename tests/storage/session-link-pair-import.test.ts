@@ -70,7 +70,29 @@ function twoComputers(path: ImportPath = "bundle") {
     if (result.outcome !== "finalized") throw new Error(`Expected a saved Session, got ${result.outcome}.`);
     return result.session.id;
   };
-  return { a, b, owner, one, two, third, send, file, finalizeWithParent };
+  /** A start record that names `one` as related, on `from`; `carry` brings it to `to`, which finishes it naming a parent. */
+  const startThenFinalize = (from: Fixture, to: Fixture, carry: () => unknown, parentSessionId: string) => {
+    const work = { title: "child", summary: "Fictional.", projectRoot: owner.root };
+    const start = from.store.finalizeSession({
+      ...work,
+      idempotencyKey: "child",
+      relatedSessionIds: [parentSessionId],
+      verification: { status: "in_progress" },
+    });
+    if (start.outcome !== "finalized") throw new Error(start.outcome);
+    carry();
+    tick();
+    const { idempotencyKey } = to.store.getSessionById(start.session.id)!;
+    const done = to.store.finalizeSession({
+      ...work,
+      idempotencyKey,
+      parentSessionId,
+      verification: { status: "passed" },
+    });
+    expect(done.outcome).toBe("finalized");
+    return start.session.id;
+  };
+  return { a, b, owner, one, two, third, send, file, finalizeWithParent, startThenFinalize };
 }
 
 describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s path)", (path) => {
@@ -154,25 +176,8 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
   });
 
   it.each(["a first", "b first"])("leaves both computers with the automatic link that says more, %s", (order) => {
-    const { a, b, owner, one, send } = twoComputers(path);
-    const started = { title: "child", summary: "Fictional.", projectRoot: owner.root };
-    const start = a.store.finalizeSession({
-      ...started,
-      idempotencyKey: "child",
-      relatedSessionIds: [one],
-      verification: { status: "in_progress" },
-    });
-    if (start.outcome !== "finalized") throw new Error(start.outcome);
-    const child = start.session.id;
-    send(a, b);
-    tick();
-    const done = b.store.finalizeSession({
-      ...started,
-      idempotencyKey: b.store.getSessionById(child)!.idempotencyKey,
-      parentSessionId: one,
-      verification: { status: "passed" },
-    });
-    expect(done.outcome).toBe("finalized");
+    const { a, b, one, send, startThenFinalize } = twoComputers(path);
+    const child = startThenFinalize(a, b, () => send(a, b), one);
     const [first, second] = order === "a first" ? [a, b] : [b, a];
     if (order === "b first") {
       expect(send(b, a, "merge").conflictGroups).toContainEqual(
@@ -185,6 +190,33 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     expect(portable(a)).toMatchObject([{ relation: "continues", session_id: child, changed_at: null }]);
     expect(portable(a)).toEqual(portable(b));
     expect(send(second, first).changed).toBe(false);
+  });
+
+  // The decision says what the automatic link said, and its file has no counts: taking it is a change made here.
+  it("keeps a person's decision from an old file against what a finalize elsewhere says later", () => {
+    const { a, b, owner, one, send, file, startThenFinalize } = twoComputers(path);
+    const c = fixture();
+    const child = startThenFinalize(
+      a,
+      c,
+      () => {
+        send(a, b);
+        send(a, c);
+        c.store.updateProject(owner.id, { status: "tracked" });
+      },
+      one,
+    );
+    decide(b, child, one, "related");
+    const old = file(b);
+    for (const rows of Object.values(old.tables)) for (const row of rows) delete row.vv;
+    send(b, a, "newer-wins", old);
+    const decided = portable(a);
+    expect(decided).toEqual(portable(b));
+    expect(portable(c)).toMatchObject([{ relation: "continues", changed_at: null }]);
+
+    send(c, a);
+    send(a, c);
+    expect([portable(a), portable(c)]).toEqual([decided, decided]);
   });
 
   it("turns the row around in its place, and every reader follows", () => {

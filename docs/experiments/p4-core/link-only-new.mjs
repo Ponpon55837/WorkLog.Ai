@@ -1,5 +1,5 @@
 // 「只新增」匯入關聯，結果為什麼隨檔案的順序不同。用產品自己的 linkDisposition（先 pnpm build）。
-// 檔案都接在這台之後，也就是不列出分歧的情形。
+// 兩種世界：第二筆是看過第一筆才寫的（after）；兩筆各寫各的（apart）。
 // node docs/experiments/p4-core/link-only-new.mjs     （不到一秒）
 import { linkDisposition } from "../../../packages/storage/dist/session-link-merge.js";
 
@@ -21,31 +21,25 @@ const LINKS = ["AB", "BA"].flatMap((way) =>
   ),
 );
 const said = ({ session_id, relation, removed_at }) => `${session_id} ${relation} ${removed_at === null}`;
-const rank = ({ changed_at, created_at }) => changed_at ?? created_at;
 
-/** 一台沒有這一對的電腦，依序匯入這些檔案：留下的列，和預覽說過「較新、沒有取」的次數。 */
-function imported(files, strategy) {
-  let told = 0;
-  const kept = files.reduce((stored, file) => {
-    if (stored === undefined) return file;
-    const answer = linkDisposition(stored, file, "newer", strategy);
-    told += Number(answer === "newer");
-    return answer === "update" ? file : stored;
-  }, undefined);
-  return { kept, told };
+/** 一台沒有這一對的電腦先拿到 `first`，再匯入 `file`：留下的列，和預覽有沒有說這一筆沒有取。 */
+function imported(first, file, standing, strategy) {
+  const answer = linkDisposition(first, file, standing, strategy);
+  return { kept: answer === "update" ? file : first, told: ["newer", "both_changed"].includes(answer) };
 }
 
-for (const strategy of ["merge", "newer-wins"]) {
-  const count = { pairs: 0, differ: 0, ofOneTime: 0, neverTold: 0 };
-  for (const [i, one] of LINKS.entries())
-    for (const two of LINKS.slice(i + 1)) {
-      const [x, y] = [imported([one, two], strategy), imported([two, one], strategy)];
-      count.pairs += 1;
-      if (said(x.kept) === said(y.kept)) continue;
-      count.differ += 1;
-      count.ofOneTime += Number(rank(one) === rank(two));
-      // 兩種順序裡，後到而該贏的那一次，預覽要說「較新」。
-      count.neverTold += Number(x.told + y.told === 0);
-    }
-  console.log(strategy, JSON.stringify(count));
-}
+const WORLDS = { after: ["newer", "older"], apart: ["diverged", "diverged"] };
+for (const [world, [forward, backward]] of Object.entries(WORLDS))
+  for (const strategy of ["merge", "newer-wins"]) {
+    const count = { pairs: 0, differ: 0, neverTold: 0 };
+    for (const one of LINKS)
+      for (const two of LINKS) {
+        if (one === two) continue;
+        const [x, y] = [imported(one, two, forward, strategy), imported(two, one, backward, strategy)];
+        count.pairs += 1;
+        if (said(x.kept) === said(y.kept)) continue;
+        count.differ += 1;
+        count.neverTold += Number(!x.told && !y.told);
+      }
+    console.log(world, strategy, JSON.stringify(count));
+  }

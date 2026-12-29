@@ -17,6 +17,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
+import { sameStates, uncomparedColumns } from "../../packages/storage/src/project-data-row-verdict.js";
 import { versionChangedSql } from "../../packages/storage/src/row-versions.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -93,6 +94,16 @@ describe.each(VERSIONED_TABLES)("the count of changes to %s", (table) => {
       expect(versionOf(db, table, "row"), `${column} changed`).toEqual({ [author]: count });
     }
     expect(count).toBeGreaterThan(1);
+  });
+
+  it("counts the columns that an import compares, and no other", () => {
+    const columns = PROJECT_DATA_EXPORT_COLUMNS[table].filter((column) => !["id", "project_id", "vv"].includes(column));
+    const counted = (column: string) => versionChangedSql(table, [column]) !== "";
+    const compared = (column: string) => {
+      const [without, present] = [{ [column]: null }, { [column]: "2030-01-01T00:00:00.000Z" }];
+      return !uncomparedColumns(table).includes(column) || !sameStates(table, without, present);
+    };
+    expect(columns.filter(compared)).toEqual(columns.filter(counted));
   });
 });
 

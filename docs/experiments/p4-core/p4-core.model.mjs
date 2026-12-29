@@ -77,7 +77,7 @@ const newest = (now, ...rows) => Math.max(now, ...rows.map((row) => row.at + 1))
 function writeLocal(w, m, row, change, extra = {}) {
   const c = rewritten(m, { ...row.c, ...change });
   if (JSON.stringify(c) === JSON.stringify(row.c) && extra.src === undefined) return;
-  const next = { ...row, ...extra, c, at: newest(w.now(m), row), vv: plusOne(row.vv, m.author), h: row.h | w.event() };
+  const next = { ...row, at: newest(w.now(m), row), ...extra, c, vv: plusOne(row.vv, m.author), h: row.h | w.event() };
   m.rows.set(row.id, next);
 }
 function create(w, m, t, id, c, extra = {}) {
@@ -139,25 +139,36 @@ function settles(confirmation, d) {
 const inDoubt = (m, k) => contradictions(m, k).some((d) => !confirmations(m, k).some((e) => settles(e, d)));
 
 // ---------------------------------------------------------------- 關聯
-/** 明確 > 自動；明確取最晚；自動取最早；同時間移除贏；其餘用固定的字序。 */
-function compareLinks(x, y) {
+/** 明確 > 自動；明確取最晚；自動先比具體程度（接續 > 相關）再取最早；同時間移除贏；其餘用固定的字序。`rule` 是錯版的名字。 */
+function compareLinks(x, y, rule) {
   const set = (row) => Number(row.src === "set");
-  const inTime = x.src === "set" ? x.at - y.at : y.at - x.at;
+  const says = Number(x.c.rel === "continues") - Number(y.c.rel === "continues");
+  const auto = x.src !== "set";
+  const inTime = auto && rule !== "the latest automatic link wins" ? y.at - x.at : x.at - y.at;
   const text = (row) => `${row.c.rel} ${row.rid}`;
   return (
+    (rule === "what a link says comes before who said it" ? says : 0) ||
     set(x) - set(y) ||
+    (auto && rule !== "automatic links compare times only" ? says : 0) ||
     inTime ||
     Number(x.c.removed) - Number(y.c.removed) ||
     (text(x) < text(y) ? -1 : Number(text(x) > text(y)))
   );
 }
-const maxLink = (x, y) => (compareLinks(x, y) >= 0 ? x : y);
+const LINK_RULES = [
+  "what a link says comes before who said it",
+  "the latest automatic link wins",
+  "automatic links compare times only",
+];
+const maxLink = (x, y) => (compareLinks(x, y, LINK_RULES.find(wrong)) >= 0 ? x : y);
+/** 檢查用的正確答案，不受錯版影響。 */
+const rightLink = (x, y) => (compareLinks(x, y) >= 0 ? x : y);
 
 // ---------------------------------------------------------------- 匯入：每一列的判定
 /** @returns {{ kind: "same"|"keep"|"apply"|"list"|"max", row?: object, reason?: string }} */
 function verdict(w, m, file, local) {
   const order = orderOf(file.vv, local.vv);
-  if (sameContent(file, local)) return { kind: "same", row: mergedSame(file, local) };
+  if (sameContent(file, local)) return { kind: "same", row: mergedSame(w, m, file, local) };
   if (file.t === "link") return linkVerdict(w, m, file, local, order);
   if (order === "file") return { kind: "apply", row: file };
   if (order === "local") return { kind: "keep" };
@@ -165,9 +176,11 @@ function verdict(w, m, file, local) {
     return file.at > local.at ? { kind: "apply", row: file } : { kind: "keep" };
   return { kind: "list", reason: order };
 }
-function mergedSame(file, local) {
+function mergedSame(w, m, file, local) {
   const vv = wrong("the same content keeps its own vector") ? local.vv : joined(file.vv, local.vv);
   const kept = file.t === "link" ? maxLink(local, file) : local;
+  // 舊檔帶來的「這是人決定的」沒有向量可以合併，算這台改了一次；不算的話，之後自動建立的會被當成接在它後面。
+  if (isEmpty(file.vv) && kept.src !== local.src) return { ...kept, vv: plusOne(vv, m.author), h: local.h | w.event() };
   return { ...kept, vv, h: local.h | provable(file) };
 }
 function linkVerdict(w, m, file, local, order) {
@@ -176,7 +189,7 @@ function linkVerdict(w, m, file, local, order) {
   if (order === "file") return { kind: "apply", row: file };
   if (order === "local") return { kind: "keep" };
   const decided = file.src === "set" && local.src === "set";
-  if (order === "equal" || (order === "diverged" && decided)) return { kind: "list", reason: order };
+  if (order === "equal" || (decided && !(order === "unknown" && wrong("links of an old file compare times")))) return { kind: "list", reason: order };
   if (order === "diverged") return { kind: "max", row: { ...later, vv: joined(file.vv, local.vv), h: file.h | local.h } };
   if (later === local) return { kind: "keep", ruledByTime: true };
   return { kind: "max", row: { ...file, vv: plusOne(local.vv, m.author), h: local.h | w.event() } };
@@ -420,9 +433,13 @@ const removeLink = (w, m) => {
   const row = knows(m, LINK);
   if (row && !row.c.removed) writeLocal(w, m, row, { removed: true }, { src: "set" });
 };
-const finalizeLink = (w, m) => {
-  if (m.gone.has("S") || m.gone.has("P") || knows(m, LINK)) return;
-  create(w, m, "link", LINK, { rel: "related", removed: false }, { src: "auto", rid: `id${w.seq}` });
+/** 收工：沒有關聯就建立；自動建立的「相關」升級成「接續」，沿用原列與時間；人決定過的不動。 */
+const finalizeLink = (rel) => (w, m) => {
+  if (m.gone.has("S") || m.gone.has("P")) return;
+  const row = knows(m, LINK);
+  if (!row) create(w, m, "link", LINK, { rel, removed: false }, { src: "auto", rid: `id${w.seq}` });
+  else if (row.src === "auto" && row.c.rel === "related" && rel === "continues")
+    writeLocal(w, m, row, { rel }, { src: "auto", at: row.at });
 };
 const voidEvidence = (voided) => (w, m) => {
   const row = knows(m, "E");
@@ -482,7 +499,8 @@ const ACTIONS = {
   "link continues": setLink("continues"),
   "link related": setLink("related"),
   "remove link": removeLink,
-  "finalize link": finalizeLink,
+  "finalize link": finalizeLink("related"),
+  "finalize continues": finalizeLink("continues"),
   "void E": voidEvidence(true),
   "unvoid E": voidEvidence(false),
   "clean up I": cleanUp,
@@ -513,7 +531,7 @@ const within = (x, y) => (x & ~y) === 0n;
 const sameTruth = (x, y) =>
   JSON.stringify(x.c) === JSON.stringify(y.c) && (x.t !== "link" || (x.src === "set") === (y.src === "set"));
 
-const tally = () => ({ steps: 0, imports: 0, questions: 0, unknown: 0, byTime: 0, blankQuestions: 0, faults: new Map(), first: undefined });
+const tally = () => ({ steps: 0, imports: 0, questions: 0, unknown: 0, blankQuestions: 0, faults: new Map(), first: undefined });
 
 /** 列出來的列：回答之前不可以動；能證明先後的不必問。 */
 function checkAsked(before, file, after, asked, how, count) {
@@ -528,8 +546,8 @@ function checkAsked(before, file, after, asked, how, count) {
     fault("asked though the order is known", file.id);
 }
 
-/** 沒有列出來的列：只能是能證明的後者；證明不了的只有關聯可以取 max（兩邊都是人的決定而且有向量的除外）。 */
-function checkUntold(before, file, after, count) {
+/** 沒有列出來的列：只能是能證明的後者；證明不了的只有關聯可以取 max（兩邊都是人的決定的除外）。 */
+function checkUntold(before, file, after) {
   const old = isEmpty(file.vv);
   if (within(file.h, before.h)) {
     if (!sameTruth(before, after)) fault("silent loss", `${file.id}: a later local change went`);
@@ -540,16 +558,15 @@ function checkUntold(before, file, after, count) {
     return;
   }
   const explicit = file.src === "set" && before.src === "set";
-  if (file.t !== "link" || (explicit && !old)) fault("silent loss", `${file.id}: both changed and nobody was told`);
-  count.byTime += Number(explicit);
-  if (!sameTruth(after, maxLink(before, file))) fault("silent loss", "the link is not the maximum");
+  if (file.t !== "link" || explicit) fault("silent loss", `${file.id}: both changed and nobody was told`);
+  if (!sameTruth(after, rightLink(before, file))) fault("silent loss", "the link is not the maximum");
 }
 
 /** 每一列：兩邊的修改都還在，或者列出來了。 */
 function checkRow(before, file, after, asked, how, count) {
   if (!sameTruth(before, file)) {
     if (asked) checkAsked(before, file, after, asked, how, count);
-    else checkUntold(before, file, after, count);
+    else checkUntold(before, file, after);
   } else if (!asked && !sameTruth(before, after)) {
     fault("silent loss", `${file.id} changed though both were alike`);
   }
@@ -723,7 +740,7 @@ const ALPHABETS = {
   links: {
     depth: 5,
     starts: PLAIN,
-    actions: ["link continues", "link related", "remove link", "finalize link"],
+    actions: ["link continues", "link related", "remove link", "finalize link", "finalize continues"],
     imports: [...BOTH, "import old format"],
   },
   restores: { depth: 7, starts: [{}], actions: ["edit K1", "restore"], imports: ["import"] },
@@ -879,7 +896,11 @@ const WRONG = {
   "an empty vector is older": ["versions", 4],
   "a rewritten row is applied": undefined,
   "links compare times before vectors": ["links", 4],
-  "an answered link keeps its time": ["links", 4],
+  "an answered link keeps its time": undefined,
+  "links of an old file compare times": ["links", 4],
+  "what a link says comes before who said it": ["links", 4],
+  "the latest automatic link wins": undefined,
+  "automatic links compare times only": ["links", 4],
   "the credential omits the Sessions of N(k)": ["seen", 5],
   "a cut list still gives a credential": ["cut", 5],
   "a use without a credential has seen all": ["seen", 4],
@@ -930,6 +951,22 @@ const SCENES = {
     const w = walked(names, { count });
     expect("questions", count.questions, 0);
     expect("one ID", ONE(w).rows.get("L").rid, TWO(w).rows.get("L").rid);
+  },
+  "#613 a finalize says more of an automatic link, never of a person's": () => {
+    const said = (names, m = ONE) => (({ c, src, at }) => [c.rel, src, at])(m(walked(names)).rows.get("L"));
+    const both = ["A: finalize link", "B: finalize continues"];
+    expect("later continues", said([...both, "A<-B: import"]).slice(0, 2), ["continues", "auto"]);
+    expect("the other way", said([...both, "A<-B: import", "B<-A: import"], TWO), said([...both, "A<-B: import"]));
+    expect("in place", said(["A: finalize link", "A: finalize continues"])[2], said(["A: finalize link"])[2]);
+    expect("a person's", said(["A: link related", "B: finalize continues", "A<-B: import"]).slice(0, 2), ["related", "set"]);
+    const alike = ["A: finalize link", "B: finalize link", "A<-B: import"];
+    expect("the earliest", said(alike)[2], said(["A: finalize link"])[2]);
+  },
+  "an answered link is later than both copies": () => {
+    const apart = ["B: link related", "A: link continues"];
+    const time = (names, m) => m(walked(names)).rows.get("L").at;
+    const answered = time([...apart, "B<-A: import, answer local"], TWO);
+    expect("later", answered > Math.max(time(apart, ONE), time(apart, TWO)), true);
   },
   "an answered link stands against an old file with a later time": () => {
     const w = walked(["A: link related", "B: link continues", "B: save file", "A<-B: import, answer local", "A<-0: import old format"]);
@@ -1061,7 +1098,6 @@ function report(results) {
   const histories = right.filter(({ job }) => job.kind === "random");
   line(`${HISTORIES} histories of ${LENGTH} steps, seeds 1 to ${HISTORIES}`, histories);
   console.log(`rows listed because a file has no vector: ${sum(histories, "unknown")}, of which both sides look alike on the screen: ${sum(histories, "blankQuestions")}`);
-  console.log(`links of an old file settled by their times though both were a person's: ${sum(histories, "byTime")}`);
   console.log("== what the credential costs: uses reported while a contradiction stands (1,000 histories of 60 turns, three computers)");
   wrongNow = new Set();
   for (const carried of [100, 90, 50, 0]) console.log(`${carried}% carry one: ${JSON.stringify(measureAsks(carried, 1000))}`);

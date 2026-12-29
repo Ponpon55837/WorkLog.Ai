@@ -1,2 +1,4 @@
-merge {"pairs":630,"differ":372,"ofOneTime":0,"neverTold":0}
-newer-wins {"pairs":630,"differ":0,"ofOneTime":0,"neverTold":0}
+after merge {"pairs":1260,"differ":864,"neverTold":0}
+after newer-wins {"pairs":1260,"differ":0,"neverTold":0}
+apart merge {"pairs":1260,"differ":912,"neverTold":0}
+apart newer-wins {"pairs":1260,"differ":504,"neverTold":0}
