@@ -5,6 +5,7 @@
 - 缺陷 1（檢查進度）已修：`pageBodyOf` 先問是不是同一版，再看歷史。
 - 缺陷 2（更新請求）這裡沒有修，測試留著 `it.fails`。遷移 94 把請求改成一列一筆，答覆寫在那一列上，同一檔再匯一次就不會寫；疊合後改成 `it`。
 
+- 疊合：`p4-reimport-stack-3.diff` 以 `claude/phase4-stack-3` 的 `70f0baa45` 為底，直接 `git apply --index` 就好，不必先合併本分支。內容是檢查進度、版本先後與它們的測試；`tests/helpers/export-of-17.ts` 之後和基準相遇時取 diff 裡這一份（多匯出舊欄位）。
 - 模型：`node docs/experiments/p4-reimport/p4-reimport.model.mjs`，輸出在 `p4-reimport.model.out`。
 - 重現：`tests/storage/knowledge-page-reimport.test.ts`，物件與串流兩條路徑。
 
