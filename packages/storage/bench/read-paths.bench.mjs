@@ -2588,6 +2588,7 @@ try {
     attentionKnowledge.store,
   ];
   const settleCaseStores = () => caseStores.forEach(settleProjections);
+  let architectureRequested = false;
   const beforeEachRun = {
     ...Object.fromEntries(Object.keys(cases).map((name) => [name, settleCaseStores])),
     ...Object.fromEntries(Object.keys(daily.cases).map((name) => [name, daily.before])),
@@ -2602,7 +2603,10 @@ try {
       markSessionsDirty();
     },
     "getKnowledgePageContext (never written, read on)": () => {
-      benchStore.requestKnowledgePageUpdate({ projectRoot: betaRoot, slug: "architecture" });
+      // Once: every request is kept on its own, so another before each run would be another row of the answer.
+      if (!architectureRequested)
+        benchStore.requestKnowledgePageUpdate({ projectRoot: betaRoot, slug: "architecture" });
+      architectureRequested = true;
       settleProjections(benchStore);
     },
     "getMcpRuntimeStatus (286 expired leases)": seedExpiredLeases,
