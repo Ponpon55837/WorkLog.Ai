@@ -266,6 +266,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillPreview, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
       queryCache.invalidateQueries({ key: queryKeys.projects.projectDataImportPreview, exact: true }),
+      queryCache.invalidateQueries({ key: queryKeys.projects.dataExport }),
       queryCache.invalidateQueries({ key: queryKeys.projects.importHistory, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
@@ -428,6 +429,9 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
         error instanceof ApiError && EXPORT_REFUSALS.has(error.code)
           ? error.message
           : errorMessage(error, t("projects.couldNotExportProjectData"));
+      // A project deleted elsewhere is still listed here: read the list again, so it leaves the choice.
+      if (error instanceof ApiError && error.code === "project_not_found")
+        void queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }).catch(() => undefined);
     } finally {
       portableExporting.value = false;
     }

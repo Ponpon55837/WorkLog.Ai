@@ -4,6 +4,7 @@ import type {
   ProjectDeletionAuditRecord,
   ProjectRecord,
   ProjectListRecord,
+  ProjectDataExportPreview,
   ProjectDataExportScope,
   ProjectDataImportHistory,
   ProjectDataImportInput,
@@ -11,6 +12,7 @@ import type {
   ProjectDataImportResult,
   ProjectDataImportStaged,
   ProjectDataImportStrategy,
+  ProjectDataProjectCounts,
   ProjectDataStagedImportOptions,
   ProjectStatus,
 } from "@work-intelligence/core";
@@ -22,6 +24,8 @@ export type ProjectGitSourceChange = { checkoutRoot: string | null } | { followW
 
 export interface ProjectsApi {
   exportProjectData(scope: ProjectDataExportScope): Promise<{ blob: Blob; fileName: string }>;
+  listProjectExportCounts(signal?: AbortSignal): Promise<ProjectDataProjectCounts[]>;
+  previewProjectExport(scope: ProjectDataExportScope, signal?: AbortSignal): Promise<ProjectDataExportPreview>;
   previewProjectDataImport(input: ProjectDataImportInput): Promise<ProjectDataImportPreview>;
   importProjectData(input: ProjectDataImportInput): Promise<ProjectDataImportResult>;
   /** Streams the chosen file to the API as the raw request body; the renderer never reads or parses it. */
@@ -179,6 +183,15 @@ export function createProjectsApi(client: ApiTransport): ProjectsApi {
       const fileName =
         "work-intelligence-projects-" + new Date().toLocaleDateString("sv-SE").replace(/-/g, "") + ".json";
       return { blob, fileName };
+    },
+
+    async listProjectExportCounts(signal?: AbortSignal): Promise<ProjectDataProjectCounts[]> {
+      const answer = await client.request<{ projects: ProjectDataProjectCounts[] }>("/api/export/projects", { signal });
+      return answer.projects;
+    },
+
+    previewProjectExport(scope: ProjectDataExportScope, signal?: AbortSignal): Promise<ProjectDataExportPreview> {
+      return client.write<ProjectDataExportPreview>("/api/export/preview", "POST", scope, signal);
     },
   };
 }

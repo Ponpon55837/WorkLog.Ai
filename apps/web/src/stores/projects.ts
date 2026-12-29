@@ -76,6 +76,7 @@ export const useProjectsStore = defineStore("projects", () => {
   const dashboard = computed(() => dashboardQuery.data.value ?? emptyDashboard);
   const dashboardLoaded = computed(() => dashboardQuery.data.value !== undefined);
   const projectsLoaded = computed(() => projectsQuery.data.value !== undefined);
+  const projectsFailed = computed(() => projectsQuery.error.value !== null);
   const initialDataReady = computed(() => dashboardLoaded.value && projectsLoaded.value);
   const initialDataFailed = computed(() => Boolean(dashboardQuery.error.value || projectsQuery.error.value));
   const trackedProjects = computed(() => projects.value.filter((project) => project.status === "tracked"));
@@ -195,6 +196,11 @@ export const useProjectsStore = defineStore("projects", () => {
   async function loadProjects(): Promise<ProjectRecord[] | undefined> {
     projectsEnabled.value = true;
     return await queryAnswer(projectsQuery);
+  }
+
+  /** Asks for the list again; a failure stays on `projectsFailed`. */
+  function reloadProjects(): void {
+    void loadProjects().catch(() => undefined);
   }
 
   /**
@@ -383,6 +389,7 @@ export const useProjectsStore = defineStore("projects", () => {
     projects,
     dashboardLoaded,
     projectsLoaded,
+    projectsFailed,
     initialDataReady,
     initialDataFailed,
     trackedProjects,
@@ -393,6 +400,7 @@ export const useProjectsStore = defineStore("projects", () => {
     addingProject,
     loadDashboard,
     loadProjects,
+    reloadProjects,
     findTrackedProject,
     loadProjectDeletionAudits,
     setProjectDeletionAuditsActive,

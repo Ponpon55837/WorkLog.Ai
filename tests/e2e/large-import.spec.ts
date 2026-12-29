@@ -109,7 +109,8 @@ test.describe("large project import", () => {
     await page.goto(`${baseUrl}/projects/backup`);
     const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
 
-    await backups.getByRole("button", { name: tt("common.exportJson") }).click();
+    await backups.getByRole("checkbox", { name: "Export Refusal" }).check();
+    await backups.getByRole("button", { name: tt("projectExport.export", { count: 1 }) }).click();
     await expect(backups.getByText(exportRefusal)).toBeVisible();
 
     await backups

@@ -3568,13 +3568,13 @@ test.describe("Work Intelligence browser regression", () => {
   test("exports one project and previews an idempotent import", async ({ page }) => {
     await page.goto("/projects/backup");
     const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
-    await backups.getByLabel(tt("projects.exportScope")).selectOption("project");
     // No project chosen yet: nothing to export, and not every project.
-    await expect(backups.getByRole("button", { name: tt("common.exportJson") })).toBeDisabled();
-    await backups.getByLabel(tt("projects.exportProjects")).selectOption(projectId);
+    await expect(backups.getByRole("button", { name: tt("common.export"), exact: true })).toBeDisabled();
+    await backups.getByRole("searchbox", { name: tt("projectExport.search") }).fill("Browser Regression Fixture");
+    await backups.getByRole("checkbox", { name: "Browser Regression Fixture", exact: true }).check();
 
     const downloadPromise = page.waitForEvent("download");
-    await backups.getByRole("button", { name: tt("common.exportJson") }).click();
+    await backups.getByRole("button", { name: tt("projectExport.export", { count: 1 }) }).click();
     const download = await downloadPromise;
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
