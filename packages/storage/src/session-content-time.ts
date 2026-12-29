@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, VERSION_COLUMN, type ProjectDataRow } from "@work-intelligence/core";
-import { readAsStored } from "./outstanding-item-membership.js";
 import { SESSION_UNCOMPARED_COLUMNS, versionRank } from "./version-rank.js";
 
 /** What another computer compares of a Session: every exported column less its versions and what no import compares. */
@@ -36,18 +35,6 @@ const storedDecisions = (db: DatabaseSync, sessionId: string) =>
   db
     .prepare("SELECT id, position, text, origin, retired_at FROM session_decisions WHERE session_id = ?")
     .all(sessionId) as ProjectDataRow[];
-
-/** Decision rows as today's masking rules read them, so rows stored before a rule compare with rows a file brings. */
-const readToday = (rows: readonly ProjectDataRow[]) =>
-  readAsStored(
-    rows.map((row) => ({ ...row, id: String(row.id), position: Number(row.position), text: String(row.text) })),
-    (row: ProjectDataRow) => (row.retired_at ?? null) === null,
-  );
-
-/** Whether the decision rows of a Session stored here say what the file's rows of it do. */
-export function sameDecisions(db: DatabaseSync, sessionId: string, fileRows: readonly ProjectDataRow[]): boolean {
-  return decisionContent(readToday(storedDecisions(db, sessionId))) === decisionContent(readToday(fileRows));
-}
 
 function readContent(db: DatabaseSync, sessionId: string) {
   const row = db

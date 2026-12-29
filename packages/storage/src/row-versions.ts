@@ -36,6 +36,10 @@ export function firstVersionsSql(db: DatabaseSync, table: VersionedTable): strin
   return `UPDATE OR ROLLBACK ${table} SET vv = '${first}';`;
 }
 
+export function readVersionAuthor(db: DatabaseSync): string {
+  return (db.prepare("SELECT author FROM change_revisions WHERE singleton = 1").get() as { author: string }).author;
+}
+
 /** Over `NEW` and `OLD`: whether a write changed what the row says to another computer (`PROJECT_DATA_FIELDS`). */
 export function versionChangedSql(table: VersionedTable, columns: readonly string[]): string {
   const fields: Readonly<Record<string, string | { kind: string }>> = PROJECT_DATA_FIELDS[table];

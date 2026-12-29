@@ -43,3 +43,24 @@ export function joinVersions(left: string, right: string): string {
   for (const [author, count] of newer) joined.set(author, count);
   return JSON.stringify(Object.fromEntries([...joined].sort(([one], [other]) => (one < other ? -1 : 1))));
 }
+
+/** `version` with one more change by `author`. */
+export function countedVersion(version: string, author: string): string {
+  const count = parseVersionVector(version)?.get(author) ?? 0;
+  return joinVersions(version, JSON.stringify({ [author]: count + 1 }));
+}
+
+/** `newer`: made knowing all of the other; `diverged`: each changed without the other; `unknown`: one was not counted. */
+export type VersionStanding = "same" | "newer" | "older" | "diverged" | "unknown";
+
+/** Where a file's copy of a row stands against the one here. Nothing but the counts says it, no time does. */
+export function standingOf(file: string, here: string): VersionStanding {
+  const [theirs, ours] = [parseVersionVector(file), parseVersionVector(here)];
+  if (!theirs?.size || !ours?.size) return "unknown";
+  const exceeds = (left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>) =>
+    [...left].some(([author, count]) => count > (right.get(author) ?? 0));
+  const [fileSaysMore, hereSaysMore] = [exceeds(theirs, ours), exceeds(ours, theirs)];
+  if (fileSaysMore && hereSaysMore) return "diverged";
+  if (fileSaysMore) return "newer";
+  return hereSaysMore ? "older" : "same";
+}

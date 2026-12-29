@@ -12,6 +12,7 @@ import type {
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -619,6 +620,7 @@ describe("a Session whose own files change", () => {
       if (row.id !== id) continue;
       row.changed_files_json = JSON.stringify(files);
       row.changed_files_confirmed = 1;
+      row.vv = countedUp(row);
       row.updated_at = row.content_updated_at = new Date().toISOString();
     }
     // Only the Session is changed here: an edited file would not have stopped the page before it, as an export does.

@@ -464,10 +464,13 @@ describe("two replacements of one Knowledge item", () => {
         a.store.previewProjectDataImport(
           importInputThrough(path, file, { strategy, remap: [{ from: b.root, to: a.root }] }),
         );
-      expect(preview("newer-wins")).toMatchObject({ knowledgeForks: 1, additions: { knowledge: 1 } });
-      const [conflict] = preview("merge").conflictGroups.filter(({ table }) => table === "knowledge");
-      expect(conflict).toMatchObject({ count: 1, sampleIds: [rule] });
-      expect(conflict?.reason).toContain("都保留有效");
+      // Both hold the replaced rule alike: only the fork is told of.
+      for (const strategy of ["merge", "newer-wins"] as const)
+        expect(preview(strategy)).toMatchObject({
+          knowledgeForks: 1,
+          additions: { knowledge: 1 },
+          conflicts: { knowledge: 0 },
+        });
       expect(forkReminders(a)).toEqual([]);
 
       expect(carry(b, a, path)).toMatchObject({ knowledgeForks: 1 });
@@ -483,6 +486,19 @@ describe("two replacements of one Knowledge item", () => {
       expect(forkReminders(a)).toMatchObject([{ count: 3, target: { knowledgeIds: [x2, y, z].sort() } }]);
     },
   );
+
+  it("names the fork in the conflict of a replaced rule that both computers edited", () => {
+    const [a, b] = [machine(), machine()];
+    const rule = record(a, "Old rule");
+    carry(a, b);
+    for (const [on, title] of [[a, "On A"] as const, [b, "On B"] as const]) {
+      on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: rule, title });
+      record(on, `${title}, replaced`, rule);
+    }
+    const [conflict] = carry(b, a).conflictGroups.filter(({ table }) => table === "knowledge");
+    expect(conflict).toMatchObject({ count: 1, sampleIds: [rule], category: "diverged" });
+    expect(conflict?.reason).toContain("都保留有效");
+  });
 
   it.each(["{}", '{"keptSuccessorIds":null}', '{"keptSuccessorIds":7}'])(
     "asks when a file's decision names no branch (%s)",
@@ -531,9 +547,9 @@ describe("two replacements of one Knowledge item", () => {
     record(b, "Unrelated, second version", record(b, "Unrelated"));
     const unrelated = carry(b, a);
     expect([unrelated.additions.knowledge, unrelated.knowledgeForks]).toEqual([2, undefined]);
-    // The newer copy of X is active in the file; here its second version is, so the import archives X again.
-    setStatus(b, x, "archived");
-    setStatus(b, x, "active");
+    // B corrects X, knowing that A replaced it: a rule taken from the file, and no other branch.
+    carry(a, b);
+    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: x, title: "X, corrected" });
     const touched = carry(b, a);
     expect([touched.updates.knowledge, touched.knowledgeForks]).toEqual([1, undefined]);
     expect(activeRules(a)).not.toContainEqual([x, "active"]);

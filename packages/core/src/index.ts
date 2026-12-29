@@ -5757,13 +5757,27 @@ export interface ProjectDataImportInput {
 export type ProjectDataCounts = Partial<Record<ProjectDataTable, number>>;
 
 export type ProjectDataImportConflictCategory =
-  "path" | "newer_content" | "content" | "unique" | "dependency" | "missing_parent" | "deleted";
+  | "path"
+  | "newer_content"
+  | "content"
+  /** Both computers changed the row, each without knowing the other's change; the local one stays. */
+  | "diverged"
+  /** The file does not count the changes of the row, so neither copy can be shown to come after the other. */
+  | "order_unknown"
+  /** The file's copy comes after the local one but holds text that is masked here. */
+  | "blocked"
+  | "unique"
+  | "dependency"
+  | "missing_parent"
+  | "deleted";
 
 export interface ProjectDataImportConflict {
   table: ProjectDataTable;
   id: string;
   reason: string;
   category?: ProjectDataImportConflictCategory;
+  /** Of `diverged`, `order_unknown` and `blocked`: the copy with the later time. Left out where the times are equal. */
+  newer?: "file" | "local";
 }
 
 export interface ProjectDataImportConflictGroup {

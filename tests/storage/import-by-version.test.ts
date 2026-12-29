@@ -1,0 +1,283 @@
+// Which copy of a row an import keeps is decided by the counts of its changes (`vv`, #659) and by nothing else. The
+// truth here is the set of changes each copy was made with, which the product never sees; the clocks disagree.
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  VERSIONED_TABLES,
+  type ProjectDataExport,
+  type ProjectDataImportStrategy,
+  type VersionedTable,
+} from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+
+const START = Date.parse("2026-03-02T09:00:00.000Z");
+const TABLES = [
+  "sessions",
+  "evidence",
+  "knowledge",
+  "session_decisions",
+  "session_diagrams",
+  "outstanding_items",
+] as const;
+const DIAGRAM = JSON.stringify({ version: 1, nodes: [{ id: "valve", label: "Valve" }], edges: [] });
+
+const undo: Array<() => void> = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const step of undo.splice(0).reverse()) step();
+});
+
+function machine(projectId?: string) {
+  const directory = mkdtempSync(join(tmpdir(), "wi-by-version-"));
+  const root = join(directory, "root");
+  mkdirSync(root);
+  const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));
+  undo.push(() => {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  projectId ??= store.addProject("Fictional", root).id;
+  return { store, db: store.databaseHandle, root, projectId };
+}
+type Machine = ReturnType<typeof machine>;
+
+/** One row in each table a person changes by itself. */
+function first(): Machine {
+  const m = machine();
+  m.store.updateProject(m.projectId, { status: "tracked" });
+  const result = m.store.finalizeSession({
+    projectRoot: m.root,
+    idempotencyKey: "one",
+    title: "Title 0",
+    summary: "A fictional summary.",
+    workSummary: {
+      outcomes: ["The valve holds."],
+      scope: ["src"],
+      decisions: [{ text: "Keep it dry.", origin: "agent_autonomous" }],
+      verification: ["Checked."],
+      nextSteps: ["Measure the valve."],
+    },
+    diagrams: [{ kind: "architecture", formatVersion: 1, title: "Valve", source: DIAGRAM }],
+    changedFiles: ["src/valve.ts"],
+    verification: { status: "passed" },
+  });
+  if (result.outcome !== "finalized") throw new Error(result.outcome);
+  m.store.attachEvidence({ sessionId: result.session.id, kind: "test", reference: "run", summary: "Passed." });
+  m.store.recordKnowledge({ projectRoot: m.root, idempotencyKey: "k", kind: "gotcha", title: "Title 0", body: "Dry." });
+  for (const table of TABLES) expect(m.db.prepare(`SELECT count(*) AS n FROM ${table}`).get(), table).toEqual({ n: 1 });
+  return m;
+}
+
+const fileOf = (from: Machine) => from.store.exportProjectData({ projectIds: [from.projectId] });
+
+function bring(
+  to: Machine,
+  from: Machine,
+  path: ImportPath,
+  {
+    bundle = fileOf(from),
+    strategy = "newer-wins",
+  }: { bundle?: ProjectDataExport; strategy?: ProjectDataImportStrategy } = {},
+) {
+  const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
+  const result = to.store.importProjectData(importInputThrough(path, bundle, { remap, strategy }));
+  to.store.updateProject(to.projectId, { status: "tracked" });
+  return result;
+}
+
+const idOf = (m: Machine, table: VersionedTable) => String(m.db.prepare(`SELECT id FROM ${table}`).get()!.id);
+
+/** What each row says, by table: its content, and whether it is in each state kept as a time. */
+function saidBy(m: Machine): Record<string, string> {
+  return Object.fromEntries(
+    TABLES.map((table) => {
+      const row = m.db.prepare(`SELECT * FROM ${table}`).get()!;
+      const fields: Readonly<Record<string, unknown>> = PROJECT_DATA_FIELDS[table];
+      return [
+        table,
+        JSON.stringify(
+          Object.keys(fields).flatMap((column): unknown[] => {
+            // Each computer addresses an imported Session its own way.
+            if (column === "idempotency_key") return [];
+            if (fields[column] === "content") return [[column, row[column]]];
+            return fields[column] === "state" ? [[column, row[column] !== null]] : [];
+          }),
+        ),
+      ];
+    }),
+  );
+}
+
+/** A change of one row to one of few values, so that two computers at times change it to the same. */
+const CHANGES: Record<(typeof TABLES)[number], (m: Machine, pick: number) => unknown> = {
+  sessions: (m, pick) => m.store.updateSessionTitle({ sessionId: idOf(m, "sessions"), title: `Title ${pick}` }),
+  evidence: (m, pick) =>
+    m.store.setEvidenceVoid({ evidenceId: idOf(m, "evidence"), voided: pick > 0, reason: `Reason ${pick}.` }),
+  knowledge: (m, pick) =>
+    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: idOf(m, "knowledge"), title: `Title ${pick}` }),
+  session_decisions: (m, pick) =>
+    m.store.reviewSessionDecision({
+      decisionId: idOf(m, "session_decisions"),
+      projectRoot: m.root,
+      reviewStatus: (["confirmed", "rejected", "confirmed"] as const)[pick]!,
+    }),
+  session_diagrams: (m, pick) =>
+    m.store.setDiagramVoid({ diagramId: idOf(m, "session_diagrams"), voided: pick > 0, reason: `Reason ${pick}.` }),
+  outstanding_items: (m, pick) =>
+    m.store.updateOutstandingItemStatus(
+      idOf(m, "outstanding_items"),
+      (["pending", "completed", "not_needed"] as const)[pick]!,
+    ),
+};
+
+function randomOf(seed: number): (below: number) => number {
+  let state = seed;
+  return (below) => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+    return (state >> 8) % below;
+  };
+}
+
+type History = ReadonlySet<number>;
+const covers = (one: History, other: History) => [...other].every((change) => one.has(change));
+
+/** Imports `from` into `to` and holds the result to what the histories of the two copies prove. */
+function exchange(to: Machine, from: Machine, path: ImportPath, histories: Map<Machine, Map<string, History>>) {
+  const [file, here] = [saidBy(from), saidBy(to)];
+  const result = bring(to, from, path);
+  const listed = Object.fromEntries(result.conflictDetails.map(({ table, category }) => [table, category]));
+  const expected = TABLES.map((table) => {
+    const [theirs, ours] = [histories.get(from)!.get(table)!, histories.get(to)!.get(table)!];
+    const take = file[table] !== here[table] && covers(theirs, ours);
+    if (file[table] === here[table] || take) histories.get(to)!.set(table, new Set([...theirs, ...ours]));
+    const asked = file[table] !== here[table] && !take && !covers(ours, theirs);
+    return [table, take ? file[table] : here[table], asked ? "diverged" : undefined];
+  });
+  const after = saidBy(to);
+  expect(TABLES.map((table) => [table, after[table], listed[table]])).toEqual(expected);
+  const again = bring(to, from, path);
+  expect(again.changed, "the same file again").toBe(false);
+  expect(again.conflictDetails).toEqual(result.conflictDetails);
+}
+
+describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) => {
+  it.each([
+    [2, 1],
+    [2, 2],
+    [3, 3],
+    [3, 4],
+  ])(
+    "keeps what the histories prove: %i computers, seed %i",
+    (count, seed) => {
+      vi.useFakeTimers({ now: START, toFake: ["Date"] });
+      const random = randomOf(seed);
+      const origin = first();
+      const machines = [origin];
+      while (machines.length < count) {
+        const next = machine(origin.projectId);
+        bring(next, origin, path);
+        machines.push(next);
+      }
+      const histories = new Map(
+        machines.map((m) => [m, new Map(TABLES.map((table) => [table as string, new Set([0]) as History]))]),
+      );
+      let changes = 0;
+      let exchanges = 0;
+      for (let step = 0; step < 45; step += 1) {
+        // Each computer's clock is its own: a later change can carry an earlier time.
+        vi.setSystemTime(START + 86_400_000 + random(50) * 60_000);
+        const index = random(count);
+        const m = machines[index]!;
+        if (random(3) === 0) {
+          exchange(m, machines[(index + 1 + random(count - 1)) % count]!, path, histories);
+          exchanges += 1;
+          continue;
+        }
+        const before = saidBy(m);
+        CHANGES[TABLES[random(TABLES.length)]!](m, random(3));
+        const after = saidBy(m);
+        for (const table of TABLES) {
+          if (before[table] === after[table]) continue;
+          changes += 1;
+          histories.get(m)!.set(table, new Set([...histories.get(m)!.get(table)!, changes]));
+        }
+      }
+      expect([changes > 10, exchanges > 5]).toEqual([true, true]);
+    },
+    60_000,
+  );
+
+  it("asks about rows of a file without counts that differ, says which copy is dated later, and not about the rest", () => {
+    vi.useFakeTimers({ now: START, toFake: ["Date"] });
+    const a = first();
+    const b = machine(a.projectId);
+    bring(b, a, path);
+    vi.setSystemTime(START + 60_000);
+    CHANGES.sessions(a, 1);
+    CHANGES.evidence(b, 1);
+    vi.setSystemTime(START + 120_000);
+    CHANGES.knowledge(b, 2);
+    for (const m of [a, b]) CHANGES.outstanding_items(m, 1);
+    const bundle = fileOf(a);
+    for (const table of VERSIONED_TABLES) for (const row of bundle.tables[table]!) delete row.vv;
+    const before = saidBy(b);
+    const { conflictDetails } = bring(b, a, path, { bundle });
+    expect(conflictDetails.map(({ table, category, newer }) => [table, category, newer])).toEqual([
+      ["sessions", "order_unknown", "file"],
+      ["evidence", "order_unknown", "local"],
+      ["knowledge", "order_unknown", "local"],
+    ]);
+    expect(saidBy(b)).toEqual(before);
+    expect(bring(b, a, path, { bundle })).toMatchObject({ changed: false, conflictDetails });
+  });
+
+  it("does not take a newer copy with text that is masked here, and says so", () => {
+    const a = first();
+    const b = machine(a.projectId);
+    bring(b, a, path);
+    CHANGES.knowledge(a, 1);
+    const bundle = fileOf(a);
+    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    const before = saidBy(b);
+    for (const _again of [1, 2]) {
+      const { conflictDetails } = bring(b, a, path, { bundle });
+      expect(conflictDetails).toMatchObject([{ table: "knowledge", category: "blocked", newer: "file" }]);
+      expect(saidBy(b)).toEqual(before);
+    }
+  });
+
+  it("counts a new row it masks as changed here, once", () => {
+    const a = first();
+    const b = machine(a.projectId);
+    const bundle = fileOf(a);
+    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    const version = (m: Machine) => JSON.parse(String(m.db.prepare("SELECT vv FROM knowledge").get()!.vv)) as object;
+    bring(b, a, path, { bundle });
+    expect(version(b)).toEqual({
+      ...version(a),
+      [String(b.db.prepare("SELECT author FROM change_revisions").get()!.author)]: 1,
+    });
+    const stored = version(b);
+    expect(bring(b, a, path, { bundle }).changed).toBe(false);
+    expect(version(b)).toEqual(stored);
+  });
+
+  it("adds only what is new under merge: the newer copy is reported, the older one is not", () => {
+    const a = first();
+    const b = machine(a.projectId);
+    bring(b, a, path);
+    CHANGES.sessions(a, 1);
+    CHANGES.knowledge(b, 1);
+    const before = saidBy(b);
+    const { conflictDetails } = bring(b, a, path, { strategy: "merge" });
+    expect(conflictDetails.map(({ table, category }) => [table, category])).toEqual([["sessions", "newer_content"]]);
+    expect(saidBy(b)).toEqual(before);
+    // The first import brought the notes of the other computer's changes, which are only ever added.
+    expect(bring(b, a, path, { strategy: "merge" })).toMatchObject({ changed: false, conflictDetails });
+  });
+});

@@ -17,6 +17,7 @@ import { redactDatabase } from "../../packages/storage/src/database-redaction.js
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countByTime } from "../helpers/row-versions.js";
 
 const START = Date.UTC(2031, 0, 1);
 /** The clock of both computers, in minutes. */
@@ -60,7 +61,9 @@ function computer(name: string) {
 }
 type Computer = ReturnType<typeof computer>;
 
+/** Takes the later copy of every record: what is kept of the one it replaces is asked here, not which one that is. */
 function take(to: Computer, from: Computer, options: Options = {}) {
+  countByTime(to.store, from.store);
   return to.store.importProjectData(input(to, from, from.store.exportProjectData(everyProject(from.store)), options));
 }
 
@@ -583,6 +586,7 @@ describe("a choice made on a preview that is out of date", () => {
     edit(here, "here");
     at(1000);
     edit(there, "there");
+    countByTime(here.store, there.store);
     const bundle = there.store.exportProjectData(everyProject(there.store));
     at(20);
     return { here, there, sessions, rules, bundle };
@@ -630,6 +634,7 @@ describe("a choice made on a preview that is out of date", () => {
         const old = preview();
         at(21);
         CHANGES[name]!(world);
+        countByTime(here.store);
         expect(groups(world, path)).toEqual(shown);
         expect(preview().updates).toEqual(old.updates);
 

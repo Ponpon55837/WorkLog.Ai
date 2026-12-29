@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { OutstandingItemStatus, ProjectDataRow } from "@work-intelligence/core";
+import type { OutstandingItemStatus, ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
@@ -17,6 +17,7 @@ import {
   type Placement,
 } from "./outstanding-item-membership.js";
 import { hydrateRow } from "./project-data-spill.js";
+import { NON_BLOCKING_CONFLICTS } from "./project-data-row-verdict.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { versionRank } from "./version-rank.js";
 
@@ -65,10 +66,9 @@ interface SideItem extends MemberRow {
 interface PlannedSession {
   row: ProjectDataRow;
   disposition: string;
-  category?: string;
+  category?: ProjectDataImportConflictCategory;
 }
 
-export const NON_BLOCKING = new Set(["content", "newer_content"]);
 const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
 
 export function emptyItemSets(): ItemSetPlan {
@@ -171,8 +171,10 @@ function settleShared(
     const mine = here.get(theirs.id);
     if (!mine) continue;
     const same = mine.status === theirs.status && mine.updatedAt === theirs.updatedAt;
-    if (decided && !same && closedByLeaving(fileWins ? mine : theirs)) plan.overruled.set(mine.id, fileWins);
     const placement = place.get(mine.id)!;
+    // Where nobody's list lost, a copy closed by leaving a list that is not the one here does not close an item it has.
+    const stands = decided || (!fileWins && placement.retiredAt === null);
+    if (stands && !same && closedByLeaving(fileWins ? mine : theirs)) plan.overruled.set(mine.id, fileWins);
     if (placement.retiredAt === null) continue;
     if (!same) {
       place.set(mine.id, { ...placement, retiredAt: mine.retiredAt ?? mine.createdAt });
@@ -200,7 +202,8 @@ function createdItem(session: ProjectDataRow, id: string, position: number, text
       status: "pending",
       created_at: createdAt,
       updated_at: updatedAt,
-      vv: "{}",
+      // Every computer adds it from this version of the Session, so none of them counts as having changed it.
+      vv: session.vv ?? "{}",
     } as ProjectDataRow,
     event: {
       ...empty("outstanding_item_events"),
@@ -239,7 +242,7 @@ function placedSessions(
     const written = disposition === "add" || disposition === "update";
     if (written || disposition === "keep") decided.add(id);
     if (written) sources.set(id, row);
-    else if (disposition === "skip" || disposition === "keep" || NON_BLOCKING.has(category ?? ""))
+    else if (disposition === "skip" || disposition === "keep" || (category && NON_BLOCKING_CONFLICTS.has(category)))
       sources.set(id, null);
     else plan.unplanned.add(id);
   }

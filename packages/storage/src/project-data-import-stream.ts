@@ -29,6 +29,7 @@ import {
   ValidatedProjectDataImport,
   assertImportableSchemaVersion,
   plannerColumns,
+  rowKey,
 } from "./project-data-transfer.js";
 
 // The first error reported must be the one the whole-bundle path reports.
@@ -703,7 +704,10 @@ class ProjectDataImportStreamReader {
     const redactions = combineRedactionSummaries(...states.map((state) => state.redactions));
     const instantsRewritten = states.reduce((sum, state) => sum + state.instantsRewritten, 0);
     const lists: SessionLists = new Map(states.flatMap((state) => [...state.lists]));
-    return ValidatedProjectDataImport.fromStream(input, redactions, instantsRewritten, lists, this.spill);
+    const masked = new Set(
+      [...this.tableStates].flatMap(([table, state]) => state.redactedRows.map(([row]) => rowKey(table, row))),
+    );
+    return ValidatedProjectDataImport.fromStream(input, redactions, instantsRewritten, { lists, masked }, this.spill);
   }
 
   /** A Session's rows can come later in the file than the Session, so counts are added once every row is in. */

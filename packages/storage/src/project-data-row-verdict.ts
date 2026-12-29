@@ -1,0 +1,100 @@
+import {
+  standingOf,
+  VERSION_COLUMN,
+  type ProjectDataImportConflictCategory,
+  type ProjectDataImportStrategy,
+  type ProjectDataRow,
+  type VersionedTable,
+} from "@work-intelligence/core";
+import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
+
+/** What an import does with a row that both sides hold with another content. */
+export type RowVerdict =
+  { take: true } | { take: false; category?: ProjectDataImportConflictCategory; reason?: string };
+
+export const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
+const DIVERGED_REASON = "兩台電腦各自改過這筆資料，保留本機內容。";
+const ORDER_UNKNOWN_REASON = "匯入檔沒有記下這筆資料的修改次數，看不出哪一邊較新，保留本機內容。";
+const REWRITTEN_REASON = "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。";
+
+/** Categories in which both copies stay readable: nothing that belongs to the row is refused for it. */
+export const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set([
+  "content",
+  "newer_content",
+  "diverged",
+  "order_unknown",
+  "blocked",
+]);
+
+/** The ones a person decides between two copies of a row. */
+export const DECIDED_BY_PERSON: ReadonlySet<ProjectDataImportConflictCategory> = new Set([
+  "diverged",
+  "order_unknown",
+  "blocked",
+]);
+
+/** What a write counts (`versionChangedSql`) and what never changes: a difference elsewhere is nobody's edit. */
+const COMPARED_KINDS: ReadonlySet<string> = new Set(["project", "parent", "content"]);
+
+const kindOf = (table: VersionedTable, column: string): string => {
+  const field = (PROJECT_DATA_FIELDS[table] as Readonly<Record<string, string | { kind: string }>>)[column]!;
+  return typeof field === "string" ? field : field.kind;
+};
+const columnsOf = (table: VersionedTable, kinds: ReadonlySet<string>) =>
+  Object.keys(PROJECT_DATA_FIELDS[table]).filter((column) => kinds.has(kindOf(table, column)));
+
+const uncompared = new Map<VersionedTable, readonly string[]>();
+
+/** The columns that make no other content of a row: its times, what it refers to, its place in a list, what is derived. */
+export function uncomparedColumns(table: VersionedTable): readonly string[] {
+  let columns = uncompared.get(table);
+  if (!columns) {
+    columns = Object.keys(PROJECT_DATA_FIELDS[table]).filter((column) => !COMPARED_KINDS.has(kindOf(table, column)));
+    uncompared.set(table, columns);
+  }
+  return columns;
+}
+
+/** Whether both copies are, or neither is, in each state that is kept as a time. */
+export function sameStates(table: VersionedTable, here: ProjectDataRow, file: ProjectDataRow): boolean {
+  return columnsOf(table, new Set(["state"])).every((column) => Boolean(here[column]) === Boolean(file[column]));
+}
+
+const later = (left: unknown, right: unknown): boolean =>
+  typeof right === "string" && (typeof left !== "string" || Date.parse(right) > Date.parse(left));
+
+/**
+ * The row here with the later of each time, where the two copies say the same: both computers end with one row,
+ * whichever takes the other's file first.
+ */
+export function withLaterTimes(table: VersionedTable, here: ProjectDataRow, file: ProjectDataRow): ProjectDataRow {
+  const joined: ProjectDataRow = { ...here, [VERSION_COLUMN]: file[VERSION_COLUMN]! };
+  for (const column of columnsOf(table, new Set(["time", "state"]))) {
+    // Every link and receipt of a Session moves it, on the computer they are written on.
+    if (table === "sessions" && column === "updated_at") continue;
+    if (later(here[column], file[column])) joined[column] = file[column]!;
+  }
+  return joined;
+}
+
+/**
+ * Two copies with another content: only the one made knowing the other replaces it. `masked` is a copy the rules here
+ * changed on reading, so what would be stored is no computer's version of the row.
+ */
+export function verdictOf(
+  file: ProjectDataRow,
+  here: ProjectDataRow,
+  { masked, strategy }: { masked: boolean; strategy: ProjectDataImportStrategy },
+): RowVerdict {
+  switch (standingOf(String(file.vv ?? ""), String(here.vv ?? ""))) {
+    case "older":
+      return { take: false };
+    case "newer":
+      if (strategy !== "newer-wins") return { take: false, category: "newer_content", reason: NEWER_CONTENT_REASON };
+      return masked ? { take: false, category: "blocked", reason: REWRITTEN_REASON } : { take: true };
+    case "unknown":
+      return { take: false, category: "order_unknown", reason: ORDER_UNKNOWN_REASON };
+    default:
+      return { take: false, category: "diverged", reason: DIVERGED_REASON };
+  }
+}

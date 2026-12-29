@@ -28,6 +28,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -1644,7 +1645,7 @@ describe("portable project data transfer", () => {
     const { id: arriving, idempotency_key: taken } = bundle.tables.sessions[1]!;
     expect(preview.conflicts.sessions).toBe(1);
     expect(preview.additions.sessions).toBe(1);
-    expect(preview.conflictDetails.map((item) => item.reason)).toContain("相同 ID 的既有資料內容不同。");
+    expect(preview.conflictDetails.map((item) => item.reason)).toContain("兩台電腦各自改過這筆資料，保留本機內容。");
     destination.importProjectData({ bundle });
     expect(destination.getSessionById(String(bundle.tables.sessions[0]?.id ?? ""))?.summary).toBe(
       "不同內容的既有 Session",
@@ -2360,6 +2361,7 @@ describe("newer-wins never moves a row to another project", () => {
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
     session.summary = "來自另一個專案的覆寫。";
+    session.vv = countedUp(session);
     session.updated_at = FUTURE;
     session.content_updated_at = FUTURE;
     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
@@ -2379,6 +2381,8 @@ describe("newer-wins never moves a row to another project", () => {
     const bundle = foreignCopy(source.store, source.projectId, join(source.root, "foreign-root"));
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
+    session.summary = "來自另一個專案的覆寫。";
+    session.vv = countedUp(session);
     session.updated_at = FUTURE;
     session.content_updated_at = FUTURE;
     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
@@ -2409,6 +2413,7 @@ describe("newer-wins never moves a row to another project", () => {
     evidence.project_id = FOREIGN_ID;
     evidence.summary = "改成另一個專案的證據。";
     evidence.voided_at = FUTURE;
+    evidence.vv = countedUp(evidence);
     const before = readRows(source.store, "SELECT * FROM evidence WHERE id = ?", "evidence-portable-1");
 
     const preview = source.store.previewProjectDataImport({ bundle, strategy: "newer-wins" });
@@ -2429,6 +2434,7 @@ describe("newer-wins never moves a row to another project", () => {
     item.source_session_id = secondId as string;
     item.status = "completed";
     item.updated_at = FUTURE;
+    item.vv = countedUp(item);
     const before = readRows(source.store, "SELECT * FROM outstanding_items WHERE id = ?", String(item.id));
 
     const preview = source.store.previewProjectDataImport({ bundle, strategy: "newer-wins" });
@@ -2497,6 +2503,7 @@ describe("newer-wins never moves a row to another project", () => {
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
     session.summary = "同一專案的較新摘要。";
+    session.vv = countedUp(session);
     session.updated_at = FUTURE;
     session.content_updated_at = FUTURE;
 
@@ -2513,6 +2520,7 @@ describe("newer-wins never moves a row to another project", () => {
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
     session.summary = "以路徑對應到本機專案的更新。";
+    session.vv = countedUp(session);
     session.updated_at = FUTURE;
     session.content_updated_at = FUTURE;
 
@@ -2743,14 +2751,27 @@ describe("knowledge page checked cursor across machines", () => {
       sessionId,
       pageId,
     );
-  const editContent = (store: WorkIntelligenceStore, body: string, updatedAt: string): void =>
+  // A save stores the body and its version together.
+  const editContent = (store: WorkIntelligenceStore, body: string, updatedAt: string): void => {
+    const sections = JSON.stringify([{ heading: "進度", content: body }]);
     runSql(
       store,
-      "UPDATE knowledge_pages SET sections_json = ?, updated_at = ?, checked_through_session_id = NULL WHERE id = ?",
-      JSON.stringify([{ heading: "進度", content: body }]),
+      `UPDATE knowledge_pages SET sections_json = ?, updated_at = ?, checked_through_session_id = NULL,
+         version = version + 1 WHERE id = ?`,
+      sections,
       updatedAt,
       pageId,
     );
+    runSql(
+      store,
+      `INSERT INTO knowledge_page_versions
+         (id, page_id, project_id, version, title, question, sections_json, author, idempotency_key, created_at)
+       SELECT ?1, id, project_id, version, title, question, sections_json, 'agent', ?1, updated_at
+       FROM knowledge_pages WHERE id = ?2`,
+      `version-of-${body}`,
+      pageId,
+    );
+  };
 
   it("marking a page checked moves the cursor but not updated_at, the premise of the merge", () => {
     const { machineB, machineBRoot, second } = createCursorMachines();
@@ -2831,7 +2852,10 @@ describe("knowledge page checked cursor across machines", () => {
     const { machineA, machineB, first, second, exportOf } = createCursorMachines();
     editContent(machineB, "B 的新內容", later(2));
     setCursor(machineB, first);
+    // Written without knowing the other, and earlier.
+    editContent(machineA.store, "A 之前的內容", later(1));
     setCursor(machineA.store, second);
+    const intoB = { bundle: exportOf(machineA.store), strategy: "newer-wins" as const };
 
     const intoA = { bundle: exportOf(machineB), strategy: "newer-wins" as const };
     expect(total(machineA.store.previewProjectDataImport(intoA).conflicts)).toBe(0);
@@ -2841,10 +2865,6 @@ describe("knowledge page checked cursor across machines", () => {
     ]);
     expect(cursorOf(machineA.store)).toBe(first);
 
-    setCursor(machineA.store, second);
-    editContent(machineA.store, "A 之前的內容", later(1));
-    setCursor(machineA.store, second);
-    const intoB = { bundle: exportOf(machineA.store), strategy: "newer-wins" as const };
     expect(total(machineB.previewProjectDataImport(intoB).conflicts)).toBe(0);
     machineB.importProjectData(intoB);
     expect(readRows(machineB, "SELECT sections_json FROM knowledge_pages WHERE id = ?", pageId)).toEqual([

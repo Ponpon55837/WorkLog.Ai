@@ -18,6 +18,7 @@ import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/im
 import { shareRequests } from "../helpers/shared-request.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -264,7 +265,10 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     });
     // Only an edited file holds this verdict: the product always stores its time.
     const edited = file(a);
-    for (const row of edited.tables.session_decisions!) row.review_status = "confirmed";
+    for (const row of edited.tables.session_decisions!) {
+      row.review_status = "confirmed";
+      row.vv = countedUp(row);
+    }
     bring(b, a, path, edited, "newer-wins");
     expect(rows(b, "SELECT review_status FROM session_decisions")).toEqual([{ review_status: "confirmed" }]);
   });
