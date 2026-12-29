@@ -1,7 +1,16 @@
 // pending(q) ⟺ no answer had seen q, whatever entry wrote and in whatever order files were exchanged (#609).
 import { beforeEach, describe, expect, it } from "vitest";
+import { PROJECTIONS } from "../../packages/storage/src/index.js";
+import { rebuildProjectionOn } from "../../packages/storage/src/projector/maintenance.js";
+import {
+  isProjectionCurrent,
+  resetProjection,
+  runProjectionSlice,
+} from "../../packages/storage/src/projector/projector.js";
+import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS } from "../helpers/import-paths.js";
-import { exchange, holdClock, PageComputer, tick } from "../helpers/page-request-world.js";
+import { exchange, holdClock, PageComputer, SLUG, tick } from "../helpers/page-request-world.js";
 
 const STRATEGIES = ["merge", "newer-wins"] as const;
 let a: PageComputer;
@@ -60,6 +69,29 @@ const DONE = [
   "knowledge_page_updated",
   "knowledge_page_requests_answered",
 ];
+
+/** The page's reminders in the list and among those put away, and how often the Agent's start-of-work context names it. */
+function listed({ store, projectId, root }: PageComputer) {
+  const shown = (view?: "suppressed") =>
+    shownReminders(attentionPage(store, { projectId, kind: "knowledge_page", view }).items).map(
+      ({ target }) => target.slug,
+    );
+  const context = store.getContext(root);
+  if (!("pendingRequests" in context)) throw new Error(context.outcome);
+  return {
+    shown: shown(),
+    putAway: shown("suppressed"),
+    agent: (context.pendingRequests.knowledgePages ?? []).map(({ slug }) => slug),
+  };
+}
+
+/** Puts the reminder of the page away, as the Web does. */
+function hideReminder({ store, projectId }: PageComputer): void {
+  const [item] = shownReminders(attentionPage(store, { projectId, kind: "knowledge_page" }).items);
+  const { kind, sourceId, sourceRevision, preference } = item!;
+  const choice = { projectId, kind, sourceId, sourceRevision, expectedRevision: preference!.revision };
+  expect(store.updateAttentionPreference({ ...choice, action: "hide" }).outcome).toBe("attention_preference");
+}
 
 describe("an answer to update requests", () => {
   it.each(ANSWERS)("%s settles what its read showed and nothing that came after", (_, answer) => {
@@ -272,5 +304,53 @@ describe.each(IMPORT_PATHS)("update requests of two computers, %s", (path) => {
     moved.tables.knowledge_page_update_requests![0]!.requested_at = "2031-01-01T00:00:00.000Z";
     expect(b.take(moved, "newer-wins", path).conflicts.knowledge_page_update_requests).toBe(1);
     expect(b.rows()).toEqual(a.rows());
+  });
+
+  // settled = unanswered ∩ shown; the reminder comes back ⟺ unanswered now ∖ unanswered when hidden ≠ ∅.
+  it("bring a hidden reminder back for the request it was not hidden for, until that one is answered", () => {
+    a.writePage();
+    const b = a.twin();
+    const first = a.request();
+    const { reviewToken } = a.read();
+    hideReminder(a);
+    expect(listed(a)).toMatchObject({ shown: [], putAway: [SLUG] });
+    // Asked offline in the same millisecond: no time and no count tells the two apart.
+    const second = b.request();
+    const askedAt = (computer: PageComputer, id: string) => computer.rows().find((row) => row.id === id)!.requested_at;
+    expect(askedAt(b, second)).toBe(askedAt(a, first));
+
+    const file = b.file();
+    expect(a.take(file, "newer-wins", path).changed).toBe(true);
+    expect(a.pending().sort()).toEqual([first, second].sort());
+    const waiting = { shown: [SLUG], putAway: [], agent: [SLUG] };
+    expect(listed(a)).toEqual(waiting);
+    a.check(reviewToken);
+    expect(a.take(file, "newer-wins", path).changed).toBe(false);
+
+    const db = a.store.databaseHandle;
+    const states: Record<string, () => void> = {
+      rebuilding: () => {
+        for (const projection of PROJECTIONS) {
+          resetProjection(db, projection);
+          runProjectionSlice(db, projection, "changes", { maxEntities: 1 });
+          expect(isProjectionCurrent(db, projection)).toBe(false);
+        }
+      },
+      "caught up": () => buildProjections(a.store),
+      "rebuilt whole": () => {
+        for (const projection of PROJECTIONS) expect(rebuildProjectionOn(db, projection)).toBe(true);
+      },
+    };
+    for (const [state, enter] of Object.entries(states)) {
+      enter();
+      expect([state, a.pending(), listed(a)]).toEqual([state, [second], waiting]);
+      expect(a.read().page.updateRequests?.map(({ id }) => id)).toEqual([second]);
+    }
+
+    const before = a.file();
+    a.save(a.read().reviewToken);
+    for (const old of [before, file]) expect(a.take(old, "newer-wins", path).changed).toBe(false);
+    expect(a.pending()).toEqual([]);
+    expect(listed(a)).toEqual({ shown: [], putAway: [], agent: [] });
   });
 });
