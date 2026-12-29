@@ -44,6 +44,8 @@ export async function entryComputer({ tracked = true } = {}) {
   const store = new WorkIntelligenceStore(join(directory, "data.sqlite"));
   const client = await connect(store);
   const server = createServer(createApiHandler(store));
+  // A test's own work can outlast the idle time after which a kept connection is closed under the next request.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   cleanups.push(
