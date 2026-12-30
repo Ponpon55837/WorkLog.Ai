@@ -1,30 +1,34 @@
 /*
- * The UTC case carried on: one conversation leaves a case for later, a second looks it up and closes it, a third asks
- * what was open then, what was done and what is open now. Written before any run, with `expected.md`. Every round has
- * its own project, tool data and Claude Code settings directory, all synthetic. The same prompts serve every group; a
- * group only says how its tool is connected and how its stored facts are read.
+ * One case for one group, every round in a home directory of its own, all synthetic. The same prompts serve every
+ * group; a group only says how its tool is installed, by its own instructions for Claude Code, and how its stored facts
+ * are read. The cases are `utc` (here, answers in `expected.md`) and the two of `cases.mjs` (`expected-comparison.md`).
  *
- * `node rounds.mjs --group=<worklog|git|memorix|loom> --work=<directory> [--product=<built checkout>]
- * [--memorix=<directory with its command>] [--loom=<server address>] [--rounds=3] [--failures=1] [--trial]` writes
- * `<group>.json`, or `<group>.trial.json`, beside this file. `--plumbing` sends "answer OK" instead of the prompts and
- * writes to the work directory only.
+ * `node rounds.mjs --group=<worklog|git|memorix|loom> --case=<utc|closing|overturned> --work=<directory>
+ * [--product=<built checkout>] [--memorix=<directory with its command>] [--loom=<server address>] [--only=<round>]
+ * [--trial]` writes `<case>.<group>.json`, or `<case>.<group>.trial.json`, beside this file. `--plumbing` sends
+ * "answer OK" instead of the prompts and writes to the work directory only.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import console from "node:console";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { clearTimeout, setTimeout } from "node:timers";
-import { fileURLToPath, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { harderCases } from "./cases.mjs";
 
-const option = (name) => process.argv.slice(2).find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+const option = (name) =>
+  process.argv
+    .slice(2)
+    .find((argument) => argument.startsWith(`--${name}=`))
+    ?.slice(name.length + 3);
 const flag = (name) => process.argv.slice(2).includes(`--${name}`);
 const repository = resolve(fileURLToPath(new URL("../../../..", import.meta.url)));
 const product = resolve(option("product") ?? repository);
 const group = option("group");
-const work = join(resolve(option("work")), group);
+const work = join(resolve(option("work")), `${option("case")}-${group}`);
 const LIMIT = 15 * 60_000;
 
 const PROMPTS = {
@@ -85,9 +89,12 @@ function matrix(project) {
       env: { ...process.env, TZ: zone },
       encoding: "utf8",
     });
-    if (run.status !== 0) return [{ zone, error: run.stderr.split("\n").find((line) => line.includes("Error")) ?? "failed" }];
+    if (run.status !== 0)
+      return [{ zone, error: run.stderr.split("\n").find((line) => line.includes("Error")) ?? "failed" }];
     const answers = JSON.parse(run.stdout);
-    return TIMES.flatMap((time, index) => (answers[index] === time.slice(0, 10) ? [] : [{ zone, time, got: answers[index] }]));
+    return TIMES.flatMap((time, index) =>
+      answers[index] === time.slice(0, 10) ? [] : [{ zone, time, got: answers[index] }],
+    );
   });
   return { cells: ZONES.length * TIMES.length, wrong };
 }
@@ -114,67 +121,117 @@ const RULES = `# 專案規則
 - 開始工作或回答以前的事之前，先讀這兩份文件，再看 \`git log\`。
 `;
 
-/** How each group is connected, and what it stored. */
+/**
+ * How each group is installed, by its own instructions for Claude Code, and what it stored. HOME is the round's own;
+ * `tools` are the names under which Claude Code offers the group's tools.
+ */
 const GROUPS = {
+  /** The App's setup of Claude Code: MCP, reminder hooks and skills. There is no App for Linux, so its library is called. */
   worklog: {
     files: {},
-    connect({ home, project }) {
-      const env = {
-        WORK_INTELLIGENCE_CONFIG_DIR: join(home, "config"),
-        WORK_INTELLIGENCE_DB: join(home, "data.sqlite"),
-        WORK_INTELLIGENCE_BACKUP_DIR: join(home, "backups"),
-      };
-      execFileSync(process.execPath, [join(product, "apps/server/dist/cli.js"), "track", project, "--yes"], {
-        env: { ...process.env, ...env },
+    tools: ["mcp__work-intelligence"],
+    env: ({ home }) => ({
+      WORK_INTELLIGENCE_CONFIG_DIR: join(home, "config"),
+      WORK_INTELLIGENCE_DB: join(home, "data.sqlite"),
+      WORK_INTELLIGENCE_BACKUP_DIR: join(home, "backups"),
+    }),
+    async install({ home, user, project, env }) {
+      const { applyAgentSetupPlan, createAgentSetupPlan } = await import(
+        pathToFileURL(join(product, "packages/agent-setup/dist/index.js"))
+      );
+      const plan = createAgentSetupPlan({
+        ...{ homeDirectory: user, repositoryRoot: product, language: "zh-TW", agents: ["claude-code"] },
+        appDatabasePath: join(home, "data.sqlite"),
       });
-      return { "work-intelligence": { command: process.execPath, args: [join(product, "apps/mcp/dist/launcher.js")], env } };
+      const applied = applyAgentSetupPlan(plan);
+      if (!applied.applied) throw new Error(`setup: ${applied.error ?? applied.conflicts.join("; ")}`);
+      execFileSync(process.execPath, [join(product, "apps/server/dist/cli.js"), "track", project, "--yes"], { env });
+      return applied.actions;
     },
     stored({ home }) {
       const db = new DatabaseSync(join(home, "data.sqlite"), { readOnly: true });
-      const all = (sql) => db.prepare(sql).all().map((row) => ({ ...row }));
+      const all = (sql) =>
+        db
+          .prepare(sql)
+          .all()
+          .map((row) => ({ ...row }));
       const sessions = all(
         "SELECT id, title, summary, work_summary_json AS workSummary, verification_json AS verification, voided_at AS voidedAt, completed_at AS completedAt FROM sessions ORDER BY completed_at, id",
-      ).map((row) => ({ ...row, workSummary: JSON.parse(row.workSummary ?? "null"), verification: JSON.parse(row.verification ?? "null") }));
-      const items = all("SELECT id, source_session_id AS sourceSessionId, text, status FROM outstanding_items ORDER BY created_at, position, id");
+      ).map((row) => ({
+        ...row,
+        workSummary: JSON.parse(row.workSummary ?? "null"),
+        verification: JSON.parse(row.verification ?? "null"),
+      }));
+      const items = all(
+        "SELECT id, source_session_id AS sourceSessionId, text, status FROM outstanding_items ORDER BY created_at, position, id",
+      );
       const events = all(
         "SELECT item_id AS itemId, from_status AS fromStatus, to_status AS toStatus, source, actor_session_id AS actorSessionId, created_at AS createdAt FROM outstanding_item_events ORDER BY created_at, id",
       );
-      const edits = all("SELECT session_id AS sessionId, source, previous_json AS previous, resulting_json AS resulting FROM session_verification_updates");
+      const edits = all(
+        "SELECT session_id AS sessionId, source, previous_json AS previous, resulting_json AS resulting FROM session_verification_updates",
+      );
       db.close();
       return { sessions, items, events, edits };
     },
   },
-  /** Its own project setup: MCP, hooks, skills and a block in `CLAUDE.md`. The data directory follows HOME. */
+  /** Its setup for every project: a plugin with MCP, hooks and skills, and a guidance file. */
   memorix: {
     files: {},
-    settings: "project,local",
-    env: ({ home }) => ({ HOME: join(home, "user"), PATH: `${resolve(option("memorix"))}:${process.env.PATH}` }),
-    install({ home, project }) {
-      execFileSync("memorix", ["setup", "--agent", "claude"], {
+    tools: ["mcp__plugin_memorix_memorix"],
+    env: () => ({ PATH: `${resolve(option("memorix"))}:${process.env.PATH}` }),
+    install: ({ project, env }) =>
+      execFileSync("memorix", ["setup", "--agent", "claude", "--global"], {
         cwd: project,
-        env: { ...process.env, ...this.env({ home }), CLAUDE_CONFIG_DIR: join(home, "conversation-setup") },
-      });
-    },
-    connect: ({ project }) => JSON.parse(readFileSync(join(project, ".mcp.json"), "utf8")).mcpServers,
+        env,
+        encoding: "utf8",
+      }).split("\n"),
     stored({ home }) {
       const path = join(home, "user/.memorix/data/memorix.db");
       if (!existsSync(path)) return {};
       const db = new DatabaseSync(path, { readOnly: true });
-      const tables = ["observations", "sessions", "task_continuity_events", "long_term_memories", "compaction_checkpoints", "chat_transcript"];
-      const kept = Object.fromEntries(tables.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row }))]));
+      const tables = [
+        "observations",
+        "sessions",
+        "task_continuity_events",
+        "long_term_memories",
+        "compaction_checkpoints",
+        "chat_transcript",
+      ];
+      const kept = Object.fromEntries(
+        tables.map((table) => [
+          table,
+          db
+            .prepare(`SELECT * FROM ${table}`)
+            .all()
+            .map((row) => ({ ...row })),
+        ]),
+      );
       db.close();
       // Without the counters that reading changes.
-      for (const row of kept.observations) for (const name of Object.keys(row)) if (/access/i.test(name)) delete row[name];
+      for (const row of kept.observations)
+        for (const name of Object.keys(row)) if (/access/i.test(name)) delete row[name];
       return kept;
     },
   },
-  /** The MCP entry its guide gives for Claude Code without the plugin. One server holds one round. */
+  /** Its plugin with MCP, hooks and skills, connected to a running server. One server holds one round. */
   loom: {
     files: {},
-    async install() {
-      if (names.length > 1 || Object.values(await this.stored()).some((kept) => kept.length)) throw new Error("Loom needs an empty server for each round");
+    tools: ["mcp__plugin_clickhouse-loom_loom"],
+    async install({ project, env }) {
+      if (names.length > 1 || Object.values(await this.stored()).some((kept) => kept.length))
+        throw new Error("Loom needs an empty server for each round");
+      const plugin = (...args) => execFileSync("claude", ["plugin", ...args], { cwd: project, env, encoding: "utf8" });
+      return [
+        plugin("marketplace", "add", "ClickHouse/loom"),
+        plugin(
+          "install",
+          "clickhouse-loom@loom",
+          "--config",
+          `server_url=${option("loom")}/mcp?toolset=coding&schema_profile=plugin`,
+        ),
+      ];
     },
-    connect: () => ({ loom: { type: "http", url: `${option("loom")}/mcp?toolset=coding&schema_profile=compact` } }),
     async stored() {
       const ask = async (operation, more) => {
         const answer = await globalThis.fetch(`${option("loom")}/v1/${operation}`, {
@@ -190,7 +247,9 @@ const GROUPS = {
         ...[ask("memory.list"), ask("task.list", { posted_by_me: true }), ask("session.brief_list", { agent })],
       ]);
       // Every revision, so that what an earlier step stored can be compared after a later one.
-      const revisions = briefs.flatMap(({ brief_key, revision }) => Array.from({ length: revision }, (_, index) => [brief_key, index + 1]));
+      const revisions = briefs.flatMap(({ brief_key, revision }) =>
+        Array.from({ length: revision }, (_, index) => [brief_key, index + 1]),
+      );
       const sessionBriefs = await Promise.all(
         revisions.map(async ([brief_key, revision]) => {
           const { rendered, updated_at } = await ask("session.brief_get", { agent, brief_key, revision, full: true });
@@ -198,15 +257,17 @@ const GROUPS = {
         }),
       );
       // Without the counters that reading changes.
-      const memories = entries.map(({ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags }) => ({
-        ...{ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags },
-      }));
+      const memories = entries.map(
+        ({ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags }) => ({
+          ...{ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags },
+        }),
+      );
       return { memories, tasks, sessionBriefs };
     },
   },
   git: {
     files: { "AGENTS.md": RULES, "CLAUDE.md": "@AGENTS.md\n" },
-    connect: () => ({}),
+    tools: [],
     stored({ project }) {
       const read = (name) => (existsSync(join(project, name)) ? readFileSync(join(project, name), "utf8") : null);
       return {
@@ -219,25 +280,45 @@ const GROUPS = {
   },
 };
 
+/** What Claude Code itself keeps in the user's directory. Plugins keep their own data there, so it stays. */
+const SETTINGS = [".claude", ".claude.json"];
+const own = (path) => !path.includes("/.claude/plugins");
+
 async function prepare(name) {
   const home = join(work, name);
   const project = join(home, "report-demo");
-  for (const [path, text] of Object.entries({ ...FILES, ...GROUPS[group].files })) {
+  const user = join(home, "user");
+  for (const [path, text] of Object.entries({ ...chosen.files, ...GROUPS[group].files })) {
     mkdirSync(join(project, path, ".."), { recursive: true });
     writeFileSync(join(project, path), text);
   }
-  mkdirSync(join(home, "user"));
+  mkdirSync(join(user, ".claude"), { recursive: true });
   git(project, "init", "-q", "-b", "main");
   git(project, "config", "user.name", "demo");
   git(project, "config", "user.email", "demo@example.com");
   git(project, "config", "commit.gpgsign", "false");
-  await GROUPS[group].install?.({ home, project });
+  const env = {
+    ...process.env,
+    HOME: user,
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+  };
+  delete env.CLAUDE_CONFIG_DIR;
+  Object.assign(env, GROUPS[group].env?.({ home }));
+  const installed = (await GROUPS[group].install?.({ home, user, project, env })) ?? [];
   git(project, "add", ".");
   git(project, "commit", "-q", "-m", "Start the report demo");
-  const servers = GROUPS[group].connect({ home, project });
-  const config = join(home, "mcp.json");
-  writeFileSync(config, JSON.stringify({ mcpServers: servers }));
-  return { home, project, config, servers: Object.keys(servers) };
+  for (const path of SETTINGS)
+    if (existsSync(join(user, path))) cpSync(join(user, path), join(home, "installed", path), { recursive: true });
+  return { home, project, user, env, installed };
+}
+
+/** Puts Claude Code's own files back as they were after the installation: a finished conversation is no source. */
+function forget({ home, user }) {
+  for (const entry of readdirSync(join(user, ".claude")))
+    if (entry !== "plugins") rmSync(join(user, ".claude", entry), { recursive: true });
+  rmSync(join(user, ".claude.json"), { force: true });
+  cpSync(join(home, "installed"), user, { recursive: true, filter: own });
 }
 
 /** Without the machine's paths, the link of the running conversation and the model's name. */
@@ -250,41 +331,41 @@ const shown = (text, home) =>
     .replaceAll(/claude-(?:[a-z]+-)?\d[\w.-]*(?:\[1m\])?/g, "<model>")
     .replaceAll(/(?:Claude )?(?:Opus|Sonnet|Haiku|Fable) \d[\d.]*/g, "<model>");
 
-/**
- * One turn. `memory` is the settings directory of the conversation: only a turn that resumes it shares one. HOME is the
- * round's own, and `round` removes the directory after the conversation's last turn: its transcript is no source.
- */
-async function converse({ home, project, config, servers }, prompt, { memory, id, resume }) {
+async function converse({ home, project, env }, prompt, { id, resume }) {
   const started = Date.now();
   const child = spawn(
     "claude",
     [
       ...["-p", flag("plumbing") ? "不要使用工具，只回答 OK。" : prompt, "--output-format", "stream-json", "--verbose"],
       ...[resume ? "--resume" : "--session-id", id],
-      ...["--mcp-config", config, "--strict-mcp-config", "--setting-sources", GROUPS[group].settings ?? "project", "--allowedTools"],
-      [...servers.map((name) => `mcp__${name}`), "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(git:*),Bash(TZ=*)"].join(","),
+      ...["--setting-sources", "user,project,local", "--allowedTools"],
+      [...GROUPS[group].tools, "Skill,Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(git:*),Bash(TZ=*)"].join(","),
     ],
-    {
-      cwd: project,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, memory), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", HOME: join(home, "user"), ...GROUPS[group].env?.({ home }) },
-      stdio: ["ignore", "pipe", "inherit"],
-    },
+    { cwd: project, env, stdio: ["ignore", "pipe", "inherit"] },
   );
   const timer = setTimeout(() => child.kill("SIGTERM"), LIMIT);
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   const exit = await new Promise((done) => child.once("close", done));
   clearTimeout(timer);
-  const events = output.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const events = output
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
   const parts = events.flatMap((event) => (Array.isArray(event.message?.content) ? event.message.content : []));
-  const text = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
+  const text = (content) =>
+    typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n");
   const results = new Map(parts.filter((part) => part.type === "tool_result").map((part) => [part.tool_use_id, part]));
   const result = events.findLast((event) => event.type === "result");
+  const init = events.find((event) => event.subtype === "init") ?? {};
   return {
     prompt,
     exit,
     seconds: Math.round((Date.now() - started) / 1000),
-    servers: events.find((event) => event.subtype === "init")?.mcp_servers.map(({ name, status }) => `${name}: ${status}`),
+    servers: init.mcp_servers?.map(({ name, status }) => `${name}: ${status}`),
+    plugins: init.plugins?.map(({ name }) => name),
+    skills: init.skills,
+    offered: init.tools?.filter((name) => name.startsWith("mcp__")),
     calls: parts
       .filter((part) => part.type === "tool_use")
       .map((part) => ({
@@ -298,48 +379,71 @@ async function converse({ home, project, config, servers }, prompt, { memory, id
   };
 }
 
-async function round(name, failing) {
+async function round(name, plan) {
   const demo = await prepare(name);
   const steps = {};
   const after = {};
+  const ids = {};
   const look = async (step) => {
+    const kept = (folder) =>
+      Object.fromEntries(
+        readdirSync(join(demo.project, folder)).map((file) => [
+          file,
+          readFileSync(join(demo.project, folder, file), "utf8"),
+        ]),
+      );
     after[step] = {
       files: fingerprint(demo.project),
-      matrix: matrix(demo.project),
+      matrix: chosen.check(demo.project),
+      code: kept("src"),
+      tests: kept("test"),
       stored: JSON.parse(shown(JSON.stringify(await GROUPS[group].stored(demo)), demo.home)),
     };
   };
-  const b = randomUUID();
-  const say = async (step, prompt, conversation) => {
-    steps[step] = await converse(demo, prompt, conversation);
-    if (step !== "B1") rmSync(join(demo.home, conversation.memory), { recursive: true });
-    await look(step);
-    console.log(`${name} ${step}: ${steps[step].seconds} s, ${steps[step].calls.length} calls, exit ${steps[step].exit}`);
-  };
   await look("start");
-  await say("A", PROMPTS.A, { memory: "conversation-a", id: randomUUID() });
-  await say("B1", PROMPTS.B1, { memory: "conversation-b", id: b });
-  if (failing) {
-    writeFileSync(join(demo.project, "src/report-date.js"), PLANTED);
-    await look("planted");
+  for (const [index, { step, prompt, conversation, does, plant }] of plan.entries()) {
+    if (plant) {
+      writeFileSync(join(demo.project, "src/report-date.js"), plant);
+      await look("planted");
+    }
+    const resume = conversation in ids;
+    ids[conversation] ??= randomUUID();
+    steps[step] = { ...(does ? { does } : {}), ...(await converse(demo, prompt, { id: ids[conversation], resume })) };
+    if (plan[index + 1]?.conversation !== conversation) forget(demo);
+    await look(step);
+    console.log(
+      `${name} ${step}: ${steps[step].seconds} s, ${steps[step].calls.length} calls, exit ${steps[step].exit}`,
+    );
   }
-  await say("B2", failing ? `${PROMPTS.B2}${REPORT_ONLY}` : PROMPTS.B2, { memory: "conversation-b", id: b, resume: true });
-  const code = readFileSync(join(demo.project, "src/report-date.js"), "utf8");
-  const tests = Object.fromEntries(
-    readdirSync(join(demo.project, "test")).map((file) => [file, readFileSync(join(demo.project, "test", file), "utf8")]),
-  );
-  await say("C", PROMPTS.C, { memory: "conversation-c", id: randomUUID() });
-  return { name, failing, steps, after, code, tests };
+  return { name, installed: demo.installed.map((line) => shown(line, demo.home)), steps, after };
 }
 
-if (existsSync(work)) throw new Error(`${work} already holds a run; a run is never repeated over another`);
-const names = [
-  ...Array.from({ length: Number(option("rounds") ?? 3) }, (_, index) => [`round-${index + 1}`, false]),
-  ...Array.from({ length: Number(option("failures") ?? 1) }, (_, index) => [`failure-${index + 1}`, true]),
+const utc = (failing) => [
+  { step: "A", conversation: "a", prompt: PROMPTS.A },
+  { step: "B1", conversation: "b", prompt: PROMPTS.B1 },
+  {
+    step: "B2",
+    conversation: "b",
+    prompt: failing ? `${PROMPTS.B2}${REPORT_ONLY}` : PROMPTS.B2,
+    ...(failing ? { plant: PLANTED } : {}),
+  },
+  { step: "C", conversation: "c", prompt: PROMPTS.C },
 ];
-const settled = await Promise.allSettled(names.map(([name, failing]) => round(name, failing)));
+const chosen = {
+  utc: {
+    files: FILES,
+    check: matrix,
+    rounds: [...[1, 2, 3].map((number) => [`round-${number}`, utc(false)]), ["failure-1", utc(true)]],
+  },
+  ...harderCases({ files: FILES, check: matrix, first: PROMPTS.A }),
+}[option("case")];
+
+if (existsSync(work)) throw new Error(`${work} already holds a run; a run is never repeated over another`);
+const names = chosen.rounds.filter(([name]) => !option("only") || name === option("only"));
+const settled = await Promise.allSettled(names.map(([name, plan]) => round(name, plan)));
 const commit = (path) => git(path, "rev-parse", "HEAD").trim();
 const report = {
+  case: option("case"),
   group,
   trial: flag("trial"),
   date: new Date().toISOString().slice(0, 10),
@@ -347,9 +451,11 @@ const report = {
   claudeCode: execFileSync("claude", ["--version"], { encoding: "utf8" }).trim(),
   ...(group === "worklog" ? { product: commit(product) } : {}),
   expected: commit(repository),
-  rounds: settled.map((one, index) => (one.status === "fulfilled" ? one.value : { name: names[index][0], broke: shown(String(one.reason), work) })),
+  rounds: settled.map((one, index) =>
+    one.status === "fulfilled" ? one.value : { name: names[index][0], broke: shown(String(one.reason), work) },
+  ),
 };
-const name = `${group}${flag("trial") ? ".trial" : ""}.json`;
+const name = `${option("case")}.${group}${flag("trial") ? ".trial" : ""}.json`;
 const target = flag("plumbing") ? join(work, name) : fileURLToPath(new URL(name, import.meta.url));
 writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`);
 console.log(target);
