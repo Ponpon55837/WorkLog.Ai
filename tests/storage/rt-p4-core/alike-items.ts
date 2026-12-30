@@ -18,12 +18,19 @@ type Strategy = "merge" | "newer-wins";
 export function playAlike(seed: number, computers: number, steps: number, tally: Map<string, number>) {
   const r = random(seed);
   const a = first("A");
+  // Somebody gave it a status all of them know, in half of the histories: a list closes only one that is pending.
+  const known = r(2) ? ["first"] : [];
+  if (known.length > 0)
+    for (const status of ["completed", "pending"] as const) {
+      a.store.updateOutstandingItemStatus(String(row(a, "outstanding_items", `text = '${VALVE}'`).id), status);
+      later();
+    }
   const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
   const session = String(row(a, "sessions", "title = 'Title 0'").id);
   const id = String(row(a, "outstanding_items", `text = '${VALVE}'`).id);
   const item = (pc: Pc) => row(pc, "outstanding_items", `id = '${id}'`);
   // Which statuses somebody gave, by an edit or an answer, each computer's row was made knowing.
-  const knows = new Map(pcs.map((pc) => [pc, new Set<string>()]));
+  const knows = new Map(pcs.map((pc) => [pc, new Set<string>(known)]));
   const trail: string[] = [];
   const faults = new Map<string, string>();
   const say = (kind: string, text = "") => {
@@ -69,7 +76,7 @@ export function playAlike(seed: number, computers: number, steps: number, tally:
     );
     const about = `${here.status}${here.retired_at ? "/left" : ""} ${here.vv} ← ${file.status}${file.retired_at ? "/left" : ""} ${file.vv} = ${now.status}${now.retired_at ? "/left" : ""} ${now.vv}`;
     if (alike) {
-      const cell = `${strategy} item=${itsOwn ?? "-"} session=${its ?? "-"} ${now.status === here.status ? "stays" : "changes"}, given here ${mine.size > 0}, there ${theirs.size > 0}`;
+      const cell = `${strategy} item=${itsOwn ?? "-"} session=${its ?? "-"} ${now.status === here.status ? "stays" : "changes"}, given here ${mine.size > 0}, there ${theirs.size > 0}, one knows more ${!within(mine, theirs) || !within(theirs, mine)}`;
       tally.set(cell, (tally.get(cell) ?? 0) + 1);
     }
     const told =
