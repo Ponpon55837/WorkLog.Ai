@@ -55,6 +55,7 @@ import {
   SESSION_NOT_IN_PROGRESS_SQL,
   type SessionKey,
   type SessionRepository,
+  type SessionStep,
   type WalkReads,
 } from "./session-repository.js";
 
@@ -78,15 +79,10 @@ interface ListPlace extends SessionKeyRow {
   readonly revision: number;
 }
 
-interface ListedItems<Item> {
-  readonly items: Item[];
-  readonly next?: SessionKey;
-}
-
 interface ListRead<Item> {
-  page(after: SessionKey | undefined): ListedItems<Item>;
+  page(after: SessionKey | undefined): SessionStep<Item>;
   /** How many the whole list has; `first` is its first page. */
-  total(first: ListedItems<Item>): number;
+  total(first: SessionStep<Item>): number;
 }
 
 /** The Sessions one step of a walk reads. */
@@ -169,7 +165,7 @@ function pageRisks(
 export class ReportListReader {
   public constructor(
     private readonly db: DatabaseSync,
-    private readonly sessions: Pick<SessionRepository, "keyOf" | "listAfter" | "listSpanningReport">,
+    private readonly sessions: Pick<SessionRepository, "keyOf" | "listAfter" | "idsAfter" | "listSpanningReport">,
   ) {}
 
   /** `report`, read with `rows: "page"` and what was read beside it, with where each of its lists goes on. */
@@ -274,18 +270,21 @@ export class ReportListReader {
     const { evidenceKind, evidenceQuery } = filter;
     const evidenceOf = (sessions: readonly WorkSessionRecord[]) =>
       reportSources(this.db, sessions, undefined, filter).filter(({ evidence }) => evidence.length > 0);
+    const whole = (after?: SessionKey) => this.walk(scope, after, STEP);
     const kinds = evidenceKind ? [EVIDENCE_COUNT_SQL[evidenceKind]] : Object.values(EVIDENCE_COUNT_SQL);
     return {
-      sessions: () => this.made(scope, (sessions) => [...sessions], "1"),
+      sessions: () => this.made(scope, whole, (sessions) => [...sessions], "1"),
       unverified: () =>
         this.made(
           scope,
+          whole,
           (sessions) => sessions.filter(isUnverified),
           `(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
         ),
       decidedDecisions: () =>
         this.made(
           scope,
+          (after) => this.sessions.idsAfter(this.walked(scope), after, STEP, scope.reads),
           (sessions) =>
             this.decisionsOf(
               sessions.map(({ id }) => id),
@@ -295,7 +294,7 @@ export class ReportListReader {
             WHERE d.session_id = s.id AND ${DECIDED_SQL})`,
         ),
       evidence: () => {
-        const read = this.made(scope, evidenceOf, `(${kinds.join(" + ")})`);
+        const read = this.made(scope, whole, evidenceOf, `(${kinds.join(" + ")})`);
         // The text is compared in Node.js (`filterReportEvidence`), so only reading the period tells how much holds it.
         return evidenceQuery?.trim()
           ? { ...read, total: (first) => this.countEvidence(scope, evidenceOf, first) }
@@ -315,10 +314,14 @@ export class ReportListReader {
     };
   }
 
-  /** A list made of the period's Sessions: what `itemsOf` makes of them, and `countSql`, how many that is for one `s`. */
-  private made<Item>(
-    scope: WalkedScope,
-    itemsOf: (sessions: readonly WorkSessionRecord[]) => Item[],
+  /**
+   * A list made of the period's Sessions: `step` reads as much of the next of them as `itemsOf` needs to make its items,
+   * and `countSql` is how many that is for one `s`.
+   */
+  private made<Session, Item>(
+    scope: ReportListScope,
+    step: (after?: SessionKey) => SessionStep<Session>,
+    itemsOf: (sessions: readonly Session[]) => Item[],
     countSql: string,
   ): ListRead<Item> {
     return {
@@ -326,9 +329,9 @@ export class ReportListReader {
         const items: Item[] = [];
         let next = after;
         for (let examined = 0; examined < EXAMINE && items.length < PAGE; examined += STEP) {
-          const step = this.walk(scope, next, STEP);
-          items.push(...itemsOf(step.items));
-          next = step.next;
+          const found = step(next);
+          items.push(...itemsOf(found.items));
+          next = found.next;
           if (!next) break;
         }
         return { items, next };
@@ -337,18 +340,12 @@ export class ReportListReader {
     };
   }
 
-  private walk(
-    { range, projectId, reads }: WalkedScope,
-    after: SessionKey | undefined,
-    limit: number,
-    inProgress: "exclude" | "only" = "exclude",
-  ) {
-    return this.sessions.listAfter(
-      { completedIn: range, projectId, trackedOnly: true, inProgress },
-      after,
-      limit,
-      reads,
-    );
+  private walked({ range, projectId }: ReportListScope, inProgress: "exclude" | "only" = "exclude") {
+    return { completedIn: range, projectId, trackedOnly: true, inProgress };
+  }
+
+  private walk(scope: WalkedScope, after: SessionKey | undefined, limit: number, inProgress?: "only") {
+    return this.sessions.listAfter(this.walked(scope, inProgress), after, limit, scope.reads);
   }
 
   private sum({ range, projectId }: ReportListScope, sql: string, state?: "in_progress"): number {
@@ -362,7 +359,7 @@ export class ReportListReader {
   private countEvidence(
     scope: WalkedScope,
     evidenceOf: (sessions: readonly WorkSessionRecord[]) => ReportSource[],
-    first: ListedItems<ReportSource>,
+    first: SessionStep<ReportSource>,
   ): number {
     const pieces = (sources: readonly ReportSource[]) =>
       sources.reduce((sum, { evidence }) => sum + evidence.length, 0);

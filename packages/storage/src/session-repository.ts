@@ -41,6 +41,7 @@ import {
   runKeysetRows,
   type KeysetRequest,
   type KeysetFilter,
+  type KeysetQuery,
   type KeysetSpec,
 } from "./query/keyset.js";
 import { refusal } from "./policy-helper.js";
@@ -268,6 +269,16 @@ export type SessionKey = readonly [string, number];
 export interface WalkReads {
   readonly names: Map<string, string | null>;
   projects?: readonly string[];
+}
+
+/** The Sessions a walk of a list steps through; `inProgress` is a test on each row, which every step makes. */
+type WalkOptions = Pick<SessionListOptions, "completedIn" | "projectId" | "trackedOnly"> &
+  Required<Pick<SessionListOptions, "inProgress">>;
+
+/** One step of a walk, and the key to go on after when more may follow. */
+export interface SessionStep<Item> {
+  readonly items: Item[];
+  readonly next?: SessionKey;
 }
 
 /** A filter as SQL (`buildFilter`), and the words left to find in the text. */
@@ -527,7 +538,13 @@ export class SessionRepository {
       const tested = testingWords(parsed, request.searched);
       // A commit prefix names its rows; any other filter that tests rows examines a bounded number of them.
       if (tested.tests && !options.commitSha)
-        return this.testedPage(tested, keysetRequest, request.reads, request.examine);
+        return this.testedPage<ListedSessionRow>(
+          SESSION_LIST_COLUMNS,
+          tested,
+          keysetRequest,
+          request.reads,
+          request.examine,
+        );
       return runKeyset<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) => {
         const page = this.display(options, tested, { after: plan.from as SessionKey | undefined });
         return { sql: `SELECT ${SESSION_LIST_COLUMNS} ${page.sql} LIMIT ?`, parameters: page.parameters };
@@ -570,11 +587,45 @@ export class SessionRepository {
    * is the key to go on after; a page of a filter that tests rows can be short, even empty, and still have one.
    */
   public listAfter(
-    options: Pick<SessionListOptions, "completedIn" | "projectId" | "trackedOnly" | "inProgress">,
+    options: WalkOptions,
     after: SessionKey | undefined,
     limit: number,
     reads: WalkReads,
-  ): { items: WorkSessionRecord[]; next?: SessionKey } {
+  ): SessionStep<WorkSessionRecord> {
+    return this.stepAfter(options, after, reads, ({ cursor }) => {
+      const page = this.listByCursor(options, { cursor, limit, reads });
+      if (page.outcome !== "sessions") throw new Error(`A list refused its own cursor: ${page.reason}.`);
+      return page;
+    });
+  }
+
+  /** The Sessions of `listAfter` and its `next`, by id alone: a list that needs no more of them reads no text of them. */
+  public idsAfter(
+    options: WalkOptions,
+    after: SessionKey | undefined,
+    limit: number,
+    reads: WalkReads,
+  ): SessionStep<{ readonly id: string }> {
+    return this.stepAfter(options, after, reads, (request) => {
+      const tested = this.buildFilter(options, reads);
+      const page = this.testedPage<SessionKeyRow & { id: string }>(
+        "s.id, s.completed_at, s.walk_seq",
+        tested,
+        { ...request, limit },
+        reads,
+      );
+      if ("outcome" in page) throw new Error(`A list refused its own cursor: ${page.reason}.`);
+      return page;
+    });
+  }
+
+  /** The page `read` gives after the key `after`, with the key its own cursor holds. */
+  private stepAfter<Item>(
+    options: WalkOptions,
+    after: SessionKey | undefined,
+    reads: WalkReads,
+    read: (request: KeysetQuery & { cursor?: string }) => { items: Item[]; completeness: Completeness },
+  ): SessionStep<Item> {
     const query = {
       filter: sessionListFilter(options, KEYSET_RANGE_FILTERS),
       range: this.buildFilter(options, reads).completed,
@@ -582,39 +633,38 @@ export class SessionRepository {
     const scope = keysetScope(this.db);
     const place = after && { completed_at: after[0], walk_seq: after[1] };
     const cursor = place && resumeCursor(SESSIONS_BY_COMPLETED, place, undefined, query, scope);
-    const page = this.listByCursor(options, { cursor, limit, reads });
-    if (page.outcome !== "sessions") throw new Error(`A list refused its own cursor: ${page.reason}.`);
-    if (!("nextCursor" in page.completeness) || page.completeness.nextCursor === undefined)
-      return { items: page.items };
-    const next = readKeysetCursor(SESSIONS_BY_COMPLETED, page.completeness.nextCursor, query, scope);
+    const { items, completeness } = read({ ...query, cursor });
+    if (!("nextCursor" in completeness) || completeness.nextCursor === undefined) return { items };
+    const next = readKeysetCursor(SESSIONS_BY_COMPLETED, completeness.nextCursor, query, scope);
     if ("outcome" in next) throw new Error(`A list refused its own cursor: ${next.reason}.`);
-    return { items: page.items, next: [String(next[0]), Number(next[1])] };
+    return { items, next: [String(next[0]), Number(next[1])] };
   }
 
   /** A page by cursor of a filter that tests each row: it ends as `work_budget` after `examine` rows. */
-  private testedPage(
+  private testedPage<Row extends SessionKeyRow>(
+    columns: string,
     { sessions, completed, rowTests }: SessionFilter,
-    request: KeysetRequest<ListedSessionRow>,
+    request: KeysetRequest<Row>,
     reads: Partial<WalkReads> = {},
     examine = SESSION_EXAMINE_LIMIT,
   ) {
-    let goesOnAfter: (() => ListedSessionRow | undefined) | undefined;
-    return runKeysetRows<ListedSessionRow>(
+    let goesOnAfter: (() => Row | undefined) | undefined;
+    return runKeysetRows<Row>(
       this.db,
       SESSIONS_BY_COMPLETED,
       request,
       (plan) => {
-        const tested = testedInOrder<ListedSessionRow>(this.db, sessions, {
+        const tested = testedInOrder<Row>(this.db, sessions, {
           completed,
           after: plan.from as SessionKey | undefined,
-          columns: SESSION_LIST_COLUMNS,
+          columns,
           tests: { sql: rowTests.clauses.join(" AND "), parameters: rowTests.parameters },
           first: plan.fetchLimit,
           examine,
           projects: (reads.projects ??= projectIdsOf(this.db, sessions)),
         });
         // The key of the last examined row is all a cursor reads of it.
-        goesOnAfter = () => tested.goesOnAfter() as ListedSessionRow | undefined;
+        goesOnAfter = () => tested.goesOnAfter() as Row | undefined;
         return tested.rows;
       },
       undefined,
