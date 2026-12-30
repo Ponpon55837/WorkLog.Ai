@@ -43,6 +43,7 @@ function copiesOf(bundle: ProjectDataExport, table: VersionedTable): Map<string,
 const NO_CONTENT: Partial<Record<VersionedTable, readonly string[]>> = {
   session_links: ["session_id", "related_session_id", "source"],
   session_diagrams: ["idempotency_key"],
+  knowledge: ["idempotency_key"],
 };
 
 /** The columns in which two copies say another thing, by the list written by hand. */
@@ -153,6 +154,23 @@ export function wronglyJoined({ before, file, after }: Copies, sideOf: (table: s
   return [...rows, ...splitGroups({ before, file, after }, sideOf)];
 }
 
+/**
+ * The newer Sessions of a file that nobody was asked about and that were not refused, and that are not here now with
+ * what they say and count: a question of one decision holds its own row back, never its Session.
+ */
+export function heldBack({ before, file, after }: Copies, told: ReadonlySet<string>): string[] {
+  const [held, kept] = [copiesOf(before, "sessions"), copiesOf(after, "sessions")];
+  return [...copiesOf(file, "sessions")].flatMap(([id, there]) => {
+    const [here, now] = [held.get(id), kept.get(id)];
+    if (!here || !now || told.has(`sessions ${id}`) || standingOf(there.vv, here.vv) !== "newer") return [];
+    const left = apart("sessions", now, there);
+    return [
+      ...(left.length > 0 ? [`a newer Session is not taken: still in ${left.join()}`] : []),
+      ...(saysMore(there.vv, now.vv) ? ["a newer Session is not counted"] : []),
+    ];
+  });
+}
+
 type Op = (typeof CHOSEN_OPS)[string];
 const WORDS = ["Keep it dry.", "Use steel."];
 const MAKERS = ["agent_autonomous", "user_requested"] as const;
@@ -200,7 +218,7 @@ export function playJoined(seed: number, computers: number, steps: number, names
     const strategy: Strategy = r(3) === 0 ? "merge" : "newer-wins";
     const mood = r(3);
     const [before, file] = [fileOf(pc), fileOf(from)];
-    const { rows, sides } = importAnswered(pc, file, strategy, () =>
+    const { rows, sides, result } = importAnswered(pc, file, strategy, () =>
       mood === 0
         ? "undecided"
         : mood === 1
@@ -221,10 +239,11 @@ export function playJoined(seed: number, computers: number, steps: number, names
     );
     tally.imports += 1;
     const after = fileOf(pc);
-    for (const fault of wronglyJoined(
-      { before, file, after },
-      (table, key) => answers.get(`${table} ${key}`) ?? "undecided",
-    ))
+    const copies = { before, file, after };
+    const told = new Set([...rows, ...result.conflictDetails].map(({ table, id }) => `${table} ${id}`));
+    const wrong = wronglyJoined(copies, (table, key) => answers.get(`${table} ${key}`) ?? "undecided");
+    // Only what is new is taken by a merge, and a newer Session is not.
+    for (const fault of [...wrong, ...(strategy === "merge" ? [] : heldBack(copies, told))])
       if (!faults.has(fault)) faults.set(fault, `seed ${seed}, step ${step}: ${trail.join(" · ")}`);
     if (JSON.stringify(before.tables) !== JSON.stringify(after.tables)) tally.grown += 1;
   }
