@@ -1,5 +1,5 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 f46f2974ced08a08988b5347790e362b4e7d630f，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式。之後的修正只重跑受影響的節。登記檔都還沒寫。
+版本 f2217a79f73aa2bdb38e6d3c141fe25302fc43c9，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式。之後的修正只重跑受影響的節。登記檔都還沒寫。
 
 分類：**變好**＝數字下降；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
@@ -11,11 +11,11 @@
 | getReport year | 步 954,073→1,101,702（基準已 1,059,268） | 必要 |
 | 頁面清單成本公式 | 每筆等待中的請求 3 步，沒有上限 | 放寬 |
 | read budget: timeline | 兩項例外（growth、aggregated） | 放寬 |
-| session.detail 已知超出 | 位元組 M 17,063→17,055、L 112,245→112,237 | 變好（只讀畫面用到的欄位，不再放寬） |
-| 匯入時間上限 | 兩案由 1,500 毫秒改成同輪倍數中位數 ≤ 17 | 待核准；GitHub 上的倍數還沒量（第 8 節） |
+| session.detail 的門檻 | 例外「延到第 4 階段」（M 17,063、L 112,245 位元組）→成本公式，例外結束 | 變好（公式比例外嚴；第 5 節），待核准 |
+| 匯入與匯出時間上限 | 匯入兩案由 1,500 毫秒改成同輪倍數中位數 ≤ 17；專案匯出由 360 毫秒改成 ≤ 3.2 | 待核准；GitHub 上的倍數還沒量（第 8 節） |
 
 ## 1. packages/storage/bench/work-baseline.json
-量測：f46f2974c，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
+量測：f2217a79f，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
 
 ### 1a 這次改變的案例
 | 案例 | 舊→新 | 原因｜分類 |
@@ -96,7 +96,7 @@
 另有 32 個案例只有「結果摘要」要換新，數字都沒變：getAttention (suppressed preferences)、exportReportPresentation (snapshot and Markdown)、getReportPresentation (version and source gate)、getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)、listSessionsPage (default)、listSessionDigests (page 100 + pending items)、listSessionsForAgent (all projects, Agent budget)、getDashboardSummary、requestKnowledgeCandidates selection、listKnowledgePagesByCursor (all projects)、getOutstandingCleanupContext (first page)、getGraph、getGraph (default first page)、getGraph (with derived)、getGraph (10-Knowledge project beside 30,000 Knowledge, first page)、getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)、getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)、getTimeline (month)、getHotspots (files)、getSessionDetail (next steps)、listSessionsPage (verification)、getThread (30 Sessions)、listThreadOwed (30 Sessions)、listThreadSegment (30 Sessions)、listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)、listAgentReviewPending (200 possibly stale Knowledge: one trust batch)、listAgentReviewedKnowledge (200 standing verdicts)、searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)、unreportedKnowledge (5,000 reads x 50 Knowledge, one client)、searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)、searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20)、searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)。
 
 ## 2. packages/storage/bench/scale-derived-storage.json
-量測：f46f2974c。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。
+量測：f2217a79f。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。
 
 | 級 | 名稱 | 舊→新 | 差 |
 |---|---|---|---|
@@ -152,7 +152,7 @@
 | L | sqlite_autoindex_knowledge_waiting_1 | 389120→401408 | +3.2% |
 
 ## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）
-量測：f46f2974c。共 225 條：144 條查詢要登記（基準已有 30 條），81 條舊項要移除（基準已有 4 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
+量測：f2217a79f。共 225 條：144 條查詢要登記（基準已有 30 條），81 條舊項要移除（基準已有 4 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
 
 **要登記**（* 為基準已有）
 - apps/server/src/database-inspection.ts：*countForeignKeyViolations:ef61e4dcf0
@@ -201,6 +201,12 @@
 - stored-value-limits.ts：*sessionRow:c448206ff8
 - void-impact.ts：citingReports:9c489e9f4f、readableReports:58a81b0b47、readableReports:76193e74b8
 
+**也要登記**：依主鍵讀一筆，靜態掃描不要求登記，但量測時走到了，共 5 條
+- finalize-drawings.ts：holdDrawings:fc60f857d0
+- knowledge-candidates.ts：KnowledgeCandidateService.sourceSessions:8ac97c72d0
+- session-repository.ts：SessionRepository.keyOf:6551caf7b4
+- store.ts：AgentStore.attachEvidence.admit:eb4b2cfe8c、AgentStore.attachEvidence:91086a2930
+
 **要移除**（* 為基準已有）
 - diagram-service.ts：DiagramService.listForSession:0347f42eb6、DiagramService.storedDiagram:e03be5601c、DiagramService.setVoid.admit:2d486421e5、DiagramService.setVoid:2d486421e5、DiagramService.setVoid:b5da21d6d5、DiagramService.replaceWithFinalize:8cf75635a9
 - file-history-service.ts：FileHistoryService.sessionTexts:74ef22e831
@@ -248,15 +254,17 @@
 | report (year)／最新註記 | 新增 18×專案＋15×Session＋4×列出的 Session＋6×其他事件＋8×被擋的註記＋1×結尾註記＋31×留下的註記＋6×最新事件＋9×最新註記＋24 | 只排序可能被列出的註記，不再排序整段期間 — 變好（M 級約 40.6 萬→7.2 萬步） |
 | timeline (month)、(year)／每天總數 | 每專案每天 14→9，加「查得到資料的天」5 | 合計不變，只把查到索引盡頭的情形分開 — 必要（不放寬） |
 | read budget: timeline | 新增 33×Session＋278，例外 growth、aggregated（#659） | 後續頁也回真正總數 — 放寬 |
+| session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
+| session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
+| session.detail／其餘 | 例外→預算 20 列、5,400 位元組（預算數值不變） | S、M、L 都是 12 列；M、L 都是 1,141 位元組 — 變好 |
 
 **scale-known-violations.json**
 | 案例 | 舊→新 | 原因 — 分類 |
 |---|---|---|
-| session.detail，M 級 | 位元組 17,063→17,055 | 明列欄位，不再讀畫面用不到的 vv 與 walk_seq — 變好；檢查要求把登記降到新值 |
-| session.detail，L 級 | 位元組 112,245→112,237 | 同上 — 變好 |
+| session.detail 的預算，M、L 級 | 例外結束（各追加一筆 `retired`，已提交，仍請核准）；原上限 17,063、112,245 位元組，現在 17,055、112,237 | 變長的是這筆工作自己的內容，不是清單，改由上面的公式判定；名單從此沒有有效的例外 — 變好 |
 
 ## 6. packages/storage/bench/equivalence/
-S 級在 f46f2974c 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 20 個。下面把 20 個案例逐項核對，**全部是「預期」，沒有「要修」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對。
+S 級在 f2217a79f 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 20 個。下面把 20 個案例逐項核對，**全部是「預期」，沒有「要修」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對。
 
 ### 這條分支才有的不同
 | 案例 | 不同在哪 | 判定與依據 |
@@ -299,15 +307,16 @@ S 級在 f46f2974c 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記，共 10 個） | 換新 | 期間摘要「檔案變更 metadata」改成「檔案變更」（#724）；把舊字放回去，10 個都和舊值相同 — 必要 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
-## 8. 匯入的時間上限（倍數 17，待核准）
+## 8. 匯入與匯出的時間上限（倍數 17 與 3.2，待核准）
 毫秒上限會隨機器忙閒變動，同一份程式就會忽紅忽綠（GitHub 量到 1,524，上限 1,500）。改成同一輪「匯入時間 ÷ 固定工作時間」的倍數，取 10 輪的中位數；固定工作和產品程式無關。健康檢查仍是 1,500 毫秒。
 
 | 案例 | 原上限 | 新上限 | 本機量到（併入後，Node 26） | 分支上量到 |
 |---|---|---|---|---|
 | previewProjectDataImport（全部專案） | 1,500 毫秒 | 倍數 17 | 9.48 | 10.3–11.2 |
-| importProjectData（全部已存在） | 1,500 毫秒 | 倍數 17 | 10.59 | 11.9–12.6 |
+| importProjectData（全部已存在） | 1,500 毫秒 | 倍數 17 | 10.59 | 11.0–12.7 |
+| exportProjectData（全部專案） | 360 毫秒 | 倍數 3.2 | 2.20 | 1.8–2.7 |
 
-分支上故意讓匯入跑兩次或多花一倍時間，倍數是 19.4–22.0，會紅。GitHub 上的倍數還沒量，等下一輪；機器型號不同，倍數可能不同。
+分支上故意讓匯入跑兩次或多花一倍時間，倍數是 19.4–22.0，會紅；匯出是 4.0–4.5，也會紅。匯出離正常最高只有 18%，三者裡最緊。GitHub 上的倍數還沒量，等下一輪；機器型號不同，倍數可能不同。整庫匯出（`exportTo`）仍是 300 毫秒，沒有改。
 
 ## 9. MCP 啟動載入
 上限 4,450,000 位元組不變；4,496,157→4,345,350，餘 104,650 — 變好。
@@ -328,3 +337,19 @@ S 級在 f46f2974c 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | L 100,000，每三筆一串 | 全部專案 | 7.99／13.72 | 90.32／93.58 | 92.79／95.31 | 9.60／12.28 |
 
 只讀索引：原本就只讀索引，走完 10 萬筆只要 5.6 毫秒，貴的是逐筆查連結。所以改成連結在 8,192 條以內時從連結的兩端出發，超過才走全部 Session，與清單本身同一個判斷。
+
+## 11. 第五階段參考：還讀整列的查詢（不必核准）
+這些表沒有版本欄 vv，現在沒有症狀，這次不改。以後替表加欄位，下面的讀取會跟著變大。後面是現在讀了但沒用到的欄（以文字搜尋找出，未逐一執行）。
+
+| 表 | 沒用到的欄 |
+|---|---|
+| agent_read_audit | 沒找到 |
+| agent_review_requests | idempotency_key |
+| agent_review_request_items | decision_sequence、walk_seq |
+| knowledge_candidate_requests | 沒查 |
+| metadata_backfill_requests | walk_seq |
+| outstanding_cleanup_request_items | source_updated_at |
+| outstanding_cleanup_proposals | submission_id |
+| outstanding_cleanup_proposal_evidence | 3 欄 |
+| report_synthesis_requests | calendar_json、walk_seq、read_revision |
+| raw_snapshots（報告整理的內容） | kind、captured_at |

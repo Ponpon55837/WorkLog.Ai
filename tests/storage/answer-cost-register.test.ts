@@ -49,7 +49,7 @@ function rightWork(cost: StatementCost): Work {
     vmSteps: expectedSteps(cost, facts),
     rows: counted("rows"),
     aggregatedRows: counted("aggregatedRows"),
-    bytes: cost.perRow.reduce((sum, { bytes = 0 }) => sum + bytes * MANY, 0),
+    bytes: cost.perRow.reduce((sum, { bytes = 0 }) => sum + bytes * MANY, cost.fixedBytes ?? 0),
   };
 }
 
@@ -195,12 +195,9 @@ describe("scale-known-violations.json at the end of phase 3", () => {
         .map(({ gate }) => `${name}: ${gate}`),
     );
 
-  it("excuses no gate a formula holds, and leaves one entry, of phase 4", () => {
+  it("excuses nothing any more", () => {
     expect(leftovers(register)).toEqual([]);
-    const live = Object.entries(liveViolations(register)).flatMap(([name, entries]) =>
-      entries.map((entry) => [name, entry.gate, scopeOf(entry).phase]),
-    );
-    expect(live).toEqual([["session.detail", "budget", 4]]);
+    expect(Object.values(liveViolations(register)).flat()).toEqual([]);
   });
 
   it("shows every retired entry that is put back", () => {

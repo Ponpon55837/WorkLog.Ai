@@ -72,7 +72,7 @@ for c,st,res in B:
 p(f'\n另有 {nores} 個案例只有「結果摘要」要換新，數字都沒變：'+'、'.join(c for c,st,_ in B if not st)+'。')
 print(len(A),len(B),nores)
 p('\n## 2. packages/storage/bench/scale-derived-storage.json');p(f'量測：{at("scale")}。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。\n');p('| 級 | 名稱 | 舊→新 | 差 |');p('|---|---|---|---|')
-for l in [*open(S+'scale.log'),*open(S+'scale-l.log')]:
+for l in [*open(S+'scale.log'),*(l for l in open(S+'scale-l.log') if ' at L: ' in l)]:
     m=re.match(r'FAIL derived storage at (\w): (\S+) takes (\d+) bytes, registered as (\d+)',l)
     if m: n,q=int(m[3]),int(m[4]);p(f"| {m[1]} | {m[2]} | {q}→{n} | {(n-q)/q*100:+.1f}% |")
 def cs(f): return [l.strip().split('FAIL ')[1] for l in open(f) if 'FAIL' in l]
@@ -86,7 +86,13 @@ def grp(xs):
     for x in xs:
         s=sh(x);f,r=s.split('#',1); g.setdefault(f,[]).append(('*' if x in Bc else '')+r)
     for f,v in g.items(): p(f"- {f}："+'、'.join(v))
-p('**要登記**（* 為基準已有）');grp(new);p('\n**要移除**（* 為基準已有）');grp(old)
+p('**要登記**（* 為基準已有）');grp(new)
+# A point read needs no entry until a run reaches it, so only the logs of the runs name these.
+listed={sh(x) for x in H}
+seen=sorted({sh(l.strip()[5:]) for f in ('work.log','scale.log') for l in open(S+f) if l.startswith('FAIL reached by')}-listed)
+seen=['reached: '+x for x in seen]
+if seen: p(f'\n**也要登記**：依主鍵讀一筆，靜態掃描不要求登記，但量測時走到了，共 {len(seen)} 條');grp(seen)
+p('\n**要移除**（* 為基準已有）');grp(old)
 o.insert(0,open(HERE+'head.md').read().replace('@SHA@',state['last']));p(open(HERE+'tail.md').read().replace('@EQ@',at('eq')).replace('@BYTES@',f"{int(state['bytesNow']):,}").replace('@ROOM@',f"{int(state['room']):,}"))
 open(S+'register-draft.md','w').write('\n'.join(o))
 

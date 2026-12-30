@@ -4204,6 +4204,11 @@
             },
             "issue": "#659",
             "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "A budget is for a page of a list that grows with the database, and what grows here is the Session itself: the rows and bytes of its events and files are held by the formulas of scale-answer-costs.json, and the rest of the detail is inside the budget at every tier."
           }
         ],
         "L": [
@@ -4280,6 +4285,11 @@
             },
             "issue": "#659",
             "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "A budget is for a page of a list that grows with the database, and what grows here is the Session itself: the rows and bytes of its events and files are held by the formulas of scale-answer-costs.json, and the rest of the detail is inside the budget at every tier."
           }
         ]
       }
