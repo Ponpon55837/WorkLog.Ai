@@ -25,10 +25,17 @@ if (out.startsWith(join(repo, "docs"))) throw new Error("The output directory mu
 // The home of the fictional user. Its path is on screen, so it reads like anyone's and is the same every run.
 const home = resolve(option("home", "/home/demo"));
 const marker = join(home, ".docs-shots");
+// From 1280 pixels the main menu is the column on the left that the user guide describes.
+const WINDOW = { width: 1360, height: 860 };
 const NOW = "2026-12-18T02:00:00.000Z";
 const TIME_ZONE = "Asia/Taipei";
 const PORT = Number(option("port", "5989"));
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+
+// Without a bold face, titles and numbers are drawn at the regular weight and nothing else would say so.
+const boldFace = ["Noto Sans CJK TC:style=Bold", "file"];
+if (process.platform === "linux" && !execFileSync("fc-list", boldFace).length)
+  throw new Error("Noto Sans CJK TC Bold is not installed (Debian/Ubuntu: apt-get install fonts-noto-cjk).");
 
 // The usage page reads Agent logs under the home directory; the end-to-end fixture answers for them instead.
 const usageSource = readFileSync(join(repo, "tests/e2e/helpers/usage-fixture.ts"), "utf8").split("// The unit")[0];
@@ -96,8 +103,13 @@ async function open(page, path) {
 async function highlight(page, locator, block = "nearest") {
   await locator.evaluate((element, to) => element.scrollIntoView({ block: to, inline: "nearest" }), block);
   await settle(page);
-  const box = await locator.boundingBox();
-  if (!box) throw new Error(`Nothing to highlight on ${page.url()}`);
+  // The whole row or control the text belongs to: an outline round the first line alone crosses out the second.
+  const box = await locator.evaluate((element) =>
+    (element.closest(".ui-box-row, .today-row") ?? element.closest("a, button") ?? element)
+      .getBoundingClientRect()
+      .toJSON(),
+  );
+  if (!box.width) throw new Error(`Nothing to highlight on ${page.url()}`);
   await page.evaluate(({ x, y, width, height }) => {
     const mark = document.createElement("div");
     mark.id = "docs-shots-mark";
@@ -215,9 +227,9 @@ for (const locale of LOCALES) {
   // An interrupted run must not leave the fixture server holding the port.
   running = server;
 
-  const capture = async (name, size, task) => {
+  const capture = async (name, task) => {
     const context = await browser.newContext({
-      viewport: size,
+      viewport: WINDOW,
       deviceScaleFactor: 1,
       locale,
       timezoneId: TIME_ZONE,
@@ -246,7 +258,7 @@ for (const locale of LOCALES) {
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
     let count = 0;
-    await capture(name, { width: 1088, height: 768 }, async (page) => {
+    await capture(name, async (page) => {
       await play(page, () =>
         page.screenshot({
           path: join(folder, `${String((count += 1)).padStart(2, "0")}.png`),

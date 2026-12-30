@@ -20,7 +20,7 @@ node tools/docs-shots/shots.mjs --out=/tmp/shots            # 全部
 node tools/docs-shots/shots.mjs --only=overview,history     # 只做幾段
 ```
 
-需要 Python 3、Pillow 與 NumPy（組 GIF 與總覽圖）。`DOCS_SHOTS_CHROMIUM` 可指定瀏覽器執行檔。
+需要 Python 3、Pillow 與 NumPy（組 GIF 與總覽圖）。Linux 需要 Noto Sans CJK（含 Bold；Debian／Ubuntu 是 `fonts-noto-cjk`）與 `fc-list`，缺粗體時腳本會停下。視窗固定 1360×860，主選單在左側。`DOCS_SHOTS_CHROMIUM` 可指定瀏覽器執行檔。
 
 - 資料是 `content.mjs` 的虛構內容，經 REST API 與 MCP 工具呼叫的同一批儲存層方法寫入。系統狀態與 Agent 連線是假的「桌面 App 已連線」狀態。用量頁沒有寫入用的 API，沿用端到端測試的虛構回應。
 - 虛構使用者的家目錄預設 `/home/demo`（畫面上看得到路徑），每次執行時建立、結束時刪除；已經存在而不是腳本建的就停止，可用 `--home=` 換位置。
