@@ -7,6 +7,10 @@ export LC_ALL=C.UTF-8
 f="$1"; fail=0
 grep -qF "## 原則與證據" "$f" || { echo "缺：原則與證據段落（附上 S/redesign/brief-principles.md）"; fail=1; }
 grep -qE "S/redesign/research-[^ ]+\.md|不做前例研究：" "$f" || { echo "缺：前例研究路徑，或「不做前例研究：理由」"; fail=1; }
+# 12-30 使用者：「查前例啊 不是要按照規則來嗎」。設計（交設計、規格或原型）的任務書，前例與顧問都要有檔案；一句「不做前例研究」不能放行。
+if grep -m3 -E '^#|^輪次' "$f" | grep -qE '設計|規格|原型' && ! grep -m1 '^#' "$f" | grep -qE '顧問|前例'; then
+  for k in research advice; do r=$(grep -oE "redesign/$k-[A-Za-z0-9_.-]+\.md" "$f" | head -1); [ -n "$r" ] && [ -s "$(dirname "$0")/$r" ] || { echo "缺（設計）：S/redesign/$k-<主題>.md 要存在並寫在任務書裡"; fail=1; }; done
+fi
 grep -qE "## (輸出|完成條件|驗收)" "$f" || { echo "缺：完成條件或輸出"; fail=1; }
 line=$(grep -oE "輪次：[^｜]+ 第 [0-9]+ 輪｜產品改動：(有|無)" "$f" | head -1)
 if [ -z "$line" ]; then echo "缺：「輪次：<項目> 第 N 輪｜產品改動：有/無」"; fail=1
