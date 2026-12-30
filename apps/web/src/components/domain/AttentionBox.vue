@@ -23,6 +23,7 @@ import {
   attentionGroupRoute,
   attentionReasonKey,
   attentionKindKeys,
+  attentionTitle,
   isWaitingForAgent,
   outstandingSince,
   outstandingTitle,
@@ -185,7 +186,7 @@ function projectName(item: AttentionItem): string {
 
 function itemTitle(item: AttentionItem, only?: OutstandingItem): string {
   if (item.kind === "outstanding") return outstandingTitle(item, only);
-  return item.title || t(attentionKindKeys[item.kind]);
+  return attentionTitle(item);
 }
 
 function itemSub(item: AttentionItem, only?: OutstandingItem): string {

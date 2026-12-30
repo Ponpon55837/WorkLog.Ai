@@ -24,6 +24,7 @@ import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { useSessionsStore } from "../../stores/sessions";
 import { errorMessage } from "../../utils/format";
 import { pageTextBlocks } from "../../utils/knowledge-page-text";
+import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import { knowledgePageReviewReasonLabels, knowledgePageStatusVisual } from "../../utils/status";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -87,6 +88,7 @@ const deletable = computed(() => Boolean(openPage.value && !isDefaultKnowledgePa
 const viewingOlder = computed(() => shownVersionId.value !== null);
 // The current version shows the listed page record; an older one shows its by-ID read, never the current text.
 const shown = computed(() => (viewingOlder.value ? shownVersion.value : (openPage.value ?? undefined)));
+const shownTitle = computed(() => (shown.value ? titleOf(shown.value) : ""));
 const shownNumber = computed(
   () => versions.value.find((version) => version.id === shownVersionId.value)?.version ?? shownVersion.value?.version,
 );
@@ -164,6 +166,10 @@ const menuItems = computed(() => [
 function reviewSourcesForHeading(heading: string) {
   if (viewingOlder.value) return [];
   return openPage.value?.reviewSections?.find((section) => section.heading === heading)?.sources ?? [];
+}
+
+function titleOf(version: { title: string }): string {
+  return knowledgePageTitle(version.title, openPage.value?.slug);
 }
 
 function reviewSourceTitle(source: KnowledgePageReviewSource): string {
@@ -288,7 +294,7 @@ defineExpose({ openAt });
       </ReaderTools>
     </div>
 
-    <h2 class="reader-title">{{ shown?.title }}</h2>
+    <h2 class="reader-title">{{ shownTitle }}</h2>
     <template v-if="openPage && !viewingOlder">
       <StatusLabel
         v-if="openPage.status !== 'has_new_data' && openPage.status !== 'fresh'"
@@ -319,8 +325,8 @@ defineExpose({ openAt });
     <KnowledgePageDiff
       v-if="comparing && previousVersion && shown"
       :previous-version="previousVersion.version"
-      :previous-title="previousVersion.title"
-      :current-title="shown.title"
+      :previous-title="titleOf(previousVersion)"
+      :current-title="shownTitle"
       :previous="previousVersion.sections"
       :current="shown.sections"
     />

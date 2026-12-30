@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { downloadText } from "../utils/download";
 import { errorMessage } from "../utils/format";
 import { knowledgePageMarkdown } from "../utils/knowledge-page-markdown";
+import { knowledgePageQuestion, knowledgePageTitle } from "../utils/knowledge-page-words";
 
 /** Downloads the version on screen as Markdown. The click fixes which version; its read by ID is what gets written. */
 export function useKnowledgePageDownload(): {
@@ -63,6 +64,8 @@ export function useKnowledgePageDownload(): {
       }
       const file = knowledgePageMarkdown({
         ...read.version,
+        title: knowledgePageTitle(read.version.title, page.slug),
+        question: knowledgePageQuestion(read.version.question, page.slug),
         projectName,
         slug: page.slug,
         isCurrent: read.isCurrent,

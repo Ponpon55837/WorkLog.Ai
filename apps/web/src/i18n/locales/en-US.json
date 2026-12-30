@@ -345,6 +345,15 @@
     "lastFive": "Last five"
   },
   "knowledge": {
+    "defaultPages": {
+      "architecture": "Architecture and conventions",
+      "architectureQuestion": "What are this project's architecture, module responsibilities and development conventions?",
+      "inProgress": "Work in progress and open items",
+      "inProgressQuestion": "What is not finished or not verified yet, and what are the known limitations?",
+      "inProgressEarlierQuestion": "What work is in progress, what is not finished yet, and what are the known limitations?",
+      "pitfalls": "Common gotchas",
+      "pitfallsQuestion": "What gotchas, mistakes and cautions come up most often when working in this project?"
+    },
     "fork": {
       "title": "{count} rule is in effect|{count} rules are in effect side by side",
       "explain": "These all replaced the same rule and all are in effect now. The order says nothing about which one is right; if they contradict each other, you decide which stay.",

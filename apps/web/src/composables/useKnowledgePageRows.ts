@@ -2,6 +2,7 @@ import { computed, ref, type Ref } from "vue";
 import { storeToRefs } from "pinia";
 import { KNOWLEDGE_PAGE_DEFAULTS, type KnowledgePageRecord, type ProjectRecord } from "@work-intelligence/core";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
+import { knowledgePageQuestion, knowledgePageTitle } from "../utils/knowledge-page-words";
 import { inAddedOrder } from "../utils/project-order";
 import { t } from "../i18n";
 
@@ -42,8 +43,8 @@ export function useKnowledgePageRows(options: {
       projectId: page.projectId,
       projectName: projectName(page.projectId),
       slug: page.slug,
-      title: page.title,
-      question: page.question,
+      title: knowledgePageTitle(page.title, page.slug),
+      question: knowledgePageQuestion(page.question, page.slug),
       page,
     }));
     const project = projectsById.value.get(options.projectId.value);
@@ -54,8 +55,8 @@ export function useKnowledgePageRows(options: {
       projectId: project.id,
       projectName: project.name,
       slug: item.slug,
-      title: item.title,
-      question: item.question,
+      title: knowledgePageTitle(item.title, item.slug),
+      question: knowledgePageQuestion(item.question, item.slug),
     }));
     return [...missing, ...saved];
   });

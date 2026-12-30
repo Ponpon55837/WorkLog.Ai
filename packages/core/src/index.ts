@@ -3702,6 +3702,11 @@ export const KNOWLEDGE_PAGE_DEFAULTS = [
   },
 ] as const;
 
+/** Questions a default page had in an earlier version; a page asked for then still holds it. */
+export const KNOWLEDGE_PAGE_EARLIER_QUESTIONS = [
+  { slug: "in-progress", question: "目前進行中的工作、尚未完成的事項與已知限制有哪些？" },
+] as const;
+
 /** The default pages answer the fixed questions every project has, so they cannot be deleted. */
 export function isDefaultKnowledgePageSlug(slug: string): boolean {
   return KNOWLEDGE_PAGE_DEFAULTS.some((page) => page.slug === slug);

@@ -16,6 +16,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useAgentReviewActions } from "../../composables/useAgentReviewActions";
 import { useAgentReviewStore } from "../../stores/agent-review";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
+import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import { agentReviewPageStateVisual, agentReviewRequestVisual } from "../../utils/status";
 import { t } from "../../i18n";
 
@@ -78,7 +79,7 @@ const pageRows = computed(() => {
     const link: RouteLocationRaw | undefined = pageId
       ? { name: "knowledge", params: { tab: "pages" }, query: { project: request.projectId, knowledgePage: pageId } }
       : undefined;
-    return { ...page, link };
+    return { ...page, title: knowledgePageTitle(page.title, page.slug), link };
   });
 });
 const doneCount = computed(

@@ -345,6 +345,15 @@
     "lastFive": "最近五次"
   },
   "knowledge": {
+    "defaultPages": {
+      "architecture": "架構與慣例",
+      "architectureQuestion": "這個專案的架構、模組分工與開發慣例是什麼？",
+      "inProgress": "進行中的工作與未結項",
+      "inProgressQuestion": "目前有哪些尚未完成或尚未驗證的事項與已知限制？",
+      "inProgressEarlierQuestion": "目前進行中的工作、尚未完成的事項與已知限制有哪些？",
+      "pitfalls": "常見陷阱",
+      "pitfallsQuestion": "在這個專案工作時，最常遇到的陷阱、錯誤與注意事項是什麼？"
+    },
     "fork": {
       "title": "{count} 條規則同時有效",
       "explain": "這幾條都取代了同一筆規則，現在都有效。排列順序不代表哪一條比較對；如果互相矛盾，由你決定留下哪些。",

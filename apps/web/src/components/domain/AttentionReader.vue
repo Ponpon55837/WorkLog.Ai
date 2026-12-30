@@ -24,6 +24,7 @@ import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import {
   attentionKindKeys,
+  attentionTitle,
   attentionReasonKey,
   attentionRoute,
   knowledgeDoubt,
@@ -86,7 +87,7 @@ const openItem = computed(() => {
 });
 const kind = computed(() => t(attentionKindKeys[props.item.kind]));
 const title = computed(() =>
-  props.item.kind === "outstanding" ? outstandingTitle(props.item, openItem.value) : props.item.title || kind.value,
+  props.item.kind === "outstanding" ? outstandingTitle(props.item, openItem.value) : attentionTitle(props.item),
 );
 const reason = computed(() => {
   if (props.waiting) return t("attention.waitingForAgent");

@@ -3,6 +3,7 @@ import { useRoute, type RouteLocationRaw } from "vue-router";
 import { PhArticle, PhBookOpen, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import type { SessionDetail, SessionLinkRecord } from "@work-intelligence/core";
 import type { IconComponent } from "../components/ui/types";
+import { knowledgePageTitle } from "../utils/knowledge-page-words";
 import { knowledgeRoute } from "../utils/knowledge-route";
 import { sessionLinkDirectionLabels } from "../utils/labels";
 import { useCitingPages } from "./useCitingPages";
@@ -44,7 +45,7 @@ export function useSessionRelations(
     ...pages.value.map((page) => ({
       key: page.id,
       icon: PhArticle,
-      title: page.title,
+      title: knowledgePageTitle(page.title, page.slug),
       relation: t("session.citedByPage"),
       to: { name: "knowledge", params: { tab: "pages" }, query: { project: page.projectId, knowledgePage: page.id } },
     })),

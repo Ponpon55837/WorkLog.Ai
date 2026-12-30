@@ -208,6 +208,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- In English the three default Knowledge pages (Architecture and conventions, Work in progress and open items, Common gotchas) have English titles and questions wherever the web shows them, a downloaded page included. What is stored does not change, and a page you renamed keeps your title.
+  介面用英文時，三個預設知識頁的標題與問題在網頁各處（含下載的頁）都顯示英文。存著的資料不變，你自己改過的標題照你寫的顯示。
 - The Knowledge page counts every project convention, and the open Agent reviews are all listed; past 100 conventions or 20 open reviews the rest were left out without a word, and a decision that waits for the Agent did not say so.
   知識頁會數到每一條專案慣例，進行中的 Agent 審查也全部列出。以前超過 100 條慣例或 20 筆進行中的審查時，其餘的不會出現也沒有提示，等 Agent 處理的決定也不會標示。
 - A Knowledge page shows its newest version after an import, also when a computer's clock runs behind or two computers saved in the same millisecond. A version is now stored later than every version the page has, whatever the clock says. Where 1.7 left a page that shows another text than the latest version of its history, nothing tells which text is newer: the import used to put back a text that had been saved over, and now lists the page, changes neither its text nor its history, and names the computer to save it on (#659). Two versions of one millisecond used to be a conflict at every import that nothing could settle, and neither computer got the other's text; now the version ID decides and both stay in the history. / 匯入後，知識頁顯示最新的一版，電腦時鐘較慢、或兩台在同一毫秒存檔時也一樣。新版本記下的時間一定晚於這一頁所有的版本。1.7 留下的頁面如果顯示的不是自己歷史中最晚的一版，就分不出哪一份正文較新：以前匯入可能把已經被蓋掉的正文放回來，現在會列出這一頁、正文與歷史都不動，並指出要在哪一台再存一次（#659）。以前同一毫秒的兩版每次匯入都列為衝突、無法解決，兩台也拿不到對方的內容；現在由版本 id 決定先後，兩份都留在歷史。
