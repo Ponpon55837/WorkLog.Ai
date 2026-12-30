@@ -553,6 +553,31 @@ function unresolvedEntries(
   return { candidates, uncounted: Math.max(0, total - candidates.length) };
 }
 
+/** What the Agent still has to do for the record it sent, in the order it is told. */
+function nextCodes(input: FinalizeReceiptRequest, result: FinalizedResult): NextCode[] {
+  const { session } = result;
+  const next: NextCode[] = [];
+  // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
+  // to in progress is answered as it stands.
+  if (
+    session.verification?.status === "in_progress" &&
+    !input.completedAt &&
+    input.verification?.status === "in_progress"
+  ) {
+    next.push("complete_start_record");
+  }
+  if (!session.startedAt && !input.completedAt) next.push("started_at_missing");
+  if (result.verificationFollowUp) next.push("verification_missing");
+  if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
+  if (result.changedFileChangesFollowUp) next.push("change_status_missing");
+  if (result.workSummaryFollowUp) next.push("summary_sections_missing");
+  if (result.verificationGapsHint) {
+    next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");
+  }
+  if (result.knowledgePageMaintenanceHint) next.push("knowledge_page_maintenance");
+  return next;
+}
+
 function finalizedReceipt(
   input: FinalizeReceiptRequest,
   result: FinalizedResult,
@@ -601,21 +626,7 @@ function finalizedReceipt(
   }
   receipt.put("session.voidedAt", instant(session.voided?.at));
 
-  const next: NextCode[] = [];
-  // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
-  // to in progress is answered as it stands.
-  if (inProgress && !input.completedAt && input.verification?.status === "in_progress") {
-    next.push("complete_start_record");
-  }
-  if (!session.startedAt && !input.completedAt) next.push("started_at_missing");
-  if (result.verificationFollowUp) next.push("verification_missing");
-  if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
-  if (result.changedFileChangesFollowUp) next.push("change_status_missing");
-  if (result.workSummaryFollowUp) next.push("summary_sections_missing");
-  if (result.verificationGapsHint) {
-    next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");
-  }
-  if (result.knowledgePageMaintenanceHint) next.push("knowledge_page_maintenance");
+  const next = nextCodes(input, result);
   if (next.length > 0) receipt.put("next", next);
 
   const counts: Record<CountKey, unknown> = {
