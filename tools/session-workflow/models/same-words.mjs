@@ -60,7 +60,7 @@ function put(pc) {
   const words = [...new Set(Array.from({ length: 1 + rnd(2) }, () => ["v", "w", "x"][rnd(3)]))]; const list = [];
   // The product keeps the id of a place whose words were edited, so an id may stand for other words on the other side.
   const renamed = rnd(4) === 0 && pc.list.length === 1 && !words.includes(pc.list[0].text) ? pc.list[0].id : undefined;
-  words.forEach((text, i) => { const own = pc.list.find((l) => l.text === text)?.id ?? [...pc.rows.values()].filter((r) => r.text === text && r.id !== renamed && !list.some((l) => l.id === r.id)).map((r) => r.id).sort()[0];
+  words.forEach((text, i) => { const own = pc.list.find((l) => l.text === text)?.id ?? [...pc.rows.values()].filter((r) => r.text === text && r.id !== renamed && !pc.list.some((l) => l.id === r.id) && !list.some((l) => l.id === r.id)).map((r) => r.id).sort()[0];
     const id = i === 0 && renamed ? renamed : own ?? String(rnd(1e9)).padStart(9, "0"); const old = pc.rows.get(id);
     if (!old) pc.rows.set(id, { id, text, state: "-", auto: false, vv: { [pc.name]: 1 }, seen: new Set() });
     else if (old.text !== text || old.state === "gone") pc.rows.set(id, { ...old, text, state: old.state === "gone" ? "-" : old.state, auto: false, vv: inc(old.vv, pc.name) });
