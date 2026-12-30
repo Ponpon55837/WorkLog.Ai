@@ -374,13 +374,13 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 - `open`：至少一筆還沒做，`left` 列出是哪一筆（`itemId` 與前 300 字）。
 - `unknown`：分不出來，`left` 的 `reason` 寫明原因：`unsaid`（存檔時沒交代，或之後多了一筆下一步卻沒重新交代）、`missing`（找不到那筆未結項）、`voided`（把它結掉的工作已作廢或刪除）、`dropped`（它只是離開了清單）、`replaced`（被後來的工作取代）。不要當成做完。
-- `done`：留下的都做完了。`selfReported: true` 表示只有留下這個決定的工作自己說沒剩下，沒有別的紀錄可以對照。
+- `done`：留下的都做完了。`selfReported: true` 表示只有 Agent 說做完：存檔時說沒剩下，沒有後來的工作佐證。
 - `not_needed`：留下的都已結束，其中有不需要做的。
 - `rule`：以後的工作也要照做的規則，而且沒有別的沒做。
 
-舊的決定沒有交代過，一律是 `unknown`，不會用猜的補上。**限制**：答案的來源是存檔的 Agent 自己說的。實測裡小型模型約有 20% 的機會把做一半的決定說成沒事，中、大型模型沒有出現；`selfReported` 的決定需要時請再核對程式碼或之後的工作。
+舊的決定沒有交代過，一律是 `unknown`，不會用猜的補上。**限制**：答案的來源是存檔的 Agent 說的。實測裡小型模型約有 20% 的機會把做一半的決定說成沒事，中、大型模型沒有出現；`selfReported` 的決定需要時請再核對程式碼或之後的工作。
 
-第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定，不算進 `total`）。`origin: "user_requested"` 或帶 `followUp` 時另有 `followUpCounts`：其他篩選範圍內每種狀態的確切筆數，`doneSelfReported` 是 `done` 裡只有自己說做完的那幾筆。之後的頁只用 `cursor` 續讀，沒有這些數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
+第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定，不算進 `total`）。`origin: "user_requested"` 或帶 `followUp` 時另有 `followUpCounts`：其他篩選範圍內每種狀態的確切筆數，`doneSelfReported` 是 `done` 裡只有 Agent 說做完、沒有後來的工作佐證的那幾筆。之後的頁只用 `cursor` 續讀，沒有這些數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
 
 ## `work_list_outstanding_items`
 

@@ -1671,6 +1671,38 @@ describe("Work Intelligence REST API", () => {
     });
   });
 
+  it("lists the decisions that wait for a review where a request names no status, and all of a state it asks for", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-decision-default-test-"));
+    const store = new WorkIntelligenceStore(":memory:");
+    const { server, baseUrl } = await startApi(store);
+    resources.push({ server, store, root });
+    store.updateProject(store.addProject("Decision default fixture", root).id, { status: "tracked" });
+    store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "api-decision-default",
+      title: "Decision default fixture",
+      summary: "One decision of each origin.",
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [
+          { text: "Water the pears.", origin: "agent_autonomous" },
+          { text: "Plant the pears.", origin: "user_requested", places: [{ place: "The orchard" }] },
+          "Buy the pears.",
+        ],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    const textsOf = async (filter: string) => {
+      const path = `/api/session-decisions?projectRoot=${encodeURIComponent(root)}${filter}`;
+      return (await requestJson<{ items: Array<{ text: string }> }>(baseUrl, path)).body.items.map(({ text }) => text);
+    };
+    expect(await textsOf("")).toEqual(["Water the pears."]);
+    expect(await textsOf("&status=pending")).toEqual(["Water the pears."]);
+    expect(await textsOf("&followUp=done")).toEqual(["Plant the pears."]);
+  });
+
   it("searches the text of tracked projects' Knowledge pages", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-page-search-test-"));
     const store = new WorkIntelligenceStore(":memory:");

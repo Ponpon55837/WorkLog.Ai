@@ -401,7 +401,7 @@ export interface DecisionFollowUpPart {
 
 export interface DecisionFollowUp {
   state: DecisionFollowUpState;
-  /** `done` on the word of the Session that made the decision alone: nothing it left was closed by anyone else. */
+  /** `done` on the word of the Agent that saved the decision alone: no later work confirms it. */
   selfReported?: true;
   parts: DecisionFollowUpPart[];
 }
