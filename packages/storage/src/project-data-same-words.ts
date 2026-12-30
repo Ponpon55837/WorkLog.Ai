@@ -238,6 +238,11 @@ export class SameWords {
     return table === "session_decisions" && this.openDecisions.has(id);
   }
 
+  /** Whether only its decisions can settle who made them, so that none can where one of them is refused. */
+  public asksByDecisions(sessionId: string): boolean {
+    return this.openMakers.get(sessionId)?.sessionStays === false;
+  }
+
   /** Why a decision is left out with its group, and so is no question. */
   public refusalOf(table: string, id: string): Refusal | undefined {
     return table === "session_decisions" ? this.refusals.get(id) : undefined;
@@ -247,10 +252,8 @@ export class SameWords {
   public ties(listed: (table: VersionedTable, id: string) => ImportDifferenceRecord[]): ImportDifferenceTie[] {
     return [...this.openMakers].flatMap(([sessionId, { sessionStays, decisions }]) => {
       const waiting = decisions.flatMap((id) => listed("session_decisions", id));
-      const asked = sessionStays ? listed("sessions", sessionId) : waiting;
-      // One nobody is asked about that is open all the same keeps the group open, whatever is answered.
-      const on = sessionStays || asked.length === decisions.length ? asked : [];
-      const byItself = !sessionStays && decisions.length === 1 && on.length === 1;
+      const on = sessionStays ? listed("sessions", sessionId) : waiting;
+      const byItself = !sessionStays && waiting.length === 1;
       return waiting.length === 0 || byItself ? [] : [{ waiting, on }];
     });
   }

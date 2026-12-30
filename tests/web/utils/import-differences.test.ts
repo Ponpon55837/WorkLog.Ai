@@ -110,12 +110,6 @@ describe("rows whose answer is taken only with that of others", () => {
     const all = withPick(NO_DIFFERENCE_CHOICES, rows[2]!, "local");
     expect(told(all)).toEqual([{ file: 1, local: 1, undecided: 1 }, []]);
   });
-
-  it("count as not chosen whatever is answered, where nobody is asked about the Session", () => {
-    const { rows, told } = tied([]);
-    const all = rows.reduce((choices, row) => withPick(choices, row, "file"), NO_DIFFERENCE_CHOICES);
-    expect(told(all)).toEqual([{ file: 1, local: 0, undecided: 2 }, ["session", "session"]]);
-  });
 });
 
 describe("the counts and what is sent", () => {

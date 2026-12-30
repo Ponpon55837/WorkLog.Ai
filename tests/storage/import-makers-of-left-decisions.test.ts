@@ -272,6 +272,39 @@ describe("a file that was looked at and not taken", () => {
       expect(answer(() => side)[0]).toBe(0);
     });
 
+    it.each(["newer-wins", "merge"] as const)(
+      "asks of none where the file's copy of one cannot come: %s",
+      (strategy) => {
+        const [a, b] = twoRejected();
+        const input = { projectRoot: b.root, idempotencyKey: "kept-dry", sessionId: sessionOf(b), kind: "decision" };
+        const item = b.store.recordKnowledge({ ...input, title: "Dry", body: "It rusts." } as never);
+        if (item.outcome !== "knowledge_recorded") throw new Error(item.outcome);
+        for (const pc of [a, b]) list(pc);
+        const bundle = structuredClone(fileOf(b));
+        const promoted = { review_status: "promoted", knowledge_id: item.knowledge.id };
+        Object.assign(
+          bundle.tables.session_decisions.find(({ text }) => text === DRY)!,
+          promoted,
+        );
+        expect(previewWithDifferences(a.store, { bundle, strategy }).rows).toHaveLength(2);
+        // The item is of another project in the file, so the decision that names it is refused.
+        const [project] = bundle.tables.projects;
+        bundle.tables.projects.push({ ...project!, id: "other", root_path: "/nowhere/other" });
+        (bundle.scope as { projectIds: string[] }).projectIds.push("other");
+        for (const row of bundle.tables.knowledge) if (row.id === item.knowledge.id) row.project_id = "other";
+        const held = versions(a);
+        const { preview, rows, result } = importAnswered(a, bundle, strategy, () => "file");
+        expect([rows, preview.differences]).toEqual([[], undefined]);
+        const told = result.conflictDetails.map(({ table, category }) => `${table} ${category}`);
+        expect(told.filter((each) => /^session(s|_decisions) /.test(each)).sort()).toEqual([
+          "session_decisions dependency",
+          "session_decisions dependency",
+          "sessions dependency",
+        ]);
+        expect([versions(a), makersOf(a)]).toEqual([held, [AGENT, AGENT]]);
+      },
+    );
+
     describe.each(["newer-wins", "merge"] as const)(
       "is counted on the page as the import takes it (%s)",
       (strategy) => {

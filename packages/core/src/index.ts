@@ -6058,7 +6058,7 @@ export interface ImportDifferences {
 /** What tells the side a row takes, wherever it is listed. */
 export type ImportDifferenceRecord = Pick<ImportDifferenceRow, "projectId" | "table" | "id" | "newer">;
 
-/** The `waiting` rows stay undecided until each row of `on` takes a side; where `on` is empty, no answer is taken. */
+/** The `waiting` rows stay undecided until each row of `on` takes a side. */
 export interface ImportDifferenceTie {
   waiting: ImportDifferenceRecord[];
   on: ImportDifferenceRecord[];

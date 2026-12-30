@@ -63,7 +63,7 @@ export function waitingRows(
   choices: DifferenceChoices,
 ): ReadonlyMap<string, DifferenceWait> {
   const open = (record: ImportDifferenceRecord) => chosenSide(differences, choices, record) === "undecided";
-  const ties = (differences.ties ?? []).filter(({ on }) => on.length === 0 || on.some(open));
+  const ties = (differences.ties ?? []).filter(({ on }) => on.some(open));
   return new Map(
     ties.flatMap(({ waiting, on }) => {
       const wait = on.some(({ table }) => table === "session_decisions") ? "decisions" : "session";
