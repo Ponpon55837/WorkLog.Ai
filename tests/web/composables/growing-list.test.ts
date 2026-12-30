@@ -171,4 +171,45 @@ describe("useGrowingList", () => {
     await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 130, total: 130, hasMore: false }));
     expect(storeToRefs(list).rows.value).toBe(150);
   });
+
+  describe("a record that leaves the list between two of its pages", () => {
+    /** Reads pages of a list the test takes a record out of; every page after the first waits for `letGo`. */
+    async function readWhileOneLeaves() {
+      const list = Array.from({ length: 160 }, (_, index) => ({ id: `row-${index + 1}` }));
+      let letGo = (): void => undefined;
+      const held = new Promise<void>((resolve) => (letGo = resolve));
+      read = vi.fn(async (_filter: string, page: number, pageSize: number) => {
+        if (page > 1) await held;
+        const items = list.slice((page - 1) * pageSize, page * pageSize);
+        return { items, pageInfo: { page, total: list.length, totalPages: Math.ceil(list.length / pageSize) } };
+      });
+      const store = setup();
+      store.rows = 150;
+      await vi.waitFor(() => expect(read).toHaveBeenLastCalledWith("a", 2, 100));
+      list.splice(9, 1);
+      const shown = () => store.data?.items.map(({ id }) => id);
+      return { shown, letGo, now: () => list.slice(0, 150).map(({ id }) => id) };
+    }
+
+    it("leaves one out until the change is told of, and the read that follows brings it back", async () => {
+      const { shown, letGo, now } = await readWhileOneLeaves();
+      letGo();
+      await vi.waitFor(() => expect(shown()).toHaveLength(150));
+      // It moved up to the page that had been read already.
+      expect(shown()).not.toContain("row-101");
+      await harness.invalidateAll();
+      await vi.waitFor(() => expect(shown()).toEqual(now()));
+      expect(shown()).toContain("row-101");
+    });
+
+    it("never shows the read the change was told of in the middle of", async () => {
+      const { shown, letGo, now } = await readWhileOneLeaves();
+      const before = read.mock.calls.length;
+      const again = harness.invalidateAll();
+      letGo();
+      await again;
+      expect(shown()).toEqual(now());
+      expect(read).toHaveBeenCalledTimes(before + 2);
+    });
+  });
 });

@@ -1,4 +1,5 @@
 import { computed, nextTick, ref, watch, type Ref, type WatchSource } from "vue";
+import { revealRow } from "../utils/reveal-row";
 import { useMediaQuery } from "./useMediaQuery";
 import { useRecordKeys } from "./useRecordKeys";
 import { watchKeyHints } from "./useShellKeys";
@@ -52,7 +53,7 @@ export function useSelectedRecord(options: {
   /** Hands the keyboard to a row of the list. */
   function focusRow(id: string): void {
     rowButton(id)?.focus({ preventScroll: true });
-    rowButton(id)?.scrollIntoView({ block: "nearest" });
+    revealRow(rowButton(id));
   }
 
   /** The row after the last one; a grouped list can put every new row above it, and then the first of those is next. */
@@ -71,7 +72,7 @@ export function useSelectedRecord(options: {
     if (!id) return;
     choose(id);
     await nextTick();
-    rowButton(id)?.scrollIntoView({ block: "nearest" });
+    revealRow(rowButton(id));
   }
 
   /** Back to the list, with focus on the row that was open. */
@@ -83,7 +84,7 @@ export function useSelectedRecord(options: {
     }
     await nextTick();
     rowButton(id)?.focus();
-    rowButton(id)?.scrollIntoView({ block: "nearest" });
+    revealRow(rowButton(id));
   }
 
   // In the same tick as the change, so a refusal that follows a change of scope outlasts it.

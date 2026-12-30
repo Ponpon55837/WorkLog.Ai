@@ -218,6 +218,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- "Load more" shows the whole of the first new row. In Knowledge entries only its title came into view, and the frame around it was cut off. The note under the longest Knowledge list no longer tells you to narrow it by date, for it has no dates.
+  「載入更多」之後，第一筆新的會整筆露出來。知識條目原本只露出標題那一行，外框也被切掉。知識條目列到最長時的說明不再叫人用日期縮小範圍，因為那裡沒有日期可篩。
 - An opened work record lists all its decisions, results and next steps in the page. With more than four they were in a low box that scrolled inside the page and cut a line in half on a phone.
   打開的工作詳情把決策、成果與後續步驟整段列在頁面裡。以前超過四個時會縮成一個矮框，要在頁面裡再捲一層，手機上還會截到半行。
 - "Load more" under Needs attention reads the list again from the top, one page longer, and so does a change that arrives while the page is open. An item settled meanwhile no longer leaves a gap or shows another one twice, and what was already listed stays when the longer read fails.

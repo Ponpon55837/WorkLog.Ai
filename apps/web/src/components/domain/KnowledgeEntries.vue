@@ -433,7 +433,7 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-if="knowledgeItems.length > 0" #foot>
-      <GrowingListFoot name="knowledge" :list="knowledgeFoot" @more="loadMore" />
+      <GrowingListFoot name="knowledge" :list="knowledgeFoot" undated @more="loadMore" />
     </template>
 
     <template #reader>

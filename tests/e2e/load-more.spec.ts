@@ -40,6 +40,16 @@ test.beforeAll(async () => {
           nextSteps: Array.from({ length: 10 }, (_, step) => `Coil rope ${at}-${step}`),
         },
       });
+    // A read is not recorded while the server's own background writes hold the lock.
+    await expect
+      .poll(
+        () => {
+          store.recordAgentRead({ tool: "recall_work", agentClient: "codex" });
+          return store.listAgentReads().pageInfo.total;
+        },
+        { intervals: [1], timeout: 30_000 },
+      )
+      .toBeGreaterThanOrEqual(120);
   } finally {
     store.close();
   }
@@ -194,3 +204,109 @@ test("on a phone the list grows in the page @cross-browser", async ({ page }) =>
   await expect(page.getByTestId("outstanding-item")).toHaveCount(100);
   await expect(page.getByTestId("outstanding-item").nth(50).getByRole("button").first()).toBeFocused();
 });
+
+test("the longest list of entries points to the filters alone, for it has no dates", async ({ page }) => {
+  await page.route(
+    (url) => url.pathname === "/api/knowledge",
+    async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as { items: { id: string }[]; pageInfo: object };
+      const asked = Number(new URL(route.request().url()).searchParams.get("page"));
+      const items = Array.from({ length: 100 }, (_, at) => ({ ...answer.items[0]!, id: `${asked}-${at}` }));
+      const pageInfo = { ...answer.pageInfo, page: asked, total: 900, totalPages: 9 };
+      await route.fulfill({ response, json: { ...answer, items, pageInfo } });
+    },
+  );
+  await page.goto(`${server.url}/knowledge/list?rows=500`);
+  await expect(page.getByTestId("knowledge-capped")).toHaveText(tt("ui.listCappedUndated", { count: 500 }));
+});
+
+for (const [when, told] of [
+  ["while the later page is still read", true],
+  ["once every page was read", false],
+] as const)
+  test(`a record voided between two pages leaves no other one out, told of ${when} @cross-browser`, async ({
+    page,
+  }) => {
+    // On a phone every row of the list is drawn.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const ids = async (pages: number) => {
+      const found: string[] = [];
+      for (let at = 1; at <= pages; at += 1) {
+        const answer = await page.request.get(`${server.url}/api/sessions?page=${at}&pageSize=100`);
+        found.push(...((await answer.json()) as { items: { id: string }[] }).items.map(({ id }) => id));
+      }
+      return found;
+    };
+    const before = await ids(2);
+    let letGo = (): void => undefined;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    let asked = 0;
+    await page.route(
+      (url) => url.pathname === "/api/sessions" && url.searchParams.get("page") === "2",
+      async (route) => {
+        asked += 1;
+        if (asked === 1) await held;
+        await route.continue().catch(() => undefined);
+      },
+    );
+    const connected = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
+    const firstPage = page.waitForResponse((response) => /[?&]page=1&pageSize=100/.test(response.url()));
+    await page.goto(`${server.url}/sessions?rows=150`);
+    await Promise.all([connected, (await firstPage).finished()]);
+    await expect.poll(() => asked).toBe(1);
+
+    // Another process writes, as an Agent does, and the server finds it by looking.
+    const store = new WorkIntelligenceStore(server.database, { backup: { directory: `${server.database}-backups` } });
+    store.setSessionVoid({ sessionId: before[9]!, voided: true, reason: "Fictional." });
+    store.close();
+    if (told) await expect.poll(() => asked).toBeGreaterThan(1);
+    letGo();
+
+    const shown = () =>
+      page.getByTestId("session-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session-id")));
+    const expected = [...before.slice(0, 9), ...before.slice(10, 151)];
+    await expect.poll(shown).toEqual(expected);
+    expect(expected).toContain(before[100]);
+    expect(asked).toBeGreaterThan(1);
+  });
+
+/** How much of the focused row is seen, from 0 to 1, clipped by everything it scrolls in; -1 with something over it. */
+function focusedRowSeen(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const row = document.activeElement?.closest(".ui-box-row");
+    if (!row) return 0;
+    const [entry] = await new Promise<IntersectionObserverEntry[]>((resolve) =>
+      new IntersectionObserver(resolve).observe(row),
+    );
+    const { top, bottom, left, width } = row.getBoundingClientRect();
+    const covered = [top + 2, bottom - 2].some((y) => !row.contains(document.elementFromPoint(left + width / 2, y)));
+    return covered ? -1 : entry!.intersectionRatio;
+  });
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  for (const [name, path] of [
+    ["sessions", "/sessions"],
+    ["outstanding", "/sessions/outstanding"],
+    ["knowledge", "/knowledge/list"],
+    ["raw-records", "/reports/raw"],
+    ["agent-reads", "/system-status?section=reads"],
+  ] as const)
+    test(`the first new row of ${name} is seen from its top to its bottom at ${width} @cross-browser`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(server.url + path);
+      for (const rows of [100, 150]) {
+        const more = page.getByTestId(`${name}-more`);
+        // The shorter lists end at their second batch.
+        if (rows > 100 && (await more.count()) === 0) break;
+        await more.click();
+        await expect(page.getByTestId(`${name}-shown`)).toContainText(new RegExp(`${rows}|${KNOWLEDGE}|${OPEN_ITEMS}`));
+        await expect.poll(() => focusedRowSeen(page)).toBeGreaterThan(0.99);
+      }
+    });
