@@ -864,6 +864,10 @@
       "growth": {
         "issue": "#659",
         "reason": "The detail returns every event of the Session, so it costs a row per event."
+      },
+      "budget": {
+        "issue": "#659",
+        "reason": "The budget is what the detail returns besides what grows with the Session itself. Its events are held row by row and byte by byte to the facts, and its own row to a most of bytes per changed file. The size of the database is in neither."
       }
     },
     "statements": [
@@ -875,10 +879,32 @@
             "fact": "events",
             "steps": 10,
             "counted": "rows"
+          },
+          {
+            "fact": "eventBytes",
+            "steps": 0,
+            "bytes": 1
           }
         ],
         "fixedSteps": 11,
-        "reason": "The detail returns every event of the Session: 10 steps are the row and its columns. Whether the detail should be paged is the open question of its budget."
+        "reason": "The detail returns every event of the Session: 10 steps are the row and its columns. Its bytes are what those events hold in the columns the detail shows, so a column no one reads is over the bound."
+      },
+      {
+        "statement": "the Session's own row",
+        "match": [
+          "SELECT s.id, s.project_id, s.external_session_id",
+          "FROM sessions s INDEXED BY sqlite_autoindex_sessions_1 WHERE s.id = ?"
+        ],
+        "perRow": [
+          {
+            "fact": "files",
+            "steps": 0,
+            "bytes": 92
+          }
+        ],
+        "fixedSteps": 50,
+        "fixedBytes": 600,
+        "reason": "One row, whatever it holds. A changed file is in it twice, as a path and with where it was learned, up to 92 bytes together; 600 bytes are its texts and dates."
       }
     ]
   },

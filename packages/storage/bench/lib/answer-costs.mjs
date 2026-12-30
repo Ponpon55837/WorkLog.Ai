@@ -11,7 +11,7 @@ import { ROW_GROWTH_FACTOR, ROW_GROWTH_SLACK } from "./scale-gates.mjs";
  *
  *   | steps - (sum of k_i x A_i + c) | <= the fixed steps of the ledgers' tolerance, whatever the size of the answer
  *   rows returned, rows aggregated = the sum of the A_i the entry says are counted there, exactly
- *   bytes returned <= the sum of b_i x A_i, where the entry gives a b_i
+ *   bytes returned <= the sum of b_i x A_i, where the entry gives a b_i, + the entry's fixed bytes
  *   executions = 1, or the listed fact               and 0 is allowed only when every A_i is 0
  *
  * The k_i and c are whole numbers, and the measured shapes leave no other choice of them (answerCostProblems). The rest
@@ -26,7 +26,7 @@ import { ROW_GROWTH_FACTOR, ROW_GROWTH_SLACK } from "./scale-gates.mjs";
  * @typedef {"growth" | "rows" | "aggregated" | "budget"} AnswerGate
  * @typedef {{ executions: number, vmSteps?: number, rows: number, aggregatedRows: number, bytes?: number }} StatementWork
  * @typedef {{ fact: string, steps: number, counted?: "rows" | "aggregatedRows", bytes?: number }} AnswerTerm one kind of thing: `steps` per one of it, the count of the probe it is part of, and the most bytes one of it returns
- * @typedef {{ statement: string, match: string[], executions?: string, perRow: AnswerTerm[], fixedSteps: number, reason: string }} StatementCost
+ * @typedef {{ statement: string, match: string[], executions?: string, perRow: AnswerTerm[], fixedSteps: number, fixedBytes?: number, reason: string }} StatementCost
  * @typedef {{ gates: Partial<Record<AnswerGate, { issue: string, reason: string }>>, statements: StatementCost[] }} AnswerCost
  * @typedef {Record<string, AnswerCost>} AnswerCosts
  * @typedef {{ shape: string, facts: AnswerFacts, answered: AnswerFacts, statements: Array<StatementWork & { statement: string }> }} AnswerMeasurement
@@ -114,7 +114,7 @@ const countedIn = (cost, count) => cost.perRow.filter((term) => term.counted ===
 function mostBytes(cost, facts) {
   const terms = cost.perRow.filter(({ bytes }) => bytes !== undefined);
   if (terms.length === 0) return undefined;
-  return terms.reduce((sum, { fact, bytes = 0 }) => sum + bytes * factOf(facts, fact), 0);
+  return terms.reduce((sum, { fact, bytes = 0 }) => sum + bytes * factOf(facts, fact), cost.fixedBytes ?? 0);
 }
 
 /**
