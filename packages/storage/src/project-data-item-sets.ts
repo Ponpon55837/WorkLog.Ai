@@ -6,6 +6,7 @@ import {
   applyMembership,
   byWinner,
   closedByLeaving,
+  closedOnlyByList,
   listItemsOfSummary,
   membership,
   missingItemEventId,
@@ -126,10 +127,6 @@ function mergedRows(local: readonly LocalItem[], fromFile: readonly SideItem[], 
   return [...merged.values()];
 }
 
-/** Whether the list that lost closed its copy, and the other copy says more than that its own list did. */
-const closedByList = (loser: LocalItem | SideItem, winner: LocalItem | SideItem): boolean =>
-  closedByLeaving(loser) && !closedByLeaving(winner);
-
 /** Where nobody's list lost, a copy closed by leaving a list that is not the one here does not close an item it has. */
 const keptHere = (placement: Placement, fileWins: boolean): boolean => !fileWins && placement.retiredAt === null;
 
@@ -152,7 +149,7 @@ function settleShared(
     if (!mine) continue;
     const same = mine.status === theirs.status && mine.updatedAt === theirs.updatedAt;
     const placement = place.get(mine.id)!;
-    const onlyLeft = fileWins ? closedByList(mine, theirs) : closedByList(theirs, mine);
+    const onlyLeft = fileWins ? closedOnlyByList(mine, theirs) : closedOnlyByList(theirs, mine);
     if (!same && (decided || keptHere(placement, fileWins)) && onlyLeft) {
       plan.overruled.set(mine.id, fileWins);
     }

@@ -134,7 +134,7 @@ describe("the same words in two rows, over several imports", () => {
  * reads B's row as closed when it says which row stays, and as open when it writes that row.
  */
 describe("a row of the file that had left the list here", () => {
-  it.fails("M: is of the same words as the listed one, and the same file again writes nothing", () => {
+  it("is of the same words as the listed one, and the same file again writes nothing", () => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");

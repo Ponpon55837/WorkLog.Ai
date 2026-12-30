@@ -94,7 +94,7 @@ import {
   writeOnceColumns,
   type BlockedRow,
 } from "./deletion-record.js";
-import { isClosedByLeaving, type Placement } from "./outstanding-item-membership.js";
+import { closedByLeaving, closedCopy, closedOnlyByList, type Placement } from "./outstanding-item-membership.js";
 import { readVersionAuthor } from "./row-versions.js";
 import {
   sameChoices,
@@ -1688,8 +1688,9 @@ function planSameContent(
   // An item closed by leaving its list says so by both of its times, which therefore come from one copy: the one that
   // somebody gave its status, before one that only left.
   if (table === "outstanding_items" && !known) {
-    const left = isClosedByLeaving(current);
-    const theirs = left === isClosedByLeaving(row) ? laterTimestamp(current.updated_at, row.updated_at) : left;
+    const [mine, sent] = [closedCopy(current), closedCopy(row)];
+    const later = laterTimestamp(current.updated_at, row.updated_at) && !closedOnlyByList(sent, mine);
+    const theirs = later || closedOnlyByList(mine, sent);
     takeStatus(theirs ? row : current, next);
   }
   for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])]) next[column] = row[column] ?? null;
@@ -2211,7 +2212,7 @@ class ImportPlanner {
    * least there is and from the row alone, not to now: where both computers choose this copy, both write the same row.
    */
   private settleChosenItem(chosen: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
-    if (!isClosedByLeaving(chosen)) return;
+    if (!closedByLeaving(closedCopy(chosen))) return;
     const at = rankSuccessor("outstanding_items", chosen);
     if (disposition === "update") chosen.updated_at = at;
     else this.itemSets.keptClosed.set(String(chosen.id), at);

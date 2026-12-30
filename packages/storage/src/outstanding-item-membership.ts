@@ -41,6 +41,12 @@ export interface MembershipOptions<Row extends PlacedRow> {
   zip?: (left: Row, right: Row) => number;
 }
 
+interface ClosedCopy {
+  status: string;
+  retiredAt: string | null;
+  updatedAt: string;
+}
+
 export interface Membership {
   place: Map<string, Placement>;
   create: Array<{ position: number; text: string }>;
@@ -53,15 +59,25 @@ export interface Membership {
  * and gives both times one value. A status someone chose has a later `updated_at`, and an import retires a row at its
  * `created_at`, which no status write can equal.
  */
-export function closedByLeaving(row: { status: string; retiredAt: string | null; updatedAt: string }): boolean {
+export function closedByLeaving(row: ClosedCopy): boolean {
   return (
     row.status === "not_needed" && row.retiredAt !== null && Date.parse(row.retiredAt) === Date.parse(row.updatedAt)
   );
 }
 
-/** `closedByLeaving` of a row as it is stored. */
-export const isClosedByLeaving = ({ status, retired_at: retiredAt, updated_at: updatedAt }: ProjectDataRow) =>
-  closedByLeaving({ status: String(status), retiredAt: retiredAt as string | null, updatedAt: String(updatedAt) });
+/**
+ * Whether all that closed this copy is that it left its list, while the other copy says more. That is nobody's
+ * conclusion, so where the list that closed it lost, the other copy stands, whatever either has counted.
+ */
+export const closedOnlyByList = (copy: ClosedCopy, other: ClosedCopy): boolean =>
+  closedByLeaving(copy) && !closedByLeaving(other);
+
+/** What tells how a stored row was closed. */
+export const closedCopy = (row: ProjectDataRow): ClosedCopy => ({
+  status: String(row.status),
+  retiredAt: (row.retired_at ?? null) as string | null,
+  updatedAt: String(row.updated_at),
+});
 
 /** A recorded position past this is not one a list gave: it counts as the end of the list, so none leaves the safe integers. */
 export const MAX_RECORDED_POSITION = 1_000_000;
