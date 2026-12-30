@@ -384,7 +384,7 @@ pnpm run test:work          # 需要 Node 26.15.1（基準的 measuredWith）；
 - **冷路徑**：量的就是冷路徑（資料剛變動後的第一次讀取），見上面「暖機、前進、量測」與下面「冷路徑」。
 - **純 JavaScript 的工作（明文接受，紅隊 M6）**：計數器只看得到 SQL；`appliesToUnits` 是唯一的 JavaScript 計數器。對回傳列做的打分、組裝、去重與 JSON 處理沒有通用的可計數代理：紅隊在 `knowledgePagesForContext` 植入兩兩 `JSON.stringify` 比對的 O(n²) 運算，`getContext (project with pages)` 的 p50 從 12.5 ms 變成 19.0 ms（+52%），四個計數完全不變。紅隊建議的寬牆鐘上限（CI p90 的 5 倍）擋不住這個植入（+52% 遠低於 5 倍），只擋得住在夾具大小下就超過 5 倍的二次方，又把毫秒門檻加回 C6 刪掉的地方，所以沒有採用。這一類退化目前只靠 review 與規模基準的計時輸出（印出、不判定），#659 列為已知缺口。匯入的 JSON 解析、驗證與雜湊同樣不受計數把關（`project-data-transfer.test.ts` 的 20 秒上限已在第一輪換成每列的語句數與 VM steps）。
 - **雙向失敗**：高於容差上界是回歸；低於下界是過期的基準（它會讓下一次回歸在舊值以下藏住），兩者都失敗。工作變少時，在同一個提交以 `--update-baseline --reason --issue` 追加一個事件降低基準（見「調整基準」）。
-- **版本**：VM steps 跟著 Node 內建的 SQLite 走。基準記錄 `measuredWith`（Node 與 SQLite 版本），`--check` 在其他版本上直接失敗並說明；Node 26.8 以前沒有 `stat`，VM steps 記為無法量測（不是 0），工作檢查也失敗。CI 的工作檢查那一步固定 `node-version: 26.15.1`。
+- **版本**：VM steps 跟著 Node 內建的 SQLite 走。基準記錄 `measuredWith`（Node 與 SQLite 版本），`--check` 在其他版本上直接失敗並說明；Node 26.8 以前沒有 `stat`，VM steps 記為無法量測（不是 0），工作檢查也失敗。CI 的工作檢查那一步固定 `node-version: 26.15.1`。**在本機重量前先看 `node --version`**：專案最低支援的 Node 24 也跑得完，但量不到 VM steps：紅字裡會有 `the ledger was measured with Node v26.15.1 …`，並多出一批 `missing: … vmSteps`／`lockVmSteps in the ledger but not measured`（不是退化），而真正的步數退化反而不會出現。看到這些就換成 Node 26.15.1 重跑，不要拿那次的紅字去比對或改登記。
 - **待重新記錄**：帶 `pending` 的案例可以低於容差（過期的基準不必馬上重新記錄，要等它等待的工作落地），但不能高於容差：回歸照樣失敗，這是基準唯一的豁免。`pending` 是 `{ reason, issue, until }`，`until` 只能是版本，而且不晚於 `package.json` 版本的下一個 minor（1.7.28 → 最晚 1.8.0），`package.json` 到達該版本時結束；所以一個 pending 最多活到下一個 minor 發行。結束的 pending 讓 `--check`、`--update-baseline` 與 CI 的基準檢查都失敗。pending 也不豁免提高：超出容差仍要追加事件。第二輪之前 pending 完全略過比對、`until` 可以寫 `2099-12-31`，紅隊用它讓 3.4 倍的 VM steps 退化通過（M2）。`getTimeline (month)` 與 `getTimeline (year)` 目前是 pending；當時 `getTimeline (year)` 在 `ANALYZE` 過的檔案上的 VM steps 是沒有統計時的 20 倍（672 萬對 33 萬），正是每日分桶取錯界線的那一面，由時間軸工作流修正：F3 讓時間軸每個專案各讀一次來源（語句數 17 → 441／515），時間軸工作流修正後在整合時重新記錄，不把 F3 的數字當成預期值。
 
 ### 帳本：定義與規則
@@ -527,7 +527,7 @@ L 級是約十年使用量的設計目標。專案大小有固定偏斜（最大
 
 ```powershell
 pnpm build
-pnpm run test:performance:scale -- --tier=S,M          # 本機約 2 分鐘；分支上每次推送都會在 CI 跑
+pnpm run test:performance:scale -- --tier=S,M          # 本機約 2 分鐘；CI 在每個 PR、整合線（含 claude/backend-redesign-1.8-*）的每次推送與手動執行時跑，其他分支只推送不會跑
 pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、暫存約 2.3 GiB；整合線每次推送、其他分支在 head commit 標題含 [scale-l] 時於 CI 跑
 ```
 
