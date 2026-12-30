@@ -32,10 +32,13 @@ import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
-/** The columns of `KNOWLEDGE_DOUBT_SQL`; before migration 81 there is no `source_state`. */
+/**
+ * The columns of `KNOWLEDGE_DOUBT_SQL`, read through `reviewJsonOf` and `knowledgeDoubtOf`; before migration 81 there is
+ * no `source_state`. It is the review itself when the voided source leaves the record unsupported.
+ */
 export type KnowledgeDoubtRow = {
   review_json?: string | null;
-  source_state?: KnowledgeSourceState | null;
+  source_state?: string | null;
 };
 
 /** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
@@ -180,14 +183,15 @@ function latestContradictionSql(knowledge: string): string {
   return `(SELECT MAX(${VALID_TIME_SQL("standing")}) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
 }
 
-/**
- * `answer` of the voided Session (`source`) an active `knowledge` came from when nothing else supports the record, else
- * NULL. Voided is asked first, so a record of a live Session costs one seek here.
- */
+/** Nothing but its source supports the active `knowledge`: no convention and no counted confirmation. */
+function leansOnSourceSql(knowledge: string): string {
+  return `${knowledge}.status = 'active' AND NOT (${CONFIRMED_CONVENTION_SQL(`${knowledge}.`)})
+    AND ${lastConfirmationSql(knowledge)} IS NULL`;
+}
+
+/** `answer` of the voided Session (`source`) that alone supported `knowledge`, else NULL. */
 function ifUnsupported(knowledge: string, answer: string): string {
-  return `CASE WHEN ${knowledge}.status = 'active' AND NOT (${CONFIRMED_CONVENTION_SQL(`${knowledge}.`)}) THEN
-    (SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL
-      AND ${lastConfirmationSql(knowledge)} IS NULL) END`;
+  return `(SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)})`;
 }
 
 /** The Session `knowledge` came from, under `source`. Ends in a WHERE clause. */
@@ -251,22 +255,28 @@ export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   return `${LAST_CONFIRMATION_SQL(knowledge)}, ${KNOWLEDGE_DOUBT_SQL(knowledge)}`;
 }
 
-/** The review and the state of the source, for `knowledgeDoubtOf`: every list and read of Knowledge selects these. */
+/**
+ * What a contradiction and the source say of `knowledge`, for `KnowledgeDoubtRow`: every list and read of Knowledge
+ * selects these. One seek of the source answers both its state and the review it causes.
+ */
 export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
-  return `${REVIEW_SQL(knowledge)}, (SELECT CASE WHEN source.voided_at IS NOT NULL THEN 'voided'
+  return `${contradictionReviewSql(knowledge)} AS review_json,
+    (SELECT CASE WHEN source.voided_at IS NOT NULL THEN CASE WHEN ${leansOnSourceSql(knowledge)}
+        THEN json_object('reason', 'source_voided', 'sessionId', source.id, 'at', source.voided_at) ELSE 'voided' END
       WHEN ${SESSION_VERIFICATION_SQL("source")} = 'failed' THEN 'verification_failed' END
     FROM ${sourceOf(knowledge)}) AS source_state`;
 }
 
-/** The review alone, for a read of a database whose migrations have run. A contradiction goes before the source. */
-export function REVIEW_SQL(knowledge: string): string {
-  const unsupported = "json_object('reason', 'source_voided', 'sessionId', source.id, 'at', source.voided_at)";
-  return `COALESCE(${contradictionReviewSql(knowledge)}, ${ifUnsupported(knowledge, unsupported)}) AS review_json`;
+const isReview = (state: string | null | undefined): state is string => state?.startsWith("{") === true;
+
+/** The review with every Session it names, for a fingerprint. A contradiction goes before the source. */
+export function reviewJsonOf(row: KnowledgeDoubtRow): string | null {
+  return row.review_json ?? (isReview(row.source_state) ? row.source_state : null);
 }
 
-/** `review_json` as an answer gives it: at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions, while a fingerprint has all. */
-export function parseReview(json: string | null | undefined): KnowledgeReview | undefined {
-  const review = parseStoredObject<KnowledgeReview>(json);
+/** The review as an answer gives it, with at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions. */
+function reviewOf(row: KnowledgeDoubtRow): KnowledgeReview | undefined {
+  const review = parseStoredObject<KnowledgeReview>(reviewJsonOf(row));
   if (!review?.sessionIds) return review;
   return { ...review, sessionIds: review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX) };
 }
@@ -275,8 +285,9 @@ export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
   review?: KnowledgeReview;
   sourceState?: KnowledgeSourceState;
 } {
-  const review = parseReview(row.review_json);
-  return { ...(review ? { review } : {}), ...(row.source_state ? { sourceState: row.source_state } : {}) };
+  const review = reviewOf(row);
+  const sourceState = isReview(row.source_state) ? "voided" : (row.source_state as KnowledgeSourceState | null);
+  return { ...(review ? { review } : {}), ...(sourceState ? { sourceState } : {}) };
 }
 
 export function LAST_CONFIRMATION_SQL(knowledge: string): string {
