@@ -2899,7 +2899,7 @@ describe("Work Intelligence MCP server", () => {
     });
 
     it("keeps a Knowledge item open when its write is refused and applies it when resubmitted", async () => {
-      const { client, store, root, ids, request, status } = await knowledgeInDoubt(["hives"]);
+      const { client, root, ids, request, status } = await knowledgeInDoubt(["hives"]);
       const context = await callJson<{ items: Array<{ seen: string }> }>(client, "work_get_agent_review_context", {
         projectRoot: root,
       });
