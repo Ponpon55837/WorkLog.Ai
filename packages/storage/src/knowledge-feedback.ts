@@ -25,18 +25,26 @@ import {
 import { readInstant } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
+import { CONVENTION_MARK_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
-/** The columns of `KNOWLEDGE_DOUBT_SQL`; before migration 81 there is no `source_state`. */
+/**
+ * The columns of `KNOWLEDGE_DOUBT_SQL`, read through `reviewJsonOf` and `knowledgeDoubtOf`; before migration 81 there is
+ * no `source_state`.
+ */
 export type KnowledgeDoubtRow = {
   review_json?: string | null;
-  source_state?: KnowledgeSourceState | null;
+  source_state?: string | null;
 };
+
+/** `source_state`: NULL while the source is in order. `unsupported` is 1 ⟺ unsupported(k), which only a voided source causes. */
+type StoredSourceState =
+  | { state: "voided"; unsupported: 0 | 1; sessionId: string; at: string }
+  | { state: "verification_failed"; unsupported: 0; sessionId: string; at: null };
 
 /** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
 export type KnowledgeAnswerRow = KnowledgeDoubtRow & {
@@ -180,14 +188,16 @@ function latestContradictionSql(knowledge: string): string {
   return `(SELECT MAX(${VALID_TIME_SQL("standing")}) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
 }
 
-/**
- * `answer` of the voided Session (`source`) an active `knowledge` came from when nothing else supports the record, else
- * NULL. Voided is asked first, so a record of a live Session costs one seek here.
- */
+/** Nothing but its source supports the active `knowledge`: no convention and no counted confirmation. */
+function leansOnSourceSql(knowledge: string): string {
+  return `${knowledge}.status = 'active' AND NOT (${CONVENTION_MARK_SQL(`${knowledge}.`)})
+    AND NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "support")}
+      WHERE support.knowledge_id = ${knowledge}.id AND support.kind <> 'contradicted' AND ${COUNTED_FEEDBACK_SQL("support")})`;
+}
+
+/** `answer` of the voided Session (`source`) that alone supported `knowledge`, else NULL. */
 function ifUnsupported(knowledge: string, answer: string): string {
-  return `CASE WHEN ${knowledge}.status = 'active' AND NOT (${CONFIRMED_CONVENTION_SQL(`${knowledge}.`)}) THEN
-    (SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL
-      AND ${lastConfirmationSql(knowledge)} IS NULL) END`;
+  return `(SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)})`;
 }
 
 /** The Session `knowledge` came from, under `source`. Ends in a WHERE clause. */
@@ -251,32 +261,40 @@ export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   return `${LAST_CONFIRMATION_SQL(knowledge)}, ${KNOWLEDGE_DOUBT_SQL(knowledge)}`;
 }
 
-/** The review and the state of the source, for `knowledgeDoubtOf`: every list and read of Knowledge selects these. */
+/**
+ * What a contradiction and the source say of `knowledge`, for `KnowledgeDoubtRow`: every list and read of Knowledge
+ * selects these. One seek of the source answers both its state and the review it causes.
+ */
 export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
-  return `${REVIEW_SQL(knowledge)}, (SELECT CASE WHEN source.voided_at IS NOT NULL THEN 'voided'
-      WHEN ${SESSION_VERIFICATION_SQL("source")} = 'failed' THEN 'verification_failed' END
-    FROM ${sourceOf(knowledge)}) AS source_state`;
+  return `${contradictionReviewSql(knowledge)} AS review_json,
+    (SELECT json_object('state', IIF(source.voided_at IS NULL, 'verification_failed', 'voided'),
+        'unsupported', IIF(source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)}, 1, 0),
+        'sessionId', source.id, 'at', source.voided_at)
+      FROM ${sourceOf(knowledge)} AND (source.voided_at IS NOT NULL OR ${SESSION_VERIFICATION_SQL("source")} = 'failed')
+    ) AS source_state`;
 }
 
-/** The review alone, for a read of a database whose migrations have run. A contradiction goes before the source. */
-export function REVIEW_SQL(knowledge: string): string {
-  const unsupported = "json_object('reason', 'source_voided', 'sessionId', source.id, 'at', source.voided_at)";
-  return `COALESCE(${contradictionReviewSql(knowledge)}, ${ifUnsupported(knowledge, unsupported)}) AS review_json`;
+function sourceReviewOf(source: StoredSourceState | undefined): KnowledgeReview | undefined {
+  if (source?.unsupported !== 1) return undefined;
+  return { reason: "source_voided", sessionId: source.sessionId, at: source.at };
 }
 
-/** `review_json` as an answer gives it: at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions, while a fingerprint has all. */
-export function parseReview(json: string | null | undefined): KnowledgeReview | undefined {
-  const review = parseStoredObject<KnowledgeReview>(json);
-  if (!review?.sessionIds) return review;
-  return { ...review, sessionIds: review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX) };
+/** The review with every Session it names, for a fingerprint. A contradiction goes before the source. */
+export function reviewJsonOf(row: KnowledgeDoubtRow): string | null {
+  if (row.review_json) return row.review_json;
+  const review = sourceReviewOf(parseStoredObject<StoredSourceState>(row.source_state));
+  return review ? JSON.stringify(review) : null;
 }
 
+/** The review and the state of the source as an answer gives them, with at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions. */
 export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
   review?: KnowledgeReview;
   sourceState?: KnowledgeSourceState;
 } {
-  const review = parseReview(row.review_json);
-  return { ...(review ? { review } : {}), ...(row.source_state ? { sourceState: row.source_state } : {}) };
+  const source = parseStoredObject<StoredSourceState>(row.source_state);
+  const review = parseStoredObject<KnowledgeReview>(row.review_json) ?? sourceReviewOf(source);
+  if (review?.sessionIds) review.sessionIds = review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX);
+  return { ...(review ? { review } : {}), ...(source ? { sourceState: source.state } : {}) };
 }
 
 export function LAST_CONFIRMATION_SQL(knowledge: string): string {

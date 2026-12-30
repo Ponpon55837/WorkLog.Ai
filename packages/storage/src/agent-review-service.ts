@@ -111,7 +111,7 @@ import {
   readEffectiveDecision,
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
-import { lastConfirmationOf } from "./knowledge-feedback.js";
+import { lastConfirmationOf, reviewJsonOf } from "./knowledge-feedback.js";
 import { SessionSources, storedSource } from "./session-source.js";
 import { runReadTransaction, supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
@@ -494,7 +494,7 @@ function knowledgeFingerprint(row: KnowledgeRow, later: LaterSessions | undefine
     row.status,
     confirmed.at,
     confirmed.sessionId,
-    row.review_json ?? null,
+    reviewJsonOf(row),
     // In time order. 0 for none, as 1.7 stored it: an upgrade carries such a fingerprint.
     later ? later.changes.map(({ id, completedAt, paths }) => JSON.stringify([completedAt, id, paths])).sort() : 0,
   ]);

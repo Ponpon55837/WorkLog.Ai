@@ -5,7 +5,12 @@ import { throughIndex } from "./database-schema.js";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { KNOWLEDGE_ANSWERS_SQL, lastConfirmationOf, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
+import {
+  KNOWLEDGE_ANSWERS_SQL,
+  lastConfirmationOf,
+  reviewJsonOf,
+  type KnowledgeAnswerRow,
+} from "./knowledge-feedback.js";
 
 /**
  * The one definition of "the Agent decision that stands" on an item, used by the Agent-reviewed list, its count, the
@@ -91,7 +96,7 @@ export function knowledgeRevision(databaseId: string, record: KnowledgeRevisionR
   // What a report, a void or a withdrawal changes moves no row of the record, so the answers name the revision too.
   const confirmed = lastConfirmationOf(record);
   const answers = createHash("sha256")
-    .update(JSON.stringify([confirmed.at, confirmed.sessionId, record.review_json ?? null]))
+    .update(JSON.stringify([confirmed.at, confirmed.sessionId, reviewJsonOf(record)]))
     .digest("hex")
     .slice(0, 16);
   return `${hashDatabase(databaseId)}.${record.change_seq}.${answers}`;

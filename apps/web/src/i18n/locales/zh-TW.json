@@ -375,7 +375,7 @@
     "allKinds": "全部種類",
     "couldNotCheckKnowledgeProject": "無法確認這筆 Knowledge 所屬的專案，所以還沒有開啟。連結已保留，請稍後重新整理頁面。",
     "aSessionReportedThatThis": "有 Session 回報這筆內容已不成立（{value}）；確認後請更新內容，或選「確認仍有效」。",
-    "sourceSessionVoided": "這筆內容的來源 Session 已作廢（{value}），也沒有其他確認；確認後請更新內容，或選「確認仍有效」。",
+    "sourceSessionVoided": "這條知識的來源工作已作廢（{value}），也沒有其他確認。請更新內容，或選「確認仍有效」。",
     "sourceIsVoided": "來源工作已作廢",
     "sourceVerificationFailed": "來源工作的驗證沒有通過",
     "broadAppliesToWeakSignal": "範圍較寬：專案最近 {sessions} 個小範圍工作中有 {percent}% 碰到這些路徑，這個訊號較弱",

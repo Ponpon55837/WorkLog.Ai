@@ -10,9 +10,10 @@ import { throughIndex } from "./database-schema.js";
 import {
   DOUBTED_AT_SQL,
   IN_DOUBT_SQL,
-  parseReview,
-  REVIEW_SQL,
+  KNOWLEDGE_DOUBT_SQL,
+  knowledgeDoubtOf,
   STANDING_CONTRADICTIONS_SQL,
+  type KnowledgeDoubtRow,
 } from "./knowledge-feedback.js";
 import {
   hasKnowledgeWithAppliesTo,
@@ -54,14 +55,13 @@ export interface DoubtRead<T> {
 /** A Knowledge in doubt by itself, whatever later work did (`IN_DOUBT_SQL`), at the time of `review.at`. */
 export type DoubtedKnowledge = { id: string; projectId: string; at: string; seq: number };
 
-interface InDoubtRow {
+interface InDoubtRow extends KnowledgeDoubtRow {
   id: string;
   project_id: string;
   project_name: string | null;
   title: string;
   updated_at: string;
   applies_to_json: string | null;
-  review_json: string | null;
   latest_session_id: string | null;
   latest_at: number | null;
 }
@@ -112,7 +112,7 @@ export const IN_DOUBT_COUNTS_SQL = `
 const NONE_LATER: LaterSessions = { sessions: new Map(), of: new Map() };
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
-  const review = parseReview(row.review_json);
+  const { review } = knowledgeDoubtOf(row);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -205,7 +205,7 @@ export class KnowledgeDoubtReader {
     const rows = this.db
       .prepare(
         `SELECT k.id, k.project_id, ${PROJECT_NAME_SQL("k")} AS project_name, k.title, k.updated_at, k.applies_to_json,
-           ${REVIEW_SQL("k")}, s.id AS latest_session_id, w.latest_at
+           ${KNOWLEDGE_DOUBT_SQL("k")}, s.id AS latest_session_id, w.latest_at
          FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")}
            ON w.knowledge_id = k.id AND ${STALE_SQL} AND ?
