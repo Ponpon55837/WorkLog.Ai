@@ -1,24 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { webSourceText } from "../../helpers/web-source-text.js";
 
-const SOURCES = import.meta.glob(
-  [
-    "../../../apps/web/src/views/SystemStatusView.vue",
-    "../../../apps/web/src/views/DashboardView.vue",
-    "../../../apps/web/src/components/domain/FirstRunChecklist.vue",
-    "../../../apps/web/src/components/domain/BackupSection.vue",
-    "../../../apps/web/src/i18n/locales/*.json",
-  ],
-  { query: "?raw", import: "default", eager: true },
-) as Record<string, string>;
+const SOURCES = webSourceText([
+  "views/SystemStatusView.vue",
+  "views/DashboardView.vue",
+  "components/domain/FirstRunChecklist.vue",
+  "components/domain/BackupSection.vue",
+  "i18n/locales/*.json",
+]);
 const read = (relative: string): string => {
   const text = SOURCES[relative];
   if (text === undefined) throw new Error(`source not loaded: ${relative}`);
   return text;
 };
-const statusView = read("../../../apps/web/src/views/SystemStatusView.vue");
-const checklist = read("../../../apps/web/src/components/domain/FirstRunChecklist.vue");
-const backups = read("../../../apps/web/src/components/domain/BackupSection.vue");
-const dashboard = read("../../../apps/web/src/views/DashboardView.vue");
+const statusView = read("views/SystemStatusView.vue");
+const checklist = read("components/domain/FirstRunChecklist.vue");
+const backups = read("components/domain/BackupSection.vue");
+const dashboard = read("views/DashboardView.vue");
 
 describe("desktop-managed pages show no command", () => {
   it("the status page's Agent hint has a command-free desktop branch before the command branch", () => {
@@ -55,7 +53,7 @@ describe("desktop-managed pages show no command", () => {
 
   it("the desktop sentence exists in both languages and holds no command wording", () => {
     for (const file of ["zh-TW", "en-US"]) {
-      const messages = JSON.parse(read(`../../../apps/web/src/i18n/locales/${file}.json`)) as {
+      const messages = JSON.parse(read(`i18n/locales/${file}.json`)) as {
         systemStatus: Record<string, string>;
       };
       const text = messages.systemStatus.agentsInOtherProjectsNeedDesktop;
@@ -65,16 +63,8 @@ describe("desktop-managed pages show no command", () => {
   });
 });
 
-const ALL_SOURCES = import.meta.glob(["../../../apps/web/src/**/*.{vue,ts}", "!../../../apps/web/src/**/*.d.ts"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
-const ALL_LOCALES = import.meta.glob("../../../apps/web/src/i18n/locales/*.json", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+const ALL_SOURCES = webSourceText(["**/*.vue", "**/*.ts"]);
+const ALL_LOCALES = webSourceText("i18n/locales/*.json");
 
 const COMMAND_SPOTS = new Set([
   "components/ui/UiCommandBlock.vue",
@@ -96,11 +86,11 @@ function flatten(value: unknown, prefix = ""): [string, string][] {
 describe("no new command spot appears anywhere in the web app", () => {
   it("only the registered files render a command block or copy button", () => {
     // A listed spot that is no file would keep a later file of that name exempt.
-    const files = new Set(Object.keys(ALL_SOURCES).map((file) => file.split("apps/web/src/")[1]));
+    const files = new Set(Object.keys(ALL_SOURCES));
     expect([...COMMAND_SPOTS].filter((spot) => !files.has(spot))).toEqual([]);
     const found = Object.entries(ALL_SOURCES)
       .filter(([, text]) => /\bUiCommandBlock\b|\bUiCopyButton\b|\bpnpm [a-z:]+|\bnpx \w+/.test(text))
-      .map(([file]) => file.split("apps/web/src/")[1] as string)
+      .map(([file]) => file)
       .filter((file) => !file.endsWith(".test.ts"))
       .sort();
     expect(found.filter((file) => !COMMAND_SPOTS.has(file))).toEqual([]);

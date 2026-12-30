@@ -44,6 +44,10 @@ const COVERAGE_ONLY: Record<string, string[]> = {
     "tests/server/agent-setup.test.ts",
   ],
 };
+/** Test files the package's `test:coverage` runs on their own, uncounted (coverage-file-keys.test.ts); named here too. */
+const RUN_APART: Record<string, string[]> = {
+  "apps/web/vitest.coverage.config.ts": ["tests/web/stores/query-observers.test.ts"],
+};
 
 describe("coverage configs", () => {
   it("include the three that had their own copies of the list", () => {
@@ -71,7 +75,10 @@ describe("coverage configs", () => {
     expect(filesOf(measured)).toEqual([...filesOf(run), ...extra].sort());
     expect(measured.setupFiles).toEqual(run.setupFiles);
     expect(measured.globalSetup).toEqual(run.globalSetup);
-    expect(measured.exclude?.filter((pattern) => pattern.startsWith("tests/"))).toEqual(run.exclude);
+    expect(measured.exclude?.filter((pattern) => pattern.startsWith("tests/")) ?? []).toEqual([
+      ...(run.exclude ?? []),
+      ...(RUN_APART[coverage] ?? []),
+    ]);
   });
 });
 

@@ -10,17 +10,12 @@ import {
   translatedRecord,
 } from "../../../apps/web/src/i18n/index.js";
 import { verificationStatus } from "../../../apps/web/src/utils/status.js";
+import { webSourceText } from "../../helpers/web-source-text.js";
 
-const SOURCES = import.meta.glob(["../../../apps/web/src/**/*.{ts,vue}", "!../../../apps/web/src/i18n/**"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
-const CATALOGS = import.meta.glob("../../../apps/web/src/i18n/locales/*.json", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+const SOURCES = Object.fromEntries(
+  Object.entries(webSourceText(["**/*.ts", "**/*.vue"])).filter(([file]) => !file.startsWith("i18n/")),
+);
+const CATALOGS = webSourceText("i18n/locales/*.json");
 const CJK = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;
 const KEY = /^[a-z][A-Za-z]*(\.[A-Za-z0-9]+)+$/;
 const DATA_MARKERS = new Set(["資料不足"]);

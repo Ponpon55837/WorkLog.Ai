@@ -5,6 +5,7 @@ import { createStoreHarness } from "../helpers/store-harness.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { viewerTimeZone } from "../../../apps/web/src/utils/time-zone.js";
+import { webSourceText } from "../../helpers/web-source-text.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -363,10 +364,7 @@ describe("reports store", () => {
   });
 
   it("compares no zone label to choose a version or a request", () => {
-    const sources = import.meta.glob(
-      ["../../../apps/web/src/stores/reports.ts", "../../../apps/web/src/components/domain/SynthesisCard.vue"],
-      { query: "?raw", import: "default", eager: true },
-    ) as Record<string, string>;
+    const sources = webSourceText(["stores/reports.ts", "components/domain/SynthesisCard.vue"]);
     expect(Object.keys(sources)).toHaveLength(2);
     for (const source of Object.values(sources)) {
       expect(source).not.toMatch(/timeZone\s*[!=]==|[!=]==\s*viewerTimeZone\(\)/);

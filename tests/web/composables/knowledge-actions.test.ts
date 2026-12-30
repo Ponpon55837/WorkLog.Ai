@@ -1,0 +1,340 @@
+// The editor and record actions of useKnowledge and useKnowledgeCandidates over the real stores; only the writes are stubbed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  KnowledgeAuditRecord,
+  KnowledgeCandidate,
+  KnowledgeRecord,
+  ProjectListRecord,
+  ProjectRecord,
+} from "@work-intelligence/core";
+import { useKnowledgeActions } from "../../../apps/web/src/composables/useKnowledge.js";
+import { useKnowledgeCandidates } from "../../../apps/web/src/composables/useKnowledgeCandidates.js";
+import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
+import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
+import { t } from "../../../apps/web/src/i18n/index.js";
+import { createStoreHarness } from "../helpers/store-harness.js";
+
+const showToast = vi.hoisted(() => vi.fn());
+const confirmAction = vi.hoisted(() => vi.fn());
+vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast }) }));
+vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction }));
+
+const project = { id: "p-1", name: "Orchard", rootPath: "/orchard" } as ProjectRecord;
+const item = {
+  id: "k-1",
+  projectId: "p-1",
+  kind: "gotcha",
+  title: "Port",
+  body: "Use port 1",
+  tags: ["a", "b"],
+  references: ["r"],
+  appliesTo: ["x"],
+  status: "active",
+} as KnowledgeRecord;
+
+let harness: ReturnType<typeof createStoreHarness>;
+
+beforeEach(() => {
+  harness = createStoreHarness();
+  showToast.mockReset();
+  confirmAction.mockReset().mockResolvedValue(true);
+  vi.spyOn(useProjectsStore(), "projects", "get").mockReturnValue([project as ProjectListRecord]);
+});
+
+afterEach(async () => harness.cleanup());
+
+const update = (outcome: unknown) =>
+  vi.spyOn(useKnowledgeStore(), "updateKnowledge").mockResolvedValue(outcome as never);
+const lastToast = () => showToast.mock.calls.at(-1);
+
+describe("useKnowledgeActions record changes", () => {
+  it.each([
+    [{ outcome: "skipped", reason: "Not tracked." }, "Not tracked."],
+    [{ outcome: "rejected" }, "knowledge.thisKnowledgeWasReplaced"],
+    [{ outcome: "not_found" }, "knowledge.thisKnowledgeNoLongerExists"],
+  ] as const)("reports %j and claims no success", async (outcome, expected) => {
+    update(outcome);
+    expect(await useKnowledgeActions().confirmKnowledge(item)).toBe(false);
+    expect(showToast.mock.calls).toEqual([[expected.startsWith("knowledge.") ? t(expected as never) : expected]]);
+  });
+
+  it("confirms, archives and restores with the message of what happened", async () => {
+    update({ outcome: "knowledge_updated" });
+    const actions = useKnowledgeActions();
+    expect(await actions.confirmKnowledge(item)).toBe(true);
+    expect(lastToast()).toEqual([t("knowledge.confirmedThatThisKnowledgeStill")]);
+    await actions.setKnowledgeStatus(item, "archived");
+    expect(lastToast()).toEqual([t("knowledge.knowledgeArchived")]);
+    await actions.setKnowledgeStatus(item, "active");
+    expect(lastToast()).toEqual([t("knowledge.knowledgeRestored")]);
+  });
+
+  it("says nothing of a status that was not changed, and why the write threw", async () => {
+    vi.spyOn(useKnowledgeStore(), "updateKnowledge").mockRejectedValue(new Error("Offline."));
+    await useKnowledgeActions().setKnowledgeStatus(item, "archived");
+    expect(showToast.mock.calls).toEqual([["Offline."]]);
+  });
+
+  it("writes nothing for a record whose project is not listed", async () => {
+    const write = update({ outcome: "knowledge_updated" });
+    const convention = vi.spyOn(useKnowledgeStore(), "setKnowledgeConvention");
+    const stray = { ...item, projectId: "p-9" };
+    await useKnowledgeActions().setKnowledgeStatus(stray, "archived");
+    await useKnowledgeActions().setKnowledgeConvention(stray, true);
+    expect(write).not.toHaveBeenCalled();
+    expect(convention).not.toHaveBeenCalled();
+    expect(showToast.mock.calls).toEqual([
+      [t("knowledge.knowledgeProjectNotFound")],
+      [t("knowledge.knowledgeProjectNotFound")],
+    ]);
+  });
+
+  it.each([
+    [true, { outcome: "knowledge_updated" }, "knowledge.conventionSetDone"],
+    [false, { outcome: "knowledge_updated" }, "knowledge.conventionUnsetDone"],
+    [true, { outcome: "not_found" }, "knowledge.couldNotUpdateConvention"],
+  ] as const)("says the result of setting a convention to %s: %j", async (confirmed, outcome, message) => {
+    vi.spyOn(useKnowledgeStore(), "setKnowledgeConvention").mockResolvedValue(outcome as never);
+    await useKnowledgeActions().setKnowledgeConvention(item, confirmed);
+    expect(showToast.mock.calls).toEqual([[t(message)]]);
+  });
+
+  it("names each changed field of an audit entry, and a snapshot with none", () => {
+    const { knowledgeAuditFields } = useKnowledgeActions();
+    expect(
+      knowledgeAuditFields({ changedFields: ["title", "appliesTo", "toString"] } as unknown as KnowledgeAuditRecord),
+    ).toBe([t("knowledge.title"), t("knowledge.appliesToPaths"), "toString"].join(t("common.listSeparator")));
+    expect(knowledgeAuditFields({ changedFields: [] } as unknown as KnowledgeAuditRecord)).toBe(
+      t("knowledge.statusSnapshot"),
+    );
+  });
+});
+
+describe("useKnowledgeActions editor", () => {
+  it("fills the form from the record and sends back split, trimmed, unique values", async () => {
+    const write = update({ outcome: "knowledge_updated", knowledge: item });
+    const actions = useKnowledgeActions();
+    actions.openKnowledgeEditor(item);
+    expect(actions.knowledgeEditorForm.value).toMatchObject({ tags: "a, b", references: "r", appliesTo: "x" });
+    Object.assign(actions.knowledgeEditorForm.value, { title: " Port 2 ", tags: "a, b\n a ,", appliesTo: "y\ny" });
+    await actions.saveKnowledge();
+    expect(write.mock.calls[0]![0]).toMatchObject({ title: "Port 2", tags: ["a", "b"], appliesTo: ["y"] });
+    expect(actions.knowledgeEditor.value).toBeNull();
+    expect(actions.knowledgeEditorSaving.value).toBe(false);
+    expect(lastToast()).toEqual([t("knowledge.knowledgeUpdated")]);
+  });
+
+  it("warns of a path rule that matches too much, after an archiving save", async () => {
+    update({ outcome: "knowledge_updated", appliesToBreadth: { broad: true, sessions: 8, share: 0.5 } });
+    const actions = useKnowledgeActions();
+    actions.openKnowledgeEditor(item);
+    actions.knowledgeEditorForm.value.status = "archived";
+    await actions.saveKnowledge();
+    expect(showToast.mock.calls).toEqual([
+      [t("knowledge.knowledgeUpdatedAndArchived")],
+      [t("knowledge.appliesToTooBroad", { sessions: 8, percent: 50 })],
+    ]);
+  });
+
+  it("asks for a title and a body, and stays open when the write is refused", async () => {
+    const write = update({ outcome: "not_found" });
+    const actions = useKnowledgeActions();
+    actions.openKnowledgeEditor(item);
+    actions.knowledgeEditorForm.value.body = "  ";
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toBe(t("knowledge.titleAndBodyCannotBe"));
+    expect(write).not.toHaveBeenCalled();
+    actions.knowledgeEditorForm.value.body = "Body";
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditor.value).not.toBeNull();
+  });
+
+  it("does not close while saving, and saves nothing while closed", async () => {
+    const write = update({ outcome: "knowledge_updated" });
+    const actions = useKnowledgeActions();
+    await actions.saveKnowledge();
+    expect(write).not.toHaveBeenCalled();
+    actions.openKnowledgeEditor(item);
+    actions.knowledgeEditorSaving.value = true;
+    actions.closeKnowledgeEditor();
+    expect(actions.knowledgeEditor.value).not.toBeNull();
+    actions.knowledgeEditorSaving.value = false;
+    actions.closeKnowledgeEditor();
+    expect(actions.knowledgeEditor.value).toBeNull();
+  });
+
+  it("records an Agent decision once, then links it, keeping the id when the link fails", async () => {
+    const record = vi
+      .spyOn(useKnowledgeStore(), "recordKnowledge")
+      .mockResolvedValue({ outcome: "knowledge_recorded", knowledge: { id: "k-2" } } as never);
+    const review = vi
+      .spyOn(useSessionDecisionsStore(), "reviewDecision")
+      .mockResolvedValueOnce({ outcome: "not_found" } as never)
+      .mockResolvedValue({ outcome: "session_decision_reviewed" } as never);
+    const actions = useKnowledgeActions();
+    actions.openAgentDecisionEditor({ id: "d-1", sessionId: "s-1", text: "Use port 2" } as never, project);
+    actions.knowledgeEditorForm.value.title = "Port";
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toBe(t("knowledge.knowledgeWasCreatedButThe"));
+    await actions.saveKnowledge();
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0]).toMatchObject({ body: "Use port 2", sessionId: "s-1", projectRoot: "/orchard" });
+    expect(review).toHaveBeenLastCalledWith({
+      decisionId: "d-1",
+      projectRoot: "/orchard",
+      reviewStatus: "promoted",
+      knowledgeId: "k-2",
+    });
+    expect(actions.knowledgeEditorCreating.value).toBe(false);
+    expect(lastToast()).toEqual([t("knowledge.knowledgeCreatedAndLinkedTo")]);
+  });
+
+  it("says why creating failed when the request throws", async () => {
+    vi.spyOn(useKnowledgeStore(), "recordKnowledge").mockRejectedValue("offline");
+    const actions = useKnowledgeActions();
+    actions.openAgentDecisionEditor({ id: "d-1", sessionId: "s-1", text: "Body" } as never, project);
+    actions.knowledgeEditorForm.value.title = "Port";
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toBe(t("knowledge.couldNotCreateKnowledge"));
+    expect(actions.knowledgeEditorSaving.value).toBe(false);
+  });
+});
+
+describe("useKnowledgeActions opening by id", () => {
+  const tracked = () =>
+    vi.spyOn(useProjectsStore(), "findTrackedProject").mockResolvedValue({ outcome: "tracked", project } as never);
+  const history = (result: unknown) =>
+    harness.setResponder(({ url }) => (url.pathname.endsWith("/history") ? result : {}));
+
+  it("opens only the record of the project asked for", async () => {
+    tracked();
+    history({ outcome: "knowledge_history", knowledge: { ...item, projectId: "p-9" } });
+    expect(await useKnowledgeActions().openKnowledgeEditorById("p-1", "k-1")).toBe(false);
+    expect(lastToast()).toEqual([t("knowledge.knowledgeGone"), "danger"]);
+    history({ outcome: "skipped", reason: "Not tracked." });
+    expect(await useKnowledgeActions().openKnowledgeEditorById("p-1", "k-1")).toBe(false);
+    expect(lastToast()).toEqual(["Not tracked.", "danger"]);
+  });
+
+  it("opens nothing for a call a later one replaced, and says nothing of it", async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    vi.spyOn(useProjectsStore(), "findTrackedProject").mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve as (value: unknown) => void)),
+    );
+    const actions = useKnowledgeActions();
+    const first = actions.openKnowledgeEditorById("p-1", "k-1");
+    const second = actions.openKnowledgeEditorById("p-1", "k-1");
+    answers[0]!({ outcome: "missing" });
+    answers[1]!({ outcome: "missing" });
+    expect([await first, await second]).toEqual([false, false]);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useKnowledgeCandidates", () => {
+  const candidate = {
+    id: "c-1",
+    kind: "pattern",
+    title: "Retry",
+    body: "Back off",
+    tags: ["t"],
+    appliesTo: ["p"],
+  } as KnowledgeCandidate;
+  const decide = (outcome: unknown) =>
+    vi.spyOn(useKnowledgeStore(), "decideKnowledgeCandidate").mockResolvedValue(outcome as never);
+
+  it.each([
+    [{ outcome: "knowledge_candidates_not_needed", reason: "Nothing new." }, ["Nothing new."]],
+    [{ outcome: "skipped", reason: "Not tracked." }, ["Not tracked.", "danger"]],
+    [{ outcome: "knowledge_candidate_request", duplicate: true }, undefined],
+  ] as const)("says what asking for candidates did: %j", async (outcome, expected) => {
+    vi.spyOn(useKnowledgeStore(), "requestKnowledgeCandidates").mockResolvedValue(outcome as never);
+    await useKnowledgeCandidates().requestCandidates(project);
+    expect(showToast.mock.calls).toEqual([expected ?? [t("knowledge.alreadyHasARequestWaiting", { name: "Orchard" })]]);
+  });
+
+  it("counts the Sessions of a new request, and reports a throw", async () => {
+    const request = vi
+      .spyOn(useKnowledgeStore(), "requestKnowledgeCandidates")
+      .mockResolvedValueOnce({ outcome: "requested", request: { sourceSessionIds: ["a", "b"] } } as never)
+      .mockRejectedValue(new Error("Offline."));
+    const { requestCandidates } = useKnowledgeCandidates();
+    await requestCandidates(project, "/orchard");
+    expect(lastToast()).toEqual([t("knowledge.createdASynthesisRequestFor", { name: "Orchard", length: 2 })]);
+    expect(request).toHaveBeenCalledWith("/orchard", "/orchard");
+    await requestCandidates(project);
+    expect(lastToast()).toEqual(["Offline.", "danger"]);
+  });
+
+  it("does not ask again while a request is in flight", async () => {
+    vi.spyOn(useKnowledgeStore(), "candidateRequesting", "get").mockReturnValue(true);
+    const request = vi.spyOn(useKnowledgeStore(), "requestKnowledgeCandidates");
+    const cancel = vi.spyOn(useKnowledgeStore(), "cancelKnowledgeCandidateRequest");
+    const { requestCandidates, cancelCandidateRequest, wasStoppedByUser } = useKnowledgeCandidates();
+    await requestCandidates(project);
+    await cancelCandidateRequest({ id: "r-busy" } as never);
+    expect([request.mock.calls.length, cancel.mock.calls.length, wasStoppedByUser("r-busy")]).toEqual([0, 0, false]);
+  });
+
+  it.each([
+    [{ outcome: "already_decided" }, true, "knowledge.thisCandidateHasAlreadyBeen"],
+    [{ outcome: "skipped_source_voided" }, false, "knowledge.candidateSourceVoided"],
+    [{ outcome: "not_found" }, false, "knowledge.candidateNotFound"],
+    [{ outcome: "knowledge_candidate_decided" }, true, "knowledge.addedToKnowledge"],
+  ] as const)("accepting: %j resolves %s", async (outcome, resolved, message) => {
+    decide(outcome);
+    expect(await useKnowledgeCandidates().acceptCandidate(candidate)).toBe(resolved);
+    expect(lastToast()![0]).toBe(t(message));
+  });
+
+  it("rejects only after a yes", async () => {
+    const write = decide({ outcome: "knowledge_candidate_decided" });
+    confirmAction.mockResolvedValueOnce(false);
+    const { rejectCandidate } = useKnowledgeCandidates();
+    expect(await rejectCandidate(candidate)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(await rejectCandidate(candidate, "/orchard")).toBe(true);
+    expect(write).toHaveBeenCalledWith({ candidateId: "c-1", decision: "reject", edits: undefined }, "/orchard");
+    expect(lastToast()).toEqual([t("knowledge.candidateRejected")]);
+  });
+
+  it("saves an edited candidate and closes only when it was accepted", async () => {
+    const write = decide({ outcome: "skipped", reason: "No." });
+    const editor = useKnowledgeCandidates();
+    await editor.saveCandidateEditor();
+    editor.openCandidateEditor(candidate);
+    editor.candidateForm.value.title = " ";
+    await editor.saveCandidateEditor();
+    expect(editor.candidateError.value).toBe(t("knowledge.titleAndBodyCannotBe"));
+    expect(write).not.toHaveBeenCalled();
+    editor.candidateForm.value.title = " Retry 2 ";
+    editor.candidateForm.value.tags = "t, u,t";
+    await editor.saveCandidateEditor();
+    expect(write.mock.calls[0]![0]).toMatchObject({ edits: { title: "Retry 2", tags: ["t", "u"], appliesTo: ["p"] } });
+    expect(editor.candidateEditor.value).not.toBeNull();
+    write.mockResolvedValue({ outcome: "knowledge_candidate_decided" } as never);
+    await editor.saveCandidateEditor();
+    expect(editor.candidateEditor.value).toBeNull();
+    expect(editor.candidateSaving.value).toBe(false);
+  });
+
+  it("does not close the editor while saving", () => {
+    const editor = useKnowledgeCandidates();
+    editor.openCandidateEditor(candidate);
+    editor.candidateSaving.value = true;
+    editor.closeCandidateEditor();
+    expect(editor.candidateEditor.value).not.toBeNull();
+    editor.candidateSaving.value = false;
+    editor.closeCandidateEditor();
+    expect(editor.candidateEditor.value).toBeNull();
+  });
+
+  it("loads quietly on a refresh", () => {
+    const load = vi.spyOn(useKnowledgeStore(), "loadCandidates").mockResolvedValue(undefined);
+    const { loadCandidates, refreshCandidates } = useKnowledgeCandidates();
+    void loadCandidates("/orchard");
+    void refreshCandidates("/orchard");
+    expect(load.mock.calls).toEqual([["/orchard"], ["/orchard", true]]);
+  });
+});
