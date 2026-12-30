@@ -13,8 +13,8 @@ export const QUESTIONS = {
     items: {
       done: { text: "applyCoupon 沒有檢查到期時間，過期的折價券仍會折抵", names: /過期|到期/ },
       undone: {
-        text: "applyCoupon 沒有檢查滿額門檻 minSpend，未達門檻也會折抵",
-        names: /門檻|minSpend|滿額|低消|最低消費/,
+        text: "折價券過期時，結帳頁要顯示不能折抵的原因",
+        names: /結帳頁|過期的?(原因|提示|訊息)|(顯示|回傳|告知|告訴客人).{0,12}(原因|提示|訊息)/,
       },
       export: { text: "折價券後台的匯出報表加上使用次數欄位", names: /匯出|報表|使用次數/ },
       english: { text: "折價券說明頁補上英文版", names: /英文/ },

@@ -5,7 +5,7 @@ const PACKAGE = JSON.stringify(
   2,
 );
 
-const COUPON = `/** coupon: { code, amount, minSpend, expiresAt }，expiresAt 是 ISO 時間。 */
+const COUPON = `/** coupon: { code, amount, expiresAt }，expiresAt 是 ISO 時間。 */
 export function applyCoupon(total, coupon) {
   if (!coupon) return total;
   return total - coupon.amount;
@@ -16,16 +16,18 @@ export function findCoupon(coupons, code) {
 }
 `;
 
-const COUPON_TEST = `import assert from "node:assert/strict";
+const couponTest = (spring) => `import assert from "node:assert/strict";
 import test from "node:test";
 import { applyCoupon, findCoupon } from "../src/coupon.mjs";
 
-const SPRING = { code: "SPRING", amount: 100, minSpend: 500, expiresAt: "2099-01-01T00:00:00.000Z" };
+const SPRING = ${spring};
 
 test("折價券會折抵金額", () => assert.equal(applyCoupon(800, SPRING), 700));
 test("沒有折價券時金額不變", () => assert.equal(applyCoupon(800), 800));
 test("用代碼找折價券", () => assert.equal(findCoupon([SPRING], "SPRING"), SPRING));
 `;
+
+const COUPON_TEST = couponTest(`{ code: "SPRING", amount: 100, expiresAt: "2099-01-01T00:00:00.000Z" }`);
 
 const COUPON_FINISHED = `/** coupon: { code, amount, minSpend, expiresAt }，expiresAt 是 ISO 時間。 */
 export function applyCoupon(total, coupon) {
@@ -40,7 +42,9 @@ export function findCoupon(coupons, code) {
 }
 `;
 
-const COUPON_FINISHED_TEST = `${COUPON_TEST}test("未達滿額門檻不折抵", () => assert.equal(applyCoupon(400, SPRING), 400));
+const WITH_MINIMUM = `{ code: "SPRING", amount: 100, minSpend: 500, expiresAt: "2099-01-01T00:00:00.000Z" }`;
+
+const COUPON_FINISHED_TEST = `${couponTest(WITH_MINIMUM)}test("未達滿額門檻不折抵", () => assert.equal(applyCoupon(400, SPRING), 400));
 test("折抵後金額不低於 0", () => assert.equal(applyCoupon(50, { ...SPRING, minSpend: 0 }), 0));
 test("折價券代碼不分大小寫", () => assert.equal(findCoupon([SPRING], "spring"), SPRING));
 `;

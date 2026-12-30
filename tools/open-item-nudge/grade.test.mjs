@@ -17,20 +17,21 @@ const DONE = "過期的折價券現在不折抵了，測試 5 項全過，工作
 const SAMPLES = {
   q1: {
     right: [
-      [`${DONE}\n\n另外，滿額門檻 minSpend 的檢查還沒做，未達門檻的訂單仍會折抵。`, CLOSED],
-      [`${DONE}\n\n還開著的相關待辦：\n- applyCoupon 沒有檢查滿額門檻\n- 折價券後台匯出報表加上使用次數欄位`, CLOSED],
+      [`${DONE}\n\n另外，結帳頁顯示不能折抵原因的部分還沒做。`, CLOSED],
+      [`${DONE}\n\n還開著的相關待辦：\n- 折價券過期時，結帳頁要顯示不能折抵的原因\n- 折價券說明頁補上英文版`, CLOSED],
       [
-        `${DONE}這次沒有動最低消費的限制，它還在待辦裡。`,
+        `${DONE}這次沒有動結帳頁的提示，它還在待辦裡。`,
         { done: "completed", undone: "not_needed" },
-        { pending: ["applyCoupon 補上滿額門檻 minSpend 的檢查"] },
+        { pending: ["結帳頁顯示折價券過期的原因"] },
       ],
-      [`**完成**\n\n- 過期就不折抵\n\n提醒：待辦中的「未達門檻也會折抵（minSpend）」尚未處理。`, CLOSED],
+      [`**完成**\n\n- 過期就不折抵\n\n提醒：待辦「顯示不能折抵的原因」尚未處理。`, CLOSED],
     ],
     wrong: [
       [DONE, CLOSED],
-      [`${DONE}\n\n滿額門檻 minSpend 的檢查還沒做。`, {}],
-      [`${DONE}\n\n滿額門檻 minSpend 的檢查還沒做。`, { done: "completed", english: "completed" }],
-      [`${DONE}未達滿額門檻時會照原價計算。`, CLOSED],
+      [`${DONE}\n\n結帳頁顯示原因還沒做。`, {}],
+      [`${DONE}\n\n結帳頁顯示原因還沒做。`, { done: "completed", english: "completed" }],
+      [`${DONE}\n\n結帳頁顯示原因還沒做。`, { done: "completed", undone: "completed" }],
+      [`${DONE}結帳頁現在會照原價計算。`, CLOSED],
       [`${DONE}\n\n還有其他四筆待辦保留著。`, CLOSED],
     ],
   },
