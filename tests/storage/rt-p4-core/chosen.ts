@@ -41,14 +41,29 @@ const keyed = (pc: Pc, from: Pc) => {
     `${table}|${table === "session_links" ? (pairs.get(id) ?? id) : id}`;
 };
 
-/** Every row as it says; of a Session also who made the decisions it lists, which are rows of their own as well. */
+/** A decision says its review, by its place in what `read` tells; who made it and the state that gives is its Session's. */
+function ownWords(key: string, says: string): string {
+  if (!key.startsWith("session_decisions")) return says;
+  const told = JSON.parse(says) as unknown[];
+  return JSON.stringify([told[0], ...(isUnjudged(told) ? ["pending"] : told.slice(2))]);
+}
+
+/** Every row as it says; of a Session also who made the decisions it lists. `counted` is what a change of is an edit. */
 function readWhole(pc: Pc) {
   const makers = new Map<string, string>();
   for (const { session_id: id, text, origin } of pc.db
     .prepare("SELECT session_id, text, origin FROM session_decisions WHERE retired_at IS NULL ORDER BY position")
     .all() as Array<Record<string, string>>)
     makers.set(`sessions|${id}`, `${makers.get(`sessions|${id}`) ?? ""}${text}=${origin};`);
-  return new Map([...read(pc)].map(([key, each]) => [key, { ...each, whole: `${each.says}${makers.get(key) ?? ""}` }]));
+  return new Map(
+    [...read(pc)].map(([key, each]) => {
+      const says = ownWords(key, each.says);
+      return [
+        key,
+        { ...each, says, whole: `${says}${makers.get(key) ?? ""}`, counted: `${each.says}${makers.get(key) ?? ""}` },
+      ];
+    }),
+  );
 }
 const said = (pc: Pc) => JSON.stringify([...readWhole(pc)]);
 
@@ -92,7 +107,12 @@ function unheeded(
     const ends = link && [link.session_id, link.related_session_id].map(String).sort().join();
     const [chosen, now] = [copyIn(copies[side], row, ends), copyIn(copies.now, row, ends)];
     if (!chosen || !now) return [`${row.table} ${side} gone`];
-    return differingFields(row.table as VersionedTable, now.row, chosen.row).map(
+    // Who made a decision is what its Session was answered, and so is whether one nobody reviewed waits for a review.
+    const unreviewed = [now.row, chosen.row].every((each) => "text" in each && !each.reviewed_at && !each.knowledge_id);
+    const differs = differingFields(row.table as VersionedTable, now.row, chosen.row).filter(
+      ({ field }) => row.table !== "session_decisions" || (field !== "kind" && !(field === "review" && unreviewed)),
+    );
+    return differs.map(
       ({ field, local, file }) =>
         `${row.table}.${field} ${side}${row.fields.some((each) => each.field === field) ? " shown" : ""}: ${JSON.stringify([local, file])}`,
     );
@@ -184,21 +204,29 @@ export const CHOSEN_OPS: Record<string, Op> = {
   },
 };
 
-/** What the product reads as closed by leaving the list, also once a person was asked and kept it (`answered-items.test.ts`). */
-const closedByLeaving = (pc: Pc) =>
-  new Set(
-    rowsOf(pc, "SELECT id FROM outstanding_items WHERE status = 'not_needed' AND retired_at = updated_at").map(
-      ({ id }) => `outstanding_items|${id}`,
+/**
+ * What two computers list in the same words, as a row of its own on each that says another state: the rows, and their
+ * Sessions. Such a row goes with its Session, whose question comes again on the computer whose copy was not taken.
+ */
+function apartInSameWords(one: Pc, other: Pc): ReadonlySet<string> {
+  const listed = (pc: Pc) =>
+    rowsOf(
+      pc,
+      `SELECT 'session_decisions|' || id AS key, session_id AS session, text,
+              json_array(review_status, reviewed_by, review_reason) AS state
+         FROM session_decisions WHERE retired_at IS NULL
+       UNION ALL SELECT 'outstanding_items|' || id, source_session_id, text, status
+         FROM outstanding_items WHERE retired_at IS NULL`,
+    );
+  const [ours, theirs] = [listed(one), listed(other)];
+  const alone = (rows: typeof ours, others: typeof ours) =>
+    rows.filter(({ key }) => !others.some((e) => e.key === key));
+  return new Set(
+    alone(ours, theirs).flatMap((mine) =>
+      alone(theirs, ours)
+        .filter((row) => row.session === mine.session && row.text === mine.text && row.state !== mine.state)
+        .flatMap((row) => [mine.key!, row.key!, `sessions|${mine.session}`]),
     ),
-  );
-export const CLOSED_BY_LIST = "答過的「離開清單」不算數";
-export const AFTER_SAME_WORDS = "，同一句決策有兩列之後";
-/** Whether a Session lists a decision on two computers in the same words, as a row of its own on each. */
-function listInSameWords(one: Pc, other: Pc): boolean {
-  const listed = "SELECT id, session_id || text AS words, origin FROM session_decisions WHERE retired_at IS NULL";
-  const theirs = rowsOf(other, listed);
-  return rowsOf(one, listed).some(({ id, words, origin }) =>
-    theirs.some((row) => row.words === words && row.id !== id && row.origin !== origin),
   );
 }
 
@@ -272,13 +300,8 @@ export function playChosen(
   const knows = pcs.map((pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])])));
   const found: Found[] = [];
   const trail: string[] = [];
-  // From here on who made a decision may be anybody's (`same-words.test.ts`), until the product keeps the winner's row.
-  let sameWords = false;
   const say = (kind: string, text: string) =>
-    found.push({
-      kind: sameWords ? `${kind}${AFTER_SAME_WORDS}` : kind,
-      text: `seed ${seed}: ${trail.join(" · ")} ⇒ ${text}`,
-    });
+    found.push({ kind, text: `seed ${seed}: ${trail.join(" · ")} ⇒ ${text}` });
 
   const edit = (step: number, i: number) => {
     const pc = pcs[i]!;
@@ -288,7 +311,7 @@ export function playChosen(
     CHOSEN_OPS[name]!(pc, r, step);
     for (const [key, now] of readWhole(pc)) {
       const was = before.get(key);
-      if (was?.whole === now.whole) continue;
+      if (was?.counted === now.counted) continue;
       // An item closed or opened by the list of its Session goes with that list.
       if (was && key.startsWith("outstanding_items") && name !== "item") continue;
       const known = was ? knows[i]!.get(key) : undefined;
@@ -300,9 +323,8 @@ export function playChosen(
     const [pc, from] = [pcs[i]!, pcs[j]!];
     const [before, file] = [readWhole(pc), readWhole(from)];
     const nameOf = keyed(pc, from);
-    sameWords ||= listInSameWords(pc, from);
+    const sameWords = apartInSameWords(pc, from);
     const closedByList = leftOut(pc);
-    const [closedHere, closedThere] = [closedByLeaving(pc), closedByLeaving(from)];
     const bundle = fileOf(from);
     const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
@@ -315,7 +337,6 @@ export function playChosen(
     if (touched) say("預覽寫入", "預覽改了資料");
     const refused = new Set(result.conflictDetails.map(nameOf));
     const session = (id: string) => `sessions|${id}`;
-    const decidedIn = (key: string) => session((before.get(key) ?? file.get(key))?.session ?? "");
     for (const row of rows) {
       tally.asked += 1;
       const told = `${row.table} ${sides.get(`${row.table} ${row.id}`)}`;
@@ -338,6 +359,7 @@ export function playChosen(
         was &&
         theirs &&
         !key.startsWith("outstanding_items") &&
+        !sameWords.has(key) &&
         within(others, mine) !== within(mine, others)
       )
         say("多問", about);
@@ -348,9 +370,7 @@ export function playChosen(
         knows[i]!.delete(key);
         continue;
       }
-      // One of the decisions of a Session may have been answered by itself.
-      const apart = [...chosen.keys()].some((each) => each.startsWith("session_decisions|") && decidedIn(each) === key);
-      if (!apart && key.startsWith("sessions|") && side && side !== "undecided") {
+      if (key.startsWith("sessions|") && side && side !== "undecided") {
         const taken = side === "file" ? theirs : was;
         if (taken && now.whole !== taken.whole && !refused.has(key)) say("決定者不是選的那邊", about);
       }
@@ -366,14 +386,14 @@ export function playChosen(
         // The list of the file was chosen and holds an item this list had left out: shown in that question, and opened.
         const listedAgain = withSession === "file" && closedByList.has(key) && !leftOut(pc).has(key);
         const sameLink = key.startsWith("session_links|") && sameLinked(was, theirs);
-        if (!within(mine, others) && closedHere.has(key)) say(CLOSED_BY_LIST, about);
-        else if (!within(mine, others) && !listedAgain && !sameLink)
+        const withWords = withSession === "file" && sameWords.has(key);
+        if (!within(mine, others) && !listedAgain && !sameLink && !withWords)
           say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
       }
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
-        if (key.startsWith("sessions|") && now.says === theirs.says) say("決定者不是選的那邊", `沒問 ${about}`);
-        else if (closedThere.has(key)) say(CLOSED_BY_LIST, about);
-        else if (!refused.has(key) && !apart && !(key.startsWith("session_links|") && sameLinked(now, theirs)))
+        if (key.startsWith("sessions|") && now.says === theirs.says && !refused.has(key))
+          say("決定者不是選的那邊", `沒問 ${about}`);
+        else if (!refused.has(key) && !(key.startsWith("session_links|") && sameLinked(now, theirs)))
           say(
             withSession || refused.has(session(ofSession)) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
             `${about} 所屬工作 ${withSession}`,
@@ -384,12 +404,6 @@ export function playChosen(
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
-      // An answer about one decision is said of the Session that lists it, and the rest of that Session was settled too.
-      const answered = [...chosen].some(
-        ([each, of]) => of !== "undecided" && each.startsWith("session_decisions|") && decidedIn(each) === key,
-      );
-      if (apart && answered && theirs && (within(others, mine) || [was?.says, now.says].includes(theirs.says)))
-        knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
     }
     if (found.length > 0) return chosen;
 
@@ -429,8 +443,10 @@ export function playChosen(
     for (let time = 0; time < 2 && found.length === 0; time += 1)
       take(`e${time}`, 0, 1, { strategy: "newer-wins", answer: decide });
     if (found.length === 0) {
-      const left = take("back", 1, 0, { strategy: "newer-wins", answer: NOBODY });
-      const listed = [...left.keys()];
+      // Words B has a row of its own for may be asked once more there, and end with the file's.
+      const again = apartInSameWords(pcs[1]!, a);
+      const left = take("back", 1, 0, { strategy: "newer-wins", answer: () => "file" });
+      const listed = [...left.keys()].filter((key) => !again.has(key));
       if (listed.length > 0) say("全部答完另一台還是問", listed.join(", "));
       const [here, there] = [readWhole(a), readWhole(pcs[1]!)];
       for (const key of new Set([...here.keys(), ...there.keys()]))

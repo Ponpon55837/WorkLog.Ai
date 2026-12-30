@@ -10,8 +10,10 @@ vi.mock("node:crypto", async (original) => (await import("./ids.js")).ordered(aw
 afterAll(cleanup);
 type Bundle = ReturnType<typeof fileOf>;
 type Side = "file" | "local";
+/** Only what an Agent decided can be reviewed. */
+const STEEL = { text: "Use steel.", origin: "agent_autonomous" };
 let sent = 0;
-function list(pc: Pc, workSummary: { decisions?: string[]; nextSteps?: string[] }): void {
+function list(pc: Pc, workSummary: { decisions?: object[]; nextSteps?: string[] }): void {
   const result = listing(pc.name, () =>
     pc.store.updateSessionWorkSummary({
       sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
@@ -27,8 +29,11 @@ const item = (pc: Pc) => row(pc, "outstanding_items", "text = 'Oil it.' AND reti
 const mark = (pc: Pc, status: "completed" | "pending" | "not_needed") =>
   void pc.store.updateOutstandingItemStatus(item(pc).id!, status);
 const decision = (pc: Pc) => row(pc, "session_decisions", "text = 'Use steel.' AND retired_at IS NULL");
-const review = (pc: Pc, reviewStatus: "confirmed" | "rejected") =>
-  void pc.store.reviewSessionDecision({ decisionId: decision(pc).id!, projectRoot: pc.root, reviewStatus } as never);
+function review(pc: Pc, reviewStatus: "confirmed" | "rejected"): void {
+  const id = String(decision(pc).id);
+  pc.store.reviewSessionDecision({ decisionId: id, projectRoot: pc.root, reviewStatus } as never);
+  if (decision(pc).review_status !== reviewStatus) throw new Error(`Decision ${id} is not ${reviewStatus}.`);
+}
 /** The place a row has in the walk of its pages is of each computer. */
 const rowsOf = (pc: Pc) =>
   ["outstanding_items", "session_decisions"].map((table) =>
@@ -49,7 +54,7 @@ function settle(pcs: Pc[]): number {
 }
 
 describe("the same words in two rows, over several imports", () => {
-  it.fails("leaves an item opened again after an answer open, whichever file of the other computer comes in", () => {
+  it("leaves an item opened again after an answer open, whichever file of the other computer comes in", () => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
@@ -69,15 +74,15 @@ describe("the same words in two rows, over several imports", () => {
     );
   });
 
-  it.fails("keeps the review taken from a second computer when a third one's older file says the same", () => {
+  it("keeps the review taken from a second computer when a third one's older file says the same", () => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
-      list(b, { decisions: ["Use steel."] });
+      list(b, { decisions: [STEEL] });
       review(b, "confirmed");
       const older = fileOf(twin(b, "C"));
       review(b, "rejected");
-      list(a, { decisions: ["Use steel."] });
+      list(a, { decisions: [STEEL] });
       review(a, "confirmed");
       const answered = [take(b, fileOf(a), "file"), decision(b).review_status];
       take(b, older, "local");
@@ -87,7 +92,7 @@ describe("the same words in two rows, over several imports", () => {
   });
 
   /** One story to its end: two states of one text, an answer, a restart, and what the other computer does after that. */
-  it.fails.each(["completed", "pending"] as const)("keeps an item answered as not needed, %s there", (theirs) => {
+  it.each(["completed", "pending"] as const)("keeps an item answered as not needed, %s there", (theirs) => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
@@ -135,8 +140,8 @@ describe.each([2, 3])("answers on %i computers", (count) => {
         if (i < count - 1) {
           pc.store.updateOutstandingItemStatus(id, "completed");
           if (other === "pending") pc.store.updateOutstandingItemStatus(id, "pending");
-          list(pc, { nextSteps: ["Measure the valve.", "Oil it."], decisions: ["Use steel."] });
-        } else list(pc, { nextSteps: ["Oil it."], decisions: ["Use steel."] });
+          list(pc, { nextSteps: ["Measure the valve.", "Oil it."], decisions: [STEEL] });
+        } else list(pc, { nextSteps: ["Oil it."], decisions: [STEEL] });
         review(pc, i % 2 ? "rejected" : "confirmed");
         mark(pc, i % 2 ? "not_needed" : "completed");
       });

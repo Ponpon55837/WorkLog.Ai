@@ -359,7 +359,8 @@ describe.each(IMPORT_PATHS)("item rows on import (%s)", (path) => {
     expect(carried.has(first!.id)).toBe(true);
     const request = requestOf(mine, a);
     const preview = a.store.previewProjectDataImport(request);
-    a.store.updateOutstandingItemStatus("local-0", "completed");
+    // The place goes to the other row now.
+    a.db.exec("DELETE FROM outstanding_items WHERE id = 'local-0'");
 
     expect(() => a.store.importProjectData({ ...request, expectedPlanDigest: preview.planDigest })).toThrow(
       expect.objectContaining({ code: "import_plan_changed" }),

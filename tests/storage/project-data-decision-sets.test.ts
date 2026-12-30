@@ -403,7 +403,7 @@ describe("decision sets on import", () => {
     expectConverged(machines, "a");
   });
 
-  it("takes the reviewed copy over a pending one and re-points its attention preference", () => {
+  it("asks between a reviewed copy and a pending one, and re-points the attention preference of the one that goes", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("l0", "D", "pending"), d("l1", "D", "pending")], ["D", "D"], OLD);
     setDecisions(machines.b, machines, [d("i0", "D"), d("i1", "D", "pending")], ["D", "D"], OLD);
@@ -423,11 +423,9 @@ describe("decision sets on import", () => {
     );
     const input = fileOf(machines, "b", "merge");
 
-    const preview = machines.a.previewProjectDataImport(input);
-    expect(preview.replacedLocal).toEqual({ session_decisions: 2 });
-    expect(preview.additions.session_decisions).toBe(2);
-    machines.a.importProjectData(input);
+    const { asked } = importChoosing(machines.a, input, "file");
 
+    expect(asked.map(({ table }) => table)).toEqual(["sessions"]);
     expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["i0", "i1"]);
     expect(read(machines.a, "SELECT id, source_id, state FROM attention_preferences")).toEqual([
       { id: "preference-l0", source_id: "i0", state: "hidden" },
@@ -732,15 +730,15 @@ describe("decision sets on import", () => {
     expectConverged(machines, "a");
   });
 
-  it("takes the reviewed rows over pending ones across a position gap", () => {
+  it("takes the reviewed rows somebody chose over pending ones across a position gap", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("la", "A", "pending"), d("lq", "Q", "pending")], ["A", "Q"], OLD);
     run(machines.a, "UPDATE session_decisions SET position = 2 WHERE id = 'lq'");
     setDecisions(machines.b, machines, [d("ia", "A"), d("iq", "Q")], ["A", "Q"], OLD);
 
-    const result = importChoosing(machines.a, fileOf(machines, "b", "merge"));
+    const result = importChoosing(machines.a, fileOf(machines, "b", "merge"), "file");
 
-    expect(result.replacedLocal).toEqual({ session_decisions: 2 });
+    expect(result.asked.map(({ table }) => table)).toEqual(["sessions"]);
     expect(layout(machines.a, machines.sessionId)).toEqual([
       { id: "ia", text: "A", position: 0 },
       { id: "iq", text: "Q", position: 1 },
@@ -883,8 +881,8 @@ describe("decision sets on import", () => {
         try {
           const preview = machines.a.previewProjectDataImport(input);
           expect(total(preview.conflicts)).toBe(0);
-          expect(preview.keptLocal.session_decisions).toBe(2);
-          // Who made a decision is part of what its Session says.
+          // Who made a decision is what its Session says, and no difference of the decision.
+          expect(preview.keptLocal.session_decisions).toBe(0);
           expect(preview.keptLocal.sessions).toBe(1);
           machines.a.importProjectData(input);
         } finally {
@@ -976,7 +974,7 @@ describe("decision sets on import", () => {
           ),
         ).toEqual([
           { origin: "unspecified", review_status: "confirmed" },
-          { origin: "agent_autonomous", review_status: "rejected" },
+          { origin: "unspecified", review_status: "rejected" },
         ]);
       });
     }

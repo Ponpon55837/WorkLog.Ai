@@ -342,7 +342,15 @@ describe("BackupExportStore", () => {
 
   it("keeps the schema package and zod out of its static import graph", () => {
     const { files, packages } = runtimeGraph(join(storageSource, "backup-export.ts"));
-    expect([...packages].filter((name) => name === "zod" || name.startsWith("@work-intelligence/schema"))).toEqual([]);
+    // The Git predicates are a file of that package that imports nothing (`packages/schema/src/git-facts.ts`).
+    const leaf = "@work-intelligence/schema/git-facts";
+    expect(runtimeGraph(join(storageSource, "../../schema/src/git-facts.ts"))).toEqual({
+      files: new Set([join(storageSource, "../../schema/src/git-facts.ts")]),
+      packages: new Set(),
+    });
+    expect(
+      [...packages].filter((name) => name === "zod" || (name.startsWith("@work-intelligence/schema") && name !== leaf)),
+    ).toEqual([]);
     const excluded = "diagram-source-redaction.ts";
     expect(notIn([excluded], pathsUnder(storageSource))).toEqual([]);
     expect([...files].map((file) => file.slice(storageSource.length + 1).replaceAll("\\", "/"))).not.toContain(

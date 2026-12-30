@@ -15,13 +15,19 @@ export function sessionParts(drawn: string, origins: readonly unknown[]): string
   return JSON.stringify([drawn, origins]);
 }
 
-/** The decisions of a summary, by their places. */
+/**
+ * The decisions of a summary, by their places.
+ * @internal test-only: exported for the tests that compare what each side of an import said.
+ */
 export function listedTexts(session: ProjectDataRow): string[] {
   const summary = hydrateRow(session).work_summary_json;
   return listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions);
 }
 
-/** The rows at the places the summary has, in its order. A row the summary has no place for says nothing. */
+/**
+ * The rows at the places the summary has, in its order. A row the summary has no place for says nothing.
+ * @internal test-only: exported for the tests that compare what each side of an import said.
+ */
 export function listedDecisions(session: ProjectDataRow, decisions: readonly ProjectDataRow[]): ProjectDataRow[] {
   if (decisions.length === 0) return [];
   const places = listedTexts(session).length;

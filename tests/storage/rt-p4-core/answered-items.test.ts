@@ -27,7 +27,7 @@ function answeredApart(close: (b: Pc, session: string, item: string) => void, st
 }
 
 describe.each(["completed", "pending"] as const)("an item kept closed here and %s there", (status) => {
-  it.fails("M: is not changed unasked where the list had closed it", () => {
+  it("M: is not changed unasked where the list had closed it", () => {
     const leave = (b: Pc, sessionId: string) => {
       const result = b.store.updateSessionWorkSummary({
         sessionId,

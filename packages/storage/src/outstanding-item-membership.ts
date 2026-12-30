@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { projectListRow, type OutstandingItemStatus } from "@work-intelligence/core";
+import { projectListRow, type OutstandingItemStatus, type ProjectDataRow } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import { redactJsonText } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
@@ -238,6 +238,28 @@ export function membership<Row extends PlacedRow>(
     place.set(row.id, { position: previous, retiredAt: row.retiredAt ?? options.retireAt(row), text: row.text });
   }
   return { place, create, adopted };
+}
+
+/**
+ * The item rows of a file with when each left the list. A row from before rows recorded leaving takes what an upgrade
+ * of the file's own database would write: it left at its `updated_at` when the list gives it no place.
+ */
+export function withLeavingTimes(rows: readonly ProjectDataRow[], list: readonly string[]): ProjectDataRow[] {
+  const unrecorded = rows
+    .filter((row) => !Object.hasOwn(row, "retired_at"))
+    .map((row) => ({
+      id: String(row.id),
+      position: Number(row.position),
+      retiredAt: null,
+      text: String(row.text),
+      status: row.status as OutstandingItemStatus,
+      updatedAt: String(row.updated_at),
+    }));
+  if (unrecorded.length === 0) return [...rows];
+  const { place } = membership(list, unrecorded, rankListed, { retireAt: (row) => row.updatedAt });
+  return rows.map((row) =>
+    Object.hasOwn(row, "retired_at") ? row : { ...row, retired_at: place.get(String(row.id))!.retiredAt },
+  );
 }
 
 /** The tables whose rows hold a place in a list, under a unique index on (Session, `position`). */

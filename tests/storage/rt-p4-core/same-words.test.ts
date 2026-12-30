@@ -32,7 +32,7 @@ const take = (to: Pc, from: Pc, side: "file" | "local") => {
 };
 
 describe("who made a decision both list in the same words", () => {
-  it.fails("M: goes to the computer that changed nothing, though the words were gone in between", () => {
+  it("M: goes to the computer that changed nothing, though the words were gone in between", () => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
@@ -43,7 +43,7 @@ describe("who made a decision both list in the same words", () => {
     expect(seen).toEqual(both(" | Keep it dry. user_requested |  | Keep it dry. user_requested"));
   });
 
-  it.fails.each(["file", "local"] as const)("M: is what a person chose: %s", (side) => {
+  it.each(["file", "local"] as const)("M: is what a person chose: %s", (side) => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
@@ -56,7 +56,7 @@ describe("who made a decision both list in the same words", () => {
   });
 
   /** One row on both computers: A corrected who made it, B gave the Session another title. Nothing here is by chance. */
-  it.fails("M: is that of the file where a person was shown both and chose the file's Session", () => {
+  it("M: is that of the file where a person was shown both and chose the file's Session", () => {
     const a = first("A");
     const b = twin(a, "B");
     list(a, ["Keep it dry.", "user_requested"]);
@@ -77,7 +77,7 @@ const review = (pc: Pc, reviewStatus: "confirmed" | "rejected") =>
   void pc.store.reviewSessionDecision({ decisionId: decided(pc).id!, projectRoot: pc.root, reviewStatus } as never);
 
 describe("a decision both list in the same words, reviewed", () => {
-  it.fails.each([
+  it.each([
     { reviewed: "local", side: "file" },
     { reviewed: "file", side: "local" },
   ] as const)("M: has the maker that was chosen where the other row was reviewed: $side", ({ reviewed, side }) => {
@@ -88,13 +88,13 @@ describe("a decision both list in the same words, reviewed", () => {
       list(b, ["Use steel.", reviewed === "local" ? "user_requested" : "agent_autonomous"]);
       review(reviewed === "local" ? a : b, "confirmed");
       const asked = take(a, b, side);
-      return { asked: asked.length, makers: makers(a), review: decided(a).review_status };
+      return { asked: asked.length, makers: makers(a), review: decided(a).reviewed_by ?? "unreviewed" };
     });
     // The whole side that was chosen, which is the one nobody had reviewed.
     expect(seen).toEqual(both({ asked: 1, makers: ["Use steel. user_requested"], review: "unreviewed" }));
   });
 
-  it.fails("M: loses neither of two reviews that say the opposite unasked", () => {
+  it("M: loses neither of two reviews that say the opposite unasked", () => {
     const lost = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
@@ -122,7 +122,7 @@ describe("an open item both list in the same words", () => {
   };
   const open = (pc: Pc) => row(pc, "outstanding_items", "text = 'Oil it.' AND retired_at IS NULL");
 
-  it.fails("M: is not open again unasked where it was completed here", () => {
+  it("M: is not open again unasked where it was completed here", () => {
     const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");

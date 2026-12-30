@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, VersionedTable } from "@work-intelligence/core";
+import { importedGitFacts } from "./imported-git-facts.js";
 import { NO_PARTS, storedSessionParts } from "./session-content.js";
 import { linkPairKey, linkRowOf } from "./session-link-merge.js";
 import { versionColumns, versionRank } from "./version-rank.js";
@@ -110,12 +111,14 @@ function said(row: ProjectDataRow, column: string): string {
  * computer's. The time is in it (`versionRank`), so a row changed back to what it said is another version; two copies
  * that an import brought together have one. Two that do not share a code say nothing of which came first. The row's ID
  * keeps a short text from being looked up by its code; a link has the pair instead, as two computers that link one pair
- * give it two IDs. `parts` is what a Session says beside its columns (`sessionParts`).
+ * give it two IDs. `parts` is what a Session says beside its columns (`sessionParts`). A value an import reads in another
+ * form counts in that form, so a file of the row gives the same code.
  */
 export function firstVersion(table: VersionedTable, row: ProjectDataRow, parts = NO_PARTS): string {
   const { says, states = [] } = COUNTED_CONTENT[table];
+  const read = importedGitFacts(table, row);
   const content = [
-    ...says.map((column) => said(row, column)),
+    ...says.map((column) => said(read, column)),
     ...states.map((column) => String(Boolean(row[column]))),
     ...(table === "sessions" ? [parts] : []),
     String(versionRank(table, row)),

@@ -1,7 +1,10 @@
 /** Random histories over whole projects: every row is followed by itself, with the set of edits each copy knows. */
 import { PROJECT_DATA_FIELDS } from "../../../packages/storage/src/project-data-fields.js";
-import { VERSIONED_TABLES, type VersionedTable } from "../../../packages/core/src/index.js";
-import { bring, DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
+import { importedForm } from "../../../packages/storage/src/project-data-stored-lists.js";
+import { VERSIONED_TABLES, type ProjectDataRow, type VersionedTable } from "../../../packages/core/src/index.js";
+import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
+import { OLD_VALUES } from "../../helpers/old-values.js";
+import { bring, DIAGRAM, fileOf, first, reopened, twin, type Pc } from "./world.js";
 import { union, within } from "./model.js";
 
 const COUNTED = new Set(["content", "parent", "state"]);
@@ -24,6 +27,15 @@ const said = Object.fromEntries(
 const FINALIZED = "idempotency_key GLOB '*:diagram:[0-9]*'";
 const DRAWN = `(SELECT json_group_array(json_array(idempotency_key, title, kind, source, voided_at IS NOT NULL, void_reason))
   FROM (SELECT * FROM session_diagrams WHERE session_id = sessions.id AND ${FINALIZED} ORDER BY idempotency_key))`;
+/** `says` with each value a file's reading writes another way as it is read: how a value is spelled is no edit. */
+function asRead(table: VersionedTable, row: ProjectDataRow, says: string): string {
+  const read = importedForm(table, row).row;
+  const values = JSON.parse(says) as unknown[];
+  said[table].forEach((column, at) => {
+    if (column in row && read[column] !== row[column]) values[at] = read[column];
+  });
+  return JSON.stringify(values);
+}
 type Seen = Map<string, { says: string; vv: string; session: string }>;
 export function read(pc: Pc): Seen {
   const out: Seen = new Map();
@@ -42,6 +54,10 @@ export function read(pc: Pc): Seen {
       )
       .all() as Array<{ id: string; vv: string; says: string; session: string; key: string }>)
       out.set(`${table}|${r.key}`, r);
+    for (const row of pc.db.prepare(`SELECT * FROM ${table}`).all() as ProjectDataRow[]) {
+      const seen = out.get(`${table}|${String(row.id)}`);
+      if (seen) seen.says = asRead(table, row, seen.says);
+    }
   }
   return out;
 }
@@ -243,11 +259,20 @@ export interface Options {
   steps: number;
   merges?: boolean;
   ops?: string[];
+  /** Every computer upgrades one database an older version left, with values a file's reading writes another way. */
+  old?: boolean;
+}
+/** The database of `pc` as 1.7 left it, `r` choosing its old values, upgraded on each computer. */
+function upgradedCopies(pc: Pc, names: readonly string[], r: (n: number) => number): Pc[] {
+  undoMigrationsAfter(pc.db, 94);
+  for (const statement of Object.values(OLD_VALUES)) if (r(2)) pc.db.exec(`${statement} WHERE rowid % 2 = ${r(2)}`);
+  pc.store.close();
+  return names.map((name) => reopened(pc, name));
 }
 /** The histories of one seed: what the product did that no reading of the edits allows. */
 export function play(
   seed: number,
-  { computers, steps, merges = true, ops = Object.keys(OPS) }: Options,
+  { computers, steps, merges = true, ops = Object.keys(OPS), old = false }: Options,
 ): { found: Found[]; imports: number; edits: number } {
   const r = random(seed);
   const a = first("A");
@@ -281,7 +306,8 @@ export function play(
         body: key,
         sessionId: s,
       });
-  const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
+  const names = ["A", "B", "C"].slice(0, computers);
+  const pcs = old ? upgradedCopies(a, names, r) : [a, ...names.slice(1).map((name) => twin(a, name))];
   const knows = pcs.map(
     (pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])] as [string, Set<string>])),
   );
@@ -382,6 +408,9 @@ export function play(
         const why = result.conflictDetails.find((c) => nameOf(c) === key)!;
         say("多問", `${key} 先後看得出來仍列為 ${why.category}：${why.reason}`);
       }
+      // What a page and a link say here is not all an import compares.
+      const whole = !/^(knowledge_pages|session_links)/.test(key);
+      if (whole && was && was.says === theirs?.says && listed.has(key)) say("相同仍問", `${key} ${was.says}`);
       if (now.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
     }

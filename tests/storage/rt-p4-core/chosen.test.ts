@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { AFTER_SAME_WORDS, CHOSEN_OPS, CLOSED_BY_LIST, playChosen } from "./chosen.js";
+import { CHOSEN_OPS, playChosen } from "./chosen.js";
 import { cleanup } from "./world.js";
 
 afterAll(cleanup);
@@ -10,20 +10,7 @@ const only = process.env.RT_ONLY?.split(",");
 const without = (process.env.RT_WITHOUT ?? "").split(",");
 
 /** Told by the Session, or by the next import of the same file; no change of either side goes unsaid. */
-const KNOWN = [
-  "只列出所屬工作 outstanding_items",
-  "重匯才問 outstanding_items",
-  "重匯才問 sessions",
-  ...(process.env.RT_STRICT
-    ? []
-    : [
-        AFTER_SAME_WORDS,
-        CLOSED_BY_LIST,
-        "決定者不是選的那邊",
-        "沒照選 sessions.decisions",
-        "沒照選 多題 sessions.decisions",
-      ]),
-];
+const KNOWN = ["只列出所屬工作 outstanding_items", "重匯才問 outstanding_items", "重匯才問 sessions"];
 
 describe("whole projects, each question answered", () => {
   it.each([2, 3])(

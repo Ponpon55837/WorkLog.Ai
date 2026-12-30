@@ -39,6 +39,16 @@ export function blank(name: string): Pc {
   pc.db.prepare("UPDATE change_revisions SET author = ?").run(newVersionAuthor());
   return pc;
 }
+/** Another computer with a copy of a closed one's database, which this version then opens. */
+export function reopened(from: Pc, name: string): Pc {
+  const path = join(base, `${(made += 1)}-${name}.sqlite`);
+  copyFileSync(from.path, path);
+  const pc = openPc(name, path, from.projectId);
+  pc.db.prepare("UPDATE change_revisions SET author = ?").run(newVersionAuthor());
+  pc.store.updateProject(pc.projectId, { status: "tracked" });
+  return pc;
+}
+
 /** Windows removes no open file. */
 export function cleanup(): void {
   for (const store of opened.splice(0)) if (store.databaseHandle.isOpen) store.close();

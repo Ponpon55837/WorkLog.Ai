@@ -333,6 +333,8 @@ describe("a decision of which only the origin was corrected", () => {
     return [a, b];
   }
 
+  const lines = (origin: WorkSummaryDecisionOrigin) => DECISIONS.map((text) => `${text}\t${origin}`).join("\n");
+
   it.each(IMPORT_PATHS)("reaches the other computer, once (%s)", (path) => {
     const [a, b] = two(path);
     a.correctOrigins("user_requested");
@@ -349,8 +351,11 @@ describe("a decision of which only the origin was corrected", () => {
       a.correctOrigins("user_requested");
       b.correctOrigins("agent_autonomous");
       const { asked } = b.take(a.file(b, path)(), side);
-      const decision = asked.find(({ table }) => table === "session_decisions");
-      expect(decision?.fields).toContainEqual({ field: "kind", local: "agent_autonomous", file: "user_requested" });
+      // Who made its decisions is what the Session says, so that is the one question.
+      expect(asked.map(({ table }) => table)).toEqual(["sessions"]);
+      expect(asked[0]!.fields).toEqual([
+        { field: "decisions", local: lines("agent_autonomous"), file: lines("user_requested") },
+      ]);
       const chosen = side === "file" ? "user_requested" : "agent_autonomous";
       expect(b.origins()).toEqual([chosen, chosen]);
       expect(a.take(b.file(a, path)()).asked).toEqual([]);
@@ -367,56 +372,28 @@ describe("a decision of which only the origin was corrected", () => {
     return { ...joined, [on.author()]: joined[on.author()]! + 1 };
   };
 
-  it.each(IMPORT_PATHS.flatMap((path) => SIDES.flatMap((one) => SIDES.map((two) => ({ path, one, two })))))(
-    "counts one change of the Session once both decisions are answered: $one, then $two ($path)",
-    ({ path, one, two: other }) => {
-      const [a, b] = two(path);
-      a.correctOrigins("user_requested");
-      b.correctOrigins("agent_autonomous");
-      const file = a.file(b, path);
-      const [ofA, before] = [a.counts(), b.counts()];
-      const { rows } = previewWithDifferences(b.store, file());
-      expect(rows.map(({ table }) => table)).toEqual(["session_decisions", "session_decisions"]);
+  it.each(
+    IMPORT_PATHS.flatMap((path) => SIDES.flatMap((side) => [false, true].map((renamed) => ({ path, side, renamed })))),
+  )("is one question of the Session, counted once: $side, renamed too $renamed ($path)", ({ path, side, renamed }) => {
+    const [a, b] = two(path);
+    for (const [on, origin, title] of [
+      [a, "user_requested", "Title of a"],
+      [b, "agent_autonomous", "Title of b"],
+    ] as const) {
+      on.correctOrigins(origin);
+      if (renamed) on.rename(title);
+    }
+    const file = a.file(b, path);
+    const [ofA, before] = [a.counts(), b.counts()];
+    expect(b.take(file(), "undecided").asked.map(({ table }) => table)).toEqual(["sessions"]);
+    expect(b.counts()).toEqual(before);
 
-      b.take(file(), "undecided", [{ table: "session_decisions", id: rows[0]!.id, side: one }]);
-      // One is still asked, so the Session counts nothing yet.
-      expect(b.counts()).toEqual(before);
-      expect(b.take(file(), other).asked.map(({ id }) => id)).toEqual([rows[1]!.id]);
-      expect(b.counts()).toEqual(answeredOn(b, ofA, before));
-      const makers = [one, other].map((side) => (side === "file" ? "user_requested" : "agent_autonomous"));
-      expect(b.origins().sort()).toEqual(makers.sort());
-      expectNothingWritten(b.take(file()));
+    expect(b.take(file(), side).asked.map(({ table }) => table)).toEqual(["sessions"]);
+    expect(b.counts()).toEqual(answeredOn(b, ofA, before));
+    expectNothingWritten(b.take(file()));
 
-      expect(a.take(b.file(a, path)()).asked).toEqual([]);
-      expect([a.origins(), a.counts()]).toEqual([b.origins(), b.counts()]);
-      expectNothingWritten(b.take(a.file(b, path)()));
-    },
-  );
-
-  it.each(IMPORT_PATHS.flatMap((path) => SIDES.map((side) => ({ path, side }))))(
-    "counts it once where the Session was chosen before its decisions: $side ($path)",
-    ({ path, side }) => {
-      const [a, b] = two(path);
-      for (const [on, origin, title] of [
-        [a, "user_requested", "Title of a"],
-        [b, "agent_autonomous", "Title of b"],
-      ] as const) {
-        on.correctOrigins(origin);
-        on.rename(title);
-      }
-      const file = a.file(b, path);
-      const [ofA, before] = [a.counts(), b.counts()];
-      const { rows } = previewWithDifferences(b.store, file());
-      const session = rows.find(({ table }) => table === "sessions")!;
-      b.take(file(), "undecided", [{ table: "sessions", id: session.id, side }]);
-      const chosen = answeredOn(b, ofA, before);
-      expect(b.counts()).toEqual(chosen);
-
-      expect(b.take(file(), side).asked.map(({ table }) => table)).toEqual(["session_decisions", "session_decisions"]);
-      expect(b.counts()).toEqual(answeredOn(b, chosen));
-      expectNothingWritten(b.take(file()));
-      expect(a.take(b.file(a, path)()).asked).toEqual([]);
-      expect([a.shown(), a.origins(), a.counts()]).toEqual([b.shown(), b.origins(), b.counts()]);
-    },
-  );
+    expect(a.take(b.file(a, path)()).asked).toEqual([]);
+    expect([a.shown(), a.origins(), a.counts()]).toEqual([b.shown(), b.origins(), b.counts()]);
+    expectNothingWritten(b.take(a.file(b, path)()));
+  });
 });
