@@ -364,11 +364,21 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 唯讀列出工作記錄裡的決定，工作由新到舊，同一筆工作內照原本的順序。要查使用者決定過什麼，用這份清單（`origin: "user_requested"`），不要逐筆讀工作記錄代替。
 
-篩選（可任意組合）：`projectRoot` 或 `projectId`（擇一，先通過專案政策閘門，未追蹤安靜回 `skipped`）、`origin`（`user_requested` 使用者要求、`agent_autonomous` Agent 自行決定、`unspecified` 沒有記下來源）、`status`（`pending`、`confirmed`、`rejected`、`promoted`，預設 `all`）、`from`／`to`（來源工作的完成日，含首尾，伺服器時區）、`q`（每個詞都要出現在決定自己的文字裡；切詞與 `work_list_sessions` 相同，最多 8 個詞，超過時帶 `warnings`）。`q` 直接比對保存的文字，不經索引，所以沒有索引落後的問題。已從工作摘要改寫掉的決定與已作廢的工作不列出。
+篩選（可任意組合）：`projectRoot` 或 `projectId`（擇一，先通過專案政策閘門，未追蹤安靜回 `skipped`）、`origin`（`user_requested` 使用者要求、`agent_autonomous` Agent 自行決定、`unspecified` 沒有記下來源）、`status`（`pending`、`confirmed`、`rejected`、`promoted`，預設 `all`）、`followUp`（使用者決定做了沒：`open`、`unknown`、`done`、`not_needed`、`rule`；只有使用者的決定有這個狀態）、`from`／`to`（來源工作的完成日，含首尾，伺服器時區）、`q`（每個詞都要出現在決定自己的文字裡；切詞與 `work_list_sessions` 相同，最多 8 個詞，超過時帶 `warnings`）。`q` 直接比對保存的文字，不經索引，所以沒有索引落後的問題。已從工作摘要改寫掉的決定與已作廢的工作不列出。
 
-每筆有 `id`、`text`（最多 4,000 字元，縮短時帶 `textTruncated: true`）、`origin`、`reviewStatus`、`sessionId`、`sessionTitle`、`completedAt` 與 `sessionOpenItemCount`。指定專案時專案在頂層 `project` 列一次，否則寫在每一筆。`sessionOpenItemCount` 是整筆來源工作目前 pending 的未結項數，未結項不對應到某一個決定：0 不代表這個決定已經做完，大於 0 也不代表它還沒做。沒有任何欄位記錄決定是否做完。
+每筆有 `id`、`text`（最多 4,000 字元，縮短時帶 `textTruncated: true`）、`origin`、`reviewStatus`、`sessionId`、`sessionTitle`、`completedAt` 與 `sessionOpenItemCount`。指定專案時專案在頂層 `project` 列一次，否則寫在每一筆。`sessionOpenItemCount` 是整筆來源工作目前 pending 的未結項數，不分屬於哪一個決定。
 
-第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定）。之後的頁只用 `cursor` 續讀，沒有這兩個數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
+使用者的決定另帶 `followUp`，說它做了沒。狀態不儲存，每次讀取時由它存檔當時留下的未結項現在的樣子算出來，取最大的一個（做完＜不需要動手＜分不出來＜還沒做完）：
+
+- `open`：至少一筆還沒做，`left` 列出是哪一筆（`itemId` 與前 300 字）。
+- `unknown`：分不出來，`left` 的 `reason` 寫明原因：`unsaid`（存檔時沒交代，或之後多了一筆下一步卻沒重新交代）、`missing`（找不到那筆未結項）、`voided`（把它結掉的工作已作廢或刪除）、`dropped`（它只是離開了清單）、`replaced`（被後來的工作取代）。不要當成做完。
+- `done`：留下的都做完了。`selfReported: true` 表示只有留下這個決定的工作自己說沒剩下，沒有別的紀錄可以對照。
+- `not_needed`：留下的都已結束，其中有不需要做的。
+- `rule`：以後的工作也要照做的規則，而且沒有別的沒做。
+
+舊的決定沒有交代過，一律是 `unknown`，不會用猜的補上。**限制**：答案的來源是存檔的 Agent 自己說的。實測裡小型模型約有 20% 的機會把做一半的決定說成沒事，中、大型模型沒有出現；`selfReported` 的決定需要時請再核對程式碼或之後的工作。
+
+第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定，不算進 `total`）。`origin: "user_requested"` 或帶 `followUp` 時另有 `followUpCounts`：其他篩選範圍內每種狀態的確切筆數，`doneSelfReported` 是 `done` 裡只有自己說做完的那幾筆。之後的頁只用 `cursor` 續讀，沒有這些數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
 
 ## `work_list_outstanding_items`
 

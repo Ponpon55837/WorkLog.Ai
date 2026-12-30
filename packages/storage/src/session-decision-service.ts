@@ -13,6 +13,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
 import { prepared } from "./prepared-statements.js";
+import { followUpSql, readFollowUp } from "./query/decision-follow-up.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { refusal } from "./policy-helper.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
@@ -41,6 +42,7 @@ export type SessionDecisionRow = {
   review_reason: string | null;
   review_request_id: string | null;
   retired_at?: string | null;
+  follow_up?: string | null;
   session_title?: string;
   session_completed_at?: string;
 };
@@ -62,6 +64,10 @@ const DECISION_COLUMNS = [
 ] as const satisfies readonly (keyof SessionDecisionRow)[];
 
 export const decisionColumns = selectList(DECISION_COLUMNS);
+
+/** The columns of a list of decisions: each with what became of it. */
+export const listedDecisionColumns = (alias: string): string =>
+  `${decisionColumns(alias)}, ${followUpSql(alias)} AS follow_up`;
 
 /**
  * A decision carries a verdict when someone reviewed it, it became Knowledge, an Agent review applied to it, or it is
@@ -150,6 +156,7 @@ export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
     ...(row.retired_at ? { retiredAt: row.retired_at } : {}),
     ...(row.session_title ? { sessionTitle: row.session_title } : {}),
     ...(row.session_completed_at ? { sessionCompletedAt: row.session_completed_at } : {}),
+    ...(row.follow_up ? { followUp: readFollowUp(row.follow_up) } : {}),
   };
 }
 

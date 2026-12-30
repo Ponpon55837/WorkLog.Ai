@@ -375,6 +375,37 @@ export interface WorkSummaryInputSections extends Omit<WorkSummarySections, "dec
 
 export type ReviewActor = "user" | "agent";
 
+/**
+ * What became of a decision the user made: the furthest from done of every part it left. `unknown` is not told apart
+ * (nobody said what is left, or nobody knows what became of it); `rule` has nothing left to do and governs later work.
+ */
+export const DECISION_FOLLOW_UP_STATES = ["open", "unknown", "done", "not_needed", "rule"] as const;
+export type DecisionFollowUpState = (typeof DECISION_FOLLOW_UP_STATES)[number];
+
+/**
+ * Why nobody knows what became of a part: `unsaid` = no save said what is left; `missing` = its item is not here;
+ * `voided` = the Session that closed it was voided or deleted; `dropped` = its own Session took it off `nextSteps`;
+ * `replaced` = a later Session closed it as not needed, without saying whether it was done.
+ */
+export type DecisionUnknownReason = "unsaid" | "missing" | "voided" | "dropped" | "replaced";
+
+/** One part a decision left: an outstanding item of its Session, or what nobody spoke for. */
+export interface DecisionFollowUpPart {
+  state: DecisionFollowUpState;
+  reason?: DecisionUnknownReason;
+  itemId?: string;
+  text?: string;
+  /** The Session whose write gave the item its status; none where a person or a cleanup review did. */
+  closedBySession?: { id: string; title: string };
+}
+
+export interface DecisionFollowUp {
+  state: DecisionFollowUpState;
+  /** `done` on the word of the Session that made the decision alone: nothing it left was closed by anyone else. */
+  selfReported?: true;
+  parts: DecisionFollowUpPart[];
+}
+
 export interface SessionDecisionRecord {
   id: string;
   sessionId: string;
@@ -393,6 +424,8 @@ export interface SessionDecisionRecord {
   retiredAt?: string;
   sessionTitle?: string;
   sessionCompletedAt?: string;
+  /** What became of it, in the reads that list decisions; only a decision the user made has one. */
+  followUp?: DecisionFollowUp;
 }
 
 export const OUTSTANDING_ITEM_STATUSES = ["pending", "completed", "not_needed"] as const;
@@ -626,7 +659,10 @@ export interface ListSessionDecisionsInput {
   projectRoot?: string;
   projectId?: string;
   origin?: SessionDecisionOrigin;
+  /** `pending` when absent, or `all` beside `followUp`. */
   status?: SessionDecisionListStatus;
+  /** Only the user's decisions in this state now. */
+  followUp?: DecisionFollowUpState;
   /** Decisions no longer in their Session summary: left out by default. */
   retired?: "exclude" | "include" | "only";
   /** Calendar dates of the Session's completion, both inclusive. */
@@ -657,12 +693,19 @@ export interface AgentSessionDecision {
   sessionTitle: string;
   completedAt: string;
   sessionOpenItemCount: number;
+  /** `left` holds only the parts that are open or unknown. */
+  followUp?: Omit<DecisionFollowUp, "parts"> & { left?: DecisionFollowUpPart[] };
   projectId?: string;
   projectName?: string;
 }
 
-/** What frames a decision list beside its items; the two counts come with the first page only. */
+/** The user's decisions in each state; `doneSelfReported` are those of `done` nobody but their own Session spoke for. */
+export type DecisionFollowUpCounts = Record<DecisionFollowUpState | "doneSelfReported", number>;
+
+/** What frames a decision list beside its items; the counts come with the first page only. */
 export interface SessionDecisionListFrame extends ListFrame {
+  /** Of a list of the user's decisions: those in each state, among those every filter but `followUp` matches. */
+  followUpCounts?: DecisionFollowUpCounts;
   /** Decisions whose origin nobody recorded, among those every other filter of the list matches. */
   unspecifiedOriginCount?: number;
   warnings?: string[];

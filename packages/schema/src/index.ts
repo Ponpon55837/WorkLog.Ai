@@ -1,6 +1,7 @@
 import {
   AGENT_ANSWER_CHARACTERS,
   APPLIES_TO_GLOB_WILDCARDS_FIX,
+  DECISION_FOLLOW_UP_STATES,
   isOverComplexAppliesToGlob,
   MAX_APPLIES_TO_ENTRIES,
   MAX_APPLIES_TO_ENTRY_LENGTH,
@@ -703,6 +704,7 @@ export const SESSION_DECISIONS_PAGE_LIMIT = 200;
 /** The filters of the decision list that every reader has. */
 const sessionDecisionFilterFields = {
   origin: z.enum(SESSION_DECISION_ORIGINS).optional(),
+  followUp: z.enum(DECISION_FOLLOW_UP_STATES).optional(),
   from: calendarDateSchema.optional(),
   to: calendarDateSchema.optional(),
   q: z.string().trim().max(500).optional(),
@@ -714,7 +716,7 @@ export const sessionDecisionListQuerySchema = z
     projectRoot: z.string().trim().min(1).max(1_000).optional(),
     projectId: z.string().trim().min(1).max(200).optional(),
     ...sessionDecisionFilterFields,
-    status: z.enum(SESSION_DECISION_LIST_STATUSES).default("pending"),
+    status: z.enum(SESSION_DECISION_LIST_STATUSES).optional(),
     retired: z.enum(["exclude", "include", "only"]).default("exclude"),
     timeZone: timeZoneSchema.optional(),
     limit: z.coerce.number().int().min(1).max(SESSION_DECISIONS_PAGE_LIMIT).default(50),
