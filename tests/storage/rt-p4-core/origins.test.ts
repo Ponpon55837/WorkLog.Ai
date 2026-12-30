@@ -53,8 +53,7 @@ describe("who made a decision, in random orders", () => {
       }
       const found = [...kinds].map(([kind, { n, text }]) => `${kind} ×${n}: ${text}`);
       if (process.env.RT_ORIGINS) console.log(found.join("\n"));
-      // "restless" and "asked" are the M of session-writers.test.ts.
-      expect(found.filter((one) => /^(?:overwritten|dropped)/u.test(one))).toEqual([]);
+      expect(found).toEqual([]);
     },
     3_000_000,
   );

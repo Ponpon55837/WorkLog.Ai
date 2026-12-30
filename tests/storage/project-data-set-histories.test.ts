@@ -315,6 +315,34 @@ describe("the lists of two computers over random histories", () => {
         }
         if (table === "outstanding_items") expect([mine.size, theirs.size]).toEqual([ids.length, ids.length]);
       }
+
+      // Once each question is answered with the file, on both computers, every Session is one list of the same rows.
+      const answer = (into: Machine, from: Machine) => {
+        const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(into.root) }];
+        return importChoosing(into.store, { bundle: fileOf(from), strategy: "newer-wins", remap }, "file");
+      };
+      for (let round = 0; round < 2; round += 1)
+        for (const pair of [
+          [a, b],
+          [b, a],
+        ] as const)
+          answer(...pair);
+      const rest = [answer(a, b), answer(b, a)];
+      expect(rest.map(({ asked, changed }) => [asked.length, changed])).toEqual([
+        [0, false],
+        [0, false],
+      ]);
+      const [ours, others] = [versionsOf(a), versionsOf(b)];
+      for (const id of ids) expect(words(ours.get(id)!.json), id).toBe(words(others.get(id)!.json));
+      for (const [table, section] of [
+        ["outstanding_items", "nextSteps"],
+        ["session_decisions", "decisions"],
+      ] as const) {
+        const [mine, theirs] = [listed(a, table, section), listed(b, table, section)];
+        for (const id of ids)
+          if (mine.has(id) && theirs.has(id) && !raw.has(id))
+            expect(mine.get(id), `${table} ${id} answered`).toEqual(theirs.get(id));
+      }
     },
   );
 });
