@@ -1,7 +1,13 @@
 import { useMutation, useQueryCache, type EntryKey } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { DashboardSummary, ProjectListRecord, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
+import type {
+  DashboardSummary,
+  DeleteProjectResult,
+  ProjectListRecord,
+  ProjectRecord,
+  ProjectStatus,
+} from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { statusLabels } from "../utils/labels";
@@ -15,7 +21,10 @@ import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 type ProjectInput = { name: string; rootPath: string };
-type ProjectDeletionNotice = { projectName: string; backupFileName: string; fileRewritten: boolean };
+type ProjectDeletionNotice = { projectName: string } & Pick<
+  DeleteProjectResult,
+  "backupFileName" | "fileRewritten" | "keptByRestore"
+>;
 type TrackedProjectLookup =
   { outcome: "tracked"; project: ProjectRecord } | { outcome: "not_tracked" } | { outcome: "unchecked" };
 
@@ -385,10 +394,10 @@ export const useProjectsStore = defineStore("projects", () => {
     deletionNotice.value = null;
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
-      const { backupFileName, fileRewritten } = result;
+      const { backupFileName, fileRewritten, keptByRestore } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
       showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
-      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten };
+      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten, keptByRestore };
       return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");

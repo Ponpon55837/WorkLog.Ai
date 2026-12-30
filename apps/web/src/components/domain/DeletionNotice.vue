@@ -3,7 +3,7 @@ import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
 import UiFlash from "../ui/UiFlash.vue";
 import { useProjectsStore } from "../../stores/projects";
-import { withRewriteNote } from "../../utils/format";
+import { formatCount, withRewriteNote } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** Stays until dismissed: the deleted project's backup, and whether the content left the database file. */
@@ -28,6 +28,14 @@ const { deletionNotice } = storeToRefs(projectsStore);
         deletionNotice.fileRewritten,
       )
     }}
+    <p v-if="deletionNotice.keptByRestore" data-testid="deletion-kept-by-restore">
+      {{
+        t("projects.keptByRestoreMayHoldProject", {
+          count: formatCount(deletionNotice.keptByRestore.count),
+          folder: deletionNotice.keptByRestore.folder,
+        })
+      }}
+    </p>
     <template #actions>
       <RouterLink :to="{ name: 'projects', params: { tab: 'backup' } }">{{
         t("projects.goToBackupManagement")

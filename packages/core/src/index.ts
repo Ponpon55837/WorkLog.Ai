@@ -283,6 +283,8 @@ export interface DeleteProjectResult {
   deletedAt: string;
   backupFileName: string;
   deletedCounts: ProjectDeletionCounts;
+  /** The earlier databases a restore kept beside this one, which may still hold the project; absent when there is none. */
+  keptByRestore?: { folder: string; count: number };
   /** False: the deletion is committed, but the file and its `-wal` may still hold fragments of what was removed. */
   fileRewritten: boolean;
 }

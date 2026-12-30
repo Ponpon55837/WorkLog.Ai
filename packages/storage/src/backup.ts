@@ -24,6 +24,7 @@ import type {
   DatabaseBackupDeleteResult,
   DatabaseBackupKind,
   DatabaseBackupList,
+  DeleteProjectResult,
 } from "@work-intelligence/core";
 import {
   backupPrefix,
@@ -1566,6 +1567,22 @@ function moveIfThere(from: string, to: string): boolean {
     if ((error as { code?: unknown } | null)?.code === "ENOENT") return false;
     throw error;
   }
+}
+
+/** The sets a restore kept beside the database at this path, each once whichever of its files are there. */
+export function keptBesideDatabase(path: string): DeleteProjectResult["keptByRestore"] {
+  const databasePath = databaseName(path);
+  const folder = dirname(databasePath);
+  const prefix = `${basename(databasePath)}${KEPT_SET_MARK}`;
+  const sets = new Set(
+    readdirSync(folder)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => {
+        const suffix = KEPT_SET_SUFFIXES.find((end) => end !== "" && name.endsWith(end)) ?? "";
+        return name.slice(0, name.length - suffix.length);
+      }),
+  );
+  return sets.size > 0 ? { folder, count: sets.size } : undefined;
 }
 
 /** The kept sets in the database's folder whose database file is still leaving the database's name, by full path. */

@@ -1329,6 +1329,7 @@
     "theFileIsPreviewedAs": "The file is previewed as soon as you choose it. If a folder is missing, you can pick each new location, or import with the original paths.",
     "theMetadataBackfillDidNot": "Filling in the missing details did not finish.",
     "thePreDeletionBackupOf": "The pre-deletion backup {backupFileName} of “{projectName}” still contains the project data; other existing backups may also keep copies. Delete them yourself once you no longer need them.",
+    "keptByRestoreMayHoldProject": "Earlier databases that a restore set aside ({count}, with “.replaced-” in their file names) are still in “{folder}” and may still hold this project's data. Delete them yourself once you no longer need them.",
     "theProjectWasAddedTo": "The project was added and is not recording yet. To record it, choose Start recording.",
     "theRegistryLivesOnlyIn": "The project list lives only in the central database; nothing is written into project repos. Adding a project does not start recording it.",
     "theScanNeverGuessesFiles": "The scan never guesses files or verification status; once you create a request, the Agent can check and write back in your current conversation.",
