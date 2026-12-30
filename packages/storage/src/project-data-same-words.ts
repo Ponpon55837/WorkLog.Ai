@@ -125,8 +125,8 @@ function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
 /**
  * The decisions and outstanding items the Sessions of a file list, here and there. Rows of one ID are merged by their
  * own counts. Which words are listed, in what order, who made each decision and what is left of it, one that left the
- * list included, is the Session's, and so is the choice between two rows of the same words that say another state: no order is told between
- * them, so a person is asked.
+ * list included, is the Session's, and so is the choice between two rows of the same words that say another state: no
+ * order is told between them, so a person is asked.
  */
 export class SameWords {
   private readonly here: Readonly<Record<ListedTable, ReadonlyMap<string, ProjectDataRow[]>>>;
@@ -243,8 +243,9 @@ export class SameWords {
   }
 
   /**
-   * A decision as the list that stays has it: decided by whom that list says, with what it says is left. One nobody reviewed can be stored as
-   * waiting or as confirmed where its maker asks for no review, which is one state, so both copies are read as one.
+   * A decision as the list that stays has it: decided by whom that list says, with what it says is left. One nobody
+   * reviewed can be stored as waiting or as confirmed where its maker asks for no review, which is one state, so both
+   * copies are read as one.
    */
   public withMaker(row: ProjectDataRow): ProjectDataRow {
     const said = this.makers.get(idOf(row));
@@ -402,11 +403,16 @@ export class SameWords {
     const stays = apart ? (taken ?? "local") : this.stillSaid(pair, winner);
     if (apart && taken) this.chosen.set(differenceKey(table, idOf(pair[taken])), taken);
     if (stays !== winner) this.swaps.set(idOf(pair[winner]), idOf(pair[stays]));
-    if (table === "outstanding_items" && stays === "file") {
-      this.itemFor.delete(idOf(file));
-      this.itemFor.set(idOf(local), idOf(file));
+    if (stays === "file") this.followFile(table, idOf(local), idOf(file));
+  }
+
+  /** What names the row here now means the file's, which stands in its place. */
+  private followFile(table: ListedTable, from: string, to: string): void {
+    if (table === "session_decisions") this.followed.push({ from, to });
+    else {
+      this.itemFor.delete(to);
+      this.itemFor.set(from, to);
     }
-    if (table === "session_decisions" && stays === "file") this.followed.push({ from: idOf(local), to: idOf(file) });
   }
 
   /** Of two rows whose lists say one state, the one that still says it; the smaller ID where both do. */
