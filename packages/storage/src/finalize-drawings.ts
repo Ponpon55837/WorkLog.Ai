@@ -15,7 +15,7 @@ export const finalizeDiagramKeys = (madeUnder: string): string[] =>
   Array.from({ length: MAX_FINALIZE_DIAGRAMS }, (_, index) => `${madeUnder}:diagram:${index}`);
 
 /** One text per drawing: two rows with one text are drawn alike. */
-export const drawnText = (row: ProjectDataRow): string =>
+const drawnText = (row: ProjectDataRow): string =>
   JSON.stringify(
     DRAWN_COLUMNS.map((column) => (column === "voided_at" ? Boolean(row[column]) : (row[column] ?? null))),
   );

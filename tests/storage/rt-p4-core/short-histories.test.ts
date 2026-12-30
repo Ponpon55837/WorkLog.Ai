@@ -165,3 +165,46 @@ describe("the shortest histories in which the model says a change went", () => {
     expect([asked, decision(c).knowledge_id]).toEqual([["session_decisions:both_changed"], target("N2")]);
   });
 });
+
+/** Who made a decision is content of its Session too: what the Session has counted says it knows the maker. */
+describe("an import of only what is new, of a Session where only the maker of a decision is newer", () => {
+  const session = (pc: Pc) => row(pc, "sessions", `id = '${decision(pc).session_id}'`);
+  const state = (pc: Pc) => [decision(pc).origin, decision(pc).vv, session(pc).title, session(pc).vv];
+  const NEWER = ["sessions:newer_content", "session_decisions:newer_content"];
+  async function made() {
+    const a = first("A");
+    const [b, c] = [twin(a, "B"), twin(a, "C")];
+    await later();
+    const saved = a.store.updateSessionWorkSummary({
+      sessionId: String(decision(a).session_id),
+      idempotencyKey: "maker",
+      mode: "patch",
+      workSummary: { decisions: [{ text: "Keep it dry.", origin: "user_requested" }] },
+    });
+    expect([saved.outcome, decision(a).origin]).toEqual(["work_summary_updated", "user_requested"]);
+    await later();
+    return { a, b, c, file: fileOf(a) };
+  }
+
+  it("moves neither the maker nor a count, and tells of both each time the file comes", async () => {
+    const { b, c, file } = await made();
+    const before = state(b);
+    for (let time = 0; time < 2; time += 1) expect([take(b, file, "merge"), state(b)]).toEqual([NEWER, before]);
+    // What the third computer gets from it says nothing of the change either.
+    expect([take(c, b), state(c)]).toEqual([[], before]);
+    expect([take(c, file, "merge"), state(c)]).toEqual([NEWER, before]);
+    expect([take(c, file), decision(c).origin]).toEqual([[], "user_requested"]);
+    expect([take(b, c), decision(b).origin]).toEqual([[], "user_requested"]);
+  });
+
+  it("asks where the Session is changed after it, on the computer of either change and on a third one", async () => {
+    const { a, b, c, file } = await made();
+    expect(take(b, file, "merge")).toEqual(NEWER);
+    b.db.prepare("UPDATE sessions SET title = 'Title B' WHERE id = ?").run(String(session(b).id));
+    const changed = state(a);
+    expect([take(a, b), state(a)]).toEqual([["sessions:both_changed"], changed]);
+    expect(take(c, file)).toEqual([]);
+    expect([take(c, b), state(c)]).toEqual([["sessions:both_changed"], changed]);
+    expect([take(b, file), session(b).title]).toEqual([["sessions:both_changed"], "Title B"]);
+  });
+});
