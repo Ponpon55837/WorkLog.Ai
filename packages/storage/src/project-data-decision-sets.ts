@@ -173,6 +173,9 @@ function decisionsOf(session: ProjectDataRow): string[] | undefined {
   return sections && listItems(sections.decisions);
 }
 
+/** A summary that cannot be read leaves no row without a place. */
+const placesOf = (session: ProjectDataRow): number => decisionsOf(session)?.length ?? Infinity;
+
 interface PlacedSession {
   row: ProjectDataRow;
   fileWins: boolean;
@@ -272,9 +275,8 @@ export function planDecisionSets(
     const winner = fileWins ? fromFile : here;
     const target = decisionsOf(winner);
     if (!target) continue;
-    const places = decisionsOf(here)?.length ?? Infinity;
-    const ours = (fileWins ? readLocal : local).map((entry) => ranked(localRow(entry, fileWins), places));
-    const theirs = file.map((entry) => ranked(entry, fileList.length));
+    const ours = (fileWins ? readLocal : local).map((entry) => ranked(localRow(entry, fileWins), placesOf(here)));
+    const theirs = file.map((entry) => ranked(entry, placesOf(fromFile)));
     const rows = swapped(mergedRows(ours, theirs, fileWins), swaps);
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();

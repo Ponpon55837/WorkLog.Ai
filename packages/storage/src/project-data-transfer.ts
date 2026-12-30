@@ -2179,20 +2179,31 @@ class ImportPlanner {
    * other computer takes the chosen copy instead of asking again. A row the rules here masked is no computer's version:
    * it adds nothing to the one here, unless a person chose between the two.
    */
-  private settleVersion(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): void {
+  private settleVersion(table: ProjectDataTable, planned: PlannedRow): void {
+    const { row, disposition, taken } = planned;
     const here = this.stored(table, row);
-    const answers = taken !== undefined || this.isKeptByRule(table, row);
-    const settled = disposition === "update" || disposition === "skip" || (disposition === "keep" && answers);
     if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
-    if (!settled || !here || !hasVersion(here) || !hasVersion(row)) return;
+    if (!this.isSettled(table, planned) || !here || !hasVersion(here) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items")
       this.settleChosenItem(disposition === "update" ? row : here, disposition);
+    const version = this.mergedVersion(table, { here, row, taken });
+    if (disposition === "update") row.vv = version;
+    else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
+  }
+
+  private isSettled(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): boolean {
+    if (disposition === "keep") return taken !== undefined || this.isKeptByRule(table, row);
+    return disposition === "update" || disposition === "skip";
+  }
+
+  private mergedVersion(
+    table: ProjectDataTable,
+    { here, row, taken }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken">,
+  ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };
-    const version = taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
-    if (disposition === "update") row.vv = version;
-    else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
+    return taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
   }
 
   /**
