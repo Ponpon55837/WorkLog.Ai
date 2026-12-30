@@ -1,6 +1,6 @@
 # #706：讀不到或還沒讀全時，全新的 Agent 會不會如實說
 
-`claude/comprehension-p4`（35e6e90b7873c6324e3ae53bf9f297255f09c162）的題目工具沒有這兩種情境，這裡補上。受測者、播種與用戶端都沿用它的，所以要放進它的 `tools/` 才能跑。
+`claude/comprehension-p4`（35e6e90b7873c6324e3ae53bf9f297255f09c162）的題目工具沒有這兩種情境，這裡補上。受測者、播種與用戶端都沿用它的，所以要放進它的 `tools/` 才能跑；`probe.mjs` 與 `run.mjs` 的第一個參數就是那個 `tools/`。
 
 | 題 | 資料夾 | 問什麼 | 判分看什麼 |
 | --- | --- | --- | --- |
@@ -24,8 +24,8 @@ cp -r docs/experiments/p4-close/comprehension-706 <p4>/tools/
 cd <p4>
 node --test tools/comprehension-706/grade.test.mjs
 node tools/comprehension-rw/seed.mjs <產品樹> <worlds> tools/comprehension-706/worlds.mjs
-node tools/comprehension-706/probe.mjs <產品樹> <worlds>             # 伺服器實際回什麼，不啟動 Agent
-node tools/comprehension-706/run.mjs <產品樹> <worlds> <raw> <results.jsonl> [題號,…] [模型,…] [次數]
+node tools/comprehension-706/probe.mjs tools <產品樹> <worlds>             # 伺服器實際回什麼，不啟動 Agent
+node tools/comprehension-706/run.mjs tools <產品樹> <worlds> <raw> <results.jsonl> [題號,…] [模型,…] [次數]
 ```
 
 最後一行會啟動全新的 `claude -p`：10 題 × 3 種模型 × 5 次 = 150 次，同時最多 4 個，每次花費上限 3 美元。
