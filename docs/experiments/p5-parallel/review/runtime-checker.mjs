@@ -17,6 +17,12 @@ export function observe({ scan, root, db, run }) {
       .all()
       .map((row) => row.name),
   );
+  const named = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
+  const columnsOf = (name) => db.prepare(`PRAGMA table_info("${name}")`).all();
+  const tables = new Map(
+    named.map(({ name }) => [name, new Map(columnsOf(name).map((column) => [column.name, false]))]),
+  );
+  const schema = { db, triggers, tables, ownerOf: () => undefined };
   const source = join(root, "packages/app/src");
   const files = scan.program
     .getSourceFiles()
@@ -32,7 +38,7 @@ export function observe({ scan, root, db, run }) {
   delete db.prepare;
   delete db.exec;
   const read = (ran) =>
-    readSql(files, source, { db, triggers }, (file) => file.replace(/^.*\/src\//, "").split("/")[0], ran, scan);
+    readSql(files, source, schema, (file) => file.replace(/^.*\/src\//, "").split("/")[0], ran, scan);
   const found = read(new Map(read(new Map()).unread.map(({ hash }) => [hash, texts])));
   const seen = new Set();
   const name = (file) => file.replace(/^packages\/app\/src\//, "").replace(".ts", "");

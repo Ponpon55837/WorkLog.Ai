@@ -50,73 +50,427 @@ wiring session-deletion-service.ts -> agent-review-service.ts
 wiring session-deletion-service.ts -> outstanding-cleanup-service.ts
 wiring session-record-service.ts -> knowledge-service.ts
 wiring session-record-service.ts -> outstanding-item-service.ts
-unread base/projector/projector.ts 0984e28fe965
-unread base/projector/projector.ts 545ab05ea094
-unread base/projector/projector.ts 8867b6ddda19
-unread base/projector/projector.ts f724f2228cec
-unread base/projector/projector.ts fc15c4ce5ac3
+platform backup.ts read raw_snapshots.source_path
+platform backup.ts write raw_snapshots
+platform database-redaction.ts read agent_review_request_items.fingerprint
+platform database-redaction.ts read agent_review_requests.idempotency_key
+platform database-redaction.ts read agent_review_submissions.idempotency_key
+platform database-redaction.ts read agent_review_submissions.payload_hash
+platform database-redaction.ts read evidence.vv
+platform database-redaction.ts read knowledge.convention_withdrawal_json
+platform database-redaction.ts read knowledge.idempotency_key
+platform database-redaction.ts read knowledge.vv
+platform database-redaction.ts read knowledge_candidate_requests.source_session_ids_json
+platform database-redaction.ts read knowledge_candidates.overlaps_json
+platform database-redaction.ts read knowledge_candidates.vv
+platform database-redaction.ts read knowledge_page_versions.idempotency_key
+platform database-redaction.ts read knowledge_pages.sourced_through
+platform database-redaction.ts read knowledge_pages.vv
+platform database-redaction.ts read metadata_backfill_requests.idempotency_key
+platform database-redaction.ts read metadata_backfill_requests.source_session_ids_json
+platform database-redaction.ts read outstanding_cleanup_request_items.source_fingerprint
+platform database-redaction.ts read outstanding_cleanup_request_items.text
+platform database-redaction.ts read outstanding_items.text
+platform database-redaction.ts read outstanding_items.vv
+platform database-redaction.ts read raw_snapshots.source_path
+platform database-redaction.ts read report_presentations.actor
+platform database-redaction.ts read report_summaries.calendar_key
+platform database-redaction.ts read report_summaries.range_from
+platform database-redaction.ts read report_summaries.range_to
+platform database-redaction.ts read report_summaries.source_session_ids_json
+platform database-redaction.ts read report_synthesis_requests.calendar_json
+platform database-redaction.ts read report_synthesis_requests.calendar_key
+platform database-redaction.ts read report_synthesis_requests.idempotency_key
+platform database-redaction.ts read report_synthesis_requests.range_from
+platform database-redaction.ts read report_synthesis_requests.range_to
+platform database-redaction.ts read report_synthesis_requests.source_session_ids_json
+platform database-redaction.ts read report_synthesis_requests.time_zone
+platform database-redaction.ts read session_decisions.text
+platform database-redaction.ts read session_decisions.vv
+platform database-redaction.ts read session_diagrams.idempotency_key
+platform database-redaction.ts read session_diagrams.vv
+platform database-redaction.ts read session_summary_updates.idempotency_key
+platform database-redaction.ts read session_work_summary_updates.idempotency_key
+platform database-redaction.ts read sessions.changed_file_changes_json
+platform database-redaction.ts read sessions.changed_files_json
+platform database-redaction.ts read sessions.commit_sha
+platform database-redaction.ts read sessions.execution_status
+platform database-redaction.ts read sessions.git_branch
+platform database-redaction.ts read sessions.idempotency_key
+platform database-redaction.ts read sessions.summary
+platform database-redaction.ts read sessions.verification_json
+platform database-redaction.ts read sessions.vv
+platform database-redaction.ts read sessions.work_summary_json
+platform database-redaction.ts write sessions
+platform first-versions.ts write evidence
+platform first-versions.ts write knowledge
+platform first-versions.ts write knowledge_candidates
+platform first-versions.ts write knowledge_pages
+platform first-versions.ts write outstanding_items
+platform first-versions.ts write session_decisions
+platform first-versions.ts write session_diagrams
+platform first-versions.ts write session_links
+platform first-versions.ts write sessions
+platform knowledge-page-deletion-service.ts write knowledge_page_deletion_audit
+platform knowledge-page-deletion-service.ts write knowledge_page_update_requests
+platform knowledge-page-deletion-service.ts write knowledge_page_versions
+platform knowledge-page-deletion-service.ts write knowledge_pages
+platform project-data-completeness.ts read agent_review_request_items.fingerprint
+platform project-data-completeness.ts read agent_review_request_items.reason
+platform project-data-completeness.ts read agent_review_submissions.idempotency_key
+platform project-data-completeness.ts read agent_review_submissions.payload_hash
+platform project-data-completeness.ts read agent_review_submissions.results_json
+platform project-data-completeness.ts read knowledge.applies_to_json
+platform project-data-completeness.ts read knowledge.body
+platform project-data-completeness.ts read knowledge.convention_withdrawal_json
+platform project-data-completeness.ts read knowledge.idempotency_key
+platform project-data-completeness.ts read knowledge.references_json
+platform project-data-completeness.ts read knowledge.review_json
+platform project-data-completeness.ts read knowledge.tags_json
+platform project-data-completeness.ts read knowledge.vv
+platform project-data-completeness.ts read knowledge_audit.after_json
+platform project-data-completeness.ts read knowledge_audit.before_json
+platform project-data-completeness.ts read knowledge_audit.changed_fields_json
+platform project-data-completeness.ts read knowledge_candidates.applies_to_json
+platform project-data-completeness.ts read knowledge_candidates.body
+platform project-data-completeness.ts read knowledge_candidates.overlaps_json
+platform project-data-completeness.ts read knowledge_candidates.rationale
+platform project-data-completeness.ts read knowledge_candidates.references_json
+platform project-data-completeness.ts read knowledge_candidates.review_reason
+platform project-data-completeness.ts read knowledge_candidates.tags_json
+platform project-data-completeness.ts read knowledge_candidates.title
+platform project-data-completeness.ts read knowledge_candidates.vv
+platform project-data-completeness.ts read knowledge_feedback.seen_json
+platform project-data-completeness.ts read knowledge_page_update_requests.answered_by
+platform project-data-completeness.ts read knowledge_page_versions.idempotency_key
+platform project-data-completeness.ts read knowledge_page_versions.question
+platform project-data-completeness.ts read knowledge_page_versions.sections_json
+platform project-data-completeness.ts read knowledge_page_versions.title
+platform project-data-completeness.ts read knowledge_pages.question
+platform project-data-completeness.ts read knowledge_pages.review_basis_json
+platform project-data-completeness.ts read knowledge_pages.sections_json
+platform project-data-completeness.ts read knowledge_pages.source_marks_json
+platform project-data-completeness.ts read knowledge_pages.sourced_through
+platform project-data-completeness.ts read knowledge_pages.title
+platform project-data-completeness.ts read knowledge_pages.vv
+platform project-data-completeness.ts read outstanding_cleanup_proposals.reason
+platform project-data-completeness.ts read outstanding_cleanup_request_items.source_fingerprint
+platform project-data-completeness.ts read outstanding_cleanup_request_items.text
+platform project-data-completeness.ts read outstanding_cleanup_submissions.idempotency_key
+platform project-data-completeness.ts read outstanding_cleanup_submissions.payload_hash
+platform project-data-completeness.ts read outstanding_items.text
+platform project-data-completeness.ts read outstanding_items.vv
+platform project-data-completeness.ts read raw_snapshots.content
+platform project-data-completeness.ts read raw_snapshots.kind
+platform project-data-completeness.ts read raw_snapshots.source_path
+platform project-data-completeness.ts read session_diagrams.idempotency_key
+platform project-data-completeness.ts read session_diagrams.source
+platform project-data-completeness.ts read session_diagrams.title
+platform project-data-completeness.ts read session_diagrams.void_reason
+platform project-data-completeness.ts read session_diagrams.vv
+platform project-data-decision-origins.ts read session_decisions.vv
+platform project-data-decision-sets.ts read session_decisions.text
+platform project-data-decision-sets.ts read sessions.work_summary_json
+platform project-data-decision-sets.ts write attention_preferences
+platform project-data-decision-sets.ts write session_decisions
+platform project-data-diagram-sets.ts read session_diagrams.idempotency_key
+platform project-data-diagram-sets.ts read session_diagrams.vv
+platform project-data-diagram-sets.ts write session_diagrams
+platform project-data-export-preview.ts read report_presentations.state_json
+platform project-data-export-preview.ts read report_summaries.source_session_ids_json
+platform project-data-export.ts read agent_review_request_items.reason
+platform project-data-export.ts read agent_review_requests.completion_pages_json
+platform project-data-export.ts read agent_review_requests.failure_reason
+platform project-data-export.ts read agent_review_submissions.results_json
+platform project-data-export.ts read evidence.reference
+platform project-data-export.ts read evidence.summary
+platform project-data-export.ts read evidence.void_reason
+platform project-data-export.ts read knowledge.applies_to_json
+platform project-data-export.ts read knowledge.body
+platform project-data-export.ts read knowledge.references_json
+platform project-data-export.ts read knowledge.review_json
+platform project-data-export.ts read knowledge.tags_json
+platform project-data-export.ts read knowledge_audit.after_json
+platform project-data-export.ts read knowledge_audit.before_json
+platform project-data-export.ts read knowledge_audit.changed_fields_json
+platform project-data-export.ts read knowledge_candidate_requests.failure_reason
+platform project-data-export.ts read knowledge_candidates.applies_to_json
+platform project-data-export.ts read knowledge_candidates.body
+platform project-data-export.ts read knowledge_candidates.rationale
+platform project-data-export.ts read knowledge_candidates.references_json
+platform project-data-export.ts read knowledge_candidates.review_reason
+platform project-data-export.ts read knowledge_candidates.tags_json
+platform project-data-export.ts read knowledge_candidates.title
+platform project-data-export.ts read knowledge_page_versions.question
+platform project-data-export.ts read knowledge_page_versions.sections_json
+platform project-data-export.ts read knowledge_page_versions.title
+platform project-data-export.ts read knowledge_pages.question
+platform project-data-export.ts read knowledge_pages.sections_json
+platform project-data-export.ts read knowledge_pages.title
+platform project-data-export.ts read metadata_backfill_requests.failure_reason
+platform project-data-export.ts read outstanding_cleanup_proposals.reason
+platform project-data-export.ts read outstanding_cleanup_request_items.text
+platform project-data-export.ts read outstanding_items.text
+platform project-data-export.ts read raw_snapshots.content
+platform project-data-export.ts read raw_snapshots.kind
+platform project-data-export.ts read report_presentations.state_json
+platform project-data-export.ts read report_summaries.comparison_json
+platform project-data-export.ts read report_summaries.decisions_json
+platform project-data-export.ts read report_summaries.executive_summary
+platform project-data-export.ts read report_summaries.generated_by_agent
+platform project-data-export.ts read report_summaries.generated_by_model
+platform project-data-export.ts read report_summaries.highlights_json
+platform project-data-export.ts read report_summaries.next_steps_json
+platform project-data-export.ts read report_summaries.prompt_version
+platform project-data-export.ts read report_summaries.risks_json
+platform project-data-export.ts read report_summaries.themes_json
+platform project-data-export.ts read report_summaries.title
+platform project-data-export.ts read report_summaries.verification_json
+platform project-data-export.ts read report_synthesis_requests.failure_reason
+platform project-data-export.ts read session_decisions.review_reason
+platform project-data-export.ts read session_decisions.text
+platform project-data-export.ts read session_diagrams.source
+platform project-data-export.ts read session_diagrams.title
+platform project-data-export.ts read session_diagrams.void_reason
+platform project-data-export.ts read session_summary_updates.previous_summary
+platform project-data-export.ts read session_summary_updates.resulting_summary
+platform project-data-export.ts read session_summary_updates.summary
+platform project-data-export.ts read session_verification_updates.previous_json
+platform project-data-export.ts read session_verification_updates.resulting_json
+platform project-data-export.ts read session_work_summary_updates.previous_work_summary_json
+platform project-data-export.ts read session_work_summary_updates.resulting_work_summary_json
+platform project-data-export.ts read session_work_summary_updates.work_summary_json
+platform project-data-export.ts read sessions.agent_model
+platform project-data-export.ts read sessions.changed_files_provenance_json
+platform project-data-export.ts read sessions.summary
+platform project-data-export.ts read sessions.verification_json
+platform project-data-export.ts read sessions.void_reason
+platform project-data-export.ts read sessions.work_summary_json
+platform project-data-export.ts read void_audit.reason
+platform project-data-export.ts read work_events.details_json
+platform project-data-export.ts read work_events.summary
+platform project-data-item-sets.ts read outstanding_items.text
+platform project-data-item-sets.ts read sessions.work_summary_json
+platform project-data-overwritten.ts read sessions.checkout
+platform project-data-overwritten.ts read sessions.commit_sha
+platform project-data-overwritten.ts read sessions.git_branch
+platform project-data-overwritten.ts read sessions.verification_json
+platform project-data-overwritten.ts read work_events.details_json
+platform project-data-overwritten.ts write work_events
+platform project-data-transfer.ts read knowledge_page_versions.sections_json
+platform project-data-transfer.ts read sessions.agent_model
+platform project-data-transfer.ts read sessions.changed_file_changes_json
+platform project-data-transfer.ts read sessions.changed_files_json
+platform project-data-transfer.ts read sessions.changed_files_provenance_json
+platform project-data-transfer.ts read sessions.commit_sha
+platform project-data-transfer.ts read sessions.execution_status
+platform project-data-transfer.ts read sessions.git_branch
+platform project-data-transfer.ts read sessions.idempotency_key
+platform project-data-transfer.ts read sessions.summary
+platform project-data-transfer.ts read sessions.verification_json
+platform project-data-transfer.ts read sessions.void_reason
+platform project-data-transfer.ts read sessions.vv
+platform project-data-transfer.ts read sessions.work_summary_json
+platform project-data-transfer.ts write knowledge_page_versions
+platform project-data-transfer.ts write knowledge_pages
+platform project-deletion-service.ts read knowledge_candidate_requests.source_session_ids_json
+platform project-deletion-service.ts read metadata_backfill_requests.source_session_ids_json
+platform project-deletion-service.ts read report_summaries.source_session_ids_json
+platform project-deletion-service.ts read report_synthesis_requests.source_session_ids_json
+platform project-deletion-service.ts write agent_review_request_items
+platform project-deletion-service.ts write agent_review_requests
+platform project-deletion-service.ts write agent_review_submissions
+platform project-deletion-service.ts write knowledge_candidate_requests
+platform project-deletion-service.ts write knowledge_candidates
+platform project-deletion-service.ts write knowledge_feedback
+platform project-deletion-service.ts write knowledge_page_update_requests
+platform project-deletion-service.ts write knowledge_page_versions
+platform project-deletion-service.ts write knowledge_pages
+platform project-deletion-service.ts write metadata_backfill_requests
+platform project-deletion-service.ts write report_summaries
+platform project-deletion-service.ts write report_summary_replacements
+platform project-deletion-service.ts write report_synthesis_requests
+platform project-deletion-service.ts write session_decisions
+platform project-deletion-service.ts write session_diagrams
+platform project-deletion-service.ts write session_links
+platform project-deletion-service.ts write void_audit
+platform request-merge.ts read agent_review_requests.completion_pages_json
+platform request-merge.ts read agent_review_requests.failure_reason
+platform request-merge.ts read agent_review_requests.idempotency_key
+platform request-merge.ts read knowledge_candidate_requests.failure_reason
+platform request-merge.ts read knowledge_candidate_requests.source_session_ids_json
+platform request-merge.ts read outstanding_cleanup_requests.idempotency_key
+platform request-merge.ts write agent_review_requests
+platform request-merge.ts write knowledge_candidate_requests
+platform request-merge.ts write outstanding_cleanup_requests
+platform request-status-migration.ts write agent_review_requests
+platform request-status-migration.ts write knowledge_candidate_requests
+platform request-status-migration.ts write outstanding_cleanup_requests
+platform schema-migrations.ts read knowledge.review_json
+platform schema-migrations.ts read report_synthesis_requests.failure_reason
+platform schema-migrations.ts read report_synthesis_requests.time_zone
+platform schema-migrations.ts read sessions.idempotency_key
+platform schema-migrations.ts read sessions.request_fingerprint
+platform schema-migrations.ts read sessions.work_summary_json
+platform schema-migrations.ts write evidence
+platform schema-migrations.ts write knowledge
+platform schema-migrations.ts write knowledge_candidates
+platform schema-migrations.ts write knowledge_feedback
+platform schema-migrations.ts write knowledge_page_versions
+platform schema-migrations.ts write knowledge_pages
+platform schema-migrations.ts write outstanding_item_events
+platform schema-migrations.ts write outstanding_items
+platform schema-migrations.ts write report_summary_replacements
+platform schema-migrations.ts write report_synthesis_requests
+platform schema-migrations.ts write session_decisions
+platform schema-migrations.ts write session_diagrams
+platform schema-migrations.ts write session_links
+platform schema-migrations.ts write sessions
+platform search-documents.ts read knowledge.body
+platform search-documents.ts read knowledge.references_json
+platform search-documents.ts read knowledge.tags_json
+platform search-documents.ts read raw_snapshots.content
+platform search-documents.ts read sessions.changed_files_json
+platform search-documents.ts read sessions.git_branch
+platform search-documents.ts read sessions.summary
+platform search-documents.ts read sessions.verification_json
+platform search-documents.ts read sessions.work_summary_json
+platform search-documents.ts read work_events.summary
+platform session-deletion-service.ts read sessions.first_idempotency_key
+platform session-deletion-service.ts read sessions.idempotency_key
+platform session-deletion-service.ts write agent_review_request_items
+platform session-deletion-service.ts write knowledge
+platform session-deletion-service.ts write knowledge_candidates
+platform session-deletion-service.ts write knowledge_pages
+platform session-deletion-service.ts write outstanding_items
+platform session-deletion-service.ts write session_deletion_audit
+platform session-deletion-service.ts write sessions
+platform session-deletion-service.ts write void_audit
+platform stored-time-hashes.ts write agent_review_request_items
+platform stored-time-hashes.ts write outstanding_cleanup_request_items
+unread base/diagram-source-redaction.ts ebdfed17d8e3 (no text of its call has this piece)
+unread base/projector/projector.ts 029e48fffa72
+unread base/projector/projector.ts 1dc14d52a7d3
+unread base/projector/projector.ts 2703ef5f4489
+unread base/projector/projector.ts 2ea9856d703a
+unread base/projector/projector.ts 3875b1589099
+unread base/projector/projector.ts d276dd074c82
 unread base/projector/sqlite-fts.ts 19579fa7a20e
-unread base/projector/sqlite-fts.ts 8608f4214de4
-unread base/projector/sqlite-fts.ts b8ccab9e5ec3
-unread base/projector/sqlite-fts.ts e04fec13ca2e
+unread base/projector/sqlite-fts.ts cee212f502f5
+unread base/projector/sqlite-fts.ts d6bd891c519e
+unread base/projector/sqlite-fts.ts f027f4c248e0
 unread base/query/page-anchors.ts 24770a845627
 unread base/query/page-anchors.ts 665324ff647e
-unread base/row-versions.ts 27b2d1820ba9
-unread base/row-versions.ts a31754d40978
-unread base/stored-times.ts 3c769e1e898d
-unread base/stored-times.ts 8aea62138fac
+unread base/row-versions.ts 0e9ad9249368
+unread base/row-versions.ts 541ccfd00ae3
+unread base/row-versions.ts 84e542ddf705 (no text of its call has this piece)
+unread base/stored-times.ts 3c769e1e898d (no call uses this text)
+unread base/stored-times.ts 8aea62138fac (no call uses this text)
+unread follow-up/attention-sources.ts 1f5111b5961a
+unread follow-up/attention-sources.ts 1f5111b5961a
 unread follow-up/attention-sources.ts 4198eb6ae09c
-unread follow-up/attention-sources.ts 58fce950c54e
-unread follow-up/attention-sources.ts 58fce950c54e
-unread follow-up/attention-sources.ts 678dbc804f8a
-unread follow-up/attention-sources.ts 7cc3f2bf415e
+unread follow-up/attention-sources.ts b334149902a2
+unread follow-up/attention-sources.ts e62d80f1f197
 unread follow-up/attention-sources.ts f38f8f1fc6c5
-unread follow-up/outstanding-cleanup-service.ts f91e22c22868
+unread follow-up/outstanding-cleanup-service.ts b92bcc03b504
+unread follow-up/outstanding-cleanup-service.ts e0d8833b1552 (no text of its call has this piece)
 unread insight/graph-builder.ts a6061e32033d
 unread insight/graph-builder.ts a6061e32033d
 unread insight/graph-builder.ts ac56d4024487
 unread insight/graph-builder.ts c2e37b3efe66
-unread knowledge/commands/knowledge-feedback.ts 4a7c68be7552
-unread knowledge/commands/knowledge-feedback.ts 7703f38bdc50
-unread knowledge/commands/knowledge-feedback.ts befe4b56d2be
+unread knowledge/commands/knowledge-feedback.ts 0e5cfebb5950
+unread knowledge/commands/knowledge-feedback.ts 86dca7267acc
+unread knowledge/commands/knowledge-feedback.ts d7bb9cc2ba74
+unread knowledge/commands/knowledge-page-state.ts 5594affc7805 (no text of its call has this piece)
+unread knowledge/commands/knowledge-page-state.ts b1157c329454
 unread knowledge/knowledge-repository.ts 3876f15a2812
 unread knowledge/knowledge-repository.ts 643ea157c4de
 unread knowledge/knowledge-repository.ts b8dc3a2270d8
 unread knowledge/queries/knowledge-own-session.ts 73bfeab66678
 unread knowledge/queries/knowledge-own-session.ts 759c1bf1856b
 unread knowledge/queries/knowledge-own-session.ts a4bcb832cdca
+unread platform/database-initialization.ts 1aa4d74f3d5d
+unread platform/database-initialization.ts 1be0631e660f
+unread platform/database-initialization.ts 248fc3fd012b
+unread platform/database-initialization.ts 41843bc36423
+unread platform/database-initialization.ts 4342dd0ad6ae
+unread platform/database-initialization.ts 4ab6b39663f1
 unread platform/database-initialization.ts 4f0435e983f5
+unread platform/database-initialization.ts afb9c418ae8f
 unread platform/database-initialization.ts ba16f88f5f46
-unread platform/database-redaction.ts 742ac9cf9293
-unread platform/database-redaction.ts c008eace06c8
-unread platform/first-versions.ts 7fa084be750e
+unread platform/database-initialization.ts bf5b43764f02
+unread platform/database-initialization.ts da82a397df87
+unread platform/database-initialization.ts f3ffa5fd5bb9
+unread platform/database-initialization.ts fd4826135342
+unread platform/database-redaction.ts 0ecbef5250d0
+unread platform/database-redaction.ts 980171a200de
+unread platform/database-redaction.ts da8db0274a96
+unread platform/database-redaction.ts f366ded49d4f (no text of its call has this piece)
+unread platform/database-redaction.ts fcf096ebb116
+unread platform/first-versions.ts 811123eb1175
 unread platform/missing-parents.ts 161c1c286c25
-unread platform/project-data-diagram-sets.ts 8c10d27711b0
-unread platform/project-data-export-rows.ts f5c657953b32
-unread platform/project-data-export.ts 100a8440feaf
-unread platform/project-data-export.ts f34274c15ee3
-unread platform/project-data-transfer.ts 1d69dc32b54e
-unread platform/project-data-transfer.ts 84f28ff931aa
+unread platform/missing-parents.ts f0097c5cef7b
+unread platform/project-data-diagram-sets.ts 788848ee7f20
+unread platform/project-data-difference-rows.ts 5ef4091510ac
+unread platform/project-data-difference-rows.ts 79d2b0d4a38b
+unread platform/project-data-difference-rows.ts b29f7186e2ef
+unread platform/project-data-export-rows.ts 75b3a44dfe83
+unread platform/project-data-export-rows.ts b79331773b0a
+unread platform/project-data-export-rows.ts f6dbc68e1018
+unread platform/project-data-export.ts dfa9059348da
+unread platform/project-data-export.ts f544077e89ed
+unread platform/project-data-import-parents.ts 3f83b07969c4
+unread platform/project-data-transfer.ts 1f082b9ad0a3
+unread platform/project-data-transfer.ts 610f2921ebc4
+unread platform/project-data-transfer.ts e45fac0b5d29
+unread platform/project-data-transfer.ts ee09000bd372
+unread platform/read-budget.ts ad5e8eacd112 (no call uses this text)
+unread platform/read-probe.ts a16e1d7cb973 (no call uses this text)
+unread platform/request-status-migration.ts 10f6ad56a810
+unread platform/request-status-migration.ts 3c6156241ef1
+unread platform/request-status-migration.ts c36b47fecae8
 unread platform/schema-migrations.ts 003df9922e8d
+unread platform/schema-migrations.ts 052d4fcd86d8
+unread platform/schema-migrations.ts 0e016ee76bd0
+unread platform/schema-migrations.ts 0f97852bc86f (no text of its call has this piece)
+unread platform/schema-migrations.ts 25981e309c10
+unread platform/schema-migrations.ts 27e991e96c2e (no text of its call has this piece)
 unread platform/schema-migrations.ts 2cff10c2daaa
-unread platform/schema-migrations.ts 7764eb1cec72
+unread platform/schema-migrations.ts 4470356b909f
+unread platform/schema-migrations.ts 517b0810da32
+unread platform/schema-migrations.ts 5421c07197a7
+unread platform/schema-migrations.ts 5b2ed7a90a3a (no text of its call has this piece)
+unread platform/schema-migrations.ts 6f6270667e04
+unread platform/schema-migrations.ts 77dc49c674d0
 unread platform/schema-migrations.ts 82e6bb2b1681
 unread platform/schema-migrations.ts 966d93968a11
+unread platform/schema-migrations.ts a332bdd10904
+unread platform/schema-migrations.ts a3b6820a8b56
+unread platform/schema-migrations.ts aa160a3d190b
+unread platform/schema-migrations.ts ab94804a5fee
 unread platform/schema-migrations.ts b65200982731
-unread platform/schema-migrations.ts bf556372c05a
+unread platform/schema-migrations.ts b85a93f308a2
 unread platform/schema-migrations.ts c6edc3506087
-unread reporting/queries/report-versions.ts 6c21bb2ef025
-unread reporting/queries/report-versions.ts bbd6772d8014
-unread reporting/report-synthesis-service.ts 2d17a1ac4e28
-unread reporting/report-synthesis-service.ts 5bead8aae246
-unread reporting/report-synthesis-service.ts bad76c1937c3
-unread work-record/commands/finalize-drawings.ts 16b6ecf91512
-unread work-record/commands/server-facts.ts 37137081ed90
-unread work-record/commands/server-facts.ts 6a5c82fbf6ec
-unread work-record/queries/link-candidates.ts 8b98939fb89b
-unread work-record/queries/session-paths.ts 524caac8e060
-unread work-record/queries/session-paths.ts eee08bcc2f98
-unread work-record/session-text-matches.ts 61ca867fd60f
-unread work-record/session-text-search.ts 3e9b492d50ec
-unread work-record/session-text-search.ts 84fc8dfb5e6c
-unread work-record/session-text-search.ts c09a594d9d27
+unread platform/schema-migrations.ts ce1b2eeb06d5 (no text of its call has this piece)
+unread platform/schema-migrations.ts e2f62d0c09cd (no text of its call has this piece)
+unread platform/schema-migrations.ts e90ee8a1244a
+unread platform/schema-migrations.ts f53988541a0f (no text of its call has this piece)
+unread platform/schema-migrations.ts f57353cfcd67
+unread platform/schema-migrations.ts fb98b3fdd807
+unread platform/table-triggers.ts 7ca6273aee94
+unread platform/table-triggers.ts a61916d0f06c (no text of its call has this piece)
+unread reporting/report-synthesis-service.ts 37605935b5f5
+unread reporting/report-synthesis-service.ts dba1e24208aa
+unread reporting/report-synthesis-service.ts f8134bb2674a
+unread work-record/commands/finalize-drawings.ts a4628ab4b758
+unread work-record/commands/server-facts.ts c63320bc87a2
+unread work-record/commands/server-facts.ts de12cb6c3efa
+unread work-record/queries/link-candidates.ts a6f0b2c552e9
+unread work-record/queries/session-paths.ts 28ba480b46d8 (no text of its call has this piece)
+unread work-record/queries/session-paths.ts 38204e68ce4a (no text of its call has this piece)
+unread work-record/queries/session-paths.ts 8d315fb2a870 (no text of its call has this piece)
+unread work-record/queries/session-paths.ts a59ab8d3bb24
+unread work-record/queries/session-paths.ts e015b744e6e7
+unread work-record/session-text-matches.ts 2fe483ae998a
+unread work-record/session-text-search.ts 4da71d0796b8
+unread work-record/session-text-search.ts e19101b0489c

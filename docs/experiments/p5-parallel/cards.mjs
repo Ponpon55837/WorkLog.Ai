@@ -15,7 +15,9 @@ const { openSchema, scanRepository, tableDomain } = await import(
 );
 const source = join(root, "packages/storage/src");
 const schema = await openSchema();
-const { keys, files, places, shared, unread } = scanRepository(root, undefined, schema);
+const { keys, files, places, shared, unread: allUnread } = scanRepository(root, undefined, schema);
+// Platform rebuilds every table: what it cannot be seen to do with text of its own is no matter of a card.
+const unread = allUnread.filter((one) => one.of !== "platform" || !one.isOwn);
 schema.close();
 
 const add = (map, key, value) => (map.get(key) ?? map.set(key, new Set()).get(key)).add(value);
@@ -127,6 +129,8 @@ console.log(`# 清空跨領域存取的卡
 - 哪些能同時做看 \`waves.md\`。
 
 ## 開工前先看：工具看不到的 SQL，${unread.length} 句
+
+另有 ${allUnread.length - unread.length} 句是 platform 自己寫的，不用清，也不在這裡；\`check.mjs --report\` 逐句列出。
 
 這些句子讀寫什麼，工具不知道，所以卡的筆數沒有算進去。做到那張卡時，先打開這幾行自己看。「可能讀到」是句子裡出現名字的別領域欄位，會多列，也可能漏。
 

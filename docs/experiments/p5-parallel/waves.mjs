@@ -4,7 +4,8 @@
 // Here a card is whole: one that moves symbols also changes everyone who imports them, and no re-export is left behind.
 // Two cards can be done together when they write no file in common and neither waits for the other, directly or through
 // others. A card writes the files of its symbols, their users, the tests that import one of those, and every list that
-// names what it changes. A card whose files cannot be told before somebody designs it is done alone.
+// names what it changes; a symbol that moves takes along what it uses of its file, and the users of that change too. A card
+// whose files cannot be told before somebody designs it is done alone.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -42,9 +43,14 @@ const byName = new Map(files.map((file) => [basename(file), file]));
 const importers = new Map(); // file#symbol -> files
 const imported = new Map(); // file -> [file#symbol]
 const declared = new Map(); // file -> symbol -> { text, isExported, isClass }
+const nodes = new Map(); // file -> name -> its declaration, a type's too
 for (const file of files) {
   const { statements } = ts.createSourceFile(file, readFileSync(join(source, file), "utf8"), 99, true);
   declared.set(file, new Map());
+  nodes.set(file, new Map());
+  for (const node of statements)
+    for (const { name } of ts.isVariableStatement(node) ? node.declarationList.declarations : [node])
+      if (name && !ts.isImportDeclaration(node)) nodes.get(file).set(name.getText(), node);
   for (const node of statements) {
     const isClass = ts.isClassDeclaration(node);
     if (!isClass && !ts.isVariableStatement(node) && !ts.isFunctionDeclaration(node)) continue;
@@ -73,6 +79,17 @@ function changedBy(file, words) {
     for (const [name, { text }] of own) if (has(text, [...found])) found.add(name);
   }
   return [...found].filter((name) => own.get(name).isExported);
+}
+/** A symbol and all of its file that it uses, itself or through another of them. */
+function takenAlong(file, symbol) {
+  const taken = new Set([symbol]);
+  const visit = (node) => {
+    const isMember = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+    if (ts.isIdentifier(node) && !isMember && nodes.get(file).has(node.text)) taken.add(node.text);
+    ts.forEachChild(node, visit);
+  };
+  for (const name of taken) if (nodes.get(file).has(name)) visit(nodes.get(file).get(name));
+  return [...taken];
 }
 const outside = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 1 << 28 })
   .split("\0")
@@ -148,7 +165,7 @@ for (const [id, cell, , names] of rows(cardsFile).filter(([id]) => /^S\d+$/.test
     const isStuck = stuck.has(`${id} ${symbol}`);
     const one = card(isStuck ? `${id}?` : id, { alone: isStuck ? "搬到哪裡都多出新的違規，要先試做" : undefined });
     cardOf.set(`${file}#${symbol}`, one);
-    write(one, file, [symbol], true);
+    write(one, file, takenAlong(file, symbol), true);
     if (!isStuck) one.files.add(`${homes.get(`${id} ${symbol}`)}/${basename(file, ".ts")}（新）`);
   }
 }
