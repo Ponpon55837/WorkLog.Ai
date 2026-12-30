@@ -181,6 +181,7 @@ export const READS: Record<string, Call> = {
   getSessionDetail: (s, w) => s.getSessionDetail(w.sessionId),
   getSessionDetailForAgent: (s, w) => s.getSessionDetailForAgent({ sessionId: w.sessionId }),
   listSessionDecisions: (s) => s.listSessionDecisions(),
+  listSessionDecisionsForAgent: (s, w) => s.listSessionDecisionsForAgent(root(w)),
   listOutstandingCleanupRequests: (s) => s.listOutstandingCleanupRequests(),
   listOutstandingCleanupRequestsForAgent: (s) => s.listOutstandingCleanupRequestsForAgent(),
   getOutstandingCleanupContext: (s, w) => s.getOutstandingCleanupContext({ requestId: w.cleanup }),
