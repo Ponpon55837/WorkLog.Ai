@@ -17,6 +17,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- The process record of a Session shows what a correction replaced: under an event that corrected an evidence summary, the title, a start or completion time or the Git facts, "Show the original and the correction" opens both versions, with the reason an earlier evidence entry was voided. Before, the web app only said that the earlier value was kept.
+  工作記錄的過程紀錄會列出更正前後的內容：證據摘要、標題、開始或完成時間、Git 資訊被更正時，那一則底下可以展開「看原本與更正後的內容」，看到兩個版本與原本那筆證據的作廢原因。以前網頁只說原本的值保留著。
 - After a project is permanently deleted, the notice also names what a restore left behind (Web, REST). A restore that could not read the current database keeps it beside the new one, in files named with `.replaced-`; those may still hold the project. The notice says how many there are and in which folder, and says nothing when there are none. `DELETE /api/projects/:id` returns them as `keptByRestore: { folder, count }`.
   永久刪除專案後，提醒會一併說出還原時留下的檔案（Web、REST）。還原時若讀不出目前的資料庫，會把它留在新資料庫旁邊，檔名含 `.replaced-`，裡面可能仍有這個專案。提醒會寫出有幾組、在哪個資料夾，沒有就不顯示。`DELETE /api/projects/:id` 以 `keptByRestore: { folder, count }` 回傳。
 - `pnpm check` and System status say when Node.js runs on a SQLite older than 3.54, where the order of search results slowly drifts as records are updated, and how to fix it (#673). Nothing is refused; only a Node.js linked to a system SQLite can show it. `GET /api/system/status` adds `sqlite.searchRankingDrifts` then.

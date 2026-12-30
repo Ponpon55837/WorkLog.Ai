@@ -2,6 +2,7 @@ import { createRenderer, createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import type { SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
+import SessionPanelHistory from "../../../apps/web/src/components/domain/SessionPanelHistory.vue";
 import SessionPanelSummary from "../../../apps/web/src/components/domain/SessionPanelSummary.vue";
 import SessionRow from "../../../apps/web/src/components/domain/SessionRow.vue";
 import VerificationGapChanges from "../../../apps/web/src/components/domain/VerificationGapChanges.vue";
@@ -180,5 +181,30 @@ describe("gap changes in the Verification history", () => {
     const html = await change(passed([]), passed(["<b>x</b> **y**\nz"]));
 
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt; **y**\nz</span>");
+  });
+});
+
+describe("corrections in the process record", () => {
+  it("offers the two versions under the events that hold them, folded, and as text", async () => {
+    await loadCatalog(locale.value);
+    const at = "2026-11-01T10:00:00Z";
+    const event = (id: string, details?: object) => ({ id, type: "note", summary: id, details, occurredAt: at });
+    const html = await render(SessionPanelHistory, {
+      detail: {
+        events: [
+          event("corrected", { field: "title", previous: "<b>Old</b>", next: "New" }),
+          event("said", { field: "changedFileChanges", previous: "a", next: "b" }),
+          event("plain"),
+        ],
+        rawSnapshots: [],
+        verificationHistory: [],
+        voidHistory: [],
+      } as unknown as SessionDetail,
+    });
+
+    expect(html.match(/data-testid="event-correction"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/<details[^>]*event-correction[^>]* open/);
+    expect(html).toContain("&lt;b&gt;Old&lt;/b&gt;");
+    expect(html.indexOf("event-correction")).toBeLessThan(html.indexOf("said"));
   });
 });
