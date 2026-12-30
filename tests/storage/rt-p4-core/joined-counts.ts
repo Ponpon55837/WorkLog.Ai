@@ -43,6 +43,7 @@ function copiesOf(bundle: ProjectDataExport, table: VersionedTable): Map<string,
 const NO_CONTENT: Partial<Record<VersionedTable, readonly string[]>> = {
   session_links: ["session_id", "related_session_id", "source"],
   session_diagrams: ["idempotency_key"],
+  knowledge: ["idempotency_key"],
 };
 
 /** The columns in which two copies say another thing, by the list written by hand. */

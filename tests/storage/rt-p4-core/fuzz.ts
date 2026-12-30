@@ -19,7 +19,9 @@ const said = Object.fromEntries(
       // The key of a row is read as the one it has here (`keepKeyHere`), so it says nothing of an edit.
       if (column === "idempotency_key") return [];
       if (kind === "state") return [`${column} IS NOT NULL`];
-      return COUNTED.has(kind) || (process.env.RT_REFS && column === "knowledge_id") ? [column] : [];
+      // Two computers that accept one candidate each make Knowledge of it, and the candidate then names another.
+      const names = column === "knowledge_id" && (table === "knowledge_candidates" || process.env.RT_REFS);
+      return COUNTED.has(kind) || names ? [column] : [];
     }),
   ]),
 ) as Record<VersionedTable, string[]>;
