@@ -180,13 +180,13 @@ type RequestRow = {
   started_at: string | null;
   completed_at: string | null;
   failure_reason: string | null;
-  item_count: number;
   omitted_count: number;
   completion_pages_json: string | null;
 };
 
 type RequestCountRow = {
   request_id: string;
+  item_count: number;
   decision_count: number;
   candidate_count: number;
   knowledge_count: number;
@@ -2142,7 +2142,7 @@ export class AgentReviewService {
       (
         this.db
           .prepare(
-            `SELECT request_id,
+            `SELECT request_id, COUNT(*) AS item_count,
                     SUM(item_kind = 'decision') AS decision_count,
                     SUM(item_kind = 'candidate') AS candidate_count,
                     SUM(item_kind = 'knowledge') AS knowledge_count,
@@ -2166,7 +2166,7 @@ export class AgentReviewService {
         ...(row.started_at ? { startedAt: row.started_at } : {}),
         ...(row.completed_at ? { completedAt: row.completed_at } : {}),
         ...(row.failure_reason ? { failureReason: row.failure_reason } : {}),
-        itemCount: row.item_count,
+        itemCount: count?.item_count ?? 0,
         omittedCount: row.omitted_count,
         decisionCount: count?.decision_count ?? 0,
         candidateCount: count?.candidate_count ?? 0,
