@@ -54,7 +54,7 @@ export const TEXT = {
 Commands:
   start                                        start the web app and API (http://127.0.0.1:${port}; change the port with WORK_INTELLIGENCE_PORT)
   mcp                                          start the MCP server over stdio (for Agents to connect)
-  track <folder> [--name <name>] [--yes]       preview, then add a project and set it to Tracked
+  track <folder> [--name <name>] [--yes]       preview, then add a project and set it to Recording
   check                                        read-only diagnosis of the package, database and Agent settings
   db <subcommand>                              database maintenance, backup, export, import and restore (run ${name} db for help)
   --version, -v                                show the version

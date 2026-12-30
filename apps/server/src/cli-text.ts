@@ -98,7 +98,7 @@ export const COMMAND_SUMMARIES: Record<DisplayLanguage, readonly (readonly [stri
     ],
     ["db:import <file> [options]", "preview, then merge-import portable JSON"],
     ["db:restore <file> [options]", "replace the current data with an export or backup file"],
-    ["track <folder> [--name <name>] [--yes]", "preview, then add a project and set it to Tracked"],
+    ["track <folder> [--name <name>] [--yes]", "preview, then add a project and set it to Recording"],
     ["usage [--project <name>] [--all] [--json] [--for-agent]", "count local Agent usage (only counts and tokens)"],
   ],
 };
@@ -623,7 +623,7 @@ The repair also updates the database, and this is not a place to update one: it 
   importedPaused: {
     "zh-TW": () => "新匯入的專案已暫停；確認專案路徑後，可在專案頁啟用記錄。",
     "en-US": () =>
-      "Newly imported projects are paused; after checking the project path, you can turn tracking on from the Projects page.",
+      "Newly imported projects are paused; after checking the project path, you can turn recording on from the Projects page.",
   },
   importChangedNothing: {
     "zh-TW": () => "資料沒有變更，也沒有建立備份。",

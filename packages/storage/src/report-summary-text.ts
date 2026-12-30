@@ -101,7 +101,7 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
   },
   trackedScope: {
     "zh-TW": ({ projects }) => `${projects} 個記錄中專案`,
-    "en-US": ({ projects }) => counted(projects, "tracked project", "tracked projects"),
+    "en-US": ({ projects }) => counted(projects, "project being recorded", "projects being recorded"),
   },
   oversizedNote: {
     "zh-TW": ({ sessions, limit }) => `（另有 ${sessions} 個 Session 列出超過 ${limit} 個檔案，未計入）`,
@@ -311,7 +311,7 @@ export const REPORT_MARKDOWN_TEXT: {
   },
   allProjects: {
     "zh-TW": () => "所有 tracked projects",
-    "en-US": () => "All tracked projects",
+    "en-US": () => "All projects being recorded",
   },
   timeZone: {
     "zh-TW": ({ value }) => `時區：${value}`,
@@ -482,7 +482,7 @@ export const REPORT_MARKDOWN_TEXT: {
   },
   noProjects: {
     "zh-TW": () => "目前期間沒有 tracked project 資料。",
-    "en-US": () => "No tracked project data in this period.",
+    "en-US": () => "No data from projects being recorded in this period.",
   },
   project: {
     "zh-TW": () => "專案",
@@ -557,7 +557,7 @@ export const REPORT_PRESENTATION_TEXT = {
       changed: "changed after the report was started",
       voided: "voided",
       missing: "not on this computer",
-      untracked: "project not tracked",
+      untracked: "project not recording",
       unknown: "cannot tell whether it changed",
     },
     sections: {

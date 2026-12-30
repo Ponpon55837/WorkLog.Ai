@@ -41,7 +41,7 @@ type TrackPlan =
 const USAGE_EXIT_CODE = 2;
 const STATUS_LABELS: Record<DisplayLanguage, Record<ProjectStatus, string>> = {
   "zh-TW": { tracked: "記錄中", paused: "已暫停", ignored: "已忽略", unregistered: "未記錄" },
-  "en-US": { tracked: "Tracked", paused: "Paused", ignored: "Ignored", unregistered: "Not recording" },
+  "en-US": { tracked: "Recording", paused: "Paused", ignored: "Ignored", unregistered: "Not recording" },
 };
 /** @internal test-only */
 export const TEXT = {
@@ -53,7 +53,7 @@ export const TEXT = {
     "zh-TW": () =>
       "「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。",
     "en-US": () =>
-      'What "Tracked" means: Agents can read the handoff, Git / worktree and source in this project, and save work records; any other status quietly skips all reads. You can pause or ignore it later on the Projects page of the web app.',
+      'What "Recording" means: Agents can read the handoff, Git / worktree and source in this project, and save work records; any other status quietly skips all reads. You can pause or ignore it later on the Projects page of the web app.',
   },
   usage: {
     "zh-TW": (command: string, dashHelp: string) => `用法：
@@ -66,7 +66,7 @@ ${dashHelp}`,
     "en-US": (command: string, dashHelp: string) => `Usage:
   ${command} <folder> [--name <name>] [--yes]
 
-Add a project and set it to Tracked. A preview is shown first; nothing is written until you confirm.
+Add a project and set it to Recording. A preview is shown first; nothing is written until you confirm.
   --name <name>   project name; the folder name by default
   --yes           apply without asking (without --yes, a non-interactive run only shows the preview)
 ${dashHelp}`,
@@ -85,7 +85,7 @@ ${dashHelp}`,
   },
   folderRequired: {
     "zh-TW": () => "請指定要記錄的專案資料夾。",
-    "en-US": () => "Give the project folder to track.",
+    "en-US": () => "Give the project folder to record.",
   },
   applying: {
     "zh-TW": () => "即將套用（--yes）：",
@@ -123,7 +123,7 @@ ${dashHelp}`,
   },
   alreadyTracked: {
     "zh-TW": (name: string) => `「${name}」已在記錄中，資料沒有變更。`,
-    "en-US": (name: string) => `"${name}" is already tracked; no data was changed.`,
+    "en-US": (name: string) => `"${name}" is already being recorded; no data was changed.`,
   },
   nonInteractive: {
     "zh-TW": () => "非互動環境：只顯示預覽，資料沒有變更。確認無誤後請加上 --yes 重新執行。",
@@ -132,7 +132,7 @@ ${dashHelp}`,
   },
   confirm: {
     "zh-TW": () => "確認開始記錄這個專案？[y/N] ",
-    "en-US": () => "Start tracking this project? [y/N] ",
+    "en-US": () => "Start recording this project? [y/N] ",
   },
   cancelled: {
     "zh-TW": () => "已取消，資料沒有變更。",
@@ -144,7 +144,7 @@ ${dashHelp}`,
   },
   started: {
     "zh-TW": (name: string, path: string) => `已開始記錄「${name}」（${path}）。`,
-    "en-US": (name: string, path: string) => `Started tracking "${name}" (${path}).`,
+    "en-US": (name: string, path: string) => `Started recording "${name}" (${path}).`,
   },
   dashboard: {
     "zh-TW": (url: string) => `Dashboard：${url}`,
