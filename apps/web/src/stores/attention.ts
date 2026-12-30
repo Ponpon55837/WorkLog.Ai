@@ -1,10 +1,10 @@
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import {
+  ATTENTION_ROW_LIMIT,
   isAttentionItemGroup,
   type AgentReviewRequest,
-  type AttentionEntry,
   type AttentionItem,
   type AttentionKind,
   type AttentionPage,
@@ -15,7 +15,7 @@ import {
 } from "@work-intelligence/core";
 import { expectAnnouncedChange } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
-import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
+import { nextCursorOf } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { remindersIn } from "../utils/attention";
 import { errorMessage } from "../utils/format";
@@ -24,6 +24,7 @@ import { readAgentReviewRequests } from "./every-page";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
+/** How many rows the list starts with, and how many more each "load more" asks for. */
 const BATCH = 50;
 
 export const useAttentionStore = defineStore("attention", () => {
@@ -38,19 +39,22 @@ export const useAttentionStore = defineStore("attention", () => {
     kind: kind.value || undefined,
     view: view.value === "suppressed" ? view.value : undefined,
   }));
-  /** The sidebar and the overview page count from this; it is also this list's answer while nothing narrows the list. */
+  /** The list is always read as its first so many rows, so one answer is one state of it. */
+  const rows = ref(BATCH);
+  const ownRead = computed(() => narrowed.value || rows.value > BATCH);
+  /** The sidebar and the overview page count from this; it is also this list's answer while it is the first batch of all. */
   const overviewWanted = ref(false);
   const overviewQuery = useQuery<AttentionResult>({
     key: queryKeys.attention.overview,
-    enabled: () => overviewWanted.value || (active.value && !narrowed.value),
-    query: ({ signal }) => useApi().client.getAttention({ limit: BATCH }, signal),
+    enabled: () => overviewWanted.value || (active.value && !ownRead.value),
+    query: ({ signal }) => useApi().client.getAttention({ rows: BATCH }, signal),
   });
   const listQuery = useQuery<AttentionResult>({
-    key: () => [...queryKeys.attention.list, filters.value],
-    enabled: () => active.value && narrowed.value,
-    query: ({ signal }) => useApi().client.getAttention({ ...filters.value, limit: BATCH }, signal),
+    key: () => [...queryKeys.attention.list, filters.value, rows.value],
+    enabled: () => active.value && ownRead.value,
+    query: ({ signal }) => useApi().client.getAttention({ ...filters.value, rows: rows.value }, signal),
   });
-  const shownQuery = () => (narrowed.value ? listQuery : overviewQuery);
+  const shownQuery = () => (ownRead.value ? listQuery : overviewQuery);
   const shown = computed(() => {
     const query = shownQuery();
     return { data: query.data.value, error: query.error.value, isLoading: query.isLoading.value };
@@ -60,23 +64,15 @@ export const useAttentionStore = defineStore("attention", () => {
     enabled: active,
     query: ({ signal }) => readAgentReviewRequests(["pending", "processing"], signal),
   });
-  const later = useCursorPages<AttentionEntry, AttentionPage>({
-    key: () => [...queryKeys.attention.list, filters.value],
-    firstPage: () => (shown.value.data?.outcome === "attention" ? shown.value.data : undefined),
-    loadPage: async (cursor, signal) => {
-      const page = await useApi().client.getAttention({ ...filters.value, cursor, limit: BATCH }, signal);
-      if (page.outcome === "attention") return page;
-      if (page.outcome === "invalid_cursor" && page.reason === "data_changed") {
-        // The new first page takes over from this request; the message is for one that could not be read.
-        await shownQuery().refetch();
-        await nextTick();
-      }
-      return { message: t(page.outcome === "skipped" ? "attention.scopeSkipped" : "attention.loadFailed") };
-    },
-    failureMessage: () => t("attention.loadFailed"),
+  /** The last answer of this list and how many rows it was asked for: it stays on screen while more are read. */
+  const held = shallowRef<{ page: AttentionPage; rows: number }>();
+  const result = computed<AttentionPage | null>(() => {
+    const { data } = shown.value;
+    if (!data) return held.value?.page ?? null;
+    return data.outcome === "attention" ? data : null;
   });
-  /** The first page shown: the one the pages after it were read from. */
-  const result = computed(() => later.first.value ?? null);
+  /** More rows were asked for than the answer on screen was. */
+  const wantsMore = computed(() => held.value !== undefined && rows.value > held.value.rows);
   /** When the newest open Agent review request that carries decisions was made, per project. */
   const openDecisionRequestAt = computed(() => {
     const requestedAt = new Map<string, string>();
@@ -89,34 +85,29 @@ export const useAttentionStore = defineStore("attention", () => {
     return requestedAt;
   });
   /** The rows shown: a reminder, or a group of them. */
-  const entries = later.items;
+  const entries = computed(() => result.value?.items ?? []);
   const shownCount = computed(() => remindersIn(entries.value));
-  /** A kind any page read could not read is missing from the list, however complete the first page found it. */
-  const groups = computed(() => {
-    const failed = new Set(
-      later.pages.value.flatMap((page) =>
-        page.groups.flatMap((group) => (group.state === "failed" ? [group.kind] : [])),
-      ),
-    );
-    return (result.value?.groups ?? []).map((group) =>
-      failed.has(group.kind) ? { ...group, state: "failed" as const } : group,
-    );
-  });
-  const loaded = computed(() => shown.value.data !== undefined);
+  /** Of those, the ones the list starts with. */
+  const firstCount = computed(() => remindersIn(entries.value.slice(0, BATCH)));
+  const groups = computed(() => result.value?.groups ?? []);
+  const loaded = computed(() => shown.value.data !== undefined || held.value !== undefined);
   const loading = computed(() => shown.value.isLoading);
-  const error = computed(() => (shown.value.error ? errorMessage(shown.value.error, t("attention.loadFailed")) : ""));
+  const failure = computed(() => (shown.value.error ? errorMessage(shown.value.error, t("attention.loadFailed")) : ""));
+  const error = computed(() => (wantsMore.value ? "" : failure.value));
+  const moreError = computed(() => (wantsMore.value ? failure.value : ""));
+  const loadingMore = computed(() => wantsMore.value && (loading.value || !failure.value));
+  const hasMore = computed(
+    () => Boolean(nextCursorOf(result.value?.completeness)) && (held.value?.rows ?? BATCH) < ATTENTION_ROW_LIMIT,
+  );
   const skipped = computed(() => shown.value.data?.outcome === "skipped");
   const hasIncomplete = computed(
     () => Boolean(error.value) || groups.value.some((group) => group.state !== "complete"),
   );
 
-  /** How many the list on screen has in all, as its first page counted them. */
+  /** How many the list on screen has in all, as the server counted them. */
   const listTotal = computed(() =>
     view.value === "suppressed" ? (result.value?.suppressedCount ?? 0) : (result.value?.total ?? 0),
   );
-
-  /** What the server examined held none of the list, so there is more to read before anything can be said of it. */
-  const readingOn = computed(() => listTotal.value > 0 && later.checkedNothing.value && !later.error.value);
 
   function placePreference(preference: AttentionPreference, input: UpdateAttentionPreference): void {
     const placed = (item: AttentionItem): AttentionItem =>
@@ -149,13 +140,11 @@ export const useAttentionStore = defineStore("attention", () => {
       // A read for the announcement holds the answer already. Without one it is placed before the invalidation, never
       // after: what is put in the cache counts as freshly read, and would not be read again.
       if (!(await announcedRead?.())) {
-        // A changed first page is read on from, so later pages take the answer from the read below.
-        if (later.pages.value.length === 0) placePreference(preference, input);
+        placePreference(preference, input);
         await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
       }
       // The next choice is made against the list read back.
       await nextTick();
-      await later.settled();
     },
   });
   const saving = computed(() => preferenceMutation.isLoading.value);
@@ -186,10 +175,21 @@ export const useAttentionStore = defineStore("attention", () => {
     } while (cursor);
     return false;
   }
+  /** Reads the list again with one batch more, or asks again for the rows that could not be read. */
+  async function loadMore(): Promise<void> {
+    if (loadingMore.value || !hasMore.value) return;
+    if (moreError.value) {
+      await listQuery.refetch();
+      return;
+    }
+    rows.value = Math.min(rows.value + BATCH, ATTENTION_ROW_LIMIT);
+    await nextTick();
+    await listQuery.refresh();
+  }
   function setActive(value: boolean): void {
     active.value = value;
     // Read for the sidebar already, so showing the page asks again only for an answer that has grown old.
-    if (value && overviewWanted.value && !narrowed.value) void overviewQuery.refresh();
+    if (value && overviewWanted.value && !ownRead.value) void overviewQuery.refresh();
   }
   /** Asks for the sidebar count, which every page shows. */
   async function loadOverview(): Promise<void> {
@@ -198,14 +198,24 @@ export const useAttentionStore = defineStore("attention", () => {
   }
   /** Reads the sidebar count too: this is the only retry on the page. Each query keeps its error for the view. */
   async function reload(): Promise<void> {
-    await Promise.allSettled([overviewQuery.refetch(true), ...(narrowed.value ? [listQuery.refetch(true)] : [])]);
+    await Promise.allSettled([overviewQuery.refetch(true), ...(ownRead.value ? [listQuery.refetch(true)] : [])]);
   }
 
+  // A later flush would leave the rows of the filter before for whoever sets one and reads the list in the same tick.
   watch(
-    () => active.value && readingOn.value && !later.loading.value,
-    (idle) => {
-      if (idle) void later.loadMore();
+    filters,
+    () => {
+      rows.value = BATCH;
+      held.value = undefined;
     },
+    { flush: "sync" },
+  );
+  watch(
+    () => shown.value.data,
+    (data) => {
+      if (data) held.value = data.outcome === "attention" ? { page: data, rows: rows.value } : undefined;
+    },
+    { immediate: true, flush: "sync" },
   );
 
   return {
@@ -218,6 +228,7 @@ export const useAttentionStore = defineStore("attention", () => {
     result,
     entries,
     shownCount,
+    firstCount,
     listTotal,
     groups,
     loaded,
@@ -225,11 +236,10 @@ export const useAttentionStore = defineStore("attention", () => {
     error,
     skipped,
     hasIncomplete,
-    hasMore: later.hasMore,
-    loadingMore: later.loading,
-    moreError: later.error,
-    readingOn,
-    loadMore: later.loadMore,
+    hasMore,
+    loadingMore,
+    moreError,
+    loadMore,
     openDecisionRequestAt,
     overview: overviewQuery.data,
     overviewError: overviewQuery.error,

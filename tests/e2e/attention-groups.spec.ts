@@ -224,7 +224,7 @@ for (const { change, act, count } of [
     count: { below: 3, above: 2 },
   },
 ]) {
-  test(`loading more after ${change} reads the list again and shows each row once @cross-browser`, async ({
+  test(`loading more after ${change} reads the longer list and shows each row once @cross-browser`, async ({
     page,
     request,
   }) => {
@@ -232,15 +232,11 @@ for (const { change, act, count } of [
     for (let i = 0; i < 3; i += 1) await finalize(request, below, { decisions: 1 });
     const above = await orchard(request, "Above");
     for (let i = 0; i < 3; i += 1) await finalize(request, above, { decisions: 1 });
-    // One row to a page, and no change event: only the refused cursor can say that the list moved.
+    // One row at a time, and no change event: only the longer list itself can say that something moved.
     await page.route("**/api/events", (route) => route.abort());
     await page.route("**/api/attention?*", (route) =>
-      route.continue({ url: route.request().url().replace("limit=50", "limit=1") }),
+      route.continue({ url: route.request().url().replace("rows=50", "rows=1").replace("rows=100", "rows=2") }),
     );
-    const refused: string[] = [];
-    page.on("response", (response) => {
-      if (response.url().includes("cursor=")) void response.text().then((body) => refused.push(body));
-    });
     const box = await open(page, { kind: "decision" });
     await expect(rows(box)).toHaveCount(1);
     await expect(rows(box)).toContainText(groupTitle(3));
@@ -254,7 +250,6 @@ for (const { change, act, count } of [
       [above, count.above],
     ] as const)
       await expect(groupOf(box, project, members)).toHaveCount(1);
-    expect(refused[0]).toContain("data_changed");
     await expect(box.getByRole("alert")).toHaveCount(0);
   });
 }
