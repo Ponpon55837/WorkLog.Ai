@@ -54,7 +54,7 @@ function runExpectation(driver, entry) {
   const query = { project, path, mode, maxRows: MAX_ROWS };
   const wrongTruth = checkTruth(truthOf(driver.facts(), query), entry.expect);
   const { problems, unsupported } = checkList(driver, query);
-  const follows = earlier && !unsupported && driver.name !== "product at bfda28ba";
+  const follows = earlier && !unsupported && driver.name !== "product as built";
   return {
     unsupported,
     problems: [...wrongTruth, ...problems, ...(follows ? checkEarlier(driver, query, earlier) : [])],
