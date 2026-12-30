@@ -36,7 +36,7 @@ const correction = computed(() => eventCorrection(props.event.details));
 
 <style scoped>
 .event-correction summary {
-  color: var(--accent-fg);
+  color: var(--accent);
   cursor: pointer;
 }
 
