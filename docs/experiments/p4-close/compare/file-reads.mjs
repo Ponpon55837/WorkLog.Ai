@@ -50,7 +50,12 @@ function reviewer(side, root) {
   const pages = async (path, cursor) => {
     const items = [];
     for (let next = cursor, first = true; first || next; first = false) {
-      const value = await call(HISTORY, { projectRoot: root, paths: [path], limit: 10, ...(next ? { cursor: next } : {}) });
+      const value = await call(HISTORY, {
+        projectRoot: root,
+        paths: [path],
+        limit: 10,
+        ...(next ? { cursor: next } : {}),
+      });
       // 1.7 answers every page as the file's entry; now a page after the first is that path's Sessions alone.
       const file = value.files?.[0] ?? { recent: value };
       items.push(...(file.recent.items ?? file.recent));
@@ -84,7 +89,7 @@ async function byTheName({ side, root, path, cut }) {
 async function byTheHint({ side, root, path }) {
   const { spent, pages } = reviewer(side, root);
   const found = [];
-  for (let next = { path }; next; ) {
+  for (let next = { path }; next;) {
     const items = await pages(next.path, next.cursor);
     found.push(...items.map((item) => item.id));
     const hint = items.find((item) => item.renamedFrom && !item.renamedFrom.uncertain)?.renamedFrom;
@@ -119,7 +124,16 @@ export async function renamedFiles() {
   const rows = [];
   for (const { group, files } of made) {
     for (const [reader, read] of Object.entries(readers)) {
-      const row = { oldName: group, reader, files: files.length, earlier: 0, found: 0, wrong: 0, extraCalls: 0, characters: 0 };
+      const row = {
+        oldName: group,
+        reader,
+        files: files.length,
+        earlier: 0,
+        found: 0,
+        wrong: 0,
+        extraCalls: 0,
+        characters: 0,
+      };
       for (const { path, earlier, own, another } of files) {
         const { found, calls, characters } = await read(path);
         const seen = new Set(found);
@@ -141,7 +155,10 @@ export async function oneSpelling() {
   const [sessions, ofTheFile] = [5_000, 2_000];
   const { root, sides } = await bothOn((work) => {
     for (let index = 0; index < sessions; index += 1)
-      work([`src/part-${index % 40}/file-${index % 400}.ts`, ...(index * ofTheFile % sessions < ofTheFile ? ["src/Busy.ts"] : [])]);
+      work([
+        `src/part-${index % 40}/file-${index % 400}.ts`,
+        ...((index * ofTheFile) % sessions < ofTheFile ? ["src/Busy.ts"] : []),
+      ]);
   });
   const [old, now] = sides;
   const read = (side, path, more) => () => side.call(HISTORY, { projectRoot: root, paths: [path], ...more });

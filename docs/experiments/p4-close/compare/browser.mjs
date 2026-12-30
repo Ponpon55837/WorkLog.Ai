@@ -20,7 +20,9 @@ export async function closeBrowser() {
 export async function person(side) {
   const words = JSON.parse(readFileSync(join(side.root, "apps/web/src/i18n/locales/zh-TW.json"), "utf8"));
   const base = await side.listen();
-  const context = await (await openBrowser()).newContext({
+  const context = await (
+    await openBrowser()
+  ).newContext({
     baseURL: base,
     locale: "zh-TW",
     timezoneId: "UTC",

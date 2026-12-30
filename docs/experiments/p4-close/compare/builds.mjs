@@ -113,6 +113,9 @@ export async function interleaved(readings, { rounds = 60, warm = 10 } = {}) {
   }
   const show = (ms) => Math.round(ms * 100) / 100;
   return Object.fromEntries(
-    names.map((name) => [name, { medianMs: show(quantile(times[name], 0.5)), p90Ms: show(quantile(times[name], 0.9)) }]),
+    names.map((name) => [
+      name,
+      { medianMs: show(quantile(times[name], 0.5)), p90Ms: show(quantile(times[name], 0.9)) },
+    ]),
   );
 }

@@ -55,15 +55,19 @@ async function lastChange(side, target, page) {
   // 1.7.0 has no cursor: reading on is asking again for twice as many.
   const readOn =
     side.version === "now"
-      ? ({ changes }) => changes.completeness.nextCursor && { view: "changes", ...page, cursor: changes.completeness.nextCursor }
+      ? ({ changes }) =>
+          changes.completeness.nextCursor && { view: "changes", ...page, cursor: changes.completeness.nextCursor }
       : ({ history }, { limit }) => limit && history.length === limit && { limit: 2 * limit };
-  for (let input = side.version === "now" ? { view: "changes", ...page } : page; input; ) {
+  for (let input = side.version === "now" ? { view: "changes", ...page } : page; input;) {
     const value = await read(input);
     const event = (value.changes?.items ?? value.history).find(says);
     if (event) {
       const { action, changedFields, before, after } = event;
       const pick = (of) => Object.fromEntries(changedFields.filter((f) => !ONLY_TIMES.has(f)).map((f) => [f, of[f]]));
-      return { ...spent, answer: action === "created" ? { action } : { action, before: pick(before), after: pick(after) } };
+      return {
+        ...spent,
+        answer: action === "created" ? { action } : { action, before: pick(before), after: pick(after) },
+      };
     }
     input = readOn(value, input);
   }
@@ -105,8 +109,13 @@ export async function knowledgeReads() {
       const right = ask === currentRule ? [...expected.now, ["src/**"]] : expected.last;
       for (const [page, limit] of Object.entries(PAGES)) {
         const [before, after] = await Promise.all(sides.map((side) => ask(side, targets[name], limit)));
-        const show = ({ calls, characters, answer }) => ({ calls, characters, right: isDeepStrictEqual(answer, right) });
-        const verdict = after.characters < before.characters ? "better" : after.characters > before.characters ? "worse" : "same";
+        const show = ({ calls, characters, answer }) => ({
+          calls,
+          characters,
+          right: isDeepStrictEqual(answer, right),
+        });
+        const verdict =
+          after.characters < before.characters ? "better" : after.characters > before.characters ? "worse" : "same";
         rows.push({ case: name, question, page, "1.7.0": show(before), now: show(after), verdict });
       }
     }

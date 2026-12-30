@@ -15,7 +15,14 @@ import { weekReview } from "./compare/week-review.mjs";
 import { voidDialog } from "./compare/void-dialog.mjs";
 import { oneSpelling, renamedFiles } from "./compare/file-reads.mjs";
 
-const COMPARISONS = { 526: knowledgeReads, 571: voidDialog, 572: renamedFiles, 579: weekReview, 582: pageSearch, 592: oneSpelling };
+const COMPARISONS = {
+  526: knowledgeReads,
+  571: voidDialog,
+  572: renamedFiles,
+  579: weekReview,
+  582: pageSearch,
+  592: oneSpelling,
+};
 const args = process.argv.slice(2);
 const only = args.find((arg) => !arg.startsWith("--"));
 const out = args.find((arg) => arg.startsWith("--out="))?.slice("--out=".length);

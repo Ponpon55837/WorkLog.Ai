@@ -63,7 +63,8 @@ async function byThePalette(user, { term }) {
   await user.type(term);
   const row = palette.getByRole("option", { name: new RegExp(`Fictional page \\d+ › ${FOUND}`) });
   await row.waitFor();
-  if ((await row.getAttribute("aria-selected")) !== "true") throw new Error(`${term}: its section is not the first result`);
+  if ((await row.getAttribute("aria-selected")) !== "true")
+    throw new Error(`${term}: its section is not the first result`);
   await user.press("Enter");
   await page.getByRole("heading", { name: FOUND }).and(page.locator(":focus")).waitFor();
 }
@@ -93,9 +94,11 @@ function seed(store, root) {
   for (let number = PAGES; number >= 1; number -= 1) {
     const slug = `page-${number}`;
     const title = `Fictional page ${String(number).padStart(2, "0")}`;
-    const words = LOOKUPS.filter(({ page }) => page === number).map(({ term }) => `\n- Check the ${term} before winter.`);
+    const words = LOOKUPS.filter(({ page }) => page === number).map(
+      ({ term }) => `\n- Check the ${term} before winter.`,
+    );
     store.requestKnowledgePageUpdate({ projectRoot: root, slug, title, question: "What is where?" });
-    for (const start = Date.now(); Date.now() === start; );
+    for (const start = Date.now(); Date.now() === start;);
     const { reviewToken } = store.getKnowledgePageContext({ projectRoot: root, slug });
     const saved = store.saveKnowledgePage({
       projectRoot: root,
@@ -124,7 +127,13 @@ function fill(store, root) {
       completedAt: new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString(),
       changedFiles: [`src/berth-${index % 97}.ts`],
       verification: { status: "passed" },
-      workSummary: { outcomes: [`Berth ${index % 97} done.`], scope: [], decisions: [], verification: [], nextSteps: [] },
+      workSummary: {
+        outcomes: [`Berth ${index % 97} done.`],
+        scope: [],
+        decisions: [],
+        verification: [],
+        nextSteps: [],
+      },
     });
   for (let index = 0; index < 1_000; index += 1)
     store.recordKnowledge({

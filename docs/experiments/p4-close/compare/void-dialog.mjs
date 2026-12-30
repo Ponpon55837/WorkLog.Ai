@@ -51,7 +51,7 @@ export async function voidDialog() {
   };
   const page = (title, slug, source, headings) => {
     old.store.requestKnowledgePageUpdate({ projectRoot: root, slug, title, question: "What is where?" });
-    for (const start = Date.now(); Date.now() === start; );
+    for (const start = Date.now(); Date.now() === start;);
     const { reviewToken } = old.store.getKnowledgePageContext({ projectRoot: root, slug });
     const saved = old.store.saveKnowledgePage({
       projectRoot: root,
@@ -79,12 +79,12 @@ export async function voidDialog() {
     await user.goto(`/sessions?session=${a}`);
     const { page: tab, word } = user;
     const item = tab.getByRole(version === "now" ? "menuitem" : "button", { name: word("session.voidSession") });
-    if (version === "now") await user.click(tab.getByRole("button", { name: word("session.moreActions") }), "more actions");
+    if (version === "now")
+      await user.click(tab.getByRole("button", { name: word("session.moreActions") }), "more actions");
     await user.click(item, "void Session");
     const dialog = tab.getByRole("dialog", { name: word("session.voidSession") });
     await dialog.waitFor();
-    if (version === "now")
-      await user.click(dialog.getByText(word("session.voidImpactShowList")), "show what cites it");
+    if (version === "now") await user.click(dialog.getByText(word("session.voidImpactShowList")), "show what cites it");
     await tab.waitForLoadState("networkidle");
     const text = await dialog.innerText();
     const named = (title) => text.includes(title);

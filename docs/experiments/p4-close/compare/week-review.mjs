@@ -42,7 +42,10 @@ async function byTheReport(user) {
 }
 
 async function byTheOldReport(user) {
-  await user.click(user.page.getByRole("link", { name: user.word("dashboard.thisWeekSReport") }).first(), "this week's report");
+  await user.click(
+    user.page.getByRole("link", { name: user.word("dashboard.thisWeekSReport") }).first(),
+    "this week's report",
+  );
   await user.click(riskTab(user), "risks");
   const rows = user.page.getByRole("list", { name: user.word("reports.reportRisksList") }).getByRole("listitem");
   await rows.first().waitFor();
