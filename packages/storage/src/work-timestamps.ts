@@ -1,3 +1,5 @@
+import type { FinalizeTimeWarningCode } from "@work-intelligence/core";
+
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const CORRECT_IN_PLACE = " Fix a wrong time with work_update_session_metadata; never void and recreate the Session.";
@@ -6,7 +8,7 @@ export const BACKFILL_WARNING_HOURS = 24;
 export const LONG_SEGMENT_WARNING_DAYS = 7;
 
 /** A warning about a time as what it says: its code and the two instants (ms) its sentence is made from. */
-export type TimeWarning = readonly [code: keyof typeof SENTENCES, earlier: number, later: number];
+export type TimeWarning = readonly [code: FinalizeTimeWarningCode, earlier: number, later: number];
 
 const iso = (instant: number): string => new Date(instant).toISOString();
 
@@ -17,7 +19,7 @@ const SENTENCES = {
     `startedAt ${iso(startedAt)} is ${((completedAt - startedAt) / DAY_MS).toFixed(1)} days before completedAt; use the first message of this segment, not of the whole conversation.${CORRECT_IN_PLACE}`,
   started_after_completed: (completedAt: number, startedAt: number) =>
     `startedAt ${iso(startedAt)} is after completedAt ${iso(completedAt)} and was not applied.${CORRECT_IN_PLACE}`,
-} as const;
+} as const satisfies Record<FinalizeTimeWarningCode, (earlier: number, later: number) => string>;
 
 export function timeWarningText([code, earlier, later]: TimeWarning): string {
   return SENTENCES[code](earlier, later);

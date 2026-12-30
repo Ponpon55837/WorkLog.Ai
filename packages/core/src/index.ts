@@ -2695,6 +2695,8 @@ export interface FinalizedSessionResult {
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
   timestampWarnings?: string[];
+  /** The code of each sentence of `timestampWarnings`, in its order. */
+  timestampWarningCodes?: FinalizeTimeWarningCode[];
   knowledgePagesAcknowledged?: string[];
   knowledgePageMaintenanceHint?: string;
   resolvedOutstandingItemIds?: string[];
@@ -3209,6 +3211,8 @@ export type HandoffImportBatchResult = HandoffImportResult | SkippedResult;
 /** What a metadata update warns of in a time: the first two were not applied, a long segment is stored as sent. */
 export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_after_completed", "long_segment"] as const;
 export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
+/** What a finalize warns of in a time: only a start after the completion was not applied. */
+export type FinalizeTimeWarningCode = "completed_long_ago" | "started_after_completed" | "long_segment";
 
 /** Why a Knowledge id was not recorded as sent, or what recording it replaced; the code says which of the two lists holds it (`in_both_lists`: applied). */
 export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [

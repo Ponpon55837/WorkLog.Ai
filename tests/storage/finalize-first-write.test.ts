@@ -33,6 +33,7 @@ const FIRST_WRITE = [
   "referenceWarnings",
   "knowledgeFeedback",
   "timestampWarnings",
+  "timestampWarningCodes",
   "privateTagWarnings",
   "knowledgePagesAcknowledged",
   "resolvedOutstandingItemIds",
@@ -232,6 +233,7 @@ describe("a finalize sent again after its record was changed", () => {
     const input = request(owner, { startedAt: "2999-01-01T00:00:00.000Z" });
     const first = send(here.store, input);
     expect(first.timestampWarnings).toEqual([expect.stringContaining("was not applied")]);
+    expect(first.timestampWarningCodes).toEqual(["started_after_completed"]);
     expect(first.startedAtSource).toBeUndefined();
     here.store.updateSessionMetadata({ sessionId: first.session.id, startedAt: at(19) } as never);
     const again = expectSaidAgain(here, input, first);
@@ -243,12 +245,16 @@ describe("a finalize sent again after its record was changed", () => {
     const input = request(owner, { startedAt: at(1), completedAt: at(20) });
     const first = send(here.store, input);
     expect(first.timestampWarnings).toHaveLength(2);
+    expect(first.timestampWarningCodes).toEqual(["completed_long_ago", "long_segment"]);
     expectSaidAgain(here, input, first);
     here.store.updateSessionMetadata({ sessionId: first.session.id, startedAt: at(19) } as never);
-    expectSaidAgain(here, input, first, { timestampWarnings: [first.timestampWarnings![0]!] });
+    expectSaidAgain(here, input, first, {
+      timestampWarnings: [first.timestampWarnings![0]!],
+      timestampWarningCodes: ["completed_long_ago"],
+    });
     // The warning about the completion is of the instant that was sent: another completion, and it is not said.
     here.store.updateSessionMetadata({ sessionId: first.session.id, completedAt: at(21) } as never);
-    expectSaidAgain(here, input, first, { timestampWarnings: undefined });
+    expectSaidAgain(here, input, first, { timestampWarnings: undefined, timestampWarningCodes: undefined });
   });
 
   it("still says what was masked and which tag was left open, once the text was replaced", () => {
