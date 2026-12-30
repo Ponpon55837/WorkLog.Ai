@@ -111,6 +111,11 @@ export class SameWords {
   /** The rows that stay for an answer: each counts it as a change made here. */
   private readonly chosen = new Map<string, ImportSide>();
   private readonly makers = new Map<string, SessionDecisionRecord["origin"]>();
+  /** The Sessions nobody has settled the makers of, and their decisions whose copies name another one. */
+  private readonly openMakers: Readonly<Record<string, Set<string>>> = {
+    sessions: new Set<string>(),
+    session_decisions: new Set<string>(),
+  };
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -201,6 +206,15 @@ export class SameWords {
     return origin === row.origin && status === row.review_status ? row : { ...row, origin, review_status: status };
   }
 
+  /**
+   * A Session and those of its decisions whose copies name another maker are taken and counted together: none of them
+   * is, while a maker is open. A side of the Session settles it, by an answer or by its order; where the Session is no
+   * question and has no order, the decisions do, each by an answer or by an order of its own.
+   */
+  public isOpen(table: string, id: string): boolean {
+    return this.openMakers[table]?.has(id) ?? false;
+  }
+
   /** The decisions here that another maker is written on. */
   public remade(): ProjectDataRow[] {
     return [...this.here.session_decisions.values()].flat().flatMap((row) => {
@@ -227,6 +241,22 @@ export class SameWords {
     const byOrder = !asked && ["update", "skip"].includes(disposition);
     const [side, other] = byOrder ? this.winnersOf(id) : [winner];
     if (side && !other) for (const left of decisions(side)) settle(idOf(left), left);
+    const theirs = new Map(decisions("file").map((decision) => [idOf(decision), decision]));
+    const apart = decisions("local").filter((mine) => (theirs.get(idOf(mine)) ?? mine).origin !== mine.origin);
+    const sessionStays = !["update", "skip", "keep"].includes(disposition);
+    // Alike, with no order told: the Session is no question, and each decision settles its own maker.
+    const alone = other !== undefined && apart.some((mine) => !this.isSettledAlone(mine, theirs.get(idOf(mine))!));
+    if (!sessionStays && !alone) return;
+    this.openMakers.sessions!.add(id);
+    for (const mine of apart) this.openMakers.session_decisions!.add(idOf(mine));
+  }
+
+  /** Whether an answer or the order of a decision's own two copies tells which of them stays. */
+  private isSettledAlone(here: ProjectDataRow, file: ProjectDataRow): boolean {
+    const side = this.rules.sides.get(differenceKey("session_decisions", idOf(here)));
+    if (side) return side !== "undecided";
+    const standing = standingOf(String(file.vv), String(here.vv));
+    return standing === "older" || (standing === "newer" && this.rules.takesNewer("session_decisions", file));
   }
 
   private settlePair(pair: Pair, { disposition, asked, taken }: PlannedSession, winner: ImportSide): void {

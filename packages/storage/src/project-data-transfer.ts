@@ -102,6 +102,7 @@ import {
   staysReadable,
   uncomparedColumns,
   verdictOf,
+  choicesOf,
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
@@ -1656,6 +1657,12 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
+/** Whether a row that stays holds all that the file's copy says, a link's maker and the choices of a row included. */
+function saysSame(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
+  if (table === "session_links") return sameLink(linkRowOf(here), linkRowOf(row));
+  return !isVersionedTable(table) || choicesOf(table, here) === choicesOf(table, row);
+}
+
 /** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
 function countsChoice(
   table: ProjectDataTable,
@@ -2187,9 +2194,19 @@ class ImportPlanner {
     if (!this.isSettled(table, planned) || !here || !hasVersion(here) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items")
       this.settleChosenItem(disposition === "update" ? row : here, disposition);
-    const version = this.mergedVersion(table, { here, row, taken });
+    const version = this.mergedVersion(table, { here, row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
+  }
+
+  /** Settles what the Sessions list, now that they are planned; one left open counts nothing of the file's. */
+  private settleLists(): void {
+    this.sameWords.settle(this.rows.sessions);
+    for (const { row, disposition } of this.rows.sessions) {
+      if (!this.sameWords.isOpen("sessions", String(row.id))) continue;
+      this.joinedVersions.sessions.delete(String(row.id));
+      if (disposition === "update") row.vv = this.stored("sessions", row)!.vv!;
+    }
   }
 
   private isSettled(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): boolean {
@@ -2199,9 +2216,16 @@ class ImportPlanner {
 
   private mergedVersion(
     table: ProjectDataTable,
-    { here, row, taken }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken">,
+    {
+      here,
+      row,
+      taken,
+      disposition,
+    }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition">,
   ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
+    const leftOut = disposition === "skip" && !answered && !saysSame(table, here, row);
+    if (leftOut || this.sameWords.isOpen(table, String(row.id))) return here.vv;
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };
     return taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
@@ -2355,7 +2379,7 @@ class ImportPlanner {
     for (const row of table === "knowledge" ? orderKnowledgeRows(fileRows) : fileRows) {
       this.planRow(this.entryOf(table, row));
     }
-    if (table === "sessions") this.sameWords.settle(this.rows.sessions);
+    if (table === "sessions") this.settleLists();
     for (const { id, vv } of this.sameWords.chosenHere(table)) {
       this.joinedVersions[table].set(String(id), this.countedHere(vv));
     }
@@ -2544,7 +2568,9 @@ class ImportPlanner {
       addPlan: (rowTable, plannedRow, disposition, reason, category) => {
         // Alike after the above, yet one side of what was compared is not what is stored or what was sent.
         const unwritten = changed ? "update" : overruled === false ? "keep" : "skip";
-        plan(rowTable, plannedRow, disposition === "skip" ? unwritten : disposition, reason, category);
+        const settled = disposition === "skip" ? unwritten : disposition;
+        const waits = settled === "update" && this.sameWords.isOpen(table, id);
+        plan(rowTable, plannedRow, waits ? "undecided" : settled, reason, category);
       },
       onConventionWithdrawn: (itemId, projectId) => {
         this.conventionsWithdrawn.push(itemId);
@@ -2562,14 +2588,17 @@ class ImportPlanner {
       asks: table === "sessions" && this.sameWords.asks(id),
       taken: this.diagramSets.taken.has(id) ? "file" : this.sameWords.chosenOf(table, id),
       mergeRequest: this.mergeRequest,
-      ask: (origin) => this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin),
+      ask: (origin) => {
+        return this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin);
+      },
     });
   }
 
   private ask({ table, row, projectId }: FileEntry, local: ProjectDataRow, origin: ImportDifferenceOrigin): RowSide {
     if (!isVersionedTable(table)) throw new Error(`${table} has no differences.`);
     const id = String(row.id);
-    const side = this.sides.get(differenceKey(table, id)) ?? "undecided";
+    const given = this.sides.get(differenceKey(table, id)) ?? "undecided";
+    const side = this.sameWords.isOpen(table, id) ? "undecided" : given;
     const newer = newerSide(table, local, row);
     this.differences.set(differenceKey(table, String(local.id)), {
       projectId,

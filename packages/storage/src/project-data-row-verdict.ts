@@ -67,6 +67,10 @@ export function sameChoices(table: VersionedTable, here: ProjectDataRow, file: P
   return columnsOf(table, CHOICE).every((column) => !here[column] || !file[column] || here[column] === file[column]);
 }
 
+/** What a row chose, as one text. */
+export const choicesOf = (table: VersionedTable, row: ProjectDataRow): string =>
+  JSON.stringify(columnsOf(table, CHOICE).map((column) => row[column] ?? null));
+
 const later = (left: unknown, right: unknown): boolean =>
   typeof right === "string" && (typeof left !== "string" || Date.parse(right) > Date.parse(left));
 

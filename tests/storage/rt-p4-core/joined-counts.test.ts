@@ -10,9 +10,6 @@ afterAll(cleanup, 300_000);
 const seeds = Number(process.env.RT_SEEDS ?? 25);
 const from = Number(process.env.RT_FROM ?? 1);
 const steps = Number(process.env.RT_STEPS ?? 20);
-/** What `makers.test.ts` holds by its shortest histories, until it is mended. */
-const KNOWN =
-  /^(session_decisions joined .*: apart in ([\w,]+,)?origin.*, still in ([\w,]+,)?origin|a decision |the Session )/;
 
 type Edit = (pc: Pc, k: number) => unknown;
 const idIn = (pc: Pc, table: string, where = "1") =>
@@ -99,7 +96,7 @@ describe("an import adds counts to a row only where it knows what they stand for
       if (process.env.RT_LOG)
         console.log([...kinds].map(([kind, { n, shortest }]) => `${kind} ×${n}\n    ${shortest}`).join("\n"));
       expect(changed).toBeGreaterThan(0);
-      expect([...kinds].filter(([kind]) => !KNOWN.test(kind))).toEqual([]);
+      expect([...kinds]).toEqual([]);
     },
     3_000_000,
   );

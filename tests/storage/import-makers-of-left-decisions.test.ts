@@ -1,6 +1,7 @@
 // Who made a decision is its Session's to say, of the ones it lists and of the ones that left its list alike: once a
 // side of the Session is taken, no decision of it asks for its maker by itself.
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { standingOf } from "../../packages/core/src/index.js";
 import { importAnswered } from "./rt-p4-core/chosen.js";
 import { both, inBothOrders, listing } from "./rt-p4-core/ids.js";
 import { cleanup, fileOf, first, twin, type Pc } from "./rt-p4-core/world.js";
@@ -149,4 +150,132 @@ describe("the maker of a decision that left the list of its Session", () => {
       for (const pc of pcs) expect(said(pc, DRY)).toEqual([`${USER} rejected left`]);
     },
   );
+});
+
+/** What an import that took nothing leaves uncounted, so the other computer is asked where both then changed it. */
+describe("a file that was looked at and not taken", () => {
+  const titled = (pc: Pc, title: string) => void pc.store.updateSessionTitle({ sessionId: sessionOf(pc), title });
+  const asUser = [`${USER} rejected left`];
+  const open = (to: Pc, from: Pc) =>
+    importAnswered(to, fileOf(from), "newer-wins", () => "undecided").rows.map(({ table }) => table);
+
+  describe.each(["merge", "newer-wins"] as const)("with %s", (strategy) => {
+    it.each(["A", "B"] as const)("writes nothing the second time, and then asks the other one: %s looks", (looks) => {
+      const [a, b] = rejectedByBoth();
+      titled(a, "Title 1");
+      const [to, from] = looks === "A" ? [a, b] : [b, a];
+      const file = fileOf(from);
+      importAnswered(to, file, strategy, () => "undecided");
+      const held = whole(to);
+      importAnswered(to, file, strategy, () => "undecided");
+      expect(whole(to)).toBe(held);
+      titled(a, "Title 0");
+      list(a);
+      const side = looks === "A" ? "local" : "file";
+      expect(take(from, fileOf(to), side)).toEqual(["session_decisions"]);
+      expect(said(from, DRY)).toEqual(asUser);
+    });
+  });
+
+  it("is not counted where who made a decision was the question left open", () => {
+    const [a, b] = rejectedByBoth();
+    list(a);
+    expect(open(a, b)).toEqual(["session_decisions"]);
+    expect([take(b, fileOf(a), "local"), said(b, DRY)]).toEqual([["session_decisions"], asUser]);
+  });
+
+  it("is not counted where the review was answered and the Session left open", () => {
+    const [a, b] = rejectedByBoth();
+    titled(a, "Title 1");
+    review(a, DRY, "confirmed");
+    const { rows } = importAnswered(a, fileOf(b), "newer-wins", ({ table }) =>
+      table === "sessions" ? "undecided" : "local",
+    );
+    expect(rows.map(({ table }) => table)).toEqual(["sessions", "session_decisions"]);
+    titled(a, "Title 0");
+    list(a);
+    expect([take(b, fileOf(a), "local"), said(b, DRY)]).toEqual([["session_decisions"], asUser]);
+  });
+
+  it("is not counted where the decision here is the older one and the Session was left open", () => {
+    const a = first("A");
+    review(a, DRY, "rejected");
+    const b = twin(a, "B");
+    list(b, { text: DRY, origin: USER });
+    list(b);
+    titled(a, "Title 1");
+    expect(open(a, b)).toEqual(["sessions"]);
+    review(a, DRY, "confirmed");
+    titled(a, "Title 0");
+    list(a);
+    expect([take(b, fileOf(a), "local"), said(b, DRY)]).toEqual([["session_decisions"], asUser]);
+  });
+
+  describe("that names another maker of two decisions", () => {
+    const OIL = "Oil the valve.";
+    const versions = (pc: Pc) =>
+      pc.db.prepare("SELECT id, vv FROM sessions UNION ALL SELECT id, vv FROM session_decisions ORDER BY id").all();
+    /** Both reject two decisions all share, and take them off; B wrote that the user made them. */
+    function twoRejected(): [Pc, Pc] {
+      const a = first("A");
+      list(a, { text: DRY, origin: AGENT }, { text: OIL, origin: AGENT });
+      const b = twin(a, "B");
+      for (const pc of [a, b]) for (const text of [DRY, OIL]) review(pc, text, "rejected");
+      list(b, { text: DRY, origin: USER }, { text: OIL, origin: USER });
+      return [a, b];
+    }
+    const makersOf = (pc: Pc) => [DRY, OIL].map((text) => rowsOf(pc, text)[0]!.origin);
+
+    it.each(["file", "local"] as const)("takes no answer for one of them alone, answered %s", (side) => {
+      const [a, b] = twoRejected();
+      for (const pc of [a, b]) list(pc);
+      const held = versions(a);
+      const file = fileOf(b);
+      const answer = (each: (place: number) => Side | "undecided") => {
+        const { rows, result } = importAnswered(a, file, "newer-wins", (_, place) => each(place));
+        return [rows.length, "taken" in result && result.taken];
+      };
+      expect(answer((place) => (place === 0 ? side : "undecided"))).toEqual([2, { file: 0, local: 0, undecided: 2 }]);
+      expect([versions(a), makersOf(a)]).toEqual([held, [AGENT, AGENT]]);
+      expect(answer(() => side)).toEqual([2, { file: 0, local: 0, undecided: 0, [side]: 2 }]);
+      expect(makersOf(a)).toEqual(side === "file" ? [USER, USER] : [AGENT, AGENT]);
+      expect(answer(() => side)[0]).toBe(0);
+    });
+
+    it("takes the newer Session, and leaves only the decision whose review is a question", () => {
+      const [a, b] = twoRejected();
+      review(a, DRY, "confirmed");
+      review(b, DRY, "rejected");
+      const mine = rowsOf(a, DRY)[0]!.id;
+      const version = (pc: Pc, table: string, id: string) =>
+        pc.db.prepare(`SELECT vv FROM ${table} WHERE id = ?`).get(id)!.vv;
+      expect(open(a, b)).toEqual(["session_decisions"]);
+      expect(version(a, "sessions", sessionOf(a))).toBe(version(b, "sessions", sessionOf(b)));
+      const [here, there] = [a, b].map((pc) => String(version(pc, "session_decisions", mine)));
+      expect(standingOf(there!, here!)).toBe("diverged");
+      expect(makersOf(a)).toEqual([USER, USER]);
+      expect(open(a, b)).toEqual(["session_decisions"]);
+    });
+  });
+
+  it("is not counted where a merge leaves out that a person confirmed a link", () => {
+    const a = first("A");
+    const [one, other] = a.db
+      .prepare("SELECT id FROM sessions ORDER BY id")
+      .all()
+      .map(({ id }) => String(id));
+    const link = (pc: Pc, linked: boolean) =>
+      void pc.store.linkSessions(
+        { sessionId: one!, relatedSessionId: other!, relation: "related", linked } as never,
+        "web",
+      );
+    link(a, true);
+    a.db.prepare("UPDATE session_links SET changed_at = NULL, source = 'agent'").run();
+    const b = twin(a, "B");
+    link(b, true);
+    importAnswered(a, fileOf(b), "merge", () => "undecided");
+    link(a, false);
+    expect(take(b, fileOf(a), "local")).toEqual(["session_links"]);
+    expect(b.db.prepare("SELECT removed_at FROM session_links").get()).toEqual({ removed_at: null });
+  });
 });

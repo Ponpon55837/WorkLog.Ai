@@ -210,8 +210,7 @@ function lookedAt(strategy: "newer-wins" | "merge"): [Pc, Pc] {
 }
 
 describe("a decision that both let go, after a file was looked at and no side was chosen", () => {
-  // No side was chosen, but the copy here counts what the file says, and then passes for the newer one.
-  it.fails.each([
+  it.each([
     ["only what is new was taken", "merge"],
     ["the question was left open", "newer-wins"],
   ] as const)("does not lose unasked that a person made it, where %s", (_, strategy) => {
@@ -228,7 +227,7 @@ describe("a Session and the decisions of it that another maker is told of on eac
   const counts = (pc: Pc) => [versionOf(pc), row(pc, "session_decisions", "text = 'Oil it.'")];
 
   // The Sessions are alike, so theirs would be counted, and one title later it would pass for the newer one.
-  it.fails("count nothing of the file's while the question of a decision is open", () => {
+  it("count nothing of the file's while the question of a decision is open", () => {
     const seen = inBothOrders(() => {
       const [a, b] = bothDropped("A");
       const held = counts(a);
@@ -276,7 +275,7 @@ describe("a Session and the decisions of it that another maker is told of on eac
   });
 
   // Only the review was answered, but its row then counts what the file says of the maker too.
-  it.fails.each(["file", "local"] as const)(
+  it.each(["file", "local"] as const)(
     "take no answer that was given to a decision alone while the Session is open, answered %s",
     (side) => {
       const seen = inBothOrders(() => {
