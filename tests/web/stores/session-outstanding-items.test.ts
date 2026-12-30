@@ -92,7 +92,7 @@ describe("Session mutations and outstanding items cache", () => {
   it("refreshes outstanding rows and total after editing nextSteps", async () => {
     const outstandingStore = useOutstandingItemsStore();
     outstandingStore.setListActive(true);
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(1));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
 
     const listRequestCount = harness.count("/api/outstanding-items");
     const sessionsStore = useSessionsStore();
@@ -104,39 +104,39 @@ describe("Session mutations and outstanding items cache", () => {
     });
 
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(2));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(2));
     expect(outstandingStore.items.map((item) => item.text)).toEqual(["Draft release notes", "Publish release notes"]);
   });
 
   it("reloads pending and terminal views when an item moves from pending to completed", async () => {
     const outstandingStore = useOutstandingItemsStore();
     outstandingStore.setListActive(true);
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(1));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
     expect(outstandingStore.items[0]?.status).toBe("pending");
 
     const listRequestCount = harness.count("/api/outstanding-items");
     await outstandingStore.batchUpdateStatusInChunks({ itemIds: ["item-1"], status: "completed" });
 
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(0));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(0));
     expect(outstandingStore.items).toEqual([]);
 
     outstandingStore.status = "completed";
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(1));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
     expect(outstandingStore.items[0]?.status).toBe("completed");
   });
 
   it("refreshes outstanding rows and total after voiding a Session", async () => {
     const outstandingStore = useOutstandingItemsStore();
     outstandingStore.setListActive(true);
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(1));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
 
     const listRequestCount = harness.count("/api/outstanding-items");
     const sessionsStore = useSessionsStore();
     await sessionsStore.setSessionVoid({ sessionId: "session-1", voided: true, reason: "Duplicate record" });
 
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
-    await vi.waitFor(() => expect(outstandingStore.pageInfo.total).toBe(0));
+    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(0));
     expect(outstandingStore.items).toEqual([]);
   });
 });

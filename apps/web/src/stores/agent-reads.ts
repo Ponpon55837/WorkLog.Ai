@@ -1,42 +1,26 @@
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { defineStore, storeToRefs } from "pinia";
 import type { AgentReadAuditPage, AgentReadReferences, AgentReadStats } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
-import type { ListPageSize } from "../utils/labels";
 import { queryKeys } from "./query-keys";
 import { useSessionsStore } from "./sessions";
 import { t } from "../i18n";
-
-/** The audit API caps a page at 100 rows, so "all" asks for the largest page. */
-function auditPageSize(value: ListPageSize): number {
-  return value === "all" ? 100 : value;
-}
 
 export const useAgentReadsStore = defineStore("agent-reads", () => {
   const { selectedDetail } = storeToRefs(useSessionsStore());
   const listActive = ref(false);
   const projectId = ref("");
   const agent = ref("");
-  const page = ref(1);
-  const pageSize = ref<ListPageSize>(10);
 
-  const listQuery = useQuery<AgentReadAuditPage>({
-    key: () => [
-      ...queryKeys.agentReads.list,
-      { projectId: projectId.value, agent: agent.value, page: page.value, pageSize: pageSize.value },
-    ],
-    enabled: listActive,
-    placeholderData: (previousData) => previousData,
-    query: ({ signal }) =>
+  const list = useGrowingList<AgentReadAuditPage>({
+    key: () => [...queryKeys.agentReads.list, { projectId: projectId.value, agent: agent.value }],
+    enabled: () => listActive.value,
+    read: (page, pageSize, signal) =>
       useApi().client.listAgentReads(
-        {
-          projectId: projectId.value || undefined,
-          agent: agent.value || undefined,
-          page: page.value,
-          pageSize: auditPageSize(pageSize.value),
-        },
+        { projectId: projectId.value || undefined, agent: agent.value || undefined, page, pageSize },
         signal,
       ),
   });
@@ -61,12 +45,11 @@ export const useAgentReadsStore = defineStore("agent-reads", () => {
     },
   });
 
-  const reads = computed(() => listQuery.data.value?.items ?? []);
-  const pageInfo = computed(() => listQuery.data.value?.pageInfo);
-  const agentOptions = computed(() => listQuery.data.value?.agents ?? []);
-  const loaded = computed(() => listQuery.data.value !== undefined);
+  const reads = computed(() => list.data.value?.items ?? []);
+  const agentOptions = computed(() => list.data.value?.agents ?? []);
+  const loaded = computed(() => list.data.value !== undefined);
   const error = computed(() =>
-    listQuery.error.value ? errorMessage(listQuery.error.value, t("systemStatus.agentReadsCouldNotLoad")) : "",
+    list.error.value ? errorMessage(list.error.value, t("systemStatus.agentReadsCouldNotLoad")) : "",
   );
   const sessionReads = computed(() => sessionReadsQuery.data.value);
   const toolStats = computed(() => statsQuery.data.value?.tools ?? []);
@@ -75,21 +58,8 @@ export const useAgentReadsStore = defineStore("agent-reads", () => {
     statsQuery.error.value ? errorMessage(statsQuery.error.value, t("systemStatus.agentReadStatsCouldNotLoad")) : "",
   );
 
-  // A filter change returns to page 1, unless the page changed with it (a deep link or back/forward restoring the URL).
-  watch([projectId, agent, pageSize, page], ([, , , nextPage], [, , , previousPage]) => {
-    if (nextPage === previousPage) page.value = 1;
-  });
-
   function setListActive(active: boolean): void {
     listActive.value = active;
-  }
-
-  async function reload(): Promise<void> {
-    try {
-      await listQuery.refetch(true);
-    } catch {
-      // The query keeps the error and the view renders it.
-    }
   }
 
   async function reloadStats(): Promise<void> {
@@ -103,10 +73,10 @@ export const useAgentReadsStore = defineStore("agent-reads", () => {
   return {
     projectId,
     agent,
-    page,
-    pageSize,
+    rows: list.rows,
+    foot: list.foot,
+    loadMore: list.loadMore,
     reads,
-    pageInfo,
     agentOptions,
     loaded,
     error,
@@ -115,7 +85,7 @@ export const useAgentReadsStore = defineStore("agent-reads", () => {
     statsLoaded,
     statsError,
     setListActive,
-    reload,
+    reload: list.reload,
     reloadStats,
   };
 });

@@ -173,38 +173,37 @@ describe("useSessionAddress", () => {
 
 describe("useListReload", () => {
   function setup() {
-    const page = ref(1);
+    const rows = ref(50);
     const filter = ref("a");
     const search = ref("");
     const load = vi.fn();
-    const { reloadNow } = mount(() => useListReload({ load, page, filters: [filter], search, debounceMs: 100 }));
-    return { page, filter, search, load, reloadNow };
+    const { reloadNow } = mount(() => useListReload({ load, rows, filters: [filter], search, debounceMs: 100 }));
+    return { rows, filter, search, load, reloadNow };
   }
 
   afterEach(() => vi.useRealTimers());
 
-  it("goes back to page 1 for a filter change and reloads once", async () => {
-    const { page, filter, load } = setup();
-    page.value = 3;
+  it("reloads once for each filter change, and not for a longer list, which reads itself", async () => {
+    const { rows, filter, load } = setup();
+    rows.value = 100;
     await nextTick();
-    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
     filter.value = "b";
     await nextTick();
-    expect(page.value).toBe(1);
-    await nextTick();
-    expect(load).toHaveBeenCalledTimes(2);
     filter.value = "c";
     await nextTick();
-    expect(load).toHaveBeenCalledTimes(3);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the page that arrives with a filter change", async () => {
-    const { page, filter, load } = setup();
-    filter.value = "b";
-    page.value = 2;
+  it("applies a search at once, and keeps the length, when both arrive together", async () => {
+    const { rows, search, load } = setup();
+    // Applying a search starts the list over, as the store does.
+    load.mockImplementation(() => (rows.value = 50));
+    search.value = "b";
+    rows.value = 150;
     await nextTick();
-    expect(page.value).toBe(2);
     expect(load).toHaveBeenCalledTimes(1);
+    expect(rows.value).toBe(150);
   });
 
   it("waits for typing to stop before a search reloads, and drops the wait on a new one or unmount", async () => {

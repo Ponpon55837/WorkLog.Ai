@@ -62,13 +62,12 @@ const {
   reportComparisons,
   reportSessionLoading,
   reportSessionItems,
-  reportSessionPageInfo,
-  reportSessionPageSize,
+  reportSessionFoot,
   reportEvidenceKind,
   openSession,
   openReportSession,
   openReportEvidence,
-  changeRawPage,
+  loadMoreReportSessions,
   appliedEvidenceFilter,
   evidenceFilterChips,
   evidenceExportNote,
@@ -343,11 +342,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           />
           <ReportRawRecordsPanel
             v-else-if="tab === 'raw'"
-            v-model:page-size="reportSessionPageSize"
             :items="reportSessionItems"
             :loading="reportSessionLoading"
-            :page-info="reportSessionPageInfo"
-            @page="changeRawPage"
+            :foot="reportSessionFoot"
+            @more="loadMoreReportSessions"
             @open="openSession"
           />
           <ReportEvidencePanel

@@ -1,22 +1,39 @@
 <script setup lang="ts">
-import type { PageInfo, WorkSessionRecord } from "@work-intelligence/core";
-import type { ListPageSize } from "../../utils/labels";
+import { useTemplateRef } from "vue";
+import type { WorkSessionRecord } from "@work-intelligence/core";
+import GrowingListFoot from "./GrowingListFoot.vue";
 import SessionRow from "./SessionRow.vue";
-import UiPagination from "../ui/UiPagination.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
+import type { ListFoot } from "../../composables/useGrowingList";
 import { t } from "../../i18n";
 
-const { items, loading, pageInfo } = defineProps<{
+const { items, loading, foot } = defineProps<{
   items: WorkSessionRecord[];
-  /** What the report covers; its items are one page of that. */
   loading: boolean;
-  pageInfo: PageInfo;
+  /** What the report covers; its items are the first rows of that. */
+  foot: ListFoot;
 }>();
 const emit = defineEmits<{
-  page: [page: number];
+  more: [];
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
 }>();
-const pageSize = defineModel<ListPageSize>("pageSize", { required: true });
+
+const newRows = useFirstNewRow(() => items.map((item) => item.id), focusRecord);
+
+const list = useTemplateRef("list");
+
+function focusRecord(id: string): void {
+  const row = list.value?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"] button`);
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+function loadMore(): void {
+  newRows.expect();
+  emit("more");
+}
+
 function openSession(session: WorkSessionRecord): void {
   emit("open", session, items);
 }
@@ -26,17 +43,12 @@ function openSession(session: WorkSessionRecord): void {
   <section id="report-panel-raw" class="reports__panel" role="tabpanel" aria-labelledby="report-tab-raw">
     <UiSkeleton v-if="loading && items.length === 0" />
     <p v-else-if="items.length === 0" class="reports__muted">{{ t("reports.noRawSessionsInThis") }}</p>
-    <div v-else role="list" :aria-label="t('reports.rawReportRecordsList')">
+    <div v-else ref="list" role="list" :aria-label="t('reports.rawReportRecordsList')">
       <div v-for="item in items" :key="item.id" role="listitem">
         <SessionRow :session="item" aside="agent" @open="openSession" />
       </div>
     </div>
-    <UiPagination
-      v-model:page-size="pageSize"
-      :page-info="pageInfo"
-      :size-label="t('reports.rawReportRecordsPerPage')"
-      @page="emit('page', $event)"
-    />
+    <GrowingListFoot v-if="items.length > 0" name="raw-records" :list="foot" undated @more="loadMore" />
   </section>
 </template>
 

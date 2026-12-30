@@ -80,24 +80,23 @@ beforeEach(() => {
 afterEach(async () => harness.cleanup());
 
 describe("outstanding items store", () => {
-  it("keys the list by each URL filter and pagination value, then invalidates it after a status update", async () => {
+  it("keys the list by each URL filter and its length, then invalidates it after a status update", async () => {
     const store = useOutstandingItemsStore();
     store.setListActive(true);
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBe(1));
 
     store.projectId = "project-1";
     store.status = "not_needed";
-    store.page = 2;
-    store.pageSize = 20;
     store.from = "2026-09-01";
     store.to = "2026-09-30";
+    store.rows = 100;
 
     const latestListRequest = () =>
       [...harness.calls].reverse().find((request) => request.url.pathname === "/api/outstanding-items");
-    await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.get("pageSize")).toBe("20"));
+    await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.get("pageSize")).toBe("100"));
     expect(latestListRequest()?.url.searchParams.get("projectId")).toBe("project-1");
     expect(latestListRequest()?.url.searchParams.get("status")).toBe("not_needed");
-    expect(latestListRequest()?.url.searchParams.get("page")).toBe("2");
+    expect(latestListRequest()?.url.searchParams.get("page")).toBe("1");
     expect(latestListRequest()?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(latestListRequest()?.url.searchParams.get("to")).toBe("2026-09-30");
 

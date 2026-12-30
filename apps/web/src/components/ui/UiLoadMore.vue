@@ -1,21 +1,31 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import UiButton from "./UiButton.vue";
 import { t } from "../../i18n";
+import { formatCount } from "../../utils/format";
 
-/** The foot of a list read page by page: how many of all it shows, and the next page. `name` starts its test ids. */
-defineProps<{
+/** The foot of a list that grows: how many of all it shows, and the next rows. `name` starts its test ids. */
+const props = defineProps<{
   name: string;
   shown: number;
-  total: number;
+  /** Unset while it is still being counted: more rows can be asked for without it. */
+  total?: number;
   hasMore: boolean;
   loading: boolean;
 }>();
 const emit = defineEmits<{ more: [] }>();
+
+const progress = computed(() => {
+  const shown = formatCount(props.shown);
+  return props.total === undefined
+    ? t("ui.shownOfUncounted", { shown })
+    : t("attention.shownOf", { shown, count: formatCount(props.total) });
+});
 </script>
 
 <template>
   <div class="ui-load-more">
-    <span :data-testid="`${name}-shown`">{{ t("attention.shownOf", { shown, count: total }) }}</span>
+    <span role="status" :data-testid="`${name}-shown`">{{ progress }}</span>
     <UiButton v-if="hasMore" size="sm" :data-testid="`${name}-more`" :loading="loading" @click="emit('more')">{{
       t("attention.loadMore")
     }}</UiButton>

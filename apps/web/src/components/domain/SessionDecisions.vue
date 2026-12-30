@@ -4,7 +4,6 @@ import type { SessionDecisionRecord } from "@work-intelligence/core";
 import { useDecisionReview } from "../../composables/useDecisionReview";
 import { decisionOriginLabel } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
-import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
 /** The decisions of a record: who made each, where it stands, and the review of an Agent's own one. */
@@ -29,46 +28,44 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
 </script>
 
 <template>
-  <VirtualList
-    :items="props.decisions"
-    :item-key="(item) => item.id"
-    :enabled="props.decisions.length > 4"
-    :estimate-item-height="96"
-    max-height="min(38vh, 360px)"
-    :label="t('session.sessionDecisionsAndSourcesList')"
-  >
-    <template #default="{ item, index }">
-      <div :class="['session-decisions__item', { 'is-next': index > 0 }]" data-testid="session-decision">
-        <strong>{{ item.text }}</strong>
-        <p class="session-decisions__by">
-          <span>{{ decisionOriginLabel(item.origin) }}</span>
-          <span :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
-            <component :is="statusOf(item).icon" :size="16" aria-hidden="true" />{{ statusOf(item).label }}
-          </span>
-        </p>
-        <div v-if="awaitsReview(item)" class="session-decisions__actions">
-          <UiButton
-            variant="primary"
-            size="lg"
-            :disabled="isReviewing(item.id)"
-            @click="review(item, 'confirmed', projectRoot)"
-            >{{ t("common.confirm") }}</UiButton
-          >
-          <UiButton size="lg" :disabled="isReviewing(item.id)" @click="review(item, 'rejected', projectRoot)">{{
-            t("session.overturn")
-          }}</UiButton>
-        </div>
+  <!-- A record holds at most 20: the page scrolls, so the list does not scroll inside it. -->
+  <ul class="session-decisions" :aria-label="t('session.sessionDecisionsAndSourcesList')">
+    <li v-for="item in props.decisions" :key="item.id" class="session-decisions__item" data-testid="session-decision">
+      <strong>{{ item.text }}</strong>
+      <p class="session-decisions__by">
+        <span>{{ decisionOriginLabel(item.origin) }}</span>
+        <span :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
+          <component :is="statusOf(item).icon" :size="16" aria-hidden="true" />{{ statusOf(item).label }}
+        </span>
+      </p>
+      <div v-if="awaitsReview(item)" class="session-decisions__actions">
+        <UiButton
+          variant="primary"
+          size="lg"
+          :disabled="isReviewing(item.id)"
+          @click="review(item, 'confirmed', projectRoot)"
+          >{{ t("common.confirm") }}</UiButton
+        >
+        <UiButton size="lg" :disabled="isReviewing(item.id)" @click="review(item, 'rejected', projectRoot)">{{
+          t("session.overturn")
+        }}</UiButton>
       </div>
-    </template>
-  </VirtualList>
+    </li>
+  </ul>
 </template>
 
 <style scoped>
+.session-decisions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .session-decisions__item {
   overflow-wrap: anywhere;
 }
 
-.session-decisions__item.is-next {
+.session-decisions__item + .session-decisions__item {
   padding-top: var(--space-6);
 }
 

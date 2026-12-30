@@ -120,6 +120,11 @@ async function focusItemEdge(index: number, edge: "first" | "last"): Promise<voi
   item.focus({ preventScroll: true });
 }
 
+/** Scrolls to an item, drawn or not, and hands it the keyboard. A list that is not virtual draws them all itself. */
+function focusItem(index: number): Promise<void> {
+  return focusItemEdge(index, "first");
+}
+
 function handleKeydown(event: KeyboardEvent): void {
   if (!props.enabled || event.key !== "Tab" || !(event.target instanceof HTMLElement)) {
     return;
@@ -352,7 +357,7 @@ onBeforeUnmount(() => {
   growMain = null;
 });
 
-defineExpose({ scrollToIndex });
+defineExpose({ scrollToIndex, focusItem });
 </script>
 
 <template>

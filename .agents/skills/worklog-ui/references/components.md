@@ -6,7 +6,7 @@ Location: `apps/web/src/components/ui/` (generic, `Ui*`), `components/layout/` (
 
 ## Which component
 
-- One component per concept: `UiDateRangeMenu` is the only date-range picker, `UiPagination` the only pagination, `UiFilterChips` the active-filter pills, `StatusLabel` plus `utils/status.ts` the only status label.
+- One component per concept: `UiDateRangeMenu` is the only date-range picker, `GrowingListFoot` the only foot of a list that loads more (`UiPagination` is left only in the outstanding-item cleanup panel), `UiFilterChips` the active-filter pills, `StatusLabel` plus `utils/status.ts` the only status label.
 - Buttons: `UiButton` for text actions, `UiIconButton` for icon-only ones. `variant="link"` is the inline text link that runs a command; never hand-roll a link-styled `<button>`. A loading button keeps the focus (`aria-disabled`, presses refused), so never add `disabled` just because it is loading. `UiStepButtons` is the previous/next pair.
 - `UiSelect` (native) for forms, toolbars and list filters (`ProjectFilterSelect` for projects); `UiActionMenu` for menus that run an action; `UiSegmentedControl` for a few exclusive options, and for tabs when given `idPrefix`.
 - A page of columns is `Workbench` (list, reader, the reader's side). The reader's toolbar is `ReaderBar` for a list of chapters and `ReaderFrame` for one record of a list; both end in `ReaderFullButton` (F). A management section is `ManagePage`. A record's facts (`RecordFacts`) stand in the reader's side column where there is room and after the text where there is not. What a record leads to (Knowledge, pages, linked work) is `RelationTree`, filled by `useSessionRelations`.

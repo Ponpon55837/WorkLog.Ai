@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { PhArrowsClockwise, PhDotsThreeCircle, PhGearSix, PhMagnifyingGlass } from "@phosphor-icons/vue";
+import { PhArrowsClockwise, PhDotsThreeCircle, PhGearSix } from "@phosphor-icons/vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiCounter from "../ui/UiCounter.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -19,7 +19,7 @@ const props = withDefaults(
   }>(),
   { counts: () => ({}) },
 );
-const emit = defineEmits<{ search: []; refresh: [] }>();
+const emit = defineEmits<{ refresh: [] }>();
 
 const PRIMARY: readonly { name: string; label: MessageKey }[] = [
   { name: "dashboard", label: "nav.today" },
@@ -30,9 +30,6 @@ const PRIMARY: readonly { name: string; label: MessageKey }[] = [
 ];
 // What only the wide navigation shows as its own entry, so a narrow one reaches it through "More".
 const OVERFLOW = ["outstanding", "graph", "reports", ...manageRouteNames];
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-// Announced through aria-keyshortcuts so the hint in the tooltip can stay out of the accessible name.
-const searchShortcut = isMac ? "Meta+K" : "Control+K";
 
 const route = useRoute();
 const router = useRouter();
@@ -71,16 +68,6 @@ function choose(value: string): void {
 
 <template>
   <nav class="app-sidebar" :aria-label="t('layout.mainMenu')">
-    <button
-      class="app-sidebar__search"
-      type="button"
-      :aria-keyshortcuts="searchShortcut"
-      :aria-label="t('layout.searchSessionsKnowledgeOrJump')"
-      :title="`${t('layout.searchSessionsKnowledgeOrJump')} (${isMac ? '⌘' : 'Ctrl'} K)`"
-      @click="emit('search')"
-    >
-      <PhMagnifyingGlass :size="24" weight="regular" aria-hidden="true" />
-    </button>
     <RouterLink
       v-for="item in primary"
       :key="item.name"
@@ -156,7 +143,6 @@ function choose(value: string): void {
   overflow-y: auto;
 }
 
-.app-sidebar__search,
 .app-sidebar__item,
 .app-sidebar :deep(.ui-action-menu__trigger--nav) {
   position: relative;
@@ -182,7 +168,6 @@ function choose(value: string): void {
     color var(--duration-instant) ease-out;
 }
 
-.app-sidebar__search:hover,
 .app-sidebar__item:hover,
 .app-sidebar :deep(.ui-action-menu__trigger--nav:hover),
 .app-sidebar :deep(.ui-action-menu__trigger--nav.is-open) {
@@ -238,7 +223,6 @@ function choose(value: string): void {
     padding: var(--space-2);
   }
 
-  .app-sidebar__search,
   .app-sidebar__item,
   .app-sidebar :deep(.ui-action-menu__trigger--nav) {
     flex-direction: row;
@@ -281,7 +265,6 @@ function choose(value: string): void {
     display: block;
   }
 
-  .app-sidebar__search,
   .app-sidebar__item--wide,
   .app-sidebar__refresh,
   .app-sidebar__menu--manage {

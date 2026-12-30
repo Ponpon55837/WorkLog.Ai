@@ -5,12 +5,14 @@ import { formatDate, formatRelative } from "../../utils/format";
 import { sessionVerificationVisual } from "../../utils/status";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import VirtualList from "../VirtualList.vue";
+import EventCorrection from "./EventCorrection.vue";
 import VerificationGapChanges from "./VerificationGapChanges.vue";
 import { t } from "../../i18n";
 
 /** What happened while a Session ran and since: its events, hand-off text and changes made to it. */
 defineProps<{ detail: SessionDetail }>();
 
+/** The events and Verification updates whose change is on show. */
 const openChanges = ref(new Set<string>());
 
 function verificationLabel(verification: VerificationSummary | undefined): string {
@@ -27,6 +29,7 @@ function voidHistoryLabel(entry: { targetType: string; action: string }): string
   <UiDisclosure flat heading :title="t('session.sectionEvents')" :count="detail.events.length">
     <VirtualList
       :items="detail.events"
+      :item-key="(event) => event.id"
       :enabled="detail.events.length > 5"
       :estimate-item-height="72"
       max-height="min(38vh, 360px)"
@@ -37,6 +40,11 @@ function voidHistoryLabel(entry: { targetType: string; action: string }): string
           <code>{{ event.type }}</code>
           <div>
             <span>{{ event.summary }}</span>
+            <EventCorrection
+              :event="event"
+              :open="openChanges.has(event.id)"
+              @update:open="(open) => (open ? openChanges.add(event.id) : openChanges.delete(event.id))"
+            />
             <time :title="formatDate(event.occurredAt)">{{ formatRelative(event.occurredAt) }}</time>
           </div>
         </div>

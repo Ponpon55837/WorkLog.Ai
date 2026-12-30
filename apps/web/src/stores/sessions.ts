@@ -5,7 +5,6 @@ import type {
   AdjacentSessionsResult,
   DeleteSessionResult,
   LinkSessionsResult,
-  PageInfo,
   SessionLinkRecord,
   SessionLinkRelation,
   SessionDetail,
@@ -24,33 +23,21 @@ import type {
 import { ApiError } from "../api/client";
 import type { SessionListFilter } from "../api/types";
 import { errorMessage } from "../utils/format";
-import type { ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
+import { LIST_BATCH, LIST_LIMIT, useGrowingList } from "../composables/useGrowingList";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
-export const emptyPageInfo: PageInfo = {
-  page: 1,
-  pageSize: 20,
-  total: 0,
-  totalPages: 1,
-  from: 0,
-  to: 0,
-  hasPrevious: false,
-  hasNext: false,
-  truncated: false,
-};
-
 /** One save of the editor. A selection alone is a change: it hides blocks of text the save sends. */
 export type SessionEditorSaveInput = SaveSessionEditsInput;
 
 /**
- * What previous and next move through: the Sessions list under the filters the panel was opened from, whichever page a
- * Session is on, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
+ * What previous and next move through: the Sessions list under the filters the panel was opened from, however much of it
+ * is on screen, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
  */
 /** `lead`: the entries of the same list that stand before the Sessions and are not Sessions themselves. */
 export type SessionOrigin =
@@ -79,8 +66,10 @@ export const useSessionsStore = defineStore("sessions", () => {
   let latestShow = 0;
   /** The shown Session was put beside the list without being chosen: it stays out of the address. */
   const previewing = ref(false);
-  /** Set when closing turned the list to the page of the record read: that page is not a new list to read from. */
+  /** Set when closing put back the list the record was opened from: that is not a new list to read from. */
   const turnedBack = ref(false);
+  /** The record that was just closed, for the list to bring its row back into view. */
+  const closedFromList = ref("");
   let previewRequest = 0;
   /**
    * The reader closed the panel while the Sessions list beside it was still on its way, so that list is not previewed.
@@ -94,8 +83,6 @@ export const useSessionsStore = defineStore("sessions", () => {
   const appliedSearchTerm = ref("");
   const selectedProjectId = ref("");
   const selectedAgent = ref("");
-  const sessionPage = ref(1);
-  const sessionPageSize = ref<ListPageSize>(20);
   const dateFrom = ref("");
   const dateTo = ref("");
   const voidedFilter = ref<SessionVoidedFilter>("exclude");
@@ -126,16 +113,14 @@ export const useSessionsStore = defineStore("sessions", () => {
       verification: verificationFilter.value || undefined,
       from: dateFrom.value || undefined,
       to: dateTo.value || undefined,
-      page: sessionPage.value,
-      pageSize: sessionPageSize.value,
     };
   }
 
-  const sessionsQuery = useQuery<SessionListResult>({
+  const sessionList = useGrowingList<SessionListResult>({
     key: () => [...queryKeys.sessions.list, sessionListScope()],
-    enabled: computed(() => listActive.value && dateRangeIsValid.value),
-    placeholderData: (previousData) => previousData,
-    query: ({ signal }) => useApi().client.listSessions(sessionListScope(), signal),
+    enabled: () => listActive.value && dateRangeIsValid.value,
+    read: (page, pageSize, signal) => useApi().client.listSessions({ ...sessionListScope(), page, pageSize }, signal),
+    join: (pages) => ({ createdKnowledge: Object.assign({}, ...pages.map((page) => page.createdKnowledge)) }),
   });
   const agentsQuery = useQuery<string[]>({
     key: () => [...queryKeys.sessions.agents],
@@ -337,26 +322,25 @@ export const useSessionsStore = defineStore("sessions", () => {
     },
   });
 
-  const sessions = computed(() => sessionsQuery.data.value?.items ?? []);
-  /** Knowledge whose source is each Session of the page, by Session ID (the REST list counts it for its page). */
-  const sessionsCreatedKnowledge = computed(() => sessionsQuery.data.value?.createdKnowledge ?? {});
-  const sessionsLoading = computed(() => sessionsQuery.isLoading.value);
-  const sessionsLoaded = computed(() => sessionsQuery.data.value !== undefined);
+  const sessions = computed(() => sessionList.data.value?.items ?? []);
+  /** Knowledge whose source is each Session listed, by Session ID (the REST list counts it for its page). */
+  const sessionsCreatedKnowledge = computed(() => sessionList.data.value?.createdKnowledge ?? {});
+  const sessionsLoading = sessionList.loading;
+  const sessionsLoaded = computed(() => sessionList.data.value !== undefined);
   /** Names the list the filters ask for, before it is answered: another one starts at its top. */
-  const sessionsListId = computed(() => JSON.stringify(sessionListScope()));
-  /** Null while the list still shows placeholder data; consumers comparing against the list use this, not the typed filters. */
+  const sessionsListId = sessionList.listId;
+  /** Null while the list still shows the rows of the one before; consumers comparing against the list use this, not the typed filters. */
   const sessionsAppliedScope = computed(() => {
-    if (sessionsQuery.isPlaceholderData.value || sessionsQuery.data.value === undefined) return null;
+    if (!sessionList.settled.value) return null;
     const { q, projectId, agent, voided, verification } = sessionListScope();
     return { q: q ?? "", projectId: projectId ?? "", agent: agent ?? "", voided, verification: verification ?? "" };
   });
   // Only a list that never loaded shows the error state; a failed refresh keeps the rows already shown.
   const sessionsError = computed(() =>
-    sessionsQuery.error.value && !sessionsLoaded.value
-      ? errorMessage(sessionsQuery.error.value, t("sessions.couldNotLoadWorkHistory"))
+    sessionList.error.value && !sessionsLoaded.value
+      ? errorMessage(sessionList.error.value, t("sessions.couldNotLoadWorkHistory"))
       : "",
   );
-  const sessionPageInfo = computed(() => sessionsQuery.data.value?.pageInfo ?? { ...emptyPageInfo, pageSize: 20 });
   const agentOptions = computed(() => agentsQuery.data.value ?? []);
   const selectedDetail = computed(() => detailQuery.data.value ?? null);
   /** The selected Session's links: the page its detail embeds, then the pages loaded after it. */
@@ -393,19 +377,9 @@ export const useSessionsStore = defineStore("sessions", () => {
     return adjacent !== undefined && adjacent.outcome !== "adjacent";
   });
 
-  watch(
-    () => (sessionsQuery.isPlaceholderData.value ? undefined : sessionsQuery.data.value?.pageInfo.page),
-    (loadedPage) => {
-      if (loadedPage !== undefined && sessionPage.value !== loadedPage) {
-        sessionPage.value = loadedPage;
-      }
-    },
-  );
-
-  /** The list's filters as an origin: every page of the list as it is filtered now. */
+  /** The list's filters as an origin: the whole list as it is filtered now. */
   function listFilter(): SessionListFilter {
-    const { page: _page, pageSize: _pageSize, ...filter } = sessionListScope();
-    return filter;
+    return sessionListScope();
   }
 
   // The list can be refiltered beside an open Session: previous and next follow what it shows now.
@@ -417,9 +391,10 @@ export const useSessionsStore = defineStore("sessions", () => {
   );
 
   function setSessionsListActive(active: boolean): void {
+    // Before the list is shown, so that a length the address gave with a search is kept.
+    if (active) appliedSearchTerm.value = searchTerm.value.trim();
     listActive.value = active;
     if (!active) return;
-    appliedSearchTerm.value = searchTerm.value.trim();
     sessionFilterError.value = dateRangeIsValid.value ? "" : t("session.theStartDateMustBe");
   }
 
@@ -435,11 +410,7 @@ export const useSessionsStore = defineStore("sessions", () => {
 
   /** Asks again after a failed first load; the query key is unchanged, so only an explicit refetch retries it. */
   async function retrySessions(): Promise<void> {
-    try {
-      await sessionsQuery.refetch(true);
-    } catch {
-      // The query keeps the error and the view renders it.
-    }
+    await sessionList.reload();
   }
 
   function clearSessionFilters(): void {
@@ -539,7 +510,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     return await showSessionDetail(sessionId, { ...options, origin: options.origin ?? { kind: "list", ids: [] } });
   }
 
-  /** Opens a row of the Sessions list: previous and next then cover every page of the list as it is filtered now. */
+  /** Opens a row of the Sessions list: previous and next then cover the whole list as it is filtered now. */
   async function openListedSession(
     sessionId: string,
     options: { preview?: boolean } = {},
@@ -583,6 +554,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       selectedSessionId.value = sessionId;
       previewing.value = Boolean(options.preview);
       refusal.value = "";
+      closedFromList.value = "";
       evidenceFocus.value = options.evidenceId
         ? { evidenceId: options.evidenceId, request: ++evidenceFocusRequests }
         : null;
@@ -615,31 +587,32 @@ export const useSessionsStore = defineStore("sessions", () => {
     previewRequest = 0;
   }
 
-  /** The reader closes the panel: the Sessions list then shows the page of the Session read last. */
+  /** The reader closes the panel: the Sessions list then shows the Session read last. */
   function closeSessionDetail(): void {
     const filter = originFilter.value;
     const sessionId = selectedSessionId.value;
     if (globalThis.location?.pathname === "/sessions" && !sessionsAppliedScope.value) previewDeclined.value = true;
     dismissSessionDetail();
-    if (filter && sessionId && listActive.value) void showListPageOf(sessionId, filter, latestShow);
+    if (filter && sessionId && listActive.value) void showInList(sessionId, filter, latestShow);
   }
 
   /** What the reader has the list set to, with a search still being typed. */
   function listSettings(): string {
-    return JSON.stringify([searchTerm.value, sessionListScope()]);
+    return JSON.stringify([searchTerm.value, sessionListScope(), sessionList.rows.value]);
   }
 
-  async function showListPageOf(sessionId: string, filter: SessionListFilter, request: number): Promise<void> {
+  async function showInList(sessionId: string, filter: SessionListFilter, request: number): Promise<void> {
     const settings = listSettings();
-    // A failed read leaves the list where it is; a Session that left the filter has no page in it.
+    // A failed read leaves the list where it is; a Session that left the filter has no place in it.
     const adjacent = await useApi()
       .client.getAdjacentSessions(sessionId, filter)
       .catch(() => undefined);
     if (request !== latestShow || !listActive.value || adjacent?.outcome !== "adjacent") return;
-    // The reader turned the page or changed a filter while the position was read: that is the newer wish.
+    // The reader asked for more rows or changed a filter while the position was read: that is the newer wish.
     if (listSettings() !== settings) return;
-    const { page: _page, pageSize, ...shown } = sessionListScope();
-    if (JSON.stringify(shown) !== JSON.stringify(filter)) {
+    const { rows } = sessionList;
+    if (JSON.stringify(sessionListScope()) !== JSON.stringify(filter)) {
+      turnedBack.value = true;
       searchTerm.value = appliedSearchTerm.value = filter.q ?? "";
       selectedProjectId.value = filter.projectId ?? "";
       selectedAgent.value = filter.agent ?? "";
@@ -648,9 +621,10 @@ export const useSessionsStore = defineStore("sessions", () => {
       voidedFilter.value = filter.voided ?? "exclude";
       verificationFilter.value = filter.verification ?? "";
     }
-    const page = pageSize === "all" ? 1 : Math.floor((adjacent.position - 1) / pageSize) + 1;
-    turnedBack.value = page !== sessionPage.value;
-    sessionPage.value = page;
+    // A Session past the longest list stays out of it: the list is left at the length it has.
+    const needed = Math.ceil(adjacent.position / LIST_BATCH) * LIST_BATCH;
+    if (needed > rows.value && needed <= LIST_LIMIT) rows.value = needed;
+    closedFromList.value = sessionId;
   }
 
   function openAdjacentSession(step: 1 | -1): void {
@@ -709,9 +683,10 @@ export const useSessionsStore = defineStore("sessions", () => {
     selectedProjectId,
     selectedAgent,
     agentOptions,
-    sessionPage,
-    sessionPageSize,
-    sessionPageInfo,
+    sessionRows: sessionList.rows,
+    sessionsFoot: sessionList.foot,
+    loadMoreSessions: sessionList.loadMore,
+    closedFromList,
     dateFrom,
     dateTo,
     voidedFilter,

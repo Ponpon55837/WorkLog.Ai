@@ -46,13 +46,7 @@ watch(
       <span></span>
     </div>
     <div class="app-shell__frame">
-      <AppSidebar
-        :counts="counts"
-        :refreshing="refreshing"
-        :trouble="trouble"
-        @search="emit('search')"
-        @refresh="emit('refresh')"
-      />
+      <AppSidebar :counts="counts" :refreshing="refreshing" :trouble="trouble" @refresh="emit('refresh')" />
       <main id="main" ref="main" class="app-shell__main" tabindex="-1">
         <div class="app-shell__content">
           <slot />
@@ -143,11 +137,6 @@ watch(
   .app-shell__content {
     padding: var(--space-4) var(--space-4) var(--space-12);
   }
-}
-
-/* A page whose list column has the search box does not offer it in the navigation as well. */
-.app-shell:has(.workbench__find) :deep(.app-sidebar__search) {
-  display: none;
 }
 
 /* A Workbench page fills the window and its columns scroll, not the page. */

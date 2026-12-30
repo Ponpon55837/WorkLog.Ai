@@ -29,9 +29,15 @@ vi.mock("../../../apps/web/src/components/ui/UiActionMenu.vue", () => ({
 /** What the record's own read answered, and why it could not tell everything. */
 const opened = ref<KnowledgeRecord>();
 const pending = ref<PendingReason>();
+const failure = ref("");
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({
   useKnowledgeStore: () =>
-    reactive({ knowledgeFeedback: ref(undefined), openedKnowledge: opened, openedKnowledgePending: pending }),
+    reactive({
+      knowledgeFeedback: ref(undefined),
+      openedKnowledge: opened,
+      openedKnowledgePending: pending,
+      knowledgeHistoryError: failure,
+    }),
 }));
 
 // The history folds read the store; these tests are about the record itself.
@@ -63,7 +69,12 @@ function item(overrides: Partial<KnowledgeRecord> = {}): KnowledgeRecord {
   };
 }
 
-function render(props: { item: KnowledgeRecord; conventionFull?: boolean; conventionCount?: number }): Promise<string> {
+function render(props: {
+  item: KnowledgeRecord;
+  conventionFull?: boolean;
+  conventionCount?: number;
+  unread?: boolean;
+}): Promise<string> {
   const all = { position: 1, total: 1, hasPrevious: false, hasNext: false, ...props };
   const app = createSSRApp({ render: () => h(KnowledgeReader, all) });
   app.use(createPinia());
@@ -90,6 +101,7 @@ beforeAll(async () => {
 beforeEach(() => {
   opened.value = undefined;
   pending.value = undefined;
+  failure.value = "";
 });
 
 const LATER_CHANGES = 'data-testid="knowledge-later-changes"';
@@ -101,6 +113,23 @@ const possiblyStale: NonNullable<KnowledgeRecord["possiblyStale"]> = {
   paths: ["docs/jars.md"],
   reason: "applies_to_changed",
 };
+
+describe("KnowledgeReader actions under what its own read may still add", () => {
+  const actions = (html: string) => /knowledge-reader__card-actions" data-held="(\w+)"/.exec(html)?.[1];
+  const doubted = item({ possiblyStale });
+
+  it("holds them until the read answers", async () => {
+    expect(actions(await render({ item: doubted }))).toBe("true");
+    opened.value = doubted;
+    expect(actions(await render({ item: doubted }))).toBe("false");
+  });
+
+  it("gives them back when the read fails or will not come", async () => {
+    expect(actions(await render({ item: doubted, unread: true }))).toBe("false");
+    failure.value = "Fictional failure";
+    expect(actions(await render({ item: doubted }))).toBe("false");
+  });
+});
 
 describe("KnowledgeReader project convention", () => {
   it("offers to mark an active item and shows no badge", async () => {

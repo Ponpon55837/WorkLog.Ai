@@ -159,6 +159,9 @@ useActiveRequestWatch({
   },
 });
 
+/** The batch button appears beside the filter with the first decisions, and only the first reading can move it. */
+const filterWaits = ref(!agentView.value && placedSections.value.length === 0);
+
 const chosen = ref("");
 const { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back } = useSelectedRecord({
   chosenId: chosen,
@@ -477,6 +480,9 @@ function isListed(section: PendingSection): boolean {
   return candidatesHasMore.value || candidatesCheckedNothing.value;
 }
 
+watch([agentView, placedSections], ([agent, placed]) => {
+  if (agent || placed.length > 0) filterWaits.value = false;
+});
 watch([filter, () => props.projectRoot], () => {
   // A request panel stays open while its own project select changes what is listed.
   if (chosen.value !== ASK_REVIEW_KEY) chosen.value = "";
@@ -542,7 +548,7 @@ onBeforeUnmount(() => {
     <template #head>
       <slot name="head" />
       <div class="pending__tools">
-        <AgentReviewFilter v-model="filter" />
+        <AgentReviewFilter v-model="filter" :data-held="filterWaits" />
         <UiIconButton
           v-if="!agentView && decisions.length > 0"
           :icon="PhListChecks"
@@ -699,6 +705,7 @@ onBeforeUnmount(() => {
         :total="readerTotal"
         :has-previous="hasPrevious"
         :has-next="position < entries.length"
+        :unread="!rootFor(shown.item.projectId)"
         :backable="!wide"
         @action="onKnowledgeAction"
         @previous="step(-1)"

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 
 const RECORDS = 200;
@@ -114,10 +113,12 @@ const scrollToEnd = (page: Page) =>
 test("the actions on the report and the reader's top stay put with 200 records @cross-browser", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
   await page.goto(address("/raw"));
-  await filterSelect(page, tt("reports.rawReportRecordsPerPage")).selectOption("all");
   await expect(page.getByRole("tabpanel").getByRole("list")).toBeVisible();
-  // "All" is one server page, at most 100 of the 200.
-  await expect(page.getByRole("tabpanel").getByRole("listitem")).toHaveCount(100);
+  for (const rows of [50, 100, 150, 200]) {
+    await expect(page.getByRole("tabpanel").getByRole("listitem")).toHaveCount(rows);
+    if (rows < 200) await page.getByTestId("raw-records-more").click();
+  }
+  await expect(page.getByTestId("raw-records-more")).toHaveCount(0);
   const seen = new Set<string>([await places(page)]);
   for (const key of [
     "common.overview",
@@ -140,7 +141,7 @@ test("the actions on the report and the reader's top stay put with 200 records @
   expect([...seen]).toHaveLength(1);
 });
 
-test("a record written elsewhere keeps the page, the open Session and the reading position", async ({
+test("a record written elsewhere keeps the loaded rows, the open Session and the reading position", async ({
   page,
   request,
 }) => {
@@ -149,10 +150,11 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   const panel = page.getByRole("tabpanel");
   const rows = panel.getByTestId("session-row");
   await expect(rows.first()).toBeVisible();
-  for (let step = 0; step < 2; step += 1) {
-    await panel.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
-  }
-  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS }));
+  await panel.getByTestId("raw-records-more").click();
+  // The keyboard goes on at the first of the new rows.
+  await expect(rows.nth(50).getByRole("button").first()).toBeFocused();
+  const shown = panel.getByTestId("raw-records-shown");
+  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 100, count: RECORDS }));
   // Design change: the list scrolls with the reader, so the reading position is that of the rows in the window.
   // The rows fill the window, with room left below: a row arriving above can push the reading no further otherwise.
   await rows.nth(1).evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -165,8 +167,8 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await finalize(request, `layout-late-${Date.now()}`, "Fictional late record", `${DATE}T12:00:00Z`);
   await announceChange(page);
   await written;
-  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 1 }));
-  // The new record pushes one row down into this page; the rows being read stay where they were.
+  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 100, count: RECORDS + 1 }));
+  // The new record pushes the rows down by one; the rows being read stay where they were.
   await expect.poll(async () => Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
 
   // The open Session and the place under it survive the same.
@@ -187,7 +189,7 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await expect(session.getByRole("heading", { level: 2, name: title!.trim() })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(session).toHaveCount(0);
-  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 2 }));
+  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 100, count: RECORDS + 2 }));
 });
 
 test("chapters are walked by keyboard and by the toolbar @cross-browser", async ({ page }) => {

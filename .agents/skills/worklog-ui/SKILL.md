@@ -27,11 +27,11 @@ The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**
 
 ## Rules
 
-- **URL is the state for filters.** Filters, pagination, report tabs and the open Session (`?session=<id>`) are synced through `useRouteQuery`.
-- **Long data tables own their scrolling.** When rows exceed the available height, put bounded vertical scrolling on the list/table body (reuse `VirtualList` with a finite `maxHeight` where appropriate); keep the box header, filters, and pagination outside that scroller. Do not make the whole page the only scroll surface for long rows. Verify that wheel/keyboard scrolling moves the list while its page remains in place.
+- **URL is the state for filters.** Filters, the length of a list, report tabs and the open Session (`?session=<id>`) are synced through `useRouteQuery`.
+- **Long data tables own their scrolling.** When rows exceed the available height, put bounded vertical scrolling on the list/table body (reuse `VirtualList` with a finite `maxHeight` where appropriate); keep the box header, filters, and list foot outside that scroller. Do not make the whole page the only scroll surface for long rows. Verify that wheel/keyboard scrolling moves the list while its page remains in place.
   - Intentional exception: below 640px the Open items list does not scroll inside its own box (`VirtualList` is disabled there) and scrolls with the page, because a fixed-height box on a phone leaves too little room to read. Any other list keeps the rule.
 - **Navigation uses `RouterLink`**, page title comes from route `meta`.
-- **One component per concept**: one date-range picker, one filter pattern, one pagination, one status Label mapping.
+- **One component per concept**: one date-range picker, one filter pattern, one way to load more rows, one status Label mapping.
 - **Accessibility**: every icon-only button has `aria-label`; focus is always visible (`:focus-visible` accent outline); Dialog/SidePanel trap focus, close on Esc, restore focus to the trigger, lock background scroll.
 - **Data semantics are not styling choices.** Labels, status tones and which actions appear follow [references/domain-semantics.md](references/domain-semantics.md), not taste.
 - **Motion** uses the tokens and keyframes in tokens.md → Motion: entrances fade (and move a few pixels at most), exits are faster, and reduced motion turns it all off.
@@ -45,7 +45,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, lint, build and e2e on every PR;
 In a browser, check at **1440 / 960 / 375** px widths:
 
 - [ ] No horizontal page scroll; no overlapping or clipped text.
-- [ ] Long lists and tables scroll inside a bounded body; headers, filters, and pagination stay in place while wheel and keyboard scrolling move the list.
+- [ ] Long lists and tables scroll inside a bounded body; headers, filters, and the list foot stay in place while wheel and keyboard scrolling move the list.
 - [ ] Navigation: 72px rail at ≥ 1280, a row on top at 768–1279, a bottom bar below 768.
 - [ ] Loading shows Skeleton with its caption (no `0` counts or empty states before the first answer), empty state has a next-step action, errors show a Flash with retry.
 - [ ] All interactive elements reachable by keyboard with visible focus.

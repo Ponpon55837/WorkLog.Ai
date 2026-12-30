@@ -74,13 +74,13 @@ beforeEach(() => {
 afterEach(async () => harness.cleanup());
 
 describe("work data stores", () => {
-  it("requests 20 Sessions per page by default", async () => {
+  it("requests the first 50 Sessions by default", async () => {
     const store = useSessionsStore();
     store.setSessionsListActive(true);
     await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
 
     expect(harness.calls.find(({ url }) => url.pathname === "/api/sessions")?.url.searchParams.get("pageSize")).toBe(
-      "20",
+      "50",
     );
   });
 
@@ -126,7 +126,7 @@ describe("work data stores", () => {
     await vi.waitFor(() => expect(lastQuery("/api/knowledge")?.get("pageSize")).toBe("1"));
   });
 
-  it("keys Session list requests by every active filter and pagination value", async () => {
+  it("keys Session list requests by every active filter, and grows it by its first rows", async () => {
     const store = useSessionsStore();
     store.setSessionsListActive(true);
     await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
@@ -136,8 +136,6 @@ describe("work data stores", () => {
     store.dateFrom = "2026-09-01";
     store.dateTo = "2026-09-27";
     store.voidedFilter = "include";
-    store.sessionPage = 2;
-    store.sessionPageSize = 50;
     store.loadSessions();
 
     await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(2));
@@ -147,14 +145,15 @@ describe("work data stores", () => {
     expect(filteredRequest?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(filteredRequest?.url.searchParams.get("to")).toBe("2026-09-27");
     expect(filteredRequest?.url.searchParams.get("voided")).toBe("include");
-    expect(filteredRequest?.url.searchParams.get("page")).toBe("2");
+    expect(filteredRequest?.url.searchParams.get("page")).toBe("1");
     expect(filteredRequest?.url.searchParams.get("pageSize")).toBe("50");
 
-    store.sessionPage = 3;
+    store.sessionRows = 100;
     await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(3));
-    expect(harness.calls.filter(({ url }) => url.pathname === "/api/sessions")[2]?.url.searchParams.get("page")).toBe(
-      "3",
-    );
+    const longer = harness.calls.filter(({ url }) => url.pathname === "/api/sessions")[2]?.url.searchParams;
+    expect(longer?.get("page")).toBe("1");
+    expect(longer?.get("pageSize")).toBe("100");
+    expect(longer?.get("q")).toBe("compiler");
   });
 
   it("validates Session filters, loads the list, navigates details, and refreshes after a summary edit", async () => {

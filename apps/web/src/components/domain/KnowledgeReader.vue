@@ -17,6 +17,7 @@ import {
   PhWarning,
 } from "@phosphor-icons/vue";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
+import { listPosition } from "../../utils/list-position";
 import { formatRelative } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { broadAppliesToNote, laterChangeNotes, sourceStateNote, trustCells } from "../../utils/knowledge-trust";
@@ -55,6 +56,8 @@ const props = defineProps<{
   total: number | undefined;
   hasPrevious: boolean;
   hasNext: boolean;
+  /** Its own read will not come, so nothing waits for it. */
+  unread?: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
   backable?: boolean;
 }>();
@@ -81,7 +84,8 @@ const conventionActorKeys = {
 } as const satisfies Record<NonNullable<KnowledgeRecord["conventionWithdrawal"]>["by"], MessageKey>;
 
 const route = useRoute();
-const { knowledgeFeedback, openedKnowledge, openedKnowledgePending } = storeToRefs(useKnowledgeStore());
+const { knowledgeFeedback, openedKnowledge, openedKnowledgePending, knowledgeHistoryError } =
+  storeToRefs(useKnowledgeStore());
 const source = useSessionBrief(() => props.item.sessionId ?? "");
 const sourceRelations = useSessionRelations(() => source.detail.value);
 
@@ -89,6 +93,8 @@ const history = useTemplateRef<InstanceType<typeof KnowledgeRecordHistory>>("his
 
 /** The record as its own read answered it: only that read counts how much later work changed what it covers. */
 const opened = computed(() => (openedKnowledge.value?.id === props.item.id ? openedKnowledge.value : undefined));
+/** Its own read may still add lines above the actions and the folds. */
+const reading = computed(() => !opened.value && !knowledgeHistoryError.value && !props.unread);
 const doubted = computed(() => Boolean(props.item.review || props.item.possiblyStale));
 const laterChanges = computed(() => (opened.value ? laterChangeNotes(opened.value) : []));
 const breadthNote = computed(() => broadAppliesToNote(props.item));
@@ -196,7 +202,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <ReaderTools>
         <span class="reader-position">
-          <template v-if="position > 0">{{ t("attention.position", { index: position, total }) }}</template>
+          <template v-if="position > 0">{{ listPosition(position, total) }}</template>
         </span>
         <UiIconButton :icon="PhPencilSimple" :label="t('knowledge.edit')" @click="emit('action', 'edit', item)" />
         <UiIconButton :icon="PhSealCheck" :label="t('knowledge.stillValid')" @click="emit('action', 'confirm', item)" />
@@ -271,7 +277,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       <ul v-if="laterChanges.length > 0" class="knowledge-reader__groups" data-testid="knowledge-later-changes">
         <li v-for="note in laterChanges" :key="note">{{ note }}</li>
       </ul>
-      <div class="knowledge-reader__card-actions">
+      <div class="knowledge-reader__card-actions" :data-held="reading">
         <UiButton variant="primary" size="sm" @click="emit('action', 'confirm', item)">{{
           t("knowledge.stillValid")
         }}</UiButton>
@@ -284,7 +290,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       :reason="openedKnowledgePending"
       staleness
     />
-    <div v-if="conventionWithdrawalNote" class="reader-caution" data-testid="convention-withdrawn">
+    <div v-if="conventionWithdrawalNote" class="reader-caution" :data-held="reading" data-testid="convention-withdrawn">
       <PhWarning :size="18" aria-hidden="true" />
       <p>
         {{ conventionWithdrawalNote }}
@@ -335,7 +341,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
         >
       </p>
     </section>
-    <section v-if="item.sessionId || item.supersedesId" class="reader-section">
+    <section v-if="item.sessionId || item.supersedesId" class="reader-section" :data-held="reading">
       <h3>{{ t("knowledge.origin") }}</h3>
       <RelationTree v-if="item.sessionId" :icon="PhBookOpen" :title="item.title" :nodes="origin" />
       <RouterLink v-if="item.supersedesId" :to="knowledgeRoute(item.projectId, item.supersedesId)">{{
@@ -347,7 +353,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       <p class="reader-text">{{ tags.length > 0 ? tags.join(t("common.listSeparator")) : t("knowledge.noTags") }}</p>
     </section>
 
-    <div class="reader-folds">
+    <div class="reader-folds" :data-held="reading">
       <KnowledgeRecordHistory ref="history" :key="item.id" :knowledge-id="item.id" />
       <UiDisclosure
         v-if="item.references.length > 0"
@@ -363,7 +369,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
         </p>
       </UiDisclosure>
     </div>
-    <RecordFacts :facts="facts" placement="under" />
+    <RecordFacts :facts="facts" placement="under" :data-held="reading" />
   </article>
 </template>
 

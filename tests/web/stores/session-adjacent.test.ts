@@ -1,4 +1,4 @@
-// #632: previous and next of a Session opened from the Sessions list cross its pages.
+// #632: previous and next of a Session opened from the Sessions list go past the rows on screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
@@ -8,7 +8,7 @@ vi.mock("../../../apps/web/src/composables/useToast", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-const ids = Array.from({ length: 12 }, (_, index) => `s${index + 1}`);
+const ids = Array.from({ length: 60 }, (_, index) => `s${index + 1}`);
 let harness: ReturnType<typeof createStoreHarness>;
 let listed: string[];
 
@@ -47,10 +47,9 @@ afterEach(async () => harness.cleanup());
 
 async function openFromList(sessionId: string) {
   const store = useSessionsStore();
-  store.sessionPageSize = 10;
   store.searchTerm = "review";
   store.setSessionsListActive(true);
-  await vi.waitFor(() => expect(store.sessions).toHaveLength(10));
+  await vi.waitFor(() => expect(store.sessions).toHaveLength(50));
   await store.openListedSession(sessionId);
   return store;
 }
@@ -66,20 +65,20 @@ describe("previous and next of a listed Session", () => {
       failed = true;
       return jsonResponse({ error: "unavailable" }, 500);
     });
-    const store = await openFromList("s10");
-    expect(shown(store)).toBe("s10");
-    await vi.waitFor(() => expect(store.position).toEqual({ index: 9, total: 12 }));
+    const store = await openFromList("s50");
+    expect(shown(store)).toBe("s50");
+    await vi.waitFor(() => expect(store.position).toEqual({ index: 49, total: 60 }));
     expect(failed).toBe(true);
   });
 
-  it("crosses the page boundary under the list's filters, without its page", async () => {
-    const store = await openFromList("s10");
-    expect(store.position).toEqual({ index: 9, total: 12 });
+  it("goes past the loaded rows under the list's filters, without its page", async () => {
+    const store = await openFromList("s50");
+    expect(store.position).toEqual({ index: 49, total: 60 });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s11"));
-    expect(store.position).toEqual({ index: 10, total: 12 });
+    await vi.waitFor(() => expect(shown(store)).toBe("s51"));
+    expect(store.position).toEqual({ index: 50, total: 60 });
     store.openAdjacentSession(-1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s10"));
+    await vi.waitFor(() => expect(shown(store)).toBe("s50"));
     for (const { url } of adjacentCalls()) {
       expect(url.searchParams.get("q")).toBe("review");
       expect(url.searchParams.has("page")).toBe(false);
@@ -87,12 +86,13 @@ describe("previous and next of a listed Session", () => {
     }
   });
 
-  it("closes on the page of the Session read last", async () => {
-    const store = await openFromList("s10");
+  it("closes on a list long enough to hold the Session read last", async () => {
+    const store = await openFromList("s50");
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s11"));
+    await vi.waitFor(() => expect(shown(store)).toBe("s51"));
     store.closeSessionDetail();
-    await vi.waitFor(() => expect(store.sessionPage).toBe(2));
+    await vi.waitFor(() => expect(store.sessionRows).toBe(100));
+    expect(store.closedFromList).toBe("s51");
     expect(store.searchTerm).toBe("review");
   });
 
@@ -123,21 +123,21 @@ describe("previous and next of a listed Session", () => {
     expect(shown(store)).toBeUndefined();
   });
 
-  it("stops both ways and leaves the page when the shown Session left the filter", async () => {
-    const store = await openFromList("s10");
-    listed = listed.filter((id) => id !== "s10");
+  it("stops both ways and leaves the list when the shown Session left the filter", async () => {
+    const store = await openFromList("s50");
+    listed = listed.filter((id) => id !== "s50");
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(store.leftFilter).toBe(true));
     expect(store.position.index).toBe(-1);
-    expect(shown(store)).toBe("s10");
+    expect(shown(store)).toBe("s50");
     store.closeSessionDetail();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(store.sessionPage).toBe(1);
+    expect(store.sessionRows).toBe(50);
   });
 
   it("keeps a fixed list to its own ids and asks no neighbors for it", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("s10", { origin: { kind: "list", ids: ["s10", "s2"] } });
+    await store.openSessionDetail("s50", { origin: { kind: "list", ids: ["s50", "s2"] } });
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(shown(store)).toBe("s2"));

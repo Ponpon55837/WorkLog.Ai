@@ -28,7 +28,6 @@ import {
   isWaitingForAgent,
   outstandingSince,
   outstandingTitle,
-  remindersIn,
   waitingInGroup,
 } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
@@ -64,6 +63,7 @@ const {
   result,
   entries,
   shownCount,
+  firstCount,
   listTotal,
   groups,
   loaded,
@@ -74,7 +74,6 @@ const {
   hasMore,
   loadingMore,
   moreError,
-  readingOn,
   openDecisionRequestAt,
 } = storeToRefs(store);
 const { projects } = storeToRefs(useProjectsStore());
@@ -117,11 +116,7 @@ const pendingSources = computed(() =>
     .map((group) => t("attention.sourcePending", { source: t(attentionKindKeys[group.kind]) })),
 );
 const mergedRows = computed(() => (entries.value.length < shownCount.value ? entries.value.length : 0));
-const footed = computed(() =>
-  hasMore.value
-    ? entries.value.length > 0 || Boolean(moreError.value)
-    : Math.max(shownCount.value, listTotal.value) > remindersIn(result.value?.items ?? []),
-);
+const footed = computed(() => hasMore.value || Math.max(shownCount.value, listTotal.value) > firstCount.value);
 const visibleRows = computed(() =>
   entries.value.flatMap((entry) => {
     if (!isAttentionItemGroup(entry)) return [entry];
@@ -304,12 +299,7 @@ defineExpose({ reveal });
     <UiFlash v-for="notice in pendingSources" :key="notice" tone="attention" data-testid="attention-pending">{{
       notice
     }}</UiFlash>
-    <UiSkeleton
-      v-if="(!loaded && !error) || (!entries.length && readingOn)"
-      variant="text"
-      :count="3"
-      :label="t('attention.loading')"
-    />
+    <UiSkeleton v-if="!loaded && !error" variant="text" :count="3" :label="t('attention.loading')" />
     <UiEmptyState
       v-else-if="skipped"
       compact
@@ -317,7 +307,7 @@ defineExpose({ reveal });
       :description="t('attention.scopeSkipped')"
     />
     <UiEmptyState
-      v-else-if="loaded && !entries.length && !moreError"
+      v-else-if="loaded && !entries.length"
       compact
       :icon="hasIncomplete || suppressedCount || view === 'suppressed' ? undefined : PhCheckCircle"
       :title="

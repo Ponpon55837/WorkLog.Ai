@@ -69,9 +69,35 @@ test("leaves empty sections out and opens the others from the keyboard", async (
   }
   const timing = panel.getByTestId("session-timing");
   await expect(timing.getByText(sessionId)).toBeHidden();
+  // It stays out of sight until the related work above it is known.
+  await expect(timing.locator("summary")).toBeVisible();
   await timing.locator("summary").focus();
   await page.keyboard.press("Enter");
   await expect(timing.getByText(sessionId)).toBeVisible();
+});
+
+test("lists every decision and next step in the page, not in a box that scrolls inside it @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const texts = (name: string) => Array.from({ length: 20 }, (_, index) => `${name} ${index + 1} of the record.`);
+  const decisions = texts("Decision").map((text) => ({ text, origin: "user_requested" }));
+  const sessionId = await seed(request, `whole-${info.project.name}`, texts("Step"), { decisions });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/sessions?session=${sessionId}`);
+    const summary = page.locator(".ui-side-panel").getByTestId("session-work-summary");
+    await expect(summary.getByTestId("session-decision"), `${width}px`).toHaveCount(20);
+    for (const text of ["Decision 20 of the record.", "Step 20 of the record."]) {
+      await expect(summary.getByText(text), `${width}px`).toBeVisible();
+    }
+    const boxes = await summary.evaluate((part) =>
+      [...part.querySelectorAll<HTMLElement>("*")]
+        .filter((item) => /auto|scroll/.test(getComputedStyle(item).overflowY))
+        .map((item) => item.getAttribute("aria-label") ?? item.className),
+    );
+    expect(boxes, `${width}px`).toEqual([]);
+  }
 });
 
 test("puts the facts after the text until there is a column beside it @cross-browser", async ({
@@ -161,7 +187,8 @@ test("keeps the title, the project menu and search on one line on a phone @cross
     const box = (await locator.boundingBox())!;
     return box.y + box.height / 2;
   };
-  const title = await middle(header.getByRole("heading", { level: 1 }));
+  // On a phone the count stands under the title: the two are one block.
+  const title = await middle(header.locator(".page-header__copy"));
   const menu = await middle(header.getByRole("combobox"));
   const search = await middle(header.getByRole("button", { name: tt("layout.searchSessionsKnowledgeOrJump") }));
   expect(Math.abs(menu - title)).toBeLessThan(8);

@@ -48,6 +48,8 @@ export const useActivityStore = defineStore("activity", () => {
     return !weekQuery.error.value && data?.outcome === "timeline" ? weekTotal(data.totals.days) : undefined;
   });
 
+  const weekAnswered = computed(() => weekQuery.data.value !== undefined || Boolean(weekQuery.error.value));
+
   function setActive(active: boolean): void {
     enabled.value = active;
   }
@@ -61,5 +63,5 @@ export const useActivityStore = defineStore("activity", () => {
     await query.refetch();
   }
 
-  return { days, activityLoaded, activityError, weekSessions, setActive, setWeekActive, reloadActivity };
+  return { days, activityLoaded, activityError, weekSessions, weekAnswered, setActive, setWeekActive, reloadActivity };
 });

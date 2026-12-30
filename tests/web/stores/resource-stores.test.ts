@@ -325,7 +325,7 @@ afterEach(async () => {
 });
 
 describe("resource stores", () => {
-  it("keys Knowledge list requests by every search, filter, and pagination value", async () => {
+  it("keys Knowledge list requests by every search and filter, and grows it by its first rows", async () => {
     const store = useKnowledgeStore();
     const listCalls = () =>
       harness.calls.filter(({ url }) => url.pathname === "/api/knowledge" && url.searchParams.get("pageSize") !== "1");
@@ -336,8 +336,6 @@ describe("resource stores", () => {
     store.knowledgeKind = "gotcha";
     store.knowledgeProjectId = "project-1";
     store.knowledgeStatus = "archived";
-    store.knowledgePage = 2;
-    store.knowledgePageSize = 20;
     store.loadKnowledge();
 
     await vi.waitFor(() => expect(listCalls()).toHaveLength(2));
@@ -346,12 +344,13 @@ describe("resource stores", () => {
     expect(filteredRequest?.url.searchParams.get("kind")).toBe("gotcha");
     expect(filteredRequest?.url.searchParams.get("projectId")).toBe("project-1");
     expect(filteredRequest?.url.searchParams.get("status")).toBe("archived");
-    expect(filteredRequest?.url.searchParams.get("page")).toBe("2");
-    expect(filteredRequest?.url.searchParams.get("pageSize")).toBe("20");
+    expect(filteredRequest?.url.searchParams.get("page")).toBe("1");
+    expect(filteredRequest?.url.searchParams.get("pageSize")).toBe("50");
 
-    store.knowledgePage = 3;
+    store.knowledgeRows = 100;
     await vi.waitFor(() => expect(listCalls()).toHaveLength(3));
-    expect(listCalls()[2]?.url.searchParams.get("page")).toBe("3");
+    expect(listCalls()[2]?.url.searchParams.get("page")).toBe("1");
+    expect(listCalls()[2]?.url.searchParams.get("pageSize")).toBe("100");
   });
 
   it("reads the unfiltered Knowledge total only while a filter narrows the list", async () => {

@@ -26,7 +26,15 @@ import { buildUsageScanRequest, canScanUsage, usageProblemMessage, type UsageSca
 import { t } from "../i18n";
 
 const usageStore = useUsageStore();
-const { projects, projectById, projectsLoaded, scanResult: result, scanning, scanError } = storeToRefs(usageStore);
+const {
+  projects,
+  projectById,
+  projectsLoaded,
+  projectsError,
+  scanResult: result,
+  scanning,
+  scanError,
+} = storeToRefs(usageStore);
 
 const controls = ref<UsageScanControls>({
   all: false,
@@ -47,6 +55,10 @@ const rangeOptions: { value: UsageRange; label: string }[] = [
   { value: "custom", label: t("usage.rangeCustom") },
 ];
 
+/** The first scan decides how many lines the title and the reason take. */
+const firstScanPending = computed(
+  () => !result.value && !scanError.value && !projectsError.value && (!projectsLoaded.value || scanning.value),
+);
 const canScan = computed(() => canScanUsage(controls.value) && !scanning.value);
 const isEmpty = computed(() => {
   const value = result.value;
@@ -139,7 +151,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 </script>
 
 <template>
-  <ManagePage class="usage" :title="conclusion" :title-hint="exactTotal" :lead="reason">
+  <ManagePage class="usage" :title="conclusion" :title-hint="exactTotal" :lead="reason" :pending="firstScanPending">
     <template #actions>
       <UiSegmentedControl
         :model-value="controls.range"
@@ -174,6 +186,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
     <UiDisclosure
       class="manage-section"
       flat
+      :data-held="firstScanPending"
       :title="t('manage.usageProjects')"
       :count="selectedCount"
       data-testid="usage-picker"

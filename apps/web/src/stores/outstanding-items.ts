@@ -1,34 +1,22 @@
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import {
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
   type BatchUpdateOutstandingItemStatusInput,
+  type ListOutstandingItemsInput,
   type OutstandingItem,
   type OutstandingItemClosedBy,
   type OutstandingItemListQueryResult,
   type OutstandingItemStatus,
-  type PageInfo,
 } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
+import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
-import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
-
-const emptyPageInfo: PageInfo = {
-  page: 1,
-  pageSize: 10,
-  total: 0,
-  totalPages: 1,
-  from: 0,
-  to: 0,
-  hasPrevious: false,
-  hasNext: false,
-  truncated: false,
-};
 
 export type OutstandingClosedFilter = "all" | "hide_source_session";
 
@@ -41,16 +29,6 @@ type OutstandingChunkedResult = {
 
 const NON_SOURCE_CLOSERS: OutstandingItemClosedBy[] = ["later_session", "user", "cleanup_review", "migration"];
 
-type OutstandingListScope = {
-  projectId?: string;
-  status: OutstandingItemStatus;
-  closedBy?: OutstandingItemClosedBy[];
-  page: number;
-  pageSize: ListPageSize;
-  from?: string;
-  to?: string;
-};
-
 /** The API names the offending ids when it rejects a whole batch for invalid or conflicting items. */
 function rejectedItemIds(error: unknown): string[] {
   if (!(error instanceof ApiError) || (error.code !== "conflict" && error.code !== "invalid_input")) return [];
@@ -60,64 +38,31 @@ function rejectedItemIds(error: unknown): string[] {
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
-function buildListScope(
-  projectId: string,
-  status: OutstandingItemStatus,
-  page: number,
-  pageSize: ListPageSize,
-  from: string,
-  to: string,
-  closedFilter: OutstandingClosedFilter,
-): OutstandingListScope {
-  return {
-    projectId: projectId || undefined,
-    status,
-    // Pending items have no closer, and the API rejects the filter for them.
-    closedBy: closedFilter === "hide_source_session" && status !== "pending" ? NON_SOURCE_CLOSERS : undefined,
-    page,
-    pageSize,
-    from: from || undefined,
-    to: to || undefined,
-  };
-}
-
 export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
   const queryCache = useQueryCache();
   const listEnabled = ref(false);
   const projectId = ref("");
   const status = ref<OutstandingItemStatus>("pending");
-  const page = ref(1);
-  const pageSize = ref<ListPageSize>(10);
   const from = ref("");
   const to = ref("");
   const closedFilter = ref<OutstandingClosedFilter>("all");
 
-  const listQuery = useQuery<OutstandingItemListQueryResult>({
-    key: () => [
-      ...queryKeys.outstandingItems.list,
-      buildListScope(
-        projectId.value,
-        status.value,
-        page.value,
-        pageSize.value,
-        from.value,
-        to.value,
-        closedFilter.value,
-      ),
-    ],
-    enabled: listEnabled,
-    query: ({ signal }) => {
-      const scope = buildListScope(
-        projectId.value,
-        status.value,
-        page.value,
-        pageSize.value,
-        from.value,
-        to.value,
-        closedFilter.value,
-      );
-      return useApi().client.listOutstandingItems({ ...scope, pageSize: pageSizeToQuery(pageSize.value) }, signal);
-    },
+  function listScope(): Omit<ListOutstandingItemsInput, "page" | "pageSize"> {
+    return {
+      projectId: projectId.value || undefined,
+      status: status.value,
+      // Pending items have no closer, and the API rejects the filter for them.
+      closedBy:
+        closedFilter.value === "hide_source_session" && status.value !== "pending" ? NON_SOURCE_CLOSERS : undefined,
+      from: from.value || undefined,
+      to: to.value || undefined,
+    };
+  }
+
+  const list = useGrowingList<OutstandingItemListQueryResult>({
+    key: () => [...queryKeys.outstandingItems.list, listScope()],
+    enabled: () => listEnabled.value,
+    read: (page, pageSize, signal) => useApi().client.listOutstandingItems({ ...listScope(), page, pageSize }, signal),
   });
 
   const pendingTotalQuery = useQuery<OutstandingItemListQueryResult>({
@@ -126,24 +71,18 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
   });
 
   const items = computed<OutstandingItem[]>(() =>
-    listQuery.data.value?.outcome === "outstanding_items" ? listQuery.data.value.items : [],
+    list.data.value?.outcome === "outstanding_items" ? list.data.value.items : [],
   );
-  const pageInfo = computed(() =>
-    listQuery.data.value?.outcome === "outstanding_items"
-      ? listQuery.data.value.pageInfo
-      : { ...emptyPageInfo, pageSize: pageSizeToQuery(pageSize.value) || 10 },
-  );
-
   const pendingTotal = computed(() =>
     pendingTotalQuery.data.value?.outcome === "outstanding_items"
       ? pendingTotalQuery.data.value.pageInfo.total
       : undefined,
   );
-  const loading = computed(() => listQuery.isLoading.value);
-  const loaded = computed(() => listQuery.data.value !== undefined);
+  const loading = list.loading;
+  const loaded = computed(() => list.data.value !== undefined);
   const error = computed(() => {
-    if (listQuery.error.value) return errorMessage(listQuery.error.value, t("outstanding.couldNotLoadOpenItems"));
-    const result = listQuery.data.value;
+    if (list.error.value) return errorMessage(list.error.value, t("outstanding.couldNotLoadOpenItems"));
+    const result = list.data.value;
     return result?.outcome === "skipped" ? (result.reason ?? t("common.trackingIsNotEnabledFor")) : "";
   });
 
@@ -153,7 +92,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
 
   async function reload(): Promise<void> {
     listEnabled.value = true;
-    await listQuery.refetch(true);
+    await list.reload();
   }
 
   /**
@@ -207,22 +146,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
    * write changes, so an item completed meanwhile cannot move another one past a page boundary.
    */
   async function listAllPendingIds(signal?: AbortSignal): Promise<string[]> {
-    const scope = buildListScope(
-      projectId.value,
-      "pending",
-      1,
-      pageSize.value,
-      from.value,
-      to.value,
-      closedFilter.value,
-    );
-    const filter = {
-      projectId: scope.projectId,
-      status: scope.status,
-      closedBy: scope.closedBy,
-      from: scope.from,
-      to: scope.to,
-    };
+    const filter = { ...listScope(), status: "pending" as const, closedBy: undefined };
     const ids = new Set<string>();
     let cursor: string | undefined;
     for (;;) {
@@ -237,35 +161,24 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     }
   }
 
-  watch(
-    () =>
-      listQuery.isPlaceholderData.value
-        ? undefined
-        : listQuery.data.value?.outcome === "outstanding_items"
-          ? listQuery.data.value.pageInfo.page
-          : undefined,
-    (loadedPage) => {
-      if (loadedPage !== undefined && page.value !== loadedPage) page.value = loadedPage;
-    },
-  );
-
   return {
     listEnabled,
     projectId,
     status,
-    page,
-    pageSize,
+    rows: list.rows,
     from,
     to,
     closedFilter,
     items,
-    pageInfo,
+    listId: list.listId,
+    foot: list.foot,
     pendingTotal,
     loading,
     loaded,
     error,
     setListActive,
     reload,
+    loadMore: list.loadMore,
     batchUpdateStatusInChunks,
     listAllPendingIds,
   };

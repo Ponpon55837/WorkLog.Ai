@@ -44,11 +44,10 @@ afterEach(async () => {
 });
 
 describe("agent reads store", () => {
-  it("stays unloaded until active, then sends the filters and the capped page size", async () => {
+  it("stays unloaded until active, then sends the filters and asks for the first rows", async () => {
     const store = useAgentReadsStore();
     store.projectId = "project-1";
     store.agent = "fiction-client";
-    store.pageSize = "all";
     await nextTick();
     expect(harness.count("/api/agent-reads")).toBe(0);
 
@@ -57,7 +56,7 @@ describe("agent reads store", () => {
     const params = harness.calls.filter((call) => call.url.pathname === "/api/agent-reads").at(-1)!.url.searchParams;
     expect(params.get("projectId")).toBe("project-1");
     expect(params.get("agent")).toBe("fiction-client");
-    expect(params.get("pageSize")).toBe("100");
+    expect(params.get("pageSize")).toBe("50");
     expect(store.agentOptions).toEqual(["fiction-client"]);
   });
 
@@ -84,18 +83,19 @@ describe("agent reads store", () => {
     await vi.waitFor(() => expect(harness.count("/api/agent-reads/stats")).toBeGreaterThan(before));
   });
 
-  it("returns to page 1 on a filter change but keeps a page restored together with the filters", async () => {
+  it("starts over on a filter change but keeps a length restored together with the filters", async () => {
     const store = useAgentReadsStore();
-    store.page = 3;
+    store.setListActive(true);
+    store.rows = 150;
     await nextTick();
 
     store.agent = "fiction-client";
     await nextTick();
-    expect(store.page).toBe(1);
+    expect(store.rows).toBe(50);
 
     store.projectId = "project-1";
-    store.page = 2;
+    store.rows = 100;
     await nextTick();
-    expect(store.page).toBe(2);
+    expect(store.rows).toBe(100);
   });
 });

@@ -7,6 +7,8 @@ defineProps<{
   title: string;
   titleHint?: string;
   lead?: string;
+  /** The title or the lead is still being read, and may grow above the actions. */
+  pending?: boolean;
   /** Says what kind of thing the title names. */ kicker?: string;
 }>();
 </script>
@@ -19,7 +21,7 @@ defineProps<{
       <div v-if="$slots.tools" class="manage-page__tools"><slot name="tools" /></div>
     </div>
     <p v-if="lead" class="manage-page__lead">{{ lead }}</p>
-    <div v-if="$slots.actions" class="manage-page__actions"><slot name="actions" /></div>
+    <div v-if="$slots.actions" class="manage-page__actions" :data-held="pending"><slot name="actions" /></div>
     <slot />
   </article>
 </template>

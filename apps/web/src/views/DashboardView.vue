@@ -48,7 +48,7 @@ const RECENT_LIMIT = 6;
 const projectsStore = useProjectsStore();
 const { dashboard, projects, recentSessions, initialDataReady } = storeToRefs(projectsStore);
 const activityStore = useActivityStore();
-const { days: activityDays, activityLoaded, activityError, weekSessions } = storeToRefs(activityStore);
+const { days: activityDays, activityLoaded, activityError, weekSessions, weekAnswered } = storeToRefs(activityStore);
 const attentionStore = useAttentionStore();
 const { projectId, kind, view, entries, loaded, saving, openDecisionRequestAt } = storeToRefs(attentionStore);
 const sessionsStore = useSessionsStore();
@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
         <component :is="PhCaretRight" :size="18" aria-hidden="true" />
       </RouterLink>
       <!-- One column has no reader beside the list to carry the menu that opens the overview. -->
-      <button v-if="!wide" type="button" class="list-entry" @click="showOverview">
+      <button v-if="!wide" type="button" class="list-entry" :data-held="!weekAnswered" @click="showOverview">
         <span>{{ t("dashboard.openOverview") }}</span>
         <component :is="PhCaretRight" :size="18" aria-hidden="true" />
       </button>

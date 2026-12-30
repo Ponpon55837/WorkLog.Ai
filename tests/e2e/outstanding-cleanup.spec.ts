@@ -294,7 +294,7 @@ test("preserves outstanding reading position when SSE refreshes the same item ID
   request,
 }) => {
   const fixture = await seed(request, 20);
-  await page.goto(`/sessions/outstanding?itemProject=${fixture.projectId}&itemSize=100`);
+  await page.goto(`/sessions/outstanding?itemProject=${fixture.projectId}&itemRows=100`);
   const list = page.getByRole("list", { name: tt("outstanding.openItemsList") });
   await expect(list.getByRole("listitem").first()).toBeVisible();
   await list.evaluate((element) => {

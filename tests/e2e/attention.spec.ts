@@ -221,7 +221,7 @@ test("while a source is still being prepared, the overview card says the count m
   await expect(page.getByTestId("today-overview")).toContainText(tt("attention.waitingForYouIncomplete", { count: 2 }));
 });
 
-test("a later page that could not read a kind is said so, beside how much of the list is shown @cross-browser", async ({
+test("a longer list that could not read a kind is said so, beside how much of the list is shown @cross-browser", async ({
   page,
   request,
 }) => {
@@ -229,50 +229,19 @@ test("a later page that could not read a kind is said so, beside how much of the
   const body = (await response.json()) as AttentionPage;
   await page.route("**/api/attention?*", (route) =>
     route.fulfill({
-      json: new URL(route.request().url()).searchParams.has("cursor")
-        ? { ...body, items: [], groups: [{ kind: "decision", state: "failed" }], completeness: { state: "complete" } }
-        : { ...body, total: 3, completeness: { state: "partial", reason: "work_budget", nextCursor: "fictional" } },
+      json:
+        new URL(route.request().url()).searchParams.get("rows") === "100"
+          ? { ...body, total: 3, groups: [{ kind: "decision", state: "failed" }], completeness: { state: "complete" } }
+          : { ...body, total: 3, completeness: { state: "partial", reason: "work_budget", nextCursor: "fictional" } },
     }),
   );
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
   const box = page.getByTestId("attention-box");
   await box.getByTestId("attention-more").click();
-  await expect(box.getByRole("status")).toContainText(
-    tt("attention.sourceFailed", { source: tt("attention.kinds.decision") }),
-  );
+  // The foot's count is a status too, so the notice is found by its own words.
+  const notice = tt("attention.sourceFailed", { source: tt("attention.kinds.decision") });
+  await expect(box.getByRole("status").filter({ hasText: notice })).toBeVisible();
   await expect(box.getByTestId("attention-shown")).toHaveText(tt("attention.shownOf", { shown: 1, count: 3 }));
-});
-
-test("a page that examined only what is put away is read on from, not shown as an empty queue @cross-browser", async ({
-  page,
-  request,
-}) => {
-  const response = await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&limit=1`);
-  const body = (await response.json()) as AttentionPage;
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/api/attention?*", async (route) => {
-    if (!new URL(route.request().url()).searchParams.has("cursor"))
-      return route.fulfill({
-        json: {
-          ...body,
-          items: [],
-          total: 1,
-          suppressedCount: 5_000,
-          completeness: { state: "partial", reason: "work_budget", nextCursor: "fictional" },
-        },
-      });
-    await held;
-    return route.fulfill({ json: { ...body, completeness: { state: "complete" } } });
-  });
-  await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
-  const box = page.getByTestId("attention-box");
-  await expect(box.getByTestId("attention-filters")).toContainText(tt("attention.putAway", { count: 5_000 }));
-  await expect(box.locator(".ui-skeleton")).toBeVisible();
-  await expect(box).not.toContainText(tt("attention.empty"));
-  await expect(box).not.toContainText(tt("attention.allSuppressed", { count: 5_000 }));
-  release();
-  await expect(box.getByRole("list", { name: tt("attention.list") }).locator(":scope > li")).toHaveCount(1);
 });
 
 for (const locale of ["zh-TW", "en-US"] as const) {

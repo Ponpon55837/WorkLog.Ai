@@ -57,7 +57,7 @@ for (const width of [1280, 375]) {
       await route.fulfill({ response });
     });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending`);
     const rows = page.getByTestId("outstanding-item");
     await expect(rows).toHaveCount(4);
     const nextId = (await rows.nth(1).getAttribute("data-item-id"))!;
@@ -89,7 +89,7 @@ for (const width of [1280, 375]) {
   }) => {
     await page.route("**/api/events", () => undefined);
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending`);
     const rows = page.getByTestId("outstanding-item");
     await expect(rows).toHaveCount(4);
     const [closedId, focusedId] = await Promise.all(
