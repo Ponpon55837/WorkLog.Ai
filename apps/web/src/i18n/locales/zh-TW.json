@@ -2831,7 +2831,9 @@
     "timeUnknown": "時間未知",
     "why": {
       "picked": "你選的",
-      "undecided": "還沒選，保留本機"
+      "undecided": "還沒選，保留本機",
+      "session": "和工作紀錄一起答才會存",
+      "decisions": "同一份工作紀錄的決策都答了才會存"
     },
     "differsIn": "不同：{fields}",
     "showDifference": "看差異",

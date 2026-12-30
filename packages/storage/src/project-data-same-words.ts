@@ -1,10 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   standingOf,
+  type ImportDifferenceRecord,
+  type ImportDifferenceTie,
   type ImportSide,
   type ProjectDataCarriedTable,
   type ProjectDataRow,
   type SessionDecisionRecord,
+  type VersionedTable,
 } from "@work-intelligence/core";
 import {
   closedCopy,
@@ -43,6 +46,14 @@ interface Pair {
   apart: boolean;
   /** Whether the file holds nothing of it that this computer lacks. */
   known: boolean;
+}
+
+/** A Session nobody has settled the makers of. */
+interface OpenMakers {
+  /** Whether the Session is left as it is here, so that only a side of it settles them. */
+  sessionStays: boolean;
+  /** Its decisions whose copies name another maker, but for those that settle theirs. */
+  decisions: readonly string[];
 }
 
 const orNull = (value: unknown) => value ?? null;
@@ -111,11 +122,9 @@ export class SameWords {
   /** The rows that stay for an answer: each counts it as a change made here. */
   private readonly chosen = new Map<string, ImportSide>();
   private readonly makers = new Map<string, SessionDecisionRecord["origin"]>();
-  /** The Sessions nobody has settled the makers of, and their decisions whose copies name another one. */
-  private readonly openMakers: Readonly<Record<string, Set<string>>> = {
-    sessions: new Set<string>(),
-    session_decisions: new Set<string>(),
-  };
+  private readonly openMakers = new Map<string, OpenMakers>();
+  /** Every decision of an open group, also one whose own order would settle it. */
+  private readonly openDecisions = new Set<string>();
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -212,7 +221,20 @@ export class SameWords {
    * question and has no order, the decisions do, each by an answer or by an order of its own.
    */
   public isOpen(table: string, id: string): boolean {
-    return this.openMakers[table]?.has(id) ?? false;
+    if (table === "sessions") return this.openMakers.has(id);
+    return table === "session_decisions" && this.openDecisions.has(id);
+  }
+
+  /** What each open group waits for, of the rows `listed` finds among the questions. */
+  public ties(listed: (table: VersionedTable, id: string) => ImportDifferenceRecord[]): ImportDifferenceTie[] {
+    return [...this.openMakers].flatMap(([sessionId, { sessionStays, decisions }]) => {
+      const waiting = decisions.flatMap((id) => listed("session_decisions", id));
+      const asked = sessionStays ? listed("sessions", sessionId) : waiting;
+      // One nobody is asked about that is open all the same keeps the group open, whatever is answered.
+      const on = sessionStays || asked.length === decisions.length ? asked : [];
+      const byItself = !sessionStays && decisions.length === 1 && on.length === 1;
+      return waiting.length === 0 || byItself ? [] : [{ waiting, on }];
+    });
   }
 
   /** The decisions here that another maker is written on. */
@@ -245,10 +267,10 @@ export class SameWords {
     const apart = decisions("local").filter((mine) => (theirs.get(idOf(mine)) ?? mine).origin !== mine.origin);
     const sessionStays = !["update", "skip", "keep"].includes(disposition);
     // Alike, with no order told: the Session is no question, and each decision settles its own maker.
-    const alone = other !== undefined && apart.some((mine) => !this.isSettledAlone(mine, theirs.get(idOf(mine))!));
-    if (!sessionStays && !alone) return;
-    this.openMakers.sessions!.add(id);
-    for (const mine of apart) this.openMakers.session_decisions!.add(idOf(mine));
+    const alone = other ? apart.filter((mine) => !this.isSettledAlone(mine, theirs.get(idOf(mine))!)) : [];
+    if (!sessionStays && alone.length === 0) return;
+    this.openMakers.set(id, { sessionStays, decisions: (sessionStays ? apart : alone).map(idOf) });
+    for (const mine of apart) this.openDecisions.add(idOf(mine));
   }
 
   /** Whether an answer or the order of a decision's own two copies tells which of them stays. */

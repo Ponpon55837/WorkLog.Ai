@@ -2,6 +2,15 @@
 // side of the Session is taken, no decision of it asks for its maker by itself.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { standingOf } from "../../packages/core/src/index.js";
+import {
+  NO_DIFFERENCE_CHOICES,
+  sentChoices,
+  takenCounts,
+  waitingRows,
+  withPick,
+  type DifferenceChoices,
+} from "../../apps/web/src/utils/import-differences.js";
+import { previewWithDifferences } from "../helpers/import-choices.js";
 import { importAnswered } from "./rt-p4-core/chosen.js";
 import { both, inBothOrders, listing } from "./rt-p4-core/ids.js";
 import { cleanup, fileOf, first, twin, type Pc } from "./rt-p4-core/world.js";
@@ -262,6 +271,47 @@ describe("a file that was looked at and not taken", () => {
       expect(makersOf(a)).toEqual(side === "file" ? [USER, USER] : [AGENT, AGENT]);
       expect(answer(() => side)[0]).toBe(0);
     });
+
+    describe.each(["newer-wins", "merge"] as const)(
+      "is counted on the page as the import takes it (%s)",
+      (strategy) => {
+        it.each([
+          ["the Session is a question", (a: Pc) => titled(a, "Title 1"), ["session", "session", "-"]],
+          ["the Session is alike", () => {}, ["decisions", "decisions", "-"]],
+        ] as const)("where %s", (_, change, waits) => {
+          const sides = ["undecided", "file", "local"] as const;
+          const [a, b] = twoRejected();
+          for (const pc of [a, b]) list(pc);
+          // A review that differs makes each of the two a question beside the Session's.
+          for (const text of [DRY, OIL])
+            a.db.prepare("UPDATE session_decisions SET review_reason = 'Too wet.' WHERE text = ?").run(text);
+          change(a);
+          const [bundle, start] = [fileOf(b), fileOf(a)];
+          const seen = new Set<string>();
+          const questions = previewWithDifferences(a.store, { bundle, strategy }).rows.length;
+          for (let each = 0; each < sides.length ** questions; each += 1) {
+            const pc = twin(a, `A${each}`);
+            expect(fileOf(pc).tables.session_decisions).toEqual(start.tables.session_decisions);
+            const { preview, rows } = previewWithDifferences(pc.store, { bundle, strategy });
+            const differences = { ...preview.differences!, preselected: "undecided" as const };
+            const choices = rows.reduce<DifferenceChoices>((made, row, place) => {
+              const side = sides[Math.floor(each / sides.length ** place) % sides.length]!;
+              return side === "undecided" ? made : withPick(made, row, side);
+            }, NO_DIFFERENCE_CHOICES);
+            const waiting = [...waitingRows(differences, choices).values()];
+            for (const wait of waiting.length > 0 ? waiting : ["-"]) seen.add(wait);
+            const result = pc.store.importProjectData({
+              bundle,
+              strategy,
+              expectedPlanDigest: preview.planDigest,
+              choices: sentChoices(differences, choices),
+            });
+            expect("taken" in result && result.taken).toEqual(takenCounts(differences, choices));
+          }
+          expect(seen).toEqual(new Set(waits));
+        });
+      },
+    );
 
     it("takes the newer Session, and leaves only the decision whose review is a question", () => {
       const [a, b] = twoRejected();

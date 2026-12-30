@@ -16,6 +16,7 @@ import {
   VERSIONED_TABLES,
   type VersionedTable,
   type ImportDifferenceOrigin,
+  type ImportDifferenceTie,
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
   type ImportSide,
@@ -576,6 +577,7 @@ interface TransferPlan {
   autoRemaps: ProjectDataAutoRemap[];
   /** The rows a person decides, with what each takes. */
   differences: readonly ImportDifference[];
+  ties: readonly ImportDifferenceTie[];
   conflicts: ProjectDataImportConflict[];
   conflictDetailsTruncated: boolean;
   conflictGroups: ProjectDataImportConflictGroup[];
@@ -2737,6 +2739,10 @@ class ImportPlanner {
       remappedPaths: this.file.remappedPaths,
       autoRemaps: this.autoRemaps,
       differences: this.listedDifferences(),
+      ties: this.sameWords.ties((table, id) => {
+        const difference = this.differences.get(differenceKey(table, id));
+        return difference ? [{ projectId: difference.projectId, table, id, newer: difference.newer }] : [];
+      }),
       ...conflictReport(this.reported),
       pageVersionRenumbers: renumbering.localRenumbers,
       requestEffects,
@@ -3304,7 +3310,8 @@ export class ProjectDataTransferService {
       writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences);
     }
     const differences = describeDifferences(plan.differences, validated.contentDigest(), plan.strategy);
-    return { ...previewFromPlan(plan), ...(differences ? { differences } : {}) };
+    const ties = plan.ties.length > 0 ? { ties: [...plan.ties] } : {};
+    return { ...previewFromPlan(plan), ...(differences ? { differences: { ...differences, ...ties } } : {}) };
   }
 
   /** One page of the rows a preview put in the directory; undefined when it was made on other data than is here now. */

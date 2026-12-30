@@ -2831,7 +2831,9 @@
     "timeUnknown": "time unknown",
     "why": {
       "picked": "Chosen by you",
-      "undecided": "Not chosen, keeps this computer's"
+      "undecided": "Not chosen, keeps this computer's",
+      "session": "Saved only when its work record is answered too",
+      "decisions": "Saved only when every decision of its work record is answered"
     },
     "differsIn": "Differs in: {fields}",
     "showDifference": "See differences",
