@@ -33,6 +33,24 @@ function dropOnlyStamp(db: DatabaseSync, table: string): void {
   }
 }
 
+/** The counting triggers of a table before `version` made it queue: the generator's over its stamps, or its earlier ones. */
+function queueNothing(db: DatabaseSync, version: number, table: string): void {
+  for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
+  const stamps = (["walk_seq", "change_seq"] as const).filter((column) =>
+    db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column),
+  );
+  if (stamps.length > 0) {
+    // Stand-ins for the generator's own first DROP.
+    for (const operation of ["insert", "update"]) {
+      db.exec(`CREATE TRIGGER trg_stamp_${table}_${operation} BEFORE INSERT ON ${table} BEGIN SELECT 1; END;`);
+    }
+    db.exec(stampedTableSql(db, { table, stamps, previous: stamps }));
+  }
+  for (const operation of stamps.length > 0 ? ["delete"] : ["insert", "update", "delete"]) {
+    db.exec(earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_${table}_${operation}`));
+  }
+}
+
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   if (version === 94) {
@@ -197,20 +215,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     // others and every delete trigger from their earlier definitions.
     for (const [table, entries] of Object.entries(MIGRATION_76_CHANGES)) {
       if (entries.length === 0) continue;
-      for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
-      const stamps = (["walk_seq", "change_seq"] as const).filter((column) =>
-        db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column),
-      );
-      if (stamps.length > 0) {
-        // Stand-ins for the generator's own first DROP.
-        for (const operation of ["insert", "update"]) {
-          db.exec(`CREATE TRIGGER trg_stamp_${table}_${operation} BEFORE INSERT ON ${table} BEGIN SELECT 1; END;`);
-        }
-        db.exec(stampedTableSql(db, { table, stamps, previous: stamps }));
-      }
-      for (const operation of stamps.length > 0 ? ["delete"] : ["insert", "update", "delete"]) {
-        db.exec(earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_${table}_${operation}`));
-      }
+      queueNothing(db, version, table);
     }
     db.exec(`DROP TABLE projection_walks; DROP TABLE projection_skips; DROP TABLE projection_state;
     DROP TABLE record_changes;`);
@@ -218,24 +223,19 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 84) {
-    // The generator drops the queue triggers it makes again, so nothing stands in for them.
-    db.exec(`DROP INDEX idx_path_stats_newest; DROP TABLE knowledge_waiting;
-    ${stampedTableSql(db, {
-      table: "knowledge_feedback",
-      stamps: ["walk_seq"],
-      previous: ["walk_seq"],
-      changes: MIGRATION_76_CHANGES.knowledge_feedback,
-    })}`);
+    db.exec("DROP INDEX idx_path_stats_newest; DROP TABLE knowledge_waiting;");
+    queueNothing(db, version, "knowledge_feedback");
     // The path projection of schema 83 is an earlier version.
     db.exec("UPDATE projection_state SET version = 3 WHERE name = 'session_paths' AND version > 3");
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
   if (version === 85) {
-    // The pages had no stamp before, one table had no queue trigger, and four were made again with more entries.
-    const { projects, sessions, session_links, knowledge_pages } = MIGRATION_76_CHANGES;
-    const changes = { projects, sessions, session_links, knowledge_pages };
-    for (const table of [...Object.keys(changes), "knowledge_page_versions"]) {
+    // The pages had no stamp before, two tables had no queue trigger, and three were made again with more entries.
+    for (const table of ["session_links", "knowledge_page_versions"]) queueNothing(db, version, table);
+    const { projects, sessions, knowledge_pages } = MIGRATION_76_CHANGES;
+    const changes = { projects, sessions, knowledge_pages };
+    for (const table of Object.keys(changes)) {
       for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
     }
     for (const name of ["given", "alone"]) db.exec(`DROP TRIGGER trg_stamp_knowledge_pages_${name}`);
@@ -250,12 +250,6 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     ALTER TABLE knowledge_pages DROP COLUMN walk_seq;`);
     // Generated from the tables as they are now.
     db.exec(changeTriggersSql(db, changes));
-    for (const operation of ["insert", "update"])
-      db.exec(
-        `CREATE TRIGGER trg_stamp_knowledge_page_versions_${operation} BEFORE INSERT ON knowledge_page_versions BEGIN SELECT 1; END;`,
-      );
-    db.exec(stampedTableSql(db, { table: "knowledge_page_versions", stamps: ["walk_seq"], previous: ["walk_seq"] }));
-    db.exec(earlierDefinitionSql(db, version, "TRIGGER", "trg_data_revision_knowledge_page_versions_delete"));
     db.exec(`UPDATE projection_state SET version = 4 WHERE name = 'session_paths' AND version > 4;
     UPDATE projection_state SET version = 2 WHERE name = 'search' AND version > 2;`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
@@ -318,7 +312,6 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
         table: "knowledge_feedback",
         stamps: ["walk_seq"],
         previous: ["walk_seq"],
-        changes: MIGRATION_76_CHANGES.knowledge_feedback,
       }),
     );
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);

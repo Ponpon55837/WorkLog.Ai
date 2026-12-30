@@ -34,6 +34,10 @@ export const CHANGE_MAP: [Missing | Unknown] extends [never]
  */
 export const NO_CHANGES: Readonly<Partial<Record<ProjectDataTable, string>>> = {
   evidence: "no projection reads Evidence: files, references, links and search read none of it",
+  knowledge_candidates: "no projection reads a candidate; an accepted one also writes the knowledge row",
+  report_summaries: "no projection reads a report",
+  outstanding_items: "no projection reads an outstanding item; its list is read from the rows",
+  outstanding_item_events: "history of an outstanding item, which no projection reads",
   void_audit:
     "history of a void; the void itself is written on the Session row, and no projection reads an Evidence void",
   session_verification_updates: "history of a change that also writes the Session row",
@@ -43,7 +47,7 @@ export const NO_CHANGES: Readonly<Partial<Record<ProjectDataTable, string>>> = {
     "history of a change that also writes the knowledge row, or a decision about replacements that no projection reads",
   knowledge_candidate_requests: "a request's frozen inputs, not the grounds of a record",
   report_synthesis_requests: "a request's frozen inputs, not the grounds of a record",
-  report_presentations: "how a report is shown; its references are on the report row",
+  report_presentations: "how a report is shown; no projection reads it",
   attention_preferences: "the reader's own snooze and dismiss choices",
   metadata_backfill_requests: "a request's frozen inputs, not the grounds of a record",
   session_summary_updates: "history of a change that also writes the Session row",
@@ -51,7 +55,8 @@ export const NO_CHANGES: Readonly<Partial<Record<ProjectDataTable, string>>> = {
   outstanding_cleanup_requests: "a request's state; no projection reads it",
   outstanding_cleanup_submissions: "the receipt of a submission; no projection reads it",
   outstanding_cleanup_request_items: "a request's frozen copy of its items",
-  outstanding_cleanup_proposals: "a proposal's review state, joined when it is read; its evidence rows have an entry",
+  outstanding_cleanup_proposals: "a proposal's review state; no projection reads it",
+  outstanding_cleanup_proposal_evidence: "the grounds of a proposal; no projection reads them",
   agent_review_requests: "a request's state; no projection reads it",
   agent_review_submissions: "the receipt of a submission; no projection reads it",
   agent_review_request_items:
