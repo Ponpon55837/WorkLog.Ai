@@ -437,6 +437,15 @@ function printImportResult(
   }
 }
 
+/** What an import does to Knowledge beyond its rows: a sentence each, under the preview's own name for the count. */
+const KNOWLEDGE_NOTES = [
+  "conventionsWithdrawn",
+  "conventionsBrought",
+  "conventionsKeptLocal",
+  "knowledgeForks",
+  "knowledgeSessionCleared",
+] as const;
+
 function printImportPreview(
   preview: ProjectDataImportPreview,
   log: (message: string) => void,
@@ -463,10 +472,9 @@ function printImportPreview(
   if (preview.notCarried) {
     log(CLI_TEXT.notCarried[language](totalCounts(preview.notCarried), tableCounts(preview.notCarried)));
   }
-  if (preview.conventionsWithdrawn) log(CLI_TEXT.conventionsWithdrawn[language](preview.conventionsWithdrawn));
-  if (preview.knowledgeForks) log(CLI_TEXT.knowledgeForks[language](preview.knowledgeForks));
-  if (preview.knowledgeSessionCleared) {
-    log(CLI_TEXT.knowledgeSessionCleared[language](preview.knowledgeSessionCleared));
+  for (const note of KNOWLEDGE_NOTES) {
+    const count = preview[note];
+    if (count) log(CLI_TEXT[note][language](count));
   }
   for (const remap of preview.autoRemaps) log(CLI_TEXT.autoRemap[language](remap.from, remap.to, remap.snapshots));
   for (const group of conflictsInLanguage(preview, language).conflictGroups) {

@@ -20,6 +20,8 @@ import {
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
   type ImportSide,
+  type KnowledgeConventionWithdrawal,
+  type KnowledgeConventionWithdrawalReason,
   type ProjectDataCarriedTable,
   type ProjectDataCounts,
   type ProjectDataExport,
@@ -126,6 +128,7 @@ import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
+import { parseStoredObject } from "./stored-json.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import {
@@ -249,13 +252,16 @@ export const OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION = 31;
 const CONFLICT_DETAIL_LIMIT = 100;
 const MAX_CONFLICT_ID_LENGTH = 200;
 
-/** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
+/**
+ * Columns an import never compares: each side derives its own, or a rule of its own joins them.
+ * Exported for tests: @internal test-only.
+ */
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // An update takes the later updated_at, and the larger count.
   sessions: SESSION_UNCOMPARED_COLUMNS,
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
-  // The convention is the user's choice on this machine; a copy from another machine never changes what Agents are shown.
+  // A person's word on the rule: the one given here stays, and `weighConventions` takes the file's where there is none.
   knowledge: ["convention_confirmed_at", "convention_withdrawal_json"],
   ...REQUEST_DERIVED_FIELDS,
 };
@@ -598,6 +604,8 @@ interface TransferPlan {
   /** Items this import leaves with several active replacements that the user has not seen together. */
   knowledgeForks: number;
   conventionsWithdrawn: number;
+  conventionsBrought: ReadonlyArray<Pick<ConventionToPlace, "row" | "stored">>;
+  conventionsKeptLocal: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
   notCarried: ProjectDataCounts;
@@ -609,6 +617,15 @@ interface TransferPlan {
 
 type SelectedProject = Omit<TransferPlan["selectedProjects"][number], "resolution">;
 type KnowledgeTail = ReturnType<typeof planKnowledgeTail>;
+
+/** A mark of the file that takes a place if there is one. */
+interface ConventionToPlace {
+  /** The file's row. */
+  row: ProjectDataRow;
+  projectId: string;
+  /** The rule is here already, so without a place nothing of it is written. */
+  stored: boolean;
+}
 
 interface PlannedImport {
   revision: number;
@@ -1631,6 +1648,9 @@ function irreplaceable(
   return undefined;
 }
 
+const hasMark = (row: ProjectDataRow | undefined): boolean =>
+  typeof row?.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
+
 /** Replaces the stored row by its newer copy, unless that would move the row or take the key of another. */
 function planNewerRow(
   db: DatabaseSync,
@@ -1643,8 +1663,9 @@ function planNewerRow(
     addPlan(table, row, "conflict", ...refused);
     return;
   }
+  const markedThere = hasMark(row);
   keepLocalValues(table, current, row);
-  if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
+  if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row, markedThere)) {
     onConventionWithdrawn(String(row.id), String(current.project_id));
   }
   addPlan(table, row, "update");
@@ -1786,12 +1807,18 @@ function withdrawImportedConvention(row: ProjectDataRow, reason: "archived" | "i
   row.convention_withdrawal_json = JSON.stringify({ at: nowIso(), by: "system", reason });
 }
 
-function withdrawConventionOnUpdate(current: ProjectDataRow, full: ProjectDataRow, row: ProjectDataRow): boolean {
-  if (typeof current.convention_confirmed_at !== "string" || current.convention_confirmed_at === "") return false;
+/** A mark here stays on another text where the file has the rule marked too: a person gave it to that text as well. */
+function withdrawConventionOnUpdate(
+  current: ProjectDataRow,
+  full: ProjectDataRow,
+  row: ProjectDataRow,
+  markedThere: boolean,
+): boolean {
+  if (!hasMark(current)) return false;
   const reason =
     full.status !== "active"
       ? "archived"
-      : full.title !== current.title || full.body !== current.body
+      : !markedThere && (full.title !== current.title || full.body !== current.body)
         ? "import_changed"
         : undefined;
   if (!reason) return false;
@@ -1921,8 +1948,20 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
 /** Whether a row is of a table whose changes are counted. */
 const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } => typeof row.vv === "string";
 
-const hasMark = (row: ProjectDataRow | undefined): boolean =>
-  typeof row?.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
+const withdrawnFor = (row: ProjectDataRow, reason: KnowledgeConventionWithdrawalReason): boolean =>
+  parseStoredObject<KnowledgeConventionWithdrawal>(String(row.convention_withdrawal_json ?? ""))?.reason === reason;
+
+/** Whether nobody answered here for the mark of a rule: it never had one, or only the limit took it. */
+const opensToMark = (row: ProjectDataRow): boolean =>
+  !hasMark(row) && ((row.convention_withdrawal_json ?? null) === null || withdrawnFor(row, "import_cap"));
+
+const RULE_TEXT_COLUMNS: readonly string[] = ["title", "body"];
+const BESIDE_RULE_TEXT = projectDataExportTableColumns.knowledge.filter(
+  (column) => !RULE_TEXT_COLUMNS.includes(column),
+);
+
+const sameRule = (here: ProjectDataRow, row: ProjectDataRow): boolean =>
+  equalRows("knowledge", hydrateRow(here), row, BESIDE_RULE_TEXT);
 
 /** A file's rows as the planner reads them, with what the steps before it took out or changed. */
 interface FileContents {
@@ -2073,7 +2112,9 @@ class ImportPlanner {
 
   private readonly conventionCounts: Map<string, number>;
   private readonly conventionsWithdrawn: string[] = [];
-  private readonly pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
+  private readonly pendingConventionAdds: ConventionToPlace[] = [];
+  private readonly conventionsBrought: ConventionToPlace[] = [];
+  private conventionsKeptLocal = 0;
 
   private readonly joinedVersions = perTable(() => new Map<string, string>());
   /** By the row here, which a link's file row has under another id. */
@@ -2154,6 +2195,7 @@ class ImportPlanner {
     const tail = planKnowledgeTail(this.db, this.rows, this.existingRowsById.knowledge, this.held.size === 0);
     // The groups are apart, so leaving these out opposes no other: the second plan is the last.
     if (tail.held.size > 0) return makePlan(this.db, this.validated, this.sides, tail.held, this.heldSessions);
+    this.weighConventions(tail);
     this.limitConventions(tail.effects);
     this.planMissingParents();
     for (const entry of this.rows.knowledge) {
@@ -2669,7 +2711,45 @@ class ImportPlanner {
       this.conventionsWithdrawn.push(String(row.id));
     } else {
       const projectId = String(row.project_id);
-      this.pendingConventionAdds.push({ row, projectId: this.projectIds.get(projectId) ?? projectId });
+      this.pendingConventionAdds.push({ row, projectId: this.projectIds.get(projectId) ?? projectId, stored: false });
+    }
+  }
+
+  /**
+   * A mark is a person's word on one text of a rule. The file's is brought to a rule that is here where nobody answered
+   * for it on this computer (`opensToMark`) and that the import leaves active, out of doubt and with the text it was
+   * given to. No version or time says which came first: no answer is never the later one.
+   */
+  private weighConventions({ supersession: { superseded, released } }: KnowledgeTail): void {
+    const { db, rows, existingRowsById, projectIds } = this;
+    const said = this.file.rows.knowledge.filter((row) => {
+      const here = existingRowsById.knowledge.get(String(row.id));
+      if (!here || here.project_id !== projectIds.get(String(row.project_id))) return false;
+      return hasMark(row) || withdrawnFor(row, "unmarked");
+    });
+    if (said.length === 0) return;
+    const ids = new Set(said.map(({ id }) => String(id)));
+    const planned = new Map(rows.knowledge.map((entry) => [String(entry.row.id), entry]));
+    const doubted = inDoubtAfter(
+      db,
+      [...ids],
+      writtenById(rows, "knowledge_feedback", hydrateRow),
+      writtenById(rows, "sessions"),
+    );
+    const [archived, shownAgain] = [new Set(superseded), new Set(released)];
+    for (const row of said) {
+      const id = String(row.id);
+      const here = existingRowsById.knowledge.get(id)!;
+      const entry = planned.get(id);
+      const after = entry?.disposition === "update" ? entry.row : here;
+      if (hasMark(row) === hasMark(here)) continue;
+      const active = !archived.has(id) && (after.status === "active" || shownAgain.has(id));
+      const eligible = active && !doubted.has(id);
+      if (!hasMark(row)) {
+        if (eligible && hasMark(after)) this.conventionsKeptLocal += 1;
+      } else if (eligible && opensToMark(here) && !this.held.has(id) && sameRule(after, row)) {
+        this.pendingConventionAdds.push({ row, projectId: String(here.project_id), stored: true });
+      } else this.conventionsKeptLocal += 1;
     }
   }
 
@@ -2704,14 +2784,18 @@ class ImportPlanner {
         String(left.row.convention_confirmed_at).localeCompare(String(right.row.convention_confirmed_at)) ||
         String(left.row.id).localeCompare(String(right.row.id)),
     );
-    for (const { row, projectId } of this.pendingConventionAdds) {
+    for (const place of this.pendingConventionAdds) {
+      const { row, projectId, stored } = place;
       if (takesNoPlace.has(String(row.id))) continue;
       const taken = conventionCounts.get(projectId) ?? 0;
-      if (taken >= KNOWLEDGE_CONVENTION_LIMIT) {
+      if (taken < KNOWLEDGE_CONVENTION_LIMIT) {
+        conventionCounts.set(projectId, taken + 1);
+        this.conventionsBrought.push(place);
+      } else if (stored) {
+        this.conventionsKeptLocal += 1;
+      } else {
         withdrawImportedConvention(row, "import_cap");
         conventionsWithdrawn.push(String(row.id));
-      } else {
-        conventionCounts.set(projectId, taken + 1);
       }
     }
   }
@@ -2777,6 +2861,8 @@ class ImportPlanner {
       knowledgeForks: tail.forks.size,
       replacedLocal: replacedLocalCounts(decisionSets, itemSets, diagramSets),
       conventionsWithdrawn: this.conventionsWithdrawn.length,
+      conventionsBrought: this.conventionsBrought,
+      conventionsKeptLocal: this.conventionsKeptLocal,
       instantsRewritten: this.validated.instantsRewritten,
       knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
         takesCitation(
@@ -2825,8 +2911,11 @@ class ImportPlanner {
           ...tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
           ...tail.supersession.released.map((id) => [id, "released"]),
         ],
-        // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
+        // Conventions never move a version, so only the names of the rules they come to or leave make a preview stale.
         conventionsWithdrawn: [...this.conventionsWithdrawn].sort(),
+        ...(this.conventionsBrought.length > 0
+          ? { conventionsBrought: this.conventionsBrought.map(({ row }) => String(row.id)).sort() }
+          : {}),
         itemPlacements: itemSetsDigest(itemSets),
         ...(requestEffects.length > 0
           ? {
@@ -2905,8 +2994,18 @@ function plannedDoubts(
   ].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", affected).map((row) => [String(row.id), row]));
   const marked = affected.filter((id) => hasMark(written.get(id) ?? stored.get(id)));
+  return inDoubtAfter(db, marked, feedback, sessions);
+}
+
+/** Those of `knowledgeIds` in doubt by the reports and Sessions here with the written ones over them. */
+function inDoubtAfter(
+  db: DatabaseSync,
+  knowledgeIds: readonly string[],
+  feedback: ReadonlyMap<string, ProjectDataRow>,
+  sessions: ReadonlyMap<string, ProjectDataRow>,
+): Set<string> {
   const reports = new Map(
-    rowsByIds(db, "knowledge_feedback", "knowledge_id", marked).map((row) => [String(row.id), row]),
+    rowsByIds(db, "knowledge_feedback", "knowledge_id", knowledgeIds).map((row) => [String(row.id), row]),
   );
   for (const [id, row] of feedback) reports.set(id, row);
   const byKnowledge = new Map<string, ProjectDataRow[]>();
@@ -2917,7 +3016,7 @@ function plannedDoubts(
   }
   const storedSession = db.prepare("SELECT completed_at, voided_at FROM sessions WHERE id = ?");
   const sessionOf = (id: string) => sessions.get(id) ?? (storedSession.get(id) as ProjectDataRow | undefined);
-  return new Set(marked.filter((id) => standsInDoubt(byKnowledge.get(id) ?? [], sessionOf)));
+  return new Set(knowledgeIds.filter((id) => standsInDoubt(byKnowledge.get(id) ?? [], sessionOf)));
 }
 
 function conflictReport(
@@ -2948,6 +3047,19 @@ function conflictReport(
   };
 }
 
+/** The rows of a table that the import writes. */
+function writtenById(
+  rows: TransferPlan["rows"],
+  table: ProjectDataTable,
+  read = (row: ProjectDataRow) => row,
+): Map<string, ProjectDataRow> {
+  return new Map(
+    rows[table]
+      .filter(({ disposition }) => disposition === "add" || disposition === "update")
+      .map(({ row }) => [String(row.id), read(row)]),
+  );
+}
+
 /**
  * What the import's tail does to Knowledge beyond the planned rows, by the rules it shares with the other writes:
  * convention marks of records the file puts in doubt (`plannedDoubts`) and superseded items (`supersession`),
@@ -2960,13 +3072,9 @@ function planKnowledgeTail(
   storedKnowledge: ReadonlyMap<string, ProjectDataRow>,
   judge: boolean,
 ) {
-  const writtenRows = (table: ProjectDataTable) =>
-    rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row);
   // The rules read only columns the plan keeps (`plannerColumns`): a whole row back in memory for each written one is
   // the file's text a second time. Only a report is judged by a column that is not kept.
-  const byId = (table: ProjectDataTable, read = (row: ProjectDataRow) => row) =>
-    new Map(writtenRows(table).map((row) => [String(row.id), read(row)]));
-  const written = byId("knowledge");
+  const written = writtenById(rows, "knowledge");
   const chainRow = (row: ProjectDataRow) => ({
     id: String(row.id),
     projectId: String(row.project_id),
@@ -2981,7 +3089,12 @@ function planKnowledgeTail(
   });
   const around = supersession(db, [...planned.keys(), ...left], planned);
   const { superseded, released } = around;
-  const doubts = plannedDoubts(db, written, byId("knowledge_feedback", hydrateRow), byId("sessions"));
+  const doubts = plannedDoubts(
+    db,
+    written,
+    writtenById(rows, "knowledge_feedback", hydrateRow),
+    writtenById(rows, "sessions"),
+  );
   const { held, opened: forks } = importForks(
     db,
     {
@@ -2996,7 +3109,7 @@ function planKnowledgeTail(
       ),
       storedStatus: (id) => storedKnowledge.get(id)?.status as string | undefined,
       history: rows.knowledge_audit.map(({ row }) => row),
-      added: new Set(byId("knowledge_audit").keys()),
+      added: new Set(writtenById(rows, "knowledge_audit").keys()),
     },
     judge,
   );
@@ -3068,6 +3181,7 @@ function planWritesData(plan: TransferPlan): boolean {
     plan.sameWords.remade().length > 0 ||
     plan.diagramSets.removed.size > 0 ||
     plan.itemSets.writes > 0 ||
+    plan.conventionsBrought.some(({ stored }) => stored) ||
     // The counts of rows both sides hold alike. Without them the next change of one computer would look like two.
     Object.values(plan.joinedVersions).some((joined) => joined.size > 0) ||
     TABLE_ORDER.some((table) =>
@@ -3089,7 +3203,12 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     }
   };
   const { superseded, released } = plan.supersession;
-  countWritten("knowledge", [...superseded, ...released, ...plan.doubtedConventions]);
+  countWritten("knowledge", [
+    ...superseded,
+    ...released,
+    ...plan.doubtedConventions,
+    ...plan.conventionsBrought.map(({ row }) => String(row.id)),
+  ]);
   for (const table of CARRIED_REQUESTS) {
     countWritten(
       table,
@@ -3116,6 +3235,8 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     conflictDetailsTruncated: plan.conflictDetailsTruncated,
     conflictGroups: plan.conflictGroups,
     ...(plan.conventionsWithdrawn > 0 ? { conventionsWithdrawn: plan.conventionsWithdrawn } : {}),
+    ...(plan.conventionsBrought.length > 0 ? { conventionsBrought: plan.conventionsBrought.length } : {}),
+    ...(plan.conventionsKeptLocal > 0 ? { conventionsKeptLocal: plan.conventionsKeptLocal } : {}),
     ...(plan.knowledgeForks > 0 ? { knowledgeForks: plan.knowledgeForks } : {}),
     ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
@@ -3284,6 +3405,14 @@ function writeVersions(db: DatabaseSync, { rows, joinedVersions }: TransferPlan)
   }
 }
 
+/** The file's marks on the rules that were here, with their own times; a rule new here has its own in its row. */
+function bringConventions(db: DatabaseSync, brought: TransferPlan["conventionsBrought"]): void {
+  const write = db.prepare(
+    "UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = NULL WHERE id = ?",
+  );
+  for (const { row, stored } of brought) if (stored) write.run(row.convention_confirmed_at!, row.id!);
+}
+
 /** Writes the planned rows of one table; a link takes the row its pair has, whatever ID that has. */
 function writeRows(db: DatabaseSync, table: ProjectDataTable, entries: readonly PlannedRow[]): void {
   const planned = entries.filter(({ disposition }) => disposition === "add" || disposition === "update");
@@ -3401,6 +3530,7 @@ export class ProjectDataTransferService {
         ]),
       ]);
       applyRequestEffects(this.db, plan.requestEffects);
+      bringConventions(this.db, plan.conventionsBrought);
       withdrawConventionsInDoubt(this.db, plan.doubtedConventions, nowIso());
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);

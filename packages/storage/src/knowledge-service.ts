@@ -11,6 +11,7 @@ import type {
   KnowledgeAuditAction,
   KnowledgeAuditRecord,
   KnowledgeConventionActor,
+  KnowledgeConventionRefusal,
   KnowledgeConventionWithdrawalReason,
   KnowledgeEvidence,
   KnowledgeFeedbackCounts,
@@ -76,7 +77,13 @@ import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields, redactText } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import { knowledgeRevision } from "./agent-decision-order.js";
-import { judgeDirectWrite, personStanding, recordDirectVerdict, type VerdictId } from "./agent-verdicts.js";
+import {
+  judgeDirectWrite,
+  personStanding,
+  recordDirectVerdict,
+  type VerdictId,
+  type WithdrawnMark,
+} from "./agent-verdicts.js";
 import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
@@ -551,22 +558,27 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
 
 /**
  * A record with a convention mark is not in doubt: every write that can add or bring back a contradiction, or take away
- * what settled one, calls this. The mark is this computer's own, so no version moves.
+ * what settled one, calls this. A mark is no content of the record (`mark` in `PROJECT_DATA_FIELDS`), so no version moves.
  */
 export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): void {
   for (const id of markedInDoubtIds(db, knowledgeIds)) {
     const before = toKnowledge(knowledgeRowById(db, id)!);
     const after = { ...before };
     withdrawConvention(after, "needs_review", "system", at);
-    writeConventionMark(db, after);
-    insertKnowledgeAuditRow(db, {
-      knowledge: after,
-      before,
-      action: "updated",
-      changedFields: ["convention"],
-      occurredAt: at,
-    });
+    storeConventionChange(db, before, after, at);
   }
+}
+
+/** Stores a change of the mark alone, with its audit row. */
+function storeConventionChange(db: DatabaseSync, before: KnowledgeRecord, after: KnowledgeRecord, at: string): void {
+  writeConventionMark(db, after);
+  insertKnowledgeAuditRow(db, {
+    knowledge: after,
+    before,
+    action: "updated",
+    changedFields: ["convention"],
+    occurredAt: at,
+  });
 }
 
 function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): void {
@@ -1440,33 +1452,15 @@ export class KnowledgeService {
       if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
 
       const before = toKnowledge(row);
-      const countConventions = () =>
-        (
-          this.db
-            .prepare(
-              `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_conventions", "k")}
-               WHERE k.project_id = ? AND ${CONFIRMED_CONVENTION_SQL("k.")} AND NOT ${IN_DOUBT_SQL("k")}`,
-            )
-            .get(project.id) as { total: number }
-        ).total;
       if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
         return this.trustedOnceCommitted({
           outcome: "knowledge_updated" as const,
           knowledge: before,
-          conventionCount: countConventions(),
+          conventionCount: this.countConventions(project.id),
         });
       }
-      if (input.confirmed) {
-        if (before.status !== "active") {
-          return { outcome: "rejected", reason: "not_active", knowledgeId: before.id };
-        }
-        if (before.review) {
-          return { outcome: "rejected", reason: "needs_review", knowledgeId: before.id };
-        }
-        if (countConventions() >= KNOWLEDGE_CONVENTION_LIMIT) {
-          return { outcome: "rejected", reason: "convention_limit_reached", knowledgeId: before.id };
-        }
-      }
+      const refused = input.confirmed ? this.conventionRefusal(before) : undefined;
+      if (refused) return { outcome: "rejected", reason: refused, knowledgeId: before.id };
 
       const at = nowIso();
       const after: KnowledgeRecord = { ...before };
@@ -1476,30 +1470,38 @@ export class KnowledgeService {
       } else {
         withdrawConvention(after, "unmarked", "user", at);
       }
-      this.db
-        .prepare(
-          "UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ? AND project_id = ?",
-        )
-        .run(
-          after.conventionConfirmedAt ?? null,
-          after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-          after.id,
-          project.id,
-        );
-      this.insertKnowledgeAudit({
-        knowledge: after,
-        before,
-        action: "updated",
-        changedFields: ["convention"],
-        occurredAt: at,
-      });
+      storeConventionChange(this.db, before, after, at);
       return this.trustedOnceCommitted({
         outcome: "knowledge_updated" as const,
         knowledge: after,
-        conventionCount: countConventions(),
+        conventionCount: this.countConventions(project.id),
       });
     };
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+  }
+
+  /**
+   * In the caller's write transaction: the mark an archive withdrew, with its own time, on a record restored from that
+   * archive. `undefined` when the person took the mark away on this computer, whose own history the archive (made on
+   * another one) does not know.
+   */
+  public putBackConvention(
+    projectId: string,
+    knowledgeId: string,
+    mark: WithdrawnMark,
+  ): "restored" | "text_changed" | KnowledgeConventionRefusal | undefined {
+    const row = knowledgeRowById(this.db, knowledgeId);
+    if (row?.project_id !== projectId) return undefined;
+    const before = toKnowledge(row);
+    if (before.conventionWithdrawal?.reason === "unmarked") return undefined;
+    const { confirmedAt, title, body } = mark;
+    if (!confirmedAt || before.title !== title || before.body !== body) return "text_changed";
+    const refused = this.conventionRefusal(before);
+    if (refused) return refused;
+    const after: KnowledgeRecord = { ...before, conventionConfirmedAt: confirmedAt };
+    delete after.conventionWithdrawal;
+    storeConventionChange(this.db, before, after, nowIso());
+    return "restored";
   }
 
   public getKnowledgeFork(input: { projectRoot: string; knowledgeId: string }): KnowledgeForkQueryResult {
@@ -1794,6 +1796,25 @@ export class KnowledgeService {
         // The hint is advice; a failed read must not fail a committed write.
       }
     });
+  }
+
+  /** The one check of who may be a convention, for a person who marks a record and for a mark that is put back. */
+  private conventionRefusal(record: KnowledgeRecord): KnowledgeConventionRefusal | undefined {
+    if (record.status !== "active") return "not_active";
+    if (record.review) return "needs_review";
+    return this.countConventions(record.projectId) >= KNOWLEDGE_CONVENTION_LIMIT
+      ? "convention_limit_reached"
+      : undefined;
+  }
+
+  private countConventions(projectId: string): number {
+    const { total } = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_conventions", "k")}
+         WHERE k.project_id = ? AND ${CONFIRMED_CONVENTION_SQL("k.")} AND NOT ${IN_DOUBT_SQL("k")}`,
+      )
+      .get(projectId) as { total: number };
+    return total;
   }
 
   private insertKnowledgeAudit(input: KnowledgeAuditInput): string {

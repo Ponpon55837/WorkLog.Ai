@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
-import { standsAsArchivedBy } from "../../packages/storage/src/agent-verdicts.js";
+import { standingArchive } from "../../packages/storage/src/agent-verdicts.js";
 import { ownStatus, ownStatusSql } from "../../packages/storage/src/knowledge-own-status.js";
 import { showSupersession, supersession, type ChainRow } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -258,9 +258,9 @@ describe.each(IMPORT_PATHS)("an item a file brings a newer version of (%s path)"
     const audit = b.db.prepare("SELECT id, action FROM knowledge_audit WHERE knowledge_id = ? AND action = 'archived'");
     const verdict = audit.get(first) as { id: string };
     // The other computer archived the item; here its own status is active, so that archive does not stand.
-    expect(standsAsArchivedBy(b.db, first, { id: verdict.id, decided_at: null })).toBe(false);
+    expect(standingArchive(b.db, first, { id: verdict.id, decided_at: null })).toBeUndefined();
     update(b, first, { title: "Edited while hidden" });
-    expect(standsAsArchivedBy(b.db, first, { id: verdict.id, decided_at: null })).toBe(false);
+    expect(standingArchive(b.db, first, { id: verdict.id, decided_at: null })).toBeUndefined();
   });
 });
 

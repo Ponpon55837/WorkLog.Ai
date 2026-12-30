@@ -1071,4 +1071,88 @@ describe("Agent review verdicts and project conventions", () => {
     expect(after.conventionConfirmedAt).toBeUndefined();
     expect(after.conventionWithdrawal).toMatchObject({ by: "system", reason: "needs_review" });
   });
+
+  type Judged = [kind: "archive" | "supersede", extra: Parameters<typeof verdict>[2]];
+  const VERDICTS: Judged[] = [
+    ["archive", {}],
+    ["supersede", { knowledge: { title: "Smoke every hive", body: "Smoke every hive first." } }],
+  ];
+
+  /** A convention an Agent verdict archived, and when the person had marked it. */
+  function archivedConvention(...[kind, extra]: Judged) {
+    const fixture = setup();
+    const id = staleKnowledge(fixture, "hives");
+    mark(fixture, id);
+    const markedAt = fixture.read(id).conventionConfirmedAt!;
+    fixture.submit(fixture.open().id, [verdict(id, kind, extra)]);
+    fixture.tick();
+    return { fixture, id, markedAt };
+  }
+  const outcomeOf = (result: OverturnAgentReviewResult) =>
+    result.outcome === "agent_review_overturned" ? result.reviewedKnowledge : undefined;
+
+  it.each(VERDICTS)("puts the mark back with its own time when the %s is overturned", (...judged) => {
+    const { fixture, id, markedAt } = archivedConvention(...judged);
+
+    expect(outcomeOf(fixture.overturn(id))).toMatchObject({ action: "restored", convention: "restored" });
+    const after = fixture.read(id);
+    expect(after).toMatchObject({ status: "active", conventionConfirmedAt: markedAt });
+    expect(after.conventionWithdrawal).toBeUndefined();
+    expect(mark(fixture, id)).toMatchObject({ conventionCount: 1, knowledge: { conventionConfirmedAt: markedAt } });
+    const [last] = fixture.db
+      .prepare(
+        "SELECT changed_fields_json AS changed FROM knowledge_audit WHERE knowledge_id = ? ORDER BY sequence DESC",
+      )
+      .all(id) as Array<{ changed: string }>;
+    expect(JSON.parse(last!.changed)).toEqual(["convention"]);
+  });
+
+  it.each(VERDICTS)("restores the rule alone while the project has five conventions (%s)", (...judged) => {
+    const { fixture, id } = archivedConvention(...judged);
+    for (const key of ["a", "b", "c", "d", "e"]) mark(fixture, fixture.record(key));
+
+    expect(outcomeOf(fixture.overturn(id))).toMatchObject({
+      action: "restored",
+      convention: "convention_limit_reached",
+    });
+    expect(fixture.read(id)).toMatchObject({ status: "active", conventionWithdrawal: expect.any(Object) });
+    expect(fixture.read(id).conventionConfirmedAt).toBeUndefined();
+  });
+
+  it.each(VERDICTS)("restores the rule alone when it needs review by then (%s)", (...judged) => {
+    const { fixture, id } = archivedConvention(...judged);
+    fixture.finalize("contradicting", [], { contradictedKnowledgeIds: [id] });
+
+    expect(outcomeOf(fixture.overturn(id))).toMatchObject({ action: "restored", convention: "needs_review" });
+    expect(fixture.read(id).conventionConfirmedAt).toBeUndefined();
+  });
+
+  it.each(VERDICTS)("leaves the mark off a text that changed while the rule was archived (%s)", (...judged) => {
+    const { fixture, id } = archivedConvention(...judged);
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, body: "Another text." }, "agent");
+
+    expect(outcomeOf(fixture.overturn(id))).toMatchObject({ action: "restored", convention: "text_changed" });
+    expect(fixture.read(id).conventionConfirmedAt).toBeUndefined();
+  });
+
+  it.each(VERDICTS.flatMap(([kind, extra]) => [false, true].map((before) => [kind, before, extra] as const)))(
+    "marks nothing when the %s took no mark (one withdrawn before it: %s)",
+    (kind, withdrawnBefore, extra) => {
+      const fixture = setup();
+      const id = staleKnowledge(fixture, "hives");
+      if (withdrawnBefore) {
+        mark(fixture, id);
+        for (const status of ["archived", "active"] as const) {
+          fixture.tick();
+          fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, status }, "user");
+        }
+      }
+      fixture.submit(fixture.open().id, [verdict(id, kind, extra)]);
+
+      const answer = outcomeOf(fixture.overturn(id));
+      expect(answer).toMatchObject({ action: "restored" });
+      expect(answer).not.toHaveProperty("convention");
+      expect(fixture.read(id).conventionConfirmedAt).toBeUndefined();
+    },
+  );
 });
