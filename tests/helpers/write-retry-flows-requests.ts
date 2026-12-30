@@ -263,4 +263,82 @@ export const REQUEST_FLOWS: readonly Flow[] = [
       };
     },
   },
+  {
+    name: "ask for an Agent review on the web",
+    keyed: true,
+    prepare: (world) => {
+      session(world, "source");
+      const other = otherProject(world);
+      const input = { projectId: world.projectId, idempotencyKey: "review" };
+      return {
+        send: (store) => store.createAgentReviewRequest(input),
+        stored: { outcome: "agent_review_request", duplicate: false },
+        again: { outcome: "agent_review_request", duplicate: true },
+        conflict: {
+          send: (store) => store.createAgentReviewRequest({ ...input, projectId: other.projectId }),
+          answers: { outcome: "rejected", reason: "idempotency_conflict" },
+        },
+      };
+    },
+  },
+  {
+    name: "an Agent asks for a report summary",
+    keyed: true,
+    prepare: (world) => {
+      session(world, "source");
+      const { projectId: _projectId, ...period } = synthesisInput(world);
+      const input = { ...period, projectRoot: world.root };
+      return {
+        send: (store) => store.requestReportSynthesis(input),
+        stored: { outcome: "report_synthesis_request", duplicate: false },
+        again: { outcome: "report_synthesis_request", duplicate: true },
+        conflict: {
+          send: (store) => store.requestReportSynthesis({ ...input, date: "2026-01-02" }),
+          answers: { outcome: "idempotency_conflict" },
+        },
+      };
+    },
+  },
+  {
+    name: "an Agent asks for a metadata backfill",
+    keyed: true,
+    prepare: (world) => {
+      backfillable(world);
+      const other = otherProject(world);
+      const input = { projectRoot: world.root, idempotencyKey: "backfill" };
+      return {
+        send: (store) => store.requestMetadataBackfill(input),
+        stored: { outcome: "metadata_backfill_request", duplicate: false },
+        again: { outcome: "metadata_backfill_request", duplicate: true },
+        conflict: {
+          send: (store) => store.requestMetadataBackfill({ ...input, projectRoot: other.root }),
+          answers: { outcome: "idempotency_conflict" },
+        },
+      };
+    },
+  },
+  {
+    name: "an Agent asks for an outstanding cleanup",
+    keyed: true,
+    prepare: (world) => {
+      session(world, "source");
+      const other = otherProject(world);
+      const input = { projectRoot: world.root, idempotencyKey: "cleanup" };
+      return {
+        send: (store) => store.requestOutstandingCleanup(input),
+        stored: { outcome: "outstanding_cleanup_request_created", duplicate: false },
+        again: { outcome: "outstanding_cleanup_request_created", duplicate: true },
+        conflict: {
+          send: (store) => store.requestOutstandingCleanup({ ...input, projectRoot: other.root }),
+          answers: { outcome: "rejected", reason: "idempotency_conflict" },
+        },
+      };
+    },
+  },
+  onRequest(
+    "an Agent reads a metadata backfill request",
+    backfillRequest,
+    (store, requestId) => store.getMetadataBackfillContextForAgent({ requestId }),
+    claim("metadata_backfill_context", ["change_revisions", "metadata_backfill_requests"]),
+  ),
 ];
