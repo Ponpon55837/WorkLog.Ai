@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { openWorld } from "./write-receipt-bounds/harness.js";
@@ -49,7 +50,10 @@ beforeEach(async () => {
   items = json.items as Item[];
 });
 
-afterEach(() => world.close());
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await world.close();
+});
 
 describe("complete: true with a verdict that can be sent again", () => {
   it.each([
@@ -57,7 +61,7 @@ describe("complete: true with a verdict that can be sent again", () => {
     [
       "knowledge_rejected",
       () => {
-        vi.spyOn(world.store, "recordKnowledge").mockReturnValue(
+        vi.spyOn(KnowledgeService.prototype, "recordKnowledge").mockReturnValue(
           refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: world.root }),
         );
         return confirm(items[0]!, {

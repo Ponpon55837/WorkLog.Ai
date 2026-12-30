@@ -25,6 +25,7 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -2910,7 +2911,7 @@ describe("Work Intelligence MCP server", () => {
         reason: "The later Session changed how hives are handled.",
         knowledge: { title: "Orchard hives now", body: "Hives are handled in the new module." },
       };
-      vi.spyOn(store, "recordKnowledge").mockReturnValueOnce(
+      vi.spyOn(KnowledgeService.prototype, "recordKnowledge").mockReturnValueOnce(
         refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: root }),
       );
 
