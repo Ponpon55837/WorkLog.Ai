@@ -315,6 +315,13 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
+      # A real schema 46 file (the equivalence base, built from this job's full history) upgraded by this build: the
+      # search index, the other projections and the time copies must equal a full rebuild (docs/testing.md,
+      # "升級量測"). About two minutes; here because this job has the history and every `Quality (<OS>)` requires it.
+      - name: Upgrade of an old database equals a full rebuild
+        run: node packages/storage/bench/upgrade-scale.bench.mjs --tier=S --variants=W --runs=1
+        timeout-minutes: 8
+
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
