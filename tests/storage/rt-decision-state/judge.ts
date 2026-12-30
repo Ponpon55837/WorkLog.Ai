@@ -18,6 +18,7 @@ interface Standing {
   steps: string[];
   decisions: Map<string, Said[]>;
 }
+type Gain = "open" | "closed" | "none";
 interface Change {
   status: "pending" | "completed" | "not_needed";
   by: "hand" | "list" | "left" | "session";
@@ -57,8 +58,7 @@ const withoutLeft = (bundle: ProjectDataExport): ProjectDataExport =>
 export interface Options {
   seed: number;
   /**
-   * Whether two findings of the report may show: a step that comes back, also in a file from before the column, without
-   * a doubt (H1), and an item that only left its list read as not needed after an import (M2).
+   * Whether a finding of the report may show: an item that only left its list read as not needed after an import (M2).
    */
   allowKnown: boolean;
   tick: () => number;
@@ -278,8 +278,7 @@ export class History {
         ? { status: "pending", by: "list" }
         : { status: "not_needed", by: "left", actor: session.id },
     );
-    const fresh = steps.some((text) => !rows.some((row) => row.text === text));
-    const returned = steps.some((text) => !session.steps.includes(text) && rows.some((row) => row.text === text));
+    const gain = this.gain(at, session.id, session.steps, steps);
     const said = new Map(
       quiet
         ? [...held.decisions.keys()].map((text) => [text, undefined])
@@ -288,21 +287,29 @@ export class History {
     this.known[at]!.standing.set(session.id, {
       steps,
       decisions: new Map(
-        [...said].map(([text, answer]) => [
-          text,
-          answer ? [answer] : this.silent(held.decisions.get(text), fresh, returned),
-        ]),
+        [...said].map(([text, answer]) => [text, answer ? [answer] : this.silent(held.decisions.get(text), gain)]),
       ),
     });
     if (this.chance(0.1) && way < 3) write();
   }
 
-  /** A write that says nothing of a decision: it keeps its value, in doubt where the list has a step more. */
-  private silent(before: Said[] | undefined, fresh: boolean, returned: boolean): Said[] {
+  /** What a list has now that it had not: open work, only steps that are closed already, or nothing. */
+  private gain(at: number, session: string, before: readonly string[], after: readonly string[]): Gain {
+    const more = after.filter((text) => !before.includes(text));
+    const open = this.items(at).filter((item) => item.session === session && item.listed && item.status === "pending");
+    if (more.some((text) => open.some((item) => item.text === text))) return "open";
+    return more.length > 0 ? "closed" : "none";
+  }
+
+  /**
+   * A write that says nothing of a decision: it keeps its value, in doubt where the list has an open step more. A step
+   * that comes back closed leaves nothing to do, so with it either answer is right.
+   */
+  private silent(before: Said[] | undefined, gain: Gain): Said[] {
     if (!before) return [{ rule: false, parts: [null] }];
+    if (gain === "none") return before;
     const doubted = before.map(({ rule, parts }) => ({ rule, parts: [...parts, null] }));
-    if (fresh) return doubted;
-    return returned ? [...doubted, ...(this.options.allowKnown ? before : [])] : before;
+    return gain === "open" ? doubted : [...doubted, ...before];
   }
 
   public byHand(at: number): void {
@@ -361,7 +368,6 @@ export class History {
     { old = false, take = "newer" as "newer" | "file" | "local" | "undecided", strategy = "newer-wins" } = {},
   ): void {
     const bundle = this.pcs[from]!.store.exportProjectData({ projectIds: [this.pcs[from]!.projectId] });
-    const rows = new Set(this.items(to).map(({ session, text }) => `${session} ${text}`));
     this.take(to, old ? withoutLeft(bundle) : bundle, { take, strategy });
     this.told.push(`${from} -> ${to} ${JSON.stringify({ old, take, strategy })}`);
     const [theirs, mine] = [this.known[from]!, this.known[to]!];
@@ -371,8 +377,8 @@ export class History {
       const candidates = [ours, brought].filter((each) => each !== undefined);
       const here = candidates.filter((each) => each.steps.join() === steps.join());
       if (here.length === 0) throw new Error(`No side wrote ${steps.join()}`);
-      const known = steps.every((text) => rows.has(`${id} ${text}`));
-      next.set(id, this.standingAfter(this.sideOf(to, id, ours, brought), { ours, brought, old, known }));
+      const gain = this.gain(to, id, ours?.steps ?? [], steps);
+      next.set(id, this.standingAfter(this.sideOf(to, id, ours, brought), { ours, brought, old, gain }));
     }
     mine.standing = next;
   }
@@ -397,8 +403,8 @@ export class History {
       ours,
       brought,
       old,
-      known,
-    }: { ours?: Standing | undefined; brought?: Standing | undefined; old: boolean; known: boolean },
+      gain,
+    }: { ours?: Standing | undefined; brought?: Standing | undefined; old: boolean; gain: Gain },
   ): Standing {
     if (side === "ours" || !brought) return ours!;
     if (!ours) return this.tagged(old ? this.unsaid(brought) : brought, brought);
@@ -412,17 +418,8 @@ export class History {
       return this.tagged({ steps: ours.steps, decisions }, brought);
     }
     if (!old) return brought;
-    const fresh = brought.steps.some((text) => !ours.steps.includes(text));
     const decisions = new Map(
-      [...brought.decisions.keys()].map((text) => {
-        const kept = ours.decisions.get(text);
-        if (!kept) return [text, [{ rule: false, parts: [null] }]] as [string, Said[]];
-        const doubted = kept.map(({ rule, parts }) => ({ rule, parts: [...parts, null] }));
-        return [text, fresh ? [...doubted, ...(known && this.options.allowKnown ? kept : [])] : kept] as [
-          string,
-          Said[],
-        ];
-      }),
+      [...brought.decisions.keys()].map((text) => [text, this.silent(ours.decisions.get(text), gain)]),
     );
     return this.tagged({ steps: brought.steps, decisions }, brought);
   }

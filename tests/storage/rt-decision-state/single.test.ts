@@ -1,5 +1,5 @@
 // Red team of #747 on one computer: one test a way to write, each with the answer a person would give. `it.fails` are
-// the findings of the report: each has the right answer, and becomes an ordinary test with the fix.
+// the findings of the report that still stand: each has the right answer, and becomes an ordinary test with the fix.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { WorkSummaryDecisionInput } from "../../../packages/core/src/index.js";
@@ -73,7 +73,7 @@ function world() {
   return { store, db, root, request, save, update, patch, edit, itemOf, followUpOf, stateOf, rows };
 }
 
-describe("H1: a step a write adds without a new item", () => {
+describe("H1, mended: a step a write adds without a new item", () => {
   /** A decision said to be done after the only step left the list. */
   const settled = () => {
     const made = world();
@@ -83,21 +83,37 @@ describe("H1: a step a write adds without a new item", () => {
     expect(made.stateOf()).toBe("done");
     return { ...made, id };
   };
-  it.fails("doubts a decision the write does not speak of where the step comes back", () => {
+  it("doubts a decision the write does not speak of where the step comes back", () => {
     const { id, patch, stateOf } = settled();
     const answer = patch(id, { nextSteps: [WEB] });
     expect([stateOf(), "decisionsUnsaid" in answer]).toEqual(["unknown", true]);
   });
-  it.fails("doubts it where the editor of the App brings the step back", () => {
+  it("doubts it where the editor of the App brings the step back", () => {
     const { id, edit, stateOf } = settled();
     expect(edit(id, { nextSteps: [WEB] })).toBe("session_edits_saved");
     expect(stateOf()).toBe("unknown");
   });
-  it.fails("doubts it where the whole summary is written again with the step", () => {
+  it("doubts it where the whole summary is written again with the step", () => {
     const { id, update, stateOf } = settled();
     const whole = { outcomes: [], scope: [], verification: [], decisions: [user()], nextSteps: [WEB] };
     expect(update(id, "whole", whole, "replace").outcome).toBe("work_summary_updated");
     expect(stateOf()).toBe("unknown");
+  });
+  it.each<[string, string[], string[], string]>([
+    ["has the same list", [WEB, SORT], [WEB, SORT], "done"],
+    ["turns the list round", [WEB, SORT], [SORT, WEB], "done"],
+    ["lets every step go", [WEB, SORT], [], "done"],
+    ["lists one step once where it was listed twice", [WEB, WEB], [WEB], "done"],
+    ["lists one step twice", [WEB], [WEB, WEB], "unknown"],
+    ["trades one step for another", [WEB, SORT], [WEB, "Tell the readers of the change"], "unknown"],
+  ])("doubts it only for more open work: a write that %s", (_what, before, after, state) => {
+    for (const way of ["patch", "edit"] as const) {
+      const { save, patch, edit, stateOf } = world();
+      const id = save({ decisions: [user(FINISHED)], nextSteps: before });
+      if (way === "patch") patch(id, { nextSteps: after });
+      else edit(id, { nextSteps: after });
+      expect([way, stateOf()]).toEqual([way, state]);
+    }
   });
 });
 
@@ -119,13 +135,13 @@ describe("M: which event closed an item", () => {
 });
 
 describe("M: an answer that is not of the step it was given for", () => {
-  it.fails("doubts it where another step is written over the one that was there", () => {
+  it("doubts it where another step is written over the one that was there", () => {
     const { save, patch, stateOf } = world();
     const id = save({ decisions: [user(FINISHED), user(open(0), OTHER)], nextSteps: [WEB] });
     patch(id, { nextSteps: [AGENT] });
     expect(stateOf()).toBe("unknown");
   });
-  it.fails("does not read as done once the step it left is written over by another", () => {
+  it("does not read as done once the step it left is written over by another", () => {
     const { store, save, patch, itemOf, stateOf } = world();
     const id = save({ decisions: [user(open(0))], nextSteps: [WEB] });
     patch(id, { nextSteps: [AGENT] });

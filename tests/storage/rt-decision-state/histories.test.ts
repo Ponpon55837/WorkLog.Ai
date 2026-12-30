@@ -1,6 +1,6 @@
 // Red team of #747: random histories told to real databases, and judged by what was told (`judge.ts`). More of them:
 //   RT_ONE=5000 RT_TWO=1000 RT_THREE=1000 RT_SEED=1 pnpm --filter @work-intelligence/storage test rt-decision-state/histories
-// RT_STRICT=1 also asks for the right answer where two findings of the report give a wrong one: H1 and M2.
+// RT_STRICT=1 also asks for the right answer where a finding of the report gives a wrong one: M2.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

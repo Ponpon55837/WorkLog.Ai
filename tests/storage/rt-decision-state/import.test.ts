@@ -1,5 +1,5 @@
 // Red team of #747: files told by hand, each with the answer a person would give. `it.fails` are the
-// findings of the report: each has the right answer, and becomes an ordinary test with the fix.
+// findings of the report that still stand: each has the right answer, and becomes an ordinary test with the fix.
 import { afterAll, describe, expect, it } from "vitest";
 import type {
   ImportTake,
@@ -68,8 +68,8 @@ function pair(): [Pc, Pc] {
   return [a, twin(a, "B")];
 }
 
-describe("H1: a step a file from before the column brings back", () => {
-  it.fails("doubts a decision said to be done where a step that left the list is on it again", () => {
+describe("H1, mended: a step a file from before the column brings back", () => {
+  it("doubts a decision said to be done where a step that left the list is on it again", () => {
     const [a, b] = pair();
     save(a, { decisions: [user()], nextSteps: [WEB] });
     save(a, { nextSteps: [] });
@@ -84,7 +84,7 @@ describe("H1: a step a file from before the column brings back", () => {
     expect(stateOf(a)).toBe("unknown");
   });
 
-  it.fails("doubts it where a step of the list is written anew under the ID of another", () => {
+  it("doubts it where a step of the list is written anew under the ID of another", () => {
     const [a, b] = pair();
     save(a, { decisions: [user(DONE), user(leaves(0), OTHER)], nextSteps: [WEB] });
     take(b, fileOf(a));
@@ -93,7 +93,7 @@ describe("H1: a step a file from before the column brings back", () => {
     expect(stateOf(a)).toBe("unknown");
   });
 
-  it.fails("doubts it where the list of the file has a step with no item row", () => {
+  it("doubts it where the list of the file has a step with no item row", () => {
     const [a, b] = pair();
     save(a, { decisions: [user(DONE)], nextSteps: [] });
     take(b, fileOf(a));
@@ -113,6 +113,31 @@ describe("H1: a step a file from before the column brings back", () => {
     const listed = a.db.prepare("SELECT text FROM outstanding_items WHERE retired_at IS NULL AND text = ?").get(SORT);
     expect(listed).toBeDefined();
     expect(stateOf(a)).toBe("unknown");
+  });
+
+  it.each<[string, string[], ImportTake, ProjectDataImportStrategy, string]>([
+    ["turns the list round", [SORT, WEB], "undecided", "newer-wins", "done"],
+    ["lets a step go", [SORT], "undecided", "newer-wins", "done"],
+    ["has another step", [WEB, SORT, AGENT], "undecided", "newer-wins", "unknown"],
+    ["has another step, where merge keeps the Session here", [WEB, SORT, AGENT], "undecided", "merge", "done"],
+    ["has another step in place of one", [WEB, "Tell the readers of the change."], "file", "newer-wins", "unknown"],
+  ])("doubts it only for more open work: a file that %s", (_what, nextSteps, side, strategy, state) => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB, SORT] });
+    take(b, fileOf(a));
+    save(b, { nextSteps });
+    take(a, withoutLeft(fileOf(b)), side, strategy);
+    expect(stateOf(a)).toBe(state);
+  });
+
+  it("does not doubt it for the list of a file that was not taken", () => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    save(b, { nextSteps: [WEB, SORT] });
+    save(a, { nextSteps: [] });
+    take(a, withoutLeft(fileOf(b)), "local");
+    expect(stateOf(a)).toBe("done");
   });
 });
 
