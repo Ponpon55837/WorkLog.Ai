@@ -390,7 +390,7 @@ function history(seed) {
               .all();
             db.exec("PRAGMA legacy_alter_table = ON");
             db.exec(
-              `${sql.replace(/work_events"?/, "work_events_new")}; INSERT INTO work_events_new SELECT * FROM work_events ORDER BY rowid DESC; DROP TABLE work_events; ALTER TABLE work_events_new RENAME TO work_events`,
+              `${sql.replace(/"?work_events"?/, "work_events_new")}; INSERT INTO work_events_new SELECT * FROM work_events ORDER BY rowid DESC; DROP TABLE work_events; ALTER TABLE work_events_new RENAME TO work_events`,
             );
             for (const { sql: one } of extra) db.exec(one);
           }
@@ -672,3 +672,4 @@ for (let seed = Number(firstSeed); seed < Number(firstSeed) + Number(histories);
 }
 console.log(JSON.stringify({ histories: ran, failures, distinctPoints: points.size, ...tally }));
 if (mode?.startsWith("--covered=")) writeFileSync(mode.slice("--covered=".length), JSON.stringify([...covered]));
+if (failures > 0) process.exitCode = 1;
