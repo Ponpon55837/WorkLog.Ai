@@ -140,12 +140,20 @@ const FINALIZE_WARNING_MESSAGE =
 const NEXT_STEPS_REWRITE_MESSAGE =
   "這些項目已從 nextSteps 移除，狀態為 not_needed；若其實已完成，應在同一次 finalize 列入 resolvedOutstandingItemIds。";
 
+/**
+ * Whether Session `s` completed before the Session it binds: `(completed_at, walk_seq)`, the order every list shows, so
+ * of two that completed in the same millisecond the one recorded first is the earlier. The order is total and strict: a
+ * Session is never earlier than itself.
+ */
+const EARLIER_THAN_ACTOR_SQL =
+  "(s.completed_at, s.walk_seq) < (SELECT actor.completed_at, actor.walk_seq FROM sessions actor WHERE actor.id = ?)";
+
 interface RejectedRequest {
   unresolvedIds: readonly string[];
   unsupersededIds: readonly string[];
   ambiguous: ReadonlySet<string>;
   hasNextSteps: boolean;
-  later: { actorSessionId: string; actorCompletedAt: string };
+  actorSessionId: string;
 }
 
 type RejectionRow = {
@@ -154,7 +162,7 @@ type RejectionRow = {
   status: OutstandingItemStatus;
   source_session_id: string;
   source_voided_at: string | null;
-  source_completed_at: string | null;
+  source_earlier: 0 | 1 | null;
   held_request_id: string | null;
 };
 
@@ -957,7 +965,6 @@ export class OutstandingItemService {
     // Its own items are those of the start record this call completes.
     const move = (ids: readonly string[] | undefined, status: "completed" | "not_needed") =>
       this.transitionPendingInTransaction(ids ?? [], projectId, actorSessionId, actorCompletedAt, status, {
-        actorCompletedAt,
         allowOwn: true,
       }).unresolvedIds;
     const refused = {
@@ -970,7 +977,7 @@ export class OutstandingItemService {
         ...refused,
         ambiguous: new Set(),
         hasNextSteps: true,
-        later: { actorSessionId, actorCompletedAt },
+        actorSessionId,
       }),
     };
   }
@@ -981,7 +988,7 @@ export class OutstandingItemService {
     const rows = this.db
       .prepare(
         `SELECT i.id, i.project_id, i.status, i.source_session_id,
-                s.voided_at AS source_voided_at, s.completed_at AS source_completed_at,
+                s.voided_at AS source_voided_at, ${EARLIER_THAN_ACTOR_SQL} AS source_earlier,
                 (
                   SELECT r.id FROM ${OPEN_CLEANUP_SNAPSHOTS}
                   WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
@@ -990,7 +997,7 @@ export class OutstandingItemService {
          LEFT JOIN sessions s ON s.id = i.source_session_id
          WHERE i.id IN (${ids.map(() => "?").join(", ")})`,
       )
-      .all(...ids) as RejectionRow[];
+      .all(rejected.actorSessionId, ...ids) as RejectionRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
     const codeFor = (id: string, list: OutstandingItemList): OutstandingItemRejectionCode | undefined => {
       if (rejected.ambiguous.has(id)) return "both_lists";
@@ -1001,11 +1008,8 @@ export class OutstandingItemService {
       if (row.status !== "pending") return "not_pending";
       if (row.source_voided_at) return "source_voided";
       if (row.held_request_id) return "held_by_cleanup";
-      const { later } = rejected;
-      const own = row.source_session_id === later.actorSessionId;
-      const notEarlier = own
-        ? list === "supersededOutstandingItemIds"
-        : (row.source_completed_at ?? "") >= later.actorCompletedAt;
+      const own = row.source_session_id === rejected.actorSessionId;
+      const notEarlier = own ? list === "supersededOutstandingItemIds" : row.source_earlier !== 1;
       return notEarlier ? "not_earlier" : undefined;
     };
     const reasons: OutstandingItemRejectionReason[] = [];
@@ -1078,14 +1082,13 @@ export class OutstandingItemService {
         nextStepCount = 0;
       }
       const updatedAt = nowIso();
-      const later = { actorCompletedAt: actor.completed_at };
       const resolution = this.transitionPendingInTransaction(
         resolvedRequested.filter((id) => !ambiguous.has(id) && !completedBefore.has(id)),
         actor.project_id,
         sessionId,
         updatedAt,
         "completed",
-        { ...later, allowOwn: true },
+        { allowOwn: true },
       );
       const supersession = this.transitionPendingInTransaction(
         nextStepCount > 0 ? supersededRequested.filter((id) => !ambiguous.has(id) && !notNeededBefore.has(id)) : [],
@@ -1093,7 +1096,6 @@ export class OutstandingItemService {
         sessionId,
         updatedAt,
         "not_needed",
-        later,
       );
       const unresolvedIds = [...new Set([...resolution.unresolvedIds, ...ambiguous])];
       const unsupersededIds = [
@@ -1110,7 +1112,7 @@ export class OutstandingItemService {
         unsupersededIds,
         ambiguous,
         hasNextSteps: nextStepCount > 0,
-        later: { actorSessionId: sessionId, actorCompletedAt: actor.completed_at },
+        actorSessionId: sessionId,
       });
       const alreadyAppliedIds = [...new Set([...appliedResolved, ...appliedSuperseded])];
       const changed = resolution.resolvedIds.length + supersession.resolvedIds.length > 0;
@@ -1197,12 +1199,13 @@ export class OutstandingItemService {
     actorSessionId: string,
     updatedAt: string,
     status: "completed" | "not_needed",
-    later: { actorCompletedAt: string; allowOwn?: boolean },
+    { allowOwn = false }: { allowOwn?: boolean } = {},
   ): { resolvedIds: string[]; unresolvedIds: string[] } {
     const requestedIds = [...new Set(itemIds)];
     if (requestedIds.length === 0) return { resolvedIds: [], unresolvedIds: [] };
     const placeholders = requestedIds.map(() => "?").join(", ");
-    const laterSql = later.allowOwn ? "(s.id = ? OR s.completed_at < ?)" : "s.id <> ? AND s.completed_at < ?";
+    const laterSql = allowOwn ? `(s.id = ? OR ${EARLIER_THAN_ACTOR_SQL})` : EARLIER_THAN_ACTOR_SQL;
+    const actor = allowOwn ? [actorSessionId, actorSessionId] : [actorSessionId];
     const pending = prepared(
       this.db,
       `SELECT i.id FROM outstanding_items i
@@ -1214,7 +1217,7 @@ export class OutstandingItemService {
            )
            AND ${laterSql}
            AND i.id IN (${placeholders})`,
-    ).all(projectId, actorSessionId, later.actorCompletedAt, ...requestedIds) as Array<{ id: string }>;
+    ).all(projectId, ...actor, ...requestedIds) as Array<{ id: string }>;
     const update = prepared(
       this.db,
       `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}

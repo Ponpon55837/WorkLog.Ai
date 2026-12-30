@@ -63,6 +63,7 @@ import { readKeysetCursor, resumeCursor, runKeyset, type KeysetRefusal, type Key
 import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
+import { newerFirst } from "./query/session-order.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
 import { recordedVerification } from "./session-verification.js";
@@ -90,6 +91,9 @@ type CleanupContextOf<Later, After> = Omit<CleanupContext, "sessions" | "complet
   sessions: Later[];
   completedAfterRequest?: Omit<OutstandingCleanupCompletedAfterRequest, "sessions"> & { sessions: After[] };
 };
+
+/** A Session with its place in the order `(completed_at, walk_seq)`. */
+type OrderedSessionRow = SessionRow & { walk_seq: number };
 
 type SnapshotRow = {
   id: string;
@@ -170,7 +174,7 @@ const CLEANUP_CONTEXT_ITEMS: KeysetSpec<SnapshotRow> = {
  * moving the others, but a start record rewritten in place takes its new completion time, and a read already past both
  * times can miss or repeat it (`keyset-callers.test.ts` names this read).
  */
-const CLEANUP_LATER_SESSIONS: KeysetSpec<SessionRow & { walk_seq: number }> = {
+const CLEANUP_LATER_SESSIONS: KeysetSpec<OrderedSessionRow> = {
   ...KEYSET_CURSOR_SHAPES.cleanupLaterSessions,
   class: "display",
   columns: [
@@ -366,8 +370,10 @@ function snapshotIsStale(row: SnapshotRow, source: SessionRow | undefined): bool
   );
 }
 
+/** `origin` is the Session the item came from: evidence completed after it in the order every list shows. */
 function evidenceIssue(
-  source: SessionRow | undefined,
+  source: OrderedSessionRow | undefined,
+  origin: OrderedSessionRow | undefined,
   row: SnapshotRow,
   now: string,
 ): OutstandingCleanupEvidenceIssueCode | undefined {
@@ -375,7 +381,7 @@ function evidenceIssue(
   if (source.voided_at) return "voided";
   if (source.status !== "finalized") return "not_finalized";
   if (source.execution_status !== "completed") return "not_completed";
-  if (source.completed_at <= row.source_completed_at) return "not_later_than_source";
+  if (!origin || newerFirst(source, origin) >= 0) return "not_later_than_source";
   if (source.completed_at > now) return "completed_in_future";
   return undefined;
 }
@@ -584,8 +590,9 @@ export class OutstandingCleanupService {
   /**
    * A page of the Sessions that can be evidence for the snapshot: the project's live, finalized, completed Sessions
    * created by the request and completed after its earliest item's source and by the request, newest first. The range
-   * `(floor, requestedAt]` is the key range `[next(floor), next(requestedAt))` on stored instants (canonical, to the
-   * millisecond, where `x <= t` iff `x < next(t)`), so it and the cursor are one bound on each side of the index range.
+   * `[floor, requestedAt]` is the key range `[floor, next(requestedAt))` on stored instants (canonical, to the
+   * millisecond, where `x <= t` iff `x < next(t)`), without those of the floor's own millisecond that come no later than
+   * that source (`evidenceIssue`), so it and the cursor are one bound on each side of the index range.
    * With `afterItems` the page shares an answer with items: its first Session takes no separator, and one that does not
    * fit the room left is not taken (`overflow`); alone, the first Session always goes in.
    */
@@ -597,9 +604,15 @@ export class OutstandingCleanupService {
     scope: { databaseId: string },
     form: CleanupSessionForm<unknown, unknown>,
   ): { items: OutstandingCleanupSession[]; completeness: Completeness; overflow: boolean } | KeysetRefusal {
-    const { floor } = this.db
-      .prepare(`SELECT MIN(ci.source_completed_at) AS floor FROM ${REQUEST_PAGE} WHERE ci.request_id = ?`)
-      .get(request.id) as { floor: string | null };
+    const oldest = this.db
+      .prepare(
+        `SELECT ci.source_completed_at AS completed_at, s.walk_seq FROM ${REQUEST_PAGE}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = ci.source_session_id
+         WHERE ci.request_id = ? ORDER BY 1, 2 LIMIT 1`,
+      )
+      .get(request.id) as { completed_at: string; walk_seq: number } | undefined;
+    // With no item left nothing is later.
+    const floor = oldest ?? { completed_at: request.requested_at, walk_seq: Number.MAX_SAFE_INTEGER };
     const built = new Map<number, OutstandingCleanupSession>();
     const weights: number[] = [];
     const page = runKeyset(
@@ -608,10 +621,10 @@ export class OutstandingCleanupService {
       {
         cursor,
         filter: { requestId: request.id },
-        range: { from: nextInstant(floor ?? request.requested_at), before: nextInstant(request.requested_at) },
+        range: { from: floor.completed_at, before: nextInstant(request.requested_at) },
         budget: {
           capacity,
-          weigh: (row: SessionRow & { walk_seq: number }) => {
+          weigh: (row: OrderedSessionRow) => {
             const session = this.laterSession(row);
             built.set(row.walk_seq, session);
             const weight = serializedLength(form.later(session)) + (afterItems && weights.length === 0 ? 0 : 1);
@@ -623,8 +636,15 @@ export class OutstandingCleanupService {
       (plan) => ({
         sql: `SELECT ${sessionColumns("s", ["walk_seq"])} FROM ${PROJECT_LIVE_SESSIONS}
               WHERE s.project_id = ? AND s.voided_at IS NULL AND s.status = 'finalized'
-                AND s.execution_status = 'completed' AND s.created_at <= ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-        parameters: [request.project_id, request.requested_at, ...plan.whereParameters],
+                AND s.execution_status = 'completed' AND s.created_at <= ?
+                AND (s.completed_at > ? OR s.walk_seq > ?) ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [
+          request.project_id,
+          request.requested_at,
+          floor.completed_at,
+          floor.walk_seq,
+          ...plan.whereParameters,
+        ],
       }),
       scope,
     );
@@ -843,7 +863,7 @@ export class OutstandingCleanupService {
         const snapshot = byItem.get(proposal.itemId);
         if (!snapshot) continue;
         for (const sessionId of proposal.evidenceSessionIds) {
-          const code = evidenceIssue(sources.get(sessionId), snapshot, at);
+          const code = evidenceIssue(sources.get(sessionId), sources.get(snapshot.source_session_id), snapshot, at);
           if (code) evidenceIssues.push({ itemId: proposal.itemId, sessionId, code });
         }
       }
@@ -1036,13 +1056,13 @@ export class OutstandingCleanupService {
     return this.db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(id) as RequestRow | undefined;
   }
 
-  private sessions(ids: readonly string[], projectId: string): Map<string, SessionRow> {
+  private sessions(ids: readonly string[], projectId: string): Map<string, OrderedSessionRow> {
     if (!ids.length) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT ${sessionColumns("s")} FROM sessions s WHERE s.project_id = ? AND s.id IN (SELECT value FROM json_each(?))`,
+        `SELECT ${sessionColumns("s", ["walk_seq"])} FROM sessions s WHERE s.project_id = ? AND s.id IN (SELECT value FROM json_each(?))`,
       )
-      .all(projectId, JSON.stringify([...new Set(ids)])) as SessionRow[];
+      .all(projectId, JSON.stringify([...new Set(ids)])) as OrderedSessionRow[];
     return new Map(rows.map((row) => [row.id, row]));
   }
 

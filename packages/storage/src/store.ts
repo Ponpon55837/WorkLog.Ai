@@ -3859,7 +3859,7 @@ export class AgentStore {
       ambiguous: new Set(),
       // Asked as if there were next steps, so that a closed item is told as closed; the answer adds the lack of them.
       hasNextSteps: true,
-      later: { actorSessionId: record.id, actorCompletedAt: record.completedAt },
+      actorSessionId: record.id,
     });
     return {
       items,
