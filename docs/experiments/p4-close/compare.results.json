@@ -1,0 +1,654 @@
+{
+  "node": "v26.15.1",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz × 4",
+  "#526": {
+    "better": 16,
+    "same": 0,
+    "worse": 0,
+    "rows": [
+      {
+        "case": "only created",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 6003,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 2950,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only created",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 6003,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 2950,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only created",
+        "question": "What was the last actual change?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 6003,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3011,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only created",
+        "question": "What was the last actual change?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 6003,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3011,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only confirmed again",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 17955,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3100,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only confirmed again",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 9169,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3100,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only confirmed again",
+        "question": "What was the last actual change?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 17955,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3487,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "only confirmed again",
+        "question": "What was the last actual change?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 3,
+          "characters": 42054,
+          "right": true
+        },
+        "now": {
+          "calls": 3,
+          "characters": 4091,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "body revised",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 17768,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3114,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "body revised",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 9056,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3114,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "body revised",
+        "question": "What was the last actual change?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 17768,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 8098,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "body revised",
+        "question": "What was the last actual change?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 2,
+          "characters": 23815,
+          "right": true
+        },
+        "now": {
+          "calls": 2,
+          "characters": 5691,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "archived, then restored",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 17491,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 2972,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "archived, then restored",
+        "question": "What is the rule now, and where does it apply?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 8738,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 2972,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "archived, then restored",
+        "question": "What was the last actual change?",
+        "page": "default page",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 17491,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 3417,
+          "right": true
+        },
+        "verdict": "better"
+      },
+      {
+        "case": "archived, then restored",
+        "question": "What was the last actual change?",
+        "page": "one change at a time",
+        "1.7.0": {
+          "calls": 1,
+          "characters": 8738,
+          "right": true
+        },
+        "now": {
+          "calls": 1,
+          "characters": 494,
+          "right": true
+        },
+        "verdict": "better"
+      }
+    ]
+  },
+  "#571": {
+    "rows": [
+      {
+        "version": "1.7.36",
+        "affectedNamed": [],
+        "affected": 2,
+        "othersNamed": [],
+        "steps": 1,
+        "dialog": "作廢 Session Fictional work A 作廢後，這筆 Session 不會出現在工作歷程（可用篩選找回）、Dashboard、報告、圖譜與 Agent 檢索；詳情仍可開啟，隨時可以還原。 原因 例如：測試時誤記、重複記錄、附錯檔案。會留在作廢紀錄裡。 取消 作廢"
+      },
+      {
+        "version": "now",
+        "affectedNamed": ["Page citing A", "Report citing A"],
+        "affected": 2,
+        "othersNamed": [],
+        "steps": 3,
+        "dialog": "作廢 Session Fictional work A 作廢後，這筆 Session 不會出現在工作歷程（可用篩選找回）、Dashboard、報告、圖譜與 Agent 檢索；詳情仍可開啟，隨時可以還原。 知識頁 1 頁需要核對、報告 1 份會標示來源已作廢。 查看清單 Page citing A Ropes、Sails Report citing A 2026/09/07 – 2026/09/13 原因 例如：測試時誤記、重複記錄、附錯檔案。會留在作廢紀錄裡。 取消 作廢"
+      }
+    ]
+  },
+  "#572": {
+    "rows": [
+      {
+        "oldName": "never used again",
+        "reader": "1.7.36, the old name as it is",
+        "files": 10,
+        "earlier": 108,
+        "found": 108,
+        "wrong": 0,
+        "extraCalls": 60,
+        "characters": 76195,
+        "foundShare": 1
+      },
+      {
+        "oldName": "never used again",
+        "reader": "1.7.36, dropping what is later than the rename",
+        "files": 10,
+        "earlier": 108,
+        "found": 108,
+        "wrong": 0,
+        "extraCalls": 60,
+        "characters": 76195,
+        "foundShare": 1
+      },
+      {
+        "oldName": "never used again",
+        "reader": "now",
+        "files": 10,
+        "earlier": 108,
+        "found": 108,
+        "wrong": 0,
+        "extraCalls": 17,
+        "characters": 32975,
+        "foundShare": 1
+      },
+      {
+        "oldName": "used again by another file",
+        "reader": "1.7.36, the old name as it is",
+        "files": 10,
+        "earlier": 108,
+        "found": 108,
+        "wrong": 108,
+        "extraCalls": 70,
+        "characters": 96942,
+        "foundShare": 1
+      },
+      {
+        "oldName": "used again by another file",
+        "reader": "1.7.36, dropping what is later than the rename",
+        "files": 10,
+        "earlier": 108,
+        "found": 108,
+        "wrong": 0,
+        "extraCalls": 70,
+        "characters": 96942,
+        "foundShare": 1
+      },
+      {
+        "oldName": "used again by another file",
+        "reader": "now",
+        "files": 10,
+        "earlier": 108,
+        "found": 108,
+        "wrong": 0,
+        "extraCalls": 17,
+        "characters": 33083,
+        "foundShare": 1
+      }
+    ]
+  },
+  "#579": {
+    "rows": [
+      {
+        "week": "a quiet week: 12 works, 2 partially verified",
+        "version": "1.7.36",
+        "way": "by the report",
+        "steps": 3,
+        "rowsAbove": 1,
+        "how": ["click this week's report", "click risks", "click partial verification risk"]
+      },
+      {
+        "week": "a quiet week: 12 works, 2 partially verified",
+        "version": "now",
+        "way": "by the report",
+        "steps": 2,
+        "rowsAbove": 1,
+        "how": ["click reports", "click risks"]
+      },
+      {
+        "week": "a quiet week: 12 works, 2 partially verified",
+        "version": "now",
+        "way": "by the number",
+        "steps": 3,
+        "rowsAbove": 0,
+        "how": ["click this week's figures", "click partially verified number", "click Session"]
+      },
+      {
+        "week": "a busy week: 160 works, 1 partially verified",
+        "version": "1.7.36",
+        "way": "by the report",
+        "steps": 3,
+        "rowsAbove": 1,
+        "how": ["click this week's report", "click risks", "click partial verification risk"]
+      },
+      {
+        "week": "a busy week: 160 works, 1 partially verified",
+        "version": "now",
+        "way": "by the report",
+        "steps": 3,
+        "rowsAbove": 75,
+        "how": ["click reports", "click risks", "click more"]
+      },
+      {
+        "week": "a busy week: 160 works, 1 partially verified",
+        "version": "now",
+        "way": "by the number",
+        "steps": 3,
+        "rowsAbove": 0,
+        "how": ["click this week's figures", "click partially verified number", "click Session"]
+      }
+    ]
+  },
+  "#582": {
+    "pages": 20,
+    "rounds": 10,
+    "rows": [
+      {
+        "term": "bilgepump",
+        "language": "English",
+        "way": "1.7.36, the page's name is known",
+        "steps": 5,
+        "medianMs": 546,
+        "p90Ms": 586
+      },
+      {
+        "term": "bilgepump",
+        "language": "English",
+        "way": "1.7.36, only the word is known",
+        "steps": 15,
+        "medianMs": 991,
+        "p90Ms": 1051
+      },
+      {
+        "term": "bilgepump",
+        "language": "English",
+        "way": "now, only the word is known",
+        "steps": 3,
+        "medianMs": 471,
+        "p90Ms": 488
+      },
+      {
+        "term": "淡水艙",
+        "language": "Chinese",
+        "way": "1.7.36, the page's name is known",
+        "steps": 5,
+        "medianMs": 457,
+        "p90Ms": 508
+      },
+      {
+        "term": "淡水艙",
+        "language": "Chinese",
+        "way": "1.7.36, only the word is known",
+        "steps": 45,
+        "medianMs": 2098,
+        "p90Ms": 2224
+      },
+      {
+        "term": "淡水艙",
+        "language": "Chinese",
+        "way": "now, only the word is known",
+        "steps": 3,
+        "medianMs": 447,
+        "p90Ms": 461
+      },
+      {
+        "term": "windvane",
+        "language": "English",
+        "way": "1.7.36, the page's name is known",
+        "steps": 5,
+        "medianMs": 467,
+        "p90Ms": 502
+      },
+      {
+        "term": "windvane",
+        "language": "English",
+        "way": "1.7.36, only the word is known",
+        "steps": 70,
+        "medianMs": 2778,
+        "p90Ms": 2931
+      },
+      {
+        "term": "windvane",
+        "language": "English",
+        "way": "now, only the word is known",
+        "steps": 3,
+        "medianMs": 466,
+        "p90Ms": 477
+      },
+      {
+        "term": "簽章輪替排程",
+        "language": "Chinese",
+        "way": "1.7.36, the page's name is known",
+        "steps": 5,
+        "medianMs": 471,
+        "p90Ms": 513
+      },
+      {
+        "term": "簽章輪替排程",
+        "language": "Chinese",
+        "way": "1.7.36, only the word is known",
+        "steps": 90,
+        "medianMs": 3138,
+        "p90Ms": 3347
+      },
+      {
+        "term": "簽章輪替排程",
+        "language": "Chinese",
+        "way": "now, only the word is known",
+        "steps": 3,
+        "medianMs": 443,
+        "p90Ms": 452
+      }
+    ],
+    "searches": [
+      {
+        "source": "Sessions",
+        "term": "mooring",
+        "version": "1.7.36",
+        "medianMs": 12.51,
+        "p90Ms": 14
+      },
+      {
+        "source": "Knowledge",
+        "term": "mooring",
+        "version": "1.7.36",
+        "medianMs": 2.12,
+        "p90Ms": 2.33
+      },
+      {
+        "source": "Sessions",
+        "term": "淡水艙",
+        "version": "1.7.36",
+        "medianMs": 11.17,
+        "p90Ms": 11.89
+      },
+      {
+        "source": "Knowledge",
+        "term": "淡水艙",
+        "version": "1.7.36",
+        "medianMs": 2.17,
+        "p90Ms": 2.52
+      },
+      {
+        "source": "Sessions",
+        "term": "berth 42",
+        "version": "1.7.36",
+        "medianMs": 16.36,
+        "p90Ms": 17.12
+      },
+      {
+        "source": "Knowledge",
+        "term": "berth 42",
+        "version": "1.7.36",
+        "medianMs": 2.69,
+        "p90Ms": 3.03
+      },
+      {
+        "source": "Sessions",
+        "term": "mooring",
+        "version": "now",
+        "medianMs": 3.52,
+        "p90Ms": 3.92
+      },
+      {
+        "source": "Knowledge",
+        "term": "mooring",
+        "version": "now",
+        "medianMs": 1.9,
+        "p90Ms": 2.17
+      },
+      {
+        "source": "Knowledge pages",
+        "term": "mooring",
+        "version": "now",
+        "medianMs": 4.36,
+        "p90Ms": 9.62
+      },
+      {
+        "source": "Sessions",
+        "term": "淡水艙",
+        "version": "now",
+        "medianMs": 2.74,
+        "p90Ms": 3.1
+      },
+      {
+        "source": "Knowledge",
+        "term": "淡水艙",
+        "version": "now",
+        "medianMs": 1.84,
+        "p90Ms": 2.12
+      },
+      {
+        "source": "Knowledge pages",
+        "term": "淡水艙",
+        "version": "now",
+        "medianMs": 1.17,
+        "p90Ms": 1.31
+      },
+      {
+        "source": "Sessions",
+        "term": "berth 42",
+        "version": "now",
+        "medianMs": 4.12,
+        "p90Ms": 4.51
+      },
+      {
+        "source": "Knowledge",
+        "term": "berth 42",
+        "version": "now",
+        "medianMs": 2.1,
+        "p90Ms": 2.27
+      },
+      {
+        "source": "Knowledge pages",
+        "term": "berth 42",
+        "version": "now",
+        "medianMs": 0.98,
+        "p90Ms": 1.14
+      }
+    ]
+  },
+  "#592": {
+    "sessions": 5000,
+    "ofTheFile": 2000,
+    "rows": [
+      {
+        "reading": "1.7.36",
+        "characters": 1278,
+        "medianMs": 9.38,
+        "p90Ms": 10.44
+      },
+      {
+        "reading": "now",
+        "characters": 1482,
+        "medianMs": 6.85,
+        "p90Ms": 7.48
+      },
+      {
+        "reading": "now, exact",
+        "characters": 1482,
+        "medianMs": 6.65,
+        "p90Ms": 7.3
+      },
+      {
+        "reading": "1.7.36, another case",
+        "characters": 1278,
+        "medianMs": 9.46,
+        "p90Ms": 10.48
+      },
+      {
+        "reading": "now, another case",
+        "characters": 1482,
+        "medianMs": 6.68,
+        "p90Ms": 7.38
+      }
+    ]
+  }
+}
