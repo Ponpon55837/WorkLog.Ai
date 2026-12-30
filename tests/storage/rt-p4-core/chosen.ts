@@ -48,6 +48,8 @@ function ownWords(key: string, says: string): string {
   return JSON.stringify([told[0], ...(isUnjudged(told) ? ["pending"] : told.slice(2))]);
 }
 
+const makerIn = (row: { counted: string }) => (JSON.parse(row.counted) as unknown[])[1];
+
 /** Every row as it says; of a Session also who made the decisions it lists. `counted` is what a change of is an edit. */
 function readWhole(pc: Pc) {
   const makers = new Map<string, string>();
@@ -406,7 +408,12 @@ export function playChosen(
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
         if (key.startsWith("sessions|") && now.says === theirs.says && !refused.has(key))
           say("決定者不是選的那邊", `沒問 ${about}`);
-        else if (!refused.has(key) && !(key.startsWith("session_links|") && sameLinked(now, theirs)))
+        else if (
+          !refused.has(key) &&
+          !(key.startsWith("session_links|") && sameLinked(now, theirs)) &&
+          // A decision of another maker comes with the answer its Session still waits for.
+          !(key.startsWith("session_decisions|") && withSession === "undecided" && makerIn(now) !== makerIn(theirs))
+        )
           say(
             withSession || refused.has(session(ofSession)) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
             `${about} 所屬工作 ${withSession}`,
@@ -430,7 +437,8 @@ export function playChosen(
     const again = importAnswered(pc, bundle, strategy, NOBODY);
     for (const row of again.rows) {
       const side = chosen.get(nameOf(row));
-      if (side !== "undecided")
+      // An answer that waited for another one was not saved.
+      if (side !== "undecided" && !waits.has(`${row.table} ${row.id}`))
         say(side ? "答過又問" : "重匯才問", `${nameOf(row)} ${row.origin} ${JSON.stringify(row.fields)}`);
     }
     if (said(pc) !== once) {
