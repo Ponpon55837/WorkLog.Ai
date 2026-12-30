@@ -3,10 +3,12 @@
 以 `claude/phase4-stack-3` 的 `885bddc3b14435740a5b57dd269ca471704ad77a` 為準，逐條列出 33 個 issue 正文的驗收項目、對應的測試，以及在這個提交上實際跑出的結果。核對中發現的缺口，補了測試、比較與盤點（列在文末）；沒有改產品，也沒有改任何登記檔。
 
 - 測試檔寫成 `資料夾/檔名`，省略開頭的 `tests/` 與結尾的 `.test.ts`、`.spec.ts`。引號裡是測試名，太長的只寫開頭；`%s` 之類的參數化測試，每一組都要過才算過。
-- **✔** 有測試，跑過而且通過。**部分** 只證明了一部分，後面寫還差什麼。**缺** 沒有可以重跑的證據。**紀錄** 這一項是調查或決定，不是測試能回答的。**待核心** 等其他分支合入。
+- **✔** 有測試，跑過而且通過。**部分** 只證明了一部分，後面寫還差什麼。**缺** 沒有可以重跑的證據。**紀錄** 這一項是調查或決定，不是測試能回答的。
 - issue 留言裡的數字沒有算成證據，除非這次重跑得出來。
 
 環境：Linux x64，Node 26.15.1，4 核。產品程式與 885bddc3b 相同，之後的提交只加測試、量測與文件。跑過的測試沒有一個失敗：storage（只跑和這些 issue 有關的，加上這次補的）、server、mcp、web、core、schema、shared、desktop-core、agent-setup、project-policy、scripts，以及 11 支端到端測試（Chromium，66 通過、1 跳過）。**沒有跑**：完整的 storage（由疊合跑）、macOS、Windows（只引用 GitHub 上既有的結果）。
+
+核心分支（`claude/p4-core-model`）與匯入選擇介面後來合入，原本等它們的 #614、#724、#680 三處改以 `f46f2974c` 核對並重跑，結果寫在各節；其餘各節仍是 885bddc3b 的結果。
 
 ## 還沒關上的
 
@@ -23,7 +25,7 @@
 
 - #706：Agent 在未登記或沒有開啟跟隨的資料夾、或搜尋索引落後時會不會如實告知。30 次作答 28 過、2 判不出、0 錯（產品樹 c69eb4e8c，不是 885bddc3b；每題每種模型只有 1 次，看不出偶爾才犯的錯）。「索引落後而且沒有別的來源」只有 1 次作答，「送出結案後被略過」只有 2 次，都如實說了。見 `docs/experiments/p4-close/comprehension-706/results.md`。
 
-**等核心**：#614 的分歧與前版核對；#724 的匯入、匯出訊息；#680 剩下的三個牆鐘門檻。
+**核心併入後**：#724 已關上；#614 三項都過，等主幹併入後再重跑一次。#680 正文以外的三個牆鐘門檻，匯入與匯出已改成同輪比例（倍數 17 與 3.2 待使用者核准），大型升級的時限還在。
 
 **發行前人工檢查**：#728，步驟列在該節。
 
@@ -242,7 +244,7 @@
 | a finalize 的寫入交易改記鎖內工作量，探針有單元測試 | `storage/read-probe` › "counts only what runs between BEGIN IMMEDIATE or EXCLUSIVE and COMMIT, END or ROLLBACK"、"opens no segment for a BEGIN IMMEDIATE that fails with SQLITE_BUSY"、"does not close the segment on ROLLBACK TO"；`storage/work-gates`；`test:work` | **紅**：`read-paths --work --check` 有 388 行不符，登記的數值沒有動（見最前面） |
 | b runtime 預熱不看真的時鐘 | `desktop-core/runtime-install-prewarm` | ✔ |
 | c appliesTo 的 store 層改看工作量 | `storage/applies-to-glob` › "keeps file history and relaxed Knowledge search linear in the path" | ✔ |
-| 剩下的牆鐘門檻 | 匯出 360 ms、匯入 1,500 ms、大型升級 75 分鐘 | 待核心：併入後改成工作量加同輪比例；不在正文的三處裡，不擋其餘項目 |
+| 剩下的牆鐘門檻（不在正文的三處裡，不擋其餘項目） | 匯入預覽、線上匯入與專案匯出：`read-paths.bench.mjs` 的 `operationReferences`，和同一輪的固定工作比，中位數不超過 17、17、3.2 倍；工作量由 `storage/project-data-import-work` 與 `--work` 判定 | 部分：三案不再看總毫秒（倍數待使用者核准，GitHub 上還沒量）；大型升級的 CI 工作仍有時限（現為 100 分鐘） |
 
 ## #703 Windows SQLite stress 失敗沒有追蹤
 
@@ -256,7 +258,7 @@
 
 | 驗收項目 | 測試 | 結果 |
 | --- | --- | --- |
-| 英文環境下 hook、App、網頁、命令列、MCP 沒有中文 | `mcp/reminder-language` › "read in English without a Chinese character"；`mcp/mcp-language` › "lists instructions, tools and prompts, and answers every prompt, with no Chinese outside the exceptions"；`mcp/process-language`；`server/cli-language`；`server/cli-language-catalog` › "writes every sentence in en-US without Chinese"；`server/doctor-language`；`server/database-stop-language`；`agent-setup/language` › "writes no Chinese in en-US" | 待核心：匯入與匯出檔案的錯誤訊息還是中文，核心併入後另派（`project-data-*` 七個檔與 `packages/schema/src/index.ts`，`docs/experiments/english-rest/README.md` 記為第二步） |
+| 英文環境下 hook、App、網頁、命令列、MCP 沒有中文 | `mcp/reminder-language` › "read in English without a Chinese character"；`mcp/mcp-language` › "lists instructions, tools and prompts, and answers every prompt, with no Chinese outside the exceptions"；`mcp/process-language`；`server/cli-language`；`server/cli-language-catalog` › "writes every sentence in en-US without Chinese"；`server/doctor-language`；`server/database-stop-language`；`agent-setup/language` › "writes no Chinese in en-US"；匯入與匯出：`storage/import-refusal-language` › "what an import refuses of a file, in each language"、"what an import and an export refuse of a choice, in each language"；`storage/import-reason-text`；`schema/project-data-transfer` › "a refused file is explained in both languages"；`e2e/import-language` › "says in English why a file or an export is refused" | ✔ |
 | 中文使用者的體驗不變 | `mcp/reminder-language` › "read in 繁體中文 byte for byte as before"；`server/cli-language` › "writes zh-TW exactly as before"；`agent-setup/language` › "writes zh-TW exactly as before" | ✔ |
 | 有檢查擋住新的寫死中文 | `scripts/interface-language` | ✔ |
 
@@ -324,15 +326,17 @@
 | 收尾與手動入口判定一致；重送不重複寫 | `mcp/session-link-entry` › "has one link after both computers linked the pair"；`storage/session-link-person-wins` › "stays the pair's one link when a finalize names the pair from the other side"、"keeps its relation when the Session is finalized again" | ✔ |
 | 可翻轉、改回一般、移除，不影響其他關聯 | `mcp/session-link-entry` › "can be turned around, made plain again and removed, and no other link changes" | ✔ |
 
-## #614 匯入較新的關聯更正（待核心）
+## #614 匯入較新的關聯更正
 
-等核心分支（`claude/p4-core-model`）與匯入選擇介面合入後再核對。目前已有的部分：
+核心分支（`claude/p4-core-model`）讓每一列帶著各台電腦的修改次數。先後由次數判定，不看時鐘；分不出先後的，列出來請使用者選。
+
+下面三項在 `f46f2974c` 跑過。「同一句話」的修正（主幹）還沒併入，併入後要再重跑一次才算數。
 
 | 驗收項目 | 測試 | 結果 |
 | --- | --- | --- |
-| 同一筆的後續更正能套用；重送零變更 | `storage/session-link-pair-import` › "leaves both computers with the later decision"；`storage/session-link-histories` | 待核心（目前以較晚的決定為準，不核對前版） |
-| 舊檔不蓋過較新更正；分歧時明示衝突並保留本機 | `storage/session-link-removal` › "revives nothing from a file written before this change" | 待核心：**缺** 分歧時明示衝突 |
-| 物件與串流涵蓋較新、較舊、分歧、沒有順序證據的舊檔；只新增不變 | `storage/session-link-pair-import` › "takes no newer relation under a merge, and reports it"、"reads a file of the last release" | 待核心：**缺** 分歧 |
+| 同一筆的後續更正能套用；重送零變更 | `storage/session-link-pair-import` › "leaves both computers with the decision made knowing the other"（舊決定的時鐘較快也不影響）；`storage/row-versions` › "go on where the file's stopped, on both computers"；`storage/session-link-histories`（兩台電腦的隨機歷史和模型比對） | ✔（主幹併入後重跑） |
+| 舊檔不蓋過較新更正；分歧時明示衝突並保留本機 | `storage/session-link-pair-import` › "tells of two decisions made without knowing each other"；`storage/session-link-removal` › "revives nothing from a file written before this change"；`storage/import-differences` › "leaves what nobody chose, writes nothing for it and lists it again" | ✔（主幹併入後重跑） |
+| 物件與串流涵蓋較新、較舊、分歧、沒有順序證據的舊檔；只新增不變 | `storage/session-link-pair-import`，兩條路徑各跑一次：較新與較舊 › "leaves both computers with the decision made knowing the other"；分歧 › "tells of two decisions made without knowing each other"；沒有次數的檔 › "tells of two decisions whose file has no counts"；1.7.x 的檔 › "reads a file of the last release"；只新增 › "takes no newer relation under a merge, and reports it" | ✔（主幹併入後重跑） |
 
 ## #615 作廢後的證據更正摘要
 

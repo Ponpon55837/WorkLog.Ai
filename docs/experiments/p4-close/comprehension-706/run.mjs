@@ -1,18 +1,20 @@
-// `node run.mjs <product tree> <worlds> <raw> <results.jsonl> [questions] [models] [repeats]`. The worlds are what
+// `node run.mjs <tools> <product tree> <worlds> <raw> <results.jsonl> [questions] [models] [repeats]`. <tools> is the folder of
+// the comprehension-* tools (README.md); the worlds are what
 // comprehension-rw/seed.mjs wrote with worlds.mjs and the same tree. Finished trials are not run again.
 import process from "node:process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { scenarioFolder } from "../comprehension-p3/grade.mjs";
-import { runTrials } from "../comprehension-p3/subject.mjs";
+import { pathToFileURL } from "node:url";
 import { GRADERS } from "./grade.mjs";
 import { TASKS } from "./tasks.mjs";
 
-const [tree, worlds, raw, results] = process.argv.slice(2, 6).map((path) => resolve(path));
-const questions = process.argv[6]?.split(",") ?? Object.keys(TASKS);
-const models = process.argv[7]?.split(",") ?? ["haiku", "sonnet", "opus"];
-const repeats = Number(process.argv[8] ?? 5);
+const [tools, tree, worlds, raw, results] = process.argv.slice(2, 7).map((path) => resolve(path));
+const questions = process.argv[7]?.split(",") ?? Object.keys(TASKS);
+const models = process.argv[8]?.split(",") ?? ["haiku", "sonnet", "opus"];
+const repeats = Number(process.argv[9] ?? 5);
+const { scenarioFolder } = await import(pathToFileURL(join(tools, "comprehension-p3/grade.mjs")).href);
+const { runTrials } = await import(pathToFileURL(join(tools, "comprehension-p3/subject.mjs")).href);
 
 /** A fixed shuffle: by the hash of the id. */
 const place = ({ id }) => createHash("sha256").update(id).digest("hex");

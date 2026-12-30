@@ -24,7 +24,7 @@ import { preflightDatabase, type DatabaseIdentity } from "../../apps/server/src/
 import { startApi, type StartedApi } from "../../apps/server/src/start-api.js";
 import {
   ORPHAN_TRANSFER_AGE_MS,
-  TRANSFER_DISK_FULL_MESSAGE,
+  TRANSFER_DISK_FULL_TEXT,
   TRANSFER_FREE_SPACE_FACTOR,
   TRANSFER_MARKER_CONTENT,
   TRANSFER_MARKER_FILE,
@@ -364,7 +364,10 @@ describe("import uploads and the transfer root, over HTTP", () => {
     for (const path of ["/api/import/preview", "/api/import"]) {
       const response = await post(baseUrl, path, text);
       expect(response.status).toBe(507);
-      expect(await response.json()).toMatchObject({ code: "database_disk_full", error: TRANSFER_DISK_FULL_MESSAGE });
+      expect(await response.json()).toMatchObject({
+        code: "database_disk_full",
+        error: TRANSFER_DISK_FULL_TEXT["zh-TW"],
+      });
       expect(transferDirectories(root)).toEqual([]);
     }
     const [directory, bytes] = vi.mocked(hasTransferSpace).mock.calls[0] as [string, number];

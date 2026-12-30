@@ -25,13 +25,14 @@ import {
   canonicalizeProjectRoot,
   hydrateRow,
 } from "@work-intelligence/storage";
+import { LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import type {
   ProjectDataImportPreviewWithFolderStatus,
   ProjectDataImportUpload,
   StagedProjectDataImportInspection,
 } from "./routes/router.js";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
-import { hasTransferSpace, TRANSFER_DISK_FULL_MESSAGE, TRANSFER_DISK_FULL_TEXT } from "./transfer-workspace.js";
+import { hasTransferSpace, TRANSFER_DISK_FULL_TEXT } from "./transfer-workspace.js";
 
 /** @internal test-only */
 export const MAX_INPUT_PAYLOAD_BYTES = 1_500_000;
@@ -158,18 +159,13 @@ export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
 };
 
-export class RequestBodyError extends Error {
+export class RequestBodyError extends LanguageError {
   public constructor(
     public readonly statusCode: 400 | 413 | 415 | 507,
-    message: string,
+    text: string | LanguageText,
   ) {
-    super(message);
+    super(text);
     this.name = "RequestBodyError";
-  }
-
-  /** 507 is only the disk of the transfers being full; the other messages are in English already. */
-  public describe(language: DisplayLanguage): string {
-    return this.statusCode === 507 ? TRANSFER_DISK_FULL_TEXT[language] : this.message;
   }
 }
 
@@ -237,7 +233,7 @@ export async function receiveJsonBodyFile(request: IncomingMessage, target: stri
   const known = Number.isSafeInteger(declared) && declared >= 0;
   if (known && declared > maxBytes) throw new RequestBodyError(413, "Request body is too large.");
   if (!(await hasTransferSpace(dirname(target), known ? declared : maxBytes))) {
-    throw new RequestBodyError(507, TRANSFER_DISK_FULL_MESSAGE);
+    throw new RequestBodyError(507, TRANSFER_DISK_FULL_TEXT);
   }
   let total = 0;
   const limit = new Transform({
@@ -262,7 +258,7 @@ export function validateProjectDataImportUpload(upload: ProjectDataImportUpload)
     });
   } catch (error) {
     if (error instanceof ProjectDataImportSyntaxError) {
-      throw new RequestBodyError(error.kind === "invalid_json" ? 400 : 413, error.message);
+      throw new RequestBodyError(error.kind === "invalid_json" ? 400 : 413, error.text);
     }
     throw error;
   }
@@ -357,41 +353,30 @@ export function sendError(
 export function sendProjectDataTransferError(
   response: ServerResponse,
   error: unknown,
-  exported: { projects: number; language: DisplayLanguage } = { projects: 0, language: "zh-TW" },
+  { projects = 0, language }: { projects?: number; language: DisplayLanguage },
 ): boolean {
   if (!(error instanceof ProjectDataTransferError)) {
     return false;
   }
+  const message = projectExportRefusal(error, projects, language) ?? error.describe(language);
   switch (error.code) {
     case "project_not_found":
-      sendError(response, 404, error.message, undefined, error.code);
+      sendError(response, 404, message, undefined, error.code);
       return true;
     case "invalid_input":
     case "invalid_bundle":
     case "unsupported_schema":
-      sendError(response, 400, error.message, undefined, error.code);
+      sendError(response, 400, message, undefined, error.code);
       return true;
     case "export_too_large":
-      sendError(
-        response,
-        413,
-        projectExportRefusal(error, exported.projects, exported.language) ?? error.message,
-        undefined,
-        "payload_too_large",
-      );
+      sendError(response, 413, message, undefined, "payload_too_large");
       return true;
     case "export_incomplete":
-      sendError(
-        response,
-        409,
-        projectExportRefusal(error, exported.projects, exported.language) ?? error.message,
-        { incomplete: error.incomplete },
-        error.code,
-      );
+      sendError(response, 409, message, { incomplete: error.incomplete }, error.code);
       return true;
     case "import_plan_changed":
     case "import_choices_required":
-      sendError(response, 409, error.message, undefined, error.code);
+      sendError(response, 409, message, undefined, error.code);
       return true;
     case "project_backup_failed":
       sendError(

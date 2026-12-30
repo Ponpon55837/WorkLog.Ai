@@ -147,9 +147,7 @@ function play(seed: number, computers: number): string[] {
     // An item both hold apart is told by its Session while that is asked, and by itself from then on.
     const left = again.rows.filter(({ table }) => !(session && table === "outstanding_items"));
     if (left.length > 0) fault(`asked again ${left.map(({ table }) => table).join()}`);
-    // Which of two rows of the words is listed may still move once (`same-words-rows.test.ts`), what they say may not.
-    const known = !process.env.RT_STRICT && JSON.stringify([...said(to.pc)]) === JSON.stringify([...after]);
-    if (again.rows.length === 0 && whole(to.pc) !== held && !known) fault("written again");
+    if (again.rows.length === 0 && whole(to.pc) !== held) fault("written again");
   };
 
   const files: Array<[string, Sent]> = [];

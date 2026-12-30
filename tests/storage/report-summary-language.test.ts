@@ -54,10 +54,10 @@ describe("periodSummary in each language", () => {
   it("reads in 繁體中文 byte for byte as before", () => {
     const { store, projectId } = setup();
     expect(summary(store, "zh-TW", "2031-03-10")).toBe(
-      "2031-03-10 至 2031-03-10，2 個記錄中專案完成 2 個 Session，留下 4 個事件與 2 筆檔案變更 metadata（另有 1 個 Session 列出超過 20 個檔案，未計入）。另有 1 筆進行中的工作記錄，未計入完成。",
+      "2031-03-10 至 2031-03-10，2 個記錄中專案完成 2 個 Session，留下 4 個事件與 2 筆檔案變更（另有 1 個 Session 列出超過 20 個檔案，未計入）。另有 1 筆進行中的工作記錄，未計入完成。",
     );
     expect(summary(store, "zh-TW", "2031-03-10", projectId)).toBe(
-      "2031-03-10 至 2031-03-10，專案「Fictional orchard」完成 1 個 Session，留下 2 個事件與 2 筆檔案變更 metadata。另有 1 筆進行中的工作記錄，未計入完成。",
+      "2031-03-10 至 2031-03-10，專案「Fictional orchard」完成 1 個 Session，留下 2 個事件與 2 筆檔案變更。另有 1 筆進行中的工作記錄，未計入完成。",
     );
     expect(summary(store, "zh-TW", "2031-03-09")).toBe("2031-03-09 至 2031-03-09 沒有可彙整的完成工作。");
   });
@@ -70,8 +70,8 @@ describe("periodSummary in each language", () => {
       summary(store, "en-US", "2031-03-09"),
     ];
     expect(all).toEqual([
-      "From 2031-03-10 to 2031-03-10, 2 tracked projects completed 2 Sessions, leaving 4 events and 2 file change metadata records (1 more Session lists over 20 files and is not counted). 1 more work record is in progress and not counted as completed.",
-      'From 2031-03-10 to 2031-03-10, project "Fictional orchard" completed 1 Session, leaving 2 events and 2 file change metadata records. 1 more work record is in progress and not counted as completed.',
+      "From 2031-03-10 to 2031-03-10, 2 tracked projects completed 2 Sessions, leaving 4 events and 2 file changes (1 more Session lists over 20 files and is not counted). 1 more work record is in progress and not counted as completed.",
+      'From 2031-03-10 to 2031-03-10, project "Fictional orchard" completed 1 Session, leaving 2 events and 2 file changes. 1 more work record is in progress and not counted as completed.',
       "There is no completed work to summarize from 2031-03-09 to 2031-03-09.",
     ]);
     for (const text of all) expect(text).not.toMatch(/\p{Script=Han}/u);

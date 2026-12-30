@@ -17,7 +17,7 @@ Pg='更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組�
 Ck='每個 Session 附上建立位置（第 11 組）｜必要'
 Lk='報告來源附接續編號（899f2d605）；只在該頁有接續時才查整份，步 13,135→4,040｜必要'
 G='原因未查｜待查'
-V='每列多讀一個版本欄 vv，每列 +17 位元組（匯入 core，schema 96）｜必要（量測：差額是 17 的整數倍）'
+V='只讀畫面用到的欄位，不再讀 vv、walk_seq 等欄，回應不變｜變好（量測）'
 W='每次改內容多記一次「這台改了幾次」（匯入 core，schema 96）｜必要（讀碼）'
 Cx='頁面多帶「等待中的請求」欄位，每次固定 +10～30 位元組；仍低於登記值（第 5 組）｜必要（讀碼）'
 R={'report fixed-source context page':Lk,'listThreads (first page)':'第一頁回真正總數，改從連結兩端數（步 368,410→135,384）；執行次數反而下降（第 2–4 組）｜必要','searchKnowledgePages (words in page text)':'搜尋頁面附總數與來源待確認標記（第 6 組）｜必要',
@@ -37,7 +37,7 @@ def reason(c):
     if c.startswith('getContext'):return Cx
     if c.startswith('compareBackup'):return '新資料表在兩邊各多算一列（第 5 組，migration 94）｜必要（讀碼）'
     if c=='report Agent context later page':return Lk
-    if '500 pending decisions' in c:return V+'；步數 +0.5%'
+    if '500 pending decisions' in c:return '位元組與列數等於基準（登記早已過期）；步數比基準多 0.2%，因為多一欄的列要多走一格｜必要（位元組為量測，步數原因為推論）'
     if c.startswith('getReport') or 'report written' in c or 'what a period' in c or c=='report Agent context budget':return Rp
     if 'nowledgePageContext' in c or 'more Knowledge pages' in c:return Pg
     return G
@@ -72,7 +72,7 @@ for c,st,res in B:
 p(f'\n另有 {nores} 個案例只有「結果摘要」要換新，數字都沒變：'+'、'.join(c for c,st,_ in B if not st)+'。')
 print(len(A),len(B),nores)
 p('\n## 2. packages/storage/bench/scale-derived-storage.json');p(f'量測：{at("scale")}。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。\n');p('| 級 | 名稱 | 舊→新 | 差 |');p('|---|---|---|---|')
-for l in open(S+'scale.log'):
+for l in [*open(S+'scale.log'),*(l for l in open(S+'scale-l.log') if ' at L: ' in l)]:
     m=re.match(r'FAIL derived storage at (\w): (\S+) takes (\d+) bytes, registered as (\d+)',l)
     if m: n,q=int(m[3]),int(m[4]);p(f"| {m[1]} | {m[2]} | {q}→{n} | {(n-q)/q*100:+.1f}% |")
 def cs(f): return [l.strip().split('FAIL ')[1] for l in open(f) if 'FAIL' in l]
@@ -80,13 +80,19 @@ H=cs(S+'cs.log');Bc=set(cs(HERE+'base-call-sites.txt'))
 p('\n## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）')
 sh=lambda x:x.split(': ',1)[1].replace('packages/storage/src/','')
 new=[x for x in H if x.startswith('query without')];old=[x for x in H if not x.startswith('query without')]
-p(f'量測：{at("cs")}。共 {len(H)} 條：{len(new)} 條查詢要登記（基準已有 {sum(x in Bc for x in new)} 條），{len(old)} 條舊項要移除（基準已有 {sum(x in Bc for x in old)} 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
+p(f'量測：{at("cs")}。共 {len(H)} 條：{len(new)} 條查詢要登記（基準已有 {sum(x in Bc for x in new)} 條），{len(old)} 條舊項要移除（基準已有 {sum(x in Bc for x in old)} 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
 def grp(xs):
     g=collections.OrderedDict()
     for x in xs:
         s=sh(x);f,r=s.split('#',1); g.setdefault(f,[]).append(('*' if x in Bc else '')+r)
     for f,v in g.items(): p(f"- {f}："+'、'.join(v))
-p('**要登記**（* 為基準已有）');grp(new);p('\n**要移除**（* 為基準已有）');grp(old)
+p('**要登記**（* 為基準已有）');grp(new)
+# A point read needs no entry until a run reaches it, so only the logs of the runs name these.
+listed={sh(x) for x in H}
+seen=sorted({sh(l.strip()[5:]) for f in ('work.log','scale.log') for l in open(S+f) if l.startswith('FAIL reached by')}-listed)
+seen=['reached: '+x for x in seen]
+if seen: p(f'\n**也要登記**：依主鍵讀一筆，靜態掃描不要求登記，但量測時走到了，共 {len(seen)} 條');grp(seen)
+p('\n**要移除**（* 為基準已有）');grp(old)
 o.insert(0,open(HERE+'head.md').read().replace('@SHA@',state['last']));p(open(HERE+'tail.md').read().replace('@EQ@',at('eq')).replace('@BYTES@',f"{int(state['bytesNow']):,}").replace('@ROOM@',f"{int(state['room']):,}"))
 open(S+'register-draft.md','w').write('\n'.join(o))
 

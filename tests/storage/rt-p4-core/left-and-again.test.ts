@@ -12,8 +12,6 @@ vi.mock("node:crypto", async (original) => (await import("./ids.js")).ordered(aw
 afterAll(cleanup, 300_000);
 /** How many changes come after the row has left; two take some minutes. */
 const LENGTH = Number(process.env.RT_LENGTH ?? 1);
-/** The finding of `same-words-rows.test.ts`; empty once the product is mended. */
-const KNOWN = process.env.RT_STRICT ? [] : ["B low, A left, B retitle: A writes again"];
 type Kind = "item" | "decision";
 type Side = "file" | "local";
 type Change = (pc: Pc, kind: Kind, k: number) => void;
@@ -91,7 +89,7 @@ describe.each(["item", "decision"] as const)("a row of the same words that had l
           for (const [lower, seen] of Object.entries(ends))
             if (seen.length > 0) faults.push(`${lower} low, ${left} left, ${history.join(", ")}: ${seen.join("; ")}`);
         }
-      expect(faults.filter((fault) => !KNOWN.includes(fault))).toEqual([]);
+      expect(faults).toEqual([]);
     },
     3_000_000,
   );

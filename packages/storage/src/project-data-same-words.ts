@@ -6,9 +6,9 @@ import {
   type ProjectDataRow,
   type SessionDecisionRecord,
 } from "@work-intelligence/core";
-import { rankBy } from "./outstanding-item-matching.js";
 import {
-  closedByLeaving,
+  closedCopy,
+  closedOnlyByList,
   listItems,
   projectedRows,
   readAsStored,
@@ -85,10 +85,6 @@ const isListed = (row: ProjectDataRow) => orNull(row.retired_at) === null;
 const covers = (here: ProjectDataRow, file: ProjectDataRow) =>
   ["same", "older"].includes(standingOf(String(file.vv), String(here.vv)));
 
-/** `closedByLeaving` of a row as it is stored. */
-export const isClosedByLeaving = ({ status, retired_at: retiredAt, updated_at: updatedAt }: ProjectDataRow) =>
-  closedByLeaving({ status: String(status), retiredAt: retiredAt as string | null, updatedAt: String(updatedAt) });
-
 /** The codes the page has words for, each after a tab, then what was written. */
 function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
   if (table === "outstanding_items") return `\t${String(row.status)}`;
@@ -128,7 +124,7 @@ export class SameWords {
       lists: SessionLists;
       sides: ReadonlyMap<string, RowSide>;
       /** Whether this import writes a copy that was made knowing the one here. */
-      takesNewer: (table: ListedTable, row: ProjectDataRow) => boolean;
+      takesNewer: (table: ListedTable | "sessions", row: ProjectDataRow) => boolean;
     },
   ) {
     this.fileSessions = new Map(file.sessions.map((row) => [idOf(row), row]));
@@ -226,16 +222,16 @@ export class SameWords {
     const answer = asked ? (taken ?? "undecided") : undefined;
     if (apart && answer) for (const row of [local, file]) this.answers.set(differenceKey(table, idOf(row)), answer);
     if (!["update", "skip", "keep"].includes(disposition)) return;
-    const stays = apart ? (taken ?? "local") : this.stillSaid(pair);
+    const stays = apart ? (taken ?? "local") : this.stillSaid(pair, winner);
     if (apart && taken) this.chosen.set(differenceKey(table, idOf(pair[taken])), taken);
     if (stays !== winner) this.swaps.set(idOf(pair[winner]), idOf(pair[stays]));
     if (table === "session_decisions" && stays === "file") this.followed.push({ from: idOf(local), to: idOf(file) });
   }
 
   /** Of two rows whose lists say one state, the one that still says it; the smaller ID where both do. */
-  private stillSaid({ table, local, file }: Pair): ImportSide {
+  private stillSaid({ table, local, file }: Pair, winner: ImportSide): ImportSide {
     const says = (row: ProjectDataRow) => {
-      const [here, there] = this.statesOf(table, row);
+      const [here, there] = this.statesOf(table, row, winner);
       const side = this.rules.sides.get(differenceKey(table, idOf(row)));
       return (side === "file" ? (there ?? here) : here) === KINDS[table].stateOf(row);
     };
@@ -275,7 +271,9 @@ export class SameWords {
   private pairOf(table: ListedTable, sessionId: string, { local, file }: Record<ImportSide, ProjectDataRow>): Pair {
     const { stateOf } = KINDS[table];
     const [ours, theirs] = [stateOf(local), stateOf(file)];
-    const apart = ours !== theirs || ![local, file].some((row) => this.statesOf(table, row).includes(stateOf(row)));
+    const lost = (winner: ImportSide) =>
+      ![local, file].some((row) => this.statesOf(table, row, winner).includes(stateOf(row)));
+    const apart = ours !== theirs || this.winnersOf(sessionId).some(lost);
     // A decision nobody reviewed says no more than its Session does, and is not kept once it leaves the list.
     const held = this.copyOf(this.here, table, file);
     const nothingNew = (table === "session_decisions" && theirs === NO_REVIEW) || (!!held && covers(held, file));
@@ -283,18 +281,30 @@ export class SameWords {
     return { table, local, file, apart, known };
   }
 
-  /** What a row says once its own two copies are merged; both, the one here first, where a person is asked. */
-  private statesOf(table: ListedTable, row: ProjectDataRow): string[] {
+  /** The sides whose list the import can leave: both where the counts of the Session do not tell. */
+  private winnersOf(sessionId: string): ImportSide[] {
+    const [here, file] = [this.rules.stored.get(sessionId)!, this.fileSessions.get(sessionId)!];
+    if (covers(here, file)) return ["local"];
+    if (!covers(file, here)) return ["local", "file"];
+    return [this.rules.takesNewer("sessions", file) ? "file" : "local"];
+  }
+
+  /**
+   * What a row says once its own two copies are merged and the list of `winner` stays; both, the one here first, where
+   * a person is asked.
+   */
+  private statesOf(table: ListedTable, row: ProjectDataRow, winner: ImportSide): string[] {
     const { stateOf } = KINDS[table];
     const [here, file] = [this.copyOf(this.here, table, row), this.copyOf(this.file, table, row)];
     if (!here || !file) return [stateOf((here ?? file)!)];
     const read = importedForm(table, here).row;
     const states = [stateOf(read), stateOf(hydrateRow(file))];
+    const [won, lost] = winner === "file" ? [file, here] : [here, file];
+    if (table === "outstanding_items" && closedOnlyByList(closedCopy(lost), closedCopy(won)))
+      return [states[winner === "file" ? 1 : 0]!];
     const standing = standingOf(String(file.vv), String(here.vv));
     if (standing === "newer") return [states[this.rules.takesNewer(table, file) ? 1 : 0]!];
     if (standing === "older") return [states[0]!];
-    if (table === "outstanding_items" && isClosedByLeaving(here) !== isClosedByLeaving(file))
-      return [states[isClosedByLeaving(here) ? 1 : 0]!];
     return states;
   }
 
@@ -350,31 +360,3 @@ export class SameWords {
     return { local: lines("local"), file: lines("file") };
   }
 }
-
-/** A row of either side, with whether it is of the side whose list stays. */
-export interface SideRow extends PlacedRow {
-  winner: boolean;
-}
-
-/** The rows with each that stays for another in the place of that one. */
-export function swapped<Row extends SideRow>(rows: readonly Row[], swaps: ReadonlyMap<string, string>): Row[] {
-  const places = new Map(
-    rows.flatMap((row) => {
-      const stays = swaps.get(row.id);
-      return stays === undefined ? [] : [[stays, row] as const];
-    }),
-  );
-  return rows.map((row) => {
-    if (swaps.has(row.id)) return { ...row, winner: false };
-    const place = places.get(row.id);
-    if (!place) return row;
-    return { ...row, position: place.position, retiredAt: place.retiredAt, text: place.text, winner: true };
-  });
-}
-
-/** The rows of the list that stays before others, and listed ones before those that left. */
-export const STANDING = [(row: SideRow) => !row.winner, (row: SideRow) => row.retiredAt !== null] as const;
-
-/** Which rows take which places of the same words. */
-export const byWinner = (left: SideRow, right: SideRow): number =>
-  rankBy(...STANDING)(left, right) || left.position - right.position || (left.id < right.id ? -1 : 1);

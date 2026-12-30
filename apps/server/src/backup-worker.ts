@@ -1,4 +1,5 @@
 import { BackupExportStore, type BackupRetentionOptions } from "@work-intelligence/storage/backup-export";
+import { LanguageError } from "@work-intelligence/shared/language-error";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import type {
   BackupWorkerCloseRequest,
@@ -26,6 +27,7 @@ function serializeError(error: unknown, depth = 0): SerializedWorkerError {
     return {
       name: error.name,
       message: error.message,
+      ...(error instanceof LanguageError && typeof error.text !== "string" ? { text: error.text } : {}),
       ...(candidate.code === undefined ? {} : { code: candidate.code }),
       ...(candidate.errcode === undefined ? {} : { errcode: candidate.errcode }),
       ...(candidate.errstr === undefined ? {} : { errstr: candidate.errstr }),

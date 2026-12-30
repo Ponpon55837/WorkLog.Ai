@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { projectListRow, type OutstandingItemStatus, type ProjectDataRow } from "@work-intelligence/core";
+import { rankBy } from "./outstanding-item-matching.js";
 import { prepared } from "./prepared-statements.js";
 import { redactJsonText } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
@@ -40,6 +41,12 @@ export interface MembershipOptions<Row extends PlacedRow> {
   zip?: (left: Row, right: Row) => number;
 }
 
+interface ClosedCopy {
+  status: string;
+  retiredAt: string | null;
+  updatedAt: string;
+}
+
 export interface Membership {
   place: Map<string, Placement>;
   create: Array<{ position: number; text: string }>;
@@ -52,11 +59,25 @@ export interface Membership {
  * and gives both times one value. A status someone chose has a later `updated_at`, and an import retires a row at its
  * `created_at`, which no status write can equal.
  */
-export function closedByLeaving(row: { status: string; retiredAt: string | null; updatedAt: string }): boolean {
+export function closedByLeaving(row: ClosedCopy): boolean {
   return (
     row.status === "not_needed" && row.retiredAt !== null && Date.parse(row.retiredAt) === Date.parse(row.updatedAt)
   );
 }
+
+/**
+ * Whether all that closed this copy is that it left its list, while the other copy says more. That is nobody's
+ * conclusion, so where the list that closed it lost, the other copy stands, whatever either has counted.
+ */
+export const closedOnlyByList = (copy: ClosedCopy, other: ClosedCopy): boolean =>
+  closedByLeaving(copy) && !closedByLeaving(other);
+
+/** What tells how a stored row was closed. */
+export const closedCopy = (row: ProjectDataRow): ClosedCopy => ({
+  status: String(row.status),
+  retiredAt: (row.retired_at ?? null) as string | null,
+  updatedAt: String(row.updated_at),
+});
 
 /** A recorded position past this is not one a list gave: it counts as the end of the list, so none leaves the safe integers. */
 export const MAX_RECORDED_POSITION = 1_000_000;
@@ -342,3 +363,31 @@ export function missingItemId(sessionId: string, position: number, used: Readonl
 export function missingItemEventId(itemId: string): string {
   return uuidOfHash([itemId, "created"]);
 }
+
+/** A row of either side, with whether it is of the side whose list stays. */
+export interface SideRow extends PlacedRow {
+  winner: boolean;
+}
+
+/** The rows with each that stays for another in the place of that one. */
+export function swapped<Row extends SideRow>(rows: readonly Row[], swaps: ReadonlyMap<string, string>): Row[] {
+  const places = new Map(
+    rows.flatMap((row) => {
+      const stays = swaps.get(row.id);
+      return stays === undefined ? [] : [[stays, row] as const];
+    }),
+  );
+  return rows.map((row) => {
+    if (swaps.has(row.id)) return { ...row, winner: false };
+    const place = places.get(row.id);
+    if (!place) return row;
+    return { ...row, position: place.position, retiredAt: place.retiredAt, text: place.text, winner: true };
+  });
+}
+
+/** The rows of the list that stays before others, and listed ones before those that left. */
+export const STANDING = [(row: SideRow) => !row.winner, (row: SideRow) => row.retiredAt !== null] as const;
+
+/** Which rows take which places of the same words. */
+export const byWinner = (left: SideRow, right: SideRow): number =>
+  rankBy(...STANDING)(left, right) || left.position - right.position || (left.id < right.id ? -1 : 1);

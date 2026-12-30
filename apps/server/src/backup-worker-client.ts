@@ -22,6 +22,7 @@ import type {
   ProjectDataImportResult,
 } from "@work-intelligence/core";
 import type { DesktopBackendActivity } from "@work-intelligence/schema";
+import type { LanguageText } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions, ExportOptions } from "@work-intelligence/storage";
 import type {
   BackgroundStoreOperations,
@@ -72,6 +73,8 @@ export type BackupWorkerReply = BackupWorkerResponse | BackupWorkerFailure;
 export interface SerializedWorkerError {
   name: string;
   message: string;
+  /** `message` in each language, where the error has both. */
+  text?: LanguageText;
   code?: unknown;
   errcode?: unknown;
   errstr?: unknown;
@@ -194,12 +197,13 @@ const OPERATION_TRAITS: Readonly<
 const RESTORED_ERRORS = new Map<string, (error: SerializedWorkerError) => Error>([
   [
     "RequestBodyError",
-    ({ statusCode, message }) => new RequestBodyError(statusCode as RequestBodyError["statusCode"], message),
+    ({ statusCode, message, text = message }) =>
+      new RequestBodyError(statusCode as RequestBodyError["statusCode"], text),
   ],
   [
     "ProjectDataTransferError",
-    ({ code, message, limit, incomplete, oversize }) =>
-      new ProjectDataTransferError(code as ProjectDataTransferErrorCode, message, limit, { incomplete, oversize }),
+    ({ code, message, text = message, limit, incomplete, oversize }) =>
+      new ProjectDataTransferError(code as ProjectDataTransferErrorCode, text, limit, { incomplete, oversize }),
   ],
   ["ProjectDeletionError", ({ code }) => new ProjectDeletionError(code as ProjectDeletionErrorCode)],
   ["SessionDeletionError", ({ code }) => new SessionDeletionError(code as SessionDeletionErrorCode)],

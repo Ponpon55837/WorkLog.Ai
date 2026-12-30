@@ -97,6 +97,7 @@ import {
   type Admission,
   type OneProject,
 } from "./observation-stamp.js";
+import { selectList } from "./session-record-codecs.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -219,6 +220,30 @@ export type CandidateRow = {
   review_reason: string | null;
   review_request_id: string | null;
 };
+
+const CANDIDATE_COLUMNS = [
+  "id",
+  "request_id",
+  "project_id",
+  "session_id",
+  "kind",
+  "title",
+  "body",
+  "tags_json",
+  "references_json",
+  "applies_to_json",
+  "rationale",
+  "status",
+  "knowledge_id",
+  "created_at",
+  "decided_at",
+  "overlaps_json",
+  "reviewed_by",
+  "review_reason",
+  "review_request_id",
+] as const satisfies readonly (keyof CandidateRow)[];
+
+export const candidateColumns = selectList(CANDIDATE_COLUMNS);
 
 function parseList(value: string | null): string[] {
   try {
@@ -599,7 +624,7 @@ function trackedRequestsSql(given: boolean): string {
     CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
       AND r.status = listed_status.value`;
 }
-export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS session_title
+export const CANDIDATE_SELECT = `SELECT ${candidateColumns("c")}, p.name AS project_name, s.title AS session_title
   FROM knowledge_candidates c
   JOIN projects p ON p.id = c.project_id
   LEFT JOIN sessions s ON s.id = c.session_id`;

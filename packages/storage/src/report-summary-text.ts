@@ -110,9 +110,9 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
   },
   summary: {
     "zh-TW": ({ from, to, scope, sessions, events, changedFiles, note }) =>
-      `${from} 至 ${to}，${scope}完成 ${sessions} 個 Session，留下 ${events} 個事件與 ${changedFiles} 筆檔案變更 metadata${note}。`,
+      `${from} 至 ${to}，${scope}完成 ${sessions} 個 Session，留下 ${events} 個事件與 ${changedFiles} 筆檔案變更${note}。`,
     "en-US": ({ from, to, scope, sessions, events, changedFiles, note }) =>
-      `From ${from} to ${to}, ${scope} completed ${counted(sessions, "Session", "Sessions")}, leaving ${counted(events, "event", "events")} and ${counted(changedFiles, "file change metadata record", "file change metadata records")}${note}.`,
+      `From ${from} to ${to}, ${scope} completed ${counted(sessions, "Session", "Sessions")}, leaving ${counted(events, "event", "events")} and ${counted(changedFiles, "file change", "file changes")}${note}.`,
   },
   emptySummary: {
     "zh-TW": ({ from, to }) => `${from} 至 ${to} 沒有可彙整的完成工作。`,

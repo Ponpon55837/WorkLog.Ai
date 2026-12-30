@@ -48,7 +48,7 @@ describe("text an Agent reads and saves", () => {
     // The server reads calendar days in its own time zone.
     const date = new Date(saved.session.completedAt).toLocaleDateString("en-CA");
     const range = { from: date, to: date };
-    const expected = `${date} 至 ${date}，1 個記錄中專案完成 1 個 Session`;
+    const expected = `${date} 至 ${date}，1 個記錄中專案完成 1 個 Session，留下 2 個事件與 0 筆檔案變更。`;
     expect(await read("work_get_report", range)).toContain(expected);
     expect(await read("work_get_report", { ...range, view: "full" })).toContain(expected);
     expect(await read("work_export_report", { ...range, format: "markdown" })).toContain(expected);

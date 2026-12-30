@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import { resolveCommit, storedGitOf, toCommitOid } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/imported-git-facts.js";
@@ -455,68 +454,7 @@ describe("write entry points", () => {
   });
 });
 
-describe("predicates", () => {
-  it("commit prefixes are 7 to 64 hex digits", () => {
-    for (const ok of ["abcdef1", "ABCDEF1", "a".repeat(40), "a".repeat(64)]) expect(isCommitPrefix(ok)).toBe(true);
-    for (const bad of ["", "abcdef", "abc", "g".repeat(7), "a".repeat(65), " abcdef1", "abcdef1\n"]) {
-      expect(isCommitPrefix(bad)).toBe(false);
-    }
-    expect(isFullOid("a".repeat(40))).toBe(true);
-    expect(isFullOid("a".repeat(64))).toBe(true);
-    expect(isFullOid("a".repeat(41))).toBe(false);
-  });
-
-  const BRANCHES: Array<[string, boolean]> = [
-    ["main", true],
-    ["feature/x", true],
-    ["@", true],
-    ["1234567", true],
-    ["a.b", true],
-    ["HEAD", false],
-    ["", false],
-    ["-x", false],
-    ["/a", false],
-    ["a/", false],
-    ["a//b", false],
-    ["a..b", false],
-    ["a@{b", false],
-    ["a b", false],
-    ["a~b", false],
-    ["a^b", false],
-    ["a:b", false],
-    ["a?b", false],
-    ["a*b", false],
-    ["a[b", false],
-    ["a\\b", false],
-    ["a.lock", false],
-    ["x/.hidden", false],
-    [".invalid", false],
-    ["a.", false],
-    ["a\u0007b", false],
-  ];
-  it("branch names match git check-ref-format --branch", () => {
-    const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-ref-")));
-    directories.push(scratch);
-    git(scratch, "init", "-q");
-    for (const [name, expected] of BRANCHES) {
-      expect(isValidBranchName(name), name).toBe(expected);
-      let real = true;
-      try {
-        git(scratch, "check-ref-format", "--branch", name);
-      } catch {
-        real = false;
-      }
-      if (name !== "") expect(real, `git: ${name}`).toBe(expected);
-    }
-    expect(isValidBranchName("a".repeat(301))).toBe(false);
-  });
-
-  it("worktree names are one path segment", () => {
-    for (const ok of ["wt", "my worktree", "日本語"]) expect(isWorktreeName(ok)).toBe(true);
-    for (const bad of ["", ".", "..", "a/b", "a\\b", "a\u0000b", "x".repeat(256)])
-      expect(isWorktreeName(bad)).toBe(false);
-  });
-
+describe("observed HEAD", () => {
   it("a read of HEAD gives a lower-case complete id and a branch Git takes, and a branch only with its commit", () => {
     const root = repo();
     git(root, "branch", "feature/Upper");

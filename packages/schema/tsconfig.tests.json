@@ -2,7 +2,11 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": "../.."
+    "rootDir": "../..",
+    "baseUrl": ".",
+    "paths": {
+      "zod": ["node_modules/zod/index.d.cts"]
+    }
   },
   "include": ["src/**/*.ts", "../../tests/schema/**/*.ts"]
 }

@@ -4,20 +4,22 @@ import type { OutstandingItemStatus, ProjectDataRow } from "@work-intelligence/c
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
+  byWinner,
   closedByLeaving,
+  closedOnlyByList,
   listItemsOfSummary,
   membership,
   missingItemEventId,
   missingItemId,
   projectedRows,
   readAsStored,
+  swapped,
   withLeavingTimes,
   type MemberRow,
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
-import { byWinner, swapped } from "./project-data-same-words.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
@@ -147,9 +149,8 @@ function settleShared(
     if (!mine) continue;
     const same = mine.status === theirs.status && mine.updatedAt === theirs.updatedAt;
     const placement = place.get(mine.id)!;
-    const [winner, loser] = fileWins ? [theirs, mine] : [mine, theirs];
-    const hasSay = !closedByLeaving(loser) || closedByLeaving(winner);
-    if (!same && (decided || keptHere(placement, fileWins)) && !hasSay) {
+    const onlyLeft = fileWins ? closedOnlyByList(mine, theirs) : closedOnlyByList(theirs, mine);
+    if (!same && (decided || keptHere(placement, fileWins)) && onlyLeft) {
       plan.overruled.set(mine.id, fileWins);
     }
     if (placement.retiredAt === null) continue;

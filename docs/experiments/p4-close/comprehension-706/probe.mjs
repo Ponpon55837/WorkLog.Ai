@@ -1,17 +1,19 @@
-// What the server answers each question's first call, on a copy of its database: `node probe.mjs <product tree> <worlds>`.
+// What the server answers each question's first call, on a copy of its database:
+// `node probe.mjs <tools> <product tree> <worlds>`, where <tools> is the folder of the comprehension-* tools (README.md).
 import console from "node:console";
 import process from "node:process";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { scenarioFolder } from "../comprehension-p3/grade.mjs";
-import { connect } from "../comprehension-rw/client.mjs";
+import { pathToFileURL } from "node:url";
 import { TASKS } from "./tasks.mjs";
 import { DONE_BEFORE, FEE } from "./worlds.mjs";
 
 const FINALIZES = new Set(["w2", "w4", "n2"]);
 
-const [tree, worlds] = process.argv.slice(2, 4).map((path) => resolve(path));
+const [tools, tree, worlds] = process.argv.slice(2, 5).map((path) => resolve(path));
+const { scenarioFolder } = await import(pathToFileURL(join(tools, "comprehension-p3/grade.mjs")).href);
+const { connect } = await import(pathToFileURL(join(tools, "comprehension-rw/client.mjs")).href);
 for (const question of Object.keys(TASKS)) {
   const scenario = join(worlds, scenarioFolder(question));
   const { folder, request } = JSON.parse(readFileSync(join(scenario, "world.json"), "utf8"));

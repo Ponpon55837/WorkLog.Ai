@@ -1,7 +1,7 @@
 import console from "node:console";
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, relative, resolve } from "node:path";
@@ -2460,6 +2460,30 @@ try {
     }
     return performance.now() - started;
   };
+  // Fixed work that neither the product nor the fixture moves, of the kind an import spends its time on: rows written
+  // and read as JSON, kept in a database and hashed.
+  const fixedRows = Array.from({ length: 20_000 }, (_, index) => ({
+    id: `row-${index}`,
+    title: `Fictional title ${index}`,
+    summary: "A fictional sentence about a lantern. ".repeat(8),
+    files: ["src/a.ts", "src/b.ts"],
+  }));
+  const fixedWorkMs = () => {
+    const started = performance.now();
+    const memory = new DatabaseSync(":memory:");
+    try {
+      memory.exec("CREATE TABLE t (id TEXT PRIMARY KEY, body TEXT)");
+      const insert = memory.prepare("INSERT INTO t VALUES (?, ?)");
+      for (const row of fixedRows) insert.run(row.id, JSON.stringify(row));
+      const hash = createHash("sha256");
+      for (const { body } of memory.prepare("SELECT body FROM t ORDER BY id").iterate())
+        hash.update(JSON.stringify(JSON.parse(String(body))));
+      hash.digest("hex");
+    } finally {
+      memory.close();
+    }
+    return performance.now() - started;
+  };
   const { createApiHandler } = await import(
     pathToFileURL(join(repositoryRoot, "apps", "server", "dist", "server.js")).href
   );
@@ -2642,18 +2666,28 @@ try {
     "getMcpRuntimeStatus (286 expired leases)": 100,
     "registerMcpProcess (286 expired leases)": 100,
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": 150,
-    // createBackup's operation is gated by operationReferences; this limit holds its health probes only.
+    // The operations of createBackup, the project data export and the two imports are gated by operationReferences; their
+    // limits here hold their health probes only.
     createBackup: 300,
     "exportTo (whole database)": 300,
-    // 1.1x the highest quiet local p90 (312-327 ms, measured to the response's last byte since 1.6.45).
     "exportProjectData (all projects)": 360,
     "previewProjectDataImport (all projects)": 1500,
     "importProjectData (all projects, already present)": 1500,
   };
-  // An operation gated by the p90 of its per-round ratio to reference work timed next to it in the same round, because
+  // An operation gated by its per-round ratio to reference work timed next to it in the same round, because
   // runner speed varies more than a fixed limit can absorb (docs/testing.md, the createBackup row). The ratio cannot see
   // the file grow: --work gates that.
-  const operationReferences = { createBackup: { reference: rawBackupMs, ratio: 1.5 } };
+  // A ratio is read as one statistic of the rounds. Against fixed work it is the median (of 10 sorted ratios the 6th):
+  // on a busy runner single rounds spread far around it, so a p90 would sit at the limit. A limit holds where
+  // highest normal < limit < lowest known-slow. 3.2 and 17 wait for the user's approval; limitsMs keeps holding the
+  // health probes of these cases.
+  const overFixedWork = (ratio) => ({ reference: fixedWorkMs, statistic: "median", ratio });
+  const operationReferences = {
+    createBackup: { reference: rawBackupMs, statistic: "p90", ratio: 1.5 },
+    "exportProjectData (all projects)": overFixedWork(3.2),
+    "previewProjectDataImport (all projects)": overFixedWork(17),
+    "importProjectData (all projects, already present)": overFixedWork(17),
+  };
   // The heavy fixture the backup copies, as --work seeds it (its size is in docs/testing.md). A change that grows the file
   // (a redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
   const heavyDatabaseBytesLimit = 32 * 1024 * 1024;
@@ -2860,7 +2894,7 @@ try {
     if (reference) {
       const shown = (values) => values.map((value) => value.toFixed(2)).join(" ");
       console.log(
-        `${name} paired rounds (reference first in even rounds): operation ms ${shown(operationSamples)}; reference ms ${shown(referenceSamples)}; ratio ${shown(pairedRatios)}`,
+        `${name} paired rounds (reference first in even rounds): operation ms ${shown(operationSamples)}; reference ms ${shown(referenceSamples)}; ratio ${shown(pairedRatios)}; median ratio ${shown([[...pairedRatios].sort((a, b) => a - b)[Math.floor(caseRuns / 2)]])}`,
       );
     }
     samples.sort((a, b) => a - b);
@@ -2897,14 +2931,18 @@ try {
       );
       const p90Of = (values) =>
         Number([...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.9) - 1].toFixed(2));
+      const pairedRatioMedian = reference
+        ? Number([...pairedRatios].sort((a, b) => a - b)[Math.floor(caseRuns / 2)].toFixed(2))
+        : undefined;
       const pairedRatioP90 = reference ? p90Of(pairedRatios) : undefined;
+      const pairedRatio = reference?.statistic === "median" ? pairedRatioMedian : pairedRatioP90;
       const healthLimitMs = limitsMs[name];
       const operationLimitMs = reference ? null : healthLimitMs;
       const eventLoopLimitMs = eventLoopBlockLimitMs;
       const passed =
         healthP90Ms <= healthLimitMs &&
-        (reference && pairedRatioP90 !== undefined
-          ? pairedRatioP90 <= reference.ratio
+        (reference && pairedRatio !== undefined
+          ? pairedRatio <= reference.ratio
           : operationP90Ms <= operationLimitMs) &&
         eventLoopBlockP90Ms <= eventLoopLimitMs;
       Object.assign(result, {
@@ -2917,8 +2955,9 @@ try {
         ...(reference
           ? {
               referenceP90Ms: p90Of(referenceSamples),
-              pairedRatioMedian: Number([...pairedRatios].sort((a, b) => a - b)[Math.floor(caseRuns / 2)].toFixed(2)),
+              pairedRatioMedian,
               pairedRatioP90,
+              pairedRatioStatistic: reference.statistic,
               pairedRatioLimit: reference.ratio,
             }
           : {}),
@@ -2993,7 +3032,7 @@ try {
           .map((result) =>
             result.operationP90Ms === undefined
               ? `${result.case} p90 ${result.p90Ms} ms > ${result.limitMs} ms`
-              : `${result.case} health p90 ${result.healthP90Ms}/${result.healthLimitMs} ms, operation p90 ${result.operationP90Ms}/${result.operationLimitMs ?? "-"} ms${result.pairedRatioP90 === undefined ? "" : `, paired ratio p90 ${result.pairedRatioP90}/${result.pairedRatioLimit}`}, event-loop blocking p90 ${result.eventLoopBlockP90Ms}/${result.eventLoopLimitMs} ms`,
+              : `${result.case} health p90 ${result.healthP90Ms}/${result.healthLimitMs} ms, operation p90 ${result.operationP90Ms}/${result.operationLimitMs ?? "-"} ms${result.pairedRatioP90 === undefined ? "" : `, paired ratio ${result.pairedRatioStatistic} ${result.pairedRatioStatistic === "median" ? result.pairedRatioMedian : result.pairedRatioP90}/${result.pairedRatioLimit}`}, event-loop blocking p90 ${result.eventLoopBlockP90Ms}/${result.eventLoopLimitMs} ms`,
           )
           .join("; ")}`,
       );

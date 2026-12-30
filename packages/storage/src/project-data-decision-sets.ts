@@ -3,21 +3,18 @@ import type { ProjectDataImportConflictCategory, ProjectDataRow } from "@work-in
 import { rankBy } from "./outstanding-item-matching.js";
 import {
   applyMembership,
+  byWinner,
   listItems,
   membership,
   projectedRows,
   readAsStored,
-  type PlacedRow,
-  type Placement,
-} from "./outstanding-item-membership.js";
-import {
-  byWinner,
   STANDING,
   swapped,
-  type PlannedSession as SettledSession,
-  type SameWords,
+  type PlacedRow,
+  type Placement,
   type SideRow,
-} from "./project-data-same-words.js";
+} from "./outstanding-item-membership.js";
+import type { PlannedSession as SettledSession, SameWords } from "./project-data-same-words.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
@@ -173,6 +170,9 @@ function decisionsOf(session: ProjectDataRow): string[] | undefined {
   return sections && listItems(sections.decisions);
 }
 
+/** A summary that cannot be read leaves no row without a place. */
+const placesOf = (session: ProjectDataRow): number => decisionsOf(session)?.length ?? Infinity;
+
 interface PlacedSession {
   row: ProjectDataRow;
   fileWins: boolean;
@@ -272,9 +272,8 @@ export function planDecisionSets(
     const winner = fileWins ? fromFile : here;
     const target = decisionsOf(winner);
     if (!target) continue;
-    const places = decisionsOf(here)?.length ?? Infinity;
-    const ours = (fileWins ? readLocal : local).map((entry) => ranked(localRow(entry, fileWins), places));
-    const theirs = file.map((entry) => ranked(entry, fileList.length));
+    const ours = (fileWins ? readLocal : local).map((entry) => ranked(localRow(entry, fileWins), placesOf(here)));
+    const theirs = file.map((entry) => ranked(entry, placesOf(fromFile)));
     const rows = swapped(mergedRows(ours, theirs, fileWins), swaps);
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();

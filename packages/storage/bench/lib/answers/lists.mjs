@@ -100,8 +100,20 @@ const sessionDetail = (store, sessionId) => ({
   read: () => store.getSessionDetail(sessionId),
   facts: () => ({
     events: countOf(store.databaseHandle, "SELECT COUNT(*) FROM work_events WHERE session_id = ?", sessionId),
+    eventBytes: countOf(
+      store.databaseHandle,
+      `SELECT COALESCE(SUM(octet_length(id) + octet_length(session_id) + octet_length(type) + octet_length(summary)
+                         + COALESCE(octet_length(details_json), 0) + octet_length(occurred_at)), 0)
+         FROM work_events WHERE session_id = ?`,
+      sessionId,
+    ),
+    files: countOf(
+      store.databaseHandle,
+      "SELECT json_array_length(changed_files_json) FROM sessions WHERE id = ?",
+      sessionId,
+    ),
   }),
-  answered: ({ events }) => ({ events: events.length }),
+  answered: ({ events, session }) => ({ events: events.length, files: session.changedFiles.length }),
 });
 
 /** @param {Store} store @param {string} pageId @returns {AnswerRead} */

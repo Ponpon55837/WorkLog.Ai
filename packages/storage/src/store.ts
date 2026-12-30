@@ -508,6 +508,7 @@ import {
   getWorkSummaryFollowUp,
   isCommitSha,
   sameVerification,
+  evidenceColumns,
 } from "./session-record-codecs.js";
 import type { GitObservedChanges } from "./git-change-observation.js";
 import { confirmedScope, observeHead, type HeadObservation } from "./git-witness.js";
@@ -2653,7 +2654,9 @@ export class AgentStore {
         return { refused: refusal(voided, { sessionId }) };
       }
       const existing = this.db
-        .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
+        .prepare(
+          `SELECT ${evidenceColumns("e")} FROM evidence e WHERE e.session_id = ? AND e.kind = ? AND e.reference = ?`,
+        )
         .get(sessionId, kind, reference) as EvidenceRow | undefined;
       return { found: { project, existing } };
     };

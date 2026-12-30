@@ -195,8 +195,8 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     expect([row(a, id).title, row(c, id).title]).toEqual(["Edited on B", "Edited on B"]);
   });
 
-  // The words, the place and the withdrawal of a decision are the Session's list, which its own row carries.
-  it("lists a decision whose source differs since before the upgrade, and keeps each", () => {
+  // The words, the place, the withdrawal and the maker of a decision are the Session's list, which its own row carries.
+  it("lists a Session whose decision's source differs since before the upgrade, and keeps each", () => {
     const fixture = computers();
     const { a: before, b: elsewhere, start, upgrade } = fixture;
     const id = start(before, {
@@ -221,11 +221,8 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
     const counts = () => [a, b].map((store) => database(store).prepare("SELECT vv FROM sessions WHERE id = ?").get(id));
     const unjoined = counts();
 
-    for (const [to, from] of [
-      [a, b],
-      [b, a],
-    ] as const)
-      expect(told(take(to, from))).toEqual([["session_decisions", "order_unknown", null]]);
+    expect(told(take(a, b))).toEqual([["sessions", "order_unknown", "local"]]);
+    expect(told(take(b, a))).toEqual([["sessions", "order_unknown", "file"]]);
 
     expect([decision(a), decision(b)]).toEqual(kept);
     // Nobody chose between them yet, so neither Session says that it has seen the other.

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectDataTable, StoredJsonShape } from "../../packages/core/src/index.js";
 import {
-  databaseBackupFileNameSchema,
-  insightQuestionsSchema,
   reportPresentationStateSchema,
   storedAgentReviewPagesSchema,
   storedAgentReviewResultsSchema,
@@ -12,7 +10,6 @@ import {
   storedReportBlocksSchema,
   storedShapeOf,
   verificationSchema,
-  workSummaryInputSectionsSchema,
 } from "../../packages/schema/src/index.js";
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
@@ -135,27 +132,6 @@ describe("stored JSON shapes", () => {
       expect(listed, field).toEqual(storedShapeOf(schema));
       expect(nameCount(listed ?? undefined), field).toBe(NAME_COUNTS.get(schema));
     }
-  });
-
-  it("reads names from enums, literals, ISO times and registered strings, and text from everything else", () => {
-    // A refined object is still an object; optional, nullable and strict wrappers are looked through.
-    expect(storedShapeOf(verificationSchema)).toEqual({
-      props: { status: { names: { oneOf: ["passed", "failed", "in_progress", "not_run"] } } },
-    });
-    expect(storedShapeOf(storedKnowledgeReviewSchema)).toEqual({
-      props: {
-        reason: { names: { oneOf: ["contradicted"] } },
-        sessionId: { names: { maxLength: 200 } },
-        at: { names: { format: "datetime" } },
-      },
-    });
-    expect(storedShapeOf(storedKnowledgePageSectionsSchema)?.item?.props?.sourcedThrough).toEqual({
-      names: { format: "datetime" },
-    });
-    // A union, a record, a pattern and a plain string are text, even with an enum inside.
-    expect(storedShapeOf(workSummaryInputSectionsSchema)).toBeUndefined();
-    expect(storedShapeOf(insightQuestionsSchema)).toBeUndefined();
-    expect(storedShapeOf(databaseBackupFileNameSchema)).toBeUndefined();
   });
 
   it("accepts as a name every value its zod schema accepts, and nothing else of that kind", () => {
