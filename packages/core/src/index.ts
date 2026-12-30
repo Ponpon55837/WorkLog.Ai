@@ -39,6 +39,7 @@ export * from "./time-columns.js";
 export * from "./usage.js";
 export * from "./lowercase-offsets.js";
 export * from "./whole-characters.js";
+export * from "./change-position.js";
 
 /** The request header naming the language the user picked in the web app ("zh-TW" or "en-US"). */
 export const DISPLAY_LANGUAGE_HEADER = "x-work-intelligence-locale";

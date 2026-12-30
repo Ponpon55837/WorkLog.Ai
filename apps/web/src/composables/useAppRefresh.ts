@@ -1,10 +1,10 @@
 import { useQueryCache, type QueryCache, type UseQueryEntry, type UseQueryEntryFilter } from "@pinia/colada";
 import { getActivePinia } from "pinia";
 import { watch } from "vue";
-import { EVENT_STREAM_RETRY_SECONDS } from "@work-intelligence/core";
+import { changedSince, EVENT_STREAM_RETRY_SECONDS, type ChangePosition } from "@work-intelligence/core";
 import { queryKeys } from "../stores/query-keys";
 import { useApi } from "./useApi";
-import { updateApiConnection, useApiConnection } from "./useApiConnection";
+import { listenForPositions, updateApiConnection, useApiConnection } from "./useApiConnection";
 
 type Read = NonNullable<UseQueryEntry["pending"]>;
 
@@ -131,6 +131,11 @@ export function startAppRefreshEvents(): () => void {
   /** Of an interruption: nothing was asked again for it yet. */
   let missed = false;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * From connecting until everything was read again: the positions of the answers not compared yet, and the one the
+   * stream opened at. What changed between an answer and the opening was announced to nobody here.
+   */
+  let gap: { answers: ChangePosition[]; opened?: ChangePosition } | undefined;
   const { client } = useApi();
   const { isApiOffline } = useApiConnection();
 
@@ -142,7 +147,22 @@ export function startAppRefreshEvents(): () => void {
     missed = false;
   });
 
+  function closeGap(): void {
+    if (!gap?.opened) return;
+    const { answers, opened } = gap;
+    const missedChange = answers.some((answer) => changedSince(answer, opened));
+    gap = missedChange ? undefined : { answers: [], opened };
+    if (missedChange) void refresh();
+  }
+
+  listenForPositions((position) => {
+    gap?.answers.push(position);
+    closeGap();
+  });
+
   function onOpen(): void {
+    // After an interruption everything is asked again in any case.
+    if (interrupted) gap = undefined;
     // Coming back from offline already asks everything again, through the watcher above.
     const asksAgain = isApiOffline.value;
     missed = interrupted && asksAgain;
@@ -168,6 +188,7 @@ export function startAppRefreshEvents(): () => void {
     if (stopped || source || document.visibilityState !== "visible") {
       return;
     }
+    gap = { answers: [] };
     source = client.openChangeStream(
       () => {
         if (document.visibilityState === "visible") {
@@ -178,6 +199,10 @@ export function startAppRefreshEvents(): () => void {
       },
       onOpen,
       () => document.visibilityState === "visible" && void refresh({ key: queryKeys.agentReads.all }),
+      (position) => {
+        if (gap) gap.opened = position;
+        closeGap();
+      },
     );
     source.addEventListener("error", onError);
   }
@@ -186,6 +211,7 @@ export function startAppRefreshEvents(): () => void {
     clearTimeout(reconnect);
     source?.close();
     source = undefined;
+    gap = undefined;
     interrupted = false;
     missed = false;
   }
@@ -207,6 +233,7 @@ export function startAppRefreshEvents(): () => void {
     stopped = true;
     document.removeEventListener("visibilitychange", onVisibilityChange);
     stopWatchingConnection();
+    listenForPositions(undefined);
     disconnect();
   };
 }

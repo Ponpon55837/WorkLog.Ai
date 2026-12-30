@@ -2,6 +2,7 @@
 import { useQueryCache } from "@pinia/colada";
 import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHANGE_POSITION_HEADER } from "../../../packages/core/src/index.js";
 import {
   expectAnnouncedChange,
   invalidateActiveQueries,
@@ -18,6 +19,10 @@ let harness: ReturnType<typeof createStoreHarness>;
 let stop: () => void;
 /** The server announcing a write. */
 let announce: () => void;
+/** The stream opening, telling the position it announces changes after. */
+let open: (position: string) => void;
+/** The stream breaking off, or opening again, which the browser does by itself. */
+let emit: (event: "error" | "open") => void;
 /** What the server holds; an answer shows it as it was when the request was sent. */
 let version: number;
 /** Reads of everything but the projects waiting to be answered, oldest first. */
@@ -26,11 +31,19 @@ let held: Array<() => void>;
 class Stream {
   public static readonly OPEN = 1;
   public readonly readyState = Stream.OPEN;
-  public addEventListener(name: string, listener: () => void): void {
+  private readonly listeners = new Map<string, () => void>();
+  public addEventListener(name: string, listener: (event?: { data: string }) => void): void {
+    this.listeners.set(name, listener);
+    emit = (event) => this.listeners.get(event)?.();
     if (name === "changed") announce = listener;
+    if (name === "position") open = (data) => listener({ data });
   }
   public close(): void {}
 }
+
+/** An answer as the server gives it: `position` is the one of the moment it was read. */
+const positioned = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { [CHANGE_POSITION_HEADER]: `db:${version}` } });
 
 const relatedCalls = () => harness.calls.filter(({ url }) => url.pathname.endsWith("/related")).length;
 
@@ -53,7 +66,7 @@ beforeEach(() => {
   version = 1;
   held = [];
   harness = createStoreHarness(({ url, signal }) => {
-    if (url.pathname === PROJECTS) return [{ id: `p${version}`, name: "Fictional" }];
+    if (url.pathname === PROJECTS) return positioned([{ id: `p${version}`, name: "Fictional" }]);
     const answer =
       url.pathname === TIMELINE
         ? { outcome: "timeline", projects: [{ id: `p${version}` }], sessions: [], knowledgeEvents: [], links: [] }
@@ -187,5 +200,62 @@ describe("a write that waits to be announced", () => {
     await answerNext();
     expect(await waiting).toBe(true);
     expect(related.data?.coverage).toEqual({ version: 2 });
+  });
+});
+
+describe("a change stream that opens after the first reads", () => {
+  const projectCalls = () => harness.count(PROJECTS);
+  const shown = () => useProjectsStore().projects.map(({ id }) => id);
+
+  it("reads again what was read before a change that nobody announced", async () => {
+    await useProjectsStore().loadProjects();
+    version = 2;
+    open("db:2");
+    await vi.waitFor(() => expect(shown()).toEqual(["p2"]));
+    expect(projectCalls()).toBe(2);
+  });
+
+  it("reads nothing again when nothing changed, or an answer is newer than the opening", async () => {
+    await useProjectsStore().loadProjects();
+    open("db:1");
+    await turn();
+    expect(projectCalls()).toBe(1);
+    version = 3;
+    await useProjectsStore().loadProjects();
+    await turn();
+    expect(projectCalls()).toBe(2);
+  });
+
+  it("reads again an answer that comes in after the opening and was read before it", async () => {
+    harness.setResponder(() => new Promise((resolve) => held.push(() => resolve(positioned([{ id: "p1" }])))));
+    const loaded = useProjectsStore().loadProjects();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    open("db:2");
+    await answerNext();
+    await loaded;
+    version = 2;
+    await answerNext();
+    await turn();
+    expect(projectCalls()).toBe(2);
+  });
+
+  it("reads once after an interruption, which asks for everything in any case", async () => {
+    await useProjectsStore().loadProjects();
+    version = 2;
+    emit("error");
+    await turn();
+    emit("open");
+    open("db:2");
+    await vi.waitFor(() => expect(shown()).toEqual(["p2"]));
+    await turn();
+    expect(projectCalls()).toBe(2);
+  });
+
+  it("reads again after another database took the place of the first, also when its number is lower", async () => {
+    await useProjectsStore().loadProjects();
+    open("restored:0");
+    await vi.waitFor(() => expect(projectCalls()).toBe(2));
+    await turn();
+    expect(projectCalls()).toBe(2);
   });
 });

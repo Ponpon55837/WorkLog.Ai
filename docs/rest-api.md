@@ -452,8 +452,9 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 即時更新串流
 
-- REST：GET /api/events 回傳 `text/event-stream`。連線時先送出 `: connected`，之後 server 每 2 秒讀一次 `change_revisions`；包括 Agent 的 MCP 在內，任何連線寫入專案資料後，都會推送 `event: changed`，只有 Agent 讀取紀錄改變時推送 `event: agent-reads-changed`。這個 server 回過「索引落後或建立中」的答案後，等那個索引追平，也會對每條串流推送一次 `event: changed`，讓畫面重問。每 15 秒送一次 `: keep-alive`。同時最多 32 條串流，超過時回 503 與 `Retry-After: 5`。
-- 事件不帶任何資料或路徑，只是「有變化」的訊號；Web 收到後重新載入目前頁面，分頁在背景時會關閉串流，回到前景再補抓一次。
+- REST：GET /api/events 回傳 `text/event-stream`。連線時先送出 `: connected` 與 `event: position`，之後 server 每 2 秒讀一次 `change_revisions`；包括 Agent 的 MCP 在內，任何連線寫入專案資料後，都會推送 `event: changed`，只有 Agent 讀取紀錄改變時推送 `event: agent-reads-changed`。這個 server 回過「索引落後或建立中」的答案後，等那個索引追平，也會對每條串流推送一次 `event: changed`，讓畫面重問。每 15 秒送一次 `: keep-alive`。同時最多 32 條串流，超過時回 503 與 `Retry-After: 5`。
+- `changed` 與 `agent-reads-changed` 不帶任何資料或路徑，只是「有變化」的訊號；Web 收到後重新載入目前頁面，分頁在背景時會關閉串流，回到前景再補抓一次。
+- `position` 的 `data` 是 `資料庫識別:版本號`，這條串流會告知版本號在它之後的變更。每個 API 回應的 `x-work-intelligence-position` 標頭用同一種寫法，記下讀取之前的版本號。Web 收到的回應比串流開始的位置舊，或來自另一個資料庫，就代表中間有沒被告知的變更，會補讀一次；兩者相同時不多讀。
 - 與其他端點一樣檢查 `Host` 白名單與 `Origin`；沒有連線時停止輪詢。
 
 

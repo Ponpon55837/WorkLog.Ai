@@ -156,23 +156,27 @@ describe("ApiClient.request", () => {
       public addEventListener(name: string, listener: EventListener): void {
         this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
       }
-      public emit(name: string): void {
-        this.listeners.get(name)?.forEach((listener) => listener(new Event(name)));
+      public emit(name: string, data?: string): void {
+        this.listeners.get(name)?.forEach((listener) => listener(new MessageEvent(name, { data })));
       }
     }
     vi.stubGlobal("EventSource", EventSourceMock as unknown as typeof EventSource);
     const changed = vi.fn();
     const reconnected = vi.fn();
     const agentReadsChanged = vi.fn();
+    const opened = vi.fn();
     const source = new ApiClient("http://localhost:5966/").openChangeStream(
       changed,
       reconnected,
       agentReadsChanged,
+      opened,
     ) as unknown as EventSourceMock;
     expect(source.url).toBe("http://localhost:5966/api/events");
     source.emit("changed");
     source.emit("open");
     source.emit("agent-reads-changed");
+    source.emit("position", "db:7");
+    expect(opened).toHaveBeenCalledExactlyOnceWith("db:7");
     expect(changed).toHaveBeenCalledOnce();
     expect(reconnected).toHaveBeenCalledOnce();
     expect(agentReadsChanged).toHaveBeenCalledOnce();
