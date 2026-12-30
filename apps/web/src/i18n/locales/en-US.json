@@ -1944,7 +1944,8 @@
     "sessionsCompletedInTrackedProjects": "Sessions completed in projects being recorded appear here in time order.",
     "workHistoryList": "Work history list",
     "workHistoryTabs": "Work history tabs",
-    "work": "Work"
+    "work": "Work",
+    "openNextStep": "Next step still open"
   },
   "showcase": {
     "all": "All",

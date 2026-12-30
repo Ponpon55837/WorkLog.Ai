@@ -43,6 +43,9 @@ export type SessionEditorSaveInput = SaveSessionEditsInput;
 export type SessionOrigin =
   | { kind: "filter"; filter: SessionListFilter }
   | { kind: "list"; ids: readonly string[]; lead?: { count: () => number; back: () => void } };
+/** The test results, and beside them the work whose next step is still open: one menu, one choice. */
+export const OPEN_NEXT_STEP = "open_next_step";
+export type SessionResultFilter = SessionVerificationFilter | typeof OPEN_NEXT_STEP;
 type OpenSessionOptions = { origin?: SessionOrigin; failureMessage?: string; evidenceId?: string; preview?: boolean };
 /** One request to show an attachment: each selection is a new request, so choosing the same one again shows it again. */
 export type EvidenceFocus = { evidenceId: string; request: number };
@@ -50,6 +53,10 @@ type ShowOutcome = "shown" | "missing" | "failed" | "superseded";
 type SessionLinkInput = { sessionId: string; relatedSessionId: string; relation: SessionLinkRelation };
 type EvidenceVoidMutationInput = SetEvidenceVoidInput & { sessionId: string };
 type DiagramVoidMutationInput = SetDiagramVoidInput & { sessionId: string };
+
+function resultScope(chosen: SessionResultFilter | ""): Pick<SessionListFilter, "verification" | "openItems"> {
+  return chosen === OPEN_NEXT_STEP ? { openItems: "only" } : { verification: chosen || undefined };
+}
 
 function updateFailureMessage(result: { outcome: string; reason?: string }): string {
   return result.outcome === "not_found"
@@ -86,7 +93,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   const dateFrom = ref("");
   const dateTo = ref("");
   const voidedFilter = ref<SessionVoidedFilter>("exclude");
-  const verificationFilter = ref<SessionVerificationFilter | "">("");
+  const verificationFilter = ref<SessionResultFilter | "">("");
   const linkCandidatesEnabled = ref(false);
   const linkCandidateSourceId = ref("");
   const linkCandidateSearchTerm = ref("");
@@ -110,7 +117,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       projectId: selectedProjectId.value || undefined,
       agent: selectedAgent.value || undefined,
       voided: voidedFilter.value,
-      verification: verificationFilter.value || undefined,
+      ...resultScope(verificationFilter.value),
       from: dateFrom.value || undefined,
       to: dateTo.value || undefined,
     };
@@ -619,7 +626,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       dateFrom.value = filter.from ?? "";
       dateTo.value = filter.to ?? "";
       voidedFilter.value = filter.voided ?? "exclude";
-      verificationFilter.value = filter.verification ?? "";
+      verificationFilter.value = filter.openItems ? OPEN_NEXT_STEP : (filter.verification ?? "");
     }
     // A Session past the longest list stays out of it: the list is left at the length it has.
     const needed = Math.ceil(adjacent.position / LIST_BATCH) * LIST_BATCH;

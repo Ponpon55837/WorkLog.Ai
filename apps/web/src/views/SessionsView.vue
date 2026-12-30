@@ -7,7 +7,6 @@ import { storeToRefs } from "pinia";
 import {
   SESSION_VERIFICATION_FILTERS,
   type OutstandingItemStatus,
-  type SessionVerificationFilter,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
@@ -41,7 +40,7 @@ import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../stores/outstanding-items";
 import { useSessionDayInsightsStore } from "../stores/session-day-insights";
-import { useSessionsStore } from "../stores/sessions";
+import { OPEN_NEXT_STEP, useSessionsStore, type SessionResultFilter } from "../stores/sessions";
 import { useTodayStore } from "../stores/today";
 import { formatDateRangeText, formatDayGroup, localDate } from "../utils/format";
 import { outstandingItemStatusLabels, voidedFilterOptions } from "../utils/labels";
@@ -126,7 +125,7 @@ useRouteQuery(
 useRouteQuery(
   "verification",
   verificationFilter,
-  enumQuery<SessionVerificationFilter | "">(["", ...SESSION_VERIFICATION_FILTERS], ""),
+  enumQuery<SessionResultFilter | "">(["", ...SESSION_VERIFICATION_FILTERS, OPEN_NEXT_STEP], ""),
 );
 useRouteQuery("rows", sessionRows, rowsQuery());
 useRouteQuery("itemProject", outstandingProjectId, stringQuery());
@@ -195,6 +194,7 @@ const moreShown = computed(
 const selectedDay = computed(() => (dateFrom.value && dateFrom.value === dateTo.value ? dateFrom.value : ""));
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
+  { value: OPEN_NEXT_STEP, label: t("sessions.openNextStep") },
   set: (range) => {
     dateFrom.value = range.from;
     dateTo.value = range.to;

@@ -310,3 +310,14 @@ for (const [width, height] of [
         await expect.poll(() => focusedRowSeen(page)).toBeGreaterThan(0.99);
       }
     });
+
+test("the result menu lists the work with a next step still open @cross-browser", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const total = await totalOf(page, "sessions?openItems=only");
+  const all = await totalOf(page, "sessions?");
+  expect(total).toBeGreaterThan(0);
+  expect(total).toBeLessThan(all);
+  await page.goto(`${server.url}/sessions?verification=open_next_step`);
+  await expect(page.locator(".workbench__head")).toContainText(tt("ui.listTotal", { count: count(total) }));
+  await expect(page.locator(".ui-filter-chips")).toContainText(tt("sessions.openNextStep"));
+});

@@ -85,6 +85,8 @@ export type SessionListRequest = {
   agent?: string;
   voided?: SessionVoidedFilter;
   verification?: SessionVerificationFilter;
+  /** Only the work with a next step still open. */
+  openItems?: "only";
   from?: string;
   to?: string;
   page?: number;
