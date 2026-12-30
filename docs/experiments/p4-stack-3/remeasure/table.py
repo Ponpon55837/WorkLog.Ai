@@ -94,6 +94,10 @@ listed={sh(x) for x in H}
 seen=sorted({sh(l.strip()[5:]) for f in ('work.log','scale.log') for l in open(S+f) if l.startswith('FAIL reached by')}-listed)
 seen=['reached: '+x for x in seen]
 if seen: p(f'\n**也要登記**：依主鍵讀一筆，靜態掃描不要求登記，但量測時走到了，共 {len(seen)} 條');grp(seen)
+origin={k:(c,t) for k,c,t in (l.rstrip('\n').split('\t') for l in open(S+'origins.tsv'))}
+by=collections.Counter(('*','基準已有，這條分支沒有動') if x in Bc else origin[x.split(': ',1)[1]] for x in new)
+p('\n**哪個提交帶進來**（只算「要登記」；看最後改到那段 SQL 的提交）\n\n規則是每一句查詢都要有情境走到，或在名單裡。改寫不能免登記，因為換個寫法還是一句查詢；量測走到的會自動寫進 measured.json，只有走不到的才要人手列。\n\n| 條數 | 提交 | 做了什麼 |\n|---|---|---|')
+for (c,t),k in sorted(by.items(),key=lambda e:-e[1]): p(f"| {k} | {c} | {t or 'SQL 沒變，只是所在的函式搬移或改名'} |")
 p('\n**要移除**（* 為基準已有）');grp(old)
 o.insert(0,open(HERE+'head.md').read().replace('@SHA@',state['last']));p(open(HERE+'tail.md').read().replace('@EQ@',at('eq')).replace('@BYTES@',f"{int(state['bytesNow']):,}").replace('@ROOM@',f"{int(state['room']):,}"))
 open(S+'register-draft.md','w').write('\n'.join(o))

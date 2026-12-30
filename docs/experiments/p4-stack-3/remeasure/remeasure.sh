@@ -17,7 +17,7 @@ has work && run work pnpm exec node packages/storage/bench/read-paths.bench.mjs 
 has scale && run scale env WI_REQUIRE_VM_STEPS=1 timeout 1500 pnpm run test:performance:scale --tier=S,M
 # The sizes at L need only the seeded database, so one case is enough; --check wants S beside it.
 has scale && run scale-l env WI_REQUIRE_VM_STEPS=1 timeout 1500 pnpm run test:performance:scale --tier=S,L --case=session.detail
-has cs && run cs node packages/storage/bench/call-sites.mjs
+has cs && { run cs node packages/storage/bench/call-sites.mjs; node "$here/site-origins.mjs" 036b0724c > "$out/origins.tsv" || exit 1; }
 has eq && run eq node packages/storage/bench/equivalence/run.mjs --check --tier=S
 if has bytes; then n=$(node "$here/bytes.mjs") || exit 1; mark bytesNow "$n"; mark room $((4450000-n)); echo "bytes $n"; fi
 mark last "$sha"; python3 "$here/table.py" "$out" || exit 1

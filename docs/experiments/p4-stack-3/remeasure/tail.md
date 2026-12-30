@@ -70,8 +70,8 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | 檔名 | 舊→新 | 原因 — 分類 |
 |---|---|---|
 | tests/storage/fixtures/query-contract-allowlist.json | 新增 query/thread-starts.ts 的 LIMIT 2 | 只判斷是否至少有兩個相連 Session，不是給人看的清單 — 放寬 |
-| 同上（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-requests.ts 的 REQUESTS_SHOWN（10） | 一次讀頁最多給 10 筆等待中的請求，存檔也只結清給過的；另附真正總數，其餘下次再給 — 放寬 |
-| tests/storage/query-contract-inventory.test.ts 的 SESSION_LINK_FILES（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-import.ts | 只從匯入檔的列裡挑出連結，不查資料表；匯入分支 c69eb4e8c 上就漏列了 — 必要 |
+| 同上（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-requests.ts 的 REQUESTS_SHOWN（10） | 提交 db315ac1f（每筆請求自成一列）。沒有 OFFSET，是固定的 `LIMIT 10`：索引已照頁、是否答覆、時間排好，查詢計畫是覆蓋索引且不排序，等待再多也最多讀 10 列。一次讀頁給最舊的 10 筆，存檔也只結清給過的；另附真正總數，其餘下次再給。已經是有界查詢，紅的是「有新的上限常數」；要免登記只能全給（沒有上限）或把常數藏起來，都不好 — 放寬 |
+| tests/storage/query-contract-inventory.test.ts 的 SESSION_LINK_FILES（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-import.ts | 提交 e98cc00d6（另一台刪掉的 Session 也要算進匯入檔的頁面引用）。檢查只找檔案裡有沒有 `session_links` 這個字；這裡是從匯入檔被擋下的列裡挑出連結，不查資料表。可以改由 project-data-transfer.ts（已在名單）先挑好再傳進來，就不必登記，但只是把字搬家、多一個參數 — 必要，建議登記 |
 | tests/storage/fixtures/query-contract-allowlist.json | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
 | tests/storage/fixtures/not-read-window-constants.json | 新增 REPORT_SPANNING_LIMIT、REPORT_PENDING_DECISION_LIMIT（display-cap-with-count） | 顯示上限，附真正總數 — 放寬 |
 | 同上（**還沒寫，window-registry 目前紅 1 項**） | 新增 report-service.ts 的 REPORT_DECISION_LIMIT（20，display-cap-with-count） | 報告最多列 20 筆決策，旁邊附真正總數 — 放寬 |
