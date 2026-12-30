@@ -223,8 +223,9 @@ export class World {
       this.passOver(file, here);
       return false;
     }
+    // Only listed as newer, whether it is masked or not.
+    if (newer && !older && how === "只新增") return false;
     if (newer && !older && !masked) {
-      if (how === "只新增") return false;
       this.passOver(here, file);
       this.rows[to] = { ...join(file, false), at: file.at };
       return true;
