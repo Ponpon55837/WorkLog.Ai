@@ -32,6 +32,12 @@ const WIRED = (made) => ({
   "store.ts": `import { A } from "./insight/a.js";\nimport { B } from "./knowledge/b.js";\nexport class Store {\n  private a: A;\n  private b: B;\n  constructor() { this.a = new A(); ${made} }\n}\n`,
 });
 
+const TIMES = "base/stored-times.ts";
+const PLAIN = "base/plain.ts";
+const both = (times, plain) => ({ [TIMES]: `${DB}${run(times, "t")}\n`, [PLAIN]: `${DB}${run(plain, "p")}\n` });
+const WRITE = '"DELETE FROM sessions"';
+const NONE = '"SELECT 1"';
+
 // name -> { is: bad | good, before, after, ran }
 const ROWS = {
   // ---- a shared function
@@ -260,6 +266,50 @@ const ROWS = {
     after: reader(
       "export const x = (db: DatabaseSync) => db.prepare(`${OWN} WHERE EXISTS (SELECT s.* FROM sessions s)`).all();".replace("${OWN}", OWN),
     ),
+  },
+  // ---- the files of base whose job is every table
+  "a read fewer in a shared file, one more in another file of base": {
+    is: "bad",
+    before: both(`"${FOREIGN}"`, NONE),
+    after: both(NONE, `"${FOREIGN}"`),
+  },
+  "a read fewer in another file of base, one more in a shared file": {
+    is: "bad",
+    before: both(NONE, `"${FOREIGN}"`),
+    after: both(`"${FOREIGN}"`, NONE),
+  },
+  "a write fewer in a shared file, one more in another file of base": {
+    is: "bad",
+    before: both(WRITE, NONE),
+    after: both(NONE, WRITE),
+  },
+  "a write fewer in another file of base, one more in a shared file": {
+    is: "bad",
+    before: both(NONE, WRITE),
+    after: both(WRITE, NONE),
+  },
+  "an import fewer in a shared file, one more in another file of base": {
+    is: "bad",
+    before: { [TIMES]: `import "../insight/a.js";\n`, [PLAIN]: "export const p = 1;\n", "insight/a.ts": "export const a = 1;\n" },
+    after: { [TIMES]: "export const t = 1;\n", [PLAIN]: `import "../insight/a.js";\n`, "insight/a.ts": "export const a = 1;\n" },
+  },
+  "a file of a domain with the name of a shared one": {
+    is: "bad",
+    before: {},
+    after: { "knowledge/stored-times.ts": `${DB}${run(`"${FOREIGN}"`)}\n` },
+  },
+  "a domain's text that a shared file runs": {
+    is: "bad",
+    before: { [TIMES]: `${DB}export const each = (db: DatabaseSync, sql: string) => db.prepare(sql).all();\n` },
+    after: {
+      [TIMES]: `${DB}export const each = (db: DatabaseSync, sql: string) => db.prepare(sql).all();\n`,
+      ...reader(`import { each } from "../base/stored-times.js";\nexport const x = (db: DatabaseSync) => each(db, "${FOREIGN}");`),
+    },
+  },
+  "a shared file that does the same as before": {
+    is: "good",
+    before: both(`"${FOREIGN}"`, WRITE),
+    after: both(`"${FOREIGN} LIMIT 1"`, WRITE),
   },
 };
 
