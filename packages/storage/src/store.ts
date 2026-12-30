@@ -624,6 +624,7 @@ type AgentSessionListInput = {
   from?: string;
   to?: string;
   voided?: SessionVoidedFilter;
+  openItems?: "only";
   commitSha?: string;
 } & TrackedScopeInput;
 
@@ -3672,6 +3673,7 @@ export class AgentStore {
       from: input.from,
       to: input.to,
       voided: input.voided,
+      openItems: input.openItems,
       commitSha: input.commitSha?.toLowerCase(),
       projectId: scope.projectId,
       trackedOnly: true,

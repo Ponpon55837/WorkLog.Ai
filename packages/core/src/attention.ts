@@ -39,6 +39,9 @@ export interface AttentionQuery {
   limit?: number;
 }
 
+/** How many, never 0. `pending`: some or none, which cannot be counted while what tells is being built. */
+export type UndeterminedCount = number | "pending";
+
 export interface AttentionItem {
   id: string;
   kind: AttentionKind;
@@ -52,8 +55,8 @@ export interface AttentionItem {
   count?: number;
   updatedAt: string;
   sourceRevision: string;
-  /** Records waiting for a page or a Knowledge item that nobody can tell are about it; they never bring a hidden reminder back. */
-  undetermined?: number;
+  /** Records waiting for it that nobody can tell are about it; they never bring a hidden reminder back. */
+  undetermined?: UndeterminedCount;
   /** Of a Knowledge item in doubt that is also on an undecided fork, which has a reminder of its own. */
   forked?: true;
   /** Of a Knowledge item that waits because its source Session is voided, and not because a Session contradicted it. */

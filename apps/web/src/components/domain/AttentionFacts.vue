@@ -52,7 +52,6 @@ const facts = computed<RecordFact[]>(() => {
     ...(preference?.snoozedUntil
       ? [{ label: t("attention.snoozedLabel"), text: formatDate(preference.snoozedUntil) }]
       : []),
-    // No number: of Knowledge the server only knows that there are some.
     ...(undetermined ? [{ label: t("attention.relatedLabel"), text: t("attention.relatedUndetermined") }] : []),
   ];
 });
