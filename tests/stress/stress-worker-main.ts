@@ -12,7 +12,6 @@ import {
   expectedEventCount,
   idempotencyKey,
   paddingFor,
-  RESET_MODES,
   type Role,
   SWEEPING_WRITERS,
 } from "./stress-support.js";
@@ -38,6 +37,11 @@ interface CheckpointRow {
   busy: number;
   log: number;
   checkpointed: number;
+}
+
+interface CheckpointTries {
+  retryMs: number;
+  withinMs: number;
 }
 
 interface Counters {
@@ -98,7 +102,7 @@ function receive(...types: string[]): Promise<Message> {
 
 const restAsked = (): boolean => inbox.some((message) => message.type === "rest");
 
-/** Called with no read transaction open: a rest that was asked for is taken here, until the parent says to go on. */
+/** Called with no transaction open: a rest that was asked for is taken here, until the parent says to go on. */
 async function restIfAsked(): Promise<void> {
   if (!restAsked()) return;
   await receive("rest");
@@ -224,6 +228,7 @@ async function runChurner(config: WorkerConfig): Promise<void> {
   send({ type: "ready" });
   try {
     for (let round = 0; !stopping; round += 1) {
+      await restIfAsked();
       try {
         if (round % 3 === 0) queueBacklog(store.databaseHandle, `round ${round}`);
         else addAndDelete(store, config.churnRoot, `round-${round}`);
@@ -341,8 +346,12 @@ async function runShortReader(config: WorkerConfig): Promise<void> {
 }
 
 /** As the product empties the WAL (`emptyWalInTime`): no try waits, and nothing is held between the tries. */
-async function checkpointInTime(db: DatabaseSync, mode: CheckpointMode, retryMs: number): Promise<CheckpointRow> {
-  const deadline = performance.now() + BUSY_TIMEOUT_MS;
+async function checkpointInTime(
+  db: DatabaseSync,
+  mode: CheckpointMode,
+  { retryMs, withinMs }: CheckpointTries,
+): Promise<CheckpointRow> {
+  const deadline = performance.now() + withinMs;
   for (;;) {
     const row = withoutBusyWait(db, () => db.prepare(`PRAGMA wal_checkpoint(${mode})`).get()) as CheckpointRow;
     if (!row.busy || stopping || performance.now() >= deadline) return row;
@@ -350,9 +359,10 @@ async function checkpointInTime(db: DatabaseSync, mode: CheckpointMode, retryMs:
   }
 }
 
-async function reportCheckpoint(db: DatabaseSync, mode: CheckpointMode, retryMs: number): Promise<void> {
+/** Whether the checkpoint finished. */
+async function reportCheckpoint(db: DatabaseSync, mode: CheckpointMode, tries: CheckpointTries): Promise<boolean> {
   try {
-    const row = await checkpointInTime(db, mode, retryMs);
+    const row = await checkpointInTime(db, mode, tries);
     counters.ops += 1;
     send({
       type: "checkpoint",
@@ -361,9 +371,11 @@ async function reportCheckpoint(db: DatabaseSync, mode: CheckpointMode, retryMs:
       log: Number(row.log),
       checkpointed: Number(row.checkpointed),
     });
+    return !row.busy;
   } catch (error) {
     if (isDatabaseBusyError(error)) send({ type: "checkpoint", mode, thrownBusy: true });
     recordFailure(error, `checkpoint ${mode}`);
+    return false;
   }
 }
 
@@ -377,7 +389,7 @@ async function runCheckpointer(config: WorkerConfig): Promise<void> {
     while (!stopping) {
       const mode = CHECKPOINT_MODES[round % CHECKPOINT_MODES.length] ?? "PASSIVE";
       round += 1;
-      await reportCheckpoint(db, mode, CHECKPOINT_RETRY_MS);
+      await reportCheckpoint(db, mode, { retryMs: CHECKPOINT_RETRY_MS, withinMs: BUSY_TIMEOUT_MS });
       await sleep(30 + Math.floor(random() * 250));
     }
   } finally {
@@ -385,15 +397,21 @@ async function runCheckpointer(config: WorkerConfig): Promise<void> {
   }
 }
 
-/** Checkpoints only while the readers rest, so that the modes that need them gone finish under the writers' load. */
+/** Checkpoints only when the parent asks, while the readers rest (`ReaderRests`). */
 async function runResetter(config: WorkerConfig): Promise<void> {
   const db = new DatabaseSync(config.databasePath);
   db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
   send({ type: "ready" });
   try {
-    while ((await receive("reset", "stop")).type === "reset") {
-      for (const mode of RESET_MODES) await reportCheckpoint(db, mode, RESET_RETRY_MS);
-      send({ type: "reset-done" });
+    for (;;) {
+      const message = await receive("reset", "stop");
+      if (message.type === "stop") break;
+      const withinMs = Number(message.withinMs ?? Infinity);
+      const finished = await reportCheckpoint(db, message.mode as CheckpointMode, {
+        retryMs: RESET_RETRY_MS,
+        withinMs,
+      });
+      send({ type: "reset-done", finished });
     }
   } finally {
     db.close();
