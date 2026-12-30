@@ -26,9 +26,16 @@ const take = (to: Pc, from: Pc, side: "file" | "local") => {
   return rows.map(({ table, fields }) => `${table} ${fields.map(({ field }) => field).join()}`);
 };
 
-/** Of two rows of the same words the lower ID stays, whichever side it is of, so each history is played some times. */
-const TIMES = 8;
-const played = (history: () => string): string[] => [...new Set(Array.from({ length: TIMES }, history))];
+/**
+ * Of two rows of the same words the lower ID stays, whichever side it is of, so each history is played until it has ended
+ * in two ways, which no test here allows, or this many times.
+ */
+const TIMES = 16;
+function played(history: () => string): string[] {
+  const seen = new Set<string>();
+  for (let time = 0; time < TIMES && seen.size < 2; time += 1) seen.add(history());
+  return [...seen];
+}
 
 describe("who made a decision both list in the same words", () => {
   it.fails("M: goes to the computer that changed nothing, though the words were gone in between", () => {

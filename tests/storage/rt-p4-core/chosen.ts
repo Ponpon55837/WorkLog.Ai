@@ -384,8 +384,11 @@ export function playChosen(
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
-      // The Session said the same, or was taken; only who made that decision was answered, which is said of the Session.
-      if (apart && theirs && [was?.says, now.says].includes(theirs.says))
+      // An answer about one decision is said of the Session that lists it, and the rest of that Session was settled too.
+      const answered = [...chosen].some(
+        ([each, of]) => of !== "undecided" && each.startsWith("session_decisions|") && decidedIn(each) === key,
+      );
+      if (apart && answered && theirs && (within(others, mine) || [was?.says, now.says].includes(theirs.says)))
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
     }
     if (found.length > 0) return chosen;
