@@ -116,8 +116,9 @@ function factsOf(db: DatabaseSync, ids: readonly string[]) {
 
 /**
  * Of each Knowledge, in the caller's snapshot, while the projection's rows may be read (`isIndexUnreadable`). With Q
- * changes queued and S passed over, U Sessions among them, and N later Sessions of the projects where every one counts:
- * O(Q + S + (U + N) log (U + N) + K log (U + N)) in a fixed number of statements and one per such project.
+ * changes queued and S passed over, U Sessions among them, N later Sessions of the projects where every one counts, and
+ * L Sessions the K reminders name already, each reminder's own counted:
+ * O(Q + S + L + (U + N) log (U + N) + K log (U + N)) in a fixed number of statements and one per such project.
  */
 export function countUndetermined(db: DatabaseSync, items: readonly CountedKnowledge[]): Map<string, number> {
   const unsettled = unsettledOf(db);
@@ -128,12 +129,19 @@ export function countUndetermined(db: DatabaseSync, items: readonly CountedKnowl
   const conflicting = items.flatMap(({ conflicts }) => conflicts);
   const read = liveSessions(db, [...new Set([...unsettled.sessions, ...conflicting])]);
   const seqOf = new Map(read.map((row) => [row.id, row.walk_seq]));
+  const projects = new Map<string, { own: CountedKnowledge[]; waiting: Array<readonly [number, number]> }>();
+  for (const item of items) {
+    if (!facts.has(item.id)) continue;
+    const project = projects.get(item.projectId);
+    if (project) project.own.push(item);
+    else projects.set(item.projectId, { own: [item], waiting: [] });
+  }
+  for (const row of read) {
+    if (unsettled.sessions.has(row.id))
+      projects.get(row.project_id)?.waiting.push([row.walk_seq, timeOf(row.completed_at)]);
+  }
   const counts = new Map<string, number>();
-  for (const projectId of new Set(items.map((item) => item.projectId))) {
-    const own = items.filter((item) => item.projectId === projectId && facts.has(item.id));
-    const waiting = read
-      .filter((row) => row.project_id === projectId && unsettled.sessions.has(row.id))
-      .map((row) => [row.walk_seq, timeOf(row.completed_at)] as const);
+  for (const [projectId, { own, waiting }] of projects) {
     const isBlind = ({ id }: CountedKnowledge) => unsettled.projects.has(projectId) || unsettled.knowledge.has(id);
     const since = own.filter(isBlind).reduce((least, { id }) => Math.min(least, facts.get(id)!.baseline), Infinity);
     const some = new CompletionTimes(waiting);
