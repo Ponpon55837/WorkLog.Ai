@@ -81,6 +81,21 @@ describe("a rule whose source Session is voided", () => {
     expect([told(m, rule), m.waiting()]).toEqual([MARKED, 0]);
   });
 
+  it("names in its history only what the row holds when a use ends the wait", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    m.say(rule, "applied");
+    const rows = m.db
+      .prepare(
+        "SELECT before_json, after_json, changed_fields_json FROM knowledge_audit WHERE knowledge_id = ? AND action = 'updated'",
+      )
+      .all(rule) as Array<{ before_json: string; after_json: string; changed_fields_json: string }>;
+    expect(rows.map((row) => JSON.parse(row.changed_fields_json))).toEqual([["lastConfirmedAt"]]);
+    for (const text of [rows[0]!.before_json, rows[0]!.after_json]) {
+      expect(text).not.toMatch(/"(review|sourceState)"/u);
+    }
+  });
+
   it("does not wait once a person confirmed it, and its source is still told", () => {
     const { m, source, rule } = world();
     m.setVoided(source, true);

@@ -713,7 +713,7 @@ export class KnowledgeService {
         action: "updated",
         changedFields: [
           ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
-          ...(isDeepStrictEqual(before.review, after.review) ? [] : ["review"]),
+          ...(isDeepStrictEqual(storedSnapshot(before).review, storedSnapshot(after).review) ? [] : ["review"]),
           ...(conventionWithdrawn ? ["convention"] : []),
         ],
         occurredAt: completedAt,
