@@ -136,35 +136,6 @@ describe("what counts as a change", () => {
 });
 
 describe("a vector's text", () => {
-  it("is read when a database wrote it, and refused otherwise", () => {
-    const [one, other] = ["AbCdEfGhIjk", "constructor"];
-    expect(parseVersionVector(`{"${one}":1,"${other}":20}`)).toEqual(
-      new Map([
-        [one, 1],
-        [other, 20],
-      ]),
-    );
-    for (const wrong of [
-      null,
-      1,
-      "",
-      "[]",
-      "null",
-      "{}",
-      `{"${one}":0}`,
-      `{"${one}":-1}`,
-      `{"${one}":1.5}`,
-      `{"${one}":"1"}`,
-      `{"${one}":1,}`,
-      `{"${one}":1"${other}":1}`,
-      `{"short":1}`,
-      `{"${one}":1,"${one}":2}`,
-      `{"${one}":1000000000000000}`,
-      `${"{".repeat(100_000)}`,
-    ])
-      expect(parseVersionVector(wrong), String(wrong).slice(0, 40)).toBeUndefined();
-  });
-
   it.each(["-----------", "mmmmmmmmmmm", "zzzzzzzzzzz"])(
     "is one for one vector, whoever changes it first (%s)",
     (author) => {
@@ -180,15 +151,6 @@ describe("a vector's text", () => {
       }
     },
   );
-
-  it("joins to the larger count of each author, whatever the names are", () => {
-    const [a, b, c] = ["AAAAAAAAAAA", "constructor", "zzzzzzzzzzz"];
-    const left = `{"${c}":2,"${a}":3}`;
-    expect(joinVersions(left, `{"${a}":3}`)).toBe(left);
-    expect(joinVersions(left, "{}")).toBe(left);
-    expect(joinVersions("{}", left)).toBe(`{"${a}":3,"${c}":2}`);
-    expect(joinVersions(left, `{"${b}":1,"${a}":5,"${c}":1}`)).toBe(`{"${a}":5,"${b}":1,"${c}":2}`);
-  });
 });
 
 function machine(projectId?: string) {

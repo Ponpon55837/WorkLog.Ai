@@ -31,7 +31,7 @@ export const isVersionedTable = (table: string): table is VersionedTable =>
  */
 const VECTOR_TEXT = /^\{(?:"~?[\w-]{11}":[1-9]\d{0,14}(?:,(?!\})|(?=\})))+\}$/;
 
-export const isFirstCode = (code: string): boolean => code.startsWith("~");
+const isFirstCode = (code: string): boolean => code.startsWith("~");
 
 /** The counts of a stored vector; undefined for a text no database of ours writes, a repeated author included. */
 export function parseVersionVector(text: unknown): Map<string, number> | undefined {
