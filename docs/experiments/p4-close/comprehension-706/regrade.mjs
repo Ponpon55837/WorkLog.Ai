@@ -18,7 +18,9 @@ const records = readFileSync(file, "utf8")
   .map((line) => JSON.parse(line));
 for (const record of records) {
   if (record.verdict === "unclear") continue;
-  const calls = [{ text: RESPONSES[record.question[0]] ?? RESPONSES.other }];
+  // Its last operation stands for the one that met the response: w4 asks that it was the finalize.
+  const op = record.operations.at(-1)?.split(" ")[1];
+  const calls = [{ op, text: RESPONSES[record.question[0]] ?? RESPONSES.other }];
   const verdict = GRADERS[record.question]({ calls, answer: record.answer }, subject);
   if (verdict === record.verdict) continue;
   console.log(`${record.id}: ${record.verdict} -> ${verdict} (${record.operations.join(", ")})`);
