@@ -16,6 +16,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { refresh } from "../composables/useAppRefresh";
 import { confirmAction } from "../composables/useConfirm";
 import { useReportLists } from "../composables/useReportLists";
 import { useToast } from "../composables/useToast";
@@ -156,7 +157,7 @@ export const useReportsStore = defineStore("reports", () => {
   const reportLists = useReportLists({
     scope: reportScope,
     report: () => report.value,
-    refetchReport: () => reportQuery.refetch(),
+    refreshReport: () => refresh({ key: [...queryKeys.reports.report, reportRequest()], exact: true }),
     risksOpen: () => reportsActive.value && reportRisksActive.value,
     evidenceOpen: () => reportsActive.value && (reportEvidenceActive.value || evidenceFilterChips.value.length > 0),
     evidenceFilter: () => appliedEvidenceFilter.value,

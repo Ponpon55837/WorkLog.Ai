@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, watch } from "vue";
-import { startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { refresh, startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
@@ -411,6 +411,46 @@ describe("attention view state", () => {
       release();
 
       await vi.waitFor(() => expect(ids(store)).toEqual(["a", "d", "e"]));
+    });
+
+    it("keeps what was shown, and says nothing, while writes refuse its pages, and catches up once they stop", async () => {
+      const server = listServer(["a", "b", "c", "d", "e"]);
+      const store = await shownInFull();
+      const seen: string[][] = [];
+      const errors: string[] = [];
+      const stops = [
+        watch(
+          () => ids(store),
+          (shown) => seen.push(shown),
+          { flush: "sync" },
+        ),
+        watch(
+          () => store.moreError,
+          (error) => errors.push(error),
+          { flush: "sync" },
+        ),
+      ];
+      let writes = 0;
+      const list = harness.fetchMock.getMockImplementation()!;
+      // A write lands between the first page and each page after it, and is announced.
+      harness.fetchMock.mockImplementation((input, init) => {
+        if (writes < 20 && String(input).includes("cursor=")) {
+          writes += 1;
+          server.revision += 1;
+          server.ids = ["a", "b", "c", "d", "e", `f${writes}`];
+          void refresh();
+        }
+        return list(input, init);
+      });
+
+      await refresh();
+
+      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f20"]));
+      stops.forEach((stop) => stop());
+      expect(writes).toBe(20);
+      expect(seen.every((shown) => shown.length >= 5)).toBe(true);
+      expect(errors).toEqual([]);
+      expect([store.moreError, store.loadingMore, store.hasMore]).toEqual(["", false, false]);
     });
 
     it("keeps what was shown when reading back fails, and reads back again when asked", async () => {

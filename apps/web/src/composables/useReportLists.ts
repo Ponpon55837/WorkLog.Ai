@@ -12,6 +12,7 @@ import { queryKeys } from "../stores/query-keys";
 import { errorMessage } from "../utils/format";
 import { t } from "../i18n";
 import { useApi } from "./useApi";
+import { refresh } from "./useAppRefresh";
 import { useCursorPages } from "./useCursorPages";
 import { useQuery } from "./useStoreQuery";
 
@@ -35,7 +36,7 @@ type ReportListScope = Omit<ReportRequest, "knowledgeCounts" | "locale">;
 /** What `useCursorPages` reads on, and how to read the first page again when the data changed under it. */
 interface FirstPage<Name extends ReportListName> {
   page: ComputedRef<ReportListPage<Name> | undefined>;
-  refetch: () => Promise<unknown>;
+  refresh: () => Promise<unknown>;
   error: () => unknown;
 }
 
@@ -48,7 +49,7 @@ interface FirstPage<Name extends ReportListName> {
 export function useReportLists(options: {
   scope: () => ReportListScope;
   report: () => ReportPage | null;
-  refetchReport: () => Promise<unknown>;
+  refreshReport: () => Promise<void>;
   risksOpen: () => boolean;
   evidenceOpen: () => boolean;
   evidenceFilter: () => Pick<ReportListScope, "evidenceKind" | "evidenceQuery">;
@@ -69,7 +70,7 @@ export function useReportLists(options: {
         if (page.outcome === "report_list") return page;
         if (page.outcome === "invalid_cursor" && page.reason === "data_changed") {
           // The new first page takes over from this request; the message is for one that could not be read.
-          await first.refetch();
+          await first.refresh();
           await nextTick();
         }
         return { message: failure() };
@@ -108,7 +109,7 @@ export function useReportLists(options: {
         completeness: nextCursor ? { state: "partial", reason: "page_limit", nextCursor } : { state: "complete" },
       };
     });
-    return readOn(name, scope, { page, refetch: options.refetchReport, error: () => undefined });
+    return readOn(name, scope, { page, refresh: options.refreshReport, error: () => undefined });
   }
 
   /** A list of its own, read while `open`. */
@@ -117,14 +118,15 @@ export function useReportLists(options: {
     open: () => boolean,
     listScope: () => ReportListScope = scope,
   ): ReportList<ReportListItems[Name]> {
+    const key = () => [...queryKeys.reports.lists, name, listScope()];
     const query = useQuery<ReportListResult<Name>>({
-      key: () => [...queryKeys.reports.lists, name, listScope()],
+      key,
       enabled: () => open() && report() !== null,
       query: ({ signal }) => useApi().client.getReportList(name, listScope(), signal),
     });
     return readOn(name, listScope, {
       page: computed(() => (query.data.value?.outcome === "report_list" ? query.data.value : undefined)),
-      refetch: () => Promise.all([options.refetchReport(), query.refetch()]),
+      refresh: () => Promise.all([options.refreshReport(), refresh({ key: key(), exact: true })]),
       error: () => query.error.value,
     });
   }

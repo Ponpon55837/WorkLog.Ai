@@ -13,7 +13,7 @@ import {
   type AttentionResult,
   type UpdateAttentionPreference,
 } from "@work-intelligence/core";
-import { expectAnnouncedChange } from "../composables/useAppRefresh";
+import { expectAnnouncedChange, refresh } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
@@ -51,6 +51,7 @@ export const useAttentionStore = defineStore("attention", () => {
     query: ({ signal }) => useApi().client.getAttention({ ...filters.value, limit: BATCH }, signal),
   });
   const shownQuery = () => (narrowed.value ? listQuery : overviewQuery);
+  const shownKey = () => (narrowed.value ? [...queryKeys.attention.list, filters.value] : queryKeys.attention.overview);
   const shown = computed(() => {
     const query = shownQuery();
     return { data: query.data.value, error: query.error.value, isLoading: query.isLoading.value };
@@ -68,7 +69,7 @@ export const useAttentionStore = defineStore("attention", () => {
       if (page.outcome === "attention") return page;
       if (page.outcome === "invalid_cursor" && page.reason === "data_changed") {
         // The new first page takes over from this request; the message is for one that could not be read.
-        await shownQuery().refetch();
+        await refresh({ key: shownKey(), exact: true });
         await nextTick();
       }
       return { message: t(page.outcome === "skipped" ? "attention.scopeSkipped" : "attention.loadFailed") };

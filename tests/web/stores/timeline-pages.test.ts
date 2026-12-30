@@ -2,10 +2,11 @@
 // request, a page that lists nothing says so and offers to continue, and the server's change event starts the
 // accumulated pages over.
 import { useQueryCache } from "@pinia/colada";
+import { watch } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
-import { invalidateActiveQueries } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { invalidateActiveQueries, refresh } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
 import { timelineEntryTotal } from "../../../apps/web/src/utils/timeline-entries.js";
 
@@ -202,5 +203,59 @@ describe("B8 (Web): the server's change event reads the loaded pages again", () 
     expect(cursorsSent().slice(-3)).toEqual([null, "d2", "d3"]);
     expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n", "m", "a"]);
     expect(store.timeline?.links).toEqual([linkNA]);
+  });
+
+  it("shows what it read back while changes keep coming, never less, and the newest once they stop", async () => {
+    const held: Array<() => void> = [];
+    let version = 0;
+    harness.setResponder(({ url }: StoreRequest) => {
+      if (url.pathname !== TIMELINE) return {};
+      const cursor = url.searchParams.get("cursor");
+      const [top, below] = [
+        session(`top${version}`, "2031-03-12T00:00:00.000Z"),
+        session("below", "2031-03-10T00:00:00.000Z"),
+      ];
+      // The cursor is a position in the list, so a write does not refuse it.
+      if (!cursor) return page([top], "after-top");
+      const answer = page([{ ...below, id: `below${version}` }], undefined);
+      return new Promise((resolve) => held.push(() => resolve(answer)));
+    });
+    const answerPage = async () => {
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      held.shift()!();
+    };
+    const store = await openTimeline();
+    const shown = () => store.timeline!.sessions.map(({ id }) => id);
+    void store.loadMoreTimeline();
+    await answerPage();
+    await vi.waitFor(() => expect(shown()).toEqual(["top0", "below0"]));
+
+    const seen: string[][] = [];
+    const errors: string[] = [];
+    const stops = [
+      watch(shown, (ids) => seen.push(ids), { flush: "sync" }),
+      watch(
+        () => store.timelineMoreError,
+        (error) => errors.push(error),
+        { flush: "sync" },
+      ),
+    ];
+    for (version = 1; version <= 3; version += 1) {
+      await refresh();
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+    }
+    version = 3;
+    expect(shown()).toEqual(["top0", "below0"]);
+    await answerPage();
+    // The reading that three changes came in on the way of is shown, not given up.
+    await vi.waitFor(() => expect(shown()).toEqual(["top1", "below1"]));
+    await answerPage();
+    await vi.waitFor(() => expect(shown()).toEqual(["top3", "below3"]));
+    stops.forEach((stop) => stop());
+
+    expect(seen.every((ids) => ids.length === 2)).toBe(true);
+    expect(errors).toEqual([]);
+    expect(cursorsSent()).toEqual([null, "after-top", null, "after-top", null, null, "after-top"]);
+    expect(harness.calls.filter(({ signal }) => signal?.aborted)).toHaveLength(0);
   });
 });

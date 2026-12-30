@@ -48,7 +48,7 @@ Template rules:
 - API calls go through `useApi().client` from a store or composable.
 - Components use stores directly (`useXxxStore()` + `storeToRefs`). Do not add `useXxx()` adapters that re-export a store.
 - User feedback: `useToast().showToast(message, tone)`; destructive or scope-widening actions: `await confirmAction({...})` instead of `window.confirm`/`alert`.
-- List pages wire `useRouteQuery` (URL ⇄ filter refs, the single source of filter state) → `useListReload` (filter change → page 1, page change → reload, debounced search). Loading on mount comes from the query being enabled; a global refresh or an SSE `changed` event calls `invalidateActiveQueries()` from `useAppRefresh`.
+- List pages wire `useRouteQuery` (URL ⇄ filter refs, the single source of filter state) → `useListReload` (filter change → page 1, page change → reload, debounced search). Loading on mount comes from the query being enabled; from `useAppRefresh`, the refresh button calls `invalidateActiveQueries()`, which cancels reads on their way, and an SSE `changed` event calls `refresh()`, which lets each finish and reads once more.
 - A store or composable must not import a view or a component (the one exception is `router` for navigation actions).
 - Keep API response shapes out of templates when they need interpretation — expose a `computed` instead.
 
