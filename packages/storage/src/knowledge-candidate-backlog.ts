@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
+import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
+import { verificationStateSql } from "./query/session-index-sql.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { uncoveringStatusSql } from "./request-statuses.js";
 
@@ -56,6 +58,7 @@ type BacklogRow = {
 };
 
 const WEIGHTS = BACKLOG_SCORE_WEIGHTS;
+const SOURCES = storedListSql("r.source_session_ids_json");
 
 // Decisions that predate session_decisions were never subject to review, so they count as confirmed.
 const LEGACY_DECISION_COUNT = `CASE WHEN json_valid(s.work_summary_json) AND json_type(s.work_summary_json, '$.decisions') = 'array'
@@ -88,9 +91,9 @@ export function scoreBacklogSession(signals: BacklogSignals): number {
  */
 export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: string): BacklogSession[] {
   const requests = projectId
-    ? `${throughIndex("idx_knowledge_candidate_requests_project", "r")} CROSS JOIN json_each(r.source_session_ids_json) j
+    ? `${throughIndex("idx_knowledge_candidate_requests_project", "r")} CROSS JOIN json_each(${SOURCES}) j
       WHERE r.project_id = ? AND`
-    : "knowledge_candidate_requests r NOT INDEXED CROSS JOIN json_each(r.source_session_ids_json) j WHERE";
+    : `knowledge_candidate_requests r NOT INDEXED CROSS JOIN json_each(${SOURCES}) j WHERE`;
   const parameters = projectId ? [projectId, projectId] : [];
   const rows = db
     .prepare(
@@ -105,8 +108,8 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
            EXISTS (
              SELECT 1 FROM ${throughIndex("idx_session_verification_updates_session", "u")}
              WHERE u.session_id = s.id
-               AND json_extract(u.previous_json, '$.status') = 'failed'
-               AND json_extract(u.resulting_json, '$.status') = 'passed'
+               AND ${verificationStateSql("u.previous_json")} = 'failed'
+               AND ${verificationStateSql("u.resulting_json")} IN ('passed', 'partial')
            )
            OR (
              ${SESSION_VERIFICATION_SQL("s")} IN ('passed', 'partial')

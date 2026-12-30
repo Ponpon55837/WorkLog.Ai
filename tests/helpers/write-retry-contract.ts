@@ -5,7 +5,7 @@
  *   the call is refused       =>  the database is as before it, and the same call sent again leaves and answers what one
  *                                 successful call leaves and answers
  *   a batch names failed items =>  it holds what the call without those items holds
- *   the call answers, its data committed, and only the work after the commit was cut off (`worksAfterCommit`)
+ *   the call answers, its data committed, and only the cleanup after a deletion was cut off
  *                             =>  it holds what one successful call leaves, and `finishDeletion` finishes
  *   sent again once stored    =>  it writes the tables the flow names, none unless named
  *   other content, same key   =>  refused, nothing is written
@@ -169,7 +169,7 @@ export function describeWriteRetries(flows: readonly Flow[]): void {
         });
         expect(contentOf(store), at).toEqual(contentOf(await succeeded()));
       } else {
-        expect(flow.worksAfterCommit, at).toBe(true);
+        expect(flow.writesAfterCommit, at).toBe(true);
         expect(watched.steps.slice(0, step - 1), at).toContain("COMMIT");
         expect(reply, at).toMatchObject({ answer: base.calls.stored });
         // A cut-off cleanup leaves the file rewrite it owes on record; finishing the deletion pays it.

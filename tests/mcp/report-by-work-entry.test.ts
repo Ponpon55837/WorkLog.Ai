@@ -24,8 +24,8 @@ const write = async (promptVersion: string, sources: string[], sections: object)
     c.agent("work_save_report_summary", { ...report, promptVersion, sourceSessionIds: sources, ...empty, ...sent });
 };
 const shown = (id: string): Promise<Answered> => c.person("GET", `/reports/summaries/${id}/presentation`);
-const copied = async (id: string, more = ""): Promise<string> =>
-  (await c.person("GET", `/reports/summaries/${id}/presentation/export?revision=0&locale=en-US${more}`)).content;
+const copied = async (id: string): Promise<string> =>
+  (await c.person("GET", `/reports/summaries/${id}/presentation/export?revision=0&locale=en-US`)).content;
 
 beforeEach(async () => {
   c = await entryComputer();
@@ -65,7 +65,7 @@ describe("a report written by work (#734)", () => {
     const { works } = await shown(id);
     expect(works.works[0]).toMatchObject({ state: "done", openItems: [], later: [{ sessionId: later, when: "new" }] });
 
-    const forPerson = await copied(id, "&sources=count");
+    const forPerson = await copied(id);
     for (const source of [open, done, left]) expect(forPerson).not.toContain(source);
     expect(forPerson).toContain("Gate text.");
   });

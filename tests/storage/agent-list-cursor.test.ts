@@ -257,7 +257,14 @@ describe("the Agent's Knowledge list by cursor (keyset on updated_at, walk_seq)"
       );
       expect(value.items).toHaveLength(5);
       expect(value.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
-      return totals;
+      // The first page's exact total is a COUNT of every match, run once; the page beside it stays as it is held here.
+      const counts = [...totals.bySql].filter(([sql]) => /^SELECT COUNT\(\*\) AS count\b/.test(sql));
+      expect(counts.map(([, work]) => work.executions)).toEqual([1]);
+      const [[, total]] = counts as [(typeof counts)[number]];
+      return {
+        rows: totals.rows - total.rows,
+        vmSteps: totals.vmSteps === undefined ? undefined : totals.vmSteps - total.vmSteps!,
+      };
     };
     const small = measure(100);
     const large = measure(400);

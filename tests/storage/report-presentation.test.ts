@@ -202,7 +202,7 @@ describe("report presentation revisions", () => {
     expect(exported.content).not.toContain("\n## Work themes\n");
     expect(exported.content.indexOf("## Risks and limits")).toBeLessThan(exported.content.indexOf("## Key outcomes"));
     expect(exported.content).toContain("Manual outcome (User edited)");
-    expect(exported.content).toContain(sourceId);
+    expect(exported.content).not.toContain(sourceId);
     expect(() => store.exportReportPresentation({ summaryId: summary.id, revision: 0, locale: "en-US" })).toThrowError(
       ReportPresentationError,
     );
@@ -213,16 +213,16 @@ describe("report presentation revisions", () => {
     store.updateProject(project.id, { status: "tracked" });
     store.setSessionVoid({ sessionId: sourceId, voided: true, reason: "Fictional invalidation" });
     const voided = store.exportReportPresentation({ summaryId: summary.id, revision: 1, locale: "en-US" });
-    expect(voided.content).toContain(`- ${sourceId} — voided`);
+    expect(voided.content).toContain("cannot be checked: voided 1");
     const chinese = store.exportReportPresentation({ summaryId: summary.id, revision: 1, locale: "zh-TW" });
-    expect(chinese.content).toContain(`- ${sourceId} — 已作廢`);
+    expect(chinese.content).toContain("無法確認：已作廢 1");
     store.setSessionVoid({ sessionId: sourceId, voided: false });
     expect(store.getReportPresentation(summary.id)).toMatchObject({
       revision: 1,
       sources: [{ sessionId: sourceId, reason: "changed" }],
     });
   });
-  it("escapes Markdown/HTML, keeps citations and never restores hidden content in either language", () => {
+  it("escapes Markdown/HTML, names no source and never restores hidden content in either language", () => {
     const { store, summary, sourceId, project } = fixture();
     const original = structuredClone(summary);
     original.title = "<script>unsafe</script> [click](javascript:fixture)";
@@ -240,7 +240,7 @@ describe("report presentation revisions", () => {
       expect(content).toContain("&lt;script&gt;");
       expect(content).not.toContain("[click](javascript:");
       expect(content).not.toContain("Private hidden");
-      expect(content).toContain(sourceId);
+      expect(content).not.toContain(sourceId);
     }
     expect(reportPresentationMarkdown({ ...original, timeZone: "Europe/Paris" }, presentation, "en-US")).toContain(
       `${original.range.from} — ${original.range.to} · Days of Europe/Paris`,

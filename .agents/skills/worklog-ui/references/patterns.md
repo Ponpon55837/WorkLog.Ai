@@ -18,7 +18,7 @@ The points below describe a page without columns.
 
 1. `PageHeader`: one compact row (about 32px) — title (16px) → description (13px, one line, ellipsis with the full text on hover); actions on the right. No bottom border, 12px gap below. There is no top bar, so never grow the header into a stacked title block; below 768px the palette search button sits at its right, and below 640px the description moves to its own line, still one line, so its length never shifts the controls below.
 2. Optional `UiSegmentedControl` tabs directly under the header.
-3. Content: `UiStatGrid` of `UiStatCard`s (4 columns ≥ 960, 2 below) and/or `UiBox` lists. Secondary info goes in the `UiSplitLayout` side column (280–380px) at ≥ 960.
+3. Content: `UiStatGrid` of `UiStatCard`s (4 columns ≥ 960, 2 below) and/or `UiBox` lists.
 
 Do not add hero banners, decorative illustrations or slogan-sized headings. The first screen belongs to data: keep page chrome (header + toolbar) under about 110px at 1440px.
 

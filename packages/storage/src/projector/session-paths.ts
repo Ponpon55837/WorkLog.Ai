@@ -27,7 +27,7 @@ import {
   type VerificationStatus,
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import { reportedKnowledgeIds } from "../knowledge-feedback.js";
+import { knowledgeOfSession } from "../knowledge-feedback.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "../query/validity.js";
@@ -461,9 +461,7 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     projectOf: PROJECT_OF_RECORD,
     // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
     dependents: (db, { type, id }) =>
-      type === "session"
-        ? reportedKnowledgeIds(db, [id]).map((knowledge) => ({ type: "knowledge", id: knowledge }))
-        : [],
+      type === "session" ? knowledgeOfSession(db, id).map((knowledge) => ({ type: "knowledge", id: knowledge })) : [],
     enumerate: owners,
     expand: knowledgeOfProject,
     onDifference(_db, table, removed, added, prepare) {

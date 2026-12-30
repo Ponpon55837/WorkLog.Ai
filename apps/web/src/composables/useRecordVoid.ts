@@ -2,11 +2,15 @@ import { storeToRefs } from "pinia";
 import { useRecordVoidStore, type VoidTarget } from "../stores/record-void";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { useSessionsStore } from "../stores/sessions";
+import { useApi } from "./useApi";
 import { confirmAction } from "./useConfirm";
 import { useToast } from "./useToast";
 import { t, translatedRecord } from "../i18n";
 
 export type { VoidTarget } from "../stores/record-void";
+
+/** How many titles the question before a permanent deletion names. */
+const NAMED_KNOWLEDGE = 5;
 
 const voidedMessages = translatedRecord({
   session: "session.sessionVoided",
@@ -100,13 +104,27 @@ async function restoreRecord(target: VoidTarget): Promise<void> {
   afterChange(restoredMessages[target.type]);
 }
 
+/** What the question before a permanent deletion says of the Knowledge that came from the Session, as a paragraph. */
+async function sourcedKnowledgeNote(sessionId: string): Promise<string> {
+  const impact = await useApi()
+    .client.getSessionDeletionImpact(sessionId)
+    .catch(() => undefined);
+  if (impact?.outcome !== "session_deletion_impact") return `\n${t("session.deleteSessionKnowledgeFailed")}`;
+  const { items, total: count } = impact.knowledge;
+  if (count === 0) return "";
+  const named = items.slice(0, NAMED_KNOWLEDGE).map(({ title }) => title);
+  if (named.length < count) named.push(t("session.deleteSessionKnowledgeMore"));
+  return `\n${t("session.deleteSessionKnowledge", { count, titles: named.join(t("common.listSeparator")) })}`;
+}
+
 async function deleteVoidedSession(target: VoidTarget): Promise<void> {
   if (target.type !== "session") {
     return;
   }
+  const effect = t("session.deleteSessionPermanentlyMessage", { title: target.title });
   const confirmed = await confirmAction({
     title: t("session.deleteSessionPermanently"),
-    message: t("session.deleteSessionPermanentlyMessage", { title: target.title }),
+    message: effect + (await sourcedKnowledgeNote(target.id)),
     confirmLabel: t("session.deletePermanently"),
     danger: true,
   });

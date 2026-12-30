@@ -211,6 +211,8 @@ describe("Knowledge trust", () => {
     });
 
     finalize("reapplied", { appliedKnowledgeIds: [contradicted.id] });
+    expect(knowledgeById(contradicted.id)?.review).toMatchObject({ sessionId: result.session.id });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: contradicted.id, confirm: true });
     expect(knowledgeById(contradicted.id)?.review).toBeUndefined();
   });
 

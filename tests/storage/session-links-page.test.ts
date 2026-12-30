@@ -106,6 +106,30 @@ describe("a Session's links as an embedded page", () => {
     for (const range of searches) expect(range.columns.slice(1)).toEqual(["relation", "walk_seq"]);
   });
 
+  it("answers a link write with the first page and with how many links all its pages hold", () => {
+    const f = seeded();
+    const [voided, first] = f.live as [string, string, ...string[]];
+    f.store.setSessionVoid({ sessionId: voided, voided: true, reason: "Recorded twice." });
+    const ask = () => {
+      const result = f.store.linkSessions({ sessionId: f.hub, relatedSessionId: first, linked: true });
+      if (result.outcome !== "session_link_updated") throw new Error(`Unexpected ${result.outcome}`);
+      return result.links;
+    };
+    // A removed link and one to a paused project are on no page, a voided Session is on one.
+    const { total, ...page } = ask();
+    expect(page).toEqual(f.store.getSessionDetail(f.hub)!.links);
+    expect(page.items).toHaveLength(50);
+    expect(total).toBe(f.live.length);
+    expect(total).toBe(walk(f, f.hub, 40).links.length);
+
+    const counted = withReadProbe(f.db, ask).totals.bySql;
+    const [sql] = [...counted.keys()].filter((text) => /SELECT COUNT\(\*\) FROM session_links l/.test(text));
+    const facts = expectBoundedPlan(f.db, { sql: sql!, parameters: [f.hub, f.hub] }, undefined);
+    expect(facts.ranges.map((range) => range.index).sort(), facts.detail).toEqual(
+      expect.arrayContaining(["idx_session_links_from_walk", "idx_session_links_to_walk"]),
+    );
+  });
+
   it("continues through the Agent read and refuses a cursor of another Session", () => {
     const f = seeded();
     const first = f.store.getSessionDetail(f.hub)!.links;

@@ -38,10 +38,10 @@ export interface Flow {
   /** Takes an idempotency key; `prepare` then answers `conflict`. */
   keyed?: boolean;
   /**
-   * Commits, then does more that commits on its own and refuses nothing when it fails: a deletion's cleanup, which
-   * `finishDeletion` run again finishes, or the catch-up behind what an answer says, which the next read does.
+   * Commits, then writes in slices that commit on their own: the cleanup of a deletion, of which `finishDeletion` run
+   * again does what is left, or the index the answer is read through, which the next read catches up.
    */
-  worksAfterCommit?: boolean;
+  writesAfterCommit?: boolean;
   prepare(world: World): Calls;
 }
 
@@ -560,7 +560,7 @@ export const WRITE_FLOWS: readonly Flow[] = [
 export const DELETION_FLOWS: readonly Flow[] = [
   {
     name: "delete a Knowledge page",
-    worksAfterCommit: true,
+    writesAfterCommit: true,
     prepare: (world) => {
       const source = session(world, "source");
       const page = savedPage(world, "frames", source.id, { title: "Frames", question: "Which frames?" });
@@ -580,7 +580,7 @@ export const DELETION_FLOWS: readonly Flow[] = [
   },
   {
     name: "delete a Session",
-    worksAfterCommit: true,
+    writesAfterCommit: true,
     prepare: (world) => {
       const { id } = voidedSession(world, "gone");
       buildProjections(world.store);
@@ -597,7 +597,7 @@ export const DELETION_FLOWS: readonly Flow[] = [
 export const PROJECT_DELETION_FLOWS: readonly Flow[] = [
   {
     name: "delete a project",
-    worksAfterCommit: true,
+    writesAfterCommit: true,
     prepare: (world) => {
       const source = session(world, "gone");
       recorded(world, "gone-rule", { sessionId: source.id });

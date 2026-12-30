@@ -867,7 +867,7 @@ describe("WorkIntelligenceStore", () => {
     ]);
     expect(report.periodSummary).toContain("完成 1 個 Session");
     expect(report.completedWork.map((session) => session.id)).toEqual([tracked.session.id]);
-    expect(report.decisions).toEqual([
+    expect(report.notes).toEqual([
       expect.objectContaining({
         sessionId: tracked.session.id,
         summary: "Keep the report source linked to this session.",
@@ -1056,7 +1056,7 @@ describe("WorkIntelligenceStore", () => {
       totals: { verification: { not_supplied: 1 } },
       risks: expect.arrayContaining([
         expect.objectContaining({ label: "Verification 尚未回報" }),
-        expect.objectContaining({ label: "變更檔案 metadata 未提供" }),
+        expect.objectContaining({ label: "沒有記錄變更的檔案" }),
       ]),
     });
 
@@ -1078,7 +1078,7 @@ describe("WorkIntelligenceStore", () => {
     expect(after.risks).not.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: "Verification 尚未回報" }),
-        expect.objectContaining({ label: "變更檔案 metadata 未提供" }),
+        expect.objectContaining({ label: "沒有記錄變更的檔案" }),
       ]),
     );
 

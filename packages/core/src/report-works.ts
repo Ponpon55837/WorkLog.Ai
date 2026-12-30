@@ -117,11 +117,8 @@ export interface ReportWorks {
    * answered for an export only.
    */
   running?: { titles: string[]; total: number };
-  /**
-   * Every source of the request, with those not confirmed unchanged since the report: what a copy that names its sources
-   * lists, answered for an export only.
-   */
-  requested?: { ids: string[]; notices: ReportSourceNotice[] };
+  /** The sources of the request not confirmed unchanged since the report, answered for an export only. */
+  requestedNotices?: ReportSourceNotice[];
   /** The database cannot tell which records came after the report. */
   laterUnknown: boolean;
   readAt: string;

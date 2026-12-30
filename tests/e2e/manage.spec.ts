@@ -183,7 +183,8 @@ test("the reminder that deleted text is still in the file stays until it is clos
   // Nothing is deleted: a real deletion would leave an audit row other specs expect not to exist.
   await page.route("**/api/projects/manage-1", (route) => {
     list = [project(2)];
-    return route.fulfill({ json: { backupFileName: "synthetic.sqlite", fileRewritten: false } });
+    const keptByRestore = { folder: "/synthetic/data", count: 2 };
+    return route.fulfill({ json: { backupFileName: "synthetic.sqlite", fileRewritten: false, keptByRestore } });
   });
   await page.clock.install();
   await page.goto("/projects");
@@ -196,6 +197,9 @@ test("the reminder that deleted text is still in the file stays until it is clos
   const reminder = page.getByText(tt("common.databaseFileNotRewritten"));
   // Once in the notice on the page and once in the toast, which is not one that leaves by itself.
   await expect(reminder).toHaveCount(2);
+  await expect(page.getByTestId("deletion-kept-by-restore")).toHaveText(
+    tt("projects.keptByRestoreMayHoldProject", { count: 2, folder: "/synthetic/data" }),
+  );
   await page.clock.fastForward("01:00");
   await expect(reminder).toHaveCount(2);
   await page.getByTestId("manage-usage").click();

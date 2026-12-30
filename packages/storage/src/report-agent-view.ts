@@ -4,7 +4,7 @@ import type {
   Completeness,
   ProjectRecord,
   ReportBlock,
-  ReportDecision,
+  ReportNote,
   ReportEvidence,
   ReportInsight,
   ReportPageFrame,
@@ -85,10 +85,19 @@ type AgentSourcePreview = Sourced<WithRecordIds<ReportSourcePreview, "id">>;
 /** The period's block with the record ids of its entries as an answer gives them. */
 type ShownBlock = Omit<
   ReportBlock,
-  "project" | "decisions" | "risks" | "projects" | "agentAutonomousDecisions" | "spanning" | "inProgress"
+  "project" | "decisions" | "notes" | "risks" | "projects" | "agentAutonomousDecisions" | "spanning" | "inProgress"
 > & {
   project?: WithRecordIds<ProjectRecord, "id">;
-  decisions: Array<WithRecordIds<ReportDecision, "sessionId">>;
+  decisions: {
+    total: number;
+    items: Array<
+      WithRecordIds<
+        Omit<SessionDecisionRecord, "position" | "reviewedAt" | "reviewRequestId">,
+        "id" | "sessionId" | "projectId" | "knowledgeId"
+      >
+    >;
+  };
+  notes: Array<WithRecordIds<ReportNote, "sessionId">>;
   risks: Array<BoundedSourceIds<ReportInsight>>;
   projects: Array<BoundedSourceIds<WithRecordIds<ReportProjectSummary, "projectId">>>;
   agentAutonomousDecisions: Omit<ReportBlock["agentAutonomousDecisions"], "pendingItems"> & {
@@ -293,11 +302,12 @@ function widestFor(window: Completeness | undefined): Completeness {
 function blockFields(
   block: Pick<
     ShownBlock,
-    "decisions" | "agentAutonomousDecisions" | "risks" | "projects" | "spanning" | "inProgress" | "trends"
+    "decisions" | "notes" | "agentAutonomousDecisions" | "risks" | "projects" | "spanning" | "inProgress" | "trends"
   >,
 ): Array<[string, unknown[]]> {
   return [
-    ["decisions", block.decisions],
+    ["notes", block.notes],
+    ["decisions", block.decisions.items],
     ["pendingDecisions", block.agentAutonomousDecisions.pendingItems],
     ["risks", block.risks],
     ["projects", block.projects],
@@ -374,7 +384,14 @@ function shownBlock({ project, ...block }: ReportBlock, sources: SessionSources,
   return {
     ...block,
     ...(project ? { project: withRecordIds(project, "id") } : {}),
-    decisions: block.decisions.map((item) => withRecordIds(item, "sessionId")),
+    decisions: {
+      total: block.decisions.total,
+      items: block.decisions.items.map(
+        ({ position: _position, reviewedAt: _reviewedAt, reviewRequestId: _request, ...item }) =>
+          withRecordIds(item, "id", "sessionId", "projectId", "knowledgeId"),
+      ),
+    },
+    notes: block.notes.map((item) => withRecordIds(item, "sessionId")),
     risks: block.risks.map((item) => boundSourceIds(item, item.sourceSessionCount, sourceIdLimit)),
     projects: block.projects.map((item) =>
       boundSourceIds(withRecordIds(item, "projectId"), item.sessionCount, sourceIdLimit),

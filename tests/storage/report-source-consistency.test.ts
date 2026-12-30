@@ -86,7 +86,7 @@ describe("report summary block citations", () => {
     expect(store.getReportPresentation(saved.summary.id).revision).toBe(0);
     expect(
       store.exportReportPresentation({ summaryId: saved.summary.id, revision: 0, locale: "en-US" }).content,
-    ).toContain(b);
+    ).toContain("Based on 2 work records");
     expect(store.saveReportSummary(fixed)).toMatchObject({
       outcome: "report_summary_saved",
       duplicate: true,

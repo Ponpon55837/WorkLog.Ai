@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { watchWrites } from "../helpers/write-faults.js";
 import { expectOutcome, recorded, session, type World } from "../helpers/write-retry-flows.js";
@@ -22,6 +23,8 @@ beforeEach(() => {
   const store = new WorkIntelligenceStore(":memory:");
   const { id: projectId } = store.addProject("Fictional orchard", root);
   store.updateProject(projectId, { status: "tracked" });
+  // As the app's sweep leaves them: a verdict is refused while they have never been built.
+  buildProjections(store);
   world = { store, root, projectId, directory };
 });
 

@@ -22,6 +22,7 @@ import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { usePreferencesStore } from "../../stores/preferences";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatRelative } from "../../utils/format";
+import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeTrustVisual } from "../../utils/status";
 import { LOCALE_OPTIONS, t } from "../../i18n";
@@ -156,13 +157,14 @@ function openKnowledgePage(page: KnowledgePageSearchItem, section?: KnowledgePag
 function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
   const group = t("common.knowledgePages");
   const id = `knowledge-page-${page.pageId}`;
-  const titleRow = { id, group, label: page.title, hint: page.projectName, icon: PhArticle };
+  const title = knowledgePageTitle(page.title);
+  const titleRow = { id, group, label: title, hint: page.projectName, icon: PhArticle };
   const rows: PaletteItem[] = [
     ...(page.titleMatched ? [{ ...titleRow, run: () => openKnowledgePage(page) }] : []),
     ...page.sections.map((section) => ({
       id: `${id}-${section.index}`,
       group,
-      label: `${page.title} › ${section.heading}`,
+      label: `${title} › ${section.heading}`,
       hint: `${page.projectName} · ${section.excerpt}`,
       icon: PhArticle,
       run: () => openKnowledgePage(page, section),

@@ -35,6 +35,7 @@ type Answer = {
     outcome: string;
     project?: { id: string; name: string };
     items: Array<Record<string, unknown> & { id: string }>;
+    total?: number;
     completeness?: { state: string; reason?: string; nextCursor?: string };
   };
 };
@@ -163,7 +164,8 @@ describe("work_list_outstanding_cleanup_requests reads by cursor only", () => {
       expect(used + itemWeight(next.value.items[0]!)).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);
     }
     expect(answers.at(-1)!.value.completeness).toBeUndefined();
-    expect(answers[0]!.value).not.toHaveProperty("total");
+    // The first page alone says how many there are (#659).
+    expect(answers.map((answer) => answer.value.total)).toEqual([600, ...answers.slice(1).map(() => undefined)]);
     expect(answers[0]!.value).not.toHaveProperty("pageInfo");
   });
 

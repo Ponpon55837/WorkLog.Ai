@@ -24,19 +24,27 @@ const project: ProjectListRecord = {
 
 let harness: ReturnType<typeof createStoreHarness>;
 let fileRewritten: boolean;
+let keptByRestore: { folder: string; count: number } | undefined;
 
 function respond({ url, method }: StoreRequest): unknown {
   if (method === "DELETE" && url.pathname.startsWith("/api/sessions/")) {
     return { outcome: "session_deleted", sessionId: "session-1", backupFileName: "backup.sqlite", fileRewritten };
   }
   if (method === "DELETE") {
-    return { outcome: "project_deleted", projectId: "project-1", backupFileName: "backup.sqlite", fileRewritten };
+    return {
+      outcome: "project_deleted",
+      projectId: "project-1",
+      backupFileName: "backup.sqlite",
+      fileRewritten,
+      keptByRestore,
+    };
   }
   return url.pathname === "/api/projects" ? [project] : {};
 }
 
 beforeEach(() => {
   mocks.showToast.mockClear();
+  keptByRestore = undefined;
   harness = createStoreHarness(respond);
 });
 
@@ -76,4 +84,12 @@ describe.each([false, true])("a permanent deletion whose fileRewritten is %s", (
     expect(toast().includes(note())).toBe(!rewritten);
     expect(persisted()).toBe(!rewritten);
   });
+});
+
+it("the notice of a deleted project names the earlier databases a restore kept only when there are some", async () => {
+  fileRewritten = true;
+  expect((await useProjectsStore().deleteProject(project, "Alpha"))?.keptByRestore).toBeUndefined();
+  keptByRestore = { folder: "/synthetic/data", count: 2 };
+  await useProjectsStore().deleteProject(project, "Alpha");
+  expect(useProjectsStore().deletionNotice?.keptByRestore).toEqual(keptByRestore);
 });

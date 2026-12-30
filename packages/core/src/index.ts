@@ -283,6 +283,8 @@ export interface DeleteProjectResult {
   deletedAt: string;
   backupFileName: string;
   deletedCounts: ProjectDeletionCounts;
+  /** The earlier databases a restore kept beside this one, which may still hold the project; absent when there is none. */
+  keptByRestore?: { folder: string; count: number };
   /** False: the deletion is committed, but the file and its `-wal` may still hold fragments of what was removed. */
   fileRewritten: boolean;
 }
@@ -427,6 +429,8 @@ export interface ListOutstandingItemsInput {
   to?: string;
   /** IANA zone of `from` and `to`; without it, the server's zone. */
   timeZone?: string;
+  /** Only the items whose text holds every word of it, by the rule of the other lists (`parseListSearchTerms`). */
+  q?: string;
 }
 
 export interface OutstandingItemListResult {
@@ -435,6 +439,8 @@ export interface OutstandingItemListResult {
   pageInfo: PageInfo;
   /** The zone of `from` and `to`, when the read had either. */
   timeZone?: string;
+  /** The words of `q` that were cut or not used. */
+  warnings?: string[];
 }
 
 export interface ContextOutstandingItem extends OutstandingItem {
@@ -460,11 +466,16 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
   limit?: number;
 };
 
+/** What frames a page of the items' walk; `warnings` names the words of `q` that were cut or not used, on every page. */
+export type OutstandingItemFrame = ListFrame & { warnings?: string[] };
+
 /**
  * The items' walk with each page cut by its answer's budget: `capacity` is B, `frame` gives F for what the page is framed
- * with (the scoped read's project, the first page's total) and `weigh` an item's size in the answer.
+ * with (the scoped read's project, the first page's total, the words not used) and `weigh` an item's size in the answer.
  */
-export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & { budget?: AnswerBudget<OutstandingItem> };
+export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & {
+  budget?: AnswerBudget<OutstandingItem, OutstandingItemFrame>;
+};
 
 /**
  * The items in walk order (arrival, oldest first): a walk that follows `completeness.nextCursor` lists every item that
@@ -476,13 +487,19 @@ export type OutstandingItemWalkResult =
       items: OutstandingItem[];
       completeness: Completeness;
       timeZone?: string;
-    } & ListFrame)
+    } & OutstandingItemFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
 /** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =
-  | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness; timeZone?: string }
+  | {
+      outcome: "outstanding_item_ids";
+      itemIds: string[];
+      completeness: Completeness;
+      timeZone?: string;
+      warnings?: string[];
+    }
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
@@ -960,7 +977,8 @@ export type LinkSessionsResult =
       sessionId: string;
       /** The pair's link as stored now, seen from `sessionId`; absent when the pair has none. */
       relation?: SessionLinkDirection;
-      links: Page<SessionLinkRecord>;
+      /** The first page of the Session's links, with how many all its pages hold. */
+      links: Page<SessionLinkRecord> & { total: number };
     }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
@@ -1053,6 +1071,13 @@ export interface VoidImpactReport {
   rangeTo: string;
 }
 
+/** The active Knowledge that came from a Session: at most 50 items, `total` holds them all. */
+export interface SourcedKnowledge {
+  /** `forked`: on an undecided fork. */
+  items: Array<Pick<KnowledgeRecord, "id" | "title"> & { forked?: true }>;
+  total: number;
+}
+
 /**
  * What cites a Session that can be voided: the answer of the void itself when it would be refused or change nothing.
  * Each list holds at most 50 items; `total` and `count` hold them all.
@@ -1063,8 +1088,13 @@ export type SessionVoidImpactResult =
       sessionId: string;
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
+      knowledge: SourcedKnowledge;
     }
   | SetSessionVoidResult;
+
+export type SessionDeletionImpactResult =
+  | { outcome: "session_deletion_impact"; sessionId: string; knowledge: SourcedKnowledge }
+  | { outcome: "not_found"; sessionId: string };
 
 export type SetEvidenceVoidResult =
   | { outcome: "evidence_void_updated"; duplicate: boolean; evidence: EvidenceRecord; redactions?: RedactionSummary }
@@ -1133,6 +1163,8 @@ export interface KnowledgeRecord {
   lastConfirmedSessionId?: string;
   supersedesId?: string;
   review?: KnowledgeReview;
+  /** Computed on read, never stored; absent while the source is in order, unknown or permanently deleted. */
+  sourceState?: KnowledgeSourceState;
   /** Set only by the user; cleared (and `conventionWithdrawal` written) when the item changes under the Agent's hands. */
   conventionConfirmedAt?: string;
   conventionWithdrawal?: KnowledgeConventionWithdrawal;
@@ -1174,10 +1206,28 @@ export interface KnowledgeFeedbackRecord {
   reversedAt?: string;
 }
 
+/** What is wrong with the Session an item came from; `voided` when both hold. */
+export type KnowledgeSourceState = "voided" | "verification_failed";
+
+/**
+ * `contradicted`: the Session named reported that the item does not hold. `source_voided`: the Session named is the
+ * item's source, it is voided, and neither a counted confirmation nor a convention mark supports the item; this one is
+ * computed on read and never stored.
+ */
 export interface KnowledgeReview {
-  reason: "contradicted";
+  reason: "contradicted" | "source_voided";
   sessionId?: string;
   at: string;
+  /** With more than one contradiction that stands: their Sessions by id, the first `KNOWLEDGE_REVIEW_SESSIONS_MAX`. */
+  sessionIds?: string[];
+}
+
+export const KNOWLEDGE_REVIEW_SESSIONS_MAX = 20;
+
+/** The Sessions whose contradictions a read of the record showed, for `UpdateKnowledgeInput.seenContradictions`. */
+export function contradictionsShown(review: KnowledgeReview | undefined): string[] {
+  if (review?.reason !== "contradicted") return [];
+  return review.sessionIds ?? (review.sessionId ? [review.sessionId] : []);
 }
 
 export const KNOWLEDGE_CONVENTION_LIMIT = 5;
@@ -1289,6 +1339,7 @@ export const KNOWLEDGE_WARNING_CODES = [
   "convention_withdrawn",
   "applies_to_broad",
   "breadth_unchecked",
+  "contradictions_not_named",
 ] as const;
 export type KnowledgeWarningCode = (typeof KNOWLEDGE_WARNING_CODES)[number];
 
@@ -1316,6 +1367,8 @@ export interface UpdateKnowledgeInput {
   status?: KnowledgeStatus;
   appliesTo?: string[];
   confirm?: boolean;
+  /** With `confirm`: what the reader was shown (`contradictionsShown`). A contradiction it does not name still stands. */
+  seenContradictions?: string[];
   review?: KnowledgeVerdictInput;
 }
 
@@ -1442,7 +1495,6 @@ export interface PageInfo {
   truncated: boolean;
 }
 
-/** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`, with no total. */
 /**
  * What frames a page of the Agent's Session list besides its items: the scoped read's project, the filter's warnings
  * and the scan windows its search can hit (their widest form, `widestCompleteness`, is reserved before rows are read).
@@ -1453,6 +1505,7 @@ export interface SessionListFrame {
   windows: string[];
 }
 
+/** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`. */
 export interface SessionCursorListResult {
   outcome: "sessions";
   /** An Agent read scoped to one project names it once here. */
@@ -1461,6 +1514,8 @@ export interface SessionCursorListResult {
   /** REST only: Knowledge whose source is a Session of this page, by Session ID; Sessions with none are left out. */
   createdKnowledge?: Record<string, number>;
   completeness: Completeness;
+  /** The Agent's first page only: how many Sessions all pages hold. */
+  total?: number;
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
   warnings?: string[];
@@ -1504,6 +1559,7 @@ export interface CompactKnowledgeItem {
   updatedAt: string;
   appliesToCount?: number;
   needsReview?: true;
+  sourceState?: KnowledgeSourceState;
   /** Another active item replaced the same one and the user has not decided; work_get_knowledge_history names it. */
   forked?: true;
 }
@@ -1542,6 +1598,7 @@ export interface RelaxedKnowledgeMatch {
   staleReason?: "broad_applies_to";
   forked?: true;
   needsReview?: true;
+  sourceState?: KnowledgeSourceState;
 }
 
 /**
@@ -1566,13 +1623,15 @@ export interface KnowledgeCursorQuery<Item = KnowledgeRecord> extends Omit<
   budget?: AnswerBudget<Item, KnowledgeListFrame>;
 }
 
-/** A page of the Agent's Knowledge list: display order (newest edit first), no total; `completeness.nextCursor` continues. */
+/** A page of the Agent's Knowledge list: display order (newest edit first); `completeness.nextCursor` continues. */
 export interface KnowledgeCursorResult<Item = KnowledgeRecord> {
   outcome: "knowledge";
   project?: ProjectRecord;
   projects: ProjectRecord[];
   items: Item[];
   completeness: Completeness;
+  /** First page only: how many records `items` holds over all pages. Absent when a filter by doubt could not be told in full. */
+  total?: number;
   warnings?: string[];
   searchSkippedRecords?: number;
 }
@@ -1883,12 +1942,20 @@ export interface ReportInsight {
   sourceSessionIds: string[];
 }
 
-export interface ReportDecision {
+/** A closing or note an Agent wrote with its work; what the server noted of itself is none. */
+export interface ReportNote {
   sessionId: string;
   sessionTitle: string;
   projectName?: string;
   summary: string;
   occurredAt: string;
+}
+
+/** The decisions of the period's finished work, the ones that wait for the user too, newest work first. */
+export interface ReportDecisions {
+  /** How many the period has; more than `items` when a report lists only the first of them. */
+  total: number;
+  items: SessionDecisionRecord[];
 }
 
 export const REPORT_EVIDENCE_KINDS = ["handoff", "verification", "changed-files", "event", "attached"] as const;
@@ -1970,7 +2037,9 @@ export interface WorkReport {
   comparison: ReportComparison;
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
   risks: ReportInsight[];
-  decisions: ReportDecision[];
+  decisions: ReportDecisions;
+  /** The newest eight of the period. */
+  notes: ReportNote[];
   agentAutonomousDecisions: {
     total: number;
     pending: number;
@@ -2024,7 +2093,7 @@ export interface ReportPageRisk extends Omit<ReportInsight, "sourceSessionIds"> 
  */
 export type ReportPage = Omit<
   WorkReport,
-  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning"
+  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning" | "decisions"
 > & {
   spanning: Omit<ReportSpanningSessions, "total">;
   projects: Array<Omit<ReportProjectSummary, "sourceSessionIds">>;
@@ -2241,6 +2310,8 @@ export type ReportSynthesisRequestCursorResult =
       outcome: "report_synthesis_requests";
       items: CountedSources<ReportSynthesisRequest>[];
       completeness: Completeness;
+      /** First page only: how many requests all pages hold. */
+      total?: number;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedReportResult;
@@ -2688,6 +2759,8 @@ export interface FinalizedSessionResult {
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
   timestampWarnings?: string[];
+  /** The code of each sentence of `timestampWarnings`, in its order. */
+  timestampWarningCodes?: FinalizeTimeWarningCode[];
   knowledgePagesAcknowledged?: string[];
   knowledgePageMaintenanceHint?: string;
   resolvedOutstandingItemIds?: string[];
@@ -2907,13 +2980,10 @@ export interface MetadataBackfillPreviewCursorQuery {
 
 /**
  * The tracked Sessions with gaps, newest completion first, `(completedAt, walk_seq)` descending; `project` names a
- * scoped read's project. No totals: they would count a scan of every Session on every page.
+ * scoped read's project and `total`, on the first page only, counts the Sessions of all pages.
  */
 export type MetadataBackfillPreviewCursorResult =
-  | ({ outcome: "backfill_preview"; items: AgentMetadataBackfillItem[]; completeness: Completeness } & Pick<
-      ListFrame,
-      "project"
-    >)
+  | ({ outcome: "backfill_preview"; items: AgentMetadataBackfillItem[]; completeness: Completeness } & ListFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedResult;
 
@@ -3021,6 +3091,8 @@ export type MetadataBackfillRequestCursorResult =
       outcome: "metadata_backfill_requests";
       items: CountedSources<MetadataBackfillRequest>[];
       completeness: Completeness;
+      /** First page only: how many requests all pages hold. */
+      total?: number;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | ProjectIdSkippedResult;
@@ -3203,6 +3275,8 @@ export type HandoffImportBatchResult = HandoffImportResult | SkippedResult;
 /** What a metadata update warns of in a time: the first two were not applied, a long segment is stored as sent. */
 export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_after_completed", "long_segment"] as const;
 export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
+/** What a finalize warns of in a time: only a start after the completion was not applied. */
+export type FinalizeTimeWarningCode = "completed_long_ago" | "started_after_completed" | "long_segment";
 
 /** Why a Knowledge id was not recorded as sent, or what recording it replaced; the code says which of the two lists holds it (`in_both_lists`: applied). */
 export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
@@ -3479,6 +3553,7 @@ export interface KnowledgeDigest {
   staleReason?: "broad_applies_to";
   forked?: true;
   needsReview?: boolean;
+  sourceState?: KnowledgeSourceState;
 }
 
 export interface DecisionDigest {
@@ -3700,6 +3775,11 @@ export const KNOWLEDGE_PAGE_DEFAULTS = [
     title: "常見陷阱",
     question: "在這個專案工作時，最常遇到的陷阱、錯誤與注意事項是什麼？",
   },
+] as const;
+
+/** Questions a default page had in an earlier version; a page asked for then still holds it. */
+export const KNOWLEDGE_PAGE_EARLIER_QUESTIONS = [
+  { slug: "in-progress", question: "目前進行中的工作、尚未完成的事項與已知限制有哪些？" },
 ] as const;
 
 /** The default pages answer the fixed questions every project has, so they cannot be deleted. */
@@ -4429,6 +4509,7 @@ export interface ContextOmission {
     staleReason?: "broad_applies_to";
     forked?: true;
     needsReview?: true;
+    sourceState?: KnowledgeSourceState;
   }>;
   readWith: string;
 }
@@ -4488,6 +4569,7 @@ export interface RecallHit {
   staleReason?: "broad_applies_to";
   forked?: true;
   needsReview?: boolean;
+  sourceState?: KnowledgeSourceState;
   evidence?: { confirmed: number; contradicted: number };
 }
 
@@ -4512,6 +4594,7 @@ export type ContextSupplementIndicator =
       staleReason?: "broad_applies_to";
       forked?: true;
       needsReview?: boolean;
+      sourceState?: KnowledgeSourceState;
     };
 
 export interface RecallTermHits {
@@ -4745,14 +4828,14 @@ export type OutstandingCleanupRequestListResult =
  * The requests newest first, `(requestedAt, walk_seq)` descending, each with the count of its source Sessions in place
  * of their IDs (the request's context reads them): a read that follows `completeness.nextCursor` lists
  * every request that stays in its filter exactly once (`requestedAt` is written once). `project` names a scoped read's
- * project.
+ * project and `total`, on the first page only, counts the requests of all pages.
  */
 export type OutstandingCleanupRequestCursorResult =
   | ({
       outcome: "outstanding_cleanup_requests";
       items: OutstandingCleanupRequest[];
       completeness: Completeness;
-    } & Pick<ListFrame, "project">)
+    } & ListFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | ProjectIdSkippedResult
   | KnowledgeCandidateSkippedResult;
@@ -4941,6 +5024,8 @@ export interface AgentReviewLaterSession {
 export interface AgentReviewKnowledgeDoubt {
   possiblyStale?: Pick<KnowledgeStaleness, "reason" | "sessionCount" | "directSessions" | "areaSessions">;
   contradicted?: { sessionId?: string; sessionTitle?: string; at: string };
+  /** The item's own source Session, voided with nothing else to support the item; `at` is when it was voided. */
+  sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string };
 }
 
 export interface AgentReviewContextItem {

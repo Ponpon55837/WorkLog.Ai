@@ -7,7 +7,7 @@ description: Use the Work Intelligence MCP to finalize or repair tracked-project
 
 # Work Intelligence MCP
 
-Use this skill when asked to save or correct a Work Intelligence record, retrieve its context, repair metadata, or prepare a report. Talk to the user in plain language, not tool names, IDs, JSON, or call order.
+Talk to the user in plain language, not tool names, IDs, JSON, or call order.
 
 ## Privacy and project policy
 
@@ -41,8 +41,8 @@ Field definitions: `work-intelligence://agent/work-record-and-report-format.md`.
 
 ## Start of work
 
-- After confirming the project is tracked, capture the paths already changed in the worktree (for example, from `git status --short`) as `baselineChangedFiles` and retain that list until finalization.
-- Before planning, read the relevant Knowledge, related Sessions' decisions, and open items of Sessions that changed the same files. Read each `conventions` item (the user's rules) with `work_get_knowledge_history` (`view: "current"`) and cite its knowledgeId. Before editing a file with history, call `work_get_file_history` with 1–3 repository-relative `paths`.
+- After confirming the project is tracked, capture the paths already changed in the worktree (`git status --short`) as `baselineChangedFiles` and keep it until finalization.
+- Before planning, read the relevant Knowledge, related Sessions' decisions, and open items of Sessions that changed the same files; search all open items by keyword (`work_list_outstanding_items` with `q`). Read each `conventions` item (the user's rules) with `work_get_knowledge_history` (`view: "current"`) and cite its knowledgeId. Before editing a file with history, call `work_get_file_history` with 1–3 repository-relative `paths`.
 - **Error or unexpected behavior**: recall with the key part of the error message (and the file) before debugging from scratch.
 - **Question about past work**: recall with the user's words (`work_recall`; `work_search` for Session-only history), rephrase if some words matched nothing, and give a named period ("上週") as calendar dates.
 - A record the user asks for at task start follows the repair-and-backfill guide.
@@ -59,13 +59,13 @@ Field definitions: `work-intelligence://agent/work-record-and-report-format.md`.
 After the planning → execution → verification → closing-handoff workflow completes, finalize the Session; finalization is a lifecycle event, not a Git commit. A commit is optional and must never be required or inferred. Use a stable idempotency key per piece of work.
 
 1. **Refresh context.** Call `work_get_context` once with `projectRoot`, this task, actual changed paths, and the ids of Sessions you will link (`linkedSessionIds`). If it is skipped (`tracked` is not `true`), prepare nothing and tell the user in one sentence that no record was made.
-2. **Outstanding items.** Read each source Session behind `relevant.continuedOutstandingItems` and `relevant.outstandingItems` before trusting a pointer. Only items this work directly verified as complete belong in `resolvedOutstandingItemIds`. Never use the ranking, wording, or reminder as completion evidence; leave uncertain items unchanged. Updating the same Session, reword a nextStep in place; one you remove closes as `not_needed`.
+2. **Outstanding items.** Search by keyword again. Read each source Session behind `relevant.continuedOutstandingItems` and `relevant.outstandingItems` before trusting a pointer. Only items this work directly verified as complete belong in `resolvedOutstandingItemIds`. Never use the ranking, wording, or reminder as completion evidence; leave uncertain items unchanged. Updating the same Session, reword a nextStep in place; one you remove closes as `not_needed`.
 3. **Changed files.** Inspect only the tracked project's relevant worktree/diff to identify this task's intentional file changes. Pass the captured baseline as `baselineChangedFiles`; if none was captured, omit it and never reconstruct it later. Baseline paths stay excluded unless you edited them again yourself: send the start as `in_progress` with the baseline and list only those paths in `baselineReEditedFiles`. Do not claim files from a title, summary, or commit alone; do not absorb unrelated pre-existing dirty changes. When you know each file's status (added, modified, deleted, renamed with `previousPath`), send `changedFileChanges` with finalize so no metadata follow-up is needed.
 4. **Write the record** by the work record contract in the `work_finalize_session` contract. `nextSteps` / 狀態／未結項: never invent a recommendation, roadmap, or future plan. Your own items that later work in the same Session finished can be closed with `work_resolve_outstanding_items`. Never guess a decision's origin. Agent-autonomous decisions are reviewed only in the Web unless the user opens an Agent review request (agent-review guide).
 5. **Times — never estimate them.** `work_get_context` returns `clock` when you need the time.
    - `completedAt`: **omit it** for work that just finished; the server records the finalize time. Set it only to backfill earlier work, from evidence such as a commit time, with its UTC offset.
    - `startedAt`: the first user message since the last save. The hooks give it; otherwise read it from the transcript or handoff; with no evidence, omit it.
-6. **Knowledge you used.** Report recalled Knowledge that proved still valid as applied, and Knowledge that turned out wrong as contradicted. Reports count as evidence, so do not report Knowledge you did not actually use.
+6. **Knowledge you used.** Report recalled Knowledge that proved valid as applied, and Knowledge that was wrong as contradicted. Reports are evidence, so do not report Knowledge you did not actually use. A use settles no contradiction.
 7. **Links and diagrams.** Pass the Session this one continues as the parent link. For cross-module flows, state machines, architecture, or multi-step processes, attach a diagram without being asked (diagrams guide says when to skip).
 8. **Read the receipt.** Codes, counts and ids only; the `work_finalize_session` table maps each code to its tool. Act in the same turn, from evidence, never just to clear a code.
 

@@ -55,6 +55,7 @@ test("shows both sides of every record, and imports what the page shows", async 
   await expect(dialog.getByRole("paragraph")).toHaveText([
     tt("projects.recordsWillBeAddedAnd", { additions: 0, updates: 0, keptLocal: 0, skipped: 0, conflicts: 0 }),
     willTake,
+    tt("importDifferences.onlyInBackup"),
   ]);
   await dialog.getByRole("button", { name: tt("projects.import"), exact: true }).click();
   await expect(page.getByTestId("import-differences-result")).toHaveText(

@@ -20,9 +20,11 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
 import {
+  attentionGroupReasonKey,
   attentionGroupRoute,
   attentionReasonKey,
   attentionKindKeys,
+  attentionTitle,
   isWaitingForAgent,
   outstandingSince,
   outstandingTitle,
@@ -155,7 +157,7 @@ function groupSub(group: AttentionItemGroup): string {
   return [
     project,
     // Decisions wait for one reason, which the title gives; the other kinds have a row for each reason.
-    group.kind === "decision" ? "" : t(attentionReasonKey(group, group.reason), { count: group.count }),
+    group.kind === "decision" ? "" : t(attentionGroupReasonKey(group), { count: group.count }),
     t("attention.groupLatest", { when: formatDayTime(group.updatedAt) }),
     waiting === undefined
       ? ""
@@ -185,7 +187,7 @@ function projectName(item: AttentionItem): string {
 
 function itemTitle(item: AttentionItem, only?: OutstandingItem): string {
   if (item.kind === "outstanding") return outstandingTitle(item, only);
-  return item.title || t(attentionKindKeys[item.kind]);
+  return attentionTitle(item);
 }
 
 function itemSub(item: AttentionItem, only?: OutstandingItem): string {

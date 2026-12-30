@@ -705,7 +705,7 @@ describe("work_link_sessions", () => {
         duplicate: false,
         sessionId: WIDE_ID,
         relation: "continued_by",
-        links: { items: { length: 9_999_999 }, completeness: { state: "partial" } },
+        links: { items: [], completeness: { state: "partial" }, total: 9_999_999 },
       } as any,
       AROUND,
     );
@@ -714,7 +714,6 @@ describe("work_link_sessions", () => {
       duplicate: false,
       relation: "continued_by",
       links: 9_999_999,
-      linksPartial: true,
       server: SERVER,
     });
   });
@@ -767,15 +766,18 @@ describe("work_link_sessions", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("a Session with more links than one page says so", async () => {
+  it("counts every link of the Session: within one page, exactly one page, one more, and many pages", async () => {
     const world = await opened();
-    const ids = Array.from({ length: 103 }, (_, index) => world.seedSession(`many-${index}`).id);
-    for (const id of ids.slice(2)) {
-      world.store.linkSessions({ sessionId: ids[0]!, relatedSessionId: id, relation: "related", linked: true });
+    const [one, ...others] = Array.from({ length: 104 }, (_, index) => world.seedSession(`many-${index}`).id);
+    const counted: number[] = [];
+    for (const relatedSessionId of others) {
+      const receipt = await call(world, "work_link_sessions", { sessionId: one, relatedSessionId });
+      expect(Object.keys(receipt)).not.toContain("linksPartial");
+      counted.push(receipt.links);
     }
-    const receipt = await call(world, "work_link_sessions", { sessionId: ids[0], relatedSessionId: ids[1] });
-    expect(receipt.linksPartial).toBe(true);
-    expect(receipt.links).toBe(world.store.getSessionDetail(ids[0]!)!.links.items.length);
+    expect(counted).toEqual(others.map((_, index) => index + 1));
+    // A page of the Session's links ends within the counts above.
+    expect(world.store.getSessionDetail(one!)!.links.items).toHaveLength(50);
   });
 
   it("each refusal has its own shape, and names why the link was refused", async () => {

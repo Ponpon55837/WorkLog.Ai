@@ -30,24 +30,20 @@ describe("a report written by work, as Markdown", () => {
     return { request, summary, presentation: presentationOf({ works }) };
   }
 
-  it("leaves every source id out of the copy for another person and names them in the list form", () => {
+  it("leaves every source id and the version's out, and says how often the layout was adjusted", () => {
     const created = world();
     const a = created.add("A", 8, "failed"),
       b = created.add("B", 9, "passed");
     const { summary, presentation } = weekOf(created, [[a]]);
     summary.decisions = created.blocks([a]);
     summary.risks = created.blocks([b]);
-    const counted = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    const counted = reportPresentationMarkdown(summary, presentation, "zh-TW");
     expect(counted).not.toContain(a);
     expect(counted).not.toContain(b);
     expect(counted).not.toContain("report-1");
     expect(counted).toContain("根據 2 筆工作記錄 · 狀態以");
     expect(counted).not.toContain("版面調整");
-    const listed = reportPresentationMarkdown(summary, { ...presentation, revision: 2 }, "zh-TW", "list");
-    expect(listed).toContain(`來源 Sessions: ${a}`);
-    expect(listed).toContain("報告版本: report-1");
-    expect(listed).toContain(b);
-    expect(listed).toContain("版面調整第 2 次");
+    expect(reportPresentationMarkdown(summary, { ...presentation, revision: 2 }, "zh-TW")).toContain("版面調整第 2 次");
   });
 
   it("says in words that an earlier record did not pass, in both languages", () => {
@@ -61,10 +57,10 @@ describe("a report written by work, as Markdown", () => {
       [a, b],
       [c, d, e],
     ]);
-    const zh = reportPresentationMarkdown(one.summary, one.presentation, "zh-TW", "count");
+    const zh = reportPresentationMarkdown(one.summary, one.presentation, "zh-TW");
     expect(zh).toContain("最後一次通過（有沒驗到的），但之前有 1 筆沒通過，沒看到後來怎麼處理");
     expect(zh).toContain("最後一次通過，但之前有 2 筆沒通過，沒看到後來怎麼處理");
-    const en = reportPresentationMarkdown(one.summary, one.presentation, "en-US", "count");
+    const en = reportPresentationMarkdown(one.summary, one.presentation, "en-US");
     expect(en).toContain(
       "The last run passed with gaps, but 1 earlier record did not pass and nothing later picks it up",
     );
@@ -77,10 +73,10 @@ describe("a report written by work, as Markdown", () => {
       b = created.add("B", 8, "partial"),
       c = created.add("C", 9, "passed", { continues: b });
     const { summary, presentation } = weekOf(created, [[a], [b, c]]);
-    const zh = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    const zh = reportPresentationMarkdown(summary, presentation, "zh-TW");
     expect(zh).toContain("最後一次驗證沒通過");
     expect(zh).toContain("較早的紀錄寫過沒驗到、之後沒再提：Phone not tried");
-    const en = reportPresentationMarkdown(summary, presentation, "en-US", "count");
+    const en = reportPresentationMarkdown(summary, presentation, "en-US");
     expect(en).toContain("The last check did not pass");
     expect(en).toContain("An earlier record left this unchecked and nothing later mentions it: Phone not tried");
   });
@@ -90,7 +86,7 @@ describe("a report written by work, as Markdown", () => {
     const a = created.add("A", 8, "passed"),
       b = created.add("B", 9, "failed");
     const { summary, presentation } = weekOf(created, [[a], [b]]);
-    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW");
     expect(markdown.match(/最後停在/g)).toHaveLength(1);
     expect(markdown.indexOf("最後停在")).toBeGreaterThan(markdown.indexOf("## Work 1"));
     expect(markdown).toContain("`works-branch`、`src/a.ts`、`src/b.ts`、`src/c.ts` 等 4 個檔案");
@@ -100,7 +96,7 @@ describe("a report written by work, as Markdown", () => {
     const created = world();
     const a = created.add("A", 8, "not_run", { items: ["Try it"] });
     const { summary, presentation } = weekOf(created, [[a]]);
-    expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain("還沒接完，沒有驗證");
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW")).toContain("還沒接完，沒有驗證");
   });
 
   it("keeps the table whole for a title with a line break or a pipe (F13)", () => {
@@ -108,9 +104,7 @@ describe("a report written by work, as Markdown", () => {
     const a = created.add("A", 8, "passed");
     const { summary, presentation } = weekOf(created, [[a]]);
     summary.highlights = [{ ...summary.highlights[0]!, title: "第一行\n第二行 | x" }];
-    expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain(
-      "| 第一行 第二行 \\| x | 完成 |",
-    );
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW")).toContain("| 第一行 第二行 \\| x | 完成 |");
   });
 
   it("keeps what the agent named first on the top, and lists a single extra one instead of counting it (F17)", () => {
@@ -120,13 +114,13 @@ describe("a report written by work, as Markdown", () => {
       created,
       ids.map((id) => [id]),
     );
-    const top = rows(reportPresentationMarkdown(five.summary, five.presentation, "zh-TW", "count"));
+    const top = rows(reportPresentationMarkdown(five.summary, five.presentation, "zh-TW"));
     expect(top.map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2"]);
     const four = weekOf(
       created,
       ids.slice(0, 4).map((id) => [id]),
     );
-    const markdown = reportPresentationMarkdown(four.summary, four.presentation, "zh-TW", "count");
+    const markdown = reportPresentationMarkdown(four.summary, four.presentation, "zh-TW");
     expect(rows(markdown)).toHaveLength(4);
     expect(markdown).not.toContain("另有 1 件");
   });
@@ -136,7 +130,7 @@ describe("a report written by work, as Markdown", () => {
     const a = created.add("A", 8, "passed");
     const { summary, presentation } = weekOf(created, [[a]]);
     summary.range = { from: "2026-09-08", to: "2026-09-08" };
-    expect(rows(reportPresentationMarkdown(summary, presentation, "zh-TW", "count"))).toEqual([]);
+    expect(rows(reportPresentationMarkdown(summary, presentation, "zh-TW"))).toEqual([]);
   });
 
   it("keeps the order the agent wrote, unfinished or not, and says what came after the report", () => {
@@ -150,13 +144,13 @@ describe("a report written by work, as Markdown", () => {
     const ids = [[done], [older], [newer], [followed]];
     const summary = summaryOf(created.blocks(...ids), ids.flat());
     const presentation = presentationOf({ works: created.read(request, ids) });
-    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW");
     expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2", "Work 3"]);
     expect(markdown).toContain("當時：驗證失敗 → 之後「Follow up」：完成");
     expect(markdown).toContain("**報告之後才發生的**\n\n- Follow up（通過）");
     created.store.updateSessionVerification(after, { status: "failed" });
     const changed = presentationOf({ works: created.read(request, ids) });
-    expect(reportPresentationMarkdown(summary, changed, "zh-TW", "count")).toContain("- Follow up（驗證失敗）");
+    expect(reportPresentationMarkdown(summary, changed, "zh-TW")).toContain("- Follow up（驗證失敗）");
   });
 
   it("keeps results first where a work still being planned is written last, on the top and below", () => {
@@ -167,7 +161,7 @@ describe("a report written by work, as Markdown", () => {
       created,
       [...ids, planned].map((id) => [id]),
     );
-    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW");
     // Three finished and the unfinished one, each where the agent put it.
     expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2", "Work 5"]);
     expect(markdown.indexOf("## Work 5")).toBeGreaterThan(markdown.indexOf("## Work 4"));
@@ -181,9 +175,7 @@ describe("a report written by work, as Markdown", () => {
     created.store.updateSessionVerification(b, { status: "failed" });
     const summary = summaryOf(created.blocks([a]), [a]);
     const presentation = presentationOf({ works: created.read(request, [[a]]) });
-    expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain(
-      "- B（驗證失敗、報告後改過）",
-    );
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW")).toContain("- B（驗證失敗、報告後改過）");
   });
 
   it("groups the works of a long period by project", () => {
@@ -192,7 +184,7 @@ describe("a report written by work, as Markdown", () => {
       b = created.add("B", 9, "passed", { project: 1 });
     const { summary, presentation } = weekOf(created, [[a], [b]]);
     summary.range = { from: "2026-07-01", to: "2026-09-13" };
-    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW");
     expect(markdown).toContain("## Fictional 0\n\n### Work 0 · 完成");
     expect(markdown).toContain("## Fictional 1\n\n### Work 1 · 完成");
   });
@@ -205,7 +197,6 @@ describe("what the Markdown says at its edges", () => {
     changes: {
       summary?: Partial<ReportSummary>;
       meter?: number;
-      form?: "count" | "list";
       request?: ReturnType<ReturnType<typeof world>["ask"]>;
       works?: (works: ReturnType<ReturnType<typeof world>["read"]>) => void;
     } = {},
@@ -214,7 +205,7 @@ describe("what the Markdown says at its edges", () => {
     const works = created.read(request, ids, changes.meter);
     changes.works?.(works);
     const summary = summaryOf(created.blocks(...ids), ids.flat(), changes.summary);
-    return reportPresentationMarkdown(summary, presentationOf({ works }), "zh-TW", changes.form ?? "count");
+    return reportPresentationMarkdown(summary, presentationOf({ works }), "zh-TW");
   };
 
   it("says a work's later links were not all read", () => {
@@ -251,15 +242,13 @@ describe("what the Markdown says at its edges", () => {
     );
   });
 
-  it("names an other source by id only in the form that names sources, and counts the unreadable ones", () => {
+  it("names an other source by its title only, and counts the unreadable ones", () => {
     const created = world();
-    const a = created.add("A", 8, "passed"),
-      b = created.add("B", 9, "passed"),
-      hidden = created.add("Hidden", 9, "passed", { project: 1 });
+    const a = created.add("A", 8, "passed");
+    created.add("B", 9, "passed");
+    const hidden = created.add("Hidden", 9, "passed", { project: 1 });
     const request = created.ask();
     created.store.updateProject(created.projects[1]!.id, { status: "paused" });
-    const listed = markdownOf(created, [[a]], { request, form: "list" });
-    expect(listed).toContain(`- B（Fictional 0、通過） ${b}`);
     const counted = markdownOf(created, [[a]], { request });
     expect(counted).toContain("- B（Fictional 0、通過）\n");
     expect(counted).toContain("- 另有 1 筆不在這台電腦，或專案目前不在追蹤中。");
@@ -279,7 +268,7 @@ describe("what the Markdown says at its edges", () => {
     const summary = summaryOf(created.blocks(...ids.map((id) => [id])), ids, {
       decisions: [{ title: "Decided late", detail: "Because.", sourceSessionIds: [ids[13]!] }],
     });
-    const markdown = reportPresentationMarkdown(summary, presentationOf({ works }), "zh-TW", "count");
+    const markdown = reportPresentationMarkdown(summary, presentationOf({ works }), "zh-TW");
     expect(markdown).not.toContain("## Work 12 ·");
     expect(markdown).toContain("- Work 12 · 完成\n- Work 13 · 還沒接完（1 項待辦沒關）");
     expect(markdown).toContain("## 跨工作的決定\n\n- Decided late：Because.");
@@ -307,11 +296,10 @@ describe("an exported report written by work", () => {
         summaryId: saved.summary.id,
         revision: 0,
         locale,
-        sources: "count",
       }).content;
   };
 
-  it("names every source of the request, with what became of each, and no internal id at all without them", () => {
+  it("counts every source of the request, with what became of them, and holds no internal id", () => {
     const created = world();
     const a = created.add("A", 8, "passed"),
       unused = created.add("Unused", 9, "passed"),
@@ -332,23 +320,18 @@ describe("an exported report written by work", () => {
     });
     if (saved.outcome !== "report_summary_saved") throw new Error(saved.outcome);
     created.store.setSessionVoid({ sessionId: gone, voided: true, reason: "Fictional" });
-    const copy = (sources: "count" | "list") =>
-      created.store.exportReportPresentation({
-        summaryId: saved.summary.id,
-        revision: 0,
-        locale: "zh-TW",
-        sources,
-      });
-    const listed = copy("list").content;
-    expect(listed).toContain(`- ${unused}`);
-    expect(listed).toContain(`- ${gone} — 已作廢`);
-    const counted = copy("count");
+    const counted = created.store.exportReportPresentation({
+      summaryId: saved.summary.id,
+      revision: 0,
+      locale: "zh-TW",
+    });
     expect(counted.filename).toBe("report-2026-09-07-2026-09-13-r0.md");
     for (const id of [a, unused, gone, saved.summary.id, request.id]) {
       expect(counted.content).not.toContain(id);
       expect(counted.filename).not.toContain(id);
     }
     expect(counted.content).toContain("根據 3 筆工作記錄");
+    expect(counted.content).toContain("已作廢 1");
   });
 
   it("names what is in progress in the period and that no work leads to, and counts the rest", () => {
@@ -375,9 +358,9 @@ describe("a report of the old layout, as Markdown", () => {
   const voided = presentationOf({ sources: [{ sessionId: "S1", reason: "voided" }] });
   const block = (...sourceSessionIds: string[]) => ({ title: "x", detail: "y", sourceSessionIds });
 
-  it("counts the changed sources where the ids are left out, and keeps why (F8)", () => {
+  it("counts the changed sources, and keeps why (F8)", () => {
     const summary = old([block("S1")], ["S1"]);
-    const counted = reportPresentationMarkdown(summary, voided, "zh-TW", "count");
+    const counted = reportPresentationMarkdown(summary, voided, "zh-TW");
     expect(counted).not.toContain("S1");
     expect(counted).not.toContain("見來源清單");
     expect(counted).toContain("有來源在報告開始後有過變動、已作廢或無法確認：已作廢 1");
@@ -400,7 +383,7 @@ describe("what came after the report, counted once over all the works", () => {
   ) => {
     const works = created.read(request, ids);
     const presentation = presentationOf({ works, ...changes });
-    return reportPresentationMarkdown(summaryOf(created.blocks(...ids), ids.flat()), presentation, "zh-TW", "count");
+    return reportPresentationMarkdown(summaryOf(created.blocks(...ids), ids.flat()), presentation, "zh-TW");
   };
   /** `count` records, each continuing the one before, the first continuing `from`. */
   const chain = (created: ReturnType<typeof world>, from: string, count: number, day: number, name: string) => {

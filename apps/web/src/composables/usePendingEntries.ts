@@ -17,7 +17,12 @@ export type PendingEntry =
   | { key: string; kind: "candidate"; candidate: KnowledgeCandidate }
   | { key: string; kind: "reviewed"; record: AgentReviewedKnowledge };
 
-export type PendingSection = { id: "decisions" | "stale" | "candidates" | "knowledge"; entries: PendingEntry[] };
+export type PendingSection = {
+  id: "decisions" | "stale" | "candidates" | "knowledge";
+  entries: PendingEntry[];
+  /** Its list was read, or could not be. */
+  answered: boolean;
+};
 
 /** The two rows under the list that open a request to the Agent beside it. */
 export const ASK_REVIEW_KEY = "ask-review";
@@ -47,31 +52,24 @@ export function usePendingEntries() {
   } = storeToRefs(useAgentReviewStore());
 
   const agentView = computed(() => filter.value === "agent");
-  /** Every group has answered, so the first row of the list is the one it will stay. */
-  const settled = computed(() => {
-    const decided = decisionsLoaded.value || Boolean(decisionsError.value);
-    if (agentView.value) {
-      return (
-        decided &&
-        (reviewedCandidatesLoaded.value || Boolean(reviewedCandidatesError.value)) &&
-        (reviewedKnowledgeLoaded.value || Boolean(reviewedKnowledgeError.value))
-      );
-    }
-    return decided && (candidatesLoaded.value || Boolean(candidatesError.value)) && staleKnowledgeSettled.value;
-  });
   const sections = computed<PendingSection[]>(() => {
     const decisionSection: PendingSection = {
       id: "decisions",
+      answered: decisionsLoaded.value || Boolean(decisionsError.value),
       entries: decisions.value.map((decision) => ({ key: decisionKey(decision.id), kind: "decision", decision })),
     };
     const listed = agentView.value ? reviewedCandidates.value : candidates.value;
     const candidateSection: PendingSection = {
       id: "candidates",
+      answered: agentView.value
+        ? reviewedCandidatesLoaded.value || Boolean(reviewedCandidatesError.value)
+        : candidatesLoaded.value || Boolean(candidatesError.value),
       entries: listed.map((candidate) => ({ key: `candidate:${candidate.id}`, kind: "candidate", candidate })),
     };
     const other: PendingSection = agentView.value
       ? {
           id: "knowledge",
+          answered: reviewedKnowledgeLoaded.value || Boolean(reviewedKnowledgeError.value),
           entries: reviewedKnowledge.value.map((record) => ({
             key: `reviewed:${record.requestId}:${record.knowledge.id}`,
             kind: "reviewed",
@@ -80,9 +78,17 @@ export function usePendingEntries() {
         }
       : {
           id: "stale",
+          answered: staleKnowledgeSettled.value,
           entries: staleKnowledge.value.map((item) => ({ key: staleKey(item.id), kind: "stale", item })),
         };
     return [decisionSection, other, candidateSection];
+  });
+  /** Every group has answered, so the first row of the list is the one it will stay. */
+  const settled = computed(() => sections.value.every((section) => section.answered));
+  /** The groups with none still to come above them: what is drawn stays where it is when the next one answers. */
+  const placedSections = computed(() => {
+    const waiting = sections.value.findIndex((section) => !section.answered);
+    return waiting === -1 ? sections.value : sections.value.slice(0, waiting);
   });
   const entries = computed(() => sections.value.flatMap((section) => section.entries));
   const keys = computed(() => {
@@ -100,5 +106,5 @@ export function usePendingEntries() {
     return id === "candidates" ? t("knowledge.pendingCandidatesGroup") : t("knowledge.pendingStaleGroup");
   }
 
-  return { agentView, settled, sections, entries, keys, heading };
+  return { agentView, settled, placedSections, entries, keys, heading };
 }

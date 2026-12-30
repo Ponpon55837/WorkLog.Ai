@@ -7,7 +7,9 @@ import {
   type KnowledgeRecord,
   type OutstandingItem,
 } from "@work-intelligence/core";
+import { knowledgePageTitle } from "./knowledge-page-words";
 import { knowledgeRoute } from "./knowledge-route";
+import { sourceStateNote } from "./knowledge-trust";
 import { calendarDaysSince, formatPointerDay } from "./format";
 import { t, type MessageKey } from "../i18n";
 
@@ -34,13 +36,30 @@ const attentionReasonKeys = {
 } as const satisfies Record<AttentionItem["reason"], MessageKey>;
 
 /** Why a pointer is listed. A decision waits for a person, which the shared "pending" wording does not say. */
-export function attentionReasonKey(item: Pick<AttentionItem, "kind">, reason: AttentionItem["reason"]): MessageKey {
+export function attentionReasonKey(
+  item: Pick<AttentionItem, "kind" | "sourceVoided">,
+  reason: AttentionItem["reason"],
+): MessageKey {
+  if (item.sourceVoided) return "attention.reasons.knowledgeSourceVoided";
   if (item.kind === "knowledge" && reason === "review") return "attention.reasons.knowledgeReview";
   if (item.kind === "knowledge" && reason === "stale") return "attention.reasons.knowledgeStale";
   if (item.kind === "knowledge_page" && reason === "review") return "attention.reasons.pageReview";
   return item.kind === "decision" && reason === "pending"
     ? "attention.reasons.decisionPending"
     : attentionReasonKeys[reason];
+}
+
+/** What a pointer other than a project's open items is called. */
+export function attentionTitle(item: Pick<AttentionItem, "kind" | "title">): string {
+  const title = item.kind === "knowledge_page" ? knowledgePageTitle(item.title) : item.title;
+  return title || t(attentionKindKeys[item.kind]);
+}
+
+/** Why the members of a group wait: Knowledge under review can wait for either of two reasons. */
+export function attentionGroupReasonKey({ kind, reason }: AttentionItemGroup): MessageKey {
+  return kind === "knowledge" && reason === "review"
+    ? "attention.reasons.knowledgeReviewGroup"
+    : attentionReasonKey({ kind }, reason);
 }
 
 /** What a project's open items are called: the one thing left, or how many there are. */
@@ -60,10 +79,18 @@ export function outstandingSince(
 }
 
 /** Why a piece of knowledge is in doubt, naming the files where the record says which; no closing period. */
-export function knowledgeDoubt(knowledge: Pick<KnowledgeRecord, "review" | "possiblyStale">): string {
+export function knowledgeDoubt(knowledge: Pick<KnowledgeRecord, "review" | "possiblyStale" | "sourceState">): string {
   const sentences: string[] = [];
-  if (knowledge.review)
-    sentences.push(t("attention.detail.staleReported", { when: formatPointerDay(knowledge.review.at) }));
+  if (knowledge.review) {
+    const unsupported = knowledge.review.reason === "source_voided";
+    sentences.push(
+      t(unsupported ? "attention.detail.staleSourceVoided" : "attention.detail.staleReported", {
+        when: formatPointerDay(knowledge.review.at),
+      }),
+    );
+  }
+  const source = sourceStateNote(knowledge);
+  if (source) sentences.push(source);
   const stale = knowledge.possiblyStale;
   if (stale) {
     const { sessionCount = 1 } = stale;

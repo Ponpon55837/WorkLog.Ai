@@ -48,7 +48,7 @@ export function reviewed(world: World, verdict: Judged) {
 export function confirmedByReview(world: World) {
   const knowledgeId = recorded(world, "doubted");
   session(world, "doubter", 2, { contradictedKnowledgeIds: [knowledgeId] });
-  // As the app's sweep leaves them: a verdict on a rule is refused while they have never been built.
+  // A verdict on Knowledge waits for the first build of the index later work is read from.
   buildProjections(world.store);
   const { requestId, sent } = reviewed(world, { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm" });
   const listed = expectOutcome(
@@ -131,8 +131,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
   },
   {
     name: "overturn a rule an Agent confirmed",
-    // Its answer says how far the rule is trusted now, which a catch-up after the commit reads.
-    worksAfterCommit: true,
+    writesAfterCommit: true,
     prepare: (world) => {
       const { knowledgeId, requestId, revision } = confirmedByReview(world);
       const input = {

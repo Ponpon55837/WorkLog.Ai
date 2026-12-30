@@ -4,6 +4,7 @@ import { createPinia } from "pinia";
 import { PiniaColada } from "@pinia/colada";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatRelative } from "../../../apps/web/src/utils/format.js";
 import type { KnowledgeRecord, PendingReason } from "../../../packages/core/src/index.js";
 import type { SelectOption } from "../../../apps/web/src/components/ui/types.js";
 import KnowledgeReader from "../../../apps/web/src/components/domain/KnowledgeReader.vue";
@@ -229,6 +230,24 @@ describe("KnowledgeReader content", () => {
   it("asks for a decision only on a record that is doubted", async () => {
     expect(await render({ item: item({ possiblyStale }) })).toContain(t("knowledge.updateContent"));
     expect(await render({ item: item() })).not.toContain(t("knowledge.updateContent"));
+  });
+
+  it("says why a record of a voided or failed source waits, or only that it is so", async () => {
+    const at = "2030-01-03T00:00:00.000Z";
+    const mark = 'data-testid="knowledge-source-state"';
+    const waiting = await render({ item: item({ sourceState: "voided", review: { reason: "source_voided", at } }) });
+    expect(waiting).toContain(t("knowledge.sourceSessionVoided", { value: formatRelative(at) }));
+    expect(waiting).toContain(t("knowledge.updateContent"));
+    expect(waiting).not.toContain(mark);
+
+    const both = await render({ item: item({ sourceState: "voided", review: { reason: "contradicted", at } }) });
+    expect(both).toContain(t("knowledge.aSessionReportedThatThis", { value: formatRelative(at) }));
+    expect(both).toContain(t("knowledge.sourceIsVoided"));
+
+    const failed = await render({ item: item({ sourceState: "verification_failed" }) });
+    expect(failed).toContain(t("knowledge.sourceVerificationFailed"));
+    expect(failed).not.toContain(t("knowledge.updateContent"));
+    expect(await render({ item: item() })).not.toContain(mark);
   });
 
   it("names its place in the list only when the list holds it", async () => {

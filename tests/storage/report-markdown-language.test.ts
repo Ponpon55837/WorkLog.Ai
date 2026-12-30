@@ -134,9 +134,13 @@ describe("the basic report's Markdown follows the language", () => {
       - **Verification 失敗** — 1 個 Session 回報 failed，請回到來源工作檢查驗證事件。（來源 Session：1）
       - **Verification 部分驗證** — 1 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。（來源 Session：1）
       - **Handoff snapshot 未保存** — 3 個 Session 沒有可追溯的 raw handoff snapshot。（來源 Session：3）
-      - **變更檔案 metadata 未提供** — 1 個 Session 沒有 changed files metadata；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。（來源 Session：1）
+      - **沒有記錄變更的檔案** — 1 個 Session 沒有記錄變更的檔案；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。（來源 Session：1）
 
-      ## 決策與 Closing
+      ## 決策
+
+      這段期間沒有決策。
+
+      ## 工作結語與備註
 
       - **Agent 提供了 verification 狀態。** — Gamma（2030-01-10T12:51:00.000Z）
       - **來源證據** — Gamma（2030-01-10T12:50:00.000Z）
@@ -177,16 +181,16 @@ describe("the basic report's Markdown follows the language", () => {
 
       - **Handoff snapshot** — Closing handoff 已保存為 raw snapshot。（Alpha · captured handoff）
       - **Verification Passed** — Agent 提供了 verification 狀態。 未驗證範圍 1 項。（Alpha）
-      - **Changed files metadata** — 記錄 1 個檔案變更；不等同 Git commit。（Alpha · src/a.ts）
+      - **變更的檔案** — 記錄 1 個檔案變更；不等同 Git commit。（Alpha · src/a.ts）
       - **Verification Failed** — 記錄 9 個檔案變更（期間摘要）
-      - **Changed files metadata** — 記錄 1 個檔案變更；不等同 Git commit。（期間摘要 · src/a.ts）
-      - **note event** — 來源證據（Gamma · ID）
+      - **變更的檔案** — 記錄 1 個檔案變更；不等同 Git commit。（期間摘要 · src/a.ts）
+      - **note event** — 來源證據（Gamma）
       - **Verification 未執行** — Agent 提供了 verification 狀態。（Delta）
-      - **Changed files metadata** — 記錄 2 個檔案變更；不等同 Git commit。（Delta · src/a.ts, src/b.ts）
+      - **變更的檔案** — 記錄 2 個檔案變更；不等同 Git commit。（Delta · src/a.ts, src/b.ts）
 
       ---
 
-      來源 Session IDs：S1, S2, S3, S4
+      根據 4 筆工作記錄
       "
     `);
   });
@@ -208,7 +212,7 @@ describe("the basic report's Markdown follows the language", () => {
       "- **note event** — 來源證據",
       "- **Agent 提供了 verification 狀態。** — Gamma",
       "(started 2030-01-02T09:00:00.000Z, completed 2030-01-10T15:00:00.000Z, updated ",
-      "Source Session IDs: ",
+      "Based on 4 work records",
     ]) {
       expect(content).toContain(expected);
     }
@@ -236,8 +240,8 @@ describe("the basic report's Markdown follows the language", () => {
   });
 
   it.each<[Language, string]>([
-    ["zh-TW", "來源 Session IDs：無"],
-    ["en-US", "Source Session IDs: none"],
+    ["zh-TW", "根據 0 筆工作記錄"],
+    ["en-US", "Based on 0 work records"],
   ])("says in %s when a report has no source Session", (language, expected) => {
     const report: WorkReport = { ...download(setup(), "zh-TW").report, sourceSessionIds: [] };
     expect(new ReportBuilder().toMarkdown(report, [], language)).toContain(expected);

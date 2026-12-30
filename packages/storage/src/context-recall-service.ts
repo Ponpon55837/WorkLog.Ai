@@ -89,7 +89,7 @@ import { newestTested } from "./query/session-order.js";
 import { agentContext } from "./context-agent-form.js";
 import { listedItemIds, openItemsShownUnder, PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
-import { staleFlags, type StaleFlags } from "./stale-flags.js";
+import { isFlagged, staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
 import type { KnowledgePageText } from "./knowledge-context-pages.js";
 import { limitKnowledgePageReviewSections, type KnowledgePageDigests } from "./knowledge-page-digest.js";
@@ -160,25 +160,17 @@ export type ContextFocus = { task?: string; paths?: string[]; linkedSessionIds?:
 
 type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: "backfill_preview" }>["totals"];
 
-interface OmittedItem {
+interface OmittedItem extends StaleFlags {
   id: string;
   reason: string;
-  possiblyStale?: boolean;
-  staleReason?: StaleFlags["staleReason"];
-  forked?: true;
-  needsReview?: boolean;
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
 }
 
-interface PathKnowledge {
+interface PathKnowledge extends StaleFlags {
   id: string;
   title: string;
   path: string;
   rank: number;
-  possiblyStale?: boolean;
-  staleReason?: StaleFlags["staleReason"];
-  forked?: true;
-  needsReview?: boolean;
 }
 
 interface ContextRecallStoreReader {
@@ -398,15 +390,11 @@ const matchedPagesByDigests = new WeakMap<RelevantKnowledgePageDigest[], Readonl
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
 /** The pending items of each relevant Session, by Session id. */
 const pendingByRelevant = new WeakMap<RelevantContext, Map<string, OutstandingItem[]>>();
-interface InferredKnowledge {
+interface InferredKnowledge extends StaleFlags {
   id: string;
   title: string;
   path: string;
   sourceSessionIds: string[];
-  possiblyStale?: boolean;
-  staleReason?: StaleFlags["staleReason"];
-  forked?: true;
-  needsReview?: boolean;
 }
 
 interface InferredMatches {
@@ -497,7 +485,7 @@ function demotePathEntry(omission: ContextOmission, id: string): void {
   delete entry.title;
   delete entry.path;
   pathEntryRanks.get(omission)?.delete(id);
-  if (!entry.possiblyStale && !entry.forked && !entry.needsReview) {
+  if (!isFlagged(entry)) {
     omission.entries = omission.entries!.filter((candidate) => candidate !== entry);
     if (omission.entries.length === 0) delete omission.entries;
     const ids = (omission.ids ??= []);
@@ -529,8 +517,7 @@ function addPathEntry(omission: ContextOmission, item: OmittedItem): boolean {
   }
   entry.title = title;
   entry.path = path;
-  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
-  if (item.needsReview) entry.needsReview = true;
+  Object.assign(entry, staleFlags(item));
   ranks.set(item.id, rank);
   entries.sort((left, right) => {
     const leftRank = rankOf(left.id);
@@ -551,8 +538,7 @@ function addFlaggedEntry(omission: ContextOmission, item: OmittedItem): void {
     entry = { id: item.id };
     entries.push(entry);
   }
-  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
-  if (item.needsReview) entry.needsReview = true;
+  Object.assign(entry, staleFlags(item));
   omission.ids = omission.ids?.filter((id) => id !== item.id);
   if (omission.ids?.length === 0) delete omission.ids;
 }
@@ -578,7 +564,7 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   const reasons = (omission.reasons ??= []);
   if (!reasons.includes(item.reason)) reasons.push(item.reason);
   if (item.pathKnowledge && addPathEntry(omission, item)) return;
-  if (item.possiblyStale || item.forked || item.needsReview) {
+  if (isFlagged(item)) {
     addFlaggedEntry(omission, item);
     return;
   }
@@ -851,7 +837,6 @@ export class ContextRecallService {
       return {
         ...hit,
         ...staleFlags(knowledge ?? {}),
-        ...(knowledge?.review ? { needsReview: true } : {}),
         ...(knowledge?.evidence
           ? { evidence: { confirmed: knowledge.evidence.confirmed, contradicted: knowledge.evidence.contradicted } }
           : {}),
@@ -1052,7 +1037,6 @@ export class ContextRecallService {
           id: knowledge.id,
           reason: "已列於 relevant.knowledge",
           ...staleFlags(knowledge),
-          ...(knowledge.needsReview ? { needsReview: true } : {}),
         },
         "work_search_knowledge",
       );
@@ -1071,7 +1055,6 @@ export class ContextRecallService {
             id: item.id,
             reason: RANKED_BEYOND_REASON,
             ...staleFlags(item),
-            ...(item.needsReview ? { needsReview: true } : {}),
             pathKnowledge: { title: item.title, path: item.path, rank: item.rank },
           },
           DEFAULT_KNOWLEDGE_READ_WITH,
@@ -1206,7 +1189,6 @@ export class ContextRecallService {
             id: relevantKnowledge.id,
             reason: "預算限制：較低排名 Knowledge",
             ...staleFlags(relevantKnowledge),
-            ...(relevantKnowledge.needsReview ? { needsReview: true } : {}),
             ...pathKnowledgeItem(context, relevantKnowledge.id),
           },
           DEFAULT_KNOWLEDGE_READ_WITH,
@@ -1237,17 +1219,11 @@ export class ContextRecallService {
             id: recentKnowledge.id,
             reason: "預算限制：較低優先 Knowledge",
             ...staleFlags(recentKnowledge),
-            ...(recentKnowledge.needsReview ? { needsReview: true } : {}),
             ...pathKnowledge,
           },
           DEFAULT_KNOWLEDGE_READ_WITH,
         );
-        if (
-          !pathKnowledge.pathKnowledge &&
-          !recentKnowledge.possiblyStale &&
-          !recentKnowledge.forked &&
-          !recentKnowledge.needsReview
-        ) {
+        if (!pathKnowledge.pathKnowledge && !isFlagged(recentKnowledge)) {
           const budgetOmitted = budgetOmittedRecentByContext.get(context) ?? new Set<string>();
           budgetOmittedRecentByContext.set(context, budgetOmitted);
           budgetOmitted.add(recentKnowledge.id);
@@ -1533,7 +1509,6 @@ export class ContextRecallService {
           path: boundedPath(path),
           rank,
           ...staleFlags(hit),
-          ...(hit.needsReview ? { needsReview: true } : {}),
         },
       ];
     });
@@ -1547,7 +1522,6 @@ export class ContextRecallService {
           path: boundedPath(item.matchedPath),
           rank: knowledgeHits.length + index,
           ...staleFlags(record ?? {}),
-          ...(record?.review ? { needsReview: true } : {}),
         };
       });
     const pathKnowledge = [...pageEntries, ...extraEntries];
@@ -1685,7 +1659,6 @@ export class ContextRecallService {
             id: item.id,
             reason: "預算限制：較低優先 Knowledge",
             ...staleFlags(item),
-            ...(item.needsReview ? { needsReview: true } : {}),
             ...pathKnowledge,
           },
           DEFAULT_KNOWLEDGE_READ_WITH,
@@ -1784,7 +1757,6 @@ export class ContextRecallService {
         id,
         title: shortened(record.title),
         ...staleFlags(record),
-        ...(record.review ? { needsReview: true as const } : {}),
       }
     );
   }
@@ -1848,7 +1820,6 @@ export class ContextRecallService {
           path: boundedPath(item.matchedPath),
           sourceSessionIds: source?.sourceSessionIds ?? [],
           ...staleFlags(record),
-          ...(record.review ? { needsReview: true } : {}),
         },
       ];
     });
@@ -1967,7 +1938,6 @@ export class ContextRecallService {
           title: knowledge.title,
           includedBecause,
           ...staleFlags(knowledge),
-          ...(knowledge.review ? { needsReview: true } : {}),
         },
       ];
     });
@@ -2022,7 +1992,6 @@ export class ContextRecallService {
         title: item.title,
         includedBecause: { kind: "inferred_path", path: item.path, sourceSessionIds: item.sourceSessionIds },
         ...staleFlags(item),
-        ...(item.needsReview ? { needsReview: true } : {}),
       });
       inferredCount += 1;
     }

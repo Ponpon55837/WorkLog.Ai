@@ -75,11 +75,6 @@ async function rowOf(page: Page, name: string): Promise<Locator> {
   return detail;
 }
 
-/** A save keeps the dialog busy until the list is read again, and a busy dialog ignores Esc. */
-async function expectSaved(dialog: Locator): Promise<void> {
-  await expect(dialog.getByRole("button", { name: tt("common.close"), exact: true }).last()).toBeEnabled();
-}
-
 async function openGitSource(page: Page, name: string): Promise<{ button: Locator; dialog: Locator }> {
   const button = (await rowOf(page, name)).getByRole("button", { name: tt("projects.setGitSourceLabel", { name }) });
   await button.focus();
@@ -153,7 +148,6 @@ for (const width of [1280, 375]) {
 
     await dialog.getByRole("button", { name: tt("projects.gitClearFolder") }).click();
     await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitStateNone"));
-    await expectSaved(dialog);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(button).toBeFocused();
@@ -175,7 +169,6 @@ test("a checkout project follows worktrees from the keyboard", async ({ page }) 
   await expect(follow).toBeFocused();
   // "Not following" contains "following", so the status line above also passes before the save has finished.
   await expect(dialog.getByTestId("git-source-status")).not.toContainText(tt("projects.gitFollowOff"));
-  await expectSaved(dialog);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect((await rowOf(page, names.own)).getByTestId("project-git-source")).toContainText(
@@ -302,6 +295,34 @@ test("@cross-browser keys stay with the dialog while the folder picker is open",
   await expect(dialog).toBeHidden();
   await expect(button).toBeFocused();
   release();
+});
+
+test("a repository URL asked to close with Esc stays when the save fails and closes once it is saved", async ({
+  page,
+}) => {
+  const fail = await hold(page, "**/api/projects/*", (route) => route.abort());
+  await page.goto("/projects");
+  const button = (await rowOf(page, names.own)).getByRole("button", {
+    name: tt("projects.setRepositoryUrlLabel", { name: names.own }),
+  });
+  await button.click();
+  const dialog = page.getByRole("dialog", { name: tt("projects.repositoryUrl") });
+  await dialog.getByRole("textbox").fill("https://example.invalid/synthetic/own");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("button", { name: tt("common.cancel") })).toHaveAttribute("aria-busy", "true");
+  await expect(dialog).toBeVisible();
+
+  fail();
+  await expect(dialog.locator(".ui-flash")).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveValue("https://example.invalid/synthetic/own");
+
+  // The list is never read again, and the save still shows as done.
+  await page.unroute("**/api/projects/*");
+  await hold(page, "**/api/projects");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
 });
 
 test("@cross-browser a slow save cannot be closed and keeps Tab in the dialog", async ({ page }) => {

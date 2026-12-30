@@ -7,7 +7,7 @@ import {
 } from "../../packages/storage/bench/lib/answer-costs.mjs";
 import type { ScaleCase } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { countOf, feedbackFacts, type AnswerFacts } from "../../packages/storage/bench/lib/answer-facts.mjs";
-import { projectFacts, storeFacts } from "../../packages/storage/bench/lib/answers/lists.mjs";
+import { knowledgeSearchFacts, projectFacts, storeFacts } from "../../packages/storage/bench/lib/answers/lists.mjs";
 import { repositoryTolerance, workGrowth } from "../../packages/storage/bench/lib/work-gates.mjs";
 import type { ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import type { ReadBudgetFixture } from "./read-budget-fixture.js";
@@ -77,6 +77,9 @@ export const ANSWERS: Record<string, (fixture: ReadBudgetFixture, size: number) 
       },
     };
   },
+  "knowledge.search.compact": ({ store, projectId }, size) => ({
+    "knowledge.search.compact": knowledgeSearchFacts(store.databaseHandle, { projectId, word: "hive", limit: size }),
+  }),
   timeline: ({ store }) => ({
     [`${OWN}timeline`]: {
       sessions: countOf(

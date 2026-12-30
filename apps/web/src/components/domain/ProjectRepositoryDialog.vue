@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { isSafeRepositoryUrl, type ProjectRecord } from "@work-intelligence/core";
+import { useDialogSave } from "../../composables/useDialogSave";
 import { useProjectsStore } from "../../stores/projects";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -13,16 +14,11 @@ const props = defineProps<{ project: ProjectRecord | null }>();
 const emit = defineEmits<{ close: [] }>();
 
 const projectsStore = useProjectsStore();
+const { saving, closeWanted, error, close, save } = useDialogSave(() => emit("close"));
 
 const url = ref("");
-const saving = ref(false);
-const error = ref("");
 
-function close(): void {
-  if (!saving.value) emit("close");
-}
-
-async function save(): Promise<void> {
+async function submit(): Promise<void> {
   const project = props.project;
   if (!project) return;
   const value = url.value.trim();
@@ -30,11 +26,7 @@ async function save(): Promise<void> {
     error.value = t("projects.enterAUrlThatStarts");
     return;
   }
-  saving.value = true;
-  error.value = "";
-  const saved = await projectsStore.updateProjectRepository(project, value);
-  saving.value = false;
-  if (saved) emit("close");
+  await save(() => projectsStore.updateProjectRepository(project, value));
 }
 
 watch(
@@ -51,17 +43,16 @@ watch(
     :open="Boolean(project)"
     :title="t('projects.repositoryUrl')"
     :description="t('projects.whenASessionRecordsA', { value: project?.name ?? '' })"
-    :busy="saving"
     @close="close"
   >
-    <form id="project-repository-form" class="repository-form" @submit.prevent="save">
+    <form id="project-repository-form" class="repository-form" @submit.prevent="submit">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
       <UiField :label="t('projects.url')" :hint="t('projects.onlyHttpsIsAcceptedE')">
         <UiTextInput v-model="url" :maxlength="500" mono autofocus placeholder="https://github.com/owner/repo" />
       </UiField>
     </form>
     <template #footer>
-      <UiButton :disabled="saving" @click="close">{{ t("common.cancel") }}</UiButton>
+      <UiButton :loading="closeWanted" @click="close">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="project-repository-form" :loading="saving">{{
         t("common.save")
       }}</UiButton>

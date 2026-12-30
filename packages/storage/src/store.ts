@@ -72,6 +72,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  SessionDeletionImpactResult,
   SessionVoidImpactResult,
   SessionVoidedFilter,
   VerificationUpdateSource,
@@ -393,6 +394,7 @@ import { DATABASE_STOP } from "./database-error-text.js";
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
+import { firstPageTotal } from "./query/keyset.js";
 import { runAfterImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { finishOwedDeletion } from "./projector/maintenance.js";
@@ -427,7 +429,7 @@ import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService, SOURCED_SESSIONS, STORED_SESSIONS } from "./outstanding-cleanup-service.js";
-import { readSessionVoidImpact } from "./void-impact.js";
+import { readSessionDeletionImpact, readSessionVoidImpact } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
@@ -548,7 +550,7 @@ import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cac
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { SessionSources } from "./session-source.js";
 import { positionOf } from "./work-position.js";
-import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
+import { deleteReplacedEvents, HANDOFF_IMPORT_SOURCE, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -714,7 +716,7 @@ function handoffRequest(
       {
         type: "closing",
         summary: `Historical handoff imported from ${candidate.sourcePath}.`,
-        details: { source: "handoff-import", sourcePath: candidate.sourcePath },
+        details: { source: HANDOFF_IMPORT_SOURCE, sourcePath: candidate.sourcePath },
       },
     ],
   };
@@ -892,6 +894,7 @@ export class AgentStore {
   protected readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
   protected readonly sessions: SessionRepository;
+  protected readonly reportLists: ReportListReader;
   private readonly sessionRecords: SessionRecordService;
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
@@ -991,6 +994,7 @@ export class AgentStore {
     this.projectLocationService = new ProjectLocationService(this.db, this.projects);
     this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
+    this.reportLists = new ReportListReader(this.db, this.sessions);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at),
@@ -1034,6 +1038,7 @@ export class AgentStore {
       // Inside the report's read transaction.
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
       listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
+      listReportDecisions: (scope, limit) => this.reportLists.decisions(scope, limit),
     });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
@@ -2392,6 +2397,10 @@ export class AgentStore {
     );
   }
 
+  public getSessionDeletionImpact(sessionId: string): SessionDeletionImpactResult {
+    return readSessionDeletionImpact(this.db, sessionId);
+  }
+
   public setEvidenceVoid(input: SetEvidenceVoidInput): SetEvidenceVoidResult {
     return this.sessionRecords.setEvidenceVoid(input);
   }
@@ -3588,8 +3597,9 @@ export class AgentStore {
   }
 
   /**
-   * The Agent's Session list, by cursor only: display order, no total, `completeness.nextCursor` continues. A scoped read
-   * names its project once; with `budget`, each page is the longest prefix that fits the answer.
+   * The Agent's Session list, by cursor only: display order, the exact total beside the first page,
+   * `completeness.nextCursor` continues. A scoped read names its project once; with `budget`, each page is the longest
+   * prefix that fits the answer.
    */
   public listSessionsForAgent(
     input: AgentSessionListInput & {
@@ -3640,7 +3650,9 @@ export class AgentStore {
           }
         : {}),
     });
-    return result.outcome === "sessions" && project ? { ...result, project } : result;
+    if (result.outcome !== "sessions") return result;
+    const total = firstPageTotal(input.cursor, result, () => this.sessions.count(options, "capped"));
+    return { ...result, ...(project ? { project } : {}), ...total };
   }
 
   private prepareAgentSessionList(
@@ -4100,7 +4112,6 @@ export class AgentStore {
 /** The whole store, for the App and the CLI. */
 export class WorkIntelligenceStore extends AgentStore {
   private readonly projectDataTransfer = new ProjectDataTransferService(this.db, this.databasePath, this.backupOptions);
-  private readonly reportLists = new ReportListReader(this.db, this.sessions);
   private readonly reportPresentations = new ReportPresentationService(this.db, (id) =>
     this.reportSynthesis.getReportSummaryById(id),
   );
@@ -4193,7 +4204,6 @@ export class WorkIntelligenceStore extends AgentStore {
     summaryId: string;
     revision: number;
     locale: "zh-TW" | "en-US";
-    sources?: "count" | "list";
   }): ReportPresentationExport {
     return this.reportPresentations.export(input);
   }

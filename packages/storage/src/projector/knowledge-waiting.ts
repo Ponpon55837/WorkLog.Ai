@@ -5,7 +5,7 @@
  *               one of its patterns matches, k's own source Session left out
  *   possibly stale(k) <=> latest(k) exists
  *   previous(k) = the same maximum without the Session of latest(k): with none, that Session alone made k possibly stale
- *   reason(k) = 1 contradicted, else 2 possibly stale, else NULL; only an active Knowledge has one. 0 is free.
+ *   reason(k) = 1 in doubt (`knowledge-feedback.ts`), else 2 possibly stale, else NULL; only an active Knowledge has one. 0 is free.
  *
  * One row per Knowledge. `derive` gives what the facts say of k alone, its patterns as they are compared included;
  * `latest_*` and `previous_*` are the aggregate of `session_paths` and those columns; `reason` and `at` are generated from

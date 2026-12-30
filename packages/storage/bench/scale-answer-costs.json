@@ -935,6 +935,41 @@
       }
     ]
   },
+  "knowledge.search.compact": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The first page shows an exact number of matches, and the words of every Knowledge are compared to count them."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of matches is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of the matches",
+        "match": ["SELECT COUNT(*) AS count FROM projects tracked_project"],
+        "perRow": [
+          {
+            "fact": "searchedKnowledge",
+            "steps": 26
+          },
+          {
+            "fact": "comparedTexts",
+            "steps": 4
+          },
+          {
+            "fact": "matches",
+            "steps": 2,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 31,
+        "reason": "Every active Knowledge of the project is read by its key and the length of its five texts is added up, to skip one over the search limit; then its texts are compared until one holds the word."
+      }
+    ]
+  },
   "knowledgePage.versionCount": {
     "gates": {
       "growth": {

@@ -2,6 +2,9 @@ import {
   counted,
   type ReportInsightKind,
   type ReportRiskCode,
+  type ReportSourceNotice,
+  type SessionDecisionOrigin,
+  type SessionDecisionReviewStatus,
   type VerificationSummary,
   type WorkReport,
 } from "@work-intelligence/core";
@@ -64,6 +67,10 @@ interface MarkdownParams {
   riskSources: { count: number };
   decisionsHeading: void;
   noDecisions: void;
+  decisionOrigin: { origin: SessionDecisionOrigin };
+  decisionReview: { status: SessionDecisionReviewStatus };
+  notesHeading: void;
+  noNotes: void;
   inProgressHeading: void;
   inProgressRule: void;
   started: { at: string };
@@ -83,7 +90,6 @@ interface MarkdownParams {
   project: void;
   evidenceHeading: void;
   noEvidence: void;
-  sourceIds: { ids: readonly string[] };
   aside: { text: string };
   times: { parts: readonly string[] };
 }
@@ -203,8 +209,8 @@ export const REPORT_RISK_TEXT: Record<ReportRiskCode, { kind: ReportInsightKind;
       kind: "metadata",
       wording: {
         "zh-TW": ({ count }) => ({
-          label: "變更檔案 metadata 未提供",
-          detail: `${count} 個 Session 沒有 changed files metadata；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
+          label: "沒有記錄變更的檔案",
+          detail: `${count} 個 Session 沒有記錄變更的檔案；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
         }),
         "en-US": ({ count }) => ({
           label: "Changed files metadata not supplied",
@@ -262,7 +268,7 @@ export const REPORT_EVIDENCE_TEXT: {
   },
   changedFiles: {
     "zh-TW": ({ count }) => ({
-      label: "Changed files metadata",
+      label: "變更的檔案",
       detail: `記錄 ${count} 個檔案變更；不等同 Git commit。`,
     }),
     "en-US": ({ count }) => ({
@@ -411,12 +417,36 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": ({ count }) => `source Sessions: ${count}`,
   },
   decisionsHeading: {
-    "zh-TW": () => "決策與 Closing",
-    "en-US": () => "Decisions and closing notes",
+    "zh-TW": () => "決策",
+    "en-US": () => "Decisions",
   },
   noDecisions: {
-    "zh-TW": () => "這段期間沒有決策事件。",
-    "en-US": () => "No decision events in this period.",
+    "zh-TW": () => "這段期間沒有決策。",
+    "en-US": () => "No decisions in this period.",
+  },
+  decisionOrigin: {
+    "zh-TW": ({ origin }) =>
+      ({ user_requested: "使用者要求", agent_autonomous: "Agent 建議", unspecified: "沒寫是誰提的" })[origin],
+    "en-US": ({ origin }) =>
+      ({ user_requested: "user asked", agent_autonomous: "Agent suggested", unspecified: "origin not recorded" })[
+        origin
+      ],
+  },
+  decisionReview: {
+    "zh-TW": ({ status }) =>
+      ({ pending: "待確認", confirmed: "已確認", rejected: "已推翻", promoted: "已轉為 Knowledge" })[status],
+    "en-US": ({ status }) =>
+      ({ pending: "unconfirmed", confirmed: "confirmed", rejected: "overturned", promoted: "saved as Knowledge" })[
+        status
+      ],
+  },
+  notesHeading: {
+    "zh-TW": () => "工作結語與備註",
+    "en-US": () => "Closing notes",
+  },
+  noNotes: {
+    "zh-TW": () => "這段期間沒有結語與備註。",
+    "en-US": () => "No closing notes in this period.",
   },
   inProgressHeading: {
     "zh-TW": () => "進行中（未計入完成）",
@@ -496,10 +526,6 @@ export const REPORT_MARKDOWN_TEXT: {
     "zh-TW": () => "目前期間沒有可呈現的來源證據。",
     "en-US": () => "No source evidence to show in this period.",
   },
-  sourceIds: {
-    "zh-TW": ({ ids }) => `來源 Session IDs：${ids.length ? ids.join(", ") : "無"}`,
-    "en-US": ({ ids }) => `Source Session IDs: ${ids.length ? ids.join(", ") : "none"}`,
-  },
   aside: {
     "zh-TW": ({ text }) => `（${text}）`,
     "en-US": ({ text }) => ` (${text})`,
@@ -519,10 +545,7 @@ export const REPORT_PRESENTATION_TEXT = {
     revision: "呈現修訂",
     hidden: "已隱藏群組（內容未包含）",
     edited: "使用者改稿",
-    sources: "來源 Sessions",
-    allSources: "完整原報告來源（含隱藏群組）",
-    sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認，見來源清單。",
-    countedNotice: "有來源在報告開始後有過變動、已作廢或無法確認：",
+    sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認：",
     separator: "、",
     reasons: {
       changed: "在報告開始後有過變動",
@@ -548,10 +571,7 @@ export const REPORT_PRESENTATION_TEXT = {
     revision: "Presentation revision",
     hidden: "Hidden sections (content omitted)",
     edited: "User edited",
-    sources: "Source Sessions",
-    allSources: "Original report sources (including hidden sections)",
-    sourceNotice: "Some sources changed after the report was started, are voided or cannot be checked; see the list.",
-    countedNotice: "Some sources changed after the report was started, are voided or cannot be checked: ",
+    sourceNotice: "Some sources changed after the report was started, are voided or cannot be checked: ",
     separator: ", ",
     reasons: {
       changed: "changed after the report was started",
@@ -572,14 +592,12 @@ export const REPORT_PRESENTATION_TEXT = {
   },
 } satisfies Record<DisplayLanguage, unknown>;
 
-/** Whether a copied report names its sources by id (`list`) or says only how many there are (`count`). */
-export type ReportSourceForm = "count" | "list";
-
-/** Every place a copied report names its sources by id goes through here, so leaving the ids out is one change. */
-export function sourceIdLines(
-  ids: readonly string[],
-  lines: (ids: readonly string[]) => string[],
-  form: ReportSourceForm = "list",
+/** How many of a report's sources each reason holds for, in words: a copy names no source by its id. */
+export function reportSourceReasonCounts(
+  notices: readonly ReportSourceNotice[],
+  words: Record<ReportSourceNotice["reason"], string>,
 ): string[] {
-  return form === "list" ? lines(ids) : [];
+  const counts = new Map<string, number>();
+  for (const { reason } of notices) counts.set(words[reason], (counts.get(words[reason]) ?? 0) + 1);
+  return [...counts].map(([reason, count]) => `${reason} ${count}`);
 }

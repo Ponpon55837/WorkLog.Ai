@@ -121,7 +121,7 @@ describe("report presentation REST boundary", () => {
     expect(voided.status).toBe(200);
     expect(await voided.json()).toMatchObject({ revision: 1, sources: [{ sessionId: sourceId, reason: "voided" }] });
   });
-  it("validates export snapshots, lists a voided source and masks unexpected errors", async () => {
+  it("validates export snapshots, counts a voided source and masks unexpected errors", async () => {
     const { url, store, sourceId, summary } = await fixture();
     expect((await fetch(url + "/export")).status).toBe(400);
     expect((await fetch(url + "/export?revision=-1")).status).toBe(400);
@@ -143,7 +143,7 @@ describe("report presentation REST boundary", () => {
     store.setSessionVoid({ sessionId: sourceId, voided: true, reason: "Fictional" });
     const voided = await fetch(url + "/export?revision=1&locale=en-US");
     expect(voided.status).toBe(200);
-    expect(await voided.json()).toMatchObject({ content: expect.stringContaining(`- ${sourceId} — voided`) });
+    expect(await voided.json()).toMatchObject({ content: expect.stringContaining("cannot be checked: voided 1") });
     store.deleteReportSummary(summary.id);
     expect((await fetch(url + "/export?revision=1")).status).toBe(404);
     vi.spyOn(store, "exportReportPresentation").mockImplementation(() => {

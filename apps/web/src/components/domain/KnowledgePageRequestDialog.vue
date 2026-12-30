@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { ProjectRecord } from "@work-intelligence/core";
+import { useDialogSave } from "../../composables/useDialogSave";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage } from "../../utils/format";
@@ -20,11 +21,10 @@ const slugPattern = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
+const { saving, closeWanted, error, close, save } = useDialogSave(() => emit("close"));
 
 const form = ref({ slug: "", title: "", question: "" });
 const projectId = ref("");
-const saving = ref(false);
-const error = ref("");
 
 const project = computed(() => props.projects.find((item) => item.id === projectId.value));
 const projectOptions = computed(() => [
@@ -37,12 +37,28 @@ function initialProjectId(): string {
   return (preferred ?? (props.projects.length === 1 ? props.projects[0] : undefined))?.id ?? "";
 }
 
-function close(): void {
-  if (!saving.value) emit("close");
+/** Answers `null` when the page was asked for, otherwise why not. */
+async function requestPage(projectRoot: string, slug: string): Promise<string | null> {
+  try {
+    const result = await pagesStore.requestUpdate({
+      projectRoot,
+      slug,
+      title: form.value.title.trim(),
+      question: form.value.question.trim(),
+    });
+    if (result.outcome !== "knowledge_page_update_requested") {
+      return result.reason ?? t("knowledge.couldNotCreateTheKnowledge");
+    }
+    showToast(t("knowledge.createdAndAskedTheAgent", { title: result.page.title }), "success");
+    return null;
+  } catch (caught) {
+    return errorMessage(caught, t("knowledge.couldNotCreateTheKnowledge"));
+  }
 }
 
 async function submit(): Promise<void> {
-  if (!project.value) {
+  const projectRoot = project.value?.rootPath;
+  if (!projectRoot) {
     error.value = t("knowledge.chooseProject");
     return;
   }
@@ -51,27 +67,7 @@ async function submit(): Promise<void> {
     error.value = t("knowledge.slugsNeed240Lowercase");
     return;
   }
-  saving.value = true;
-  error.value = "";
-  try {
-    const result = await pagesStore.requestUpdate({
-      projectRoot: project.value.rootPath,
-      slug,
-      title: form.value.title.trim(),
-      question: form.value.question.trim(),
-    });
-    if (result.outcome !== "knowledge_page_update_requested") {
-      error.value = result.reason ?? t("knowledge.couldNotCreateTheKnowledge");
-      return;
-    }
-    showToast(t("knowledge.createdAndAskedTheAgent", { title: result.page.title }), "success");
-    saving.value = false;
-    emit("close");
-  } catch (caught) {
-    error.value = errorMessage(caught, t("knowledge.couldNotCreateTheKnowledge"));
-  } finally {
-    saving.value = false;
-  }
+  await save(() => requestPage(projectRoot, slug));
 }
 
 watch(
@@ -102,7 +98,6 @@ watch(
         value: project?.name ?? t('common.trackedProjects'),
       })
     "
-    :busy="saving"
     @close="close"
   >
     <form id="knowledge-page-request-form" class="page-request" @submit.prevent="submit">
@@ -121,7 +116,7 @@ watch(
       </UiField>
     </form>
     <template #footer>
-      <UiButton :disabled="saving" @click="close">{{ t("common.cancel") }}</UiButton>
+      <UiButton :loading="closeWanted" @click="close">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="knowledge-page-request-form" :loading="saving">{{
         t("knowledge.createAndRequestWriting")
       }}</UiButton>

@@ -91,7 +91,7 @@ import {
   SESSION_TITLE_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readAgentRequestPage, readRequestPage, type RequestListScope } from "./request-lists.js";
 import { keysetFilterOf } from "./query/keyset.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import {
@@ -836,10 +836,11 @@ export class ReportSynthesisService {
   }
 
   /**
-   * The requests newest first, by cursor (`readRequestPage`): each page cut by its answer's budget when one is given,
-   * no total. A project is checked first; the report filters are checks on each request the walk finds. A request
-   * carries the count of its source Sessions (`json_array_length`), not their IDs: no column it reads grows with the
-   * request's period, so a page's read is bounded by the read budget `synthesis.requests` (read-budget.ts).
+   * The requests newest first, by cursor (`readAgentRequestPage`): each page cut by its answer's budget when one is
+   * given, the exact total beside the first. A project is checked first; the report filters are checks on each request
+   * the walk finds. A request carries the count of its source Sessions (`json_array_length`), not their IDs: no column
+   * it reads grows with the request's period, so a page's read is bounded by the read budget `synthesis.requests`
+   * (read-budget.ts).
    */
   public listReportSynthesisRequestsByCursor(
     options: ReportSynthesisRequestCursorQuery = {},
@@ -847,30 +848,11 @@ export class ReportSynthesisService {
     failStalledRequests(this.db, SYNTHESIS_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
-    const answer = options.budget;
-    const page = readRequestPage<CountedReportSynthesisRequestRow>(
-      this.db,
-      "report_synthesis_requests",
-      { ...this.requestListScope(options), counted: true },
-      {
-        cursor: options.cursor,
-        limit: options.limit,
-        ...(answer
-          ? {
-              budget: {
-                capacity: answer.capacity - answer.frame({}),
-                weigh: (row: CountedReportSynthesisRequestRow) => answer.weigh(toCountedReportSynthesisRequest(row)),
-              },
-            }
-          : {}),
-      },
-    );
-    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    return {
-      outcome: "report_synthesis_requests",
-      items: page.items.map(toCountedReportSynthesisRequest),
-      completeness: page.completeness,
-    };
+    const page = readAgentRequestPage(this.db, "report_synthesis_requests", this.requestListScope(options), {
+      ...options,
+      toRequest: toCountedReportSynthesisRequest,
+    });
+    return "outcome" in page ? page : { outcome: "report_synthesis_requests", ...page };
   }
 
   /**

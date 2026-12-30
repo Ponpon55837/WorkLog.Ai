@@ -1,5 +1,14 @@
 import { buildProjections } from "../helpers/build-projections.js";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -70,6 +79,40 @@ function createDeletableProject(backupDirectory?: string) {
 }
 
 describe("project deletion", () => {
+  it("says where the sets a restore kept are and how many, each once whichever of its files are there", () => {
+    const { store, directory, databasePath, project } = createDeletableProject();
+    const kept = (id: string) => `${databasePath}.replaced-20310101T00000${id}Z-0000000${id}`;
+    for (const file of [
+      kept("1"),
+      `${kept("1")}-wal`,
+      `${kept("1")}-shm`,
+      `${kept("2")}-journal`,
+      `${kept("3")}.leaving`,
+      join(directory, "other.sqlite.replaced-20310101T000000Z-00000000"),
+    ])
+      writeFileSync(file, "synthetic");
+    expect(store.deleteProject(project.id, project.name).keptByRestore).toEqual({ folder: directory, count: 3 });
+  });
+
+  it("says nothing of kept sets when there is none", () => {
+    const { store, project } = createDeletableProject();
+    expect(store.deleteProject(project.id, project.name)).not.toHaveProperty("keptByRestore");
+  });
+
+  it.skipIf(process.platform === "win32")("finds them beside the file a linked database path stands for", () => {
+    const { store, directory, databasePath, project } = createDeletableProject();
+    store.close();
+    stores.splice(stores.indexOf(store), 1);
+    const linked = join(directory, "linked");
+    mkdirSync(linked);
+    symlinkSync(databasePath, join(linked, "work.sqlite"));
+    writeFileSync(`${databasePath}.replaced-20310101T000000Z-00000000`, "synthetic");
+    const reopened = new WorkIntelligenceStore(join(linked, "work.sqlite"));
+    stores.push(reopened);
+    const { keptByRestore } = reopened.deleteProject(project.id, project.name);
+    expect(keptByRestore).toEqual({ folder: realpathSync(directory), count: 1 });
+  });
+
   it("backs up first, deletes related and cross-project data atomically, and keeps a content-free audit", () => {
     const { store, directory, databasePath } = createDiskStore();
     const targetRoot = join(directory, "target-workspace");

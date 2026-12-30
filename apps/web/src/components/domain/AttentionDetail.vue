@@ -12,6 +12,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { attentionRoute } from "../../utils/attention";
 import { formatReadableSummary } from "../../utils/format";
+import { knowledgePageQuestion } from "../../utils/knowledge-page-words";
 import { t } from "../../i18n";
 
 /** The part of a pointer that has to be read from its source; what the pointer itself says is above and already there. */
@@ -131,7 +132,7 @@ onBeforeUnmount(() => detailStore.show(null));
     </template>
 
     <template v-else-if="answer?.kind === 'knowledge_page'">
-      <p class="attention-detail__text">{{ answer.page.question }}</p>
+      <p class="attention-detail__text">{{ knowledgePageQuestion(answer.page.question, answer.page.slug) }}</p>
       <p v-if="answer.page.newSessionCount">
         {{ t("knowledge.newSessionsToAssessCount", { newSessionCount: answer.page.newSessionCount }) }}
       </p>

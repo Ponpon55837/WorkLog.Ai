@@ -338,7 +338,7 @@ describe("report works over random records", () => {
       expect(answered(result), world).toEqual(truth);
       // What the export lists and counts after the report is each such record of the works, once.
       const summary = summaryOf(created.blocks(...blocks), request.sourceSessionIds);
-      const markdown = reportPresentationMarkdown(summary, presentationOf({ works: result }), "zh-TW", "count");
+      const markdown = reportPresentationMarkdown(summary, presentationOf({ works: result }), "zh-TW");
       const came = new Set(truth.works.flatMap((work) => work.later));
       expect(laterListed(markdown), world).toBe(result.laterUnknown ? 0 : came.size);
       // Every open item the report reaches is said once: listed by a work, counted by a line, or named as left.

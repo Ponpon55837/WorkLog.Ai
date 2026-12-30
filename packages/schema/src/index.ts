@@ -78,6 +78,7 @@ import {
   storedTimeGroupLine,
   StoredTimeFindings,
   KNOWLEDGE_PAGE_REQUEST_ANSWERS,
+  KNOWLEDGE_REVIEW_SESSIONS_MAX,
   RETIRED_TIME_COLUMN_LIST,
   RETIRED_TIME_COLUMNS,
   TIME_COLUMN_LIST,
@@ -642,6 +643,7 @@ export const outstandingItemListQuerySchema = z.object({
   status: z.enum(OUTSTANDING_ITEM_STATUSES).default("pending"),
   /** Only the items of this source Session, by its full id. */
   sourceSessionId: z.string().trim().min(1).max(200).optional(),
+  q: z.string().trim().max(500).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(0).max(100).default(20),
 });
@@ -1820,7 +1822,7 @@ export const updateKnowledgeInputSchemaBase = z.object({
   review: knowledgeVerdictInputSchema.optional(),
 });
 
-export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRefine((value, context) => {
+function refineKnowledgeUpdate(value: z.infer<typeof updateKnowledgeInputSchemaBase>, context: z.RefinementCtx): void {
   if (
     value.kind === undefined &&
     value.title === undefined &&
@@ -1837,7 +1839,16 @@ export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRe
       message: "At least one Knowledge field must be updated.",
     });
   }
-});
+}
+
+export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRefine(refineKnowledgeUpdate);
+
+/** A person's update: it also says which contradictions their screen showed. An Agent says it with `review.seen`. */
+export const updateKnowledgeByPersonInputSchema = updateKnowledgeInputSchemaBase
+  .extend({
+    seenContradictions: z.array(z.string().trim().min(1).max(200)).max(KNOWLEDGE_REVIEW_SESSIONS_MAX).optional(),
+  })
+  .superRefine(refineKnowledgeUpdate);
 
 export const setKnowledgeConventionInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
@@ -1884,7 +1895,9 @@ export const mcpKnowledgeQuerySchema = knowledgeQuerySchema
     view: z
       .enum(["full", "compact"])
       .optional()
-      .describe("compact: items carry id, kind, status, title, updatedAt, appliesToCount, needsReview only."),
+      .describe(
+        "compact: items carry id, kind, status, title, updatedAt, appliesToCount, needsReview, sourceState only.",
+      ),
     cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
     limit: z.number().int().min(1).max(KNOWLEDGE_ITEMS_PAGE_LIMIT).optional(),
   })

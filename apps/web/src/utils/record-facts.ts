@@ -1,5 +1,6 @@
 import type { KnowledgePageRecord, KnowledgeRecord } from "@work-intelligence/core";
 import { formatDate, formatDay, formatDayTime } from "./format";
+import { knowledgePageQuestion } from "./knowledge-page-words";
 import { knowledgeKindLabels } from "./labels";
 import { t } from "../i18n";
 
@@ -46,7 +47,7 @@ export function knowledgePageFacts(page: KnowledgePageRecord, projectName: strin
 export function knowledgePageUpkeepFacts(page: KnowledgePageRecord, question: string): RecordFact[] {
   const checked = page.checkedThrough?.completedAt ?? page.sourcedThrough;
   return [
-    { label: t("knowledge.questionLabel"), text: question },
+    { label: t("knowledge.questionLabel"), text: knowledgePageQuestion(question, page.slug) },
     checked
       ? {
           ...datedFact("", checked),

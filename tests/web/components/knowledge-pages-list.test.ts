@@ -106,6 +106,23 @@ describe("the title of the Knowledge page list", () => {
   });
 });
 
+describe("the default pages in English", () => {
+  const saved = (title: string): KnowledgePageRecord => ({ ...page("pitfalls"), title, question: "在哪裡？" });
+
+  it("are called what the interface calls them, written or not, and one somebody renamed by its own name", async () => {
+    pages.value = [saved("常見陷阱")];
+    const html = await render();
+    for (const name of ["Architecture and conventions", "Work in progress and open items", "Common gotchas"])
+      expect(html).toContain(name);
+    expect(html).not.toContain("架構與慣例");
+    expect(html).not.toContain("常見陷阱");
+    expect(pages.value[0]!.title).toBe("常見陷阱");
+
+    pages.value = [saved("果園的陷阱")];
+    expect(await render()).toContain("果園的陷阱");
+  });
+});
+
 describe("KnowledgePages handoff", () => {
   it("shows the command and the waiting count once an update was requested", async () => {
     pages.value = [page("architecture", "2030-01-01T00:00:00.000Z"), page("testing")];

@@ -13,6 +13,8 @@ import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import enUS from "../../../apps/web/src/i18n/locales/en-US.json";
+import zhTW from "../../../apps/web/src/i18n/locales/zh-TW.json";
 import { createStoreHarness } from "../helpers/store-harness.js";
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -60,7 +62,7 @@ describe("useKnowledgeActions record changes", () => {
   });
 
   it("confirms, archives and restores with the message of what happened", async () => {
-    update({ outcome: "knowledge_updated" });
+    update({ outcome: "knowledge_updated", knowledge: item });
     const actions = useKnowledgeActions();
     expect(await actions.confirmKnowledge(item)).toBe(true);
     expect(lastToast()).toEqual([t("knowledge.confirmedThatThisKnowledgeStill")]);
@@ -68,6 +70,26 @@ describe("useKnowledgeActions record changes", () => {
     expect(lastToast()).toEqual([t("knowledge.knowledgeArchived")]);
     await actions.setKnowledgeStatus(item, "active");
     expect(lastToast()).toEqual([t("knowledge.knowledgeRestored")]);
+  });
+
+  it("confirms what the record on screen showed, and says when a report it did not show is left", async () => {
+    const at = "2030-01-01T00:00:00.000Z";
+    const shown = { reason: "contradicted" as const, sessionId: "s-2", at };
+    const write = update({ outcome: "knowledge_updated", knowledge: item });
+    const { confirmKnowledge } = useKnowledgeActions();
+    await confirmKnowledge(item);
+    await confirmKnowledge({ ...item, review: { ...shown, reason: "source_voided" } });
+    await confirmKnowledge({ ...item, review: shown });
+    await confirmKnowledge({ ...item, review: { ...shown, sessionIds: ["s-2", "s-1"] } });
+    expect(write.mock.calls.map(([input]) => input.seenContradictions)).toEqual([[], [], ["s-2"], ["s-2", "s-1"]]);
+
+    update({ outcome: "knowledge_updated", knowledge: { ...item, review: { ...shown, sessionId: "s-3" } } });
+    expect(await confirmKnowledge({ ...item, review: shown })).toBe(false);
+    expect(lastToast()).toEqual([t("knowledge.confirmedButStillReported")]);
+    // The report left may be older than the ones shown, past their limit, so neither language says when it came.
+    for (const { knowledge } of [zhTW, enUS]) {
+      expect(knowledge.confirmedButStillReported).not.toMatch(/之後|之前|後來|since|after|later|newer/i);
+    }
   });
 
   it("says nothing of a status that was not changed, and why the write threw", async () => {

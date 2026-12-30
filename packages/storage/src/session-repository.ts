@@ -636,10 +636,7 @@ export class SessionRepository {
     if (!countedInIndex || filter.terms.length > 0) {
       return { ...this.listMatchesPage(options, filter), ...(warnings.length > 0 ? { warnings } : {}) };
     }
-    const totalRow = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(filter.clauses)}`)
-      .get(...filter.parameters) as { count: number };
-    const pageInfo = this.buildPageInfo(options.page, options.pageSize, totalRow.count, 100);
+    const pageInfo = this.buildPageInfo(options.page, options.pageSize, this.countFiltered(from, filter), 100);
     // The page's place is counted in keys: no row before it is read.
     const place = { limit: pageInfo.pageSize, offset: (pageInfo.page - 1) * pageInfo.pageSize };
     const page = filter.tests ? this.indexPage(from, filter, place) : this.display(options, filter, place);
@@ -649,6 +646,24 @@ export class SessionRepository {
       items: this.withProjectNames(rows, names).map(this.mapSession),
       pageInfo,
     };
+  }
+
+  /**
+   * The exact number of Sessions the pages of `listByCursor` hold in all, counted as the page-number list counts its
+   * total. Without words, O(the Sessions the filter's keys name), read from the index alone where it holds them. With
+   * words, by `matches`; `capped` leaves out the Sessions over the size cap, as the pages do.
+   */
+  public count(options: SessionListOptions, searched: SearchedText): number {
+    const { from, filter } = this.wholeFilter(options);
+    if (filter.terms.length === 0) return this.countFiltered(from, filter);
+    const count = () => this.matches(options, filter, searched).count();
+    return runListSearchScan(this.db, 1, count, SESSION_SEARCH_ROW_BYTES).value;
+  }
+
+  /** The Sessions of a filter without words. */
+  private countFiltered(from: string, { clauses, parameters }: SessionFilter): number {
+    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(clauses)}`).get(...parameters);
+    return (row as { count: number }).count;
   }
 
   /** The page at `place` of a filter whose tests the completion index holds: chosen by index entries, then read by key. */
@@ -1000,9 +1015,9 @@ export class SessionRepository {
     return { from, filter: this.buildFilter(options, { tracked: options.query ? "row" : tracked }) };
   }
 
-  /** The Sessions that meet the filter and hold its words, when every one of them has to be found, whatever its size. */
-  private matches(options: SessionListOptions, filter: SessionFilter): SessionTextMatches {
-    return sessionTextMatches(this.db, this.textQuery(options, filter));
+  /** The Sessions that meet the filter and hold its words, when every one of them has to be found. */
+  private matches(options: SessionListOptions, filter: SessionFilter, searched?: SearchedText): SessionTextMatches {
+    return sessionTextMatches(this.db, this.textQuery(options, filter, searched));
   }
 
   private textQuery(

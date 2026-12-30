@@ -20,9 +20,13 @@ interface Change {
   occurred_at: string;
   from_version: string | null;
   from_status: string | null;
-  to_version: string;
-  to_status: string;
+  to_version: string | null;
+  to_status: string | null;
 }
+
+/** A snapshot that is not JSON holds no version and no status: its write is not on the path back. */
+const snapshotValueSql = (snapshot: string, field: "updatedAt" | "status") =>
+  `CASE WHEN json_valid(${snapshot}) THEN json_extract(${snapshot}, '$.${field}') END`;
 
 /**
  * The status changes behind the row a Knowledge record has now, newest first. Each audit row names the row version it
@@ -34,10 +38,10 @@ interface Change {
 function statusChanges(db: DatabaseSync, knowledgeId: string, verdictId: VerdictId): Change[] {
   const changes = db
     .prepare(
-      `SELECT a.id, a.action, a.occurred_at, json_extract(a.before_json, '$.updatedAt') AS from_version,
-              json_extract(a.before_json, '$.status') AS from_status,
-              json_extract(a.after_json, '$.updatedAt') AS to_version,
-              json_extract(a.after_json, '$.status') AS to_status
+      `SELECT a.id, a.action, a.occurred_at, ${snapshotValueSql("a.before_json", "updatedAt")} AS from_version,
+              ${snapshotValueSql("a.before_json", "status")} AS from_status,
+              ${snapshotValueSql("a.after_json", "updatedAt")} AS to_version,
+              ${snapshotValueSql("a.after_json", "status")} AS to_status
        FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
        WHERE a.knowledge_id = ? ORDER BY to_version DESC, a.id = ?, a.sequence DESC`,
     )
@@ -51,7 +55,7 @@ function statusChanges(db: DatabaseSync, knowledgeId: string, verdictId: Verdict
   for (const change of changes) {
     if (version === null) break;
     // A write without an audit row (reported feedback) leaves a gap: the next one down is the latest not after it.
-    if (change.to_version > version || change.to_status !== status) continue;
+    if (change.to_version === null || change.to_version > version || change.to_status !== status) continue;
     behind.push(change);
     version = change.from_version;
     status = change.from_status;
