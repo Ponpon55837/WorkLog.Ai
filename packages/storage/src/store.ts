@@ -549,7 +549,7 @@ import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cac
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { SessionSources } from "./session-source.js";
 import { positionOf } from "./work-position.js";
-import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
+import { deleteReplacedEvents, HANDOFF_IMPORT_SOURCE, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -715,7 +715,7 @@ function handoffRequest(
       {
         type: "closing",
         summary: `Historical handoff imported from ${candidate.sourcePath}.`,
-        details: { source: "handoff-import", sourcePath: candidate.sourcePath },
+        details: { source: HANDOFF_IMPORT_SOURCE, sourcePath: candidate.sourcePath },
       },
     ],
   };

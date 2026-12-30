@@ -1,4 +1,6 @@
 // The decisions and the notes of a report: each under its own name, the decisions as the two lists of the Web hold them.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { WorkReport, WorkSummaryDecisionInput } from "../../packages/core/src/index.js";
 import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
@@ -156,5 +158,21 @@ describe("a report's decisions and notes", () => {
     const server = db.prepare("SELECT COUNT(*) AS n FROM work_events WHERE origin = 'server'").get() as { n: number };
     expect(server.n).toBeGreaterThan(0);
     expect(report().notes.map(({ summary }) => summary)).toEqual(["Older note.", "Said by the Agent."]);
+  });
+
+  it("leaves out what the server says of a handoff it imported", () => {
+    const { store, owner, report } = world([{ notes: ["Said by the Agent."] }]);
+    mkdirSync(join(owner.root, ".openspec/handoffs"), { recursive: true });
+    writeFileSync(
+      join(owner.root, ".openspec/handoffs/2026-01-02-fence.md"),
+      "# Mend the fence\n\nStatus: complete\nRecorded date: 2026-01-02\n\n## Summary\nMended the fence.\n",
+    );
+    const batch = store.importHandoffs({
+      projectRoot: owner.root,
+      sourcePaths: [".openspec/handoffs/2026-01-02-fence.md"],
+    });
+    expect(batch).toMatchObject({ imported: [expect.anything()], failures: [] });
+    expect(report().totals.sessions).toBe(2);
+    expect(report().notes.map(({ summary }) => summary)).toEqual(["Said by the Agent."]);
   });
 });
