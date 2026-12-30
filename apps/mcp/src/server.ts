@@ -173,7 +173,6 @@ import {
 import {
   agentReviewContract,
   elsewhereRequestContract,
-  finalizeClosingContract,
   outstandingClosingContract,
   privateSelectionContract,
   QUOTED_TEXT,
@@ -1117,9 +1116,7 @@ export function createWorkIntelligenceMcpServer(
       " Sensitive values are masked before storage. The receipt has at most 2,000 characters. finalized wrote the Session (duplicate: already stored); rejected, idempotency_conflict (cause content_differs: sessionId is done with other content, use an update tool; unconfirmed: it keeps no request to compare, read it, add what it lacks with an update tool; key_held_elsewhere: a new key) and skipped (untracked project) wrote nothing. matchingProjects counts registered projects possibly meant: read them with work_get_project_status, ask the user, never switch yourself. session.idOmitted, sessionIdOmitted: an id over 64 characters; see work_list_sessions. changedFilesDiffer: read the stored files with work_get_session. unresolved, continued, related, knowledgeToReview, unreportedKnowledge and nextStepsFlags (indexes of transient-looking nextSteps) are lists (omitted: not shown, partial: incomplete). Read a pointer's source with work_get_session and its item with work_list_outstanding_items before work_resolve_outstanding_items; possiblyDone: verify first; possibleDuplicateOf: a nextSteps index; Knowledge that still holds: work_update_knowledge confirm: true; used Knowledge: work_update_session_metadata appliedKnowledgeIds/contradictedKnowledgeIds. " +
       FINALIZE_RECEIPT_GUIDE +
       " " +
-      workRecordContract(language) +
-      " " +
-      finalizeClosingContract,
+      workRecordContract(language),
     inputShape: mcpFinalizeSessionInputSchema.shape,
     schema: mcpFinalizeSessionInputSchema,
     validationNotes: [
