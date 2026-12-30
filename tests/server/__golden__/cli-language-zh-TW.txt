@@ -1795,7 +1795,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 預覽（尚未寫入任何資料）：
   專案名稱：Alpha
   路徑：<TMP>/project-a
-  狀態：未註冊 → 記錄中
+  狀態：未開始記錄 → 記錄中
 「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。
 非互動環境：只顯示預覽，資料沒有變更。確認無誤後請加上 --yes 重新執行。
 ## cli track project-a/nested -> 0

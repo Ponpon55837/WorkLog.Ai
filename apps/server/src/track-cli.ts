@@ -40,8 +40,8 @@ type TrackPlan =
 
 const USAGE_EXIT_CODE = 2;
 const STATUS_LABELS: Record<DisplayLanguage, Record<ProjectStatus, string>> = {
-  "zh-TW": { tracked: "記錄中", paused: "已暫停", ignored: "已忽略", unregistered: "未註冊" },
-  "en-US": { tracked: "Tracked", paused: "Paused", ignored: "Ignored", unregistered: "Unregistered" },
+  "zh-TW": { tracked: "記錄中", paused: "已暫停", ignored: "已忽略", unregistered: "未開始記錄" },
+  "en-US": { tracked: "Tracked", paused: "Paused", ignored: "Ignored", unregistered: "Not recording yet" },
 };
 /** @internal test-only */
 export const TEXT = {

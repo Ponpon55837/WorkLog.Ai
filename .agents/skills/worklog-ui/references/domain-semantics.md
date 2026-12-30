@@ -38,7 +38,7 @@ The Work Intelligence data contract is defined in [`docs/work-record-and-report-
 
 ## Projects and policy
 
-- Statuses: `unregistered` 未註冊 · `tracked` 記錄中 · `paused` 已暫停 · `ignored` 已忽略. New projects start 未註冊.
+- Statuses: `unregistered` 未開始記錄 · `tracked` 記錄中 · `paused` 已暫停 · `ignored` 已忽略. New projects start 未開始記錄.
 - Non-tracked projects are quiet skips: never show them as errors or warnings, only as neutral / attention status.
 - Switching a project **to** 記錄中 widens what Agents may read — confirm with a Dialog that states: handoff、Git/worktree 與 source 讀取將被允許. Switching away from 記錄中 needs no confirm.
 - Policy explanations are short and factual ("未明確加入的專案，不讀取、不保存。").
