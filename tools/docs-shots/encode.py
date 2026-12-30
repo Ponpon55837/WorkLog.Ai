@@ -1,12 +1,12 @@
-"""Shrinks the images as the committed ones are (indexed colour), no larger than the committed file of the name.
+"""Assembles the animations in indexed colour, no larger than the committed file of the name.
 
-`png <dir> <committed dir>` or `gif <frames dir> <out file> <committed dir>`.
+`gif <frames dir> <out file> <committed dir>` or `sheet <locale dir> <out file>`.
 """
 import glob
 import os
 import sys
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont, ImageSequence
 
 COLOURS = (256, 128, 64, 32)
 
@@ -26,21 +26,39 @@ def write_within(out, committed, write):
     sys.exit(1)
 
 
-if sys.argv[1] == "png":
-    for path in sorted(glob.glob(f"{sys.argv[2]}/*.png")):
-        source = Image.open(path).convert("RGB")
+def sheet(folder, out):
+    """One row of frames for each animation, so a whole run is looked over in one picture."""
+    width, gap, head = 420, 8, 24
+    font = ImageFont.load_default(16)
+    rows = []
+    for path in sorted(glob.glob(f"{folder}/walkthroughs/*.gif")):
+        cells = [frame.convert("RGB") for frame in ImageSequence.Iterator(Image.open(path))]
+        cells = [cell.resize((width, round(cell.height * width / cell.width))) for cell in cells]
+        row = Image.new("RGB", (len(cells) * (width + gap), cells[0].height + head), "white")
+        ImageDraw.Draw(row).text((4, 2), os.path.basename(path), fill="black", font=font)
+        for index, cell in enumerate(cells):
+            row.paste(cell, (index * (width + gap), head))
+        rows.append(row)
+    size = (max(row.width for row in rows), sum(row.height + gap for row in rows))
+    image = Image.new("RGB", size, "white")
+    top = 0
+    for row in rows:
+        image.paste(row, (0, top))
+        top += row.height + gap
+    image.quantize(colors=128, dither=Image.Dither.NONE).save(out, optimize=True)
 
-        def save(colours, path=path, source=source):
-            source.quantize(colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(
-                path, optimize=True
-            )
 
-        write_within(path, os.path.join(sys.argv[3], os.path.basename(path)), save)
-else:
-    shots, out = sorted(glob.glob(f"{sys.argv[2]}/*.png")), sys.argv[3]
+def animation(folder, out, committed):
+    shots = sorted(glob.glob(f"{folder}/*.png"))
 
     def save(colours):
         frames = [indexed(path, colours) for path in shots]
         frames[0].save(out, save_all=True, append_images=frames[1:], duration=1200, loop=0, optimize=True)
 
-    write_within(out, os.path.join(sys.argv[4], os.path.basename(out)), save)
+    write_within(out, os.path.join(committed, os.path.basename(out)), save)
+
+
+if sys.argv[1] == "sheet":
+    sheet(*sys.argv[2:])
+else:
+    animation(*sys.argv[2:])

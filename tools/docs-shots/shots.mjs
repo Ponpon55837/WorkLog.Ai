@@ -1,6 +1,7 @@
-// Takes the documents' screenshots and walkthrough animations from synthetic data.
+// Takes the documents' walkthrough animations from synthetic data.
 //   pnpm build && node tools/docs-shots/shots.mjs [--out=DIR] [--only=name,…]
-// Writes <out>/<locale>/*.png and <out>/<locale>/walkthroughs/*.gif; docs/images is never written.
+// Writes <out>/<locale>/walkthroughs/*.gif and one overview sheet per locale, <out>/overview-<locale>.png;
+// docs/images is never written.
 /* global document */
 import console from "node:console";
 import { execFileSync, spawn } from "node:child_process";
@@ -21,7 +22,7 @@ const out = resolve(option("out", join(tmpdir(), "docs-shots-out")));
 const only = option("only", "").split(",").filter(Boolean);
 if (out.startsWith(join(repo, "docs"))) throw new Error("The output directory must not be inside docs/.");
 // Fixed, because the project folders and the database path are shown on screen.
-const work = join(tmpdir(), "docs-shots-work");
+const work = join(tmpdir(), "worklog-demo");
 const NOW = "2026-12-18T02:00:00.000Z";
 const TIME_ZONE = "Asia/Taipei";
 const PORT = Number(option("port", "5989"));
@@ -48,7 +49,6 @@ async function serve(locale) {
       WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
       WORK_INTELLIGENCE_DB: join(work, "demo.sqlite"),
       WORK_INTELLIGENCE_PORT: String(PORT),
-      WORK_INTELLIGENCE_BACKUP: "off",
       WORK_INTELLIGENCE_BACKUP_DIR: join(work, "backups"),
       DOCS_SHOTS_DIR: work,
       DOCS_SHOTS_LOCALE: locale,
@@ -84,87 +84,94 @@ async function open(page, path) {
 }
 
 /** Outlines what the reader of the animation should look at, without moving anything. */
-async function highlight(page, locator) {
-  await locator.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
+async function highlight(page, locator, block = "nearest") {
+  await locator.evaluate((element, to) => element.scrollIntoView({ block: to, inline: "nearest" }), block);
   await settle(page);
   const box = await locator.boundingBox();
   if (!box) throw new Error(`Nothing to highlight on ${page.url()}`);
   await page.evaluate(({ x, y, width, height }) => {
     const mark = document.createElement("div");
     mark.id = "docs-shots-mark";
-    mark.style.cssText = `position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #f5b301;border-radius:8px;box-shadow:0 0 0 4px rgb(245 179 1 / 35%);left:${x - 5}px;top:${y - 5}px;width:${width + 4}px;height:${height + 4}px`;
+    mark.style.cssText = `position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:3px solid #f5b301;border-radius:8px;box-shadow:0 0 0 4px rgb(245 179 1 / 35%);left:${x - 5}px;top:${y - 5}px;width:${width + 10}px;height:${height + 10}px`;
     document.body.append(mark);
   }, box);
 }
 
-const stills = (t) => ({
-  overview: (page) => open(page, "/dashboard"),
-  "work-history": (page) => open(page, "/sessions"),
-  "session-detail": async (page) => {
-    await open(page, "/sessions");
-    await page.getByTestId("session-row").filter({ hasText: t.sessions[1][0] }).first().click();
-    await settle(page);
-  },
-  "work-reports": (page) => open(page, "/reports"),
-  "work-knowledge": (page) => open(page, "/knowledge/list"),
-  "work-graph": (page) => open(page, "/graph"),
-  projects: (page) => open(page, "/projects"),
-  "system-status": (page) => open(page, "/system-status"),
-});
-
-// Each step is one frame: go there, then outline the thing to press next.
+// Each step is one frame: go there, then outline the thing to use next.
 const walkthroughs = (t, say) => {
-  const tab = (page, key) => page.getByRole("tab", { name: say(key) }).first();
+  const tab = (page, name) => page.getByRole("tab", { name }).first();
   const link = (page, value) => page.getByText(value, { exact: false }).filter({ visible: true }).first();
-  const press = async (page, locator) => {
-    await locator.click();
-    await settle(page);
-  };
-  const frame = async (page, shoot, locator) => {
-    if (locator) await highlight(page, locator);
+  const button = (page, key) =>
+    page
+      .getByRole("button", { name: say(key) })
+      .filter({ visible: true })
+      .first();
+  const frame = async (page, shoot, locator, block) => {
+    if (locator) await highlight(page, locator, block);
     await shoot();
     await page.evaluate(() => document.getElementById("docs-shots-mark")?.remove());
   };
+  const click = (target) => ({ target, act: (locator) => locator.click() });
+  const type = (target, value) => ({ target, act: (locator) => locator.fill(value) });
+  const look = (target) => ({ target, block: "center", act: () => {} });
   const route =
-    (path, ...targets) =>
+    (path, ...steps) =>
     async (page, shoot) => {
       await open(page, path);
-      for (const [index, target] of targets.entries()) {
+      for (const { target, block, act } of steps) {
         const locator = target(page);
-        await frame(page, shoot, locator);
-        await press(page, locator);
-        if (index === targets.length - 1) await frame(page, shoot);
+        await frame(page, shoot, locator, block);
+        await act(locator);
+        await settle(page);
       }
+      await frame(page, shoot);
     };
   return {
     // The catalog text holds a count, so only the words around it are matched.
-    overview: route("/dashboard", (page) =>
-      page.getByText(new RegExp(say("attention.outstanding.more").replaceAll("{count}", "\\d+"))).first(),
+    overview: route(
+      "/dashboard",
+      click((page) =>
+        page.getByText(new RegExp(say("attention.outstanding.more").replaceAll("{count}", "\\d+"))).first(),
+      ),
     ),
-    history: route("/sessions", (page) => link(page, t.sessions[1][0])),
+    history: route(
+      "/sessions",
+      click((page) => button(page, "sessions.moreFilters")),
+      type((page) => page.getByRole("searchbox", { name: say("sessions.searchWorkHistory") }), t.query),
+      click((page) => page.getByTestId("session-row").filter({ hasText: t.sessions[1][0] }).first()),
+    ),
     "open-items": route(
       "/sessions/outstanding",
-      (page) => link(page, t.nextSteps[0]),
-      (page) => page.getByRole("button", { name: say("outstanding.markDoneAction") }).first(),
+      click((page) => link(page, t.nextSteps[0])),
+      click((page) => button(page, "outstanding.markDoneAction")),
     ),
-    reports: route("/reports", (page) => page.getByRole("button", { name: say("common.export") }).first()),
+    reports: route(
+      "/reports",
+      look((page) => page.getByRole("heading", { name: t.report.works.at(-1)[0] })),
+      click((page) => button(page, "common.export")),
+    ),
     knowledge: route(
       "/knowledge/list",
-      (page) => tab(page, "common.knowledgePages"),
-      (page) => link(page, t.sessions[2][0]),
+      click((page) => tab(page, say("common.knowledgePages"))),
+      click((page) => link(page, t.sessions[2][0])),
     ),
-    graph: route("/graph", (page) => page.getByText(say("threads.hotspotsTab"), { exact: true }).first()),
-    projects: route("/projects", (page) => link(page, say("projects.dataBackup"))),
+    graph: route(
+      "/graph",
+      click((page) => page.getByText(say("threads.hotspotsTab"), { exact: true }).first()),
+    ),
+    projects: route(
+      "/projects",
+      click((page) => link(page, say("projects.dataBackup"))),
+    ),
     usage: route(
       "/usage",
-      (page) => page.getByText(say("usage.range30d"), { exact: true }).first(),
-      (page) =>
-        page
-          .getByRole("button", { name: say("usage.scan") })
-          .filter({ visible: true })
-          .first(),
+      click((page) => page.getByText(say("usage.range30d"), { exact: true }).first()),
+      click((page) => button(page, "usage.scan")),
     ),
-    "system-status": route("/system-status", (page) => link(page, say("systemStatus.agentConnections"))),
+    "system-status": route(
+      "/system-status",
+      click((page) => link(page, say("systemStatus.agentConnections"))),
+    ),
   };
 };
 
@@ -223,18 +230,6 @@ for (const locale of ["zh-TW", "en-US"]) {
     }
   };
 
-  for (const [name, show] of Object.entries(stills(t))) {
-    if (only.length && !only.includes(name)) continue;
-    await capture(name, { width: 1440, height: 900 }, async (page) => {
-      await show(page);
-      await page.screenshot({
-        path: join(target, `${name}.png`),
-        animations: "disabled",
-        caret: "hide",
-        fullPage: true,
-      });
-    });
-  }
   for (const [name, play] of Object.entries(walkthroughs(t, say))) {
     if (only.length && !only.includes(name)) continue;
     const folder = join(frames, name);
@@ -253,7 +248,7 @@ for (const locale of ["zh-TW", "en-US"]) {
       execFileSync("python3", [join(here, "encode.py"), "gif", folder, gif, committed(locale, "walkthroughs")]);
     });
   }
-  execFileSync("python3", [join(here, "encode.py"), "png", target, committed(locale)]);
+  execFileSync("python3", [join(here, "encode.py"), "sheet", target, join(out, `overview-${locale}.png`)]);
   server.kill();
   await new Promise((done) => server.on("exit", done));
 }

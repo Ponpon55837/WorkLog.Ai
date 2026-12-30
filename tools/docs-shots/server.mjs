@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import console from "node:console";
 import process from "node:process";
+import { WORK_REPORT_PROMPT_VERSION } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { storeOptions } from "../../apps/server/dist/config.js";
 import { createApiHandler } from "../../apps/server/dist/server.js";
@@ -20,9 +21,21 @@ const at = (hoursAgo) => new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOS
 const databasePath = join(dir, "demo.sqlite");
 const store = new WorkIntelligenceStore(databasePath, storeOptions);
 store.startProjectionSweep();
-const missing = { mcpRegistered: "missing", hook: "missing" };
+// An Agent the desktop App set up and has seen, so no page asks for a command.
+const connected = { mcpRegistered: "registered", mcpSource: "app", hook: "installed", hookSource: "app" };
 const handler = createApiHandler(store, {
   webDirectory: join(repo, "apps/web/dist"),
+  desktop: {
+    facts: { activePort: Number(port), loginItem: { supported: true, desired: true, system: "enabled" } },
+    onOpenAgentSetup: () => {},
+  },
+  mcpRuntimeStatus: () => ({
+    restartRequired: false,
+    monitoringAvailable: true,
+    activeProcesses: 2,
+    outdatedProcesses: 0,
+    updateAvailableProcesses: 0,
+  }),
   userServiceStatus: () => ({
     supported: false,
     state: "unsupported",
@@ -35,8 +48,8 @@ const handler = createApiHandler(store, {
     logPath: null,
   }),
   agentConnections: () => ({
-    codex: { ...missing, canonicalSkill: "missing", legacySkill: "missing" },
-    claudeCode: { ...missing, skill: "missing" },
+    codex: { ...connected, canonicalSkill: "current", legacySkill: "current", observation: "current" },
+    claudeCode: { ...connected, skill: "current", observation: "current" },
   }),
 });
 const server = createServer(handler);
@@ -56,7 +69,7 @@ async function call(method, path, body) {
 const roots = [];
 for (const [index, name] of text.projects.entries()) {
   globalThis.docsClock.set(at(24 * 30));
-  const root = join(dir, `project-${index + 1}`);
+  const root = join(dir, ["bay-books", "bike-rental"][index]);
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "src/app.ts"), "export {};\n");
   // A commit of fixed author and time, so the recorded Git state is the same every run.
@@ -82,7 +95,7 @@ const [main, second] = roots;
 
 const sessions = [];
 for (const [index, [title, summary, decision]] of text.sessions.entries()) {
-  const completedAt = at((text.sessions.length - index) * 26);
+  const completedAt = at((text.sessions.length - index) * 20);
   globalThis.docsClock.set(completedAt);
   const saved = await call("POST", "/api/work/finalize", {
     projectRoot: index === 3 ? second.root : main.root,
@@ -90,9 +103,9 @@ for (const [index, [title, summary, decision]] of text.sessions.entries()) {
     title,
     summary,
     completedAt,
-    changedFiles: index < 3 ? ["src/app.ts", "src/report.ts"] : ["src/app.ts"],
+    changedFiles: [0, 1, 2, 5].includes(index) ? ["src/app.ts", "src/report.ts"] : ["src/app.ts"],
     verification: { status: index === 1 ? "not_run" : "passed" },
-    ...(index === 2 ? { parentSessionId: sessions[1] } : {}),
+    ...(index === 5 ? { parentSessionId: sessions[1] } : {}),
     workSummary: {
       outcomes: [summary],
       scope: [],
@@ -115,7 +128,9 @@ for (const [index, [title, body]] of text.knowledge.entries()) {
     sessionId: sessions[1],
   });
 }
-store.requestKnowledgePageUpdate({ projectRoot: main.root, slug: "architecture" });
+// Named here: the built-in name of a default page is Chinese in both languages.
+const [pageTitle, question] = text.pageName;
+store.requestKnowledgePageUpdate({ projectRoot: main.root, slug: "architecture", title: pageTitle, question });
 globalThis.docsClock.set(at(19));
 const page = store.getKnowledgePageContext({ projectRoot: main.root, slug: "architecture" });
 store.saveKnowledgePage({
@@ -140,23 +155,33 @@ store.submitKnowledgeCandidates({
   ],
 });
 
+globalThis.docsClock.set(at(6));
+store.backupIfDue(new Date());
+
 globalThis.docsClock.set(at(2));
 const date = NOW.slice(0, 10);
-const { request } = await call("POST", "/api/reports/synthesis-requests", { period: "week", date, projectId: main.id });
+const { request } = await call("POST", "/api/reports/synthesis-requests", { period: "week", date });
 await call("GET", `/api/reports/synthesis-requests/${request.id}/context`);
-await call("POST", "/api/reports/summaries", {
+// One block for each piece of work, which is what makes the page read the summary work by work.
+const highlights = text.report.works.map(([title, detail, indexes]) => ({
+  title,
+  detail,
+  sourceSessionIds: indexes.map((index) => sessions[index]),
+}));
+const saved = await call("POST", "/api/reports/summaries", {
   requestId: request.id,
-  title: text.report[0],
-  executiveSummary: text.report[1],
+  title: text.report.title,
+  executiveSummary: text.report.summary,
   themes: [],
-  highlights: [{ title: text.report[2], detail: text.sessions[2][1], sourceSessionIds: [sessions[2]] }],
+  highlights,
   verification: [],
   risks: [],
-  decisions: [],
+  decisions: [{ title: text.sessions[2][2], detail: text.report.decision, sourceSessionIds: [sessions[2]] }],
   nextSteps: [],
-  sourceSessionIds: [sessions[1], sessions[2]],
+  sourceSessionIds: highlights.flatMap((block) => block.sourceSessionIds),
   generatedByAgent: "claude",
-  promptVersion: "docs-shots",
+  promptVersion: WORK_REPORT_PROMPT_VERSION,
 });
+if (!saved.summary) throw new Error(`The report was not saved: ${JSON.stringify(saved)}`);
 globalThis.docsClock.set(NOW);
 console.log("READY");
