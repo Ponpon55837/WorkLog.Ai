@@ -135,7 +135,7 @@ describe("project conventions in export and import", () => {
     }
   });
 
-  it("keeps this machine's choice for rows that already exist, with no conflict", () => {
+  it("has the marks of both computers after an import, with no conflict", () => {
     const { directory, store, project, ids } = createSource(2);
     const first = store.exportProjectData({ projectIds: [project.id] });
     const other = createStore("other.sqlite", directory);
@@ -150,12 +150,192 @@ describe("project conventions in export and import", () => {
       remap: [],
     });
     expect(Object.values(preview.conflicts).reduce((sum, count) => sum + (count ?? 0), 0)).toBe(0);
+    expect([preview.conventionsBrought, preview.conventionsKeptLocal]).toEqual([1, undefined]);
+    expect(preview.updates.knowledge).toBe(1);
     other.importProjectData({
       bundle: store.exportProjectData({ projectIds: [project.id] }),
       remap: [],
       strategy: "newer-wins",
     });
-    expect(flagged(other).map((row) => row.id)).toEqual([ids[1]]);
+    expect(flagged(other).map((row) => row.id)).toEqual([...ids].sort());
+  });
+});
+
+describe("the marks of a file on rules that are here already", () => {
+  /** Each computer has the rules of the first one; `carry` answers with what the import said of the marks. */
+  function computers(rules: number, names: readonly string[]) {
+    const { directory, store, project, ids } = createSource(rules);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const dbOf = (computer: WorkIntelligenceStore) => (computer as unknown as { db: DatabaseSync }).db;
+    const mark = (computer: WorkIntelligenceStore, index: number, confirmed = true) => {
+      vi.setSystemTime(Date.now() + 1_000);
+      const knowledgeId = ids[index]!;
+      const result = computer.setKnowledgeConvention({ projectRoot: directory, knowledgeId, confirmed });
+      if (result.outcome !== "knowledge_updated") throw new Error(JSON.stringify(result));
+    };
+    const carry = (from: WorkIntelligenceStore, to: WorkIntelligenceStore) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      const input = {
+        bundle: from.exportProjectData({ projectIds: [project.id] }),
+        remap: [],
+        strategy: "newer-wins" as const,
+      };
+      const preview = to.previewProjectDataImport(input);
+      const result = to.importProjectData(input);
+      const said = [preview.conventionsBrought ?? 0, preview.conventionsKeptLocal ?? 0];
+      expect([result.conventionsBrought ?? 0, result.conventionsKeptLocal ?? 0]).toEqual(said);
+      expect(result.changed).toBe(preview.writesData);
+      return said;
+    };
+    const rows = (computer: WorkIntelligenceStore) =>
+      dbOf(computer).prepare("SELECT * FROM knowledge ORDER BY id").all() as Array<Record<string, unknown>>;
+    const marks = (computer: WorkIntelligenceStore) =>
+      ids.flatMap((id, index) =>
+        rows(computer).some((row) => row.id === id && row.convention_confirmed_at !== null) ? [index] : [],
+      );
+    const others = names.map((name) => {
+      const other = createStore(`${name}.sqlite`, directory);
+      carry(store, other);
+      other.updateProject(project.id, { status: "tracked" });
+      return other;
+    });
+    return { directory, ids, first: store, others, dbOf, mark, carry, rows, marks };
+  }
+
+  it("does not bring back a mark that a person took away here, and says that the two differ", () => {
+    const { first, others, mark, carry, marks } = computers(1, ["second"]);
+    const second = others[0]!;
+    mark(second, 0);
+    mark(second, 0, false);
+    mark(first, 0);
+    expect(carry(first, second)).toEqual([0, 1]);
+    expect(marks(second)).toEqual([]);
+    // The other way round the mark stays too: a mark travels, taking one away does not.
+    expect(carry(second, first)).toEqual([0, 1]);
+    expect(marks(first)).toEqual([0]);
+  });
+
+  it("does not put a mark given to the earlier text on the text here", () => {
+    const { directory, ids, first, others, mark, carry, marks } = computers(1, ["second"]);
+    const second = others[0]!;
+    mark(first, 0);
+    second.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "The Agent changed the yard rule." });
+    expect(carry(first, second)).toEqual([0, 1]);
+    expect(marks(second)).toEqual([]);
+  });
+
+  it("brings the mark with the newer text it was given to", () => {
+    const { directory, ids, first, others, mark, carry, rows } = computers(1, ["second"]);
+    first.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "The Agent changed the yard rule." });
+    mark(first, 0);
+    expect(carry(first, others[0]!)).toEqual([1, 0]);
+    expect(rows(others[0]!)[0]).toMatchObject({
+      body: "The Agent changed the yard rule.",
+      convention_confirmed_at: rows(first)[0]!.convention_confirmed_at,
+      convention_withdrawal_json: null,
+      vv: rows(first)[0]!.vv,
+    });
+  });
+
+  it("keeps the mark of both computers when a person edited the text on one of them", () => {
+    const { directory, ids, first, others, mark, carry, marks, rows } = computers(1, ["second"]);
+    const second = others[0]!;
+    mark(first, 0);
+    expect(carry(first, second)).toEqual([1, 0]);
+    first.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "I say it another way." }, "user");
+    expect(marks(first)).toEqual([0]);
+    expect(carry(first, second)).toEqual([0, 0]);
+    expect(rows(second)[0]).toMatchObject({ body: "I say it another way." });
+    expect(marks(second)).toEqual([0]);
+  });
+
+  it.each(["archived", "in doubt"])("does not mark a rule that is %s here", (state) => {
+    const { directory, ids, first, others, dbOf, mark, carry, marks } = computers(1, ["second"]);
+    const second = others[0]!;
+    mark(first, 0);
+    if (state === "archived") {
+      second.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, status: "archived" }, "user");
+    } else contradictDirectly(second, dbOf(second), directory, ids[0]!);
+    expect(carry(first, second)).toEqual([0, 1]);
+    expect(marks(second)).toEqual([]);
+  });
+
+  it("fills the places left, oldest mark first, and writes nothing on the rules beyond them", () => {
+    const { ids, first, others, mark, carry, marks, rows } = computers(8, ["second"]);
+    const second = others[0]!;
+    for (const index of [0, 1, 2]) mark(second, index);
+    for (const index of [7, 6, 5, 4, 3]) mark(first, index);
+    const before = rows(second);
+    expect(carry(first, second)).toEqual([2, 3]);
+    expect(marks(second)).toEqual([0, 1, 2, 6, 7]);
+    const beyond = new Set([3, 4, 5].map((index) => ids[index]));
+    expect(rows(second).filter(({ id }) => beyond.has(id as string))).toEqual(
+      before.filter(({ id }) => beyond.has(id as string)),
+    );
+    const between = rows(second);
+    expect(carry(first, second)).toEqual([0, 3]);
+    expect(rows(second)).toEqual(between);
+    // A place given back is filled by the oldest mark still waiting.
+    mark(second, 0, false);
+    expect(carry(first, second)).toEqual([1, 2]);
+    expect(marks(second)).toEqual([1, 2, 5, 6, 7]);
+  });
+
+  it("fills a place for a rule whose mark only the limit withdrew when it came", () => {
+    const { directory, first, others, mark, carry, marks, ids } = computers(5, ["second"]);
+    const second = others[0]!;
+    for (const index of [0, 1, 2, 3, 4]) mark(second, index);
+    const added = first.recordKnowledge({
+      projectRoot: directory,
+      idempotencyKey: "sixth",
+      kind: "pattern",
+      title: "Sixth yard rule",
+      body: "Sixth yard rule body.",
+    });
+    if (added.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    ids.push(added.knowledge.id);
+    mark(first, 5);
+    expect(carry(first, second)).toEqual([0, 0]);
+    expect(marks(second)).toEqual([0, 1, 2, 3, 4]);
+    mark(second, 2, false);
+    expect(carry(first, second)).toEqual([1, 0]);
+    expect(marks(second)).toEqual([0, 1, 3, 4, 5]);
+  });
+
+  it("changes no row and makes no backup when the same file comes twice", () => {
+    const { first, others, dbOf, mark, carry, rows } = computers(3, ["second"]);
+    const second = others[0]!;
+    mark(first, 0);
+    mark(second, 1);
+    expect(carry(first, second)).toEqual([1, 0]);
+    const before = rows(second);
+    const audits = () => dbOf(second).prepare("SELECT * FROM knowledge_audit ORDER BY id").all();
+    const history = audits();
+    expect(carry(first, second)).toEqual([0, 0]);
+    expect(rows(second)).toEqual(before);
+    expect(audits()).toEqual(history);
+  });
+
+  it("leaves three computers with the same marks once each has read the others in turn", () => {
+    const { first, others, mark, carry, marks, rows } = computers(5, ["second", "third"]);
+    const [second, third] = [others[0]!, others[1]!];
+    mark(first, 0);
+    mark(second, 1);
+    mark(third, 2);
+    mark(third, 3);
+    for (const [from, to] of [
+      [first, second],
+      [second, third],
+      [third, first],
+      [first, second],
+    ] as const) {
+      carry(from, to);
+    }
+    const stated = (computer: WorkIntelligenceStore) =>
+      rows(computer).map(({ id, convention_confirmed_at, vv }) => [id, convention_confirmed_at, vv]);
+    for (const computer of [first, second, third]) expect(marks(computer)).toEqual([0, 1, 2, 3]);
+    expect(stated(second)).toEqual(stated(first));
+    expect(stated(third)).toEqual(stated(first));
   });
 });
 

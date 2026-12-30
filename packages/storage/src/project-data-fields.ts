@@ -13,6 +13,7 @@ import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataCarriedTable } from "@work
  * - `place`: where the owning Session's list puts the row.
  * - `time`: when something was written; not content.
  * - `local`: this computer's own; a file's value is not taken.
+ * - `mark`: a person's word on the row; not content, and taken only where this computer has none (`weighConventions`).
  * - `derived`: computed from other rows.
  * - `version`: how often each computer changed the row (`version-vector.ts`).
  */
@@ -28,6 +29,7 @@ type FieldKind =
   | "place"
   | "time"
   | "local"
+  | "mark"
   | "derived"
   | "version";
 type Field = FieldKind | { kind: FieldKind; target: ProjectDataCarriedTable };
@@ -158,8 +160,8 @@ export const PROJECT_DATA_FIELDS = {
     last_confirmed_at: "derived",
     last_confirmed_session_id: { kind: "derived", target: "sessions" },
     review_json: "derived",
-    convention_confirmed_at: "local",
-    convention_withdrawal_json: "local",
+    convention_confirmed_at: "mark",
+    convention_withdrawal_json: "mark",
     created_at: "time",
     updated_at: "time",
     vv: "version",

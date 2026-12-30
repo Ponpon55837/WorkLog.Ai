@@ -105,6 +105,25 @@ describe("a file whose replacements meet others on this computer", () => {
   });
 });
 
+describe("a file whose project conventions differ from those here", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [{ conventionsBrought: 1, conventionsKeptLocal: 2 }, [true, true]],
+    [{ conventionsKeptLocal: 2 }, [false, true]],
+    [{}, [false, false]],
+  ])("says how many come in and how many stay as they are here: %o", async (parts, shown) => {
+    const html = await renderPreview(parts);
+    const sentences = [
+      t("projects.conventionsBroughtOnImport", { count: 1 }),
+      t("projects.conventionsKeptLocalOnImport", { count: 2 }),
+    ];
+    expect(sentences.map((sentence) => html.includes(sentence))).toEqual(shown);
+  });
+});
+
 describe("a file with records deleted on this computer", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

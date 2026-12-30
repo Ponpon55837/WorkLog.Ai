@@ -6143,6 +6143,13 @@ export interface ProjectDataImportPreview {
   conflictGroups: ProjectDataImportConflictGroup[];
   /** Knowledge copies that arrive as project conventions beyond this machine's limit of 5 per project; they import as plain Knowledge. */
   conventionsWithdrawn?: number;
+  /** Rules that are project conventions here once the file is in because the file has them as such. Absent when none. */
+  conventionsBrought?: number;
+  /**
+   * Rules here that the file says otherwise of and that stay as they are: a convention there that does not become one
+   * here (the limit included), or one here that a person took back there. Absent when none.
+   */
+  conventionsKeptLocal?: number;
   /**
    * Knowledge items that several active items replace once the file is in, and that the user is then asked about: the
    * forks this import opens or adds an item to. None of the replacements is archived by the import.

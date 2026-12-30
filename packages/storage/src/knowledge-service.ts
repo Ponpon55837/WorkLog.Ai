@@ -518,7 +518,7 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
 
 /**
  * A record with a convention mark is not in doubt: every write that can add or bring back a contradiction, or take away
- * what settled one, calls this. The mark is this computer's own, so no version moves.
+ * what settled one, calls this. A mark is no content of the record (`mark` in `PROJECT_DATA_FIELDS`), so no version moves.
  */
 export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): void {
   for (const id of markedInDoubtIds(db, knowledgeIds)) {

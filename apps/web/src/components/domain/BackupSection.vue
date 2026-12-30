@@ -593,6 +593,12 @@ onBeforeUnmount(() => {
         <p v-if="importPreview.conventionsWithdrawn" class="backup-section__hint">
           {{ t("projects.conventionsWithdrawnOnImport", { count: importPreview.conventionsWithdrawn }) }}
         </p>
+        <p v-if="importPreview.conventionsBrought" class="backup-section__hint">
+          {{ t("projects.conventionsBroughtOnImport", { count: importPreview.conventionsBrought }) }}
+        </p>
+        <p v-if="importPreview.conventionsKeptLocal" class="backup-section__hint">
+          {{ t("projects.conventionsKeptLocalOnImport", { count: importPreview.conventionsKeptLocal }) }}
+        </p>
         <p v-if="importPreview.knowledgeSessionCleared" class="backup-section__hint">
           {{ t("projects.knowledgeSessionClearedOnImport", { count: importPreview.knowledgeSessionCleared }) }}
         </p>

@@ -65,9 +65,9 @@ const ANSWERS: Partial<Record<ProjectDataCarriedTable, Record<string, Answer>>> 
     last_confirmed_at: "derived",
     last_confirmed_session_id: "derived",
     review_json: "derived",
-    // Which rules hold is said on each computer; an item new here brings its mark.
-    convention_confirmed_at: "here",
-    convention_withdrawal_json: "here",
+    // A person's word on the rule, taken where this computer has none (`weighConventions`).
+    convention_confirmed_at: "joined",
+    convention_withdrawal_json: "joined",
     created_at: "once",
     updated_at: "with",
   },

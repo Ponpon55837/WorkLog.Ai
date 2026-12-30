@@ -438,7 +438,13 @@ function printImportResult(
 }
 
 /** What an import does to Knowledge beyond its rows: a sentence each, under the preview's own name for the count. */
-const KNOWLEDGE_NOTES = ["conventionsWithdrawn", "knowledgeForks", "knowledgeSessionCleared"] as const;
+const KNOWLEDGE_NOTES = [
+  "conventionsWithdrawn",
+  "conventionsBrought",
+  "conventionsKeptLocal",
+  "knowledgeForks",
+  "knowledgeSessionCleared",
+] as const;
 
 function printImportPreview(
   preview: ProjectDataImportPreview,

@@ -55,9 +55,9 @@ function record(m: Machine, title: string): string {
   return result.knowledge.id;
 }
 
-function convention(m: Machine, knowledgeId: string) {
+function convention(m: Machine, knowledgeId: string, confirmed = true) {
   tick();
-  const result = m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId, confirmed: true });
+  const result = m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId, confirmed });
   if (result.outcome !== "knowledge_updated") throw new Error(JSON.stringify(result));
 }
 
@@ -119,5 +119,18 @@ describe("a preview made stale by a convention set after it", () => {
     a.store.updateKnowledge({ projectRoot: a.root, knowledgeId: item, body: "changed on a" });
     const preview = confirmAfter(b, a, path, () => convention(b, item));
     expect(preview.conventionsWithdrawn).toBeUndefined();
+  });
+
+  it.each(IMPORT_PATHS)("is refused when a person here has answered for the rule it brings a mark to (%s)", (path) => {
+    const a = machine();
+    const item = record(a, "Rule");
+    const b = machine(a.projectId);
+    load(b, a, path);
+    convention(a, item);
+    const preview = confirmAfter(b, a, path, () => {
+      convention(b, item);
+      convention(b, item, false);
+    });
+    expect(preview.conventionsBrought).toBe(1);
   });
 });
