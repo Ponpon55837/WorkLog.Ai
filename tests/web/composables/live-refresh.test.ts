@@ -105,6 +105,22 @@ describe("changes announced while a read is on its way", () => {
     expect(harness.calls.filter(({ signal }) => signal?.aborted)).toHaveLength(0);
   });
 
+  it("reads once more also when the read on its way fails", async () => {
+    let fail = () => {};
+    const answer = { outcome: "related_work", sessionId: "s1", coverage: { version: 2 } };
+    harness.setResponder(() =>
+      relatedCalls() > 1 ? answer : new Promise((_, reject) => (fail = () => reject(new TypeError("Broken off.")))),
+    );
+    const related = openRelatedWork();
+    await vi.waitFor(() => expect(relatedCalls()).toBe(1));
+    announce();
+    announce();
+    fail();
+    await vi.waitFor(() => expect(related.data?.coverage).toEqual({ version: 2 }));
+    await turn();
+    expect(relatedCalls()).toBe(2);
+  });
+
   it("reads a quick query again for each of them while a slow one is held", async () => {
     openRelatedWork();
     await useProjectsStore().loadProjects();
