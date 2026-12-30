@@ -28,6 +28,7 @@ import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
+import { readEveryPage } from "./every-page";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -53,6 +54,7 @@ type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?
 type KnowledgeHistoryList = "history" | "feedback";
 
 const STALE_LISTED = 50;
+const CONVENTION_PAGE = 100;
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
   const queryCache = useQueryCache();
@@ -132,11 +134,15 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
         signal,
       ),
   });
-  const conventionsQuery = useQuery<KnowledgeSearchResult>({
+  const conventionsQuery = useQuery<KnowledgeRecord[]>({
     key: () => queryKeys.knowledge.conventions,
     enabled: conventionsEnabled,
-    query: ({ signal }): Promise<KnowledgeSearchResult> =>
-      useApi().client.searchKnowledge({ status: "active", convention: true, pageSize: 100 }, signal),
+    query: ({ signal }) =>
+      readEveryPage(async (page) => {
+        const input = { status: "active", convention: true, page, pageSize: CONVENTION_PAGE } as const;
+        const result = await useApi().client.searchKnowledge(input, signal);
+        return result.outcome === "knowledge" ? result : { items: [] };
+      }),
   });
   const baselineQuery = useQuery<KnowledgeSearchResult>({
     key: () => [...queryKeys.knowledge.list, "baseline", knowledgeStatus.value],
@@ -327,8 +333,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   );
   const conventionCounts = computed<Record<string, number>>(() => {
     const counts: Record<string, number> = {};
-    const result = conventionsQuery.data.value;
-    for (const item of result?.outcome === "knowledge" ? result.items : []) {
+    for (const item of conventionsQuery.data.value ?? []) {
       counts[item.projectId] = (counts[item.projectId] ?? 0) + 1;
     }
     return counts;

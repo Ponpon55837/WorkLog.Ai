@@ -20,6 +20,7 @@ import { useQuery } from "../composables/useStoreQuery";
 import { remindersIn } from "../utils/attention";
 import { errorMessage } from "../utils/format";
 import { newest, placeAnswer } from "./cached-records";
+import { readAgentReviewRequests } from "./every-page";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -57,15 +58,7 @@ export const useAttentionStore = defineStore("attention", () => {
   const openRequestsQuery = useQuery<AgentReviewRequest[]>({
     key: () => [...queryKeys.agentReview.requests, "open"],
     enabled: active,
-    query: async ({ signal }) => {
-      const { client } = useApi();
-      const results = await Promise.all(
-        (["pending", "processing"] as const).map((status) =>
-          client.listAgentReviewRequests({ status, page: 1, pageSize: 20 }, signal),
-        ),
-      );
-      return results.flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []));
-    },
+    query: ({ signal }) => readAgentReviewRequests(["pending", "processing"], signal),
   });
   const later = useCursorPages<AttentionEntry, AttentionPage>({
     key: () => [...queryKeys.attention.list, filters.value],

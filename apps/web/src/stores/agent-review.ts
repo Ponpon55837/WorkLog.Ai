@@ -9,7 +9,6 @@ import type {
   AgentReviewPendingProject,
   AgentReviewRequest,
   AgentReviewRequestListResult,
-  AgentReviewRequestQuery,
   CreateAgentReviewRequestInput,
   KnowledgeCandidate,
   KnowledgeCandidateListResult,
@@ -19,26 +18,14 @@ import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { readAgentReviewRequests } from "./every-page";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 export type AgentReviewListFilter = "pending" | "agent";
 
-/** The requests this computer can work on, newest first: one page of each of their statuses. */
-async function listOpenRequests(
-  page: Omit<AgentReviewRequestQuery, "status">,
-  signal: AbortSignal,
-): Promise<AgentReviewRequest[]> {
-  const { client } = useApi();
-  const lists = await Promise.all(
-    openRequestStatuses("agent_review_requests").map((status) =>
-      client.listAgentReviewRequests({ ...page, status }, signal),
-    ),
-  );
-  return lists
-    .flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []))
-    .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt));
-}
+/** The requests this computer can work on. */
+const OPEN_STATUSES = openRequestStatuses("agent_review_requests");
 
 export const useAgentReviewStore = defineStore("agent-review", () => {
   const queryCache = useQueryCache();
@@ -59,12 +46,12 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   const openRequestQuery = useQuery<AgentReviewRequest[]>({
     key: () => [...queryKeys.agentReview.requests, "open", { projectId: projectId.value }],
     enabled: () => active.value && Boolean(projectId.value),
-    query: ({ signal }) => listOpenRequests({ projectId: projectId.value, page: 1, pageSize: 1 }, signal),
+    query: ({ signal }) => readAgentReviewRequests(OPEN_STATUSES, signal, projectId.value),
   });
   const openRequestsQuery = useQuery<AgentReviewRequest[]>({
     key: () => [...queryKeys.agentReview.requests, "open", "with-failed"],
     enabled: active,
-    query: ({ signal }) => listOpenRequests({ page: 1, pageSize: 20 }, signal),
+    query: ({ signal }) => readAgentReviewRequests(OPEN_STATUSES, signal),
   });
   const pendingQuery = useQuery<AgentReviewPendingListResult>({
     key: () => queryKeys.agentReview.pending,
