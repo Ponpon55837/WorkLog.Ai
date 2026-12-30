@@ -26,7 +26,7 @@ const RELEASES = readdirSync(FILES).filter((name) => name.endsWith(".json"));
 /** An import makes this value from the usage reports of the file. */
 const COMPUTED = "knowledge.review_json";
 /** The columns 1.7.36 did not have. */
-const LATER_COLUMNS = ["knowledge_feedback.seen_json"];
+const LATER_COLUMNS = ["session_decisions.left_json", "knowledge_feedback.seen_json"];
 
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-release-export-"));
 const stores: WorkIntelligenceStore[] = [];
