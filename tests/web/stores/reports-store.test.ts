@@ -230,15 +230,14 @@ describe("reports store", () => {
     expect(evidenceRequest?.url.searchParams.get("evidenceQuery")).toBe("build");
     expect(harness.count("/api/reports")).toBe(3);
 
-    store.reportSessionPage = 2;
-    store.reportSessionPageSize = 20;
+    store.reportSessionRows = 100;
     await vi.waitFor(() => expect(harness.count("/api/sessions")).toBeGreaterThan(2));
     const sourceSessions = harness.calls.filter(({ url }) => url.pathname === "/api/sessions").at(-1);
     expect(sourceSessions?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(sourceSessions?.url.searchParams.get("to")).toBe("2026-09-07");
     expect(sourceSessions?.url.searchParams.get("projectId")).toBe("project-1");
-    expect(sourceSessions?.url.searchParams.get("page")).toBe("2");
-    expect(sourceSessions?.url.searchParams.get("pageSize")).toBe("20");
+    expect(sourceSessions?.url.searchParams.get("page")).toBe("1");
+    expect(sourceSessions?.url.searchParams.get("pageSize")).toBe("100");
   });
 
   it("loads report, source sessions, evidence, and synthesis history and invalidates after mutations", async () => {

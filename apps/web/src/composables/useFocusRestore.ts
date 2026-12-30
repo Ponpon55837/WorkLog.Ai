@@ -10,7 +10,7 @@ type FocusRestoreOptions = { rowIdAttribute: string; actionSelector: string };
  */
 export function useFocusRestore(options: FocusRestoreOptions) {
   const boxRef = ref<ComponentPublicInstance | null>(null);
-  const listRef = ref<ComponentPublicInstance | null>(null);
+  const listRef = ref<(ComponentPublicInstance & { focusItem: (index: number) => Promise<void> }) | null>(null);
   let pending: { nextItemId?: string } | undefined;
   // The container focused only because nothing better existed yet; a later refresh may offer a real control.
   let stopgap: HTMLElement | undefined;

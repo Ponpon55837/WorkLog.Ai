@@ -69,6 +69,8 @@ test("leaves empty sections out and opens the others from the keyboard", async (
   }
   const timing = panel.getByTestId("session-timing");
   await expect(timing.getByText(sessionId)).toBeHidden();
+  // It stays out of sight until the related work above it is known.
+  await expect(timing.locator("summary")).toBeVisible();
   await timing.locator("summary").focus();
   await page.keyboard.press("Enter");
   await expect(timing.getByText(sessionId)).toBeVisible();
@@ -185,7 +187,8 @@ test("keeps the title, the project menu and search on one line on a phone @cross
     const box = (await locator.boundingBox())!;
     return box.y + box.height / 2;
   };
-  const title = await middle(header.getByRole("heading", { level: 1 }));
+  // On a phone the count stands under the title: the two are one block.
+  const title = await middle(header.locator(".page-header__copy"));
   const menu = await middle(header.getByRole("combobox"));
   const search = await middle(header.getByRole("button", { name: tt("layout.searchSessionsKnowledgeOrJump") }));
   expect(Math.abs(menu - title)).toBeLessThan(8);

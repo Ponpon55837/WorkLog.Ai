@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/vue";
 import type { ReportEvidence, ReportExportFormat, WorkSessionRecord } from "@work-intelligence/core";
 import { useProjectOptions } from "../composables/useProjectOptions";
+import { LIST_BATCH } from "../composables/useGrowingList";
 import { dateQuery, enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useReportsStore, type ReportViewPeriod } from "../stores/reports";
@@ -41,10 +42,9 @@ function createReportsViewModel() {
     reportEvidenceKind,
     reportEvidenceQuery,
     reportSessionItems,
-    reportSessionPage,
-    reportSessionPageSize,
-    reportSessionPageInfo,
+    reportSessionFoot,
     reportSessionLoading,
+    reportSessionRows,
     reportComparisons,
     appliedEvidenceFilter,
     evidenceFilterChips,
@@ -112,10 +112,12 @@ function createReportsViewModel() {
       setDefaultCustomRange();
       return;
     }
-    void loadReport(true);
+    void loadReport();
   });
 
-  void loadReport(true);
+  // The address does not name this length, so opening the page starts it over.
+  reportSessionRows.value = LIST_BATCH;
+  void loadReport();
 
   const tabIds = reportTabOptions.map((option) => option.id);
 
@@ -249,14 +251,6 @@ function createReportsViewModel() {
     });
   }
 
-  function changeRawPage(page: number): void {
-    reportSessionPage.value = page;
-  }
-
-  watch(reportSessionPageSize, () => {
-    reportSessionPage.value = 1;
-  });
-
   let evidenceTimer: number | undefined;
 
   watch(reportEvidenceQuery, () => {
@@ -295,18 +289,16 @@ function createReportsViewModel() {
     openPeriod,
     openRange,
     listScope,
-    reportPage: reportSessionPage,
     reportEvidenceQuery,
     reportEvidenceKind,
     reportSessionLoading,
     reportSessionItems,
-    reportSessionPageInfo,
-    reportSessionPageSize,
+    reportSessionFoot,
     reportComparisons,
     openSession,
     openReportSession,
     openReportEvidence,
-    changeRawPage,
+    loadMoreReportSessions: reportsStore.loadMoreReportSessions,
     appliedEvidenceFilter,
     evidenceFilterChips,
     evidenceExportNote,

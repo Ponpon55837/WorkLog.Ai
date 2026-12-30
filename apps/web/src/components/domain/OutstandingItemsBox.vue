@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import UiSelect from "../ui/UiSelect.vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise, PhListChecks, PhSquare } from "@phosphor-icons/vue";
-import type { OutstandingItem, OutstandingItemStatus, PageInfo } from "@work-intelligence/core";
+import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
+import GrowingListFoot from "./GrowingListFoot.vue";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
 import OutstandingReader from "./OutstandingReader.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
@@ -18,37 +19,39 @@ import UiFilterChips from "../ui/UiFilterChips.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiPagination from "../ui/UiPagination.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import type { FilterChip } from "../ui/types";
 import { watchKeyHints } from "../../composables/useShellKeys";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useFocusRestore } from "../../composables/useFocusRestore";
+import type { ListFoot } from "../../composables/useGrowingList";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useProjectChip } from "../../composables/useProjectChip";
 import { useRowSelection } from "../../composables/useRowSelection";
 import { useToast } from "../../composables/useToast";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../../stores/outstanding-items";
 import { useSessionsStore } from "../../stores/sessions";
-import { errorMessage, formatDateRangeText, formatDayTime, formatShortDate } from "../../utils/format";
-import { outstandingItemStatusLabels, type ListPageSize } from "../../utils/labels";
+import { errorMessage, formatCount, formatDateRangeText, formatDayTime, formatShortDate } from "../../utils/format";
+import { outstandingItemStatusLabels } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
+import { listTotalText } from "../../utils/list-position";
 import { filterChip } from "../../utils/filter-chips";
 import { t } from "../../i18n";
 
 const props = defineProps<{
   items: OutstandingItem[];
-  pageInfo: PageInfo;
+  /** Names the list and what narrows it: another one starts at its top, and with its first item in the reader. */
+  listId: string;
+  foot: ListFoot;
   loading: boolean;
   loaded: boolean;
   error: string;
 }>();
-const emit = defineEmits<{ retry: []; openSession: [sessionId: string]; showSessions: [] }>();
+const emit = defineEmits<{ retry: []; more: []; openSession: [sessionId: string]; showSessions: [] }>();
 const projectId = defineModel<string>("projectId", { required: true });
 const status = defineModel<OutstandingItemStatus>("status", { required: true });
-const page = defineModel<number>("page", { required: true });
-const pageSize = defineModel<ListPageSize>("pageSize", { required: true });
 const from = defineModel<string>("from", { required: true });
 const to = defineModel<string>("to", { required: true });
 const closedFilter = defineModel<OutstandingClosedFilter>("closedFilter", { required: true });
@@ -68,6 +71,7 @@ const { boxRef, listRef, restoreFocus, settleFocus } = useFocusRestore({
 });
 
 const projectChip = useProjectChip(projectId);
+const newRows = useFirstNewRow(() => props.items.map((item) => item.id), focusRow);
 
 watchKeyHints(() => (wide.value && props.items.length > 0 ? ["step", "read"] : []));
 
@@ -79,7 +83,8 @@ const picking = ref(false);
 const opened = ref(false);
 // Where the item being read stood, so the one that takes its place is read next.
 const readingAt = ref(0);
-const selectedAcrossPages = ref(false);
+/** Every matching item was selected, those not listed yet among them. */
+const selectedBeyondList = ref(false);
 const selectingAll = ref(false);
 const batchBusy = ref(false);
 let selectionEpoch = 0;
@@ -90,19 +95,17 @@ const reading = computed<OutstandingItem | undefined>(
     props.items.find((item) => item.id === readingId.value) ??
     props.items[Math.min(readingAt.value, props.items.length - 1)],
 );
-// Another list only when the person asks for one; a re-read of this one keeps its scroll position.
-const listKey = computed(() =>
-  JSON.stringify([projectId.value, status.value, closedFilter.value, from.value, to.value, page.value, pageSize.value]),
-);
 const readingIndex = computed(() => props.items.findIndex((item) => item.id === reading.value?.id));
 const canSelectAllMatching = computed(
-  () => allSelected.value && !selectedAcrossPages.value && props.pageInfo.total > selectedIds.value.length,
+  () => allSelected.value && !selectedBeyondList.value && (props.foot.total ?? 0) > selectedIds.value.length,
 );
 const selectionSummary = computed(() => {
   const count = selectedIds.value.length;
-  if (selectedAcrossPages.value && count === props.pageInfo.total) return t("outstanding.selectedAll", { count });
-  if (allSelected.value && !selectedAcrossPages.value) return t("outstanding.selectedPage", { count });
-  return t("outstanding.selectedCount", { count });
+  if (selectedBeyondList.value && count === (props.foot.total ?? 0))
+    return t("outstanding.selectedAll", { count: formatCount(count) });
+  if (allSelected.value && !selectedBeyondList.value)
+    return t("outstanding.selectedPage", { count: formatCount(count) });
+  return t("outstanding.selectedCount", { count: formatCount(count) });
 });
 const selectionBusy = computed(() => batchBusy.value || selectingAll.value || changingItemIds.value.length > 0);
 const dateRange = computed({
@@ -164,13 +167,12 @@ function clearFilters(): void {
   from.value = "";
   to.value = "";
   closedFilter.value = "all";
-  page.value = 1;
 }
 
 function resetSelectionScope(): void {
   selectionEpoch += 1;
   selectAbort?.abort();
-  selectedAcrossPages.value = false;
+  selectedBeyondList.value = false;
 }
 
 async function undoStatus(
@@ -274,7 +276,7 @@ async function selectAllMatching(): Promise<void> {
     const ids = await outstandingItemsStore.listAllPendingIds(selectAbort.signal);
     if (epoch !== selectionEpoch) return;
     selectedIds.value = ids;
-    selectedAcrossPages.value = true;
+    selectedBeyondList.value = true;
   } catch (error) {
     if (epoch === selectionEpoch) showToast(errorMessage(error, t("outstanding.couldNotLoadOpenItems")), "danger");
   } finally {
@@ -308,9 +310,27 @@ function isChanging(item: OutstandingItem): boolean {
   return batchBusy.value || changingItemIds.value.includes(item.id);
 }
 
-function step(offset: number): void {
-  const next = props.items[readingIndex.value + offset];
+/** The next item may be one the list has not read yet. */
+async function step(offset: number): Promise<void> {
+  const from = reading.value?.id;
+  const target = readingIndex.value + offset;
+  if (target >= props.items.length && props.foot.hasMore) {
+    await outstandingItemsStore.loadMore();
+    await nextTick();
+    if (reading.value?.id !== from) return;
+  }
+  const next = props.items[target];
   if (next) read(next);
+}
+
+function focusRow(id: string): void {
+  if (!wide.value) return document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] button`)?.focus();
+  void listRef.value?.focusItem(props.items.findIndex((item) => item.id === id));
+}
+
+function loadMore(): void {
+  newRows.expect();
+  emit("more");
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -318,8 +338,8 @@ function onKeydown(event: KeyboardEvent): void {
   if (!wide.value || selectedDetail.value || event.metaKey || event.ctrlKey || event.altKey) return;
   if ((event.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable='true'], [role=dialog]"))
     return;
-  if (event.key === "j") step(1);
-  else if (event.key === "k") step(-1);
+  if (event.key === "j") void step(1);
+  else if (event.key === "k") void step(-1);
 }
 
 watch([projectId, status, from, to, closedFilter], clearSelection);
@@ -340,23 +360,24 @@ watch(
   { immediate: true },
 );
 
+// An item that is in the new list too stays open; without it the reader goes to the first one.
+watch(
+  () => props.listId,
+  () => (readingAt.value = 0),
+);
 watch(() => props.items, settleFocus, { flush: "post" });
-
-watch([page, pageSize], () => {
-  if (!selectedAcrossPages.value) clearSelection();
-});
 
 watch(
   () => props.items,
   (items) => {
     const visibleIds = new Set(items.map((item) => item.id));
     const pendingIds = new Set(items.filter((item) => item.status === "pending").map((item) => item.id));
-    // A same-page SSE refresh keeps eligible selections instead of undoing a user's click. Across pages, ids that are
-    // not on screen cannot be checked, so only the visible ones that stopped being pending are dropped.
+    // An SSE refresh keeps eligible selections instead of undoing a user's click. Ids selected beyond the list cannot be
+    // checked, so only the listed ones that stopped being pending are dropped.
     selectedIds.value = selectedIds.value.filter((id) =>
-      selectedAcrossPages.value ? pendingIds.has(id) || !visibleIds.has(id) : pendingIds.has(id),
+      selectedBeyondList.value ? pendingIds.has(id) || !visibleIds.has(id) : pendingIds.has(id),
     );
-    if (selectedAcrossPages.value && selectedIds.value.length === 0) clearSelection();
+    if (selectedBeyondList.value && selectedIds.value.length === 0) clearSelection();
   },
 );
 
@@ -376,6 +397,8 @@ onBeforeUnmount(() => {
   >
     <template #head>
       <PageHeader one-line>
+        <!-- The line is there from the start, so the count does not push the page down as it arrives. -->
+        <template #description>{{ loaded && !error ? listTotalText(foot) : "\u00a0" }}</template>
         <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
       </PageHeader>
       <slot name="tabs" />
@@ -428,7 +451,7 @@ onBeforeUnmount(() => {
           :loading="selectingAll"
           :disabled="selectionBusy"
           @click="selectAllMatching"
-          >{{ t("outstanding.selectAllMatching", { count: pageInfo.total }) }}</UiButton
+          >{{ t("outstanding.selectAllMatching", { count: formatCount(foot.total ?? 0) }) }}</UiButton
         >
         <UiButton variant="link" size="sm" :disabled="selectionBusy" @click="clearSelection">{{
           t("outstanding.clearSelection")
@@ -473,7 +496,7 @@ onBeforeUnmount(() => {
         :items="items"
         :item-key="(item) => item.id"
         :enabled="wide"
-        :list-id="listKey"
+        :list-id="listId"
         :estimate-item-height="64"
         max-height="100%"
         :label="t('outstanding.openItemsList')"
@@ -530,13 +553,8 @@ onBeforeUnmount(() => {
       </VirtualList>
     </section>
 
-    <template v-if="loaded && pageInfo.total > 0" #foot>
-      <UiPagination
-        v-model:page-size="pageSize"
-        :page-info="pageInfo"
-        :size-label="t('outstanding.openItemsPerPage')"
-        @page="page = $event"
-      />
+    <template v-if="!error && items.length > 0" #foot>
+      <GrowingListFoot name="outstanding" :list="foot" @more="loadMore" />
     </template>
 
     <template v-if="refusal || (reading && !error)" #reader>
@@ -545,7 +563,7 @@ onBeforeUnmount(() => {
         v-else-if="reading"
         :item="reading"
         :closed-by="closedByLabel(reading)"
-        :position="{ index: readingIndex, count: items.length, from: pageInfo.from, total: pageInfo.total }"
+        :position="{ index: readingIndex, total: foot.total, hasNext: readingIndex < items.length - 1 || foot.hasMore }"
         :changing="isChanging(reading) || selectionBusy"
         @update="updateItemStatus(reading, $event)"
         @open-session="emit('openSession', $event)"

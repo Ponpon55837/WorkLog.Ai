@@ -2,7 +2,6 @@ import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
-  PageInfo,
   ReportEvidence,
   ReportExportFormat,
   ReportPeriod,
@@ -17,12 +16,12 @@ import type {
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
+import { useGrowingList } from "../composables/useGrowingList";
 import { useReportLists } from "../composables/useReportLists";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
-import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
-import { emptyPageInfo } from "./sessions";
+import { evidenceKindLabels } from "../utils/labels";
 import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
 import { queryKeys } from "./query-keys";
 import { useTodayStore } from "./today";
@@ -64,8 +63,6 @@ export const useReportsStore = defineStore("reports", () => {
   const reportEvidenceQuery = ref("");
   const appliedReportEvidenceQuery = ref("");
   const reportEvidenceActive = ref(false);
-  const reportSessionPage = ref(1);
-  const reportSessionPageSize = ref<ListPageSize>(10);
   const reportSynthesisLoadingState = ref(false);
   const reportSynthesisActionError = ref("");
   const selectedSummaryId = ref("");
@@ -112,16 +109,6 @@ export const useReportsStore = defineStore("reports", () => {
     return scope.projectId ? scope : { ...scope, scopeType: "all" };
   }
 
-  function reportSessionScope(current: ReportPage | null) {
-    return {
-      from: current?.range.from,
-      to: current?.range.to,
-      projectId: reportProjectId.value || undefined,
-      page: reportSessionPage.value,
-      pageSize: reportSessionPageSize.value,
-    };
-  }
-
   function sameReportScope(left: Record<string, unknown>, right: ReturnType<typeof reportScope>): boolean {
     return (
       left.period === right.period &&
@@ -153,6 +140,14 @@ export const useReportsStore = defineStore("reports", () => {
     const result = reportQuery.data.value;
     return result?.outcome === "report" ? result : null;
   });
+
+  function reportSessionScope() {
+    return {
+      from: report.value?.range.from,
+      to: report.value?.range.to,
+      projectId: reportProjectId.value || undefined,
+    };
+  }
   const reportLists = useReportLists({
     scope: reportScope,
     report: () => report.value,
@@ -161,23 +156,10 @@ export const useReportsStore = defineStore("reports", () => {
     evidenceOpen: () => reportsActive.value && (reportEvidenceActive.value || evidenceFilterChips.value.length > 0),
     evidenceFilter: () => appliedEvidenceFilter.value,
   });
-  const reportSessionsQuery = useQuery<SessionListResult>({
-    key: () => [...queryKeys.reports.sessions, reportSessionScope(report.value)],
-    enabled: computed(() => reportsActive.value && Boolean(report.value)),
-    query: ({ signal }) => {
-      const current = report.value;
-      if (!current) throw new Error("A report must be loaded before its source Sessions.");
-      return useApi().client.listSessions(reportSessionScope(current), signal);
-    },
-    placeholderData: (previousData, previousEntry) => {
-      const previousScope = previousEntry?.key.at(-1);
-      if (!previousScope || typeof previousScope !== "object") return undefined;
-      const previous = previousScope as Record<string, unknown>;
-      const current = reportSessionScope(report.value);
-      return previous.from === current.from && previous.to === current.to && previous.projectId === current.projectId
-        ? previousData
-        : undefined;
-    },
+  const reportSessions = useGrowingList<SessionListResult>({
+    key: () => [...queryKeys.reports.sessions, reportSessionScope()],
+    enabled: () => reportsActive.value && Boolean(report.value),
+    read: (page, pageSize, signal) => useApi().client.listSessions({ ...reportSessionScope(), page, pageSize }, signal),
   });
   /** The stacks of `periods` from the timeline's day counts; a failed request leaves its periods unread. */
   async function readBars(
@@ -296,16 +278,9 @@ export const useReportsStore = defineStore("reports", () => {
     const result = reportQuery.data.value;
     return result?.outcome === "skipped" ? result.reason : "";
   });
-  const reportSessionItems = computed<WorkSessionRecord[]>(() => reportSessionsQuery.data.value?.items ?? []);
-  const reportSessionPageInfo = computed<PageInfo>(
-    () =>
-      reportSessionsQuery.data.value?.pageInfo ?? {
-        ...emptyPageInfo,
-        pageSize: pageSizeToQuery(reportSessionPageSize.value),
-      },
-  );
-  const reportSessionLoading = computed(
-    () => reportSessionsQuery.isLoading.value || reportSessionsQuery.isPlaceholderData.value,
+  // The rows of another report are not this one's: they leave at once.
+  const reportSessionItems = computed<WorkSessionRecord[]>(() =>
+    reportSessions.settled.value ? (reportSessions.data.value?.items ?? []) : [],
   );
   /** The server's reading for the viewer's group (its calendar over these dates); the Web compares no zone label. */
   const reportSynthesisState = computed<ReportSynthesisState | null>(() => {
@@ -346,8 +321,8 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisLoading = computed(() => reportSynthesisLoadingState.value || synthesisQuery.isLoading.value);
   const reportSynthesisError = computed(() => {
     if (reportSynthesisActionError.value) return reportSynthesisActionError.value;
-    if (reportSessionsQuery.error.value) {
-      return errorMessage(reportSessionsQuery.error.value, t("reports.couldNotLoadTheReport"));
+    if (reportSessions.error.value) {
+      return errorMessage(reportSessions.error.value, t("reports.couldNotLoadTheReport"));
     }
     if (synthesisQuery.error.value)
       return errorMessage(synthesisQuery.error.value, t("reports.couldNotLoadTheReportSynthesisStatus"));
@@ -408,15 +383,6 @@ export const useReportsStore = defineStore("reports", () => {
       selectedSummaryId.value = "";
     },
   );
-  watch(
-    () => (reportSessionsQuery.isPlaceholderData.value ? undefined : reportSessionsQuery.data.value?.pageInfo.page),
-    (loadedPage) => {
-      if (loadedPage !== undefined && reportSessionPage.value !== loadedPage) {
-        reportSessionPage.value = loadedPage;
-      }
-    },
-  );
-
   function setReportsActive(active: boolean): void {
     reportsActive.value = active;
   }
@@ -440,8 +406,7 @@ export const useReportsStore = defineStore("reports", () => {
     return days > MAX_CUSTOM_DAYS ? t("reports.aCustomRangeCanSpan", { days: MAX_CUSTOM_DAYS }) : "";
   }
 
-  function loadReport(resetPages = false): void {
-    if (resetPages) reportSessionPage.value = 1;
+  function loadReport(): void {
     if (reportPeriod.value === "custom" && customRangeProblem()) {
       reportBlocked.value = true;
       reportActionError.value = customRangeProblem();
@@ -664,10 +629,10 @@ export const useReportsStore = defineStore("reports", () => {
     evidenceFilterChips,
     evidenceExportNote,
     reportSessionItems,
-    reportSessionPage,
-    reportSessionPageSize,
-    reportSessionPageInfo,
-    reportSessionLoading,
+    reportSessionRows: reportSessions.rows,
+    reportSessionFoot: reportSessions.foot,
+    loadMoreReportSessions: reportSessions.loadMore,
+    reportSessionLoading: reportSessions.loading,
     reportSynthesisRequest,
     reportSynthesisSummary,
     linkedSummaryId,

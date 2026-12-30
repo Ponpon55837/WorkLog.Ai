@@ -18,6 +18,8 @@ export function useSelectedRecord(options: {
   rowAttribute: string;
   /** Falls back to the first record when the held one is no longer listed, for a list that holds every record. */
   dropMissing?: boolean;
+  /** A list that grows: "next" on its last row reads the rows after it. */
+  more?: { has: () => boolean; load: () => Promise<void> };
 }) {
   const wide = useMediaQuery("(min-width: 768px)");
   const heldId = ref("");
@@ -28,7 +30,9 @@ export function useSelectedRecord(options: {
   const shownId = computed(() => options.chosenId.value || (wide.value && !refusal.value ? heldId.value : ""));
   const index = computed(() => options.ids().indexOf(shownId.value));
   const hasPrevious = computed(() => index.value > 0);
-  const hasNext = computed(() => index.value >= 0 && index.value < options.ids().length - 1);
+  const hasNext = computed(
+    () => index.value >= 0 && (index.value < options.ids().length - 1 || Boolean(options.more?.has())),
+  );
 
   function rowButton(id: string): HTMLElement | null | undefined {
     return list.value?.querySelector<HTMLElement>(`[${options.rowAttribute}="${CSS.escape(id)}"] button`);
@@ -45,8 +49,25 @@ export function useSelectedRecord(options: {
     options.chosenId.value = id;
   }
 
+  /** Hands the keyboard to a row of the list. */
+  function focusRow(id: string): void {
+    rowButton(id)?.focus({ preventScroll: true });
+    rowButton(id)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** The row after the last one; a grouped list can put every new row above it, and then the first of those is next. */
+  async function readBeyond(): Promise<string | undefined> {
+    const from = shownId.value;
+    const before = new Set(options.ids());
+    await options.more?.load();
+    await nextTick();
+    if (shownId.value !== from) return undefined;
+    return options.ids()[index.value + 1] ?? options.ids().find((id) => !before.has(id));
+  }
+
   async function step(direction: 1 | -1): Promise<void> {
-    const id = options.ids()[index.value < 0 ? 0 : index.value + direction];
+    const beyond = direction === 1 && index.value === options.ids().length - 1 && options.more?.has();
+    const id = beyond ? await readBeyond() : options.ids()[index.value < 0 ? 0 : index.value + direction];
     if (!id) return;
     choose(id);
     await nextTick();
@@ -95,5 +116,5 @@ export function useSelectedRecord(options: {
   useRecordKeys({ step: (direction) => void step(direction), back: () => void back() });
   watchKeyHints(() => (options.ids().length > 0 ? ["step", "read", "back"] : []));
 
-  return { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back };
+  return { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, focusRow, step, back };
 }

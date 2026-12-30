@@ -54,8 +54,8 @@ Template rules:
 
 ## 5. Components
 
-- Use the `ui/` primitive when one exists; do not hand-roll buttons, labels, lists, dialogs, menus or pagination. Raw `<button>` is allowed only inside `components/ui/` or for a bespoke control that no primitive covers (document why in a comment).
-- Lists: `UiBox` + `UiBoxRow` (`clickable` + `@select` for row navigation). Status: `StatusLabel` + a map from `utils/status.ts`. Overlays: `UiSidePanel` (read) / `UiDialog` (forms, decisions). Pagination: `UiPagination`. Dates: `UiDateRangeMenu`.
+- Use the `ui/` primitive when one exists; do not hand-roll buttons, labels, lists, dialogs, menus or list feet. Raw `<button>` is allowed only inside `components/ui/` or for a bespoke control that no primitive covers (document why in a comment).
+- Lists: `UiBox` + `UiBoxRow` (`clickable` + `@select` for row navigation). Status: `StatusLabel` + a map from `utils/status.ts`. Overlays: `UiSidePanel` (read) / `UiDialog` (forms, decisions). A long list: `useGrowingList` in the store, `GrowingListFoot` under the rows. Dates: `UiDateRangeMenu`.
 - Icons: import individual `Ph*` components from `@phosphor-icons/vue` and pass them as `:icon`, or render `<PhX :size="18" aria-hidden="true" />`. Phosphor defaults to `1em`, so always give a size. Icon-only actions use `UiIconButton` with a `label`.
 - Props: typed with `defineProps<{…}>()`; defaults via `withDefaults`. Two-way state uses `defineModel` (`v-model`, `v-model:open`, `v-model:page-size`).
 - Emit domain intent, not DOM events: `@open`, `@action`, `@select` — not `@click-row`.
@@ -79,7 +79,7 @@ The UI ships in 繁體中文 and English. Every interface string lives in one JS
 - **Same text, different meaning** gets different keys (`common.week` is the "Week" tab, `reports.unit.weeks` the unit).
 - **Module-level constants** (label maps, status visuals, option lists, route meta) hold keys and translate on read: `translatedRecord({...})`, `translatedOptions(list, "label")`, the `visual()` helper in `utils/status.ts`, or `t(route.meta.title)` where it is displayed. Never call `t()` in a module-level initializer or a `withDefaults` default — resolve defaults in a `computed`.
 - **Technical terms and product names** that stay English in both languages (Session, Knowledge, Evidence, Git, VS Code) still go through a key when they are interface copy.
-- **Loading**: until a query's first answer arrives, show `UiSkeleton` (it renders a visible "loading" caption; pass `label` to name what loads) and hide counts, totals and pagination — expose a `xxxLoaded` computed (`query.data.value !== undefined`) from the store. Never render an empty state or a `0` count before the data is known.
+- **Loading**: until a query's first answer arrives, show `UiSkeleton` (it renders a visible "loading" caption; pass `label` to name what loads) and hide counts, totals and the list foot — expose a `xxxLoaded` computed (`query.data.value !== undefined`) from the store. Never render an empty state or a `0` count before the data is known.
 - **Do not translate data**: Session text, report content, Agent output, API `reason` strings and data markers (`資料不足`, `KNOWLEDGE_PAGE_INSUFFICIENT`) are compared and shown as stored.
 - **Dates and numbers** go through `utils/format.ts`, which uses `intlLocale()`; do not hard-code `"zh-TW"` in `Intl` calls. Locales are BCP 47 tags (`zh-TW`, `en-US`) used as-is for `Intl` and `<html lang>`.
 - **Tests read copy from the catalogs too**: unit tests call `t("key", params)`; browser specs use `tt()`, `ttPattern()` and `textIn()` from `tests/e2e/helpers/i18n.ts`.

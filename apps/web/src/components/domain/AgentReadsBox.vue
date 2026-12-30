@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, useTemplateRef } from "vue";
 import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise, PhEye } from "@phosphor-icons/vue";
+import GrowingListFoot from "./GrowingListFoot.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiCounter from "../ui/UiCounter.vue";
@@ -10,35 +11,22 @@ import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiPagination from "../ui/UiPagination.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../../composables/useRouteQuery";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
+import { rowsQuery } from "../../composables/useGrowingList";
+import { stringQuery, useRouteQuery } from "../../composables/useRouteQuery";
 import { useAgentReadsStore } from "../../stores/agent-reads";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatCharacters, formatMilliseconds, formatDayTime } from "../../utils/format";
 import { agentClientName, agentReadActionKey } from "../../utils/agent-reads";
-import { listPageSizeOptions } from "../../utils/labels";
 import { t, type MessageKey } from "../../i18n";
 
 const agentReadsStore = useAgentReadsStore();
-const {
-  projectId,
-  agent,
-  page,
-  pageSize,
-  reads,
-  pageInfo,
-  agentOptions,
-  loaded,
-  error,
-  toolStats,
-  statsLoaded,
-  statsError,
-} = storeToRefs(agentReadsStore);
+const { projectId, agent, rows, foot, reads, agentOptions, loaded, error, toolStats, statsLoaded, statsError } =
+  storeToRefs(agentReadsStore);
 const { openSessionDetail } = useSessionsStore();
 
-const pageSizes = listPageSizeOptions.map((option) => option.value);
 // Codes come from the MCP read wrapper; an unknown code is shown as stored.
 const errorLabelKeys: Readonly<Record<string, MessageKey>> = {
   invalid_input: "systemStatus.agentReadsErrorInvalidInput",
@@ -49,8 +37,10 @@ const errorLabelKeys: Readonly<Record<string, MessageKey>> = {
 
 useRouteQuery("readsProject", projectId, stringQuery());
 useRouteQuery("readsAgent", agent, stringQuery());
-useRouteQuery("readsPage", page, pageQuery());
-useRouteQuery("readsSize", pageSize, enumQuery(pageSizes, 10));
+useRouteQuery("readsRows", rows, rowsQuery());
+const newRows = useFirstNewRow(() => reads.value.map((read) => read.id), focusRead);
+
+const readsList = useTemplateRef("readsList");
 
 const hasErrors = computed(() => toolStats.value.some((stat) => stat.errorCount > 0));
 const agentFilterOptions = computed(() => [
@@ -73,6 +63,16 @@ function milliseconds(value: number | null): string {
 
 function characters(value: number | null): string {
   return value === null ? "—" : formatCharacters(value);
+}
+
+/** A read is no button, so its row takes the focus itself. */
+function focusRead(id: string): void {
+  readsList.value?.querySelector<HTMLElement>(`[data-read-id="${CSS.escape(id)}"]`)?.focus();
+}
+
+function loadMore(): void {
+  newRows.expect();
+  void agentReadsStore.loadMore();
 }
 
 function openSession(sessionId: string): void {
@@ -164,7 +164,10 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
     </div>
 
     <div class="manage-section">
-      <h2>{{ t("systemStatus.agentReadsRecent") }} <UiCounter v-if="loaded && pageInfo" :count="pageInfo.total" /></h2>
+      <h2>
+        {{ t("systemStatus.agentReadsRecent") }}
+        <UiCounter v-if="loaded && foot.total !== undefined" :count="foot.total" />
+      </h2>
       <UiFlash v-if="error" tone="danger" :title="t('systemStatus.agentReadsCouldNotLoad')">
         {{ error }}
         <template #actions
@@ -181,12 +184,13 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
       />
       <div
         v-else
+        ref="readsList"
         class="agent-reads__list"
         data-testid="agent-reads-list"
         tabindex="0"
         :aria-label="t('systemStatus.agentReadsTitle')"
       >
-        <UiBoxRow v-for="read in reads" :key="read.id">
+        <UiBoxRow v-for="read in reads" :key="read.id" :data-read-id="read.id" tabindex="-1">
           <template #leading><PhClockCounterClockwise :size="16" aria-hidden="true" /></template>
           <template #title>
             <span :title="read.tool">{{ actionLabel(read.tool) }}</span>
@@ -231,13 +235,7 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
         </UiBoxRow>
       </div>
 
-      <UiPagination
-        v-if="loaded && pageInfo && pageInfo.total > 0"
-        v-model:page-size="pageSize"
-        :page-info="pageInfo"
-        :size-label="t('systemStatus.agentReadsPageSize')"
-        @page="page = $event"
-      />
+      <GrowingListFoot v-if="reads.length > 0" name="agent-reads" :list="foot" undated @more="loadMore" />
     </div>
 
     <p class="manage-section manage-note">{{ t("systemStatus.agentReadsHint") }}</p>
@@ -303,6 +301,11 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
 .agent-reads__list :deep(.ui-box-row) {
   padding-inline: 0;
   border-top: 0;
+}
+
+.agent-reads__list :deep(.ui-box-row:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .agent-reads__time {

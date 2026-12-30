@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-const ids = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
+const ids = Array.from({ length: 60 }, (_, i) => `s${i + 1}`);
 let harness: any;
 function respond({ url }: any): unknown {
   if (url.pathname === "/api/sessions") {
@@ -11,7 +11,7 @@ function respond({ url }: any): unknown {
     return {
       outcome: "sessions",
       items: ids.slice((page - 1) * pageSize, page * pageSize).map((id) => ({ id })),
-      pageInfo: { page, pageSize, total: 12, totalPages: 2 },
+      pageInfo: { page, pageSize, total: 60, totalPages: Math.ceil(60 / pageSize) },
     };
   }
   const [, id, adj] = /^\/api\/sessions\/([^/]+?)(\/adjacent)?$/.exec(url.pathname) ?? [];
@@ -23,7 +23,7 @@ function respond({ url }: any): unknown {
     previousId: ids[i - 1] ?? null,
     nextId: ids[i + 1] ?? null,
     position: i + 1,
-    total: 12,
+    total: 60,
   };
 }
 beforeEach(() => {
@@ -32,10 +32,9 @@ beforeEach(() => {
 afterEach(async () => harness.cleanup());
 async function open(id: string) {
   const s = useSessionsStore();
-  s.sessionPageSize = 10;
   s.searchTerm = "review";
   s.setSessionsListActive(true);
-  await vi.waitFor(() => expect(s.sessions).toHaveLength(10));
+  await vi.waitFor(() => expect(s.sessions).toHaveLength(50));
   await s.openListedSession(id);
   return s;
 }
@@ -48,7 +47,7 @@ const hold = () => {
   return held;
 };
 it("keeps the search and Agent the user picks right after closing", async () => {
-  const s = await open("s10");
+  const s = await open("s50");
   const held = hold();
   s.closeSessionDetail();
   await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
@@ -58,18 +57,18 @@ it("keeps the search and Agent the user picks right after closing", async () => 
   await new Promise((r) => setTimeout(r, 50));
   expect({ q: s.searchTerm, a: s.selectedAgent }).toEqual({ q: "deploy", a: "codex" });
 });
-it("keeps the page the user turns to right after closing", async () => {
+it("keeps the length the user loads right after closing", async () => {
   const s = await open("s1");
   const held = hold();
   s.closeSessionDetail();
   await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
-  s.sessionPage = 2;
+  void s.loadMoreSessions();
   held.splice(0).forEach((r) => r());
   await new Promise((r) => setTimeout(r, 50));
-  expect(s.sessionPage).toBe(2);
+  expect(s.sessionRows).toBe(100);
 });
-it("fast presses then close: no panel, page of the shown one", async () => {
-  const s = await open("s10");
+it("fast presses then close: no panel, the length that holds the shown one", async () => {
+  const s = await open("s50");
   const held = hold();
   s.openAdjacentSession(1);
   s.openAdjacentSession(1);
@@ -78,5 +77,5 @@ it("fast presses then close: no panel, page of the shown one", async () => {
   held.splice(0).forEach((r) => r());
   await new Promise((r) => setTimeout(r, 50));
   expect(s.selectedDetail).toBeFalsy();
-  expect(s.sessionPage).toBe(1);
+  expect(s.sessionRows).toBe(50);
 });

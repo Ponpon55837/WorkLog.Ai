@@ -50,7 +50,7 @@ describe("useReportsView address", () => {
       "2030-02-10",
       "p-1",
     ]);
-    expect(load).toHaveBeenCalledWith(true);
+    expect(load).toHaveBeenCalledOnce();
     view.reportDatePickerRange.value = { from: "", to: "2030-03-01" };
     await nextTick();
     expect(view.reportDatePickerRange.value.from).toBe("2030-03-01");
@@ -141,13 +141,11 @@ describe("useReportsView reading", () => {
     expect(view).toBeDefined();
   });
 
-  it("returns to page 1 for a new page size", async () => {
-    const { view } = await openView();
-    view.changeRawPage(3);
-    expect(view.reportPage.value).toBe(3);
-    view.reportSessionPageSize.value = 50;
-    await nextTick();
-    expect(view.reportPage.value).toBe(1);
+  it("starts the raw records at their first rows each time the page opens", async () => {
+    const reports = useReportsStore();
+    reports.reportSessionRows = 200;
+    await openView();
+    expect(reports.reportSessionRows).toBe(50);
   });
 
   it("waits for typing to stop before it filters the evidence, and stops with the page", async () => {

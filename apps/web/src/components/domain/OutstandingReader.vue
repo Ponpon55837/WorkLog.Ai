@@ -5,6 +5,7 @@ import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSourceSessionStore } from "../../stores/source-session";
 import { formatDayTime, formatReadableSummary, weekdayLabel } from "../../utils/format";
+import { listPosition } from "../../utils/list-position";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import ReaderBackButton from "../layout/ReaderBackButton.vue";
@@ -17,8 +18,8 @@ const props = defineProps<{
   item: OutstandingItem;
   /** Who closed it, when that was not the user. */
   closedBy?: string;
-  /** Place among all matching items; `index` is within the page on screen. */
-  position: { index: number; count: number; from: number; total: number };
+  /** Place among all matching items, from 0; the total is unset while it is being counted. */
+  position: { index: number; total?: number; hasNext: boolean };
   changing: boolean;
 }>();
 
@@ -34,12 +35,7 @@ const wide = useMediaQuery("(min-width: 768px)");
 const { session: source } = storeToRefs(sourceStore);
 
 const summary = computed(() => (source.value ? formatReadableSummary(source.value.summary).split("\n")[0] : ""));
-const place = computed(() =>
-  t("attention.position", {
-    index: props.position.from + props.position.index,
-    total: props.position.total,
-  }),
-);
+const place = computed(() => listPosition(props.position.index + 1, props.position.total));
 
 const status = computed(() => outstandingItemStatusVisual[props.item.status]);
 // "December 19 Sat": the day the source Session left this behind.
@@ -82,7 +78,7 @@ watch(
         :previous-label="t('outstanding.previousItem')"
         :next-label="t('outstanding.nextItem')"
         :has-previous="position.index > 0"
-        :has-next="position.index < position.count - 1"
+        :has-next="position.hasNext"
         size="sm"
         @previous="emit('step', -1)"
         @next="emit('step', 1)"

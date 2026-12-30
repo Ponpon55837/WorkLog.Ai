@@ -26,8 +26,8 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 
 - `<main>` is the scroll container. Page-level controls that must stay reachable (search box, tabs, a tab-specific search) go inside `PageToolbar`, which is sticky at the top of the content. The `PageHeader` above it scrolls away.
 - Every list `UiBox` under a toolbar uses `sticky-header`, so its filters/count stay pinned directly below the toolbar (offset `--page-toolbar-height`).
-- Path changes (new page or tab) reset scroll to the top (AppShell). Query-only changes (filters, pagination, `?session`) keep position; pagination scrolls the list top back into view.
-- Never hand-roll a scrolling wrapper around a list. A list that can grow long without pagination (e.g. the backup list) scrolls inside its Box through `VirtualList` (`enabled` once it passes a handful of rows, a smaller `maxHeight`, a `label`), so the page does not stretch; paginated lists use `VirtualList` only in "All" mode. The Graph canvas is the other scroll area.
+- Path changes (new page or tab) reset scroll to the top (AppShell). Query-only changes (filters, the length of a list, `?session`) keep position.
+- Never hand-roll a scrolling wrapper around a list. A list that can grow long without a foot (e.g. the backup list) scrolls inside its Box through `VirtualList` (`enabled` once it passes a handful of rows, a smaller `maxHeight`, a `label`), so the page does not stretch; a list that loads more uses `VirtualList` when it owns its scroll. The Graph canvas is the other scroll area.
 - When such a list is the last thing in its column (dashboard 最近完成的工作／專案狀態), add `grow-to-viewport` so it reaches the viewport bottom instead of stopping at a fixed `maxHeight` and leaving empty space; short lists still shrink to their content, and `maxHeight` remains the fallback when the list starts below the fold.
 
 ## Lists (the GitHub issue-list pattern)
@@ -38,7 +38,7 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 - Wire list pages with `useRouteQuery` → `useListReload`; the list itself is a Pinia Colada query keyed by its filters (see the code-style skill §4).
 - Rows: leading status icon, title (600), one meta line. Trailing Labels ≤ 2 (hide the less important one below 640px).
 - Group by date with `UiGroupLabel` where time ordering matters (Sessions).
-- Footer: `UiPagination`. Use `VirtualList` only when page size is "all".
+- Footer: `GrowingListFoot` with the `foot` of `useGrowingList`: the first 50 rows, 50 more each time, 500 at most, and past that a plain note to narrow the list. The rows already read stay when the next ones fail, and focus goes to the first new row (`useFirstNewRow`). Totals show beside the title and in the foot, with thousands separators.
 - `VirtualList` keeps the first row in view in place when a height or the items change, except at its top, where a new first row shows; do not correct its scroll position from outside. Pass `list-id` (the filters, page or record the items were asked for) wherever those can change while the list stays mounted: a new value starts at the top, a re-read stays where it is.
 - Timestamps: relative in the list, absolute in tooltip and in panels.
 
@@ -67,7 +67,7 @@ The section order of the dashboard is set in `views/DashboardView.vue`; change i
 
 - An applied filter shows its value in the control (accent color; `UiSelect` compares it with `defaultValue`). Lists show every applied filter as a removable `UiFilterChips` row under the header; list pages keep 「清除篩選」. Use `ProjectFilterSelect` for every project filter. While a list is narrowed, its tab count reads "shown / total".
 
-- All list filters, sort, page, page size and tabs sync via `useRouteQuery` (replace, not push, for typing; push for discrete choices).
+- All list filters, sort, the length of a list (`rowsQuery`) and tabs sync via `useRouteQuery` (replace, not push, for typing; push for discrete choices).
 - Applying a filter resets page to 1.
 - Show applied state on the control and offer 清除篩選.
 

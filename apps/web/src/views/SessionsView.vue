@@ -12,6 +12,7 @@ import {
 } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
 import Workbench from "../components/layout/Workbench.vue";
+import GrowingListFoot from "../components/domain/GrowingListFoot.vue";
 import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import TodayWeek from "../components/domain/TodayWeek.vue";
@@ -24,7 +25,6 @@ import UiFilterChips from "../components/ui/UiFilterChips.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiGroupLabel from "../components/ui/UiGroupLabel.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
-import UiPagination from "../components/ui/UiPagination.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
@@ -34,7 +34,9 @@ import { useMediaQuery } from "../composables/useMediaQuery";
 import { openBesideList, watchListPreview } from "../composables/list-preview";
 import { useProjectChip } from "../composables/useProjectChip";
 import { useListReload } from "../composables/useListReload";
-import { dateQuery, enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
+import { useFirstNewRow } from "../composables/useFirstNewRow";
+import { rowsQuery } from "../composables/useGrowingList";
+import { dateQuery, enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../stores/outstanding-items";
@@ -42,13 +44,9 @@ import { useSessionDayInsightsStore } from "../stores/session-day-insights";
 import { useSessionsStore } from "../stores/sessions";
 import { useTodayStore } from "../stores/today";
 import { formatDateRangeText, formatDayGroup, localDate } from "../utils/format";
-import {
-  listPageSizeOptions,
-  outstandingItemStatusLabels,
-  voidedFilterOptions,
-  type ListPageSize,
-} from "../utils/labels";
+import { outstandingItemStatusLabels, voidedFilterOptions } from "../utils/labels";
 import { localDayOf, sessionDayRange, type SessionDaySummary } from "../utils/session-day-insights";
+import { listTotalText } from "../utils/list-position";
 import { filterChip } from "../utils/filter-chips";
 import { verificationStatus, sessionVerificationVisual } from "../utils/status";
 import { agentClientName } from "../utils/agent-reads";
@@ -74,9 +72,9 @@ const {
   selectedProjectId,
   selectedAgent,
   agentOptions,
-  sessionPage,
-  sessionPageSize,
-  sessionPageInfo,
+  sessionRows,
+  sessionsFoot,
+  closedFromList,
   dateFrom,
   dateTo,
   voidedFilter,
@@ -86,7 +84,7 @@ const {
   sessionFilterError,
   hasSessionFilters,
 } = storeToRefs(sessionsStore);
-const { loadSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
+const { loadSessions, loadMoreSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
 const { openSessionDetail } = sessionsStore;
 const dayInsightsStore = useSessionDayInsightsStore();
 const { insights: dayInsights } = storeToRefs(dayInsightsStore);
@@ -95,18 +93,22 @@ const {
   items: outstandingItems,
   projectId: outstandingProjectId,
   status: outstandingStatus,
-  page: outstandingPage,
-  pageSize: outstandingPageSize,
+  rows: outstandingRows,
   from: outstandingFrom,
   to: outstandingTo,
   closedFilter: outstandingClosedFilter,
-  pageInfo: outstandingPageInfo,
+  listId: outstandingListId,
+  foot: outstandingFoot,
   pendingTotal: pendingOutstandingTotal,
   loading: outstandingLoading,
   loaded: outstandingLoaded,
   error: outstandingError,
 } = storeToRefs(outstandingItemsStore);
-const { reload: reloadOutstandingItems, setListActive: setOutstandingItemsListActive } = outstandingItemsStore;
+const {
+  reload: reloadOutstandingItems,
+  loadMore: loadMoreOutstandingItems,
+  setListActive: setOutstandingItemsListActive,
+} = outstandingItemsStore;
 
 useRouteQuery("q", searchTerm, stringQuery());
 useRouteQuery("project", selectedProjectId, stringQuery());
@@ -126,15 +128,7 @@ useRouteQuery(
   verificationFilter,
   enumQuery<SessionVerificationFilter | "">(["", ...SESSION_VERIFICATION_FILTERS], ""),
 );
-useRouteQuery("page", sessionPage, pageQuery());
-useRouteQuery(
-  "size",
-  sessionPageSize,
-  enumQuery(
-    listPageSizeOptions.map((option) => option.value),
-    20,
-  ),
-);
+useRouteQuery("rows", sessionRows, rowsQuery());
 useRouteQuery("itemProject", outstandingProjectId, stringQuery());
 useRouteQuery("itemFrom", outstandingFrom, dateQuery());
 useRouteQuery("itemTo", outstandingTo, dateQuery());
@@ -148,37 +142,20 @@ useRouteQuery(
   outstandingClosedFilter,
   enumQuery<OutstandingClosedFilter>(["all", "hide_source_session"], "all"),
 );
-useRouteQuery("itemPage", outstandingPage, pageQuery());
-useRouteQuery(
-  "itemSize",
-  outstandingPageSize,
-  enumQuery<ListPageSize>(
-    listPageSizeOptions.map((option) => option.value),
-    10,
-  ),
-);
+useRouteQuery("itemRows", outstandingRows, rowsQuery());
 
 const { reloadNow } = useListReload({
   load: loadSessions,
-  page: sessionPage,
-  filters: [selectedProjectId, selectedAgent, dateFrom, dateTo, voidedFilter, verificationFilter, sessionPageSize],
+  rows: sessionRows,
+  filters: [selectedProjectId, selectedAgent, dateFrom, dateTo, voidedFilter, verificationFilter],
   search: searchTerm,
 });
 
-useListReload({
-  load: () => outstandingItemsStore.listEnabled && reloadOutstandingItems(),
-  page: outstandingPage,
-  filters: [
-    outstandingProjectId,
-    outstandingStatus,
-    outstandingPageSize,
-    outstandingFrom,
-    outstandingTo,
-    outstandingClosedFilter,
-  ],
-});
 const projectChip = useProjectChip(selectedProjectId);
+const newRows = useFirstNewRow(() => sessions.value.map((item) => item.id), focusSession);
+
 const listTop = useTemplateRef<HTMLElement>("listTop");
+const sessionList = useTemplateRef<{ focusItem: (index: number) => Promise<void> }>("sessionList");
 // Date and void filters sit behind "more"; a link that sets one opens it.
 const moreFilters = ref(false);
 
@@ -263,6 +240,17 @@ function removeSessionFilter(key: string): void {
   else voidedFilter.value = "exclude";
 }
 
+/** Brings a row of the list into view, wherever in it the row is, and hands it the keyboard. */
+function focusSession(id: string): void {
+  if (narrow.value) return document.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"] button`)?.focus();
+  void sessionList.value?.focusItem(sessions.value.findIndex((item) => item.id === id));
+}
+
+function loadMore(): void {
+  newRows.expect();
+  void loadMoreSessions();
+}
+
 function selectDay(date: string): void {
   dateRange.value = { from: date, to: date };
 }
@@ -329,6 +317,18 @@ watch(
 
 // On a narrow screen the column scrolls, not the list: another list starts at its top there too.
 watch(sessionsListId, () => listTop.value?.parentElement?.scrollTo?.({ top: 0 }));
+// The record that was closed may stand past the rows drawn, or past the ones read until now.
+watch(
+  [closedFromList, sessions],
+  () => {
+    const id = closedFromList.value;
+    if (!id || !sessions.value.some((item) => item.id === id)) return;
+    closedFromList.value = "";
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest("[data-session-id]")) focusSession(id);
+  },
+  { flush: "post" },
+);
 watchKeyHints(() => (tab.value === "sessions" && sessions.value.length > 0 ? ["read"] : []));
 watchListPreview({
   active: () => tab.value === "sessions",
@@ -349,6 +349,10 @@ onBeforeUnmount(() => {
   <Workbench v-if="tab === 'sessions'">
     <template #head>
       <PageHeader one-line>
+        <!-- The line is there from the start, so the count does not push the page down as it arrives. -->
+        <template #description>{{
+          sessionsAppliedScope && !sessionsError ? listTotalText(sessionsFoot, sessionsAppliedScope.q) : "\u00a0"
+        }}</template>
         <template #actions><ProjectFilterSelect v-model="selectedProjectId" scope="all" /></template>
       </PageHeader>
       <PageToolbar>
@@ -427,6 +431,7 @@ onBeforeUnmount(() => {
       </UiEmptyState>
       <VirtualList
         v-else-if="sessions.length > 0"
+        ref="sessionList"
         :items="sessions"
         :item-key="(item) => item.id"
         :list-id="sessionsListId"
@@ -452,13 +457,8 @@ onBeforeUnmount(() => {
       <UiEmptyState :icon="PhClockCounterClockwise" :title="refusal" />
     </template>
 
-    <template v-if="sessionsLoaded && sessionPageInfo.total > 0" #foot>
-      <UiPagination
-        v-model:page-size="sessionPageSize"
-        :page-info="sessionPageInfo"
-        :size-label="t('sessions.workHistoryPerPage')"
-        @page="sessionPage = $event"
-      />
+    <template v-if="sessions.length > 0" #foot>
+      <GrowingListFoot name="sessions" :list="sessionsFoot" @more="loadMore" />
     </template>
   </Workbench>
 
@@ -466,17 +466,17 @@ onBeforeUnmount(() => {
     v-else
     v-model:project-id="outstandingProjectId"
     v-model:status="outstandingStatus"
-    v-model:page="outstandingPage"
-    v-model:page-size="outstandingPageSize"
     v-model:from="outstandingFrom"
     v-model:to="outstandingTo"
     v-model:closed-filter="outstandingClosedFilter"
     :items="outstandingItems"
-    :page-info="outstandingPageInfo"
+    :list-id="outstandingListId"
+    :foot="outstandingFoot"
     :loading="outstandingLoading"
     :loaded="outstandingLoaded"
     :error="outstandingError"
     @retry="reloadOutstandingItems"
+    @more="loadMoreOutstandingItems"
     @open-session="openSessionDetail"
     @show-sessions="tab = 'sessions'"
   >

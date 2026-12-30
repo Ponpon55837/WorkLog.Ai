@@ -132,7 +132,7 @@ test("the result filter narrows the list, and previous and next move through wha
 
 test("a write from elsewhere keeps the record read and the place in the list", async ({ page, request }) => {
   const { tag, root, url } = await listOf(request, 30);
-  await page.goto(`${url}&size=50`);
+  await page.goto(url);
   await expect(heading(page, 1, tag)).toBeVisible();
   const list = page.getByRole("list", { name: textIn("zh-TW", "sessions.workHistoryList") });
   await list.evaluate((element) => (element.scrollTop = 600));
@@ -162,7 +162,7 @@ test("the page's actions stay where they are however long the list is", async ({
     const result = page.getByRole("combobox", { name: textIn("zh-TW", "common.verification") });
     return Promise.all([search, project, result].map(async (target) => (await target.boundingBox())!.y));
   };
-  await page.goto(`${url}&size=all`);
+  await page.goto(`${url}&rows=200`);
   await expect(heading(page, 1, tag)).toBeVisible();
   const openSearch = () => page.getByRole("button", { name: textIn("zh-TW", "sessions.moreFilters") }).click();
   await openSearch();
@@ -236,7 +236,7 @@ test("an open item is read beside the list, and closing its source Session retur
 
 test("a write from elsewhere keeps the place in the open items", async ({ page, request }) => {
   const { tag, root, url } = await openItems(request, 30);
-  await page.goto(`${url}&itemSize=50`);
+  await page.goto(url);
   const list = page.getByRole("list", { name: textIn("zh-TW", "outstanding.openItemsList") });
   await expect(list.getByRole("listitem").first()).toBeVisible();
   await list.evaluate((element) => (element.scrollTop = 600));
@@ -254,7 +254,7 @@ test("a write from elsewhere keeps the place in the open items", async ({ page, 
 
   const newer = new Date(Date.UTC(2026, 0, 20, 13)).toISOString();
   await save(request, root, tag, 31, newer, [`Step 31 ${tag}`]);
-  await expect(page.locator(".ui-pagination")).toContainText("31");
+  await expect(page.getByTestId("outstanding-shown")).toContainText("31");
   await expect.poll(async () => list.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(600);
   expect(await titleAtTop()).toBe(before);
 });

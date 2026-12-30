@@ -1,0 +1,174 @@
+import { defineStore, storeToRefs } from "pinia";
+import { ref } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  LIST_BATCH,
+  LIST_LIMIT,
+  readFirstRows,
+  rowsQuery,
+  useGrowingList,
+} from "../../../apps/web/src/composables/useGrowingList.js";
+import { createStoreHarness } from "../helpers/store-harness.js";
+
+type Row = { id: string };
+type Page = { items: Row[]; pageInfo: { page: number; total: number; totalPages: number } };
+
+function pagesOf(total: number, name = "row") {
+  return (page: number, pageSize: number): Promise<Page> =>
+    Promise.resolve({
+      items: Array.from({ length: Math.max(0, Math.min(pageSize, total - (page - 1) * pageSize)) }, (_, index) => ({
+        id: `${name}-${(page - 1) * pageSize + index + 1}`,
+      })),
+      pageInfo: { page, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    });
+}
+
+describe("readFirstRows", () => {
+  it("asks for the first batch once, in one page", async () => {
+    const read = vi.fn(pagesOf(1284));
+    const answer = await readFirstRows(50, read);
+    expect(read.mock.calls).toEqual([[1, 50]]);
+    expect(answer.items).toHaveLength(50);
+    expect(answer.pageInfo.total).toBe(1284);
+  });
+
+  it("joins the pages of a longer list in order, and stops at exactly the rows asked for", async () => {
+    for (const rows of [150, 500]) {
+      const read = vi.fn(pagesOf(1284));
+      const answer = await readFirstRows(rows, read);
+      expect(answer.items.map(({ id }) => id)).toEqual(Array.from({ length: rows }, (_, index) => `row-${index + 1}`));
+      expect(read.mock.calls.every(([, size]) => size === 100)).toBe(true);
+    }
+  });
+
+  it("reads no page past the last one, which the server would answer with the last again", async () => {
+    const read = vi.fn(pagesOf(120));
+    expect((await readFirstRows(500, read)).items).toHaveLength(120);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists a record that moved between two pages once", async () => {
+    const read = (page: number): Promise<Page> =>
+      Promise.resolve({
+        items: page === 1 ? [{ id: "a" }, { id: "b" }] : [{ id: "b" }, { id: "c" }],
+        pageInfo: { page, total: 4, totalPages: 2 },
+      });
+    expect((await readFirstRows(200, read)).items.map(({ id }) => id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("hands on an answer that is no list, from any page", async () => {
+    const skipped = { outcome: "skipped" as const };
+    expect(await readFirstRows(50, () => Promise.resolve(skipped))).toBe(skipped);
+    const later = (page: number) => (page === 1 ? pagesOf(300)(1, 100) : Promise.resolve(skipped));
+    expect(await readFirstRows<Page | typeof skipped>(200, later)).toBe(skipped);
+  });
+});
+
+describe("rowsQuery", () => {
+  it("takes whole batches up to the limit and nothing else", () => {
+    const codec = rowsQuery();
+    expect(codec.defaultValue).toBe(LIST_BATCH);
+    expect([50, 150, 500].map((rows) => codec.parse(codec.serialize(rows)))).toEqual([50, 150, 500]);
+    expect(["0", "49", "75", "550", "-50", "1e2", "all", ""].map(codec.parse)).toEqual(Array(8).fill(undefined));
+  });
+});
+
+describe("useGrowingList", () => {
+  let harness: ReturnType<typeof createStoreHarness>;
+  const total = ref(1284);
+  let read = vi.fn((filter: string, page: number, pageSize: number) => pagesOf(total.value, filter)(page, pageSize));
+
+  function setup() {
+    const useStore = defineStore("growing", () => {
+      const filter = ref("a");
+      const active = ref(true);
+      const list = useGrowingList<Page>({
+        key: () => ["growing", filter.value],
+        enabled: () => active.value,
+        read: (page, pageSize) => read(filter.value, page, pageSize),
+      });
+      return { filter, active, ...list };
+    });
+    return useStore();
+  }
+
+  beforeEach(() => {
+    harness = createStoreHarness();
+    total.value = 1284;
+    read = vi.fn((filter: string, page: number, pageSize: number) => pagesOf(total.value, filter)(page, pageSize));
+  });
+  afterEach(() => harness.cleanup());
+
+  it("grows by a batch and keeps what it shows meanwhile", async () => {
+    const list = setup();
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 50, total: 1284, hasMore: true, capped: false }));
+    const more = list.loadMore();
+    await Promise.resolve();
+    expect(list.foot).toMatchObject({ shown: 50, loading: true });
+    expect(list.settled).toBe(true);
+    await more;
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 100, loading: false, hasMore: true }));
+    expect(list.rows).toBe(100);
+  });
+
+  it("stops at the limit and says so only while there is more than that", async () => {
+    const list = setup();
+    list.rows = LIST_LIMIT;
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 500, hasMore: false, capped: true }));
+    await list.loadMore();
+    expect(list.rows).toBe(LIST_LIMIT);
+    total.value = 500;
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 500, total: 500, hasMore: false, capped: false }));
+  });
+
+  it("starts another list at its first batch, and names it another list; more rows are the same list", async () => {
+    const list = setup();
+    await vi.waitFor(() => expect(list.foot.shown).toBe(50));
+    const before = list.listId;
+    await list.loadMore();
+    await vi.waitFor(() => expect(list.foot.shown).toBe(100));
+    expect(list.listId).toBe(before);
+    list.filter = "b";
+    expect(list.rows).toBe(LIST_BATCH);
+    expect(list.listId).not.toBe(before);
+    // The rows of the list before stay until the new one answers, and are known to be old.
+    expect(list.settled).toBe(false);
+    expect(list.foot.loading).toBe(false);
+    await vi.waitFor(() => expect(list.data?.items[0]?.id).toBe("b-1"));
+    expect(read.mock.calls.filter(([filter]) => filter === "b")).toEqual([["b", 1, 50]]);
+  });
+
+  it("keeps the length an address gave together with a filter while the list is not shown yet", async () => {
+    const list = setup();
+    list.active = false;
+    list.rows = 150;
+    list.filter = "c";
+    expect(list.rows).toBe(150);
+    list.active = true;
+    await vi.waitFor(() => expect(list.foot.shown).toBe(150));
+  });
+
+  it("keeps the rows when the next batch cannot be read, and the same press asks again", async () => {
+    const list = setup();
+    await vi.waitFor(() => expect(list.foot.shown).toBe(50));
+    const answer = read.getMockImplementation()!;
+    read.mockImplementation(() => Promise.reject(new Error("gone")));
+    await list.loadMore();
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 50, failed: true, loading: false, hasMore: true }));
+    expect(list.error).toBeNull();
+    read.mockImplementation(answer);
+    await list.loadMore();
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 100, failed: false }));
+  });
+
+  it("reads the whole length again when something changed", async () => {
+    const list = setup();
+    list.rows = 150;
+    await vi.waitFor(() => expect(list.foot.shown).toBe(150));
+    total.value = 130;
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 130, total: 130, hasMore: false }));
+    expect(storeToRefs(list).rows.value).toBe(150);
+  });
+});

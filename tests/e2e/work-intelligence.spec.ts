@@ -195,12 +195,12 @@ async function expectListScrollsWithReader(page: Page, name: string): Promise<vo
   expect(await list.getByRole("listitem").count()).toBeGreaterThan(0);
 }
 
-/** The pager stands after its list; scrolling the reader brings all of it into the window. */
-async function expectPaginationReachable(page: Page, label: string): Promise<void> {
-  const size = page.getByLabel(label);
-  await size.scrollIntoViewIfNeeded();
+/** The foot stands after its list; scrolling the reader brings all of it into the window. */
+async function expectListFootReachable(page: Page, name: string): Promise<void> {
+  const shown = page.getByTestId(`${name}-shown`);
+  await shown.scrollIntoViewIfNeeded();
   // All but the fraction of a pixel a fractional row height leaves below the fold.
-  await expect(size).toBeInViewport({ ratio: 0.98 });
+  await expect(shown).toBeInViewport({ ratio: 0.98 });
 }
 
 async function projectRowNamed(page: Page, name: string): Promise<Locator> {
@@ -323,29 +323,25 @@ async function openVersions(panel: Locator): Promise<void> {
     .click();
 }
 
-async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: string): Promise<void> {
-  const selector = page.getByLabel(sizeLabel);
-  await expect(selector).toBeVisible();
+async function expectListFootVisibleWithinViewport(page: Page, name: string): Promise<void> {
+  const shown = page.getByTestId(`${name}-shown`);
+  await expect(shown).toBeVisible();
   // A list that flows with the page (phone) puts its footer below the fold.
-  await selector.scrollIntoViewIfNeeded();
+  await shown.scrollIntoViewIfNeeded();
   // Design change: a report scrolls inside its reading column, and on a phone its footer wraps to a second row,
-  // so the whole footer is brought into view, not only the select in its first row.
+  // so the whole footer is brought into view, not only its first row.
   if (page.viewportSize()!.width < 640) {
-    await selector.evaluate((element) => element.closest(".ui-box__footer")?.scrollIntoView({ block: "nearest" }));
+    await shown.evaluate((element) => element.closest(".ui-box__footer")?.scrollIntoView({ block: "nearest" }));
   }
-  const bounds = await selector.evaluate((element) => {
-    // Design change: a list-and-reader page keeps its pagination in the list column's foot.
+  const bounds = await shown.evaluate((element) => {
+    // Design change: a list-and-reader page keeps how much it shows, and the way to more, in the list column's foot.
     const footer = element.closest<HTMLElement>(".ui-box__footer, .workbench__foot");
     const main = element.closest<HTMLElement>("main");
-    const pagination = footer?.querySelector<HTMLElement>(".ui-pagination");
+    const foot = footer?.querySelector<HTMLElement>(".ui-load-more");
     if (!footer || !main) {
       return null;
     }
-    const controlBottoms = [
-      element.getBoundingClientRect().bottom,
-      pagination?.getBoundingClientRect().bottom ?? 0,
-      pagination?.querySelector<HTMLElement>(".ui-pagination__pages")?.getBoundingClientRect().bottom ?? 0,
-    ];
+    const controlBottoms = [element.getBoundingClientRect().bottom, foot?.getBoundingClientRect().bottom ?? 0];
     return {
       footerTop: footer.getBoundingClientRect().top,
       footerBottom: footer.getBoundingClientRect().bottom,
@@ -356,7 +352,7 @@ async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: stri
   });
   expect(bounds).not.toBeNull();
   if (!bounds) {
-    throw new Error("Expected the page-size selector to belong to a visible list footer.");
+    throw new Error("Expected the list to end in a visible footer.");
   }
   expect(bounds.footerTop, JSON.stringify(bounds)).toBeGreaterThanOrEqual(bounds.mainTop - 1);
   expect(bounds.footerBottom, JSON.stringify(bounds)).toBeLessThanOrEqual(bounds.mainBottom + 1);
@@ -657,13 +653,14 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(primaryItem()).toBeVisible();
   });
 
-  test("batches at most 100 outstanding items and undoes the complete batch from another page", async ({
+  test("batches at most 100 outstanding items and undoes the complete batch from a longer list", async ({
     page,
     request,
   }) => {
-    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=100`);
+    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemRows=100`);
     await startSelecting(page);
-    await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
+    const listed = page.getByTestId("outstanding-shown");
+    await expect(listed).toHaveText(tt("attention.shownOf", { shown: 100, count: 120 }));
 
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
     const undo = page.getByRole("button", { name: tt("common.undo"), exact: true }).last();
@@ -685,26 +682,24 @@ test.describe("Work Intelligence browser regression", () => {
     await filterSelect(page, tt("common.status")).selectOption({ label: tt("outstanding.notDone") });
     await startSelecting(page);
 
-    await page.getByLabel(tt("outstanding.openItemsPerPage")).selectOption("10");
-    const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
+    // The status filter started the list over, and the 20 left are all of it.
+    await expect(listed).toHaveText(tt("attention.shownOf", { shown: 20, count: 20 }));
     const toastBox = await page.locator(".ui-toast-host").boundingBox();
-    const nextPageBox = await nextPage.boundingBox();
-    // The pager ends the list column and toasts sit at the other side: they share height, never an area.
+    const footBox = await listed.boundingBox();
+    // The foot ends the list column and toasts sit at the other side: they share height, never an area.
     expect(
-      toastBox!.y + toastBox!.height <= nextPageBox!.y ||
-        toastBox!.x >= nextPageBox!.x + nextPageBox!.width ||
-        toastBox!.x + toastBox!.width <= nextPageBox!.x,
-      JSON.stringify({ toastBox, nextPageBox }),
+      toastBox!.y + toastBox!.height <= footBox!.y ||
+        toastBox!.x >= footBox!.x + footBox!.width ||
+        toastBox!.x + toastBox!.width <= footBox!.x,
+      JSON.stringify({ toastBox, footBox }),
     ).toBe(true);
-    await nextPage.click({ timeout: 2_000 });
-    await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
     await undo.click();
     await expect(page.getByText(tt("outstanding.undone", { count: 100 }), { exact: true })).toBeVisible();
     await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "pending")).toBe(120);
     await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "completed")).toBe(0);
     // A fresh read after undo avoids selecting from a cached pre-undo page during SSE reconciliation.
     await page.reload();
-    await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
+    await expect(listed).toHaveText(tt("attention.shownOf", { shown: 50, count: 120 }));
     await startSelecting(page);
 
     await selectCurrentPage.check();
@@ -723,32 +718,32 @@ test.describe("Work Intelligence browser regression", () => {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await toolbar.getByRole("button", { name: tt("outstanding.markNotNeeded"), exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText(tt("outstanding.updatedOpenItems", { length: 10 }), { exact: true })).toBeVisible();
-    await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "not_needed")).toBe(10);
-    await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "pending")).toBe(110);
+    await expect(page.getByText(tt("outstanding.updatedOpenItems", { length: 50 }), { exact: true })).toBeVisible();
+    await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "not_needed")).toBe(50);
+    await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "pending")).toBe(70);
 
     await undo.click();
     await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "pending")).toBe(120);
     await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "not_needed")).toBe(0);
   });
 
-  test("selects every matching open item across pages, applies it in chunks and undoes it from the toast", async ({
+  test("selects every matching open item, listed or not, applies it in chunks and undoes it from the toast", async ({
     page,
     request,
   }) => {
-    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending`);
     await startSelecting(page);
-    await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
+    await expect(page.getByTestId("outstanding-shown")).toHaveText(tt("attention.shownOf", { shown: 50, count: 120 }));
 
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
     await page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") }).check();
-    await expect(toolbar).toContainText(tt("outstanding.selectedPage", { count: 10 }));
+    await expect(toolbar).toContainText(tt("outstanding.selectedPage", { count: 50 }));
     await toolbar.getByRole("button", { name: tt("outstanding.selectAllMatching", { count: 120 }) }).click();
     await expect(toolbar).toContainText(tt("outstanding.selectedAll", { count: 120 }));
     await expect(toolbar.getByRole("button", { name: ttPattern("outstanding.selectAllMatching") })).toHaveCount(0);
 
-    await page.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
-    await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
+    await page.getByTestId("outstanding-more").click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("itemRows")).toBe("100");
     await expect(toolbar).toContainText(tt("outstanding.selectedAll", { count: 120 }));
     await expect(page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") }).first()).toBeChecked();
 
@@ -771,7 +766,7 @@ test.describe("Work Intelligence browser regression", () => {
     page,
     request,
   }) => {
-    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending`);
     await startSelecting(page);
     const checkboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
     for (const index of [0, 1, 2]) await checkboxes.nth(index).check();
@@ -806,8 +801,8 @@ test.describe("Work Intelligence browser regression", () => {
     await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "pending")).toBe(120);
   });
 
-  test("clears outstanding batch selection when the page or project filter changes", async ({ page }) => {
-    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+  test("keeps outstanding batch selection as more rows load and clears it for another project", async ({ page }) => {
+    await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending`);
     await startSelecting(page);
     const selectCurrentPage = page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") });
     const itemCheckboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
@@ -817,14 +812,12 @@ test.describe("Work Intelligence browser regression", () => {
     await itemCheckboxes.first().check();
     await expect(toolbar).toBeVisible();
     await expect(toolbar).toContainText(tt("outstanding.selectedCount", { count: 1 }));
-    await page.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
-    await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
-    await expect(selectCurrentPage).not.toBeChecked();
-    await expect(itemCheckboxes.first()).not.toBeChecked();
-    await expect(toolbar).toBeHidden();
+    await page.getByTestId("outstanding-more").click();
+    await expect(page.getByTestId("outstanding-shown")).toHaveText(tt("attention.shownOf", { shown: 100, count: 120 }));
+    await expect(toolbar).toContainText(tt("outstanding.selectedCount", { count: 1 }));
+    await page.getByRole("list", { name: tt("outstanding.openItemsList") }).evaluate((list) => (list.scrollTop = 0));
+    await expect(itemCheckboxes.first()).toBeChecked();
 
-    await itemCheckboxes.first().check();
-    await expect(toolbar).toBeVisible();
     await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemProject")).toBe(projectId);
     await expect(selectCurrentPage).not.toBeChecked();
@@ -892,7 +885,7 @@ test.describe("Work Intelligence browser regression", () => {
   }, testInfo) => {
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=100`);
+      await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemRows=100`);
       await startSelecting(page);
       await expect(page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") })).toBeVisible();
       await expect(page.getByTestId("outstanding-batch-toolbar")).toBeHidden();
@@ -946,7 +939,7 @@ test.describe("Work Intelligence browser regression", () => {
         body: JSON.stringify({ error: "The fixture API is unavailable.", code: "service_unavailable" }),
       });
     });
-    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=completed&itemPage=2`);
+    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=completed&itemRows=100`);
     await expect(page.getByTestId("outstanding-items-error")).toContainText(
       tt("format.theServiceIsTemporarilyUnavailable"),
     );
@@ -2067,10 +2060,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(synthesis).toContainText("Browser regression report by Agent");
 
     await page.getByRole("tab", { name: tt("labels.rawRecords") }).click();
-    const reportSessionPageSize = page.getByLabel(tt("reports.rawReportRecordsPerPage"));
-    await expect(reportSessionPageSize).toHaveValue("10");
-    await expect(reportSessionPageSize.locator("option")).toHaveCount(5);
-    await reportSessionPageSize.selectOption("all");
+    await expect(page.getByTestId("raw-records-shown")).toBeVisible();
     await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
 
     await page.getByRole("tab", { name: tt("labels.evidence") }).click();
@@ -2172,17 +2162,18 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page).toHaveURL(/period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}/);
   });
 
-  test("keeps Worklog and Knowledge page-size controls at the intended default", async ({ page }) => {
+  test("starts Worklog and Knowledge at their first 50 records and says how many there are", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-sessions").click();
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
 
-    const sessionPageSize = page.getByLabel(tt("sessions.workHistoryPerPage"));
-    await expect(sessionPageSize).toHaveValue("20");
-    await expect(sessionPageSize.locator("option")).toHaveCount(5);
-    await sessionPageSize.selectOption("10");
-    await expect(sessionPageSize).toHaveValue("10");
-    await sessionPageSize.selectOption("all");
+    const listTotal = async (list: string) => {
+      const answer = await (await page.request.get(`/api/${list}?page=1&pageSize=1`)).json();
+      return (answer as { pageInfo: { total: number } }).pageInfo.total;
+    };
+    const shownOf = (total: number) =>
+      tt("attention.shownOf", { shown: Math.min(total, 50), count: total.toLocaleString("en-US") });
+    await expect(page.getByTestId("sessions-shown")).toHaveText(shownOf(await listTotal("sessions")));
     const sessionList = await expectBoundedVirtualList(page, tt("sessions.workHistoryList"));
     // The virtual list places rows by estimated heights first and corrects them once ResizeObserver has
     // measured them, so wait for the layout to settle instead of sampling a single frame.
@@ -2199,13 +2190,10 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByRole("heading", { name: tt("nav.knowledge") }).first()).toBeVisible();
     await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
-    const knowledgePageSize = page.getByLabel(tt("knowledge.knowledgePerPage"));
-    await expect(knowledgePageSize).toHaveValue("10");
-    await expect(knowledgePageSize.locator("option")).toHaveCount(5);
-    await knowledgePageSize.selectOption("all");
-    // Design change: rows are not virtualized (that reset the scroll on every refetch), so "All" renders every record.
-    const listed = (await (await page.request.get("/api/knowledge?pageSize=0")).json()) as { items: unknown[] };
-    await expect(page.getByTestId("knowledge-row")).toHaveCount(listed.items.length);
+    const known = await listTotal("knowledge");
+    await expect(page.getByTestId("knowledge-shown")).toHaveText(shownOf(known));
+    // Design change: rows are not virtualized (that reset the scroll on every refetch), so every one read is rendered.
+    await expect(page.getByTestId("knowledge-row")).toHaveCount(Math.min(known, 50));
   });
 
   // The canvas is gone: a node is chosen in the connection finder, which keeps the way to its source Session.
@@ -2899,7 +2887,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.getByLabel(tt("sessions.searchWorkHistory")).fill("zz-no-such-session-text");
     await expect(page.getByText(tt("sessions.noSessionsMatchTheFilters"))).toBeVisible();
-    await expect(page.getByLabel(tt("sessions.workHistoryPerPage"))).toHaveCount(0);
+    await expect(page.getByTestId("sessions-shown")).toHaveCount(0);
   });
 
   test("keeps the matched word of a search excerpt inside its box on a phone", async ({ page }) => {
@@ -4606,14 +4594,14 @@ test.describe("Work Intelligence browser regression", () => {
           await expectListToMeetPagination(sessionList);
         }
       }
-      await expectPaginationVisibleWithinViewport(page, tt("sessions.workHistoryPerPage"));
+      await expectListFootVisibleWithinViewport(page, "sessions");
       if (!phone) await expectUserScrollsListInternally(page, tt("sessions.workHistoryList"));
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/list");
-      // Design change: the list is a column that scrolls on its own, with the pagination pinned under it.
+      // Design change: the list is a column that scrolls on its own, with its foot pinned under it.
       await expect(page.getByTestId("knowledge-row").first()).toBeVisible();
-      await expectPaginationVisibleWithinViewport(page, tt("knowledge.knowledgePerPage"));
+      await expectListFootVisibleWithinViewport(page, "knowledge");
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/candidates");
@@ -4683,7 +4671,7 @@ test.describe("Work Intelligence browser regression", () => {
 
       await openChapter(tt("labels.rawRecords"));
       await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
-      await expectPaginationReachable(page, tt("reports.rawReportRecordsPerPage"));
+      await expectListFootReachable(page, "raw-records");
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.evidence"));
@@ -4733,11 +4721,11 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
     }
 
-    // Wide but not so tall that one page of ten rows fits without internal scrolling: the compact
+    // Wide but not so tall that the first rows fit without internal scrolling: the compact
     // page header leaves the list most of the viewport.
     await page.setViewportSize({ width: 2048, height: 900 });
-    for (const [path, heading, listName, paginationLabel] of [
-      ["/sessions", tt("common.workHistory"), tt("sessions.workHistoryList"), tt("sessions.workHistoryPerPage")],
+    for (const [path, heading, listName, foot] of [
+      ["/sessions", tt("common.workHistory"), tt("sessions.workHistoryList"), "sessions"],
     ] as const) {
       await page.goto(path);
       const list = await expectBoundedVirtualList(page, listName);
@@ -4745,15 +4733,15 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(page.locator("#main")).toHaveJSProperty("scrollTop", 0);
       await expectPanelToFillViewport(list);
       await expectListToMeetPagination(list);
-      await expectPaginationVisibleWithinViewport(page, paginationLabel);
+      await expectListFootVisibleWithinViewport(page, foot);
       await expectUserScrollsListInternally(page, listName);
     }
 
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/sessions");
-    await expectPaginationVisibleWithinViewport(page, tt("sessions.workHistoryPerPage"));
+    await expectListFootVisibleWithinViewport(page, "sessions");
     await page.goto("/reports/raw?period=week");
-    await expectPaginationReachable(page, tt("reports.rawReportRecordsPerPage"));
+    await expectListFootReachable(page, "raw-records");
 
     expect(browserErrors).toEqual([]);
   });

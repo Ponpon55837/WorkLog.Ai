@@ -10,7 +10,8 @@ import KnowledgePending from "../components/domain/KnowledgePending.vue";
 import KnowledgePages from "../components/domain/KnowledgePages.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import Workbench from "../components/layout/Workbench.vue";
-import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
+import { rowsQuery } from "../composables/useGrowingList";
+import { enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useAgentReviewStore } from "../stores/agent-review";
 import { useProjectsStore } from "../stores/projects";
@@ -19,7 +20,7 @@ import { useKnowledgeKindCountsStore } from "../stores/knowledge-kind-counts";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { useWorkKnowledgePendingStore } from "../stores/work-knowledge-pending";
-import { knowledgeKindLabels, listPageSizeOptions } from "../utils/labels";
+import { knowledgeKindLabels } from "../utils/labels";
 import { t } from "../i18n";
 
 type KnowledgeTab = "list" | "pages" | "candidates" | "decisions";
@@ -31,15 +32,13 @@ const LIST_ONLY_QUERY_KEYS = [
   "convention",
   "possiblyStale",
   "unreported",
-  "page",
-  "size",
+  "rows",
   "knowledge",
 ] as const;
 
 const knowledgeStore = useKnowledgeStore();
 const {
-  knowledgePage,
-  knowledgePageSize,
+  knowledgeRows,
   knowledgeQuery,
   knowledgeKind,
   knowledgeProjectId,
@@ -58,15 +57,7 @@ useRouteQuery("status", knowledgeStatus, enumQuery<KnowledgeStatus>(["active", "
 useRouteQuery("convention", knowledgeConvention, enumQuery<"" | "only">(["", "only"], ""));
 useRouteQuery("possiblyStale", knowledgePossiblyStale, enumQuery<"" | "only">(["", "only"], ""));
 useRouteQuery("unreported", knowledgeUnreported, enumQuery<"" | "only">(["", "only"], ""));
-useRouteQuery("page", knowledgePage, pageQuery());
-useRouteQuery(
-  "size",
-  knowledgePageSize,
-  enumQuery(
-    listPageSizeOptions.map((option) => option.value),
-    10,
-  ),
-);
+useRouteQuery("rows", knowledgeRows, rowsQuery());
 const route = useRoute();
 
 // The page owns the candidate and decision queries, so the tab of what waits shows its count from the other tabs too.

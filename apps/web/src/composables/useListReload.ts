@@ -1,9 +1,13 @@
 import { onBeforeUnmount, watch, type Ref, type WatchSource } from "vue";
 
-/** A filter change resets to page 1; a page change reloads; a search-only change is debounced. Changes arriving with a page change (back/forward) keep that page and reload once. */
+/**
+ * A filter change applies at once and a search once typing stops; both start the list over at its first rows. A length
+ * that arrives with them (back/forward) is kept and applies them at once.
+ */
 export function useListReload(options: {
   load: () => unknown;
-  page: Ref<number>;
+  /** How many rows the list shows. */
+  rows: Ref<number>;
   filters: WatchSource[];
   search?: Ref<string>;
   debounceMs?: number;
@@ -15,37 +19,33 @@ export function useListReload(options: {
     timer = undefined;
   }
 
-  function resetAndLoad(): void {
+  function loadNow(): void {
     cancelPending();
-    if (options.page.value !== 1) {
-      options.page.value = 1;
-    } else {
-      void options.load();
-    }
+    void options.load();
   }
 
-  const search = options.search;
-  const sources: WatchSource[] = [...options.filters, ...(search ? [search] : []), options.page];
+  const { rows, search } = options;
+  const sources: WatchSource[] = [...options.filters, ...(search ? [search] : []), rows];
 
   watch(sources, (next, previous) => {
     const changed = (index: number): boolean => next[index] !== previous[index];
-    const pageIndex = sources.length - 1;
-    const searchIndex = search ? pageIndex - 1 : -1;
+    const rowsIndex = sources.length - 1;
     const filtersChanged = options.filters.some((_, index) => changed(index));
-    const searchChanged = searchIndex >= 0 && changed(searchIndex);
+    const searchChanged = search !== undefined && changed(rowsIndex - 1);
 
-    if (changed(pageIndex)) {
-      cancelPending();
-      void options.load();
+    if (searchChanged && changed(rowsIndex)) {
+      const length = rows.value;
+      loadNow();
+      rows.value = length;
     } else if (filtersChanged) {
-      resetAndLoad();
+      loadNow();
     } else if (searchChanged) {
       cancelPending();
-      timer = window.setTimeout(resetAndLoad, options.debounceMs ?? 300);
+      timer = window.setTimeout(loadNow, options.debounceMs ?? 300);
     }
   });
 
   onBeforeUnmount(cancelPending);
 
-  return { reloadNow: resetAndLoad };
+  return { reloadNow: loadNow };
 }

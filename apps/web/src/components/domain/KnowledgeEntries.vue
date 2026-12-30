@@ -15,15 +15,16 @@ import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiPagination from "../ui/UiPagination.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import RecordFacts from "./RecordFacts.vue";
+import GrowingListFoot from "./GrowingListFoot.vue";
 import KnowledgeListTitle from "./KnowledgeListTitle.vue";
 import KnowledgeReader from "./KnowledgeReader.vue";
 import PendingNotice from "./PendingNotice.vue";
 import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useListReload } from "../../composables/useListReload";
 import { useProjectGroups } from "../../composables/useProjectGroups";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
@@ -46,9 +47,8 @@ const chosenId = defineModel<string>("chosen", { required: true });
 const knowledgeStore = useKnowledgeStore();
 const {
   knowledgeItems,
-  knowledgePage,
-  knowledgePageSize,
-  knowledgePageInfo,
+  knowledgeRows,
+  knowledgeFoot,
   knowledgeQuery,
   knowledgeKind,
   knowledgeProjectId,
@@ -66,7 +66,7 @@ const {
   knowledgeHistoryError,
   knowledgeHistoryUnread,
 } = storeToRefs(knowledgeStore);
-const { loadKnowledge, retryKnowledge } = knowledgeStore;
+const { loadKnowledge, loadMoreKnowledge, retryKnowledge } = knowledgeStore;
 const kindCountsStore = useKnowledgeKindCountsStore();
 const { counts: kindCounts } = storeToRefs(kindCountsStore);
 const projectsStore = useProjectsStore();
@@ -77,7 +77,7 @@ const kinds = Object.keys(knowledgeKindLabels) as KnowledgeKind[];
 
 const { reloadNow } = useListReload({
   load: loadKnowledge,
-  page: knowledgePage,
+  rows: knowledgeRows,
   filters: [
     knowledgeKind,
     knowledgeProjectId,
@@ -85,7 +85,6 @@ const { reloadNow } = useListReload({
     knowledgeConvention,
     knowledgePossiblyStale,
     knowledgeUnreported,
-    knowledgePageSize,
   ],
   search: knowledgeQuery,
 });
@@ -100,6 +99,7 @@ const {
   refusal,
   choose,
   refuse,
+  focusRow,
   step,
   back: backToList,
 } = useSelectedRecord({
@@ -113,12 +113,12 @@ const {
     knowledgeConvention,
     knowledgePossiblyStale,
     knowledgeUnreported,
-    knowledgePage,
-    knowledgePageSize,
   ],
   rowAttribute: "data-knowledge-id",
+  more: { has: () => knowledgeFoot.value.hasMore, load: loadMoreKnowledge },
 });
 
+const newRows = useFirstNewRow(() => knowledgeItems.value.map((item) => item.id), focusRow);
 const searchForm = useTemplateRef<HTMLFormElement>("searchForm");
 const searchOpen = ref(false);
 
@@ -127,7 +127,7 @@ let latestOpen = 0;
 /** Why the named record could not be read just now. */
 const unread = ref("");
 
-/** A record outside the loaded page is served by the history read of the same id. */
+/** A record outside the loaded rows is served by the history read of the same id. */
 const shown = computed(() => {
   const id = shownId.value;
   if (!id) return undefined;
@@ -218,6 +218,11 @@ function rowState(item: KnowledgeRecord) {
   return { icon: PhDotOutlineFill, tone: "" };
 }
 
+function loadMore(): void {
+  newRows.expect();
+  void loadMoreKnowledge();
+}
+
 function clearFilters(): void {
   knowledgeQuery.value = "";
   knowledgeKind.value = "";
@@ -261,7 +266,7 @@ async function openShown(): Promise<void> {
   }
   if (!projectsLoaded.value) return;
   const listed = ordered.value.find((item) => item.id === id);
-  // A record the loaded page lacks cannot be told apart from a slow list until the list has answered.
+  // A record the loaded rows lack cannot be told apart from a slow list until the list has answered.
   if (!listed && !knowledgeLoaded.value) return;
   const named = id === chosenId.value ? knowledgeProjectId.value : "";
   const projectId = named || listed?.projectId || "";
@@ -427,13 +432,8 @@ onBeforeUnmount(() => {
       <p v-if="kindSummary" class="entries__summary" data-testid="knowledge-kind-summary">{{ kindSummary }}</p>
     </div>
 
-    <template v-if="knowledgeLoaded && knowledgePageInfo.total > 0" #foot>
-      <UiPagination
-        v-model:page-size="knowledgePageSize"
-        :page-info="knowledgePageInfo"
-        :size-label="t('knowledge.knowledgePerPage')"
-        @page="knowledgePage = $event"
-      />
+    <template v-if="knowledgeItems.length > 0" #foot>
+      <GrowingListFoot name="knowledge" :list="knowledgeFoot" @more="loadMore" />
     </template>
 
     <template #reader>
@@ -443,7 +443,7 @@ onBeforeUnmount(() => {
         :convention-count="conventionCounts[shown.projectId] ?? 0"
         :convention-full="(conventionCounts[shown.projectId] ?? 0) >= KNOWLEDGE_CONVENTION_LIMIT"
         :position="index + 1"
-        :total="ordered.length"
+        :total="knowledgeFoot.total"
         :has-previous="hasPrevious"
         :has-next="hasNext"
         :unread="Boolean(unread || refusal)"

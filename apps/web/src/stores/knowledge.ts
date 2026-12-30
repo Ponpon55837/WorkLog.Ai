@@ -13,7 +13,6 @@ import type {
   KnowledgeRecord,
   KnowledgeSearchResult,
   KnowledgeStatus,
-  PageInfo,
   CancelKnowledgeCandidateRequestResult,
   RequestKnowledgeCandidatesResult,
   RecordKnowledgeInput,
@@ -24,9 +23,9 @@ import type {
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
 import { errorMessage } from "../utils/format";
-import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
+import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
 import { readEveryPage } from "./every-page";
 import { queryAnswer } from "./query-answer";
@@ -36,18 +35,6 @@ import { t } from "../i18n";
 export type KnowledgeChanges = Partial<
   Pick<KnowledgeRecord, "kind" | "title" | "body" | "tags" | "references" | "status" | "appliesTo">
 > & { confirm?: true };
-
-const emptyPageInfo: PageInfo = {
-  page: 1,
-  pageSize: 20,
-  total: 0,
-  totalPages: 1,
-  from: 0,
-  to: 0,
-  hasPrevious: false,
-  hasNext: false,
-  truncated: false,
-};
 
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
@@ -60,8 +47,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const queryCache = useQueryCache();
   const listEnabled = ref(false);
   const conventionsEnabled = ref(false);
-  const knowledgePage = ref(1);
-  const knowledgePageSize = ref<ListPageSize>(10);
   const knowledgeQuery = ref("");
   const appliedKnowledgeQuery = ref("");
   const knowledgeKind = ref<KnowledgeKind | "">("");
@@ -106,17 +91,14 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       convention: knowledgeConvention.value === "only" ? true : undefined,
       possiblyStale: knowledgePossiblyStale.value === "only" ? true : undefined,
       unreported: knowledgeUnreported.value === "only" ? true : undefined,
-      page: knowledgePage.value,
-      pageSize: knowledgePageSize.value,
     };
   }
 
-  const listQuery = useQuery<KnowledgeSearchResult>({
+  const list = useGrowingList<KnowledgeSearchResult>({
     key: () => [...queryKeys.knowledge.list, knowledgeListScope()],
-    enabled: listEnabled,
-    placeholderData: (previousData) => previousData,
-    query: ({ signal }): Promise<KnowledgeSearchResult> =>
-      useApi().client.searchKnowledge(knowledgeListScope(), signal),
+    enabled: () => listEnabled.value,
+    read: (page, pageSize, signal) =>
+      useApi().client.searchKnowledge({ ...knowledgeListScope(), page, pageSize }, signal),
   });
   /** Knowledge that may be out of date waits for a decision like a candidate does; the newest page of it. */
   const staleQuery = useQuery<KnowledgeSearchResult>({
@@ -287,34 +269,27 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     },
   });
 
-  const knowledgeItems = computed(() =>
-    listQuery.data.value?.outcome === "knowledge" ? listQuery.data.value.items : [],
-  );
-  const knowledgePageInfo = computed(() =>
-    listQuery.data.value?.outcome === "knowledge"
-      ? listQuery.data.value.pageInfo
-      : { ...emptyPageInfo, pageSize: pageSizeToQuery(knowledgePageSize.value) },
-  );
+  const knowledgeItems = computed(() => (list.data.value?.outcome === "knowledge" ? list.data.value.items : []));
   /**
    * How many records the list holds and, while a filter is on, how many of the status's records it leaves. The last
    * known pair stays, like the rows do, until both numbers of the new question are known.
    */
   const knowledgeTotals = computed<{ total: number; matched?: number } | undefined>((previous) => {
-    if (listQuery.isPlaceholderData.value || listQuery.data.value?.outcome !== "knowledge") return previous;
-    const listed = listQuery.data.value.pageInfo.total;
+    if (!list.settled.value || list.data.value?.outcome !== "knowledge") return previous;
+    const listed = list.data.value.pageInfo.total;
     if (!knowledgeNarrowed.value) return { total: listed };
     const all = baselineQuery.data.value;
     return all?.outcome === "knowledge" ? { total: all.pageInfo.total, matched: listed } : previous;
   });
-  const knowledgeLoading = computed(() => listQuery.isLoading.value);
-  const knowledgeLoaded = computed(() => listQuery.data.value !== undefined);
+  const knowledgeLoading = list.loading;
+  const knowledgeLoaded = computed(() => list.data.value !== undefined);
   const knowledgePending = computed<PendingReason | undefined>(() => {
-    const data = listQuery.data.value;
+    const data = list.data.value;
     return data?.outcome === "knowledge" ? data.completeness?.reason : undefined;
   });
   const knowledgeError = computed(() => {
-    if (listQuery.error.value) return errorMessage(listQuery.error.value, t("knowledge.couldNotLoadKnowledge"));
-    const result = listQuery.data.value;
+    if (list.error.value) return errorMessage(list.error.value, t("knowledge.couldNotLoadKnowledge"));
+    const result = list.data.value;
     return result?.outcome === "skipped" ? result.reason : "";
   });
   const staleKnowledge = computed(() =>
@@ -406,16 +381,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const candidatesLoaded = computed(() => candidatesQuery.data.value !== undefined);
 
   watch(
-    () =>
-      !listQuery.isPlaceholderData.value && listQuery.data.value?.outcome === "knowledge"
-        ? listQuery.data.value.pageInfo.page
-        : undefined,
-    (loadedPage) => {
-      if (loadedPage !== undefined && knowledgePage.value !== loadedPage) knowledgePage.value = loadedPage;
-    },
-  );
-
-  watch(
     () => historyQuery.data.value,
     (firstPage) => {
       historyGeneration.value += 1;
@@ -435,8 +400,9 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   }
 
   function setKnowledgeListActive(active: boolean): void {
-    listEnabled.value = active;
+    // Before the list is shown, so that a length the address gave with a search is kept.
     if (active) appliedKnowledgeQuery.value = knowledgeQuery.value.trim();
+    listEnabled.value = active;
   }
 
   function setStaleKnowledgeActive(active: boolean, projectId = ""): void {
@@ -455,7 +421,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
 
   async function retryKnowledge(): Promise<void> {
     try {
-      await listQuery.refetch(true);
+      await list.reload();
     } catch (error) {
       if (!useApi().isAbortError(error)) return;
     }
@@ -563,9 +529,9 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
 
   return {
     knowledgeItems,
-    knowledgePage,
-    knowledgePageSize,
-    knowledgePageInfo,
+    knowledgeRows: list.rows,
+    knowledgeFoot: list.foot,
+    loadMoreKnowledge: list.loadMore,
     knowledgeQuery,
     knowledgeKind,
     knowledgeProjectId,

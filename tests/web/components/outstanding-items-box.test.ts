@@ -5,6 +5,7 @@ import { renderToString } from "vue/server-renderer";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import OutstandingItemsBox from "../../../apps/web/src/components/domain/OutstandingItemsBox.vue";
+import type { ListFoot } from "../../../apps/web/src/composables/useGrowingList.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 vi.mock("../../../apps/web/src/stores/outstanding-items", () => ({
@@ -20,17 +21,7 @@ vi.mock("../../../apps/web/src/components/domain/OutstandingCleanupPanel.vue", (
   default: { render: () => null },
 }));
 
-const pageInfo = {
-  page: 1,
-  pageSize: 10,
-  total: 50,
-  totalPages: 5,
-  from: 1,
-  to: 2,
-  hasPrevious: false,
-  hasNext: true,
-  truncated: false,
-};
+const foot: ListFoot = { shown: 50, total: 1284, hasMore: true, capped: false, loading: false, failed: false };
 
 function item(id: string, status: OutstandingItemStatus, overrides: Partial<OutstandingItem> = {}): OutstandingItem {
   return {
@@ -64,14 +55,13 @@ async function render(
     render: () =>
       h(OutstandingItemsBox, {
         items,
-        pageInfo,
+        listId: "all",
+        foot,
         loading,
         loaded,
         error: "",
         projectId: "",
         status,
-        page: 1,
-        pageSize: 10,
         from: "",
         to: "",
         closedFilter: "all",
@@ -116,9 +106,17 @@ describe("OutstandingItemsBox", () => {
   });
 
   it("hides the count until the first answer arrives", async () => {
-    expect(await render([], "pending", false)).not.toContain("ui-pagination");
-    // The list has no title of its own: the count of what the filters leave is the footer's.
-    expect(await render([item("a", "pending")])).toMatch(/ui-pagination__summary[^>]*>[^<]*50/);
+    const waiting = await render([], "pending", false);
+    expect(waiting).not.toContain("outstanding-shown");
+    expect(waiting).not.toContain("1,284");
+  });
+
+  it("says how many there are beside the title, and how many of them are listed at the foot", async () => {
+    const html = await render([item("a", "pending")]);
+
+    expect(html).toContain(t("ui.listTotal", { count: "1,284" }));
+    expect(html).toContain(t("attention.shownOf", { shown: "50", count: "1,284" }));
+    expect(html).toContain('data-testid="outstanding-more"');
   });
 
   it("gives truncated text a title", async () => {
