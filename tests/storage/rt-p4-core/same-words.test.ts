@@ -1,19 +1,24 @@
 // Who made a decision is part of what its Session says and is shown with a question about it: a person who chose a side
 // has that side's, whichever of two rows of the same words stays.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { importAnswered } from "./chosen.js";
+import { both, inBothOrders, listing } from "./ids.js";
 import { cleanup, fileOf, first, row, twin, type Pc } from "./world.js";
+
+vi.mock("node:crypto", async (original) => (await import("./ids.js")).ordered(await original()));
 
 afterAll(cleanup);
 type Origin = "agent_autonomous" | "user_requested";
 let sent = 0;
 function list(pc: Pc, ...decisions: Array<[string, Origin]>): void {
-  const result = pc.store.updateSessionWorkSummary({
-    sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-    idempotencyKey: `list-${(sent += 1)}`,
-    mode: "patch",
-    workSummary: { decisions: decisions.map(([text, origin]) => ({ text, origin })) },
-  } as never);
+  const result = listing(pc.name, () =>
+    pc.store.updateSessionWorkSummary({
+      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+      idempotencyKey: `list-${(sent += 1)}`,
+      mode: "patch",
+      workSummary: { decisions: decisions.map(([text, origin]) => ({ text, origin })) },
+    } as never),
+  );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
 const makers = (pc: Pc) =>
@@ -26,31 +31,20 @@ const take = (to: Pc, from: Pc, side: "file" | "local") => {
   return rows.map(({ table, fields }) => `${table} ${fields.map(({ field }) => field).join()}`);
 };
 
-/**
- * Of two rows of the same words the lower ID stays, whichever side it is of, so each history is played until it has ended
- * in two ways, which no test here allows, or this many times.
- */
-const TIMES = 16;
-function played(history: () => string): string[] {
-  const seen = new Set<string>();
-  for (let time = 0; time < TIMES && seen.size < 2; time += 1) seen.add(history());
-  return [...seen];
-}
-
 describe("who made a decision both list in the same words", () => {
   it.fails("M: goes to the computer that changed nothing, though the words were gone in between", () => {
-    const seen = played(() => {
+    const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
       list(a, ["Ask first.", "agent_autonomous"]);
       list(a, ["Keep it dry.", "user_requested"]);
       return [take(b, a, "file"), makers(b), take(a, b, "file"), makers(a)].map((each) => each.join()).join(" | ");
     });
-    expect(seen).toEqual([" | Keep it dry. user_requested |  | Keep it dry. user_requested"]);
+    expect(seen).toEqual(both(" | Keep it dry. user_requested |  | Keep it dry. user_requested"));
   });
 
   it.fails.each(["file", "local"] as const)("M: is what a person chose: %s", (side) => {
-    const seen = played(() => {
+    const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
       list(a, ["Use steel.", "agent_autonomous"]);
@@ -58,7 +52,7 @@ describe("who made a decision both list in the same words", () => {
       return [take(a, b, side), makers(a), take(b, a, side), makers(b)].map((each) => each.join()).join(" | ");
     });
     const chosen = `Use steel. ${side === "file" ? "user_requested" : "agent_autonomous"}`;
-    expect(seen).toEqual([`sessions decisions | ${chosen} |  | ${chosen}`]);
+    expect(seen).toEqual(both(`sessions decisions | ${chosen} |  | ${chosen}`));
   });
 
   /** One row on both computers: A corrected who made it, B gave the Session another title. Nothing here is by chance. */
@@ -87,17 +81,21 @@ describe("a decision both list in the same words, reviewed", () => {
     { reviewed: "local", side: "file" },
     { reviewed: "file", side: "local" },
   ] as const)("M: has the maker that was chosen where the other row was reviewed: $side", ({ reviewed, side }) => {
-    const a = first("A");
-    const b = twin(a, "B");
-    list(a, ["Use steel.", reviewed === "local" ? "agent_autonomous" : "user_requested"]);
-    list(b, ["Use steel.", reviewed === "local" ? "user_requested" : "agent_autonomous"]);
-    review(reviewed === "local" ? a : b, "confirmed");
-    expect(take(a, b, side)).toEqual(["sessions decisions"]);
-    expect(makers(a)).toEqual(["Use steel. user_requested"]);
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      list(a, ["Use steel.", reviewed === "local" ? "agent_autonomous" : "user_requested"]);
+      list(b, ["Use steel.", reviewed === "local" ? "user_requested" : "agent_autonomous"]);
+      review(reviewed === "local" ? a : b, "confirmed");
+      const asked = take(a, b, side);
+      return { asked: asked.length, makers: makers(a), review: decided(a).review_status };
+    });
+    // The whole side that was chosen, which is the one nobody had reviewed.
+    expect(seen).toEqual(both({ asked: 1, makers: ["Use steel. user_requested"], review: "unreviewed" }));
   });
 
   it.fails("M: loses neither of two reviews that say the opposite unasked", () => {
-    const lost = played(() => {
+    const lost = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
       for (const pc of [a, b]) list(pc, ["Use steel.", "agent_autonomous"]);
@@ -106,29 +104,33 @@ describe("a decision both list in the same words, reviewed", () => {
       const asked = take(a, b, "local").length > 0;
       return asked || decided(a).review_status === "confirmed" ? "" : `now ${decided(a).review_status}`;
     });
-    expect(lost).toEqual([""]);
+    expect(lost).toEqual(both(""));
   });
 });
 
 describe("an open item both list in the same words", () => {
   const next = (pc: Pc) => {
-    const result = pc.store.updateSessionWorkSummary({
-      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-      idempotencyKey: `items-${(sent += 1)}`,
-      mode: "patch",
-      workSummary: { nextSteps: ["Oil it."] },
-    } as never);
+    const result = listing(pc.name, () =>
+      pc.store.updateSessionWorkSummary({
+        sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+        idempotencyKey: `items-${(sent += 1)}`,
+        mode: "patch",
+        workSummary: { nextSteps: ["Oil it."] },
+      } as never),
+    );
     if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
   };
   const open = (pc: Pc) => row(pc, "outstanding_items", "text = 'Oil it.' AND retired_at IS NULL");
 
   it.fails("M: is not open again unasked where it was completed here", () => {
-    const a = first("A");
-    const b = twin(a, "B");
-    for (const pc of [a, b]) next(pc);
-    a.store.updateOutstandingItemStatus(open(a).id!, "completed");
-    const asked = take(a, b, "local");
-    expect({ asked: asked.length > 0, status: open(a).status }).not.toEqual({ asked: false, status: "pending" });
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      for (const pc of [a, b]) next(pc);
+      a.store.updateOutstandingItemStatus(open(a).id!, "completed");
+      return { asked: take(a, b, "local").length, status: open(a).status };
+    });
+    expect(seen).toEqual(both({ asked: 1, status: "completed" }));
   });
 });
 

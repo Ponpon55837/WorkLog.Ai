@@ -1,22 +1,25 @@
 // Two rows of the same words, and the answers about them, over more than one import: what a person said last on a
 // computer stays there unless somebody there is asked, and every computer ends with the same rows.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { importAnswered } from "./chosen.js";
-import { cleanup, fileOf, first, row, twin, type Pc } from "./world.js";
+import { both, inBothOrders, listing } from "./ids.js";
+import { cleanup, fileOf, first, openPc, row, twin, type Pc } from "./world.js";
+
+vi.mock("node:crypto", async (original) => (await import("./ids.js")).ordered(await original()));
 
 afterAll(cleanup);
 type Bundle = ReturnType<typeof fileOf>;
 type Side = "file" | "local";
-/** Which of two rows has the lower ID is by chance, so each history is played with both. */
-const TIMES = 12;
 let sent = 0;
 function list(pc: Pc, workSummary: { decisions?: string[]; nextSteps?: string[] }): void {
-  const result = pc.store.updateSessionWorkSummary({
-    sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-    idempotencyKey: `rows-${(sent += 1)}`,
-    mode: "patch",
-    workSummary,
-  } as never);
+  const result = listing(pc.name, () =>
+    pc.store.updateSessionWorkSummary({
+      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+      idempotencyKey: `rows-${(sent += 1)}`,
+      mode: "patch",
+      workSummary,
+    } as never),
+  );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
 const take = (to: Pc, file: Bundle, side: Side) => importAnswered(to, file, "newer-wins", () => side).rows.length;
@@ -26,8 +29,6 @@ const mark = (pc: Pc, status: "completed" | "pending" | "not_needed") =>
 const decision = (pc: Pc) => row(pc, "session_decisions", "text = 'Use steel.' AND retired_at IS NULL");
 const review = (pc: Pc, reviewStatus: "confirmed" | "rejected") =>
   void pc.store.reviewSessionDecision({ decisionId: decision(pc).id!, projectRoot: pc.root, reviewStatus } as never);
-const lowest = (pc: Pc, other: Pc, of: (pc: Pc) => Record<string, string | null>) =>
-  of(pc).id! < of(other).id! ? "lower" : "higher";
 /** The place a row has in the walk of its pages is of each computer. */
 const rowsOf = (pc: Pc) =>
   ["outstanding_items", "session_decisions"].map((table) =>
@@ -49,30 +50,27 @@ function settle(pcs: Pc[]): number {
 
 describe("the same words in two rows, over several imports", () => {
   it.fails("leaves an item opened again after an answer open, whichever file of the other computer comes in", () => {
-    const seen = new Map<string, string>();
-    for (let time = 0; time < TIMES; time += 1) {
+    const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
       for (const pc of [a, b]) list(pc, { nextSteps: ["Oil it."] });
-      const order = lowest(a, b, item);
       mark(a, "completed");
       const file = fileOf(b);
-      expect(take(a, file, "local")).toBeGreaterThan(0);
-      expect(item(a).status).toBe("completed");
+      const answered = [take(a, file, "local"), item(a).status];
       mark(a, "pending");
-      for (const again of [file, fileOf(b)]) {
-        const asked = take(a, again, "local");
-        seen.set(`${order} ${item(a)?.status}`, String(asked));
-      }
-      if (seen.size > 1) break;
-    }
-    expect([...seen.keys()].every((each) => each.endsWith(" pending"))).toBe(true);
-    expect(seen.size).toBe(2);
+      return [answered, ...[file, fileOf(b)].map((again) => [take(a, again, "local"), item(a)?.status])];
+    });
+    expect(seen).toEqual(
+      both([
+        [1, "completed"],
+        [0, "pending"],
+        [0, "pending"],
+      ]),
+    );
   });
 
   it.fails("keeps the review taken from a second computer when a third one's older file says the same", () => {
-    const seen = new Set<string>();
-    for (let time = 0; time < TIMES && seen.size < 2; time += 1) {
+    const seen = inBothOrders(() => {
       const a = first("A");
       const b = twin(a, "B");
       list(b, { decisions: ["Use steel."] });
@@ -81,13 +79,48 @@ describe("the same words in two rows, over several imports", () => {
       review(b, "rejected");
       list(a, { decisions: ["Use steel."] });
       review(a, "confirmed");
-      const order = lowest(a, b, decision);
-      expect(take(b, fileOf(a), "file")).toBeGreaterThan(0);
-      expect(decision(b).review_status).toBe("confirmed");
+      const answered = [take(b, fileOf(a), "file"), decision(b).review_status];
       take(b, older, "local");
-      seen.add(`${order} ${decision(b)?.review_status}`);
-    }
-    expect([...seen].sort()).toEqual(["higher confirmed", "lower confirmed"]);
+      return [...answered, decision(b)?.review_status];
+    });
+    expect(seen).toEqual(both([1, "confirmed", "confirmed"]));
+  });
+
+  /** One story to its end: two states of one text, an answer, a restart, and what the other computer does after that. */
+  it.fails.each(["completed", "pending"] as const)("keeps an item answered as not needed, %s there", (theirs) => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      for (const pc of [a, b]) list(pc, { nextSteps: ["Oil it."] });
+      mark(a, "not_needed");
+      if (theirs === "completed") mark(b, "completed");
+      const file = fileOf(b);
+      const answered = [take(a, file, "local"), item(a).status];
+
+      a.store.close();
+      const again = openPc("A", a.path, a.projectId);
+      const held = JSON.stringify(rowsOf(again));
+      const { rows, result } = importAnswered(again, file, "newer-wins", () => "file");
+      const same = [rows.length, result.conflictDetails.length, JSON.stringify(rowsOf(again)) === held];
+
+      b.store.updateSessionTitle({ sessionId: String(row(b, "sessions", "title = 'Title 0'").id), title: "Title 1" });
+      take(again, fileOf(b), "local");
+      const kept = item(again).status;
+
+      // Opened by a person on B, which has not seen the answer: said in the row there, so it is asked here.
+      if (theirs === "pending") mark(b, "completed");
+      mark(b, "pending");
+      const opened = [take(again, fileOf(b), "file"), item(again).status];
+
+      // B holds what A answers now and closes and opens the item: a later word of the same row, which needs no question.
+      mark(again, "not_needed");
+      take(b, fileOf(again), "file");
+      const taken = item(b).status;
+      mark(b, "pending");
+      return { answered, same, kept, opened, taken, later: [take(again, fileOf(b), "local"), item(again).status] };
+    });
+    const ends = { kept: "not_needed", opened: [1, "pending"], taken: "not_needed", later: [0, "pending"] };
+    expect(seen).toEqual(both({ answered: [1, "not_needed"], same: [0, 0, true], ...ends }));
   });
 });
 
