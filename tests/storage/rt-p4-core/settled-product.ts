@@ -7,7 +7,6 @@
  * without counts and get their first ones, by the code of the upgrade, when it upgrades.
  */
 import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
-import { isFirstCode } from "../../../packages/core/src/version-vector.js";
 import { firstVersion } from "../../../packages/storage/src/first-versions.js";
 import { filePartsOf } from "../../../packages/storage/src/project-data-file-versions.js";
 import { redactText } from "../../../packages/storage/src/secret-redaction.js";
@@ -16,6 +15,7 @@ import { importChoosing, previewWithDifferences } from "../../helpers/import-cho
 import { newTally, World, type Letter, type Row, type Rule, type Start } from "./settled.js";
 import { fileOf, first, row, twin, type Pc } from "./world.js";
 
+const isFirstCode = (code: string) => code.startsWith("~");
 type Table = "knowledge" | "sessions";
 /** The words that change, the time of a change, and the row. */
 const PLACE = {
