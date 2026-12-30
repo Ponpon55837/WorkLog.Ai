@@ -1442,7 +1442,6 @@ export interface PageInfo {
   truncated: boolean;
 }
 
-/** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`, with no total. */
 /**
  * What frames a page of the Agent's Session list besides its items: the scoped read's project, the filter's warnings
  * and the scan windows its search can hit (their widest form, `widestCompleteness`, is reserved before rows are read).
@@ -1453,6 +1452,7 @@ export interface SessionListFrame {
   windows: string[];
 }
 
+/** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`. */
 export interface SessionCursorListResult {
   outcome: "sessions";
   /** An Agent read scoped to one project names it once here. */
@@ -1461,6 +1461,8 @@ export interface SessionCursorListResult {
   /** REST only: Knowledge whose source is a Session of this page, by Session ID; Sessions with none are left out. */
   createdKnowledge?: Record<string, number>;
   completeness: Completeness;
+  /** The Agent's first page only: how many Sessions all pages hold. */
+  total?: number;
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
   warnings?: string[];
@@ -1566,13 +1568,15 @@ export interface KnowledgeCursorQuery<Item = KnowledgeRecord> extends Omit<
   budget?: AnswerBudget<Item, KnowledgeListFrame>;
 }
 
-/** A page of the Agent's Knowledge list: display order (newest edit first), no total; `completeness.nextCursor` continues. */
+/** A page of the Agent's Knowledge list: display order (newest edit first); `completeness.nextCursor` continues. */
 export interface KnowledgeCursorResult<Item = KnowledgeRecord> {
   outcome: "knowledge";
   project?: ProjectRecord;
   projects: ProjectRecord[];
   items: Item[];
   completeness: Completeness;
+  /** First page only: how many records `items` holds over all pages. Absent when a filter by doubt could not be told in full. */
+  total?: number;
   warnings?: string[];
   searchSkippedRecords?: number;
 }
@@ -2241,6 +2245,8 @@ export type ReportSynthesisRequestCursorResult =
       outcome: "report_synthesis_requests";
       items: CountedSources<ReportSynthesisRequest>[];
       completeness: Completeness;
+      /** First page only: how many requests all pages hold. */
+      total?: number;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedReportResult;
@@ -2907,13 +2913,10 @@ export interface MetadataBackfillPreviewCursorQuery {
 
 /**
  * The tracked Sessions with gaps, newest completion first, `(completedAt, walk_seq)` descending; `project` names a
- * scoped read's project. No totals: they would count a scan of every Session on every page.
+ * scoped read's project and `total`, on the first page only, counts the Sessions of all pages.
  */
 export type MetadataBackfillPreviewCursorResult =
-  | ({ outcome: "backfill_preview"; items: AgentMetadataBackfillItem[]; completeness: Completeness } & Pick<
-      ListFrame,
-      "project"
-    >)
+  | ({ outcome: "backfill_preview"; items: AgentMetadataBackfillItem[]; completeness: Completeness } & ListFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedResult;
 
@@ -3021,6 +3024,8 @@ export type MetadataBackfillRequestCursorResult =
       outcome: "metadata_backfill_requests";
       items: CountedSources<MetadataBackfillRequest>[];
       completeness: Completeness;
+      /** First page only: how many requests all pages hold. */
+      total?: number;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | ProjectIdSkippedResult;
@@ -4745,14 +4750,14 @@ export type OutstandingCleanupRequestListResult =
  * The requests newest first, `(requestedAt, walk_seq)` descending, each with the count of its source Sessions in place
  * of their IDs (the request's context reads them): a read that follows `completeness.nextCursor` lists
  * every request that stays in its filter exactly once (`requestedAt` is written once). `project` names a scoped read's
- * project.
+ * project and `total`, on the first page only, counts the requests of all pages.
  */
 export type OutstandingCleanupRequestCursorResult =
   | ({
       outcome: "outstanding_cleanup_requests";
       items: OutstandingCleanupRequest[];
       completeness: Completeness;
-    } & Pick<ListFrame, "project">)
+    } & ListFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | ProjectIdSkippedResult
   | KnowledgeCandidateSkippedResult;

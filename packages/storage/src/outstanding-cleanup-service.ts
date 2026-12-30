@@ -18,6 +18,7 @@ import type {
   OutstandingCleanupRequestCursorResult,
   OutstandingCleanupRequestListResult,
   OutstandingCleanupRequestQuery,
+  OutstandingCleanupRequestStatus,
   OutstandingCleanupSession,
   OutstandingItemStatus,
   PolicyDecision,
@@ -59,9 +60,17 @@ import {
   type RequestRow,
 } from "./outstanding-cleanup-requests.js";
 import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { readKeysetCursor, resumeCursor, runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
+import {
+  firstPageTotal,
+  readKeysetCursor,
+  resumeCursor,
+  runKeyset,
+  type KeysetRefusal,
+  type KeysetSpec,
+} from "./query/keyset.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
@@ -400,17 +409,10 @@ export class OutstandingCleanupService {
   public listRequests(input: OutstandingCleanupRequestQuery = {}): OutstandingCleanupRequestListResult {
     const scope = this.listScope(input);
     if ("outcome" in scope) return scope;
-    const { projectId } = scope;
-    // A project was checked above, so its read is one table; across projects, the tracked projects are read once. An
-    // open status reads the open requests alone, at most one per project (`listedRequestsOf`).
-    const listed = listedRequestsOf(input.status);
-    const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${listed.terms}`;
-    const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
-    const total = (
-      prepared(this.db, `SELECT COUNT(*) AS count FROM ${listed.from} ${where}`).get(...parameters) as { count: number }
-    ).count;
+    const { select, where, parameters } = this.listedOf(scope.projectId, input.status);
+    const total = this.countListed(scope.projectId, input.status);
     const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 100);
-    const rows = prepared(this.db, `${listed.select} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`).all(
+    const rows = prepared(this.db, `${select} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`).all(
       ...parameters,
       pageInfo.pageSize,
       (pageInfo.page - 1) * pageInfo.pageSize,
@@ -419,10 +421,34 @@ export class OutstandingCleanupService {
   }
 
   /**
+   * The whole list of a checked project, or of every tracked one, which are read once. An open status reads the open
+   * requests alone, at most one per project (`listedRequestsOf`).
+   */
+  private listedOf(projectId: string | undefined, status: OutstandingCleanupRequestStatus | undefined) {
+    const listed = listedRequestsOf(status);
+    return {
+      ...listed,
+      where: `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${listed.terms}`,
+      parameters: [...(projectId ? [projectId] : []), ...(status ? [status] : [])],
+    };
+  }
+
+  /** The exact number of requests both lists hold in all: O(the project's requests), or every request across projects. */
+  private countListed(projectId: string | undefined, status: OutstandingCleanupRequestStatus | undefined): number {
+    const { from, where, parameters } = this.listedOf(projectId, status);
+    const row = prepared(this.db, `SELECT COUNT(*) AS count FROM ${from} ${where}`).get(...parameters);
+    return (row as { count: number }).count;
+  }
+
+  /**
    * The Agent's read of the requests, by cursor (`readCleanupRequestPage`): newest first, each page cut by its answer's
-   * budget, no total (the Web's page-number list has it). A scoped read names its project once.
+   * budget, the exact total beside the first. A scoped read names its project once. One read is one snapshot.
    */
   public listRequestsByCursor(input: OutstandingCleanupRequestCursorQuery): OutstandingCleanupRequestCursorResult {
+    return runReadTransaction(this.db, () => this.requestsPage(input));
+  }
+
+  private requestsPage(input: OutstandingCleanupRequestCursorQuery): OutstandingCleanupRequestCursorResult {
     const scope = this.listScope(input);
     if ("outcome" in scope) return scope;
     const { projectId, project } = scope;
@@ -447,6 +473,7 @@ export class OutstandingCleanupService {
       ...frame,
       items: page.items.map(toRequest),
       completeness: page.completeness,
+      ...firstPageTotal(input.cursor, page, () => this.countListed(projectId, input.status)),
     };
   }
 

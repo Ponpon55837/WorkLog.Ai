@@ -434,12 +434,30 @@ export function agentSessionDigest(digest: SessionDigestForAgent, projectAtTop: 
   return projectAtTop ? withoutProjectFields(form) : form;
 }
 
+/** A list's total, which only its first page has: a cursor page has no such field. */
+function totalField(total: number | undefined): { total?: number } {
+  return total === undefined ? {} : { total };
+}
+
+/**
+ * The frames of a list whose first page carries a total, from the length of its frame: `frame` reserves the widest
+ * total on the first page, `rowFrame` on every page, so a row has the same room on each.
+ */
+function firstPageTotalFrames<Frame>(
+  cursor: string | undefined,
+  length: (frame: Frame & { total?: number }) => number,
+): { frame(frame: Frame): number; rowFrame(frame: Frame): number } {
+  const withTotal = (frame: Frame) => length({ ...frame, total: WIDEST_INTEGER });
+  return { frame: cursor === undefined ? withTotal : length, rowFrame: withTotal };
+}
+
 /** The answer of `work_list_sessions`, and with no items its frame F (`answerFrameLength`). */
 function sessionsAnswer<Item>(page: {
   outcome: "sessions";
   project?: { id: string; name: string };
   items: Item[];
   completeness: Completeness;
+  total?: number;
   warnings?: string[];
 }) {
   return {
@@ -447,6 +465,7 @@ function sessionsAnswer<Item>(page: {
     ...(page.project ? { project: page.project } : {}),
     items: page.items,
     completeness: page.completeness,
+    ...totalField(page.total),
     ...(page.warnings?.length ? { warnings: page.warnings } : {}),
   };
 }
@@ -465,6 +484,7 @@ function knowledgeAnswer<Item>(result: AgentKnowledgeQueryResult<Item>, compact:
     ...(result.match ? { match: result.match } : {}),
     items: result.items,
     completeness: result.completeness,
+    ...totalField(result.total),
     ...(result.relaxedMatches
       ? { relaxedMatches: project ? result.relaxedMatches.map(withoutProjectFields) : result.relaxedMatches }
       : {}),
@@ -498,12 +518,14 @@ function cleanupRequestsAnswer<Item>(page: {
   project?: { id: string; name: string };
   items: Item[];
   completeness: Completeness;
+  total?: number;
 }) {
   return {
     outcome: page.outcome,
     ...(page.project ? { project: page.project } : {}),
     items: page.items,
     completeness: page.completeness,
+    ...totalField(page.total),
   };
 }
 
@@ -511,8 +533,13 @@ function cleanupRequestsAnswer<Item>(page: {
  * The answer of a request list (`work_list_report_synthesis_requests`, `work_list_metadata_backfill_requests`), and with
  * no items its frame F. Each request carries the count of its source Sessions, not their IDs (storage reads `json_array_length`, never the list).
  */
-function requestsAnswer<Item>(page: { outcome: string; items: Item[]; completeness: Completeness }) {
-  return { outcome: page.outcome, items: page.items, completeness: page.completeness };
+function requestsAnswer<Item>(page: { outcome: string; items: Item[]; completeness: Completeness; total?: number }) {
+  return {
+    outcome: page.outcome,
+    items: page.items,
+    completeness: page.completeness,
+    ...totalField(page.total),
+  };
 }
 
 /** A Session with gaps as the Agent reads it: `projectRoot` names its project, so the project's id is not repeated. */
@@ -526,12 +553,14 @@ function backfillPreviewAnswer(page: {
   project?: { id: string; name: string };
   items: BackfillRowItem[];
   completeness: Completeness;
+  total?: number;
 }) {
   return {
     outcome: page.outcome,
     ...(page.project ? { project: page.project } : {}),
     items: page.items,
     completeness: page.completeness,
+    ...totalField(page.total),
   };
 }
 
@@ -602,10 +631,11 @@ function markWideIds(context: CleanupContext): CleanupContext {
 function requestListBudget<Request extends object>(
   outcome: string,
   shape: (typeof KEYSET_CURSOR_SHAPES)["synthesisRequests" | "backfillRequests"],
+  cursor: string | undefined,
 ) {
   return fittedBudget({
     capacity: AGENT_ANSWER_CHARACTERS,
-    frame: () => listFrameLength(outcome, shape),
+    ...firstPageTotalFrames(cursor, ({ total }: ListFrame) => listFrameLength(outcome, shape, { total })),
     row: (request: Request) => request,
     form: TEXT_ROW,
   });
@@ -1121,7 +1151,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_cleanup_requests", {
     title: "List outstanding cleanup requests",
     description:
-      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Every request that stays in the list is listed exactly once; there is no total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly. " +
+      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Every request that stays listed comes exactly once; the first page gives total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly. " +
       elsewhereRequestContract,
     inputShape: mcpOutstandingCleanupRequestQuerySchemaBase.shape,
     schema: mcpOutstandingCleanupRequestQuerySchema,
@@ -1131,15 +1161,17 @@ export function createWorkIntelligenceMcpServer(
       const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
       const { budget, row } = fittedBudget({
         capacity: AGENT_ANSWER_CHARACTERS,
-        frame: (frame: ListFrame) =>
+        ...firstPageTotalFrames(input.cursor, (frame: ListFrame) =>
           answerFrameLength(
             cleanupRequestsAnswer({
               outcome: "outstanding_cleanup_requests",
               ...(frame.project ? { project: frame.project } : {}),
               items: [],
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.cleanupRequests),
+              ...totalField(frame.total),
             }),
           ),
+        ),
         row: (request: OutstandingCleanupRequest) => agentCleanupRequest(request, scoped),
         form: TEXT_ROW,
       });
@@ -1266,7 +1298,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_sessions", {
     title: "List work sessions",
     description:
-      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Each page is filled up to the answer's size (about 24,000 characters), so its digest count varies; limit caps it lower. A q search examines at most 2,000 Sessions a page, so a page can hold fewer than asked, even none, and still have a nextCursor. There is no total. This is display order: a Session finalized again while you page can move, so it may appear twice or not at all. A projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
+      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Each page is filled up to the answer's size (about 24,000 characters), so its digest count varies; limit caps it lower. A q search examines at most 2,000 Sessions a page, so a page can hold fewer than asked, even none, and still have a nextCursor. The first page gives total. This is display order: a Session finalized again while you page can move, so it may appear twice or not at all. A projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes skip quietly.",
     inputShape: mcpListSessionsInputSchemaBase.shape,
     schema: mcpListSessionsInputSchema,
     validationNotes: [
@@ -1279,16 +1311,18 @@ export function createWorkIntelligenceMcpServer(
       const digests = new Map<string, AgentSessionDigest>();
       const { budget, row } = fittedBudget({
         capacity: AGENT_ANSWER_CHARACTERS,
-        frame: (frame: SessionListFrame) =>
+        ...firstPageTotalFrames(input.cursor, (frame: SessionListFrame & { total?: number }) =>
           answerFrameLength(
             sessionsAnswer({
               outcome: "sessions",
               ...(frame.project ? { project: frame.project } : {}),
               items: [],
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.sessionsList, frame.windows),
+              ...totalField(frame.total),
               warnings: frame.warnings,
             }),
           ),
+        ),
         row: (digest: SessionDigest) => agentSessionDigest(digest, scoped),
         form: TEXT_ROW,
       });
@@ -1691,7 +1725,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_search_knowledge", {
     title: "Search recorded work knowledge",
     description:
-      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history (view current) before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. There is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty), needsReview and forked, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history (view current). In possiblyStale, appliesToBreadth.share is of the newest windowLimit (200) Sessions with 1-20 changed files by definition, not cut data; sessionCount, directSessions and areaSessions count every later one. forkedWith (forked in short forms): other active Knowledge replaced the same item, ids (up to 3 of total) and sourceId; the user has not decided which holds, so read them and tell the user, never choose or archive one yourself.',
+      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history (view current) before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. The first page gives total: how many items (not relaxedMatches) all pages hold. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty), needsReview and forked, adds view and readFull, and leaves relaxedMatches as they are. In possiblyStale, appliesToBreadth.share is of the newest windowLimit (200) Sessions with 1-20 changed files by definition, not cut data; sessionCount, directSessions and areaSessions count every later one. forkedWith (forked in short forms): other active Knowledge replaced the same item, ids (up to 3 of total) and sourceId; the user has not decided which holds, so read them and tell the user, never choose or archive one yourself.',
     inputShape: mcpKnowledgeQuerySchema.shape,
     schema: mcpKnowledgeQuerySchema,
     annotations: READ_ONLY,
@@ -1700,7 +1734,7 @@ export function createWorkIntelligenceMcpServer(
       const { view, ...query } = input;
       const compact = view === "compact";
       const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
-      const frame = (frame: KnowledgeListFrame) =>
+      const frames = firstPageTotalFrames(input.cursor, (frame: KnowledgeListFrame & { total?: number }) =>
         answerFrameLength(
           knowledgeAnswer(
             {
@@ -1711,12 +1745,13 @@ export function createWorkIntelligenceMcpServer(
             },
             compact,
           ),
-        );
+        ),
+      );
       const request = { ...query, limit: input.limit ?? KNOWLEDGE_ITEMS_PAGE_LIMIT };
       if (compact) {
         const { budget, row } = fittedBudget({
           capacity: AGENT_ANSWER_CHARACTERS,
-          frame,
+          ...frames,
           row: (item: CompactKnowledgeItem) => (scoped ? withoutProjectFields(item) : item),
           form: TEXT_ROW,
         });
@@ -1727,7 +1762,7 @@ export function createWorkIntelligenceMcpServer(
       }
       const { budget, row } = fittedBudget({
         capacity: AGENT_ANSWER_CHARACTERS,
-        frame,
+        ...frames,
         row: (item: KnowledgeRecord) => (scoped ? withoutProjectFields(item) : item),
         form: KNOWLEDGE_ROW,
       });
@@ -1958,7 +1993,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_report_synthesis_requests", {
     title: "Find report synthesis requests",
     description:
-      "Find report synthesis requests (tracked-project scopes only), newest first; filter by status (pending or processing for open work), requestId, project, scope or period. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_report_context reads its sources. " +
+      "Find report synthesis requests (tracked-project scopes only), newest first; filter by status (pending or processing for open work), requestId, project, scope or period. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Every request that stays listed comes exactly once; the first page gives total. Each request carries sourceSessionCount; work_get_report_context reads its sources. " +
       implementationDetail,
     inputShape: mcpReportSynthesisRequestQueryObjectSchema.shape,
     schema: mcpReportSynthesisRequestQuerySchema,
@@ -1971,6 +2006,7 @@ export function createWorkIntelligenceMcpServer(
       const { budget, row } = requestListBudget<CountedSources<ReportSynthesisRequest>>(
         "report_synthesis_requests",
         KEYSET_CURSOR_SHAPES.synthesisRequests,
+        input.cursor,
       );
       const result = store.listReportSynthesisRequestsByCursor({
         ...input,
@@ -2061,7 +2097,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_preview_metadata_backfill", {
     title: "Preview session metadata backfill",
     description:
-      "List tracked Sessions whose verification is missing or not_run, or whose changed-files metadata is empty, newest completion first. Read-only; it never guesses file changes. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. There is no total. An optional projectRoot is policy-gated and names the project once as project { id, name }.",
+      "List tracked Sessions whose verification is missing or not_run, or whose changed-files metadata is empty, newest completion first. Read-only; it never guesses file changes. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. The first page gives total. projectRoot is policy-gated and names the project once as project { id, name }.",
     inputShape: mcpMetadataBackfillPreviewQuerySchema.shape,
     schema: mcpMetadataBackfillPreviewQuerySchema,
     annotations: READ_ONLY,
@@ -2069,15 +2105,17 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const { budget, row } = fittedBudget({
         capacity: AGENT_ANSWER_CHARACTERS,
-        frame: (frame: ListFrame) =>
+        ...firstPageTotalFrames(input.cursor, (frame: ListFrame) =>
           answerFrameLength(
             backfillPreviewAnswer({
               outcome: "backfill_preview",
               ...(frame.project ? { project: frame.project } : {}),
               items: [],
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillPreview),
+              ...totalField(frame.total),
             }),
           ),
+        ),
         row: backfillRow,
         form: BACKFILL_ROW,
       });
@@ -2108,7 +2146,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_metadata_backfill_requests", {
     title: "Find metadata backfill requests",
     description:
-      "Find metadata backfill requests, newest first; filter by status (pending or processing for open work), requestId, project or scope. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_metadata_backfill_context reads its Sessions. " +
+      "Find metadata backfill requests, newest first; filter by status (pending or processing for open work), requestId, project or scope. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Every request that stays listed comes exactly once; the first page gives total. Each request carries sourceSessionCount; work_get_metadata_backfill_context reads its Sessions. " +
       implementationDetail,
     inputShape: mcpMetadataBackfillRequestQuerySchema.shape,
     schema: mcpMetadataBackfillRequestQuerySchema,
@@ -2118,6 +2156,7 @@ export function createWorkIntelligenceMcpServer(
       const { budget, row } = requestListBudget<CountedSources<MetadataBackfillRequest>>(
         "metadata_backfill_requests",
         KEYSET_CURSOR_SHAPES.backfillRequests,
+        input.cursor,
       );
       const result = store.listMetadataBackfillRequestsByCursor({
         ...input,

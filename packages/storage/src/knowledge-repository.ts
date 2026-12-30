@@ -24,12 +24,13 @@ import {
 } from "./list-search-scan.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
-import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
+import { firstPageTotal, keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -38,6 +39,16 @@ import { IN_DOUBT_SQL, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
 export interface KnowledgeCount {
   count: number;
   truncated: boolean;
+}
+
+/** A filter as SQL on the Knowledge row (`whereClause`). */
+interface KnowledgeCondition {
+  where: string;
+  parameters: Array<string | number>;
+  terms: string[];
+  warnings: string[];
+  /** Why the filter by `possiblyStale` may leave some out; empty when it leaves none out. */
+  pending: readonly PendingCompleteness[];
 }
 
 type KnowledgeRepositoryRow = KnowledgeAnswerRow & {
@@ -131,6 +142,29 @@ function toCompactKnowledgeItem(row: CompactKnowledgeRow): CompactKnowledgeItem 
   };
 }
 
+/** The answer's budget as the page is cut by it: the capacity its frame leaves, and each row weighed as its item. */
+function keysetBudgetOf<Row, Item>(
+  budget: KnowledgeCursorQuery<Item>["budget"],
+  frame: { project?: ProjectRecord; projects: ProjectRecord[]; warnings: string[]; searches: boolean },
+  toItem: (row: Row) => Item,
+): KeysetBudget<Row> | undefined {
+  if (!budget) return undefined;
+  const { project, projects, warnings, searches } = frame;
+  const { exact } = budget;
+  return {
+    // F before the rows are read: a search may still add its skipped-records warning, so it is reserved.
+    capacity:
+      budget.capacity -
+      budget.frame({
+        ...(project ? { project } : {}),
+        projects,
+        warnings: [...warnings, ...(searches ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES)] : [])],
+      }),
+    weigh: (row) => budget.weigh(toItem(row)),
+    ...(exact ? { exact: (rows: readonly Row[]) => exact(rows.map(toItem)) } : {}),
+  };
+}
+
 export class KnowledgeRepository {
   public constructor(
     private readonly db: DatabaseSync,
@@ -203,12 +237,14 @@ export class KnowledgeRepository {
     const { budget } = options;
     const exact = (items: readonly CompactKnowledgeItem[]) =>
       budget!.exact ? budget!.exact(marked(items)) : marked(items).map(budget!.weigh);
-    const result = this.cursorRows(
-      { ...options, ...(budget ? { budget: { ...budget, exact } } : {}) },
-      `${COMPACT_COLUMNS}, k.walk_seq`,
-      map,
-    );
-    return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
+    return runReadTransaction(this.db, () => {
+      const result = this.cursorRows(
+        { ...options, ...(budget ? { budget: { ...budget, exact } } : {}) },
+        `${COMPACT_COLUMNS}, k.walk_seq`,
+        map,
+      );
+      return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
+    });
   }
 
   /** The compact items of one read, and their fork marks: one read for the items of a page, none asked for twice. */
@@ -240,7 +276,8 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project, projectId } = scope;
-    const { where, parameters, terms, warnings, pending } = this.whereClause(options, projectId);
+    const condition = this.whereClause(options, projectId);
+    const { where, parameters, terms, warnings, pending } = condition;
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const filter = keysetFilterOf({
       projectId,
@@ -259,24 +296,12 @@ export class KnowledgeRepository {
       items.set(row, item);
       return item;
     };
-    const { budget } = options;
-    // F before the rows are read: a search may still add its skipped-records warning, so it is reserved.
-    const keysetBudget = budget && {
-      capacity:
-        budget.capacity -
-        budget.frame({
-          ...(project ? { project } : {}),
-          projects,
-          warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES)] : [])],
-        }),
-      weigh: (row: ListedRow<Row>) => budget.weigh(toItem(row)),
-      ...(budget.exact ? { exact: (rows: readonly ListedRow<Row>[]) => budget.exact!(rows.map(toItem)) } : {}),
-    };
+    const budget = keysetBudgetOf(options.budget, { project, projects, warnings, searches: terms.length > 0 }, toItem);
     const read = () =>
       runKeysetMerged<ListedRow<Row>, string>(
         this.db,
         KNOWLEDGE_BY_UPDATED,
-        { cursor: options.cursor, limit: options.limit, filter, ...(keysetBudget ? { budget: keysetBudget } : {}) },
+        { cursor: options.cursor, limit: options.limit, filter, ...(budget ? { budget } : {}) },
         projects.map((each) => each.id),
         (plan, partition) => {
           const source = knowledgeSource(partition);
@@ -302,6 +327,10 @@ export class KnowledgeRepository {
       completeness: combineCompleteness(page.completeness, pending),
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+      // Not known which Knowledge is in doubt, a filter by it has no exact total.
+      ...(pending.length === 0
+        ? firstPageTotal(options.cursor, page, () => this.countMatching(condition, projectId).count)
+        : {}),
     };
   }
 
@@ -335,8 +364,14 @@ export class KnowledgeRepository {
   }
 
   public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {
-    const { where, parameters, terms } = this.whereClause(options, options.projectId);
-    const source = knowledgeSource(options.projectId);
+    return this.countMatching(this.whereClause(options, options.projectId), options.projectId);
+  }
+
+  /**
+   * The exact number of Knowledge records of a filter: O(the records of its status), with their text when it has words.
+   */
+  private countMatching({ where, parameters, terms }: KnowledgeCondition, projectId?: string): KnowledgeCount {
+    const source = knowledgeSource(projectId);
     const countWhere = () =>
       (
         prepared(
@@ -419,14 +454,7 @@ export class KnowledgeRepository {
     options: KnowledgeQuery,
     projectId: string | undefined,
     searched: SearchedText = "capped",
-  ): {
-    where: string;
-    parameters: Array<string | number>;
-    terms: string[];
-    warnings: string[];
-    /** Why the filter by `possiblyStale` may leave some out; empty when it leaves none out. */
-    pending: readonly PendingCompleteness[];
-  } {
+  ): KnowledgeCondition {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
     if (options.kind) {

@@ -23,6 +23,8 @@ export interface SessionPlace {
 }
 
 export interface SessionTextMatches {
+  /** How many Sessions match. */
+  count(): number;
   /** The ids of one page; `pageOf` says which, from the number of matches. */
   page(pageOf: (total: number) => PageInfo): { readonly pageInfo: PageInfo; readonly ids: string[] };
   /** The ids of the newest `limit` matches inside `bound`. */
@@ -59,6 +61,11 @@ export class ScannedTextMatches implements SessionTextMatches {
     const { clauses, parameters } = withWords(query.filter, query.words, query.searched);
     this.from = `FROM ${query.source} WHERE ${clauses.join(" AND ") || "1"}`;
     this.parameters = parameters;
+  }
+
+  public count(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS count ${this.from}`).get(...this.parameters) as { count: number })
+      .count;
   }
 
   public page(pageOf: (total: number) => PageInfo): { pageInfo: PageInfo; ids: string[] } {

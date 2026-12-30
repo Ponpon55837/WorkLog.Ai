@@ -3,11 +3,13 @@ import {
   KEYSET_CURSOR_SHAPES,
   METADATA_BACKFILL_REQUEST_STATUSES,
   REPORT_SYNTHESIS_STATUSES,
+  type AnswerBudget,
 } from "@work-intelligence/core";
 import { BACKFILL_REQUESTS_PAGE_LIMIT, SYNTHESIS_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { throughIndex } from "./database-schema.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import {
+  firstPageTotal,
   keysetFilterOf,
   runKeysetMerged,
   type KeysetPage,
@@ -21,8 +23,9 @@ import {
   TRACKED_PROJECT_IDS_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
+import { prepared } from "./prepared-statements.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
+import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS, type AsMarked } from "./stalled-requests.js";
 
 /** The key of a request row: when it was requested and its `walk_seq` (migration 65). */
 export interface RequestKeyRow {
@@ -152,17 +155,81 @@ export function readRequestPage<Row extends RequestKeyRow>(
   scope: RequestListScope,
   request: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
 ): KeysetPage<Row> | KeysetRefusal {
+  return runReadTransaction(db, () =>
+    readMarkedPage(db, table, { ...scope, marked: markedFor(db, table, scope) }, request),
+  );
+}
+
+/**
+ * The Agent's page of the same list (`counted`), each row as `toRequest` gives it, cut by its answer's budget when one
+ * is given. The first page carries the exact total: the page, the total and the stalled requests are of one snapshot.
+ */
+export function readAgentRequestPage<Row extends RequestKeyRow, Request>(
+  db: DatabaseSync,
+  table: keyof typeof REQUEST_LISTS,
+  scope: RequestListScope,
+  {
+    cursor,
+    limit,
+    budget,
+    toRequest,
+  }: { cursor?: string; limit?: number; budget?: AnswerBudget<Request>; toRequest: (row: Row) => Request },
+): (KeysetPage<Request> & { total?: number }) | KeysetRefusal {
   return runReadTransaction(db, () => {
-    const marked = asMarkedAt(db, REQUEST_LISTS[table].queue, {
-      projectId: scope.withNoProject ? undefined : scope.projectId,
-    });
-    const { budget } = request;
-    const page = readMergedPage<Row>(db, table, scope, marked.stalled, {
-      ...request,
-      ...(budget ? { budget: { ...budget, weigh: (row: Row) => budget.weigh(marked.row(row)) } } : {}),
-    });
-    return "outcome" in page ? page : { ...page, items: page.items.map(marked.row) };
+    const marked = markedFor(db, table, scope);
+    const rowBudget = budget && {
+      capacity: budget.capacity - budget.frame({}),
+      weigh: (row: Row) => budget.weigh(toRequest(row)),
+    };
+    const page = readMarkedPage<Row>(
+      db,
+      table,
+      { ...scope, counted: true, marked },
+      {
+        cursor,
+        limit,
+        ...(rowBudget ? { budget: rowBudget } : {}),
+      },
+    );
+    if ("outcome" in page) return page;
+    const total = firstPageTotal(cursor, page, () => countRequests(db, table, scope, marked.stalled));
+    return { items: page.items.map(toRequest), completeness: page.completeness, ...total };
   });
+}
+
+/** The stalled requests a list has to tell as failed. */
+function markedFor(db: DatabaseSync, table: keyof typeof REQUEST_LISTS, scope: RequestListScope): AsMarked {
+  return asMarkedAt(db, REQUEST_LISTS[table].queue, {
+    projectId: scope.withNoProject ? undefined : scope.projectId,
+  });
+}
+
+/** A page of the list with its rows as marking leaves them. */
+function readMarkedPage<Row extends RequestKeyRow>(
+  db: DatabaseSync,
+  table: keyof typeof REQUEST_LISTS,
+  { marked, ...scope }: RequestListScope & { marked: AsMarked },
+  { budget, ...request }: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
+): KeysetPage<Row> | KeysetRefusal {
+  const page = readMergedPage<Row>(db, table, scope, marked.stalled, {
+    ...request,
+    ...(budget ? { budget: { ...budget, weigh: (row: Row) => budget.weigh(marked.row(row)) } } : {}),
+  });
+  return "outcome" in page ? page : { ...page, items: page.items.map(marked.row) };
+}
+
+/** The exact number of requests of the list: the partitions are disjoint, so the sum of theirs, O(the requests counted). */
+function countRequests(
+  db: DatabaseSync,
+  table: keyof typeof REQUEST_LISTS,
+  scope: RequestListScope,
+  stalled: ReadonlySet<string>,
+): number {
+  const sourceOf = partitionSource(table, scope, stalled);
+  return partitionsOf(db, table, scope, stalled).reduce((sum, partition) => {
+    const { sql, parameters } = sourceOf(partition);
+    return sum + (prepared(db, `SELECT COUNT(*) AS count ${sql}`).get(...parameters) as { count: number }).count;
+  }, 0);
 }
 
 /** The partitions a list's filter names, each status where its requests are stored. */
@@ -185,6 +252,40 @@ function partitionsOf(
   return projects.flatMap((project) => stored.map((one) => ({ projectId: project, ...one })));
 }
 
+/** The rows of one partition that meet the list's checks, as the FROM and WHERE of a statement that reads them. */
+function partitionSource(
+  table: keyof typeof REQUEST_LISTS,
+  scope: RequestListScope,
+  stalled: ReadonlySet<string>,
+): (partition: Partition) => { sql: string; parameters: SQLInputValue[] } {
+  const list = REQUEST_LISTS[table];
+  const stalledIds = idListJson(stalled);
+  const checks = scope.checks.map((check) => `AND ${check}`).join(" ");
+  return (partition) => {
+    const { status, stalled: ofStalled } = partition;
+    const told = [
+      ...(status === undefined ? [] : ["AND r.status = ?"]),
+      ...(ofStalled === undefined ? [] : [`AND r.id ${ofStalled ? "" : "NOT"} IN (SELECT value FROM json_each(?))`]),
+    ].join(" ");
+    const parameters = [
+      ...(status === undefined ? [] : [status]),
+      ...(ofStalled === undefined ? [] : [stalledIds]),
+      ...scope.checkParameters,
+    ];
+    if ("requestId" in partition) {
+      const project = scope.projectId ? "r.project_id = ?" : `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`;
+      return {
+        sql: `FROM ${throughIndex(list.key, "r")} WHERE r.id = ? AND ${project} ${told} ${checks}`,
+        parameters: [partition.requestId, ...(scope.projectId ? [scope.projectId] : []), ...parameters],
+      };
+    }
+    return {
+      sql: `FROM ${throughIndex(list.list, "r")} WHERE r.project_id IS ? ${told} ${checks}`,
+      parameters: [partition.projectId, ...parameters],
+    };
+  };
+}
+
 /** The page of the rows as they are stored. */
 function readMergedPage<Row extends RequestKeyRow>(
   db: DatabaseSync,
@@ -194,8 +295,6 @@ function readMergedPage<Row extends RequestKeyRow>(
   request: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
 ): KeysetPage<Row> | KeysetRefusal {
   const list = REQUEST_LISTS[table];
-  const stalledIds = idListJson(stalled);
-  const checks = scope.checks.map((check) => `AND ${check}`).join(" ");
   const filter = keysetFilterOf({
     projectId: scope.projectId,
     withNoProject: scope.withNoProject,
@@ -205,32 +304,13 @@ function readMergedPage<Row extends RequestKeyRow>(
     ...scope.checkFilter,
   });
   const partitions = partitionsOf(db, table, scope, stalled);
+  const sourceOf = partitionSource(table, scope, stalled);
+  const select = `SELECT ${scope.counted ? list.counted : list.columns}, ${PROJECT_NAME_SQL("r")} AS project_name`;
   return runKeysetMerged<Row, Partition>(db, list.spec, { ...request, filter }, partitions, (plan, partition) => {
-    const select = `SELECT ${scope.counted ? list.counted : list.columns}, ${PROJECT_NAME_SQL("r")} AS project_name`;
-    const { status, stalled: ofStalled } = partition;
-    const told = [
-      ...(status === undefined ? [] : ["AND r.status = ?"]),
-      ...(ofStalled === undefined ? [] : [`AND r.id ${ofStalled ? "" : "NOT"} IN (SELECT value FROM json_each(?))`]),
-    ].join(" ");
-    const rest = {
-      sql: `${told} ${checks} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-      parameters: [
-        ...(status === undefined ? [] : [status]),
-        ...(ofStalled === undefined ? [] : [stalledIds]),
-        ...scope.checkParameters,
-        ...plan.whereParameters,
-      ],
-    };
-    if ("requestId" in partition) {
-      const project = scope.projectId ? "r.project_id = ?" : `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`;
-      return {
-        sql: `${select} FROM ${throughIndex(list.key, "r")} WHERE r.id = ? AND ${project} ${rest.sql}`,
-        parameters: [partition.requestId, ...(scope.projectId ? [scope.projectId] : []), ...rest.parameters],
-      };
-    }
+    const { sql, parameters } = sourceOf(partition);
     return {
-      sql: `${select} FROM ${throughIndex(list.list, "r")} WHERE r.project_id IS ? ${rest.sql}`,
-      parameters: [partition.projectId, ...rest.parameters],
+      sql: `${select} ${sql} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+      parameters: [...parameters, ...plan.whereParameters],
     };
   });
 }

@@ -140,13 +140,13 @@ class IndexedTextMatches implements SessionTextMatches {
     return new IndexedTextMatches(db, query, words, unsettledIds(db));
   }
 
-  /** The total costs one full-text row and one index seek per match, whatever the text's size. */
+  public count(): number {
+    return this.countIndexed() + this.scan().length;
+  }
+
   public page(pageOf: (total: number) => PageInfo): { pageInfo: PageInfo; ids: string[] } {
-    const { count } = this.db.prepare(`SELECT COUNT(*) AS count ${this.from}`).get(...this.parameters) as {
-      count: number;
-    };
     const unsettled = this.scan();
-    const pageInfo = pageOf(count + unsettled.length);
+    const pageInfo = pageOf(this.countIndexed() + unsettled.length);
     const newest = this.merged(this.indexed(pageInfo.page * pageInfo.pageSize), unsettled);
     return { pageInfo, ids: pageSlice(newest, pageInfo) };
   }
@@ -180,6 +180,12 @@ class IndexedTextMatches implements SessionTextMatches {
       previous_id: this.merged(before, newer).at(-1) ?? null,
       next_id: this.merged(after, older)[0] ?? null,
     };
+  }
+
+  /** One full-text row and one index seek per match, whatever the text's size. */
+  private countIndexed(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS count ${this.from}`).get(...this.parameters) as { count: number })
+      .count;
   }
 
   /** The ids of both kinds of match, newest first. */
