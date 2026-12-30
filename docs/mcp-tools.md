@@ -894,16 +894,22 @@ Agent 會自行完成以下 implementation detail，使用者不需要知道工�
 
 1. 找到最新的 pending report synthesis request。
 2. 取得該期間與專案範圍的 deterministic report context。
-3. 依 `report-synthesis-v4` contract 直接從來源 Session 產生符合日／週／月／季／年或自訂區間長度的報告，語言跟著顯示語言：中文時預設繁體中文；英文時依序用既有報告的語言、使用者的語言、英文。改了顯示語言，已連線的 Agent 要重新連線才會看到。
+3. 依 `report-synthesis-v5` contract 直接從來源 Session 產生按工作寫的整理（一件工作一個 `highlights` 區塊，分段的粒度隨日／週／月／季／年或自訂區間長度），語言跟著顯示語言：中文時預設繁體中文；英文時依序用既有報告的語言、使用者的語言、英文。改了顯示語言，已連線的 Agent 要重新連線才會看到。
 4. 將摘要、Agent／model／prompt metadata 與每個結論的 `sourceSessionIds` 回寫。
 
-摘要至少要包含：
+按工作寫的整理（`promptVersion` 為 `report-synthesis-v5`）這樣填：
+
+- 一件工作一個 `highlights` 區塊，同一筆 Session 只能屬於一個區塊
+- `decisions` 是明確做出的選擇與記錄下來的理由；`risks` 只放記錄本身無法確定的事，沒讀到的來源也算
+- `themes`、`verification`、`comparison`、`nextSteps` 是空陣列
+- 每件工作的狀態、未結項、之後發生的事和沒有被引用的來源由 Work Intelligence 依記錄算出，不要寫進文字
+- 不符合以上形狀時回 `report_summary_blocks_invalid`，不儲存任何內容，並一次列出所有要改的地方
+
+內容要求：
 
 - 期間、專案範圍與一句話結論
-- 工作主題／工作流與主要完成成果
 - Verification：`passed`、`failed`、`in_progress`、`not_run`、`not_supplied` 必須分開；報告的 `totals` 不含開工記錄，進行中的工作看 `inProgress`，不要寫成已完成
-- 與上一期的差異、風險／需要協助、技術決策與原因
-- 目前已知狀態、未結項與限制；不生成未來計畫；每個主要結論可追溯至來源 Session
+- 不生成未來計畫；每個主要結論可追溯至來源 Session
 
 Agent 不得把「有 changed files」當成 Git commit，也不得從不足的 context 推測；沒有證據時要明確寫 `資料不足`。報告依日／週／月／季／年的時間尺度重新聚類，呈現成果、工作主題、決策、驗證與當下限制；不按日期寫流水帳，也不新增來源未提供的未來計畫。
 
@@ -977,7 +983,7 @@ REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/
 - `work_get_report` 的 `view: "full"` 不套用字元預算，一次回傳完整報告與所有 evidence，不帶游標。REST 基本報告不使用 Agent 預覽；REST 的報告 context 仍依 `limit` 分頁並帶原始 handoff（`maxHandoffCharacters`）。
 - `work_get_report_context` 的請求與專案文字（名稱、資料夾、時區等）太長時會縮短並帶對應的 `…Truncated`，太寬的 id 省略並標示 `…Omitted: "too_wide"`；來源 Session 的 id 太寬時仍列出該 Session 的預覽並標示 `idOmitted`，所以每個來源還是恰好列一次。
 
-寫作指南 URI 為 work-intelligence://agent/worklog-report-writing/SKILL.md，按語言讀 references/en.md 或 references/zh-TW.md；只在生成／修訂報告或摘要時載入。報告整理使用 report-synthesis-v4。
+寫作指南 URI 為 work-intelligence://agent/worklog-report-writing/SKILL.md，按語言讀 references/en.md 或 references/zh-TW.md；只在生成／修訂報告或摘要時載入。報告整理使用 report-synthesis-v5。
 
 固定來源整理版的頂層 sourceSessionIds 可引用最多 10,000 筆；每個 block 維持最多 100 筆引用。超過上限需分開報告並揭露範圍，不能宣稱完整覆蓋。保存時重新檢查來源仍為 tracked 且未作廢。
 

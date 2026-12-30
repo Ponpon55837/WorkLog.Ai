@@ -45,7 +45,7 @@
 - **整理資料庫前與還原前的備份**：各自保留，份數與手動備份相同（各預設 3 份），不會擠掉手動備份，也不會互相擠掉。
 - **刪除專案前的備份**：和手動備份分開保留，份數相同（預設 3 份）。手動備份不會把它擠掉；它仍含有被刪除專案的資料，只有之後再刪除專案時才會被較新的取代，要提早移除請在「備份與還原」刪除。
 
-- **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
+- **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。Agent、獨立伺服器與命令列不檢查位置，完整限制見[使用手冊](user-guide.md#升級前先確認資料庫在哪裡)。
 - **更新停下時的標題**：標題寫出資料庫現在的狀態，說明會寫出這次的備份是否保留，以及下一步要按哪個按鈕。只有確認資料庫仍是更新前的版本時，App 才會提供「先備份再更新資料庫」；無法確認或已經更新時，App 只提供「重試啟動」。
   - 「資料庫需要更新」：更新還沒有開始，資料沒有被改動。按「先備份再更新資料庫」。
   - 「更新前的備份沒有寫成」：App 沒有更新資料庫。在「資料」分頁按右上角的三個點，選「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠，或在「設定」分頁更換備份位置，再按「先備份再更新資料庫」。
@@ -61,7 +61,7 @@
 
 **English summary.** After upgrading the desktop App (for example 1.6.63 to 1.6.64, schema 34 to 35), the Status tab and the Data tab show "Needs update": "The database needs an update before this version can use it. It is backed up automatically before the update." Press "Back up and update database". The App checks the file again, saves a pre-migration backup in the backups folder, updates the database and starts. "Retry start" is secondary because retrying alone cannot update.
 
-- If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead, and the error text names that button. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened.
+- If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead, and the error text names that button. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened. Agents, the standalone server and the command line do not check the location; the full limitation is in the [user guide](user-guide.md#升級前先確認資料庫在哪裡) (Chinese).
 - When an update stops, the title says what state the database is in, and the text says whether this attempt's backup was kept and which button to press. The App offers "Back up and update database" only when it has confirmed the database is still at its earlier version; when that is not known, or the database was already updated, it offers "Retry start" only.
   - "The database needs an update", "The pre-update backup could not be written", "The database update failed and was cancelled whole", "Another program has the database locked; the update was cancelled whole", and "Not enough disk space; the database update was cancelled whole": your data was not changed. Fix the cause the text names, then press "Back up and update database". For the lock: the update waits up to 30 seconds for write access (and an older rollback-journal file up to 5 more seconds at its final save) and the App does not retry it on its own; wait for the other program, such as an Agent's MCP, to finish, or close it first. A database that is already at the new version and needs no update shows "Another program is using the database" in the same situation.
   - "This database update was withdrawn" and "It is not known whether this database update is still wanted": the text says what state the database is in. When it is still at its earlier version, press "Back up and update database".
@@ -121,11 +121,11 @@
 
 ### 還原說「比較之後有變動」，或確認視窗沒有筆數
 
-確認還原之前，App 會比較備份和目前的資料。比較之後有 Agent 寫入了資料、備份檔被換掉，或 App 改用了另一個資料庫時，確認過的內容已經不是實際會發生的事，App 因此停下，目前的資料庫與備份的資料都沒有變更（資料庫旁原有尚未併回的變更，可能會併進主檔）。比較時可能在資料庫或備份旁留下沒有資料的「-wal」「-shm」「.name-lock」檔。比較看不到一種情況：備份檔剛好在複製的那一刻被換成另一份、又立刻換回來；還原期間請不要讓其他程式改寫備份檔。請重新按「還原這份備份…」並確認新的數字；如果一直出現，先關閉會寫入的 Agent 對話再試。
+確認還原之前，App 會比較備份和目前的資料。比較之後有 Agent 寫入了資料、備份檔被換掉，或 App 改用了另一個資料庫時，確認過的內容已經不是實際會發生的事；App 發現時會停下，目前的資料庫與備份的資料都沒有變更（資料庫旁原有尚未併回的變更，可能會併進主檔）。比較時可能在資料庫或備份旁留下沒有資料的「-wal」「-shm」「.name-lock」檔。比較看不到一種情況：備份檔剛好在複製的那一刻被換成另一份、又立刻換回來；還原期間請不要讓其他程式改寫備份檔。請重新按「還原這份備份…」並確認新的數字；如果一直出現，先關閉會寫入的 Agent 對話再試。
 
-確認視窗寫「明細無法確認」時，後面是原因：沒有目前的資料庫、目前的資料庫讀不出來或正被其他程式使用、備份來自另一個資料庫、備份或目前的資料庫不是這一版的格式（較舊或較新），或比較沒有完成。這時仍可還原，安全備份與原有的檢查照常進行。
+還原會取代目前整份資料庫。「列得出哪些差異」和「確認後還查不查得到變動」是兩件事。App 能完成比較時列三項差異；三項都是 0，正文、知識與其他資料仍可能不同。確認視窗寫「明細無法確認」表示這次列不出差異，後面是原因：沒有目前的資料庫、目前的資料庫讀不出來或正被其他程式使用、備份來自另一個資料庫、備份或目前的資料庫不是這一版的格式（較舊或較新），或比較沒有完成。這時仍可還原，安全備份與原有的檢查照常進行。
 
-確認視窗寫「確認後的變動不會被檢查」時，代表比較沒有完成，或目前的資料庫格式太舊、沒有可以核對的變動編號。比較之後才寫入目前資料庫的資料，仍會被換掉（能讀取的資料庫在還原前有安全備份）。要避免，請先關閉會寫入的 Agent 對話再還原。
+確認視窗寫「確認後的變動不會被檢查」時，代表比較沒有完成，或目前的資料庫格式太舊、沒有可以核對的變動編號。先停下所有可能寫入目前資料庫的工作，再重新選備份；這種情況下，比較之後才寫入的資料仍可能被取代（能讀取的資料庫在還原前有安全備份）。沒有那句提示時，App 發現目前資料或備份檔變動就停止還原；請重新選備份、看新的結果再確認。
 
 ### 還原顯示目前資料庫的位置不能直接更新
 
