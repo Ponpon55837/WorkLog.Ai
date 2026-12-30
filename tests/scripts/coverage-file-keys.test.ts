@@ -65,3 +65,21 @@ it("measures every web source file, or lists why not", async () => {
   expect(Object.entries(loaded.unmeasured).filter(([, reason]) => !reason.trim())).toEqual([]);
   expect(thresholds.perFile).toEqual({ statements: 1, functions: 1 });
 });
+
+// A test that imports sources by pattern runs files no test names, which would count a new one as tested.
+it("keeps every sweep of web sources out of the measure, and still runs it", async () => {
+  const { sweeps } = (await import(
+    pathToFileURL(resolve(repositoryRoot, "apps/web/vitest.coverage.config.ts")).href
+  )) as { sweeps: string[] };
+  const sweeping = inRepository("tests/web/**/*.test.ts").filter((file) =>
+    /import\.meta\.glob\(\s*\[?\s*"[^"]*apps\/web\/src\//.test(readFileSync(resolve(repositoryRoot, file), "utf8")),
+  );
+  expect(sweeping.map((file) => file.replaceAll("\\", "/")).sort()).toEqual([...sweeps].sort());
+
+  const { scripts } = JSON.parse(readFileSync(resolve(repositoryRoot, "apps/web/package.json"), "utf8")) as {
+    scripts: Record<string, string>;
+  };
+  const plainRun = scripts["test:coverage"]!.split("&&")[0]!;
+  expect(plainRun).toContain("apps/web/vitest.config.ts");
+  for (const sweep of sweeps) expect(plainRun).toContain(sweep.slice("tests/web/".length, -".test.ts".length));
+});

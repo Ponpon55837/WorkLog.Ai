@@ -8,10 +8,14 @@ export const unmeasured: Readonly<Record<string, string>> = {
   "apps/web/src/port-handoff-boot.ts": "Reads the page's address when imported; its logic is utils/port-handoff.ts.",
   "apps/web/src/router.ts": "Builds a browser history when imported; the E2E tests walk its routes.",
 };
+/** Tests that run every file of a folder at once tell nothing about a new one; `test:coverage` runs them uncounted. */
+export const sweeps = ["tests/web/stores/query-observers.test.ts"];
+
 export default mergeConfig(
   base,
   defineConfig({
     test: {
+      exclude: sweeps,
       coverage: {
         enabled: true,
         provider: "v8",
