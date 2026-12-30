@@ -507,9 +507,9 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 報告呈現 Markdown 預覽
 
-`GET /api/reports/summaries/:id/presentation/export?revision=0&locale=zh-TW` 回傳 `outcome`、`summaryId`、`revision`、`filename` 與純文字 `content`。revision 必填且為非負安全整數；locale 為 zh-TW 或 en-US（省略採 zh-TW）；未知欄位回 400。來源核對與呈現讀取使用同一 SQLite read snapshot，避免不同版本混合。只有報告本身不存在、不可見或格式不符（例如來源屬於別的專案）回 404；來源作廢、不在這台、有變動或無法確認時照常匯出，清單中逐筆註明原因；修訂與請求不同回 409，不偷偷匯出新版。呈現的讀取與 PATCH 同樣只在報告本身不可用時回 404（1.8.0 起；之前任一來源作廢或不可見就回 404）。
+`GET /api/reports/summaries/:id/presentation/export?revision=0&locale=zh-TW` 回傳 `outcome`、`summaryId`、`revision`、`filename` 與純文字 `content`。revision 必填且為非負安全整數；locale 為 zh-TW 或 en-US（省略採 zh-TW）；未知欄位回 400。來源核對與呈現讀取使用同一 SQLite read snapshot，避免不同版本混合。只有報告本身不存在、不可見或格式不符（例如來源屬於別的專案）回 404；來源作廢、不在這台、有變動或無法確認時照常匯出，寫出每種原因各幾筆；修訂與請求不同回 409，不偷偷匯出新版。呈現的讀取與 PATCH 同樣只在報告本身不可用時回 404（1.8.0 起；之前任一來源作廢或不可見就回 404）。
 
-整理版沿用 UI 的投影，隱藏群組不含正文，改稿標示為使用者改稿；保留每段引用及包含隱藏群組的完整原報告來源。Markdown 語法與 HTML 特別字元以純文字逸出。基本版重用既有 `/api/reports/export`，沒有寫入 Session 或新 MCP 工具。前端先取得預覽，再於獨立點擊中立即呼叫剪貼簿；失敗提供可選取文字與下載。
+整理版沿用 UI 的投影，隱藏群組不含正文，改稿標示為使用者改稿；來源只寫總筆數，不列編號：這份 Markdown 是給人看的，編號對方打不開。Markdown 語法與 HTML 特別字元以純文字逸出。基本版重用既有 `/api/reports/export`，沒有寫入 Session 或新 MCP 工具。前端先取得預覽，再於獨立點擊中立即呼叫剪貼簿；失敗提供可選取文字與下載。
 
 ### 提醒顯示偏好
 

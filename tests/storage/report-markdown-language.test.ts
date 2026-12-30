@@ -180,13 +180,13 @@ describe("the basic report's Markdown follows the language", () => {
       - **Changed files metadata** — 記錄 1 個檔案變更；不等同 Git commit。（Alpha · src/a.ts）
       - **Verification Failed** — 記錄 9 個檔案變更（期間摘要）
       - **Changed files metadata** — 記錄 1 個檔案變更；不等同 Git commit。（期間摘要 · src/a.ts）
-      - **note event** — 來源證據（Gamma · ID）
+      - **note event** — 來源證據（Gamma）
       - **Verification 未執行** — Agent 提供了 verification 狀態。（Delta）
       - **Changed files metadata** — 記錄 2 個檔案變更；不等同 Git commit。（Delta · src/a.ts, src/b.ts）
 
       ---
 
-      來源 Session IDs：S1, S2, S3, S4
+      根據 4 筆工作記錄
       "
     `);
   });
@@ -208,7 +208,7 @@ describe("the basic report's Markdown follows the language", () => {
       "- **note event** — 來源證據",
       "- **Agent 提供了 verification 狀態。** — Gamma",
       "(started 2030-01-02T09:00:00.000Z, completed 2030-01-10T15:00:00.000Z, updated ",
-      "Source Session IDs: ",
+      "Based on 4 work records",
     ]) {
       expect(content).toContain(expected);
     }
@@ -236,8 +236,8 @@ describe("the basic report's Markdown follows the language", () => {
   });
 
   it.each<[Language, string]>([
-    ["zh-TW", "來源 Session IDs：無"],
-    ["en-US", "Source Session IDs: none"],
+    ["zh-TW", "根據 0 筆工作記錄"],
+    ["en-US", "Based on 0 work records"],
   ])("says in %s when a report has no source Session", (language, expected) => {
     const report: WorkReport = { ...download(setup(), "zh-TW").report, sourceSessionIds: [] };
     expect(new ReportBuilder().toMarkdown(report, [], language)).toContain(expected);

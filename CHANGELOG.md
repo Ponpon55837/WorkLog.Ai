@@ -6,6 +6,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Removed
 
+- A report copied or downloaded as Markdown no longer lists the ids of its source Sessions and events, which the person it is given to cannot open. It says how many work records it is based on, once. This holds for the basic report, both layouts of an Agent-written report, and `work_export_report` with `format: "markdown"`; the JSON export keeps the ids. `GET /api/reports/summaries/:id/presentation/export` no longer takes `sources`.
+  複製或下載成 Markdown 的報告不再列出來源 Session 與事件的編號（收到的人打不開），只寫一次根據幾筆工作記錄。基本報告、Agent 整理版的兩種版面，以及 `work_export_report` 的 `format: "markdown"` 都一樣；JSON 匯出仍保留編號。`GET /api/reports/summaries/:id/presentation/export` 不再收 `sources`。
 - `work_export_report` (MCP) no longer takes `evidencePage` and `evidencePageSize`; sending one is now an unknown-argument error. An export always held all the evidence, so they never changed which evidence it had. The REST export is unchanged.
   `work_export_report`（MCP）不再收 `evidencePage`、`evidencePageSize`，送了會回未知參數的錯誤。匯出一直都含全部 evidence，這兩個從來不影響匯出哪些 evidence。REST 的匯出不變。
 - The Claude Code and Codex plugin, its marketplaces, the Claude Desktop `.mcpb` extension and `pnpm plugin:link` / `pnpm build:plugin`. Releases no longer attach the plugin zip or the `.mcpb`, and nothing detects them any more. Set Agents up on the App's "Agent" tab; see the 1.8.0 notes for how to remove an old install. (#728)

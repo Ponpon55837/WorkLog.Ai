@@ -4193,7 +4193,6 @@ export class WorkIntelligenceStore extends AgentStore {
     summaryId: string;
     revision: number;
     locale: "zh-TW" | "en-US";
-    sources?: "count" | "list";
   }): ReportPresentationExport {
     return this.reportPresentations.export(input);
   }

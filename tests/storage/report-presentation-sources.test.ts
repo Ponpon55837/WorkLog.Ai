@@ -36,7 +36,7 @@ afterEach(() => {
 });
 describe("report presentation with many sources", () => {
   it.each([200, 201])("reads, updates and exports a report citing %i sources", (count) => {
-    const { store, summary, ids, last } = seed(count);
+    const { store, summary, ids } = seed(count);
     expect(summary.sourceSessionIds).toHaveLength(count);
     expect(store.getReportPresentation(summary.id)).toMatchObject({ revision: 0, state: emptyReportPresentation() });
     const state = { pinned: ["highlights" as const], hidden: [], overrides: [] };
@@ -45,14 +45,14 @@ describe("report presentation with many sources", () => {
     expect(updated.state.pinned).toEqual(["highlights"]);
     const exported = exportMarkdown(store, summary.id, 1);
     expect(exported.summaryId).toBe(summary.id);
-    for (const id of ids) expect(exported.content).toContain(`- ${id}`);
-    expect(exported.content).toContain(last);
+    expect(ids.filter((id) => exported.content.includes(id))).toEqual([]);
+    expect(exported.content).toContain(`Based on ${count} work records`);
   });
   it(
-    "keeps the whole source list through the published cap, read as often as 2 sources are",
+    "counts the whole source list through the published cap, read as often as 2 sources are",
     { timeout: 120_000 },
     () => {
-      const { store, summary, ids, last } = seed(REPORT_SOURCE_SESSION_LIMIT);
+      const { store, summary, ids } = seed(REPORT_SOURCE_SESSION_LIMIT);
       const few = statementsOf(seed(2));
       expect(few.read).toBeGreaterThan(0);
       expect(statementsOf({ store, summary })).toEqual(few);
@@ -60,17 +60,10 @@ describe("report presentation with many sources", () => {
       expect(new Set(summary.sourceSessionIds)).toEqual(new Set(ids));
       expect(store.getReportPresentation(summary.id).revision).toBe(0);
       const exported = exportMarkdown(store, summary.id, 0);
-      const lines = exported.content.split("\n");
-      const start = lines.findIndex((line) => line === `- ${summary.sourceSessionIds[0]}`);
-      expect(lines.slice(start, start + REPORT_SOURCE_SESSION_LIMIT)).toEqual(
-        summary.sourceSessionIds.map((id) => `- ${id}`),
-      );
-      expect(lines[start]).toBe(`- ${summary.sourceSessionIds[0]}`);
-      expect(lines[start + REPORT_SOURCE_SESSION_LIMIT - 1]).toBe(`- ${last}`);
-      expect(exported.content).toContain(`Source Sessions: ${last}`);
+      expect(exported.content).toContain(`Based on ${REPORT_SOURCE_SESSION_LIMIT} work records`);
     },
   );
-  it("reads, updates and exports, naming the voided source near the end", () => {
+  it("reads, updates and exports, counting the voided source near the end", () => {
     const { store, summary } = seed(201);
     const sessionId = summary.sourceSessionIds.at(-2)!;
     store.setSessionVoid({ sessionId, voided: true, reason: "Fictional invalidation" });
@@ -80,7 +73,7 @@ describe("report presentation with many sources", () => {
       store.updateReportPresentation({ summaryId: summary.id, expectedRevision: 0, state: emptyReportPresentation() })
         .sources,
     ).toEqual(expected);
-    expect(exportMarkdown(store, summary.id, 0).content).toContain(`- ${sessionId} — voided`);
+    expect(exportMarkdown(store, summary.id, 0).content).toContain("cannot be checked: voided 1");
   });
 });
 
@@ -150,13 +143,14 @@ describe("a report of every project (#567)", () => {
     expect(sources()).toEqual([own, other].map((sessionId) => ({ sessionId, reason: "changed" })));
   });
 
-  it("names the source of a project that is paused by its id and the reason only, and again as it is once followed", () => {
+  it("counts the source of a project that is paused with the reason only, and none once it is followed again", () => {
     const { store, summary, projects, other } = seedTwoProjects();
     store.updateProject(projects[1]!.id, { status: "paused" });
     expect(store.getReportPresentation(summary.id).sources).toEqual([{ sessionId: other, reason: "untracked" }]);
     const { content } = exportMarkdown(store, summary.id, 0);
-    expect(content).toContain(`- ${other} — project not recording`);
+    expect(content).toContain("cannot be checked: project not recording 1");
     expect(content).not.toContain("Fictional other");
+    expect(content).not.toContain(other);
     store.updateProject(projects[1]!.id, { status: "tracked" });
     expect(store.getReportPresentation(summary.id).sources).toEqual([]);
   });
