@@ -41,10 +41,9 @@ const whole = (pc: Pc) => JSON.stringify({ ...fileOf(pc).tables, projects: [] })
 
 const makers = (pc: Pc) =>
   new Map(
-    (pc.db.prepare("SELECT id, origin FROM session_decisions WHERE text = 'Oil it.'").all() as Row[]).map((each) => [
-      each.id,
-      each.origin,
-    ]),
+    (pc.db.prepare("SELECT id, origin FROM session_decisions WHERE text = 'Oil it.' ORDER BY id").all() as Row[]).map(
+      (each) => [each.id, each.origin],
+    ),
   );
 
 const versionOf = (pc: Pc) => String(row(pc, "sessions", "title GLOB 'Title*'").vv);
@@ -120,8 +119,8 @@ const STEPS: Readonly<Record<string, readonly Maker[]>> = {
   agent: ["agent_autonomous"],
   user: ["user_requested"],
 };
-/** How many changes come before the imports; three take some minutes. */
-const LENGTH = Number(process.env.RT_LENGTH ?? 2);
+/** How many changes come before the imports; two take a minute, three ten. */
+const LENGTH = Number(process.env.RT_LENGTH ?? 1);
 const histories = (length: number): string[][] =>
   length === 0
     ? [[]]
@@ -131,11 +130,19 @@ const histories = (length: number): string[][] =>
 const makerOf = (pc: Pc) => [...makers(pc).values()].join();
 
 /** What is wrong where one of the two imports the other after this history, and then the other imports it. */
-function afterwards(history: readonly string[], importer: "A" | "B", side: Side): string[] {
+function afterwards(rows: number, history: readonly string[], importer: "A" | "B", side: Side): string[] {
   const a = first("A");
-  list(a, "agent_autonomous");
+  if (rows === 1) list(a, "agent_autonomous");
   const pcs = { A: a, B: twin(a, "B") } as const;
+  // Of two, each made one by itself, and both then list one of them and hold the other off the list.
+  if (rows === 2) for (const pc of Object.values(pcs)) list(pc, "agent_autonomous");
   for (const pc of Object.values(pcs)) review(pc, "rejected");
+  if (rows === 2) {
+    review(pcs.B, "confirmed");
+    take(pcs.A, pcs.B, "file");
+    take(pcs.B, pcs.A, "file");
+  }
+  for (const pc of Object.values(pcs)) expect(makers(pc).size).toBe(rows);
   const said = { A: false, B: false };
   for (const step of history) {
     const [name, change] = step.split(" ") as ["A" | "B", string];
@@ -157,13 +164,16 @@ function afterwards(history: readonly string[], importer: "A" | "B", side: Side)
   return faults.map((fault) => `${history.join(", ")}, ${importer} imports: ${fault}`);
 }
 
-describe("a decision both have rejected, over every short history", () => {
+describe.each([1, 2])("a decision both have reviewed, in %i rows, over every short history", (rows) => {
   // The one that both let go after a person was said to have made it takes three.
   const all = [...histories(LENGTH), ...(LENGTH < 3 ? [["B user", "B drop", "A drop"]] : [])];
   it.each(["file", "local"] as const)(
     "keeps who made it unless somebody is asked or the file is newer, answered %s",
-    (side) =>
-      void expect(all.flatMap((each) => [...afterwards(each, "A", side), ...afterwards(each, "B", side)])).toEqual([]),
+    (side) => {
+      expect(
+        all.flatMap((each) => [...afterwards(rows, each, "A", side), ...afterwards(rows, each, "B", side)]),
+      ).toEqual([]);
+    },
     3_000_000,
   );
 });
@@ -193,12 +203,20 @@ const CHANGES: ReadonlyArray<readonly [string, (pc: Pc) => void]> = [
   ["confirm", (pc) => review(pc, "confirmed")],
   ["title", retitle],
 ];
-/** Nobody's review is one state, stored as waiting or as confirmed. */
+/** With these the Sessions often say the same again, while their counts do not. */
+const SAME_AGAIN: typeof CHANGES = [
+  ...CHANGES.filter(([name]) => ["drop", "agent", "user"].includes(name)),
+  ["title 0", (pc) => void pc.store.updateSessionTitle({ sessionId: session(pc), title: "Title 0" })],
+  ["title 1", (pc) => void pc.store.updateSessionTitle({ sessionId: session(pc), title: "Title 1" })],
+];
+/** Nobody's review is one state, stored as waiting or as confirmed; of what is off the list, the reviewed ones count. */
 const rowsOf = (pc: Pc) =>
   JSON.stringify(
     pc.db
       .prepare(
-        "SELECT id, position, text, origin, iif(reviewed_by IS NULL, 0, review_status) AS review, retired_at IS NULL AS listed FROM session_decisions ORDER BY id",
+        `SELECT id, iif(retired_at IS NULL, position, 'left') AS place, text, origin,
+                iif(reviewed_by IS NULL, 0, review_status) AS review
+           FROM session_decisions WHERE retired_at IS NULL OR reviewed_by IS NOT NULL ORDER BY id`,
       )
       .all(),
   );
@@ -207,6 +225,7 @@ function play(seed: number, computers: number): string | undefined {
   const random = mulberry32(seed);
   const pick = <T>(of: readonly T[]): T => of[Math.floor(random() * of.length)]!;
   const trail: string[] = [];
+  const changes = pick([CHANGES, SAME_AGAIN]);
   const a = first("A");
   list(a, "agent_autonomous");
   const pcs = [a, ...["B", "C", "D"].slice(0, computers - 1).map((name) => twin(a, name))];
@@ -221,6 +240,12 @@ function play(seed: number, computers: number): string | undefined {
     for (const pc of pcs) review(pc, "rejected");
     trail.push("reviewed");
   }
+  // The clock of each is hours away from the others', so the later time is not the later change.
+  const hours = new Map(pcs.map((pc) => [pc, Math.floor(random() * 9) - 4] as const));
+  const start = Date.now();
+  const clock = (pc: Pc) => vi.setSystemTime(start + hours.get(pc)! * 3_600_000 + trail.length * 1000);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  trail.push(`clocks ${[...hours.values()].join()}`);
   /** The times somebody said who made a decision, by its ID, here or where a file came from. */
   const told = new Map(pcs.map((pc) => [pc, new Map<string, Set<number>>()] as const));
   const of = (pc: Pc, id: string) => told.get(pc)!.get(id) ?? new Set<number>();
@@ -228,6 +253,7 @@ function play(seed: number, computers: number): string | undefined {
   let event = 0;
   const faults: string[] = [];
   const exchange = (to: Pc, from: Pc, side: Side) => {
+    clock(to);
     const [before, sent] = [makers(to), makers(from)];
     const { asked, faults: found } = take(to, from, side);
     trail.push(`${from.name}→${to.name}[${asked.join()}=${side}]`);
@@ -243,15 +269,29 @@ function play(seed: number, computers: number): string | undefined {
       told.get(to)!.set(id, new Set([...mine, ...others]));
     }
   };
+  /** A person leaves every question open, or takes only what is new. */
+  const look = (to: Pc, from: Pc, strategy: "newer-wins" | "merge") => {
+    clock(to);
+    const [before, sent] = [makers(to), makers(from)];
+    const { rows } = importAnswered(to, fileOf(from), strategy, () => "undecided");
+    trail.push(`${from.name}→${to.name}[${rows.map(({ table }) => table).join()} open, ${strategy}]`);
+    for (const [id, now] of makers(to)) {
+      const [was, mine, others] = [before.get(id), of(to, id), of(from, id)];
+      if (was && now !== was && lacks(mine, others)) faults.push(`${to.name} loses who made it, and nobody answered`);
+      if (sent.has(id) && now === sent.get(id) && now !== was) told.get(to)!.set(id, new Set([...mine, ...others]));
+    }
+  };
   for (let step = 0; step < 4 + 3 * computers && faults.length === 0; step += 1) {
     const pc = pick(pcs);
-    if (random() < 0.25) {
+    if (random() < 0.3) {
       const from = pick(pcs.filter((each) => each !== pc));
-      exchange(pc, from, pick(["file", "local"]));
+      if (random() < 0.3) look(pc, from, pick(["newer-wins", "merge"]));
+      else exchange(pc, from, pick(["file", "local"]));
       continue;
     }
-    const [name, change] = pick(CHANGES);
+    const [name, change] = pick(changes);
     const before = makers(pc);
+    clock(pc);
     change(pc);
     trail.push(`${pc.name} ${name}`);
     for (const [id, now] of makers(pc))
@@ -265,6 +305,7 @@ function play(seed: number, computers: number): string | undefined {
   }
   for (const pc of pcs)
     if (faults.length === 0 && rowsOf(a) !== rowsOf(pc)) faults.push(`not one: ${rowsOf(a)} ${rowsOf(pc)}`);
+  vi.useRealTimers();
   for (const pc of pcs) pc.store.close();
   return faults.length > 0 ? `seed ${seed}: ${trail.join(" · ")} ⇒ ${faults.join("; ")}` : undefined;
 }
