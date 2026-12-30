@@ -305,7 +305,7 @@ function readPortableImport(source: string, directory: string, language: Display
     if (error instanceof ProjectDataImportSyntaxError) {
       fail(error.kind === "invalid_json" ? CLI_TEXT.invalidJson[language]() : error.describe(language));
     }
-    if (error instanceof ProjectDataTransferError) fail(error.describe(language));
+    if (error instanceof ProjectDataTransferError) fail(error.wholeText?.()[language] ?? error.describe(language));
     throw error;
   }
 }

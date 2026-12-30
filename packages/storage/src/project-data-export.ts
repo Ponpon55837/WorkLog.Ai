@@ -57,14 +57,20 @@ export type ProjectDataTransferErrorCode =
 export class ProjectDataTransferError extends LanguageError {
   public readonly incomplete?: IncompleteExportTable[];
   public readonly oversize?: ProjectDataOversize;
+  /** The refusal with everything the file made it leave out, for a terminal: its size follows the file's. */
+  public readonly wholeText?: () => LanguageText;
 
   public constructor(
     public readonly code: ProjectDataTransferErrorCode,
     text: string | LanguageText,
     /** Which import limit an `export_too_large` export passed. */
     public readonly limit?: "rows" | "bytes" | "values",
-    /** The rows an `export_incomplete` export stopped at, or the values an `export_too_large` one did. */
-    found: { incomplete?: IncompleteExportTable[]; oversize?: ProjectDataOversize } = {},
+    /** The rows an `export_incomplete` export stopped at, the values an `export_too_large` one did, or `wholeText`. */
+    found: {
+      incomplete?: IncompleteExportTable[];
+      oversize?: ProjectDataOversize;
+      wholeText?: () => LanguageText;
+    } = {},
   ) {
     // The one source of every import and export refusal: whatever worded the sentence, it does not follow the file's size.
     super(
@@ -73,6 +79,7 @@ export class ProjectDataTransferError extends LanguageError {
     this.name = "ProjectDataTransferError";
     if (found.incomplete) this.incomplete = found.incomplete;
     if (found.oversize) this.oversize = found.oversize;
+    if (found.wholeText) this.wholeText = found.wholeText;
   }
 }
 

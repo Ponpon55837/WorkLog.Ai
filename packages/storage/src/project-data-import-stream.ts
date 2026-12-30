@@ -678,7 +678,9 @@ class ProjectDataImportStreamReader {
       if (issue) throw invalidFile({ ...issue, path: ["bundle", ...issue.path] });
     }
     const timeIssue = this.times.issue();
-    if (timeIssue) throw invalidFile({ ...timeIssue, path: ["bundle", ...timeIssue.path] });
+    if (timeIssue) {
+      throw invalidFile({ ...timeIssue, path: ["bundle", ...timeIssue.path] }, () => this.times.every());
+    }
     const projects = this.tableStates.get("projects");
     let totalRows = 0;
     for (const state of this.tableStates.values()) totalRows += state.count;

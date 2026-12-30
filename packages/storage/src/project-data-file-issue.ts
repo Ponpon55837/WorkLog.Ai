@@ -38,9 +38,13 @@ export function invalidFileText(issue: LanguageText): LanguageText {
   return inEachLanguage((language) => TRANSFER_REFUSAL_OF.invalidFile[language](issue));
 }
 
-/** The one refusal of a file whose content is not valid, for both import paths. */
-export function invalidFile(issue: FileIssue | undefined): ProjectDataTransferError {
-  return new ProjectDataTransferError("invalid_input", invalidFileText(issueText(issue)));
+/**
+ * The one refusal of a file whose content is not valid, for both import paths. `inFull` words an issue that is a summary
+ * of a longer list with the whole list; it is called only by a reader that shows it.
+ */
+export function invalidFile(issue: FileIssue | undefined, inFull?: () => string): ProjectDataTransferError {
+  const wholeText = inFull && (() => invalidFileText({ "zh-TW": inFull(), "en-US": inFull() }));
+  return new ProjectDataTransferError("invalid_input", invalidFileText(issueText(issue)), undefined, { wholeText });
 }
 
 /** The one wording of a row over the row limit, for both import paths. */
