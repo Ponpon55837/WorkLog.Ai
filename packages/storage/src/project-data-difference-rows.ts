@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   COMPLETE,
   type ImportDifferenceRow,
@@ -11,6 +11,7 @@ import {
   type ProjectDataRow,
   type VersionedTable,
 } from "@work-intelligence/core";
+import { openAttached } from "./database-open.js";
 import { differenceName, differingFields } from "./project-data-difference-fields.js";
 import { changedAt, type CopiesText, type ImportDifference } from "./project-data-differences.js";
 import { rowsByIds } from "./project-data-export.js";
@@ -23,7 +24,8 @@ import { hydrateRow } from "./project-data-spill.js";
  */
 
 const PAGE_SIZE = 50;
-const FILE_NAME = /^differences-[0-9a-f]{64}-(\d+)\.db$/;
+/** The file, or the lock its connections leave beside it. */
+const FILE_NAME = /^differences-[0-9a-f]{64}-(\d+)\.db/;
 
 interface StoredDifference extends Omit<ImportDifferenceRow, "name" | "fields"> {
   table: VersionedTable;
@@ -36,12 +38,18 @@ interface StoredDifference extends Omit<ImportDifferenceRow, "name" | "fields"> 
 export const differenceRowsPath = (directory: string, planDigest: string, revision: number): string =>
   join(directory, `differences-${planDigest}-${revision}.db`);
 
+const remove = (path: string): void => rmSync(path, { force: true, recursive: true, maxRetries: 3 });
+
+/** What a connection to the draft left beside it. */
+function removeStartingWith(directory: string, start: string): void {
+  for (const name of readdirSync(directory)) if (name.startsWith(start)) remove(join(directory, name));
+}
+
 function dropOutdated(path: string): void {
   const revision = FILE_NAME.exec(basename(path))?.[1];
   for (const name of readdirSync(dirname(path))) {
     const made = FILE_NAME.exec(name);
-    if (made && made[1] !== revision)
-      rmSync(join(dirname(path), name), { force: true, recursive: true, maxRetries: 3 });
+    if (made && made[1] !== revision) remove(join(dirname(path), name));
   }
 }
 
@@ -50,7 +58,9 @@ export function writeDifferenceRows(path: string, differences: readonly ImportDi
   dropOutdated(path);
   if (existsSync(path)) return;
   const draft = join(dirname(path), `${randomUUID()}.tmp`);
-  const db = new DatabaseSync(draft);
+  // A connection opens only a file that is there.
+  writeFileSync(draft, "", { flag: "wx", mode: 0o600 });
+  const db = openAttached(draft);
   try {
     db.exec(`
       PRAGMA journal_mode = OFF;
@@ -81,13 +91,14 @@ export function writeDifferenceRows(path: string, differences: readonly ImportDi
     db.close();
   }
   renameSync(draft, path);
+  removeStartingWith(dirname(path), basename(draft));
 }
 
 function storedRows(path: string, { projectId, table, cursor }: ImportDifferencesQuery) {
   const from = Number(cursor ?? 0);
   const filters = [...(projectId ? (["project_id"] as const) : []), ...(table ? (["tbl"] as const) : [])];
   const values = [...(projectId ? [projectId] : []), ...(table ? [table] : [])];
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = openAttached(path, { readOnly: true });
   try {
     return db
       .prepare(
