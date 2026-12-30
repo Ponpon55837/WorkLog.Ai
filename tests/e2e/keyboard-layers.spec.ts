@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
+import { openAsk } from "./helpers/pending-list.js";
 
 // Every name carries a run tag: browser projects and in-place retries share one server database.
 const tag = `keys${Date.now().toString(36)}`;
@@ -116,7 +117,7 @@ test("@cross-browser Tab goes back to the dialog after focus moved into the pane
 test("@cross-browser Esc closes the palette over a menu and leaves the menu open", async ({ page }) => {
   await page.goto("/knowledge/candidates");
   // Design change: the synthesize menu is beside the list, behind its row.
-  await page.getByRole("button", { name: tt("knowledge.askCandidatesRow") }).click();
+  await openAsk(page, "askCandidatesRow");
   // List filters are native selects now, so the menu under the palette is one that runs an action.
   const trigger = page
     .locator('button[aria-haspopup="menu"]')

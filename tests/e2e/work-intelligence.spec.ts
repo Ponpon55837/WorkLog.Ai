@@ -15,6 +15,7 @@ import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { openOverview } from "./helpers/overview.js";
+import { openAsk } from "./helpers/pending-list.js";
 
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
@@ -105,10 +106,7 @@ async function getPendingOutstandingTotal(request: APIRequestContext): Promise<n
 
 /** Design change: asking for candidates is a row under the list, opened beside it. */
 async function openCandidateRequests(page: Page): Promise<Locator> {
-  await page
-    .getByTestId("knowledge-pending")
-    .getByRole("button", { name: tt("knowledge.askCandidatesRow") })
-    .click();
+  await openAsk(page, "askCandidatesRow");
   return page.getByTestId("knowledge-candidate-requests");
 }
 
@@ -1055,10 +1053,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/decisions");
     // Design change: asking for a review is a row under the list, opened beside it.
-    await page
-      .getByTestId("knowledge-pending")
-      .getByRole("button", { name: tt("knowledge.askReviewRow") })
-      .click();
+    await openAsk(page, "askReviewRow");
     const box = page.getByTestId("agent-review-request");
     const projectName = "Browser Regression Fixture";
     const ask = box.getByRole("button", { name: tt("knowledge.agentReviewAskProjectLabel", { project: projectName }) });
