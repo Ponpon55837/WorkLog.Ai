@@ -27,7 +27,8 @@ it("does not count the Session as seen, so leaving the decision out is asked abo
   const c = twin(a, "C");
   decide(c, [{ text: "Keep it dry.", origin: "user_requested" }], "a person's");
   const before = session(a).vv;
-  expect(listed(bring(a, fileOf(c), "merge"))).toEqual(["sessions:newer_content"]);
+  // The decision is told of with its Session: neither is taken here.
+  expect(listed(bring(a, fileOf(c), "merge"))).toEqual(["sessions:newer_content", "session_decisions:newer_content"]);
   expect([session(a).vv, origins(a)]).toEqual([before, ["agent_autonomous"]]);
   decide(a, [], "left out");
   expect(listed(bring(c, fileOf(a)))).toEqual(["sessions:both_changed"]);
