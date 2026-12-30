@@ -200,16 +200,32 @@
 | read budget: timeline | 新增 33×Session＋278，例外 growth、aggregated（#659） | 後續頁也回真正總數 — 放寬 |
 
 ## 6. packages/storage/bench/equivalence/
-數字來自較早的 f3cd71f8c，只跑過 S 級；W、M 級與最後一版都要重跑。forbidden 為 0；不合項目基準 10、這條分支 20。
-| 案例 | 舊→新 | 原因 — 分類 |
+S 級在 593727d22 的程式碼上跑（之後的提交只有文件與截圖）；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 20 個。下面把 20 個案例逐項核對，**全部是「預期」，沒有「要修」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對。
+
+### 這條分支才有的不同
+| 案例 | 不同在哪 | 判定與依據 |
 |---|---|---|
-| candidates.overlap（W、M） | both_missed 1、marker_added 1→移除，old_dropped 1 | 舊版漏掉的重疊，新版找得到（來自基準之前的工作） — 變好 |
-| getKnowledgePageContext | budget_moved 0→4 | 每個 Session 多了建立位置，預算內少放幾筆，並有寫明 — 必要 |
-| getSessionDetailForAgent 四種 | 新欄位 session.checkout，revision 摘要換新 | 附上建立位置（第 11 組） — 必要 |
-| getKnowledgePageContext、review only | 新欄位 checkout，reviewToken 內容 | 建立位置；讀取憑證記住請求（第 5、11 組） — 必要 |
-| previewProjectDataImport | 新增 knowledge_page_update_requests 五處 | 新資料表（第 5 組） — 必要 |
-| report、report (week)、report (month) | evidence、evidencePageInfo、sessionTruncation 差異 | 報告讀整段期間（第 8 組） — 必要 |
-| fileHistory (hot)、(cold)、knowledge.appliesTo、attention、attention (grouped) | 內容摘要換新 | 建立位置、附缺口的通過狀態（第 3、11 組） — 必要（推論） |
+| getKnowledgePageContext | budget_moved 0→4；checkout；reviewToken 的 at、id、n、m、d | 預期。同一次讀取**多列 4 個** Session（48→52），不是少列。預算仍是 12,000 字元，但不再計入送出時會省略的理由標記：52 個計 11,919 字元，舊算法 12,855。建立位置另計 1,092 字元，整份回答 13,479→15,564 字元。憑證的位置跟著列到哪裡走（第 5、11 組） |
+| getKnowledgePageContext (review only) | sessions、unmappedSessions 多了 checkout | 預期。列出的 Session 相同（第 11 組） |
+| getSessionDetailForAgent 四種 | 新欄位 session.checkout，revision 換新 | 預期。revision 是內容的摘要，其他欄位相同（第 11 組） |
+| fileHistory (hot)、(cold)、knowledge.appliesTo (file history) | 每筆多了 checkout | 預期。筆數、順序、其他欄位相同（第 11 組） |
+| report、(week)、(month) | evidence 20→640、56、301 筆；evidencePageInfo、sessionTruncation 移除 | 預期。讀整段期間，不再只給一頁（第 8 組）。只有 MCP 的 view=full 用這份回答，說明文字本來就寫「全部證據、沒有預算」；預設的 Agent 讀法仍有字元預算，網頁不讀它 |
+| attention、(grouped) | 知識頁提醒的 sourceRevision 換新 | 預期。它只供畫面送回這次選擇時核對，不存進資料庫。列出的提醒、順序、筆數相同（第 5 組） |
+| previewProjectDataImport | 五處 knowledge_page_update_requests: 0 | 預期。新資料表的筆數（第 5 組） |
+
+升級後藏起來的提醒會不會回來，實際試過：基準版把 11 則全部藏起來，再用這條分支打開，9 則仍藏著，2 則「已要求更新」的知識頁會再出現一次，因為請求改用編號辨認。基準版沒有發行過；從 1.7.36 升級的人本來就會看到每則提醒再出現一次，更新紀錄已寫明。
+
+### 基準就已經有的不同（這條分支沒有改變）
+| 案例 | 不同在哪 | 判定與依據 |
+|---|---|---|
+| candidates.overlap（W、M） | both_missed 1、marker_added 1 移除，old_dropped 1 | 預期。舊版漏掉的重疊，新版找得到 |
+| knowledge.list、knowledge.appliesTo (search) | appliesToBreadth.windowLimit | 預期。新增欄位，寫明只看最近 200 筆 |
+| knowledge.history | 整份摘要 | 預期。可能過時的依據改指最新的 Session，並附最後確認時間與是否完整 |
+| candidates.pending、candidates.rejected | 整份摘要；elsewhereRequests | 預期。新增欄位（這份資料裡是空的）與真正總數 |
+| report、(week)、(month) | risks 的 sourceSessionCount；年報 risks 的 detail | 預期。風險數改算整段期間，年報 200→1,118 |
+| getKnowledgePageContext、(review only) | notListed、completeness 取代 truncated | 預期。寫明沒列出幾筆 |
+
+核准後要寫進兩份帳本的是上面兩張表的項目；目前都沒寫。
 
 ## 7. 測試裡的允許清單與固定值（已提交，仍請核准）
 | 檔名 | 舊→新 | 原因 — 分類 |
