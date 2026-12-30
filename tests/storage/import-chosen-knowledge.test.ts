@@ -181,10 +181,23 @@ describe.each(IMPORT_PATHS)("the Knowledge a decision became (%s)", (path) => {
     expect(decision(b)).toMatchObject({ knowledge: one, vv: before });
     expect(bring(b, a, path).changed).toBe(false);
   });
+
+  it("is not counted by a merge that leaves out the item one of two alike copies lacks", () => {
+    const { a, b, one, two } = pair();
+    review(a, "promoted", two);
+    review(a, "promoted", one);
+    b.db.exec("UPDATE session_decisions SET knowledge_id = NULL");
+    const before = decision(b);
+    expect(bring(b, a, path, "merge").changed).toBe(false);
+    expect(decision(b)).toEqual(before);
+    bring(b, a, path);
+    expect(decision(b)).toEqual(decision(a));
+  });
 });
 
 describe.each(IMPORT_PATHS)("the Knowledge a candidate became (%s)", (path) => {
-  it("is asked about where both computers accepted the candidate as another item", () => {
+  /** A candidate nobody has decided, on both computers. */
+  function pair() {
     const a = machine();
     const sessionId = finalized(a);
     const requested = a.store.requestKnowledgeCandidates(a.root);
@@ -198,11 +211,33 @@ describe.each(IMPORT_PATHS)("the Knowledge a candidate became (%s)", (path) => {
     const candidateId = submitted.candidates[0]!.id;
     const b = machine(a.projectId);
     bring(b, a, path);
-    const accepted = [a, b].map((m) => {
+    const accept = (m: Machine) => {
       const result = m.store.decideKnowledgeCandidate({ candidateId, decision: "accept" });
       if (result.outcome !== "knowledge_candidate_decided") throw new Error(result.outcome);
       return result.knowledge!.id;
-    });
+    };
+    return { a, b, accept };
+  }
+
+  it("is not counted by a merge that leaves out the item one of two alike copies lacks", () => {
+    const { a, b, accept } = pair();
+    const read = (m: Machine) => m.db.prepare("SELECT status, knowledge_id, vv FROM knowledge_candidates").get()!;
+    const { vv } = read(b);
+    accept(a);
+    bring(b, a, path);
+    b.db.exec("UPDATE knowledge_candidates SET knowledge_id = NULL");
+    b.db.prepare("UPDATE knowledge_candidates SET vv = ?").run(vv!);
+    const before = read(b);
+    expect(before).toEqual({ status: "accepted", knowledge_id: null, vv });
+    expect(bring(b, a, path, "merge").changed).toBe(false);
+    expect(read(b)).toEqual(before);
+    bring(b, a, path);
+    expect(read(b)).toEqual(read(a));
+  });
+
+  it("is asked about where both computers accepted the candidate as another item", () => {
+    const { a, b, accept } = pair();
+    const accepted = [a, b].map(accept);
     const chosen = (m: Machine) => m.db.prepare("SELECT knowledge_id AS id FROM knowledge_candidates").get()!.id;
     for (const round of [1, 2, 3]) {
       for (const [index, to, from] of [[1, b, a] as const, [0, a, b] as const]) {
