@@ -1,71 +1,78 @@
-// Two rows of the same words, each made on its own computer (#659, 12-30, review M1..M5). A Session lists words with a maker;
-// a row of those words holds a state a person or an Agent gave it (a review, an item done). What must hold after an import:
-//   the list, makers included, is the winner's; the state of listed words is the one given last, as far as either side saw;
-//   two states given without seeing each other are a question of the Session, and the answer takes the chosen side whole.
-let seed = 20301232; const rnd = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), Math.floor(seed / 65536) % n);
-let clock = 0; const fresh = () => String(rnd(1e9)).padStart(9, "0"); const byId = (a, b) => (a.id < b.id ? -1 : 1);
-const holds = (a, b) => [...b].every((x) => a.has(x)); const union = (a, b) => new Set([...a, ...b]);
-// `base`: what the row said when it was made; the Session's edits a computer has seen, `knows`, order the two lists.
+// Rows of the same words, made apart (#659, 12-30, review M1..M5 and four counterexamples to the first rule).
+// The rule: within a Session the same words are the same row. Rows of one text pair by id, what is left by place; a pair is
+// ONE row, under the smaller id, and its state follows the rule every row has: its own counts. Nothing new is decided here.
+//   newer by counts: it stands; equal states: joined; apart and different: a question, and the answer is a change of its own.
+//   Making a row is no change of its state: it counts 0, so a row nobody gave a state never stands against one that has.
+//   The words listed, their makers and their order are the Session's, by the Session's counts.
+// The truth is kept beside the rows, never read by the rule: each state given is an event that knows the events before it.
+let seed = 1; /** Mulberry32: each history has a seed of its own. */
+const rnd = (n) => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+const le = (a, b) => Object.keys(a).every((k) => a[k] <= (b[k] ?? 0)); const sum = (a) => Object.values(a).reduce((x, y) => x + y, 0);
+const join = (a, b) => { const o = { ...a }; for (const k in b) o[k] = Math.max(o[k] ?? 0, b[k]); return o; }; const inc = (a, pc) => ({ ...a, [pc]: (a[pc] ?? 0) + 1 });
+const FIRST = { pairing: "id", answer: true, canon: true, states: true };
 const RULES = {
-  "基準 審核過先、再看編號，相反的不問": { conflict: false, order: "review" },
-  "錯版 狀態跟贏的一邊": { conflict: false, order: "winner" },
-  "錯版 相反就問，但不看誰看過誰": { conflict: "always", order: "seen" },
-  "錯版 只看有沒有動過，輸的那邊動過就算": { conflict: true, order: "touched" },
-  規則: { conflict: true, order: "seen" },
+  "基準 不同編號就是兩筆，再選一筆留": { ...FIRST, pairing: "none" },
+  "錯版 建立也算一次修改": { ...FIRST, made: 1 },
+  "錯版 只照位置配對": { ...FIRST, pairing: "place" },
+  "錯版 作答不算一次修改": { ...FIRST, answer: false },
+  "錯版 留本機的編號，不留小的": { ...FIRST, canon: false },
+  "錯版 狀態跟著選的那份工作紀錄": { ...FIRST, states: false },
+  規則: FIRST,
 };
-const touched = (r) => r && r.state !== "-";
-/** The rows of the words on either side, those off the list too, one per id: the copy that saw more changes. */
-function held(to, from, text) {
-  const out = new Map();
-  for (const pc of [to, from]) for (const r of pc.rows.values()) if (r.text === text) { const o = out.get(r.id); if (!o || holds(r.vv, o.vv)) out.set(r.id, r); }
-  return [...out.values()];
+let ev = 0;
+const past = (r) => r.seen; // events of the words this row's state was given after, itself included
+const copy = (pc) => ({ rows: new Map([...pc.rows].map(([k, r]) => [k, { ...r }])), list: pc.list.map((l) => ({ ...l })), vv: { ...pc.vv }, name: pc.name });
+/** The rows of one text: the listed ones in their order, then the others by id. */
+const ordered = (pc, text) => { const at = new Map(pc.list.map((l, i) => [l.id, i])); return [...pc.rows.values()].filter((r) => r.text === text).sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9) || (a.id < b.id ? -1 : 1)); };
+function pairs(to, from, text, how) {
+  const [L, F] = [ordered(to, text), ordered(from, text)], out = [];
+  if (how !== "place") for (const l of [...L]) { const f = F.find((x) => x.id === l.id); if (f) { out.push([l, f]); L.splice(L.indexOf(l), 1); F.splice(F.indexOf(f), 1); } }
+  if (how !== "none") { const [ll, ff] = [L, F].map((x, i) => x.filter((r) => (i ? from : to).list.some((e) => e.id === r.id))); while (ll.length && ff.length) { const [l, f] = [ll.shift(), ff.shift()]; out.push([l, f]); L.splice(L.indexOf(l), 1); F.splice(F.indexOf(f), 1); }
+    while (L.length && F.length) out.push([L.shift(), F.shift()]); }
+  return [...out, ...L.map((l) => [l, undefined]), ...F.map((f) => [undefined, f])];
 }
-const listed = (pc, text) => pc.list.map((l) => pc.rows.get(l.id)).find((r) => r.text === text);
-/** The states given to the words that the side whose list is `win` had not seen when it listed its own row. */
-function unseen(win, lose, text) { const l = listed(lose, text); if (!touched(l)) return undefined; const copy = win.rows.get(l.id); return copy && holds(copy.vv, l.vv) ? undefined : l; }
-function pull(to, from, rule, answer) {
-  const newer = !holds(to.knows, from.knows), older = !holds(from.knows, to.knows);
-  const text = [...new Set([...to.list, ...from.list].map((l) => l.text))]; const says = (pc) => pc.list.map((l) => `${l.text} ${l.maker}`).join();
-  let asked = newer && older && says(to) !== says(from);
-  const clash = text.filter((t) => { const [a, b] = [listed(to, t), listed(from, t)]; if (!touched(a) || !touched(b) || a.id === b.id || a.state === b.state) return false; return rule.conflict === "always" || (unseen(to, from, t) && unseen(from, to, t)); });
-  const need = asked || clash.some((t) => unseen(to, from, t) && unseen(from, to, t));
-  if (rule.conflict && clash.length) asked = true;
-  const fileWins = asked ? answer === "file" : newer; const [win, lose] = fileWins ? [from, to] : [to, from]; let lost = false;
-  const list = win.list.map((place) => {
-    const own = listed(win, place.text), other = listed(lose, place.text); let row = own;
-    if (other && other.id !== own.id) {
-      const late = unseen(win, lose, place.text);
-      // The rule: the winner's own row, but for a state it had not seen, which stands unless the answer covers it.
-      if (rule.order === "seen") row = late && !(asked && touched(own)) ? late : own;
-      if (rule.order === "touched") row = touched(other) ? other : own;
-      if (rule.order === "review") row = [own, other].sort((a, b) => touched(b) - touched(a) || byId(a, b))[0];
-      // Truth: a state the winner had not seen stands, unless a question was put; an answer takes the chosen side's state.
-      if (late && late.state !== row.state && !asked) lost = true;
-      if (asked && touched(own) && row.state !== own.state) lost = true;
-      if (!late && row.state !== own.state) lost = true;
-    } else if (other) { row = holds(own.vv, other.vv) ? own : other; if (!holds(own.vv, other.vv) && !holds(other.vv, own.vv) && own.state !== other.state) row = own; }
-    return { ...place, id: row.id };
-  });
-  const rows = new Map(); for (const t of new Set([...to.rows.values(), ...from.rows.values()].map((r) => r.text))) for (const r of held(to, from, t)) rows.set(r.id, { ...r, vv: new Set([...r.vv, ...(to.rows.get(r.id)?.vv ?? []), ...(from.rows.get(r.id)?.vv ?? [])]) });
-  to.rows = rows; to.list = list; to.knows = union(to.knows, from.knows); if (asked) to.knows.add(`q${(clock += 1)}`);
-  // A question nobody needs is a fault too.
-  return { lost: lost || (asked && !need) };
-}
-const N = 30000, bad = Object.fromEntries(Object.keys(RULES).map((k) => [k, 0]));
-for (let i = 0; i < N; i += 1) {
-  const start = seed;
-  for (const [name, rule] of Object.entries(RULES)) {
-    seed = start; const id = fresh(), one = () => ({ id, text: "v", state: "-", vv: new Set(["m"]) });
-    const pcs = [0, 1].map(() => ({ rows: new Map([[id, one()]]), list: [{ id, text: "v", maker: "agent" }], knows: new Set(["s"]) })); let wrong = false;
-    const put = (pc, text, maker) => { const old = pc.list.find((l) => l.text === text)?.id ?? fresh(); if (!pc.rows.has(old)) pc.rows.set(old, { id: old, text, state: "-", vv: new Set([`m${(clock += 1)}`]) }); pc.list = [{ id: old, text, maker }]; pc.knows = new Set([...pc.knows, `e${(clock += 1)}`]); };
-    for (let s = 0, n = 6 + rnd(9); s < n; s += 1) { const at = rnd(2), pc = pcs[at], what = rnd(5);
-      if (what < 2) put(pc, ["v", "w"][rnd(2)], ["agent", "user"][rnd(2)]);
-      else if (what < 4) { const l = pc.list[0], r = pc.rows.get(l.id); pc.rows.set(l.id, { ...r, state: ["yes", "no"][rnd(2)], vv: new Set([...r.vv, `t${(clock += 1)}`]) }); }
-      else if (pull(pc, pcs[1 - at], rule, rnd(2) ? "file" : "local").lost) wrong = true; }
-    for (const [to, from] of [[0, 1], [1, 0], [0, 1], [1, 0]]) if (pull(pcs[to], pcs[from], rule, "file").lost) wrong = true;
-    const [a, b] = pcs.map((pc) => pc.list.map((l) => `${l.id} ${l.maker} ${pc.rows.get(l.id).state}`).join()); if (a !== b) wrong = true;
-    if (wrong) bad[name] += 1;
+function pull(to, from, rule, answer, twice) {
+  const say = (pc) => pc.list.map((l) => `${l.text} ${l.maker}`).join(); let fault = "";
+  const older = le(to.vv, from.vv), newer = le(from.vv, to.vv), asked = !older && !newer && say(to) !== say(from);
+  const winner = asked ? (answer === "file" ? from : to) : newer ? to : older ? from : to;
+  const rename = new Map(), rows = new Map();
+  for (const text of new Set([...to.rows.values(), ...from.rows.values()].map((r) => r.text))) for (const [l, f] of pairs(to, from, text, rule.pairing)) {
+    const id = l && f ? (rule.canon ? (l.id < f.id ? l.id : f.id) : l.id) : (l ?? f).id; if (l) rename.set(`L${l.id}`, id); if (f) rename.set(`F${f.id}`, id);
+    if (!l || !f) { rows.set(id, { ...(l ?? f) }); continue; }
+    let row;
+    if (!rule.states && asked) row = { ...(answer === "file" ? f : l), vv: join(l.vv, f.vv) };
+    else if (l.state === f.state) row = { ...l, vv: join(l.vv, f.vv) };
+    else if (le(l.vv, f.vv)) row = { ...f }; else if (le(f.vv, l.vv)) row = { ...l };
+    else { // the question
+      const pick = answer === "file" ? f : l; const both = join(l.vv, f.vv), all = new Set([...past(l), ...past(f)]);
+      if ([...past(l)].every((e) => past(f).has(e)) || [...past(f)].every((e) => past(l).has(e))) fault ||= "多問";
+      ev += 1; row = { ...pick, vv: rule.answer ? inc(both, to.name) : both, seen: new Set([...all, ev]) }; rows.set(id, { ...row, id }); continue;
+    }
+    // The truth: what stands was given after every state either side holds, or says the same.
+    for (const o of [l, f]) if (o.state !== row.state && ![...past(o)].every((e) => past(row).has(e))) fault ||= "遺失";
+    if (l.state === f.state || (past(l).size === 0 && past(f).size === 0)) row.seen = new Set([...past(l), ...past(f)]);
+    rows.set(id, { ...row, id });
   }
-  rnd(11);
+  const side = winner === from ? "F" : "L"; to.list = winner.list.map((e) => ({ ...e, id: rename.get(side + e.id) ?? e.id }));
+  // Said once, the words are one row: no state of theirs is left on another.
+  for (const e of to.list) if (!twice) for (const o of rows.values()) if (o.text === e.text && o.id !== e.id && ![...past(o)].every((x) => past(rows.get(e.id)).has(x))) fault ||= "遺失";
+  if (new Set(to.list.map((e) => e.id)).size !== to.list.length) fault ||= "一筆占兩格";
+  to.rows = rows; to.vv = join(to.vv, from.vv); if (asked) to.vv = inc(to.vv, to.name);
+  return fault;
 }
-console.log(`隨機 ${N}`); console.log(`遺失 ${bad.規則}`); for (const [k, n] of Object.entries(bad)) if (k !== "規則") console.log(`${k} ${n > 0 ? "紅" : "綠"}`); console.error(bad);
+const N = 40000, [once, again] = [0, 1].map(() => Object.fromEntries(Object.keys(RULES).map((k) => [k, {}])));
+for (let i = 0; i < N; i += 1) { const start = i * 7919 + 1, twice = i % 2 === 1, bad = twice ? again : once;
+  for (const [name, rule] of Object.entries(RULES)) { seed = start; let wrong = "";
+    const pcs = Array.from({ length: 2 + rnd(2) }, (_, n) => ({ rows: new Map(), list: [], vv: { m: 1 }, name: "ABC"[n] })), files = [];
+    const put = (pc) => { const words = Array.from({ length: 1 + rnd(2) }, () => ["v", "w", "x", "y"][rnd(4)]).filter((t, i, all) => twice || all.indexOf(t) === i); const free = new Map();
+      pc.list = words.map((text) => { const have = free.get(text) ?? ordered(pc, text); free.set(text, have); let r = have.shift(); if (!r) { r = { id: String(rnd(1e9)).padStart(9, "0"), text, state: "-", vv: { [pc.name]: rule.made ?? 0 }, seen: new Set() }; pc.rows.set(r.id, r); } return { id: r.id, text, maker: ["agent", "user"][rnd(2)] }; }); pc.vv = inc(pc.vv, pc.name); };
+    for (const pc of pcs) put(pc);
+    for (let s = 0, n = 5 + rnd(8); s < n; s += 1) { const pc = pcs[rnd(pcs.length)], what = rnd(8);
+      if (what === 0) put(pc); else if (what < 4) { const r = pc.rows.get(pc.list[rnd(pc.list.length)].id), to = ["yes", "no", "-"].filter((x) => r && x !== r.state)[rnd(2)]; if (r) { ev += 1; pc.rows.set(r.id, { ...r, state: to, vv: inc(r.vv, pc.name), seen: new Set([...r.seen, ev]) }); } }
+      else if (what === 4) files.push(copy(pc)); else { const from = files.length && rnd(3) === 0 ? files[rnd(files.length)] : copy(pcs[rnd(pcs.length)]); if (from.name !== pc.name || rnd(4) === 0) wrong ||= pull(pc, from, rule, rnd(2) ? "file" : "local", twice); } }
+    for (let round = 0; round < 3; round += 1) for (const a of pcs) for (const b of pcs) if (a !== b) wrong ||= pull(a, copy(b), rule, "file", twice);
+    if (new Set(pcs.map((pc) => pc.list.map((l) => `${l.text} ${l.maker} ${pc.rows.get(l.id)?.state}`).join())).size > 1) wrong ||= "不收斂";
+    if (rule === FIRST && new Set(pcs.map((pc) => pc.list.map((l) => l.id).join())).size > 1) wrong ||= "編號不同";
+    if (wrong) bad[name][wrong] = (bad[name][wrong] ?? 0) + 1; } }
+console.log(`隨機 ${N}`); console.log(`遺失 ${sum(once.規則)}`); console.log(`同一句寫兩次時 ${sum(again.規則)} 段（共 ${N / 2}）`);
+for (const k of Object.keys(RULES)) if (k !== "規則") console.log(`${k} ${sum(once[k]) + sum(again[k]) > 0 ? "紅" : "綠"}`); console.error(once, again);
