@@ -162,6 +162,15 @@ export class Machine {
     if (result.outcome !== "knowledge_updated") throw new Error(`Expected updated: ${result.outcome}`);
   }
 
+  /** Takes the last confirmation back, as undoing the review it came from does. */
+  public takeBack(knowledgeId: string): void {
+    tick();
+    const { knowledgeService } = this.store as unknown as {
+      knowledgeService: { withdrawConfirmation(projectId: string, knowledgeId: string, since: string): unknown };
+    };
+    knowledgeService.withdrawConfirmation(this.projectId, knowledgeId, this.current(knowledgeId).lastConfirmedAt!);
+  }
+
   /** The button of the web app: what the screen showed goes with it. Without `shown`, a caller from before 1.8. */
   public press(knowledgeId: string, shown?: string[]) {
     tick();
