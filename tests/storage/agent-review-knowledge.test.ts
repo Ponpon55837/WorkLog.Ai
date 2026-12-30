@@ -1130,6 +1130,20 @@ describe("Agent review verdicts and project conventions", () => {
     expect(fixture.read(id)).not.toHaveProperty("review");
   });
 
+  it.each(VERDICTS)(
+    "restores the rule alone when the copy of what the archive changed is damaged (%s)",
+    (...judged) => {
+      const { fixture, id } = archivedConvention(...judged);
+      fixture.db
+        .prepare("UPDATE knowledge_audit SET before_json = '{' WHERE knowledge_id = ? AND action = 'archived'")
+        .run(id);
+
+      expect(outcomeOf(fixture.overturn(id))).toMatchObject({ action: "restored" });
+      expect(fixture.read(id)).toMatchObject({ status: "active" });
+      expect(fixture.read(id).conventionConfirmedAt).toBeUndefined();
+    },
+  );
+
   it.each(VERDICTS)("restores the rule alone while the project has five conventions (%s)", (...judged) => {
     const { fixture, id } = archivedConvention(...judged);
     for (const key of ["a", "b", "c", "d", "e"]) mark(fixture, fixture.record(key));
