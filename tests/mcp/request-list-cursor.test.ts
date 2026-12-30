@@ -201,7 +201,7 @@ describe("the request lists, the backfill preview and the backfill context read 
       expect(first.value.items.length).toBeLessThan(101);
       expect(first.value.completeness).toMatchObject({ state: "partial", nextCursor: expect.any(String) });
       expect(first.value).not.toHaveProperty("truncated");
-      expect(first.value).not.toHaveProperty("total");
+      expect(first.value).toHaveProperty("total", 101);
       const answers = await readAll(client, name, { projectId: project.id });
       const ids = answers.flatMap((answer) => answer.value.items.map((item) => item.id));
       const oldest = (

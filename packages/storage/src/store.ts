@@ -393,6 +393,7 @@ import { DATABASE_STOP } from "./database-error-text.js";
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
+import { firstPageTotal } from "./query/keyset.js";
 import { runAfterImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { finishOwedDeletion } from "./projector/maintenance.js";
@@ -1095,7 +1096,7 @@ export class AgentStore {
       searchKnowledgeCompactByCursor: (query) => {
         // The compact items say nothing of later work; only this choice of them is read from it.
         if (query.possiblyStale) catchUpStaleness(this.db, this.readOnly);
-        return this.knowledge.searchCompactByCursor(query);
+        return runReadTransaction(this.db, () => this.knowledge.searchCompactByCursor(query));
       },
       countKnowledge: (query) => this.knowledge.count(query),
       rankKnowledge: (options) => this.searchIndex.rankKnowledge(options),
@@ -3588,8 +3589,9 @@ export class AgentStore {
   }
 
   /**
-   * The Agent's Session list, by cursor only: display order, no total, `completeness.nextCursor` continues. A scoped read
-   * names its project once; with `budget`, each page is the longest prefix that fits the answer.
+   * The Agent's Session list, by cursor only: display order, the exact total beside the first page,
+   * `completeness.nextCursor` continues. A scoped read names its project once; with `budget`, each page is the longest
+   * prefix that fits the answer.
    */
   public listSessionsForAgent(
     input: AgentSessionListInput & {
@@ -3640,7 +3642,9 @@ export class AgentStore {
           }
         : {}),
     });
-    return result.outcome === "sessions" && project ? { ...result, project } : result;
+    if (result.outcome !== "sessions") return result;
+    const total = firstPageTotal(input.cursor, result, () => this.sessions.count(options, "capped"));
+    return { ...result, ...(project ? { project } : {}), ...total };
   }
 
   private prepareAgentSessionList(

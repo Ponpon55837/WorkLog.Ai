@@ -29,7 +29,7 @@ import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
-import { keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
+import { firstPageTotal, keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -38,6 +38,16 @@ import { IN_DOUBT_SQL, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
 export interface KnowledgeCount {
   count: number;
   truncated: boolean;
+}
+
+/** A filter as SQL on the Knowledge row (`whereClause`). */
+interface KnowledgeCondition {
+  where: string;
+  parameters: Array<string | number>;
+  terms: string[];
+  warnings: string[];
+  /** Why the filter by `possiblyStale` may leave some out; empty when it leaves none out. */
+  pending: readonly PendingCompleteness[];
 }
 
 type KnowledgeRepositoryRow = KnowledgeAnswerRow & {
@@ -263,7 +273,8 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project, projectId } = scope;
-    const { where, parameters, terms, warnings, pending } = this.whereClause(options, projectId);
+    const condition = this.whereClause(options, projectId);
+    const { where, parameters, terms, warnings, pending } = condition;
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const filter = keysetFilterOf({
       projectId,
@@ -313,6 +324,10 @@ export class KnowledgeRepository {
       completeness: combineCompleteness(page.completeness, pending),
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+      // Not known which Knowledge is in doubt, a filter by it has no exact total.
+      ...(pending.length === 0
+        ? firstPageTotal(options.cursor, page, () => this.countMatching(condition, projectId).count)
+        : {}),
     };
   }
 
@@ -346,8 +361,14 @@ export class KnowledgeRepository {
   }
 
   public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {
-    const { where, parameters, terms } = this.whereClause(options, options.projectId);
-    const source = knowledgeSource(options.projectId);
+    return this.countMatching(this.whereClause(options, options.projectId), options.projectId);
+  }
+
+  /**
+   * The exact number of Knowledge records of a filter: O(the records of its status), with their text when it has words.
+   */
+  private countMatching({ where, parameters, terms }: KnowledgeCondition, projectId?: string): KnowledgeCount {
+    const source = knowledgeSource(projectId);
     const countWhere = () =>
       (
         prepared(
@@ -430,14 +451,7 @@ export class KnowledgeRepository {
     options: KnowledgeQuery,
     projectId: string | undefined,
     searched: SearchedText = "capped",
-  ): {
-    where: string;
-    parameters: Array<string | number>;
-    terms: string[];
-    warnings: string[];
-    /** Why the filter by `possiblyStale` may leave some out; empty when it leaves none out. */
-    pending: readonly PendingCompleteness[];
-  } {
+  ): KnowledgeCondition {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
     if (options.kind) {

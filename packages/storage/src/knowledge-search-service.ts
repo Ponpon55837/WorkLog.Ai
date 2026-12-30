@@ -145,6 +145,7 @@ export class KnowledgeSearchService {
         ...strictFrame,
         items: strict.items,
         completeness: strict.completeness,
+        ...(strict.total === undefined ? {} : { total: strict.total }),
         ...(strict.warnings ? { warnings: strict.warnings } : {}),
       };
     }
@@ -207,6 +208,7 @@ export class KnowledgeSearchService {
       ...(effectiveQuery !== undefined ? { effectiveQuery } : {}),
       ...(ranking.queryTruncated ? { queryTruncated: true as const } : {}),
       completeness: combineCompleteness(ranking.completeness, scans),
+      ...(strict.total === undefined ? {} : { total: strict.total }),
       ...(warnings.length > 0 ? { warnings } : {}),
       hint,
     };

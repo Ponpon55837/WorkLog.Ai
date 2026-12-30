@@ -1281,7 +1281,7 @@ describe("Work Intelligence MCP server", () => {
       items: [{ title: "First" }],
     });
 
-    // By cursor: no total, and completeness appears only while the list is not complete.
+    // By cursor: no page numbers, and completeness appears only while the list is not complete.
     const cursorFirst = await callJson<{
       items: Array<{ title: string }>;
       pageInfo?: unknown;
@@ -1378,6 +1378,7 @@ describe("Work Intelligence MCP server", () => {
     expect(await callJson(client, "work_list_sessions", { commitSha: "0123456" })).toEqual({
       outcome: "sessions",
       items: [],
+      total: 0,
     });
     for (const commitSha of ["abc123", "abc1234g", "abc%", `${"a".repeat(65)}`]) {
       const rejected = await callMcpOperation(client, "work_list_sessions", { commitSha });

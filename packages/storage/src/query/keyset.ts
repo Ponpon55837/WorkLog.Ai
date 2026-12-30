@@ -127,6 +127,20 @@ export interface KeysetPage<Row> {
   readonly completeness: Completeness;
 }
 
+/**
+ * The exact number of items a list's pages hold in all, beside its first page only and in that page's snapshot:
+ *
+ *   total = |items| when the first page is the whole list, else count()
+ */
+export function firstPageTotal(
+  cursor: string | undefined,
+  page: { readonly items: readonly unknown[]; readonly completeness: Completeness },
+  count: () => number,
+): { total?: number } {
+  if (cursor !== undefined) return {};
+  return { total: page.completeness.state === "complete" ? page.items.length : count() };
+}
+
 function kindsOf<Row>(spec: KeysetSpec<Row>): CursorValueKind[] {
   return spec.columns.map((column) => column.kind);
 }

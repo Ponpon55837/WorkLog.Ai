@@ -41,6 +41,7 @@ import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./cha
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -48,8 +49,8 @@ import { storedSource } from "./session-source.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
-import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { readRequestPage, type RequestListScope } from "./request-lists.js";
+import { firstPageTotal, keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
+import { readAgentRequestPage, readRequestPage, type RequestListScope } from "./request-lists.js";
 import {
   perTrackedProject,
   PROJECT_COLUMN_SQL,
@@ -390,12 +391,16 @@ export class MetadataBackfillService {
 
   /**
    * The Agent's preview, by cursor (`readBackfillPreviewPage`): the tracked Sessions with gaps, newest completion first,
-   * each page cut by its answer's budget when one is given. No totals: they count a test of every Session, on every
-   * page, and go stale while the pages are read; `completeness` says whether more follow.
+   * each page cut by its answer's budget when one is given, and the exact total beside the first: the Web preview's
+   * (`followUpScan`), which tests every Session once per data revision. One read is one snapshot.
    */
   public previewMetadataBackfillByCursor(
     options: MetadataBackfillPreviewCursorQuery = {},
   ): MetadataBackfillPreviewCursorResult {
+    return runReadTransaction(this.db, () => this.previewPage(options));
+  }
+
+  private previewPage(options: MetadataBackfillPreviewCursorQuery): MetadataBackfillPreviewCursorResult {
     let project: { id: string; name: string } | undefined;
     if (options.projectRoot) {
       const decision = this.store.checkProjectRoot(options.projectRoot);
@@ -433,6 +438,7 @@ export class MetadataBackfillService {
       ...frame,
       items: page.items.map((row) => this.toAgentBackfillItem(row)),
       completeness: page.completeness,
+      ...firstPageTotal(options.cursor, page, () => this.followUpScan(project?.id).needsBackfill),
     };
   }
 
@@ -584,9 +590,10 @@ export class MetadataBackfillService {
   }
 
   /**
-   * The requests newest first, by cursor (`readRequestPage`): each page cut by its answer's budget when one is given,
-   * no total. A project is checked first; the scope type is a check on each request the walk finds. A request carries
-   * the count of its source Sessions, not their IDs, so a page's read is bounded by the read budget `backfill.requests`.
+   * The requests newest first, by cursor (`readAgentRequestPage`): each page cut by its answer's budget when one is
+   * given, the exact total beside the first. A project is checked first; the scope type is a check on each request the
+   * walk finds. A request carries the count of its source Sessions, not their IDs, so a page's read is bounded by the
+   * read budget `backfill.requests`.
    */
   public listMetadataBackfillRequestsByCursor(
     options: MetadataBackfillRequestCursorQuery = {},
@@ -594,30 +601,11 @@ export class MetadataBackfillService {
     failStalledRequests(this.db, BACKFILL_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
-    const answer = options.budget;
-    const page = readRequestPage<CountedMetadataBackfillRequestRow>(
-      this.db,
-      "metadata_backfill_requests",
-      { ...requestListScope(options), counted: true },
-      {
-        cursor: options.cursor,
-        limit: options.limit,
-        ...(answer
-          ? {
-              budget: {
-                capacity: answer.capacity - answer.frame({}),
-                weigh: (row: CountedMetadataBackfillRequestRow) => answer.weigh(toCountedMetadataBackfillRequest(row)),
-              },
-            }
-          : {}),
-      },
-    );
-    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    return {
-      outcome: "metadata_backfill_requests",
-      items: page.items.map(toCountedMetadataBackfillRequest),
-      completeness: page.completeness,
-    };
+    const page = readAgentRequestPage(this.db, "metadata_backfill_requests", requestListScope(options), {
+      ...options,
+      toRequest: toCountedMetadataBackfillRequest,
+    });
+    return "outcome" in page ? page : { outcome: "metadata_backfill_requests", ...page };
   }
 
   /** A list's project scope refused (unregistered, or not tracked for recording), or undefined when it may be read. */
