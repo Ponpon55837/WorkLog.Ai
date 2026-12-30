@@ -1,0 +1,152 @@
+// Who made a decision is its Session's to say, of the ones it lists and of the ones that left its list alike: once a
+// side of the Session is taken, no decision of it asks for its maker by itself.
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { importAnswered } from "./rt-p4-core/chosen.js";
+import { both, inBothOrders, listing } from "./rt-p4-core/ids.js";
+import { cleanup, fileOf, first, twin, type Pc } from "./rt-p4-core/world.js";
+
+vi.mock("node:crypto", async (original) => (await import("./rt-p4-core/ids.js")).ordered(await original()));
+
+afterAll(cleanup);
+type Side = "file" | "local";
+const AGENT = "agent_autonomous";
+const USER = "user_requested";
+let sent = 0;
+const sessionOf = (pc: Pc) => String(pc.db.prepare("SELECT id FROM sessions WHERE title GLOB 'Title*'").get()!.id);
+function list(pc: Pc, ...decisions: Array<{ text: string; origin: string }>): void {
+  const input = { sessionId: sessionOf(pc), idempotencyKey: `makers-${(sent += 1)}`, mode: "patch" };
+  const result = listing(pc.name, () =>
+    pc.store.updateSessionWorkSummary({ ...input, workSummary: { decisions } } as never),
+  );
+  if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
+}
+const retitle = (pc: Pc) => void pc.store.updateSessionTitle({ sessionId: sessionOf(pc), title: `Title ${pc.name}` });
+const rowsOf = (pc: Pc, text: string) =>
+  pc.db
+    .prepare(
+      `SELECT id, origin, review_status, retired_at IS NULL AS listed FROM session_decisions
+       WHERE session_id = ? AND text = ? ORDER BY id`,
+    )
+    .all(sessionOf(pc), text) as Array<{ id: string; origin: string; review_status: string; listed: number }>;
+const said = (pc: Pc, text: string) =>
+  rowsOf(pc, text).map((row) => `${row.origin} ${row.review_status} ${row.listed ? "listed" : "left"}`);
+const isListed = (line: string) => line.endsWith("listed");
+const review = (pc: Pc, text: string, reviewStatus: "confirmed" | "rejected") => {
+  const { id } = rowsOf(pc, text).find((row) => row.listed)!;
+  pc.store.reviewSessionDecision({ decisionId: id, projectRoot: pc.root, reviewStatus } as never);
+};
+const whole = (pc: Pc) => JSON.stringify({ ...fileOf(pc).tables, projects: [] });
+const take = (to: Pc, file: ReturnType<typeof fileOf>, side: Side) =>
+  importAnswered(to, file, "newer-wins", () => side).rows.map(({ table }) => table);
+/** What the first import of a file asks, and whether the same file again asks or writes anything. */
+function twice(to: Pc, from: Pc, side: Side) {
+  const file = fileOf(from);
+  const asked = take(to, file, side);
+  const held = whole(to);
+  return { asked, again: take(to, file, side), same: whole(to) === held };
+}
+const settled = (asked: string[]) => ({ asked, again: [], same: true });
+
+const DRY = "Keep it dry.";
+/** Two reject a decision all three share; B then writes that the user made it and takes it off the list. */
+function rejectedByBoth(): [Pc, Pc, Pc] {
+  const a = first("A");
+  const [b, c] = [twin(a, "B"), twin(a, "C")];
+  for (const pc of [a, b]) review(pc, DRY, "rejected");
+  list(b, { text: DRY, origin: USER });
+  list(b);
+  return [a, b, c];
+}
+
+describe("the maker of a decision that left the list of its Session", () => {
+  it("is not asked for where the Session here is the newer one", () => {
+    const [a, b] = rejectedByBoth();
+    expect(twice(b, a, "file")).toEqual(settled([]));
+    expect(said(b, DRY)).toEqual([`${USER} rejected left`]);
+    expect(twice(a, b, "local")).toEqual(settled([]));
+    expect(said(a, DRY)).toEqual([`${USER} rejected left`]);
+  });
+
+  it.each([
+    ["file", USER, "left"],
+    ["local", AGENT, "listed"],
+  ] as const)("comes with the side taken of a Session both changed: %s", (side, origin, stands) => {
+    const [a, b] = rejectedByBoth();
+    retitle(a);
+    expect(twice(a, b, side)).toEqual(settled(["sessions"]));
+    expect(said(a, DRY)).toEqual([`${origin} rejected ${stands}`]);
+  });
+
+  it.each([
+    ["file", AGENT, "listed"],
+    ["local", USER, "left"],
+  ] as const)("goes by the side taken where the other one still lists it: %s", (side, origin, stands) => {
+    const [a, b] = rejectedByBoth();
+    retitle(a);
+    expect(twice(b, a, side)).toEqual(settled(["sessions"]));
+    expect(said(b, DRY)).toEqual([`${origin} rejected ${stands}`]);
+  });
+
+  // Held before the makers of rows off the list were read too; it keeps them from passing over the listed ones.
+  it("gives way to the maker of the listed row whose place it takes, whichever ID is lower", () => {
+    const STEEL = "Use steel.";
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      for (const pc of [a, b]) list(pc, { text: STEEL, origin: AGENT });
+      review(a, STEEL, "confirmed");
+      review(b, STEEL, "rejected");
+      // B keeps its own row on the list and holds the other one off it, as an Agent's.
+      take(b, fileOf(a), "local");
+      list(b, { text: STEEL, origin: USER });
+      review(a, STEEL, "rejected");
+      return { held: said(b, STEEL).sort(), end: twice(a, b, "file"), listed: said(a, STEEL).filter(isListed) };
+    });
+    const held = [`${AGENT} confirmed left`, `${USER} rejected listed`];
+    expect(seen).toEqual(both({ held, end: settled([]), listed: [`${USER} rejected listed`] }));
+  });
+
+  it("waits with the question about its Session, and comes once that is answered", () => {
+    const [a, b] = rejectedByBoth();
+    retitle(a);
+    const file = fileOf(b);
+    const asked = importAnswered(a, file, "newer-wins", () => "undecided").rows.map(({ table }) => table);
+    expect([asked, said(a, DRY)]).toEqual([["sessions"], [`${AGENT} rejected listed`]]);
+    expect(twice(a, b, "file")).toEqual(settled(["sessions"]));
+    expect(said(a, DRY)).toEqual([`${USER} rejected left`]);
+  });
+
+  it.each(["here", "there"] as const)(
+    "is asked for where both let it go and no side is taken: the user's %s",
+    (where) => {
+      const [a, b] = rejectedByBoth();
+      list(a);
+      const [to, from] = where === "here" ? [b, a] : [a, b];
+      expect(twice(to, from, where === "here" ? "local" : "file")).toEqual(settled(["session_decisions"]));
+      expect(twice(from, to, "file")).toEqual(settled([]));
+      for (const pc of [a, b]) expect(said(pc, DRY)).toEqual([`${USER} rejected left`]);
+    },
+  );
+
+  it.each(["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"])(
+    "ends as the user's on three computers, importing as %s",
+    (order) => {
+      const [a, b, c] = rejectedByBoth();
+      list(a);
+      const by: Record<string, Pc> = { A: a, B: b, C: c };
+      const pcs = [...order].map((name) => by[name]!);
+      const makerIn = (rows: Array<{ id?: unknown; origin?: unknown }>, id: string) =>
+        rows.find((row) => row.id === id)?.origin;
+      for (let round = 0; round < 3; round += 1)
+        for (const to of pcs)
+          for (const from of pcs.filter((pc) => pc !== to)) {
+            const file = fileOf(from);
+            importAnswered(to, file, "newer-wins", ({ id }) =>
+              makerIn(file.tables.session_decisions, id) === USER ? "file" : "local",
+            );
+            if (round === 2) expect(take(to, file, "file")).toEqual([]);
+          }
+      for (const pc of pcs) expect(said(pc, DRY)).toEqual([`${USER} rejected left`]);
+    },
+  );
+});

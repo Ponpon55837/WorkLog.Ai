@@ -97,8 +97,9 @@ function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
 
 /**
  * The decisions and outstanding items the Sessions of a file list, here and there. Rows of one ID are merged by their
- * own counts. Which words are listed, in what order and who decided them is the Session's, and so is the choice between
- * two rows of the same words that say another state: no order is told between them, so a person is asked.
+ * own counts. Which words are listed, in what order and who made each decision, one that left the list included, is the
+ * Session's, and so is the choice between two rows of the same words that say another state: no order is told between
+ * them, so a person is asked.
  */
 export class SameWords {
   private readonly here: Readonly<Record<ListedTable, ReadonlyMap<string, ProjectDataRow[]>>>;
@@ -166,11 +167,7 @@ export class SameWords {
       if (!this.rules.stored.has(id)) continue;
       const winner: ImportSide = session.disposition === "update" ? "file" : "local";
       for (const pair of this.pairsOf(id)) this.settlePair(pair, session, winner);
-      const listed = (winner === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
-      for (const row of listed.filter(isListed)) {
-        const stays = this.swaps.get(idOf(row)) ?? idOf(row);
-        this.makers.set(stays, row.origin as SessionDecisionRecord["origin"]);
-      }
+      this.settleMakers(session, winner);
     }
   }
 
@@ -215,6 +212,21 @@ export class SameWords {
   /** What a preview depends on beside the rows it lists: the rows here that the file knows under another ID. */
   public digest(): unknown[] {
     return [...this.pairs.values()].flat().map(({ local, file }) => [local.id, local.vv, file.id]);
+  }
+
+  private settleMakers({ row, disposition, asked }: PlannedSession, winner: ImportSide): void {
+    const id = idOf(row);
+    const decisions = (side: ImportSide) => (side === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
+    const settle = (decision: string, { origin }: ProjectDataRow) => {
+      if (!this.makers.has(decision)) this.makers.set(decision, origin as SessionDecisionRecord["origin"]);
+    };
+    for (const listed of decisions(winner).filter(isListed))
+      settle(this.swaps.get(idOf(listed)) ?? idOf(listed), listed);
+    // Two Sessions that list the same can still have an order. Without one, and unasked, no side is taken: what left
+    // the list is then asked about by itself.
+    const byOrder = !asked && ["update", "skip"].includes(disposition);
+    const [side, other] = byOrder ? this.winnersOf(id) : [winner];
+    if (side && !other) for (const left of decisions(side)) settle(idOf(left), left);
   }
 
   private settlePair(pair: Pair, { disposition, asked, taken }: PlannedSession, winner: ImportSide): void {
