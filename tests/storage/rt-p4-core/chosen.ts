@@ -204,6 +204,10 @@ const leftOut = (pc: Pc) =>
     ).map(({ id }) => `outstanding_items|${id}`),
   );
 
+/** Each computer linked the same two by itself: who did so, a person or an Agent, is no difference of the link. */
+const sameLinked = (...links: ReadonlyArray<{ says: string }>) =>
+  new Set(links.map(({ says }) => (JSON.parse(says) as unknown[]).filter((_, place) => place !== 3).join())).size === 1;
+
 const NOBODY: Answer = () => "undecided";
 
 function started(ops: readonly string[], r: (n: number) => number): Pc {
@@ -355,7 +359,8 @@ export function playChosen(
         if (!within(mine, others) && !listedAgain) say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
       }
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
-        if (!refused.has(key) && !apart)
+        if (key.startsWith("sessions|") && now.says === theirs.says) say("決定者不是選的那邊", `沒問 ${about}`);
+        else if (!refused.has(key) && !apart && !(key.startsWith("session_links|") && sameLinked(now, theirs)))
           say(
             withSession || refused.has(session(ofSession)) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
             `${about} 所屬工作 ${withSession}`,
