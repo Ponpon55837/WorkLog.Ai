@@ -31,7 +31,6 @@ const COMPARED: Record<string, string> = {
 };
 
 const CODE = "nobody: the Web shows its own sentence for the code or status";
-const IMPORT = "a person importing or exporting: the next step of #724, with its table ready";
 const STORED = "a person reading a record: stored with it, and shown as it was written";
 const GUIDE = "a person reading English: the heading of a guide that is written in Chinese";
 const AGENT = "an Agent, in an MCP answer";
@@ -45,11 +44,10 @@ const LEFT: Record<string, { count: number; seenBy: string }> = {
   "apps/server/src/routes/usage.ts": { count: 7, seenBy: CODE },
   "apps/web/src/components/domain/SynthesisBlock.vue": { count: 1, seenBy: "nobody: compared with a stored summary" },
   "apps/web/src/i18n/index.ts": { count: 1, seenBy: "everyone: a language is listed under its own name" },
-  "packages/core/src/bounded-text.ts": { count: 1, seenBy: AGENT },
   "packages/core/src/index.ts": { count: 7, seenBy: `${STORED} (the default Knowledge pages, and 資料不足)` },
   "packages/desktop-core/src/shell/i18n.ts": { count: 1, seenBy: GUIDE },
   "packages/desktop-core/src/shell/setup-i18n.ts": { count: 1, seenBy: GUIDE },
-  "packages/schema/src/index.ts": { count: 16, seenBy: `${IMPORT}; an Agent, in the summary contract` },
+  "packages/schema/src/index.ts": { count: 6, seenBy: "an Agent, in the summary contract and in an MCP answer" },
   "packages/shared/src/app-version.ts": { count: 1, seenBy: "a developer, building with a broken package.json" },
   "packages/shared/src/mcp-runtime.ts": { count: 5, seenBy: `${AGENT}; the Web writes its own` },
   "packages/shared/src/sqlite-version.ts": { count: 1, seenBy: GUIDE },
@@ -63,14 +61,7 @@ const LEFT: Record<string, { count: number; seenBy: string }> = {
   "packages/storage/src/missing-parents.ts": { count: 1, seenBy: `${STORED}, in both languages` },
   "packages/storage/src/outstanding-cleanup-service.ts": { count: 2, seenBy: AGENT },
   "packages/storage/src/outstanding-item-service.ts": { count: 6, seenBy: AGENT },
-  "packages/storage/src/project-data-export.ts": { count: 3, seenBy: IMPORT },
-  "packages/storage/src/project-data-import-parents.ts": { count: 4, seenBy: IMPORT },
-  "packages/storage/src/project-data-import-stream.ts": { count: 4, seenBy: IMPORT },
-  "packages/storage/src/project-data-json-shapes.ts": { count: 14, seenBy: IMPORT },
   "packages/storage/src/project-data-overwritten.ts": { count: 4, seenBy: STORED },
-  "packages/storage/src/project-data-references.ts": { count: 39, seenBy: IMPORT },
-  "packages/storage/src/project-data-stored-lists.ts": { count: 2, seenBy: IMPORT },
-  "packages/storage/src/project-data-transfer.ts": { count: 33, seenBy: IMPORT },
   "packages/storage/src/report-synthesis-service.ts": { count: 1, seenBy: STORED },
   "packages/storage/src/report-versions.ts": { count: 1, seenBy: STORED },
   "packages/storage/src/schema-migrations.ts": { count: 1, seenBy: STORED },

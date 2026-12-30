@@ -14,7 +14,7 @@ import {
   projectDataExportRequestSchema,
   flattenInputError,
 } from "@work-intelligence/schema";
-import { LATEST_SCHEMA_VERSION, reasonInLanguage } from "@work-intelligence/storage";
+import { conflictsInLanguage, LATEST_SCHEMA_VERSION, reasonInLanguage } from "@work-intelligence/storage";
 import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { inspectDatabaseReadOnlyMetadata, shouldSuggestReclaim } from "../database-inspection.js";
 import {
@@ -141,13 +141,14 @@ async function stageImport(context: RouteContext): Promise<void> {
         stagingId: reservation.id,
         expiresAt: reservation.expiresAt.toISOString(),
         ...inspection,
+        preview: conflictsInLanguage(inspection.preview, context.language),
       });
     } catch (error) {
       reservation.discard();
       throw error;
     }
   } catch (error) {
-    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error, context)) throw error;
   }
 }
 
@@ -169,9 +170,9 @@ async function useStagedImport(context: RouteContext, apply: boolean): Promise<v
       : await stagedImports.preview(id, options, left, (upload) => backgroundStore.previewProjectDataImport(upload));
     // A failed import keeps the file, so the user can change a choice and retry.
     if (apply) stagedImports.remove(id);
-    if (!left()) sendJson(response, 200, result);
+    if (result && !left()) sendJson(response, 200, conflictsInLanguage(result, context.language));
   } catch (error) {
-    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error, context)) throw error;
   }
 }
 
@@ -197,7 +198,7 @@ async function listImportDifferences(context: RouteContext): Promise<void> {
     if (page) sendJson(response, 200, page);
     else sendError(response, 409, IMPORT_DIFFERENCES_CHANGED[language], undefined, "import_plan_changed");
   } catch (error) {
-    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error, context)) throw error;
   }
 }
 
@@ -361,9 +362,9 @@ async function previewImport(context: RouteContext): Promise<void> {
     const preview = await withImportUpload(context, (upload) =>
       context.services.backgroundStore.previewProjectDataImport(upload),
     );
-    sendJson(context.response, 200, preview);
+    sendJson(context.response, 200, conflictsInLanguage(preview, context.language));
   } catch (error) {
-    if (!sendProjectDataTransferError(context.response, error)) throw error;
+    if (!sendProjectDataTransferError(context.response, error, context)) throw error;
   }
 }
 
@@ -372,9 +373,9 @@ async function importData(context: RouteContext): Promise<void> {
     const result = await withImportUpload(context, (upload) =>
       context.services.backgroundStore.importProjectData(upload),
     );
-    sendJson(context.response, 200, result);
+    sendJson(context.response, 200, conflictsInLanguage(result, context.language));
   } catch (error) {
-    if (!sendProjectDataTransferError(context.response, error)) throw error;
+    if (!sendProjectDataTransferError(context.response, error, context)) throw error;
   }
 }
 

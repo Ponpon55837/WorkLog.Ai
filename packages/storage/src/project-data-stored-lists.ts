@@ -1,6 +1,5 @@
 import {
   isCarriedProjectDataTable,
-  MAX_PROJECT_DATA_ROW_BYTES,
   projectDataRowExcess,
   readStoredJsonTimes,
   readStoredTime,
@@ -18,16 +17,19 @@ import {
   isCommitPrefix,
   isFullOid,
   isValidBranchName,
-  projectDataValueTooLongMessage,
+  projectDataValueTooDeep,
+  projectDataValueTooLong,
+  type ProjectDataIssueWords,
 } from "@work-intelligence/schema";
+import { inEachLanguage } from "@work-intelligence/shared/language-error";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
+import { issueWords, projectDataRowTooLarge } from "./project-data-file-issue.js";
 import { canonicalJsonColumns, jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
 
-interface StoredListIssue {
+interface StoredListIssue extends ProjectDataIssueWords {
   path: (string | number)[];
-  message: string;
 }
 
 /** The items of one list before and after the import masked it, place by place. */
@@ -159,11 +161,6 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
   };
 }
 
-/** The one wording of a row over the row limit, for both import paths. */
-export function projectDataRowTooLargeMessage(table: ProjectDataTable, index: number): string {
-  return `tables.${table}[${index}] 超過單筆資料 ${MAX_PROJECT_DATA_ROW_BYTES / (1024 * 1024)} MiB 的大小上限。`;
-}
-
 /**
  * A row with its JSON nulls as SQL NULL, masked once.
  * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and keeps a canonical
@@ -197,7 +194,7 @@ export function importedForm(table: ProjectDataTable, input: ProjectDataRow): Re
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
   // The file's row as it was read, then the row that will be stored: the stream meets the first in the file's bytes.
   if (projectDataRowExcess(table, input).some(({ limit }) => limit === "bytes"))
-    return { issue: { path: ["tables", table, index], message: projectDataRowTooLargeMessage(table, index) } };
+    return { issue: { path: ["tables", table, index], ...issueWords(projectDataRowTooLarge(table, index)) } };
   if (!isCarriedProjectDataTable(table))
     return { row: input, redactions: { total: 0, byKind: {} }, instantsRewritten: 0 };
   const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
@@ -225,12 +222,12 @@ function excessIssue(
   { limit, column, max }: ProjectDataExcess,
 ): StoredListIssue {
   const path = ["tables", table, index, ...(column === undefined ? [] : [column])];
-  const message = {
-    length: () => projectDataValueTooLongMessage(path),
-    depth: () => `tables.${table}[${index}].${column} 的巢狀層數不可超過 ${max} 層。`,
-    bytes: () => projectDataRowTooLargeMessage(table, index),
+  const words = {
+    length: () => projectDataValueTooLong(path),
+    depth: () => projectDataValueTooDeep(table, index, String(column), max),
+    bytes: () => issueWords(projectDataRowTooLarge(table, index)),
   }[limit]();
-  return { path, message };
+  return { path, ...words };
 }
 
 /**
@@ -256,6 +253,8 @@ export function storedRowIssue(
   if (shape === undefined) return undefined;
   return {
     path: ["tables", table, index, shape.column],
-    message: `tables.${table}[${index}].${shape.column} ${shape.expected}`,
+    ...issueWords(
+      inEachLanguage((language) => `tables.${table}[${index}].${shape.column} ${shape.expected[language]}`),
+    ),
   };
 }
