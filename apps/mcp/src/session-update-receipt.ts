@@ -50,7 +50,6 @@ import {
   oneOf,
   subsetOf,
   within,
-  type Leaf,
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
