@@ -303,7 +303,11 @@ async function prepare(name) {
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     ENABLE_CLAUDEAI_MCP_SERVERS: "false",
   };
-  delete env.CLAUDE_CONFIG_DIR;
+  // Settings of the machine that runs this: its account's plugins and skills belong to no group, and a prompt must
+  // not start before the group's tools are there.
+  for (const setting of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SYNC_PLUGINS", "CLAUDE_CODE_SYNC_SKILLS"])
+    delete env[setting];
+  env.MCP_CONNECTION_NONBLOCKING = "false";
   Object.assign(env, GROUPS[group].env?.({ home }));
   const installed = (await GROUPS[group].install?.({ home, user, project, env })) ?? [];
   git(project, "add", ".");
