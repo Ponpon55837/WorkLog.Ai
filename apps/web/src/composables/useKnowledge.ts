@@ -1,4 +1,5 @@
 import { storeToRefs } from "pinia";
+import { contradictionsShown } from "@work-intelligence/core";
 import type {
   KnowledgeAuditRecord,
   KnowledgeRecord,
@@ -240,10 +241,16 @@ async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus
   useToast().showToast(status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored"));
 }
 
+/** False also when a report the person was not shown leaves the record waiting. */
 async function confirmKnowledge(item: KnowledgeRecord): Promise<boolean> {
-  if (!(await patchKnowledge(item, { confirm: true }))) return false;
-  useToast().showToast(t("knowledge.confirmedThatThisKnowledgeStill"));
-  return true;
+  const seenContradictions = contradictionsShown(item.review);
+  const saved = await patchKnowledge(item, { confirm: true, seenContradictions });
+  if (!saved) return false;
+  const settled = !saved.knowledge.review;
+  useToast().showToast(
+    settled ? t("knowledge.confirmedThatThisKnowledgeStill") : t("knowledge.confirmedButStillReported"),
+  );
+  return settled;
 }
 
 async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean): Promise<void> {

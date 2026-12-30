@@ -176,3 +176,24 @@
 .workbench__reader .ui-disclosure:not(.synthesis-block__sources) > summary > .ui-disclosure__title {
   font-size: var(--text-lg);
 }
+
+/*
+ * The reading text's measure, the same for a page's reader and a docked record: 640px, unless the reader declares a
+ * side column. That one is 864px once a facts column fits (640 + 48 + 176), and 1312px from 1100px. A page whose
+ * content wants the whole width sets --reader-measure.
+ */
+.reader-columns {
+  --reader-column-measure: 640px;
+}
+
+@container (min-width: 900px) {
+  .reader-columns--side {
+    --reader-column-measure: 864px;
+  }
+}
+
+@container (min-width: 1100px) {
+  .reader-columns--side {
+    --reader-column-measure: 1312px;
+  }
+}

@@ -72,6 +72,7 @@ function entries(projectRoot: string, requestId: string, q: string) {
   ) => ({ shape, operation, args, windows, tool });
   return [
     list("sessionsList", "work_list_sessions", { projectRoot, q }, { windows: ["sessions.search.rowBytes"] }),
+    list("decisionsByCompleted", "work_list_decisions", { projectRoot, q }),
     list("knowledgeList", "work_search_knowledge", { projectRoot, q }),
     list("knowledgeList", "work_search_knowledge", { projectRoot, q, view: "compact" }),
     list("outstandingIds", "work_list_outstanding_items", { projectRoot }),
@@ -99,7 +100,10 @@ async function firstPages(filler: string, nextSteps: number) {
       workSummary: {
         outcomes: [],
         scope: [],
-        decisions: [{ text: "Use synthetic data.", origin: "agent_autonomous" }],
+        decisions: [
+          { text: "Use synthetic data.", origin: "agent_autonomous" },
+          { text: words.join(" "), origin: "user_requested" },
+        ],
         verification: [],
         nextSteps: times(nextSteps, (step) => `Next ${index}-${step}`),
       },

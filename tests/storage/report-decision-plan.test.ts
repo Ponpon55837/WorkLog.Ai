@@ -69,7 +69,8 @@ describe("report decision queries", () => {
       }
       return statement;
     });
-    const report = store.getReport({ language: "zh-TW", period: "year", date: "2026-03-11" });
+    // The page: an Agent's report also reads the lists of decisions, which go by the period's Sessions.
+    const report = store.getReportPage({ language: "zh-TW", period: "year", date: "2026-03-11" });
     vi.restoreAllMocks();
     expect("agentAutonomousDecisions" in report && report.agentAutonomousDecisions.total).toBeGreaterThan(0);
 

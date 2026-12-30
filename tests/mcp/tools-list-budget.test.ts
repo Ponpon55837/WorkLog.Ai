@@ -26,6 +26,7 @@ const EXPECTED_OPERATIONS = {
     "work_get_project_status",
     "work_get_session",
     "work_list_sessions",
+    "work_list_decisions",
     "work_list_outstanding_items",
     "work_list_outstanding_cleanup_requests",
     "work_get_outstanding_cleanup_context",
@@ -238,7 +239,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
         (count, name) => count + EXPECTED_OPERATIONS[name as keyof typeof EXPECTED_OPERATIONS].length,
         0,
       ),
-    ).toBe(55);
+    ).toBe(56);
 
     for (const tool of listing.tools) {
       const expected = EXPECTED_DISPATCHER_ANNOTATIONS[tool.name as keyof typeof EXPECTED_DISPATCHER_ANNOTATIONS];
@@ -255,16 +256,16 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     }
   });
 
-  it("publishes each of the 55 operation contracts exactly once with its dispatcher, description, schema, and validation notes", async () => {
+  it("publishes each of the 56 operation contracts exactly once with its dispatcher, description, schema, and validation notes", async () => {
     const { client } = await connect();
     const document = await readAllOperationContracts(client);
     const sections = resourceOperationSections(document);
     const expectedOperationIds = Object.values(EXPECTED_OPERATIONS).flat();
     const operationHeadingCount = [...document.matchAll(/^## work_/gm)].length;
 
-    expect(operationHeadingCount).toBe(55);
+    expect(operationHeadingCount).toBe(56);
     expect([...sections.keys()].sort()).toEqual([...expectedOperationIds].sort());
-    expect(sections.size).toBe(55);
+    expect(sections.size).toBe(56);
 
     for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
       for (const operationId of operationIds) {
@@ -526,7 +527,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
         }
       }
     }
-    expect(calls).toBe(Object.keys(keyKinds).length * (Object.keys(EXPECTED_OPERATIONS).length + 55));
+    expect(calls).toBe(Object.keys(keyKinds).length * (Object.keys(EXPECTED_OPERATIONS).length + 56));
   });
 
   it("lists at most 10 invalid fields of a write call, whatever fits inside the schema's own maxima", async () => {
@@ -562,7 +563,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(text).not.toContain("Unknown field(s)");
   });
 
-  it("words no unknown-key message near the structural limit, for any operation (largest of 55 with 21 keys)", async () => {
+  it("words no unknown-key message near the structural limit, for any operation (largest of 56 with 21 keys)", async () => {
     const { client } = await connect();
     // The hints look at every key, so send every key a table knows, and long names to fill the ten that are named.
     const confused = ["projectId", "sessionId", "id", "kind", "verdict", "page", "itemPage", "pageSize", "sessionPage"];
@@ -646,7 +647,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
       }
     }
 
-    expect(callCount).toBe(55);
+    expect(callCount).toBe(56);
   });
 
   it("routes representative handlers and reports invalid operation arguments as tool errors", async () => {

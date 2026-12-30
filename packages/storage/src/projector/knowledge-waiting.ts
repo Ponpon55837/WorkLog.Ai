@@ -5,7 +5,7 @@
  *               one of its patterns matches, k's own source Session left out
  *   possibly stale(k) <=> latest(k) exists
  *   previous(k) = the same maximum without the Session of latest(k): with none, that Session alone made k possibly stale
- *   reason(k) = 1 contradicted, else 2 possibly stale, else NULL; only an active Knowledge has one. 0 is free.
+ *   reason(k) = 1 in doubt (`knowledge-feedback.ts`), else 2 possibly stale, else NULL; only an active Knowledge has one. 0 is free.
  *
  * One row per Knowledge. `derive` gives what the facts say of k alone, its patterns as they are compared included;
  * `latest_*` and `previous_*` are the aggregate of `session_paths` and those columns; `reason` and `at` are generated from
@@ -60,16 +60,20 @@ interface Held {
 export const WAITING_FACTS_SQL = `k.project_id, k.status, k.walk_seq, k.created_at,
   ${SESSION_COLUMN_SQL("k", "walk_seq")} AS own_walk_seq, p.walk_seq AS project, p.name AS project_name, p.root_path, ${LAST_CONFIRMATION_SQL("k")}, ${DOUBTED_AT_SQL("k")} AS doubted_at`;
 
-export interface WaitingFacts {
+/** What `baselineOf` reads. */
+export interface BaselineFacts {
+  readonly created_at: string;
+  readonly last_confirmation: string | null;
+}
+
+export interface WaitingFacts extends BaselineFacts {
   readonly project_id: string;
   readonly status: string;
   readonly walk_seq: number;
-  readonly created_at: string;
   readonly own_walk_seq: number | null;
   readonly project: number;
   readonly project_name: string;
   readonly root_path: string;
-  readonly last_confirmation: string | null;
   readonly doubted_at: string | null;
 }
 
@@ -148,10 +152,15 @@ function patternsOf(context: PathContext, entries: readonly unknown[]): string[]
   return [...patterns].sort(compareSqlText);
 }
 
+/** baseline(k), as a time. */
+export function baselineOf(facts: BaselineFacts): number {
+  const confirmedAt = lastConfirmationOf(facts).at;
+  return Math.max(Date.parse(facts.created_at), confirmedAt === null ? -Infinity : Date.parse(confirmedAt));
+}
+
 /** The derived columns of one Knowledge; entries that are no text match nothing. */
 export function waitingRow(id: string, facts: WaitingFacts, entries: readonly unknown[]): ProjectionRow {
   const context = { name: facts.project_name, rootPath: facts.root_path };
-  const confirmedAt = lastConfirmationOf(facts).at;
   return {
     walk_seq: facts.walk_seq,
     knowledge_id: id,
@@ -160,7 +169,7 @@ export function waitingRow(id: string, facts: WaitingFacts, entries: readonly un
     own_walk_seq: facts.own_walk_seq,
     context: contextHash(context),
     patterns_json: JSON.stringify(patternsOf(context, entries)),
-    baseline_at: Math.max(Date.parse(facts.created_at), confirmedAt === null ? -Infinity : Date.parse(confirmedAt)),
+    baseline_at: baselineOf(facts),
     doubted_at: facts.doubted_at === null ? null : Date.parse(facts.doubted_at),
   };
 }

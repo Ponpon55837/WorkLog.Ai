@@ -20,6 +20,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
 import {
+  attentionGroupReasonKey,
   attentionGroupRoute,
   attentionReasonKey,
   attentionKindKeys,
@@ -151,7 +152,7 @@ function groupSub(group: AttentionItemGroup): string {
   return [
     project,
     // Decisions wait for one reason, which the title gives; the other kinds have a row for each reason.
-    group.kind === "decision" ? "" : t(attentionReasonKey(group, group.reason), { count: group.count }),
+    group.kind === "decision" ? "" : t(attentionGroupReasonKey(group), { count: group.count }),
     t("attention.groupLatest", { when: formatDayTime(group.updatedAt) }),
     waiting === undefined
       ? ""

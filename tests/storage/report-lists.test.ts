@@ -214,7 +214,7 @@ describe("what lies past the first 200 Sessions", () => {
     f.db
       .prepare("INSERT INTO work_events (id, session_id, type, summary, occurred_at) VALUES (?, ?, 'note', ?, ?)")
       .run("late", "s-0", "Said last.", "2030-01-31T23:59:59.000Z");
-    expect(page(f).decisions[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
+    expect(page(f).notes[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
   });
 
   it.each([
@@ -242,7 +242,7 @@ describe("what lies past the first 200 Sessions", () => {
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT 8`,
       )
       .all(START, END);
-    expect(page(f).decisions.map(({ sessionId, summary }) => ({ sessionId, summary }))).toEqual(newest);
+    expect(page(f).notes.map(({ sessionId, summary }) => ({ sessionId, summary }))).toEqual(newest);
   });
 
   it("finds evidence only the 300th Session has, and counts it before it is read", () => {

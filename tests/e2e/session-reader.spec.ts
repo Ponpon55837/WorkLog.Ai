@@ -229,14 +229,14 @@ test("keeps the design's gutter in the reading area at each width @cross-browser
       area: reader,
       text: reader.locator(".reports__article > p").first(),
     },
-    { path: "/projects", area: reader, text: reader.getByRole("heading", { level: 1 }) },
+    { path: "/projects", area: reader, text: reader.getByRole("heading", { level: 1 }), measure: 640 },
   ];
   for (const width of [1024, 1440, 1800] as const) {
     await page.setViewportSize({ width, height: 900 });
-    for (const { path, area, text } of pages) {
+    for (const { path, area, text, measure } of pages) {
       await page.goto(path);
       if (path === "/knowledge/list") await page.getByTestId("knowledge-row").first().getByRole("button").click();
-      await expectReaderEdges(page, { area, text, width });
+      await expectReaderEdges(page, { area, text, width, measure });
     }
   }
 

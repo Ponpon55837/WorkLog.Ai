@@ -1918,6 +1918,7 @@ describe("synthetic MCP response-size baseline", () => {
       project: { id: projectId, name: "Synthetic Cedar", rootPath: storedRoot },
       match: "none",
       items: [],
+      total: 0,
       termHits: [{ term: "zzyzxquux", count: 0 }],
       hint: expect.stringContaining("work_recall"),
     });

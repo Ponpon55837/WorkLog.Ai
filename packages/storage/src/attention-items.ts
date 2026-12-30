@@ -8,6 +8,7 @@ import { sliceWholeCharacters } from "@work-intelligence/shared";
 import type { ReminderFacts } from "./attention-facts.js";
 import { readingKind, type AttentionSources } from "./attention-sources.js";
 import type { AttentionRow } from "./attention-streams.js";
+import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import type { InDoubtKnowledge, KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { UndecidedFork } from "./knowledge-forks.js";
@@ -21,7 +22,7 @@ const FORK_NAMED_LIMIT = 3;
 
 /** What a kind adds to the parts every item has. */
 type Shown = Pick<AttentionItem, "title"> &
-  Partial<Pick<AttentionItem, "count" | "forked">> & { target?: Partial<AttentionItem["target"]> };
+  Partial<Pick<AttentionItem, "count" | "forked" | "sourceVoided">> & { target?: Partial<AttentionItem["target"]> };
 type BySource<T> = ReadonlyMap<string, T>;
 /** At most how many records of a reminder can matter to the choice made about it. */
 type RecordLimit = (row: AttentionRow) => number;
@@ -65,7 +66,7 @@ class PointedRecords implements KindReader {
     const synthesis = this.kind === "synthesis";
     const found = this.db
       .prepare(
-        `SELECT r.id, json_array_length(r.source_session_ids_json) AS count
+        `SELECT r.id, json_array_length(${storedListSql("r.source_session_ids_json")}) AS count
            ${synthesis ? ', r.period, r.range_from AS "from", r.range_to AS "to"' : ""}
          FROM ${byIdList(synthesis ? "sqlite_autoindex_report_synthesis_requests_1" : "sqlite_autoindex_metadata_backfill_requests_1", "r")}
            ON r.id = ids.value`,
@@ -239,7 +240,16 @@ class KnowledgeReminders implements KindReader {
         target: { knowledgeIds: ruleIds.slice(0, FORK_NAMED_LIMIT) },
       }),
       (items) =>
-        new Map(items.map(({ id, title }) => [id, { title, ...(rules.has(id) ? { forked: true as const } : {}) }])),
+        new Map(
+          items.map(({ id, title, review }) => [
+            id,
+            {
+              title,
+              ...(rules.has(id) ? { forked: true } : {}),
+              ...(review?.reason === "source_voided" ? { sourceVoided: true } : {}),
+            },
+          ]),
+        ),
     );
   }
 
@@ -345,6 +355,7 @@ export class AttentionItems {
         reason,
         ...(found.count ? { count: found.count } : {}),
         ...(found.forked ? { forked: true } : {}),
+        ...(found.sourceVoided ? { sourceVoided: true } : {}),
         updatedAt: row.key[1],
         target: { kind, sourceId, ...project, ...found.target },
       });

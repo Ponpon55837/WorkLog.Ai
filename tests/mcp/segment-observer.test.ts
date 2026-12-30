@@ -196,6 +196,7 @@ const DOES_NOT_OPEN_SEGMENT = [
   "work_get_agent_review_context",
   "work_submit_agent_review_verdicts",
   "work_list_sessions",
+  "work_list_decisions",
   "work_list_outstanding_items",
   "work_resolve_outstanding_items",
   "work_update_session_metadata",

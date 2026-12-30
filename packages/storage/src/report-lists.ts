@@ -4,6 +4,7 @@ import {
   KEYSET_CURSOR_SHAPES,
   type AttentionCursorRefusal,
   type Hotspot,
+  type ReportDecisions,
   type ReportEvidenceKind,
   type ReportHeadList,
   type ReportInsight,
@@ -54,6 +55,7 @@ import {
   SESSION_NOT_IN_PROGRESS_SQL,
   type SessionKey,
   type SessionRepository,
+  type SessionStep,
   type WalkReads,
 } from "./session-repository.js";
 
@@ -77,15 +79,10 @@ interface ListPlace extends SessionKeyRow {
   readonly revision: number;
 }
 
-interface ListedItems<Item> {
-  readonly items: Item[];
-  readonly next?: SessionKey;
-}
-
 interface ListRead<Item> {
-  page(after: SessionKey | undefined): ListedItems<Item>;
+  page(after: SessionKey | undefined): SessionStep<Item>;
   /** How many the whole list has; `first` is its first page. */
-  total(first: ListedItems<Item>): number;
+  total(first: SessionStep<Item>): number;
 }
 
 /** The Sessions one step of a walk reads. */
@@ -123,6 +120,21 @@ const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
     WHERE e.session_id = s.id AND e.voided_at IS NULL)`,
 };
 
+/** The first `limit` items of a list, or all it has when fewer, and how many it has. */
+function firstItems<Item>(read: ListRead<Item>, limit: number): { items: Item[]; total: number } {
+  const items: Item[] = [];
+  const total = read.total({ items });
+  const wanted = Math.min(limit, total);
+  let after: SessionKey | undefined;
+  while (items.length < wanted) {
+    const page = read.page(after);
+    items.push(...page.items);
+    if (!page.next) break;
+    after = page.next;
+  }
+  return { items, total };
+}
+
 /** The Session changed files and did not verify all of it: `unverified` in SQL is the total of what this keeps. */
 function isUnverified({ changedFiles, verification }: WorkSessionRecord): boolean {
   return changedFiles.length > 0 && (verification?.status !== "passed" || Boolean(verification.gaps?.length));
@@ -153,7 +165,7 @@ function pageRisks(
 export class ReportListReader {
   public constructor(
     private readonly db: DatabaseSync,
-    private readonly sessions: Pick<SessionRepository, "keyOf" | "listAfter" | "listSpanningReport">,
+    private readonly sessions: Pick<SessionRepository, "keyOf" | "listAfter" | "idsAfter" | "listSpanningReport">,
   ) {}
 
   /** `report`, read with `rows: "page"` and what was read beside it, with where each of its lists goes on. */
@@ -162,7 +174,15 @@ export class ReportListReader {
     scope: ReportListScope,
     read: { days?: TimelineDayTotal[]; risks?: readonly ReportRiskFact[]; hotspots?: readonly Hotspot[] },
   ): ReportPage {
-    const { sourceSessionIds: _ids, completedWork: _completed, evidence: _evidence, projects, risks, ...page } = report;
+    const {
+      sourceSessionIds: _ids,
+      completedWork: _completed,
+      evidence: _evidence,
+      decisions: _decisions,
+      projects,
+      risks,
+      ...page
+    } = report;
     const { total: cut = {}, ...lists } = report.spanning;
     const head = (list: ReportHeadList, shown: readonly { id: string }[], total: number): ReportListHead => {
       if (shown.length >= total) return { total };
@@ -207,6 +227,20 @@ export class ReportListReader {
     };
   }
 
+  /**
+   * The decisions of the period, `limit` of them, newest work first: the lists `pendingDecisions` and
+   * `decidedDecisions` together, which share no decision and leave none out. Each is in the order of its Sessions, so
+   * the first `limit` of both hold the first `limit` of the two merged.
+   */
+  public decisions(scope: ReportListScope, limit = Infinity): ReportDecisions {
+    const reads = this.reads({ ...scope, reads: { names: new Map() } }, {});
+    const pending = firstItems(reads.pendingDecisions(), limit);
+    const decided = firstItems(reads.decidedDecisions(), limit);
+    const completed = (decision: SessionDecisionRecord) => Date.parse(decision.sessionCompletedAt!);
+    const items = [...pending.items, ...decided.items].sort((left, right) => completed(right) - completed(left));
+    return { total: pending.total + decided.total, items: items.slice(0, limit) };
+  }
+
   private queryOf(list: ReportListName, { range, projectId }: ReportListScope, filter: ReportListFilter): KeysetQuery {
     return {
       filter: keysetFilterOf({ list, projectId, ...filter }),
@@ -236,18 +270,21 @@ export class ReportListReader {
     const { evidenceKind, evidenceQuery } = filter;
     const evidenceOf = (sessions: readonly WorkSessionRecord[]) =>
       reportSources(this.db, sessions, undefined, filter).filter(({ evidence }) => evidence.length > 0);
+    const whole = (after?: SessionKey) => this.walk(scope, after, STEP);
     const kinds = evidenceKind ? [EVIDENCE_COUNT_SQL[evidenceKind]] : Object.values(EVIDENCE_COUNT_SQL);
     return {
-      sessions: () => this.made(scope, (sessions) => [...sessions], "1"),
+      sessions: () => this.made(scope, whole, (sessions) => [...sessions], "1"),
       unverified: () =>
         this.made(
           scope,
+          whole,
           (sessions) => sessions.filter(isUnverified),
           `(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
         ),
       decidedDecisions: () =>
         this.made(
           scope,
+          (after) => this.sessions.idsAfter(this.walked(scope), after, STEP, scope.reads),
           (sessions) =>
             this.decisionsOf(
               sessions.map(({ id }) => id),
@@ -257,7 +294,7 @@ export class ReportListReader {
             WHERE d.session_id = s.id AND ${DECIDED_SQL})`,
         ),
       evidence: () => {
-        const read = this.made(scope, evidenceOf, `(${kinds.join(" + ")})`);
+        const read = this.made(scope, whole, evidenceOf, `(${kinds.join(" + ")})`);
         // The text is compared in Node.js (`filterReportEvidence`), so only reading the period tells how much holds it.
         return evidenceQuery?.trim()
           ? { ...read, total: (first) => this.countEvidence(scope, evidenceOf, first) }
@@ -277,10 +314,14 @@ export class ReportListReader {
     };
   }
 
-  /** A list made of the period's Sessions: what `itemsOf` makes of them, and `countSql`, how many that is for one `s`. */
-  private made<Item>(
-    scope: WalkedScope,
-    itemsOf: (sessions: readonly WorkSessionRecord[]) => Item[],
+  /**
+   * A list made of the period's Sessions: `step` reads as much of the next of them as `itemsOf` needs to make its items,
+   * and `countSql` is how many that is for one `s`.
+   */
+  private made<Session, Item>(
+    scope: ReportListScope,
+    step: (after?: SessionKey) => SessionStep<Session>,
+    itemsOf: (sessions: readonly Session[]) => Item[],
     countSql: string,
   ): ListRead<Item> {
     return {
@@ -288,9 +329,9 @@ export class ReportListReader {
         const items: Item[] = [];
         let next = after;
         for (let examined = 0; examined < EXAMINE && items.length < PAGE; examined += STEP) {
-          const step = this.walk(scope, next, STEP);
-          items.push(...itemsOf(step.items));
-          next = step.next;
+          const found = step(next);
+          items.push(...itemsOf(found.items));
+          next = found.next;
           if (!next) break;
         }
         return { items, next };
@@ -299,18 +340,12 @@ export class ReportListReader {
     };
   }
 
-  private walk(
-    { range, projectId, reads }: WalkedScope,
-    after: SessionKey | undefined,
-    limit: number,
-    inProgress: "exclude" | "only" = "exclude",
-  ) {
-    return this.sessions.listAfter(
-      { completedIn: range, projectId, trackedOnly: true, inProgress },
-      after,
-      limit,
-      reads,
-    );
+  private walked({ range, projectId }: ReportListScope, inProgress: "exclude" | "only" = "exclude") {
+    return { completedIn: range, projectId, trackedOnly: true, inProgress };
+  }
+
+  private walk(scope: WalkedScope, after: SessionKey | undefined, limit: number, inProgress?: "only") {
+    return this.sessions.listAfter(this.walked(scope, inProgress), after, limit, scope.reads);
   }
 
   private sum({ range, projectId }: ReportListScope, sql: string, state?: "in_progress"): number {
@@ -324,7 +359,7 @@ export class ReportListReader {
   private countEvidence(
     scope: WalkedScope,
     evidenceOf: (sessions: readonly WorkSessionRecord[]) => ReportSource[],
-    first: ListedItems<ReportSource>,
+    first: SessionStep<ReportSource>,
   ): number {
     const pieces = (sources: readonly ReportSource[]) =>
       sources.reduce((sum, { evidence }) => sum + evidence.length, 0);

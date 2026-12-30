@@ -34,7 +34,7 @@ import { t } from "../i18n";
 
 export type KnowledgeChanges = Partial<
   Pick<KnowledgeRecord, "kind" | "title" | "body" | "tags" | "references" | "status" | "appliesTo">
-> & { confirm?: true };
+> & { confirm?: true; seenContradictions?: string[] };
 
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };

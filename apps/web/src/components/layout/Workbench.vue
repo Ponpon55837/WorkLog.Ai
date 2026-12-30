@@ -15,6 +15,11 @@ const props = withDefaults(
   defineProps<{
     /** The side column holds only the record's facts, so it is that narrow and the toolbar spans it. */
     facts?: boolean;
+    /**
+     * The reader has, or trades places with, a side column: it keeps the measure that fits one, whether or not the
+     * column stands there now, so the text never moves sideways. `facts` says it too.
+     */
+    sideColumn?: boolean;
     /** Names the reader, and makes it a region the keyboard can scroll. */
     readerLabel?: string;
     /** On a narrow screen, show the reader instead of the list. */
@@ -24,7 +29,7 @@ const props = withDefaults(
     /** The reader slot holds something worth the whole page (F). A docked Session registers itself. */
     fullable?: boolean;
   }>(),
-  { facts: false, readerLabel: undefined, reading: false, dockSession: true, fullable: false },
+  { facts: false, sideColumn: false, readerLabel: undefined, reading: false, dockSession: true, fullable: false },
 );
 
 const dock = useReaderDock();
@@ -81,7 +86,7 @@ onBeforeUnmount(release);
       ]"
     >
       <!-- The columns stand in a box of their own: a container query cannot lay out the container it asks. -->
-      <div class="workbench__columns">
+      <div :class="['workbench__columns', 'reader-columns', { 'reader-columns--side': facts || sideColumn }]">
         <div
           class="workbench__main"
           :role="readerLabel ? 'region' : undefined"
@@ -278,7 +283,7 @@ onBeforeUnmount(release);
   min-width: 0;
   padding: var(--space-4) var(--space-6) var(--space-8);
   /* The reading area's gutter and measure; UiSidePanel has the same rule for a docked record. */
-  --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, 640px)) / 2);
+  --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, var(--reader-column-measure))) / 2);
   --column-inset: var(--area-inset);
   padding-inline: var(--area-inset) var(--column-inset);
 }
@@ -289,11 +294,6 @@ onBeforeUnmount(release);
 
 /* The width where a docked UiSidePanel splits too. */
 @container workbench-reader (min-width: 900px) {
-  .workbench__main,
-  .workbench__side {
-    --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, 864px)) / 2);
-  }
-
   .workbench__reader--split > .workbench__columns > .workbench__side {
     padding-left: 0;
   }
@@ -352,14 +352,6 @@ onBeforeUnmount(release);
     padding: calc(var(--space-4) + var(--space-1)) calc(var(--reader-gutter) + var(--space-1)) var(--space-8) 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-}
-
-/* Wide enough for the design's full column, the text stops moving in towards the middle. */
-@container workbench-reader (min-width: 1100px) {
-  .workbench__main,
-  .workbench__side {
-    --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, 1312px)) / 2);
   }
 }
 

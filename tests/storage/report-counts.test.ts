@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { WorkReport } from "../../packages/core/src/index.js";
+import type { ReportPage, WorkReport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { capture } from "../helpers/query-plan.js";
 
@@ -126,9 +126,12 @@ describe("report counts beyond the 200-Session detail limit", () => {
     );
     statuses.forEach((status, index) => insert.run(`decision-${index}`, index, status, busy!));
 
-    let report: WorkReport | undefined;
+    let report: ReportPage | undefined;
+    // The page: an Agent's report also reads the lists of decisions.
     const reads = capture(db, /work_events e|session_decisions d/, () => {
-      report = expectReport(store.getReport({ language: "zh-TW", period: "month", date: "2030-02-10" }));
+      const page = store.getReportPage({ language: "zh-TW", period: "month", date: "2030-02-10" });
+      if (page.outcome !== "report") throw new Error("Expected a report");
+      report = page;
     });
     expect(report!.totals).toMatchObject({ sessions: 2, events: 3 });
     expect(report!.trends.find((point) => point.date === "2030-02-10")).toMatchObject({ sessions: 2, events: 3 });

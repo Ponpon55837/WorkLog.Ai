@@ -391,7 +391,6 @@ const LINK_SHAPES = {
     duplicate: BOOL,
     relation: oneOf("continues", "continued_by", "related"),
     links: COUNT,
-    linksPartial: TRUE,
     server: SERVER,
   },
   invalid_link: {
@@ -420,9 +419,7 @@ export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurround
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
   if (result.relation) receipt.put("relation", result.relation);
-  // The store reads one page of links; a Session with more has at least this many.
-  receipt.put("links", count(result.links.items.length));
-  if (result.links.completeness.state !== "complete") receipt.put("linksPartial", true);
+  receipt.put("links", count(result.links.total));
   putServer(receipt, around.server);
   return receipt.value;
 }

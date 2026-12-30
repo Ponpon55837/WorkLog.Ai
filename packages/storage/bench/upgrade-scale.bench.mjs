@@ -93,6 +93,21 @@ function indexDigest(db) {
   return hash.digest("hex");
 }
 
+/** The tables and aggregates of one projection, row by row in the order of their columns, and how many rows. */
+function projectionDigest(db, projection) {
+  const hash = createHash("sha256");
+  let rows = 0;
+  for (const table of [...projection.tables, ...(projection.aggregates ?? [])]) {
+    const columns = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
+    const order = columns.map((column) => `"${column.name}"`).join(", ");
+    for (const row of db.prepare(`SELECT * FROM "${table}" ORDER BY ${order}`).iterate()) {
+      hash.update(JSON.stringify(row));
+      rows += 1;
+    }
+  }
+  return { sha256: hash.digest("hex"), rows };
+}
+
 function round(value, digits = 1) {
   return Number(value.toFixed(digits));
 }
@@ -433,12 +448,21 @@ async function runChild() {
     // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
     const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
     const { SEARCH } = await storageModule(join("projector", "search.js"));
+    const { PROJECTIONS } = await storageModule();
+    // Every other projection of this build, so that one added later is compared without being named here.
+    const others = PROJECTIONS.filter((projection) => projection.name !== SEARCH.name);
     const settle = await projectionSettler(repositoryRoot);
     const writer = new DatabaseSync(databasePath);
     writer.exec("PRAGMA busy_timeout = 60000");
     const mismatchesAfterUpgrade = await copyMismatches(writer);
     settle({ databaseHandle: writer });
     const afterUpgrade = indexDigest(writer);
+    const projectedAfterUpgrade = others.map((projection) => projectionDigest(writer, projection));
+    for (const projection of others) rebuildProjectionOn(writer, projection);
+    const projections = others.map((projection, index) => {
+      const { sha256, rows } = projectionDigest(writer, projection);
+      return { name: projection.name, rows, equal: rows > 0 && sha256 === projectedAfterUpgrade[index].sha256 };
+    });
     rebuildProjectionOn(writer, SEARCH);
     const afterRebuild = indexDigest(writer);
     const mismatchesAfterRebuild = await copyMismatches(writer);
@@ -449,6 +473,7 @@ async function runChild() {
       afterUpgrade,
       afterRebuild,
       searchEqual: afterUpgrade === afterRebuild,
+      projections,
     };
   }
   let hashes;
@@ -1004,6 +1029,10 @@ async function runParent() {
       );
       if (!digest.searchEqual || digest.mismatchesAfterUpgrade.some((count) => count !== 0))
         throw new Error(`variant ${variant}: the index after the upgrade differs from a full rebuild.`);
+      for (const { name, rows, equal } of digest.projections) {
+        console.error(`variant ${variant}: projection ${name}, ${rows} rows, equals a full rebuild: ${equal}`);
+        if (!equal) throw new Error(`variant ${variant}: projection ${name} differs from a full rebuild, or is empty.`);
+      }
       const { databaseBytes, attempts, folderUnchangedByRetry } = runUpgrade(file, workspace, "retry");
       console.error(
         `variant ${variant}: backup stage of a failed upgrade and of its retry, file of ${databaseBytes} bytes: ` +

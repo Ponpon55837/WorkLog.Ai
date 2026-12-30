@@ -3,6 +3,8 @@ import {
   type ReportInsightKind,
   type ReportRiskCode,
   type ReportSourceNotice,
+  type SessionDecisionOrigin,
+  type SessionDecisionReviewStatus,
   type VerificationSummary,
   type WorkReport,
 } from "@work-intelligence/core";
@@ -65,6 +67,10 @@ interface MarkdownParams {
   riskSources: { count: number };
   decisionsHeading: void;
   noDecisions: void;
+  decisionOrigin: { origin: SessionDecisionOrigin };
+  decisionReview: { status: SessionDecisionReviewStatus };
+  notesHeading: void;
+  noNotes: void;
   inProgressHeading: void;
   inProgressRule: void;
   started: { at: string };
@@ -310,7 +316,7 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": ({ value }) => `Project scope: ${value}`,
   },
   allProjects: {
-    "zh-TW": () => "所有 tracked projects",
+    "zh-TW": () => "所有記錄中的專案",
     "en-US": () => "All projects being recorded",
   },
   timeZone: {
@@ -411,12 +417,36 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": ({ count }) => `source Sessions: ${count}`,
   },
   decisionsHeading: {
-    "zh-TW": () => "決策與 Closing",
-    "en-US": () => "Decisions and closing notes",
+    "zh-TW": () => "決策",
+    "en-US": () => "Decisions",
   },
   noDecisions: {
-    "zh-TW": () => "這段期間沒有決策事件。",
-    "en-US": () => "No decision events in this period.",
+    "zh-TW": () => "這段期間沒有決策。",
+    "en-US": () => "No decisions in this period.",
+  },
+  decisionOrigin: {
+    "zh-TW": ({ origin }) =>
+      ({ user_requested: "使用者要求", agent_autonomous: "Agent 建議", unspecified: "沒寫是誰提的" })[origin],
+    "en-US": ({ origin }) =>
+      ({ user_requested: "user asked", agent_autonomous: "Agent suggested", unspecified: "origin not recorded" })[
+        origin
+      ],
+  },
+  decisionReview: {
+    "zh-TW": ({ status }) =>
+      ({ pending: "待確認", confirmed: "已確認", rejected: "已推翻", promoted: "已轉為 Knowledge" })[status],
+    "en-US": ({ status }) =>
+      ({ pending: "unconfirmed", confirmed: "confirmed", rejected: "overturned", promoted: "saved as Knowledge" })[
+        status
+      ],
+  },
+  notesHeading: {
+    "zh-TW": () => "工作結語與備註",
+    "en-US": () => "Closing notes",
+  },
+  noNotes: {
+    "zh-TW": () => "這段期間沒有結語與備註。",
+    "en-US": () => "No closing notes in this period.",
   },
   inProgressHeading: {
     "zh-TW": () => "進行中（未計入完成）",
@@ -481,7 +511,7 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () => "Project distribution",
   },
   noProjects: {
-    "zh-TW": () => "目前期間沒有 tracked project 資料。",
+    "zh-TW": () => "目前期間沒有記錄中專案的資料。",
     "en-US": () => "No data from projects being recorded in this period.",
   },
   project: {

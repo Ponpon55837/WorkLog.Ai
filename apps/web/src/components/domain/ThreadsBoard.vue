@@ -205,7 +205,7 @@ onBeforeUnmount(() => store.setActive(false));
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="t('threads.reader')" :fullable="Boolean(thread)">
+  <Workbench side-column :reading="reading" :reader-label="t('threads.reader')" :fullable="Boolean(thread)">
     <template #head>
       <GraphListHead v-model:tab="tab" :project-label="t('threads.chooseProject')">
         <UiTextInput

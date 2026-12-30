@@ -146,6 +146,7 @@ onBeforeUnmount(() => timelineStore.setActive(false));
 
 <template>
   <Workbench
+    side-column
     :reading="reading"
     :reader-label="t('graph.timelineReader')"
     :fullable="Boolean(timeline)"

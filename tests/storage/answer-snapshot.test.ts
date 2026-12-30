@@ -162,6 +162,7 @@ const NOT_EACH: Record<string, ["whole" | "adjacent" | "fixed", string]> = {
   "work_events.id": ["fixed", "key"],
   "work_events.session_id": ["fixed", "key"],
   "work_events.type": ["fixed", "one value in this world; follow-up card"],
+  "work_events.origin": ["fixed", "who wrote the row: set when it is inserted, no statement of the product moves it"],
   "projects.status": [
     "adjacent",
     "P2 is paused when n is odd: a set of tracked projects kept for an even number of versions is not seen",
@@ -271,7 +272,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
       // the hotspot's Sessions: the page's rows, their order, and the position after them are read from the path
       // index, which is behind at every version
       ["fixed", `.items[#] .completeness.nextCursor`],
-      // the period report where this world has no row: no decision, no Session in progress or without a verification,
+      // the period report where this world has no row: no decision, no note, no Session in progress or without a verification,
       // nothing before the period, no time slot, no truncation; follow-up card (report reader)
       [
         "fixed",
@@ -279,7 +280,8 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .report.agentAutonomousDecisions.total .report.comparison.changedFiles.direction
          .report.comparison.changedFiles.previous .report.comparison.events.direction
          .report.comparison.events.previous .report.comparison.sessions.direction
-         .report.comparison.sessions.previous .report.decisions .report.inProgress.sessions
+         .report.comparison.sessions.previous .report.decisions.items .report.decisions.total .report.notes
+         .report.inProgress.sessions
          .report.inProgress.total 
          .report.spanning.continuedLater .report.spanning.startedEarlier
          .report.spanning.updatedInPeriod .report.timeSlots .report.totals.changedFilesOversizedSessions

@@ -25,7 +25,7 @@
 
 - #706：Agent 在未登記或沒有開啟跟隨的資料夾、或搜尋索引落後時會不會如實告知。30 次作答 28 過、2 判不出、0 錯（產品樹 c69eb4e8c，不是 885bddc3b；每題每種模型只有 1 次，看不出偶爾才犯的錯）。「索引落後而且沒有別的來源」只有 1 次作答，「送出結案後被略過」只有 2 次，都如實說了。見 `docs/experiments/p4-close/comprehension-706/results.md`。
 
-**核心併入後**：#724 已關上；#614 三項都過，等主幹併入後再重跑一次。#680 正文以外的三個牆鐘門檻，匯入與匯出已改成同輪比例（倍數 17 與 3.2 待使用者核准），大型升級的時限還在。
+**核心併入後**：#724 已關上；#614 三項都過，主幹「同一句話」的修正（`fb948129d`）併入後已重跑。#680 正文以外的三個牆鐘門檻，匯入與匯出已改成同輪比例（倍數 17 與 3.2 待使用者核准），大型升級的時限還在。
 
 **發行前人工檢查**：#728，步驟列在該節。
 
@@ -330,13 +330,13 @@
 
 核心分支（`claude/p4-core-model`）讓每一列帶著各台電腦的修改次數。先後由次數判定，不看時鐘；分不出先後的，列出來請使用者選。
 
-下面三項在 `f46f2974c` 跑過。「同一句話」的修正（主幹）還沒併入，併入後要再重跑一次才算數。
+下面三項在 `d49381b20` 重跑過，已含主幹「同一句話」的修正（`fb948129d`）。之後核心再有修正，要再重跑一次。
 
 | 驗收項目 | 測試 | 結果 |
 | --- | --- | --- |
-| 同一筆的後續更正能套用；重送零變更 | `storage/session-link-pair-import` › "leaves both computers with the decision made knowing the other"（舊決定的時鐘較快也不影響）；`storage/row-versions` › "go on where the file's stopped, on both computers"；`storage/session-link-histories`（兩台電腦的隨機歷史和模型比對） | ✔（主幹併入後重跑） |
-| 舊檔不蓋過較新更正；分歧時明示衝突並保留本機 | `storage/session-link-pair-import` › "tells of two decisions made without knowing each other"；`storage/session-link-removal` › "revives nothing from a file written before this change"；`storage/import-differences` › "leaves what nobody chose, writes nothing for it and lists it again" | ✔（主幹併入後重跑） |
-| 物件與串流涵蓋較新、較舊、分歧、沒有順序證據的舊檔；只新增不變 | `storage/session-link-pair-import`，兩條路徑各跑一次：較新與較舊 › "leaves both computers with the decision made knowing the other"；分歧 › "tells of two decisions made without knowing each other"；沒有次數的檔 › "tells of two decisions whose file has no counts"；1.7.x 的檔 › "reads a file of the last release"；只新增 › "takes no newer relation under a merge, and reports it" | ✔（主幹併入後重跑） |
+| 同一筆的後續更正能套用；重送零變更 | `storage/session-link-pair-import` › "leaves both computers with the decision made knowing the other"（舊決定的時鐘較快也不影響）；`storage/row-versions` › "go on where the file's stopped, on both computers"；`storage/session-link-histories`（兩台電腦的隨機歷史和模型比對） | ✔ |
+| 舊檔不蓋過較新更正；分歧時明示衝突並保留本機 | `storage/session-link-pair-import` › "tells of two decisions made without knowing each other"；`storage/session-link-removal` › "revives nothing from a file written before this change"；`storage/import-differences` › "leaves what nobody chose, writes nothing for it and lists it again" | ✔ |
+| 物件與串流涵蓋較新、較舊、分歧、沒有順序證據的舊檔；只新增不變 | `storage/session-link-pair-import`，兩條路徑各跑一次：較新與較舊 › "leaves both computers with the decision made knowing the other"；分歧 › "tells of two decisions made without knowing each other"；沒有次數的檔 › "tells of two decisions whose file has no counts"；1.7.x 的檔 › "reads a file of the last release"；只新增 › "takes no newer relation under a merge, and reports it" | ✔ |
 
 ## #615 作廢後的證據更正摘要
 

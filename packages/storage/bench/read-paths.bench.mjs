@@ -2027,6 +2027,12 @@ try {
       return result;
     },
     "listSessionDecisions (pending)": () => benchStore.listSessionDecisions({ status: "pending", limit: 50 }),
+    "listSessionDecisions (every status, two words)": () => {
+      const result = benchStore.listSessionDecisions({ status: "all", q: "synthetic 10", limit: 50 });
+      if (result.outcome !== "session_decisions" || result.items.length === 0)
+        throw new Error("The decision list benchmark must return synthetic decisions.");
+      return result;
+    },
     "listOutstandingItems (pending)": () =>
       benchStore.listOutstandingItems({ projectId: alpha.id, status: "pending", page: 1, pageSize: 20 }),
     "listOutstandingItems (source date range)": () =>

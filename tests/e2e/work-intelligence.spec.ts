@@ -4666,7 +4666,7 @@ test.describe("Work Intelligence browser regression", () => {
       // Design change: the notes recorded with the work are a fold under the decided list; the other reminders are open.
       await page.getByTestId("report-event-notes").locator("summary").click();
       await expectListScrollsWithReader(page, tt("reports.reportRisksList"));
-      await expectListScrollsWithReader(page, tt("reports.reportDecisionsList"));
+      await expectListScrollsWithReader(page, tt("reports.eventNotes"));
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.rawRecords"));

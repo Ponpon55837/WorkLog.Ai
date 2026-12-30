@@ -17,6 +17,8 @@ const props = withDefaults(
     takeFocus?: boolean;
     /** How wide the panel must be for the side column to stand beside the body. */
     split?: "medium" | "wide";
+    /** The record has a side column: in the page it keeps the measure that fits one, even before the column is there. */
+    sideColumn?: boolean;
     /** No line under the toolbar. */
     plainHeader?: boolean;
   }>(),
@@ -27,6 +29,7 @@ const props = withDefaults(
     dock: null,
     takeFocus: true,
     split: "medium",
+    sideColumn: false,
     plainHeader: false,
   },
 );
@@ -255,7 +258,14 @@ onBeforeUnmount(() => {
           <slot name="header" />
         </div>
         <!-- Two scroll containers when there is room: scrolling the text cannot move the column beside it. -->
-        <div :class="['ui-side-panel__content', $slots.side && `ui-side-panel__content--split-${split}`]">
+        <div
+          :class="[
+            'ui-side-panel__content',
+            'reader-columns',
+            { 'reader-columns--side': sideColumn },
+            $slots.side && `ui-side-panel__content--split-${split}`,
+          ]"
+        >
           <!-- WebKit does not put a scroll container in the Tab order by itself. -->
           <div
             class="ui-side-panel__body"
@@ -426,8 +436,7 @@ onBeforeUnmount(() => {
 }
 
 /*
- * A docked panel is the reading area: the text keeps the design's gutter, centred with a measure of 640px, or 864px
- * once a facts column fits (640 + 48 + 176), and 1312px from 1100px. A page whose content wants the whole width sets --reader-measure.
+ * A docked panel is the reading area: the text keeps the design's gutter, centred on the measure reader.css gives.
  * The toolbar starts 48px in at every width, where the page's actions line up.
  */
 .ui-side-panel--in-page {
@@ -446,7 +455,7 @@ onBeforeUnmount(() => {
 
 .ui-side-panel--in-page .ui-side-panel__body,
 .ui-side-panel--in-page .ui-side-panel__side {
-  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
+  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, var(--reader-column-measure))) / 2);
 }
 
 /* A section left open at the end of the text already keeps its own distance from what stacks under it. */
@@ -455,11 +464,6 @@ onBeforeUnmount(() => {
 }
 
 @container side-panel (min-width: 900px) {
-  .ui-side-panel--in-page .ui-side-panel__body,
-  .ui-side-panel--in-page .ui-side-panel__side {
-    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 864px)) / 2);
-  }
-
   /* Two columns: the text's own right gutter is the gap between them. */
   .ui-side-panel--in-page .ui-side-panel__content--split-medium > .ui-side-panel__side {
     padding-left: 0;
@@ -468,11 +472,6 @@ onBeforeUnmount(() => {
 
 /* Wide enough for the design's full column, the text stops moving in towards the middle. */
 @container side-panel (min-width: 1100px) {
-  .ui-side-panel--in-page .ui-side-panel__body,
-  .ui-side-panel--in-page .ui-side-panel__side {
-    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 1312px)) / 2);
-  }
-
   .ui-side-panel--in-page .ui-side-panel__content--split-wide > .ui-side-panel__side {
     padding-left: 0;
   }

@@ -147,11 +147,11 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
       store.listSessionsByCursor({ trackedOnly: true, commitSha: "abcdef1" }, { limit: READ_BUDGET_PAGE_SIZE }),
   },
   {
-    // Text search walks the newest matches by key and stops at the page's look-ahead; it no longer reads every match's id.
+    // Text search walks the newest matches by key and stops at the page's look-ahead; its exact total compares every text.
     name: "knowledge.search.compact",
     items: READ_BUDGET_PAGE_SIZE,
-    run: ({ store, projectId }) =>
-      store.searchKnowledgeCompactForAgent({ projectId, query: "hive", limit: READ_BUDGET_PAGE_SIZE }),
+    run: ({ store, projectId }, size = READ_BUDGET_PAGE_SIZE) =>
+      store.searchKnowledgeCompactForAgent({ projectId, query: "hive", limit: size }),
   },
   {
     name: "outstanding.ids",

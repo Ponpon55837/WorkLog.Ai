@@ -40,6 +40,29 @@ export function projectFacts(db, projectId) {
   };
 }
 
+/** The texts of a Knowledge a search compares, in its order: it stops at the first that holds the word. */
+const KNOWLEDGE_TEXTS = ["title", "body", "tags_json", "references_json", "applies_to_json"];
+
+/**
+ * What the exact total beside the first `limit` Knowledge that hold a word counts: nothing when they are all of them.
+ * @param {DatabaseSync} db
+ * @param {{ projectId: string, word: string, limit: number }} search
+ * @returns {AnswerFacts}
+ */
+export function knowledgeSearchFacts(db, { projectId, word, limit }) {
+  const searched = db
+    .prepare(`SELECT ${KNOWLEDGE_TEXTS.join(", ")} FROM knowledge WHERE project_id = ? AND status = 'active'`)
+    .all(projectId)
+    .map((texts) => KNOWLEDGE_TEXTS.findIndex((name) => String(texts[name]).toLowerCase().includes(word)));
+  const matches = searched.filter((found) => found >= 0).length;
+  if (matches <= limit) return { searchedKnowledge: 0, comparedTexts: 0, matches: 0 };
+  return {
+    searchedKnowledge: searched.length,
+    comparedTexts: searched.reduce((sum, found) => sum + (found >= 0 ? found + 1 : KNOWLEDGE_TEXTS.length), 0),
+    matches,
+  };
+}
+
 /**
  * What the lists over every tracked project count.
  * @param {DatabaseSync} db
@@ -86,6 +109,19 @@ const knowledgeList = (store, projectId) => ({
   read: () => store.searchKnowledge({ projectId, page: 1, pageSize: PAGE }),
   facts: () => projectFacts(store.databaseHandle, projectId),
   answered: ({ pageInfo }) => ({ knowledge: pageInfo.total }),
+});
+
+/**
+ * An Agent's search of a project's Knowledge for one word, its first page.
+ * @param {Store} store
+ * @param {string} projectId
+ * @param {string} word
+ * @returns {AnswerRead}
+ */
+const knowledgeSearch = (store, projectId, word) => ({
+  read: () => store.searchKnowledgeCompactForAgent({ projectId, query: word, limit: PAGE }),
+  facts: () => knowledgeSearchFacts(store.databaseHandle, { projectId, word, limit: PAGE }),
+  answered: ({ items, total = 0 }) => ({ matches: total === items.length ? 0 : total }),
 });
 
 /** @param {Store} store @param {string} projectId @returns {AnswerRead} */
@@ -179,6 +215,7 @@ export function listCases(store, refs) {
     "sessions.list": sessionList(store, id),
     "sessions.list (page 40)": sessionList(store, id, 40),
     "knowledge.list": knowledgeList(store, id),
+    "knowledge.search.compact": knowledgeSearch(store, id, "billing"),
     "outstanding.list": pendingList(store, id),
     "session.detail": sessionDetail(store, refs.wideSessionId),
     "knowledgePage.versionCount": versionCount(store, refs.page0),
@@ -193,7 +230,7 @@ export function listCases(store, refs) {
  * @returns {Record<string, AnswerShape[]>}
  */
 export function listShapes(store, refs, controls) {
-  const [, second, third, fourth] = refs.projects;
+  const [first, second, third, fourth] = refs.projects;
   const { few, empty, judged, paged } = controls;
   const others = {
     "another project": second,
@@ -209,6 +246,14 @@ export function listShapes(store, refs, controls) {
     "sessions.list": ofEach((id) => sessionList(store, id)),
     "sessions.list (page 40)": ofEach((id) => sessionList(store, id, 40)),
     "knowledge.list": ofEach((id) => knowledgeList(store, id)),
+    "knowledge.search.compact": [
+      { shape: "a word of every title", ...knowledgeSearch(store, first.id, "rule") },
+      { shape: "a word of every body", ...knowledgeSearch(store, first.id, "about") },
+      { shape: "a folder of some", ...knowledgeSearch(store, first.id, "area-") },
+      { shape: "a folder of every one", ...knowledgeSearch(store, first.id, "src/") },
+      { shape: "another project", ...knowledgeSearch(store, second.id, "rule") },
+      { shape: "no match", ...knowledgeSearch(store, first.id, "absent") },
+    ],
     "outstanding.list": ofEach((id) => pendingList(store, id)),
     "session.detail": [
       { shape: "another Session", ...sessionDetail(store, refs.sessionIds[0]) },

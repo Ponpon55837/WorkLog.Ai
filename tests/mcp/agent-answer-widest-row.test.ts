@@ -191,6 +191,16 @@ const ENTRIES: Record<string, Entry> = {
     count: 60,
     cut: ["wide"],
   },
+  decisions: {
+    completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.decisionsByCompleted),
+    operation: "work_list_decisions",
+    seed: (world, fill) =>
+      void sessions(world, fill, {
+        workSummary: { ...EMPTY, decisions: times(4, (item) => ({ text: named(item, 4_000, fill) })) },
+      }),
+    count: 12,
+    cut: ["wide"],
+  },
   "knowledge, full": {
     completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], WIDEST_LATER_CHANGE_PENDING),
     operation: "work_search_knowledge",

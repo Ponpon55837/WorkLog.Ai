@@ -93,7 +93,7 @@ describe("the basic report's Markdown follows the language", () => {
       - 報告類型：週報
       - 報告區間：2030-01-07 至 2030-01-13
       - 上一期：2029-12-31 至 2030-01-06
-      - 專案範圍：所有 tracked projects
+      - 專案範圍：所有記錄中的專案
       - 時區：UTC
 
       ## 期間摘要
@@ -136,7 +136,11 @@ describe("the basic report's Markdown follows the language", () => {
       - **Handoff snapshot 未保存** — 3 個 Session 沒有可追溯的 raw handoff snapshot。（來源 Session：3）
       - **沒有記錄變更的檔案** — 1 個 Session 沒有記錄變更的檔案；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。（來源 Session：1）
 
-      ## 決策與 Closing
+      ## 決策
+
+      這段期間沒有決策。
+
+      ## 工作結語與備註
 
       - **Agent 提供了 verification 狀態。** — Gamma（2030-01-10T12:51:00.000Z）
       - **來源證據** — Gamma（2030-01-10T12:50:00.000Z）

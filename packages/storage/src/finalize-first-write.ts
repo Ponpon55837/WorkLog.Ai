@@ -289,6 +289,8 @@ const ANSWER: {
   baselineChangedFiles: (_request, { first }) => first?.baseline,
   timestampWarnings: (_request, { first }, record) =>
     some(stillUnusual(first?.times ?? [], record).map(timeWarningText)),
+  timestampWarningCodes: (_request, { first }, record) =>
+    some(stillUnusual(first?.times ?? [], record).map(([code]) => code)),
   referenceWarnings: (request, { first }, record, now) => {
     const { links, knowledge, corrected } = leftOut(request, first, record);
     return some<FinalizeReferenceReason>([

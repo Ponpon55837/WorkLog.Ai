@@ -1,14 +1,17 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AttentionItem, AttentionItemGroup, KnowledgeRecord } from "../../../packages/core/src/index.js";
 import {
+  attentionGroupReasonKey,
   attentionGroupRoute,
+  attentionReasonKey,
   attentionRoute,
   isWaitingForAgent,
   knowledgeDoubt,
   remindersIn,
   waitingInGroup,
 } from "../../../apps/web/src/utils/attention.js";
-import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
+import { formatPointerDay } from "../../../apps/web/src/utils/format.js";
+import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 function item(
   id: string,
@@ -48,6 +51,7 @@ describe("remindersIn", () => {
 describe("knowledgeDoubt", () => {
   const at = "2026-11-01T00:00:00Z";
   const review = { at } as KnowledgeRecord["review"];
+  const voided = { sourceState: "voided", review: { reason: "source_voided", at } } as const;
   const possiblyStale = { completedAt: at, paths: ["src/fictional.ts"] } as KnowledgeRecord["possiblyStale"];
 
   beforeAll(() => loadCatalog("en-US"));
@@ -63,9 +67,16 @@ describe("knowledgeDoubt", () => {
     expect(knowledgeDoubt({ review, possiblyStale })).toMatch(/不成立。\S/);
   });
 
+  it("says once that the source is voided, and beside another doubt what is wrong with the source", () => {
+    const reported = t("attention.detail.staleReported", { when: formatPointerDay(at) });
+    expect(knowledgeDoubt(voided)).toBe(t("attention.detail.staleSourceVoided", { when: formatPointerDay(at) }));
+    expect(knowledgeDoubt({ review, sourceState: "voided" })).toBe(`${reported}。${t("knowledge.sourceIsVoided")}`);
+    expect(knowledgeDoubt({ sourceState: "verification_failed" })).toBe(t("knowledge.sourceVerificationFailed"));
+  });
+
   it("ends without a period, whatever is known", () => {
     locale.value = "en-US";
-    for (const knowledge of [{}, { review }, { possiblyStale }, { review, possiblyStale }])
+    for (const knowledge of [{}, { review }, { possiblyStale }, { review, possiblyStale }, voided])
       expect(knowledgeDoubt(knowledge)).not.toMatch(/[.\s]$/);
   });
 });
@@ -129,5 +140,22 @@ describe("attentionGroupRoute", () => {
     expect(routeOf("decision")).toEqual(route("decisions"));
     expect(routeOf("knowledge")).toEqual(route("list"));
     expect(routeOf("knowledge_page")).toEqual(route("pages"));
+  });
+});
+
+describe("why Knowledge under review waits", () => {
+  it("tells a voided source from a report against it, and names both for a group", () => {
+    const key = (sourceVoided?: true) => attentionReasonKey({ kind: "knowledge", sourceVoided }, "review");
+    expect([key(true), key()]).toEqual([
+      "attention.reasons.knowledgeSourceVoided",
+      "attention.reasons.knowledgeReview",
+    ]);
+    const group = { id: "g", projectId: "p", count: 2, updatedAt: "2026-09-10T12:00:00Z", preview: [] };
+    expect(attentionGroupReasonKey({ ...group, kind: "knowledge", reason: "review" })).toBe(
+      "attention.reasons.knowledgeReviewGroup",
+    );
+    expect(attentionGroupReasonKey({ ...group, kind: "knowledge", reason: "stale" })).toBe(
+      "attention.reasons.knowledgeStale",
+    );
   });
 });

@@ -9,7 +9,8 @@ import type {
   ReportInProgressSessions,
   ReportPeriod,
   ReportQueryResult,
-  ReportDecision,
+  ReportDecisions,
+  ReportNote,
   ReportProjectSummary,
   ReportSpanningList,
   ReportSpanningSession,
@@ -50,6 +51,7 @@ import {
 import { ReportBuilder } from "./report-builder.js";
 import { periodRiskFacts, reportRisk, reportRiskFacts, type ReportRiskFact } from "./report-wording.js";
 import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
+import { SERVER_NOTE_SQL } from "./server-facts.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
 import {
@@ -183,6 +185,8 @@ interface ReportStoreReader {
   /** `names`: the tracked projects the caller's snapshot has read; the ones this reads are added. */
   listReportSessions(options: SessionListOptions, names: Map<string, string | null>): WorkSessionRecord[];
   listSpanningSessions(read: SpanningRead, limit: number, names: Map<string, string | null>): WorkSessionRecord[];
+  /** The period's decisions, `limit` of them or all. */
+  listReportDecisions(scope: { range: ClosedCalendarRange; projectId?: string }, limit?: number): ReportDecisions;
 }
 
 interface WorkReportAgentDecisions {
@@ -248,6 +252,7 @@ const PERIOD_READ_SQL = { totals: NO_PERIOD_DETAIL_SQL, detail: PERIOD_DETAIL_SQ
 const REPORT_SESSION_LIMIT = 200;
 const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
+const REPORT_DECISION_LIMIT = 20;
 const REPORT_IN_PROGRESS_LIMIT = 20;
 const REPORT_SPANNING_LIMIT = 20;
 const REPORT_NEWEST_NOTES = 8;
@@ -533,7 +538,12 @@ export class ReportReadService {
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
     const newest = sessionIds.slice(0, REPORT_SESSION_LIMIT);
-    const decisions = this.newestNotes(range, project?.id, names, newest);
+    const notes = this.newestNotes(range, project?.id, names, newest);
+    // A page reads them as lists of their own, as it does the evidence.
+    const decisions =
+      rows === "page"
+        ? { total: 0, items: [] }
+        : this.store.listReportDecisions({ range, projectId: project?.id }, first(REPORT_DECISION_LIMIT));
 
     const spanning = this.getReportSpanningSessions(range, project?.id, names, first(REPORT_SPANNING_LIMIT) ?? -1);
     const trendGranularity = getReportTrendGranularity(period, range);
@@ -567,6 +577,7 @@ export class ReportReadService {
       comparison,
       risks,
       decisions,
+      notes,
       agentAutonomousDecisions,
       trendGranularity,
       trends,
@@ -658,7 +669,7 @@ export class ReportReadService {
   }
 
   /**
-   * The newest k notes and closing events of every Session of a period. `some` are Sessions of that period: the k-th
+   * The newest k notes and closing events Agents wrote, of every Session of a period. `some` are Sessions of that period: the k-th
    * newest note of any of them is a floor no later than the k-th newest of all, so each Session is one seek for the
    * events from the floor on instead of a read of all it has. Without k notes in `some` there is no floor.
    */
@@ -667,18 +678,18 @@ export class ReportReadService {
     projectId: string | undefined,
     names: ReadonlyMap<string, string | null>,
     some: readonly string[],
-  ): ReportDecision[] {
+  ): ReportNote[] {
     const { from, sql, parameters } = reportSessionFilter(range, projectId);
     const k = REPORT_NEWEST_NOTES;
     const rows = this.db
       .prepare(
         `SELECT e.session_id, s.title, s.project_id, e.summary, e.occurred_at
          FROM ${from} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id
-         WHERE ${sql} AND e.type IN ('note', 'closing') AND e.occurred_at >= (
+         WHERE ${sql} AND e.type IN ('note', 'closing') AND NOT ${SERVER_NOTE_SQL} AND e.occurred_at >= (
            SELECT CASE WHEN COUNT(*) = ? THEN MIN(occurred_at) ELSE '' END FROM (
-             SELECT n.occurred_at
-             FROM json_each(?) ids CROSS JOIN ${throughIndex("idx_events_session_occurred", "n")} ON n.session_id = ids.value
-             WHERE n.type IN ('note', 'closing') ORDER BY n.occurred_at DESC LIMIT ?))
+             SELECT e.occurred_at
+             FROM json_each(?) ids CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = ids.value
+             WHERE e.type IN ('note', 'closing') AND NOT ${SERVER_NOTE_SQL} ORDER BY e.occurred_at DESC LIMIT ?))
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?`,
       )
       .all(...parameters, k, JSON.stringify(some), k, k) as Array<{

@@ -342,6 +342,8 @@ describe("scale-answer-costs.json", () => {
       ["session.detail", "budget"],
       ["knowledge.list", "growth"],
       ["knowledge.list", "aggregated"],
+      ["knowledge.search.compact", "growth"],
+      ["knowledge.search.compact", "aggregated"],
       ["knowledgePage.versionCount", "growth"],
       ["knowledgePage.versionCount", "aggregated"],
       ["knowledgePages.list", "growth"],

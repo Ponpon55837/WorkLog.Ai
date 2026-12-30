@@ -28,6 +28,11 @@ function evidenceLine(aside: (text: string) => string) {
   };
 }
 
+/** A section that is one list, or `none` in its place. */
+function listSection(heading: string, none: string, rows: readonly string[]): string[] {
+  return [`## ${heading}`, "", ...(rows.length === 0 ? [none] : rows), ""];
+}
+
 export class ReportBuilder {
   /** `report` is the stored "zh-TW" wording; `risks` are the facts its risks were worded from. */
   public toMarkdown(
@@ -132,17 +137,18 @@ export class ReportBuilder {
       lines.push("");
     }
 
-    lines.push(`## ${t("decisionsHeading")}`, "");
-    if (report.decisions.length === 0) {
-      lines.push(t("noDecisions"), "");
-    } else {
-      for (const decision of report.decisions) {
-        lines.push(
-          `- **${markdownInline(decision.summary)}** — ${markdownInline(decision.sessionTitle)}${aside(decision.occurredAt)}`,
-        );
-      }
-      lines.push("");
-    }
+    const decisions = report.decisions.items.map((decision) => {
+      const { origin, reviewStatus: status, sessionTitle } = decision;
+      const source = aside(markdownInline(sessionTitle));
+      return `- **${markdownInline(decision.text)}** — ${t("decisionOrigin", { origin })} · ${t("decisionReview", { status })}${source}`;
+    });
+    const notes = report.notes.map(
+      (note) => `- **${markdownInline(note.summary)}** — ${markdownInline(note.sessionTitle)}${aside(note.occurredAt)}`,
+    );
+    lines.push(
+      ...listSection(t("decisionsHeading"), t("noDecisions"), decisions),
+      ...listSection(t("notesHeading"), t("noNotes"), notes),
+    );
 
     if (report.inProgress.total > 0) {
       const { sessions } = report.inProgress;

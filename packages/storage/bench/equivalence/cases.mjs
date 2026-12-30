@@ -180,7 +180,11 @@ function marksOf({ id, lastConfirmedAt, lastConfirmedSessionId, review, possibly
   return knowledgeMarks({
     id,
     last: lastConfirmedAt && { session_id: lastConfirmedSessionId, at: lastConfirmedAt },
-    doubt: review && { session_id: review.sessionId, at: review.at },
+    doubt: review && {
+      session_id: review.sessionId,
+      at: review.at,
+      source: review.reason === "source_voided",
+    },
     change: possiblyStale && { id: possiblyStale.sessionId, at: possiblyStale.completedAt },
   });
 }

@@ -2,31 +2,47 @@
  * The one rule of Knowledge reports. Only facts are stored (who said a record was right or wrong, and which
  * contradictions a person had seen); what is confirmed and what is in doubt is computed when it is read.
  *
- *   valid(f)    ⟺ f is not withdrawn ∧ its Session is neither voided nor gone (a person's report has no Session)
- *   time(f)     = the completion of its Session, or for a person the stored time
- *   in doubt(k) ⟺ ∃ valid contradiction d: no valid person's confirmation has d's Session in `seen`
- *                 ∧ no other Session used k without a conflict at time(d) or later
- *   a person's confirmation from before `seen_json` (NULL) counts as a use at its own time
+ *   valid(f)        ⟺ f is not withdrawn ∧ its Session is neither voided nor gone (a person's report has no Session)
+ *   time(f)         = the completion of its Session, or for a person the stored time
+ *   contradicted(k) ⟺ ∃ valid contradiction d that no valid confirmation of k saw
+ *   c saw d         ⟺ d's Session is in c's `seen`. A person and an Agent review saw what was valid then; a Session's
+ *                     use saw nothing. A report from before `seen_json` (NULL) saw what is not later than its own time
+ *   unsupported(k)  ⟺ k is active ∧ the Session it came from is voided ∧ no confirmation of k counts ∧ no convention mark
+ *   in doubt(k)     ⟺ contradicted(k) ∨ unsupported(k)
  *
  * A Session that says both is a conflict: neither row counts, and the contradiction stands until it is settled.
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow, type ProjectDataValue } from "@work-intelligence/core";
+import {
+  KNOWLEDGE_REVIEW_SESSIONS_MAX,
+  PROJECT_DATA_EXPORT_COLUMNS,
+  type KnowledgeReview,
+  type KnowledgeSourceState,
+  type ProjectDataRow,
+  type ProjectDataValue,
+} from "@work-intelligence/core";
 import { readInstant } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
+import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
-/** The answers as a read returns them: `last_confirmation` and `review_json`, or before migration 81 the columns. */
-export type KnowledgeAnswerRow = {
+/** The columns of `KNOWLEDGE_DOUBT_SQL`; before migration 81 there is no `source_state`. */
+export type KnowledgeDoubtRow = {
+  review_json?: string | null;
+  source_state?: KnowledgeSourceState | null;
+};
+
+/** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
+export type KnowledgeAnswerRow = KnowledgeDoubtRow & {
   last_confirmation?: string | null;
   last_confirmed_at?: string | null;
   last_confirmed_session_id?: string | null;
-  review_json?: string | null;
 };
 
 /** What a Session's report changed: `used` ⟺ this kind was already corrected away once, and nothing is written. */
@@ -122,10 +138,10 @@ function againstSql(knowledge: string, alias: string): string {
   return `${alias}.knowledge_id = ${knowledge}.id AND ${alias}.kind = 'contradicted' AND ${alias}.reversed_at IS NULL`;
 }
 
-/** The latest counted use of `knowledge`: a Session's, or a person's confirmation from before `seen_json`. */
-function latestUseSql(knowledge: string): string {
-  return `(SELECT MAX(CASE WHEN used.session_id IS NOT NULL OR used.seen_json IS NULL THEN ${VALID_TIME_SQL("used")} END)
-    FROM ${reportsOf(knowledge, "used")} AND used.kind <> 'contradicted' AND NOT (${CONFLICTED_FEEDBACK_SQL("used")}))`;
+/** The latest counted confirmation of `knowledge` from before `seen_json`, a Session's or a person's. */
+function latestUnmarkedSql(knowledge: string): string {
+  return `(SELECT MAX(${VALID_TIME_SQL("used")}) FROM ${reportsOf(knowledge, "used")}
+    AND used.seen_json IS NULL AND used.kind <> 'contradicted' AND NOT (${CONFLICTED_FEEDBACK_SQL("used")}))`;
 }
 
 /** One value as a source of one row: SQLite runs a subquery that names the outer row again for every row it filters. */
@@ -133,7 +149,7 @@ function onceAs(value: string, alias: string): string {
   return `json_each(json_array(${value})) AS ${alias}`;
 }
 
-/** No person saw `standing`, searched from the newest confirmation, which saw everything valid at its time. */
+/** No person saw `standing`, searched from the newest confirmation. */
 function unseenSql(knowledge: string): string {
   return `(SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_person", "person")}
     CROSS JOIN json_each(person.seen_json) AS looked
@@ -143,14 +159,14 @@ function unseenSql(knowledge: string): string {
 }
 
 /**
- * The contradictions of `knowledge` that stand, under `standing`: later than its latest use and seen by no person.
- * n reports, d contradictions after the latest use, s names in all `seen`: O(n log n + d s).
+ * The contradictions of `knowledge` that stand, under `standing`: later than its latest unmarked confirmation and seen by
+ * no person. n reports, d contradictions after that confirmation, s names in all `seen`: O(n log n + d s).
  */
 export function STANDING_CONTRADICTIONS_SQL(knowledge: string): string {
-  return `FROM ${onceAs(latestUseSql(knowledge), "latest_use")}
+  return `FROM ${onceAs(latestUnmarkedSql(knowledge), "unmarked")}
     CROSS JOIN ${throughIndex("idx_knowledge_feedback_against", "standing")}
     WHERE ${againstSql(knowledge, "standing")}
-      AND ${VALID_TIME_SQL("standing")} > COALESCE(latest_use.value, '') AND ${unseenSql(knowledge)}`;
+      AND ${VALID_TIME_SQL("standing")} > COALESCE(unmarked.value, '') AND ${unseenSql(knowledge)}`;
 }
 
 /** A record nothing contradicts is not in doubt, so its reports are not walked. */
@@ -160,21 +176,44 @@ function ifContradicted(knowledge: string, answer: string, otherwise: string): s
 }
 
 /** The time of the latest contradiction that stands, NULL with none. */
-function latestDoubtSql(knowledge: string): string {
+function latestContradictionSql(knowledge: string): string {
   return `(SELECT MAX(${VALID_TIME_SQL("standing")}) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
+}
+
+/**
+ * `answer` of the voided Session (`source`) an active `knowledge` came from when nothing else supports the record, else
+ * NULL. Voided is asked first, so a record of a live Session costs one seek here.
+ */
+function ifUnsupported(knowledge: string, answer: string): string {
+  return `CASE WHEN ${knowledge}.status = 'active' AND NOT (${CONFIRMED_CONVENTION_SQL(`${knowledge}.`)}) THEN
+    (SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL
+      AND ${lastConfirmationSql(knowledge)} IS NULL) END`;
+}
+
+/** The Session `knowledge` came from, under `source`. Ends in a WHERE clause. */
+function sourceOf(knowledge: string): string {
+  return `${throughIndex("sqlite_autoindex_sessions_1", "source")} WHERE source.id = ${knowledge}.session_id`;
 }
 
 /** `review.at` alone: not NULL <=> in doubt. */
 export function DOUBTED_AT_SQL(knowledge: string): string {
-  return ifContradicted(knowledge, latestDoubtSql(knowledge), "NULL");
+  return `COALESCE(${ifContradicted(knowledge, latestContradictionSql(knowledge), "NULL")},
+    ${ifUnsupported(knowledge, "source.voided_at")})`;
+}
+
+/** The Sessions of the contradictions that stand, as their index orders them, NULL with one: a merge patch then leaves the key out. */
+function standingSessionsSql(knowledge: string): string {
+  return `(SELECT IIF(COUNT(*) > 1, json_group_array(standing.session_id), NULL) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
 }
 
 /** The latest contradiction that stands, the least Session id at one time: its time first, then who, and no sort. */
-function reviewSql(knowledge: string): string {
+function contradictionReviewSql(knowledge: string): string {
   return ifContradicted(
     knowledge,
-    `(SELECT json_object('reason', 'contradicted', 'sessionId', MIN(standing.session_id), 'at', newest.value)
-      FROM ${onceAs(latestDoubtSql(knowledge), "newest")}
+    `(SELECT json_patch(
+        json_object('reason', 'contradicted', 'sessionId', MIN(standing.session_id), 'at', newest.value),
+        json_object('sessionIds', json(${standingSessionsSql(knowledge)})))
+      FROM ${onceAs(latestContradictionSql(knowledge), "newest")}
       CROSS JOIN ${throughIndex("idx_knowledge_feedback_against", "standing")}
       WHERE ${againstSql(knowledge, "standing")}
         AND ${VALID_TIME_SQL("standing")} = newest.value AND ${unseenSql(knowledge)}
@@ -209,12 +248,35 @@ export function readingStoredAnswers<T>(work: () => T): T {
 /** The select list of the answers of the Knowledge row `knowledge`; `lastConfirmationOf` reads the first. */
 export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   if (columnsHoldAnswers) return DERIVED_KNOWLEDGE_COLUMNS.map((column) => `${knowledge}.${column}`).join(", ");
-  return `${LAST_CONFIRMATION_SQL(knowledge)}, ${REVIEW_SQL(knowledge)}`;
+  return `${LAST_CONFIRMATION_SQL(knowledge)}, ${KNOWLEDGE_DOUBT_SQL(knowledge)}`;
 }
 
-/** The review alone, for a read of a database whose migrations have run. */
+/** The review and the state of the source, for `knowledgeDoubtOf`: every list and read of Knowledge selects these. */
+export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
+  return `${REVIEW_SQL(knowledge)}, (SELECT CASE WHEN source.voided_at IS NOT NULL THEN 'voided'
+      WHEN ${SESSION_VERIFICATION_SQL("source")} = 'failed' THEN 'verification_failed' END
+    FROM ${sourceOf(knowledge)}) AS source_state`;
+}
+
+/** The review alone, for a read of a database whose migrations have run. A contradiction goes before the source. */
 export function REVIEW_SQL(knowledge: string): string {
-  return `${reviewSql(knowledge)} AS review_json`;
+  const unsupported = "json_object('reason', 'source_voided', 'sessionId', source.id, 'at', source.voided_at)";
+  return `COALESCE(${contradictionReviewSql(knowledge)}, ${ifUnsupported(knowledge, unsupported)}) AS review_json`;
+}
+
+/** `review_json` as an answer gives it: at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions, while a fingerprint has all. */
+export function parseReview(json: string | null | undefined): KnowledgeReview | undefined {
+  const review = parseStoredObject<KnowledgeReview>(json);
+  if (!review?.sessionIds) return review;
+  return { ...review, sessionIds: review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX) };
+}
+
+export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
+  review?: KnowledgeReview;
+  sourceState?: KnowledgeSourceState;
+} {
+  const review = parseReview(row.review_json);
+  return { ...(review ? { review } : {}), ...(row.source_state ? { sourceState: row.source_state } : {}) };
 }
 
 export function LAST_CONFIRMATION_SQL(knowledge: string): string {
@@ -232,11 +294,18 @@ export function lastConfirmationOf(row: KnowledgeAnswerRow): { at: string | null
   };
 }
 
-export function IN_DOUBT_SQL(knowledge: string): string {
+export function CONTRADICTED_SQL(knowledge: string): string {
   return `(${ifContradicted(knowledge, `EXISTS (SELECT 1 ${STANDING_CONTRADICTIONS_SQL(knowledge)})`, "0")})`;
 }
 
-/** `IN_DOUBT_SQL` for reports and Sessions in memory: what an import will leave. A test holds the two together. */
+export function IN_DOUBT_SQL(knowledge: string): string {
+  return `(${CONTRADICTED_SQL(knowledge)} OR ${ifUnsupported(knowledge, "1")} IS NOT NULL)`;
+}
+
+/**
+ * `IN_DOUBT_SQL` of a convention, for reports and Sessions in memory: what an import will leave. Its mark supports it, so
+ * only a contradiction puts it in doubt. A test holds the two together.
+ */
 export function standsInDoubt(
   reports: readonly ReportRow[],
   sessionOf: (sessionId: string) => ReportSession | undefined,
@@ -254,16 +323,16 @@ export function standsInDoubt(
     else kinds.set(String(row.session_id), new Set([String(row.kind)]));
   }
   const seen = new Set<string>();
-  let latestUse = "";
+  let latestUnmarked = "";
   for (const { row, at } of valid) {
-    if (!row.session_id && typeof row.seen_json === "string") {
-      for (const id of JSON.parse(row.seen_json) as string[]) seen.add(id);
+    if (typeof row.seen_json === "string") {
+      if (!row.session_id) for (const id of JSON.parse(row.seen_json) as string[]) seen.add(id);
     } else if (!row.session_id || (row.kind === "applied" && kinds.get(String(row.session_id))!.size === 1)) {
-      if (at > latestUse) latestUse = at;
+      if (at > latestUnmarked) latestUnmarked = at;
     }
   }
   return valid.some(
-    ({ row, at }) => row.kind === "contradicted" && !seen.has(String(row.session_id)) && at > latestUse,
+    ({ row, at }) => row.kind === "contradicted" && !seen.has(String(row.session_id)) && at > latestUnmarked,
   );
 }
 
@@ -293,23 +362,29 @@ export function personsReportTime(db: DatabaseSync, knowledgeId: string, now: st
   return at;
 }
 
-/** A person's confirmation: the Sessions whose contradictions are valid now are what the person saw. */
+/**
+ * A person's confirmation, or an Agent review's. It saw the contradictions valid now that the reader was `shown`, and
+ * without `shown`, as from a caller that does not say, every one of them.
+ */
 export function insertPersonsReport(
   db: DatabaseSync,
   report: { id: string; knowledgeId: string; projectId: string; at: string },
+  shown?: readonly string[],
 ): void {
   db.prepare(
     `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, seen_json)
      SELECT @id, @knowledgeId, @projectId, NULL, 'manual_confirm', @at, json_group_array(seen.session_id)
      FROM (SELECT f.session_id FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
            WHERE f.knowledge_id = @knowledgeId AND f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
+             AND (@shown IS NULL OR f.session_id IN (SELECT value FROM json_each(@shown)))
            ORDER BY f.session_id) AS seen`,
-  ).run(report);
+  ).run({ ...report, shown: shown ? idListJson(shown) : null });
 }
 
 /**
  * One (Knowledge, Session, kind) is one row. The other kind from the same Session corrects it: the earlier row is
  * withdrawn and stays as history. A withdrawal never ends, so a Session cannot go back to what it corrected.
+ * A use saw no contradiction, whatever its Agent read, so it settles none.
  */
 export function recordSessionReport(
   db: DatabaseSync,
@@ -335,11 +410,27 @@ export function recordSessionReport(
   if (!same) {
     prepared(
       db,
-      `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(report.id, report.knowledgeId, report.projectId, report.sessionId, report.kind, report.at);
+      `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, seen_json)
+       VALUES (@id, @knowledgeId, @projectId, @sessionId, @kind, @at, IIF(@kind = 'applied', '[]', NULL))`,
+    ).run({
+      id: report.id,
+      knowledgeId: report.knowledgeId,
+      projectId: report.projectId,
+      sessionId: report.sessionId,
+      kind: report.kind,
+      at: report.at,
+    });
   }
   return other ? "corrected" : same ? "repeated" : "recorded";
+}
+
+/** The Knowledge whose answers a Session's state is part of: what it reported, and the active ones it is the source of. */
+export function knowledgeOfSession(db: DatabaseSync, sessionId: string): string[] {
+  const own = prepared(
+    db,
+    `SELECT k.id FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`,
+  ).all(sessionId) as Array<{ id: string }>;
+  return [...new Set([...reportedKnowledgeIds(db, [sessionId]), ...own.map(({ id }) => id)])];
 }
 
 /** The Knowledge the listed Sessions have reported. */

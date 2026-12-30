@@ -867,7 +867,7 @@ describe("WorkIntelligenceStore", () => {
     ]);
     expect(report.periodSummary).toContain("完成 1 個 Session");
     expect(report.completedWork.map((session) => session.id)).toEqual([tracked.session.id]);
-    expect(report.decisions).toEqual([
+    expect(report.notes).toEqual([
       expect.objectContaining({
         sessionId: tracked.session.id,
         summary: "Keep the report source linked to this session.",

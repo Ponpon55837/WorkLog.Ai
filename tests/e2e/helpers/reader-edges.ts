@@ -20,11 +20,24 @@ async function textGutter(area: Locator, text: Locator): Promise<number> {
 /** Both edges of one reading area, within a pixel of the agreed screens. */
 export async function expectReaderEdges(
   page: Page,
-  { area, text, width }: { area: Locator; text: Locator; width: keyof typeof READER_GUTTER },
+  {
+    area,
+    text,
+    width,
+    measure,
+  }: {
+    area: Locator;
+    text: Locator;
+    width: keyof typeof READER_GUTTER;
+    /** For a page without a side column: its text is this wide and centred, once there is room beyond the gutter. */
+    measure?: number;
+  },
 ): Promise<void> {
   await expect(text).toBeVisible();
+  const gutter = async () =>
+    measure ? Math.max(READER_GUTTER[width], ((await area.boundingBox())!.width - measure) / 2) : READER_GUTTER[width];
   await expect
-    .poll(async () => Math.abs((await textGutter(area, text)) - READER_GUTTER[width]), { message: `text ${width}` })
+    .poll(async () => Math.abs((await textGutter(area, text)) - (await gutter())), { message: `text ${width}` })
     .toBeLessThanOrEqual(1);
   await expect
     .poll(async () => Math.abs((await toolsInset(page)) - TOOLS_INSET), { message: `tools ${width}` })

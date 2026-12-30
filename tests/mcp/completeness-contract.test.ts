@@ -99,6 +99,7 @@ describe("MCP completeness contract", () => {
     const reads: Record<string, Record<string, unknown>> = {
       work_get_session: { sessionId },
       work_list_sessions: { projectRoot: root },
+      work_list_decisions: { projectRoot: root },
       work_list_outstanding_items: { projectRoot: root },
       work_recall: { projectRoot: root, q: "heater" },
       work_search: { q: "heater" },

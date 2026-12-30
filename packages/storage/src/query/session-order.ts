@@ -3,6 +3,7 @@ import { throughIndex, type NamedReadIndex } from "../database-schema.js";
 import { prepared, rowsOf } from "../prepared-statements.js";
 import { keyBoundsSql, type KeyRange } from "./keyset.js";
 import { SESSIONS_BY_COMPLETED } from "./keyset-specs.js";
+import { OPEN_ITEMS_KEY_SQL } from "./open-items.js";
 import { leadingProjects } from "./single-candidate.js";
 
 /** What names the rows of a Sessions list by equality: the leading columns of an index, never a test on a row. */
@@ -12,6 +13,8 @@ export interface SessionKeys {
   readonly voided: "exclude" | "only" | "include";
   /** The stored spellings of one Agent client. */
   readonly agentClients?: readonly string[];
+  /** Only those with an open next step: `open_sessions` holds them, live ones only, and does not know the Agent. */
+  readonly openItems?: "only";
 }
 
 export interface SessionOrderRequest {
@@ -36,6 +39,11 @@ interface Partition {
 }
 
 function partitionOf(keys: SessionKeys): Partition {
+  if (keys.openItems)
+    return {
+      index: "idx_open_sessions_order",
+      seek: (project) => `${OPEN_ITEMS_KEY_SQL("s")} AND s.project_id = ${project}`,
+    };
   if (keys.agentClients) {
     const lives = keys.voided === "include" ? [1, 0] : [keys.voided === "exclude" ? 1 : 0];
     return {

@@ -390,6 +390,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Workbench
+    side-column
     ref="boxRef"
     data-testid="outstanding-items-box"
     :reading="!wide && opened && Boolean(reading)"

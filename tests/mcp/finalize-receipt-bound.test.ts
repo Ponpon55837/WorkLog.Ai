@@ -145,6 +145,7 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       total: 500,
     },
     timestampWarnings: Array(5).fill(WIDE),
+    timestampWarningCodes: Array(5).fill("started_after_completed"),
     knowledgePagesAcknowledged: Array(50).fill(WIDE),
     knowledgePageMaintenanceHint: WIDE,
     resolvedOutstandingItemIds: Array(200).fill(WIDE),
@@ -195,7 +196,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1665,
+          "finalized": 1692,
           "idempotency_conflict": 464,
           "private_selection_rejected": 365,
           "rejected": 261,
@@ -207,6 +208,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
           "related": 208,
+          "timestampWarnings": 34,
           "unreportedKnowledge": 73,
           "unresolved": 301,
         },
@@ -253,6 +255,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(total(text.knowledgeToReview)).toBe(50);
     expect(total(text.unreportedKnowledge)).toBe(500);
     expect(total(text.nextStepsFlags)).toBe(50);
+    expect(total(text.timestampWarnings)).toBe(5);
     expect(measured.max).toBeGreaterThan(FINALIZE_RECEIPT_BOUNDS.fixed.finalized - 200);
   });
 
@@ -271,6 +274,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       baselineChangedFiles: undefined,
       nextStepsRewrite: undefined,
       timestampWarnings: undefined,
+      timestampWarningCodes: undefined,
     });
     const { text, measured } = holds(
       "finalized, ordinary record, every list full",
@@ -309,6 +313,31 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     });
     expect((text.related as { items: unknown[] }).items).toHaveLength(3);
     expect(JSON.stringify(text)).not.toContain("\\u0001");
+  });
+
+  it("(2) lists the time warnings by code: all while they fit, exactly to the limit, then the rest counted", () => {
+    const warned = (length: number) => {
+      const codes = Array.from({ length }, (_, index) => (index % 2 ? "long_segment" : "completed_long_ago"));
+      const { text } = holds(
+        `finalized, ${length} time warnings`,
+        toFinalizeReceipt({}, {
+          outcome: "finalized",
+          duplicate: false,
+          session: session({ verification: { status: "passed" }, voided: undefined }),
+          timestampWarnings: codes.map(() => WIDE),
+          timestampWarningCodes: codes,
+        } as unknown as Result),
+      );
+      const { items = [], omitted = 0 } = text.timestampWarnings as { items?: unknown[]; omitted?: number };
+      expect(items).toEqual(codes.slice(0, items.length).map((code) => ({ code })));
+      expect(items.length + omitted).toBe(length);
+      return omitted;
+    };
+    const omitted = Array.from({ length: 80 }, (_, index) => warned(index + 1));
+    const fits = omitted.indexOf(1);
+    expect(fits).toBeGreaterThan(4);
+    expect(omitted.slice(0, fits)).toEqual(Array(fits).fill(0));
+    expect(omitted.slice(fits)).toEqual(Array.from({ length: 80 - fits }, (_, index) => index + 1));
   });
 
   it("(2) values that fit nowhere are left out and said so, never cut", () => {

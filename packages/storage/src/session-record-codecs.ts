@@ -12,7 +12,6 @@ import type {
   KnowledgeKind,
   KnowledgeRecord,
   KnowledgeConventionWithdrawal,
-  KnowledgeReview,
   KnowledgeStatus,
   RawSnapshotRecord,
   SessionDiagramKind,
@@ -44,7 +43,12 @@ import {
 } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
-import { KNOWLEDGE_ANSWERS_SQL, lastConfirmationOf, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
+import {
+  KNOWLEDGE_ANSWERS_SQL,
+  knowledgeDoubtOf,
+  lastConfirmationOf,
+  type KnowledgeAnswerRow,
+} from "./knowledge-feedback.js";
 
 const MAX_OBSERVED_SEGMENT_MS = LONG_SEGMENT_WARNING_DAYS * 24 * 3_600_000;
 
@@ -850,7 +854,6 @@ export function requireVoidReason(voided: boolean, reason: string | undefined): 
 
 export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
   const confirmed = lastConfirmationOf(row);
-  const review = parseStoredObject<KnowledgeReview>(row.review_json);
   const conventionWithdrawal = parseStoredObject<KnowledgeConventionWithdrawal>(row.convention_withdrawal_json);
   return {
     id: row.id,
@@ -870,7 +873,7 @@ export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
     ...(confirmed.at ? { lastConfirmedAt: confirmed.at } : {}),
     ...(confirmed.sessionId ? { lastConfirmedSessionId: confirmed.sessionId } : {}),
     ...(row.supersedes_id ? { supersedesId: row.supersedes_id } : {}),
-    ...(review ? { review } : {}),
+    ...knowledgeDoubtOf(row),
     ...(row.convention_confirmed_at ? { conventionConfirmedAt: row.convention_confirmed_at } : {}),
     ...(conventionWithdrawal ? { conventionWithdrawal } : {}),
   };

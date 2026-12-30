@@ -135,16 +135,21 @@ export function useRowWindow<T>(options: RowWindowOptions<T>) {
     scrollTop.value = place.top + shift.value;
   }
 
+  /** Whether the element was scrolled since it was last read; not so for a position written here. */
+  function takeScroll(): boolean {
+    const before = scrollTop.value;
+    readScrollTop();
+    return scrollTop.value !== before;
+  }
+
   function endScroll(): void {
-    scrollEnd = undefined;
+    // A new scroll whose event has not come yet would be undone by writing the position.
+    scrollEnd = takeScroll() ? setTimeout(endScroll, SCROLL_END_MS) : undefined;
     updateShift();
   }
 
   function handleScroll(): void {
-    const before = scrollTop.value;
-    readScrollTop();
-    // The event of a position written here, not of a scroll.
-    if (scrollTop.value === before) return;
+    if (!takeScroll()) return;
     clearTimeout(scrollEnd);
     scrollEnd = setTimeout(endScroll, SCROLL_END_MS);
     updateShift();

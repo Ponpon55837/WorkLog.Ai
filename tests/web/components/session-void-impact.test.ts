@@ -13,6 +13,7 @@ const empty: Impact = {
   sessionId: "s1",
   pages: { items: [], total: 0 },
   reports: { items: [], count: 0 },
+  knowledge: { items: [], total: 0 },
 };
 
 const cited: Impact = {
@@ -67,5 +68,19 @@ describe("what cites the Session about to be voided", () => {
     expect(html).toContain('href="/knowledge/pages?knowledgePage=p1"');
     expect(html).toContain('href="/reports/overview?period=week&amp;date=2031-03-10&amp;report=r1"');
     expect(html).toContain("Layout");
+    expect(html).not.toContain(t("session.voidImpactKnowledge", { count: 0 }));
+  });
+
+  it("names the Knowledge that came from it, and says when the list is cut", async () => {
+    const knowledge = { items: [{ id: "k1", title: "Fictional rule" }], total: 1 };
+    const html = await render({ impact: { ...empty, knowledge }, failed: false });
+
+    expect(html).toContain(t("session.voidImpactKnowledge", { count: 1 }));
+    expect(html).toContain('href="/knowledge/list?knowledge=k1"');
+    expect(html).not.toContain(t("session.voidImpactSummary", { pages: 0, reports: 0 }));
+    expect(html).not.toContain(t("session.voidImpactTruncated"));
+    expect(await render({ impact: { ...empty, knowledge: { ...knowledge, total: 51 } }, failed: false })).toContain(
+      t("session.voidImpactTruncated"),
+    );
   });
 });

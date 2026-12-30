@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import {
   type ProjectDataRow,
 } from "../../packages/core/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
+import { IN_DOUBT_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
@@ -103,6 +105,37 @@ describe.each(RELEASES)("%s, written and exported by its release", (name) => {
       const other = emptyStore();
       importThrough(path, other, stored);
       expect(other.exportProjectData(everyProject(other)).tables).toEqual(stored.tables);
+    },
+  );
+
+  it.runIf(name === "release-1.7.36.json").each(IMPORT_PATHS)(
+    "keeps what its uses settled: they say nothing of what they saw, and nothing is added to them (%s)",
+    (path) => {
+      const used = structuredClone(file);
+      const against = used.tables.knowledge_feedback.find((row) => row.kind === "contradicted")!;
+      const at = (id: unknown) => String(used.tables.sessions.find((row) => row.id === id)!.completed_at);
+      const sameTime = used.tables.sessions.find((row) => row.id !== against.session_id)!;
+      sameTime.completed_at = at(against.session_id);
+      used.tables.knowledge_feedback.push({
+        ...against,
+        id: "00000000-0000-4000-8000-000000000001",
+        session_id: sameTime.id!,
+        kind: "applied",
+      });
+      used.tables.knowledge.find((row) => row.id === against.knowledge_id)!.review_json = null;
+      const doubts = [file, used].map((each) => {
+        const store = emptyStore();
+        importThrough(path, store, each);
+        const stored = store.exportProjectData(everyProject(store)).tables;
+        expect(stored.knowledge_feedback.map((row) => row.seen_json ?? null)).toEqual(
+          each.tables.knowledge_feedback.map(() => null),
+        );
+        const { db } = store as unknown as { db: DatabaseSync };
+        return db
+          .prepare(`SELECT ${IN_DOUBT_SQL("k")} AS doubt FROM knowledge k WHERE k.id = ?`)
+          .get(against.knowledge_id!);
+      });
+      expect(doubts).toEqual([{ doubt: 1 }, { doubt: 0 }]);
     },
   );
 

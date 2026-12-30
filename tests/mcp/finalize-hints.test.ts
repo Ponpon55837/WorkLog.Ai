@@ -159,8 +159,8 @@ describe("finalize warnings through MCP", () => {
       "work_finalize_session",
       finalizeArgs(root, "hints-backfill", { completedAt: new Date(Date.now() - 72 * 3_600_000).toISOString() }),
     );
-    expect(backfill.counts.timestampWarnings).toBe(1);
-    expect(backfill).not.toHaveProperty("timestampWarnings");
+    expect(backfill.timestampWarnings).toEqual({ items: [{ code: "completed_long_ago" }] });
+    expect(backfill).not.toHaveProperty("counts");
   });
 
   it("passes reasons through work_resolve_outstanding_items", async () => {

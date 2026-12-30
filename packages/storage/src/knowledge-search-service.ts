@@ -53,8 +53,52 @@ function toRelaxedMatch(record: KnowledgeRecord, hit: KnowledgeRankHit): Relaxed
     excerpt: excerptAround(body, hit.matchedTerms, RELAXED_EXCERPT_CHARS),
     ...(body.length > RELAXED_EXCERPT_CHARS ? { excerptTruncated: true as const } : {}),
     ...staleFlags(record),
-    ...(record.review ? { needsReview: true as const } : {}),
   };
+}
+
+/** What to do next when no record holds every word: read the relaxed matches, ask another status, or rephrase. */
+function noStrictMatchHint({
+  status,
+  ranking,
+  relaxed,
+  otherStatusMatches,
+  otherStatusFullMatches,
+  cutTo,
+}: {
+  status: KnowledgeStatus;
+  ranking: KnowledgeRanking;
+  relaxed: boolean;
+  otherStatusMatches: Partial<Record<KnowledgeStatus, number>>;
+  otherStatusFullMatches: Partial<Record<KnowledgeStatus, number>>;
+  /** The words used, when the query had more. */
+  cutTo?: { words: number; query: string };
+}): string {
+  const otherStatuses = Object.keys(otherStatusMatches) as KnowledgeStatus[];
+  const noWordFound = ranking.termHits.length > 0 && ranking.termHits.every((entry) => entry.count === 0);
+  return [
+    isIndexUnreadable(ranking.completeness)
+      ? "No Knowledge contains every word. The search index cannot be read yet (see completeness), so no relaxed matches were looked for; try again later."
+      : relaxed
+        ? "No Knowledge contains every word; relaxedMatches are digests sharing only their matchedTerms. Read one in full with work_get_knowledge_history (view current) before relying on it."
+        : Object.keys(otherStatusFullMatches).length > 0
+          ? `No ${status} Knowledge matched.`
+          : noWordFound
+            ? `No ${status} Knowledge in this scope contains any of these words (see termHits); rephrase or try work_recall.`
+            : "Nothing matched; rephrase or try work_recall.",
+    ...otherStatuses.map((other) =>
+      otherStatusFullMatches[other]
+        ? `${otherStatusFullMatches[other]} ${other} contain every word; pass status "${other}" to read them.`
+        : `${otherStatusMatches[other]} ${other} share only some words (leads, not an answer); pass status "${other}" for their relaxedMatches.`,
+    ),
+    ...(cutTo
+      ? [
+          `The query was cut to its first ${cutTo.words} words (or word length); counts and any re-query use only: ${cutTo.query}`,
+        ]
+      : []),
+    ...(ranking.queryTruncated
+      ? ["The relaxed search cut the query's extra terms or paths; matchedTerms are partial."]
+      : []),
+  ].join(" ");
 }
 
 export class KnowledgeSearchService {
@@ -100,6 +144,7 @@ export class KnowledgeSearchService {
         ...strictFrame,
         items: strict.items,
         completeness: strict.completeness,
+        ...(strict.total === undefined ? {} : { total: strict.total }),
         ...(strict.warnings ? { warnings: strict.warnings } : {}),
       };
     }
@@ -139,32 +184,14 @@ export class KnowledgeSearchService {
           ]
         : []),
     ];
-    const otherStatuses = Object.keys(otherStatusMatches) as KnowledgeStatus[];
-    const noWordFound = ranking.termHits.length > 0 && ranking.termHits.every((entry) => entry.count === 0);
-    const hints = [
-      isIndexUnreadable(ranking.completeness)
-        ? "No Knowledge contains every word. The search index cannot be read yet (see completeness), so no relaxed matches were looked for; try again later."
-        : relaxedMatches.length > 0
-          ? "No Knowledge contains every word; relaxedMatches are digests sharing only their matchedTerms. Read one in full with work_get_knowledge_history (view current) before relying on it."
-          : Object.keys(otherStatusFullMatches).length > 0
-            ? `No ${status} Knowledge matched.`
-            : noWordFound
-              ? `No ${status} Knowledge in this scope contains any of these words (see termHits); rephrase or try work_recall.`
-              : "Nothing matched; rephrase or try work_recall.",
-      ...otherStatuses.map((other) =>
-        otherStatusFullMatches[other]
-          ? `${otherStatusFullMatches[other]} ${other} contain every word; pass status "${other}" to read them.`
-          : `${otherStatusMatches[other]} ${other} share only some words (leads, not an answer); pass status "${other}" for their relaxedMatches.`,
-      ),
-      ...(effectiveQuery !== undefined
-        ? [
-            `The query was cut to its first ${effective.terms.length} words (or word length); counts and any re-query use only: ${effectiveQuery}`,
-          ]
-        : []),
-      ...(ranking.queryTruncated
-        ? ["The relaxed search cut the query's extra terms or paths; matchedTerms are partial."]
-        : []),
-    ];
+    const hint = noStrictMatchHint({
+      status,
+      ranking,
+      relaxed: relaxedMatches.length > 0,
+      otherStatusMatches,
+      otherStatusFullMatches,
+      ...(effectiveQuery !== undefined ? { cutTo: { words: effective.terms.length, query: effectiveQuery } } : {}),
+    });
     // The list is empty and complete; the completeness speaks for the relaxed search's scans.
     return {
       outcome: strict.outcome,
@@ -173,15 +200,16 @@ export class KnowledgeSearchService {
       match: relaxedMatches.length > 0 ? "relaxed" : "none",
       items: strict.items,
       ...(relaxedMatches.length > 0 ? { relaxedMatches } : {}),
-      ...(otherStatuses.length > 0 ? { otherStatusMatches } : {}),
+      ...(Object.keys(otherStatusMatches).length > 0 ? { otherStatusMatches } : {}),
       ...(Object.keys(otherStatusFullMatches).length > 0 ? { otherStatusFullMatches } : {}),
       ...(ranking.termHits.length > 0 ? { termHits: ranking.termHits } : {}),
       ...(ranking.termHitsTruncated ? { termHitsTruncated: true as const } : {}),
       ...(effectiveQuery !== undefined ? { effectiveQuery } : {}),
       ...(ranking.queryTruncated ? { queryTruncated: true as const } : {}),
       completeness: combineCompleteness(ranking.completeness, scans),
+      ...(strict.total === undefined ? {} : { total: strict.total }),
       ...(warnings.length > 0 ? { warnings } : {}),
-      hint: hints.join(" "),
+      hint,
     };
   }
 

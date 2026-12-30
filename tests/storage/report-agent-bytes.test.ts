@@ -87,27 +87,27 @@ describe("an Agent's report answers", () => {
   it.each([
     [
       0,
-      "2f6c03f171ee4d1646e955d41d807f2cea528bc6492ad25406897d946f29aeef",
-      "27bf4f76186434526fa77bc2b05b6dd6a82228c6f60147122e6099dec9ded6b1",
-      "d4c81474a328111a9c5d9fc84794025169e7c78e6ab6fa60655136146f618667",
+      "08db650803d8d95147103fee4ab7339710ba71a0a53622cabe29cd4148cc1db5",
+      "8c7089c8b32d70f040b4b7ad156ed7311e0049321debf3fd309ca4393331f9a6",
+      "77ed4fd6d32c0cffa86e89962c00b4bde5a5ac785d936f42d7b197853693209f",
     ],
     [
       200,
-      "cbfbd5abf2858995652b0362723f8b146352254d6b1f3132dad3aa1bd4941f24",
-      "472fabf1fda50f8ec628dce4cafefaf334d5e3a3b21502fdd70ebb57307169ac",
-      "d3c9d82aceb0535d65c823344ea1609ad903871a0ac435ee6c0ce19f2122784e",
+      "5586b4d7e50db8356c949290fd9ae0bc6ee4328520028663777587ee7f61dbc9",
+      "c5b0a307a47e54eb34c926c9ebbe67730e5949fb725f13e36d4c266cbcc44160",
+      "74b18bfca43cbf3abfbe9a1057c07ca09f060c8f67e2f41585967ba529f92353",
     ],
     [
       201,
-      "2c8bbe4b0fa702dfea384a4d70178ca02c9e0482c66c740ded00aa1ed33afc1f",
-      "f391212ba3472391eb9c429be35c69ea52ef11091512a806edead33b4ddd6cdc",
-      "345f9d2e3c1ec9686035ef755f907b679f62152d16b3bd498be38889c2e71ccf",
+      "02585d37c88b8dbc1b221dbed690449ae925507216bb5242dc77054f1291d769",
+      "947069adbab8113eed81e2615846d5a73b5b816dfad6e0b8de263ba70456a562",
+      "3d0c91cf490430cde8fc6bccd5968dfbb26172071ac0796af97ba133b217554c",
     ],
     [
       450,
-      "dc581066b79f1e1046d891b7e1e64d9668f109df8d7fa5fe4e8d1858caaaef30",
-      "facf20ccd202c39f8fe63f630f68156941b8dedef86de5555b42bd3bb9877ac0",
-      "b113afac9854078d702b408d498e1bda314773c6ea6aa73c2447db49125e9fd1",
+      "a493fba3a93316a9b2a0bdd2d8f4ce54a08be851c3c8d605e73a71ee8abdfea8",
+      "0ca430489018d0bd9ae2ac7cd663dd2b9f2aa4efb56f0eabd3cdadf504f198dc",
+      "83a40e9b7c682f1936ea54202dd5ec059a7d66c7e28bc2b26e55e36c78061043",
     ],
   ])("are the bytes recorded for %i Sessions", (total, paged, full, context) => {
     const f = fixture();
@@ -124,25 +124,25 @@ describe("an Agent's report answers", () => {
     const seed = seedPeriod(f, 200);
     noteOnTheOldest(f);
     expect(digest([agentPages(f), synthesisContext(f)], seed)).toBe(
-      "c081f73ef8bb297a8343fbd5a46a7da7d940be5fb4e54f6d49a77f71bb954f18",
+      "b26afbb4585e3a720d05a598f7ad0633b6afec92f7631352aaadb7b3203306ce",
     );
   });
 
-  it.each([200, 201, 450])("name the newest decisions of all %i Sessions, as the page and the export do", (total) => {
+  it.each([200, 201, 450])("name the newest notes of all %i Sessions, as the page and the export do", (total) => {
     const f = fixture();
     seedPeriod(f, total);
     noteOnTheOldest(f);
     const page = f.store.getReportPage(JANUARY);
     if (page.outcome !== "report") throw new Error(page.outcome);
-    expect(page.decisions[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
+    expect(page.notes[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
     const file = f.store.exportReport({ ...JANUARY, format: "json" });
     if (!("content" in file)) throw new Error(file.outcome);
     const exported = JSON.parse(file.content) as WorkReport;
     const [report] = agentPages(f);
-    const { decisions } = page;
-    expect(report).toMatchObject({ decisions });
-    expect(synthesisContext(f)).toMatchObject({ report: { decisions } });
-    expect(exported.decisions).toEqual(decisions);
+    const { notes } = page;
+    expect(report).toMatchObject({ notes });
+    expect(synthesisContext(f)).toMatchObject({ report: { notes } });
+    expect(exported.notes).toEqual(notes);
   });
 
   it.each([20, 21, 45])("say how many of %i Sessions each spanning list has when it is cut", (beside) => {

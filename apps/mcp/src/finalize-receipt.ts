@@ -8,6 +8,7 @@ import {
   type FinalizeReferenceReason,
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
+  type FinalizeTimeWarningCode,
   type PrivateSelectionRejectedResult,
   type SessionLinkDirection,
   type SessionLinkRelation,
@@ -100,7 +101,6 @@ const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_step
 const COUNT_MEANINGS = {
   redacted: "values masked",
   notNeeded: "pending items closed as not_needed",
-  timestampWarnings: "times not applied or unusual: see work_get_session",
   changeStatusMissing: "changed files without a status",
   serverObservedChanges: "statuses the server added from Git",
   baselineExcluded: "baseline paths left out",
@@ -110,6 +110,14 @@ const COUNT_MEANINGS = {
 } as const;
 type CountKey = keyof typeof COUNT_MEANINGS;
 const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
+
+/** What each code of `timestampWarnings` says of the time, for the same table. */
+const TIME_WARNINGS = {
+  completed_long_ago: "kept",
+  started_after_completed: "not applied",
+  long_segment: "kept",
+} as const satisfies Record<FinalizeTimeWarningCode, string>;
+const TIME_WARNING_CODES = Object.keys(TIME_WARNINGS) as FinalizeTimeWarningCode[];
 
 /** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
 export const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
@@ -291,6 +299,7 @@ const FINALIZED = {
   server: SERVER,
   // Lists: the skeleton of each is part of the fixed bound, the items are not.
   unresolved: LIST,
+  timestampWarnings: LIST,
   nextStepsFlags: LIST,
   continued: LIST,
   related: LIST,
@@ -361,6 +370,7 @@ const ITEMS = {
     // of not_saved, the one to send; of linked_otherwise, the one stored
     relation: oneOf(...everyCode<SessionLinkDirection>({ continues: true, continued_by: true, related: true })),
   },
+  timestampWarnings: { code: oneOf(...TIME_WARNING_CODES) },
   nextStepsFlags: { index: COUNT, category: oneOf(...NEXT_STEP_CATEGORIES) },
   continued: { id: ID, sourceSessionId: ID, possiblyDone: TRUE, possibleDuplicateOf: COUNT },
   related: { id: ID, sourceSessionId: ID, possiblyDone: TRUE, possibleDuplicateOf: COUNT },
@@ -403,6 +413,8 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...NEXT_CODES.map((code) => `- ${code}: ${NEXT_ACTIONS[code]}`),
   "`counts`:",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
+  "`timestampWarnings` (fix as started_at_missing):",
+  ...actionLines(TIME_WARNINGS),
   `\`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
@@ -541,6 +553,31 @@ function unresolvedEntries(
   return { candidates, uncounted: Math.max(0, total - candidates.length) };
 }
 
+/** What the Agent still has to do for the record it sent, in the order it is told. */
+function nextCodes(input: FinalizeReceiptRequest, result: FinalizedResult): NextCode[] {
+  const { session } = result;
+  const next: NextCode[] = [];
+  // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
+  // to in progress is answered as it stands.
+  if (
+    session.verification?.status === "in_progress" &&
+    !input.completedAt &&
+    input.verification?.status === "in_progress"
+  ) {
+    next.push("complete_start_record");
+  }
+  if (!session.startedAt && !input.completedAt) next.push("started_at_missing");
+  if (result.verificationFollowUp) next.push("verification_missing");
+  if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
+  if (result.changedFileChangesFollowUp) next.push("change_status_missing");
+  if (result.workSummaryFollowUp) next.push("summary_sections_missing");
+  if (result.verificationGapsHint) {
+    next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");
+  }
+  if (result.knowledgePageMaintenanceHint) next.push("knowledge_page_maintenance");
+  return next;
+}
+
 function finalizedReceipt(
   input: FinalizeReceiptRequest,
   result: FinalizedResult,
@@ -589,27 +626,12 @@ function finalizedReceipt(
   }
   receipt.put("session.voidedAt", instant(session.voided?.at));
 
-  const next: NextCode[] = [];
-  // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
-  // to in progress is answered as it stands.
-  if (inProgress && !input.completedAt && input.verification?.status === "in_progress") {
-    next.push("complete_start_record");
-  }
-  if (!session.startedAt && !input.completedAt) next.push("started_at_missing");
-  if (result.verificationFollowUp) next.push("verification_missing");
-  if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
-  if (result.changedFileChangesFollowUp) next.push("change_status_missing");
-  if (result.workSummaryFollowUp) next.push("summary_sections_missing");
-  if (result.verificationGapsHint) {
-    next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");
-  }
-  if (result.knowledgePageMaintenanceHint) next.push("knowledge_page_maintenance");
+  const next = nextCodes(input, result);
   if (next.length > 0) receipt.put("next", next);
 
   const counts: Record<CountKey, unknown> = {
     redacted: result.redactions?.total,
     notNeeded: result.nextStepsRewrite?.notNeededIds.length,
-    timestampWarnings: result.timestampWarnings?.length,
     changeStatusMissing: result.changedFileChangesFollowUp?.missingCount,
     serverObservedChanges: result.changedFileChangesSource?.serverObservedGit,
     baselineExcluded: result.baselineChangedFiles?.excluded,
@@ -629,6 +651,7 @@ function finalizedReceipt(
   const fixed = JSON.stringify(receipt.value).length;
   fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - fixed, [
     { key: "unresolved", ...unresolvedEntries(input, result) },
+    { key: "timestampWarnings", candidates: (result.timestampWarningCodes ?? []).map((code) => ({ code })) },
     {
       key: "nextStepsFlags",
       candidates: (result.nextStepsWarnings?.items ?? []).map((item) => ({

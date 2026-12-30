@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { combineCompleteness, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import { combineCompleteness, contradictionsShown, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
 import { advancedAtSql } from "./version-rank.js";
@@ -81,11 +81,14 @@ import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
   insertPersonsReport,
+  KNOWLEDGE_DOUBT_SQL,
+  knowledgeDoubtOf,
   markedInDoubtIds,
   parseReportTotals,
   personsReportTime,
   recordSessionReport,
   REPORT_TOTALS_SQL,
+  type KnowledgeDoubtRow,
   type ReportTotals,
 } from "./knowledge-feedback.js";
 import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -165,6 +168,9 @@ const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("i
 
 export const CONVENTION_WITHDRAWN_WARNING =
   "This Knowledge was a user-confirmed project convention and this change withdrew it. Tell the user; they can confirm it again in the Web UI.";
+
+const CONTRADICTIONS_NOT_NAMED_WARNING =
+  "This confirmation settled every report against the Knowledge, because the call did not say which ones were read.";
 
 /**
  * `later(id)`: the transitive successors of `@knowledgeId` in `@projectId`, nearest first. `UNION` walks each row
@@ -453,6 +459,28 @@ function countsOf({ sessions, direct }: LaterCount): LaterCounts {
   };
 }
 
+/**
+ * The contradictions of `current` the caller's reader was shown, undefined when the caller does not say. A verdict's
+ * `seen` was `compared` with the record as it stands, so its reader was shown what stands now.
+ */
+function shownToReader(
+  current: KnowledgeRecord,
+  input: UpdateKnowledgeInput,
+  compared: boolean,
+): readonly string[] | undefined {
+  return compared ? contradictionsShown(current.review) : input.seenContradictions;
+}
+
+/** A confirmation that settled contradictions without saying which were read says so. */
+function unnamedContradictions(
+  current: KnowledgeRecord,
+  input: UpdateKnowledgeInput,
+  shown: readonly string[] | undefined,
+): Array<CodedWarning<KnowledgeWarningCode>> {
+  if (!input.confirm || shown || contradictionsShown(current.review).length === 0) return [];
+  return [["contradictions_not_named", CONTRADICTIONS_NOT_NAMED_WARNING]];
+}
+
 interface KnowledgeAuditInput {
   /** The Agent verdict behind the change (`agent-verdicts.ts`); a new ID otherwise. */
   id?: string;
@@ -463,14 +491,26 @@ interface KnowledgeAuditInput {
   occurredAt: string;
 }
 
+/** A record as an audit row keeps it: without what each read works out from its source and its other reports. */
+function storedSnapshot(knowledge: KnowledgeRecord): KnowledgeRecord {
+  const stored = { ...knowledge };
+  delete stored.sourceState;
+  if (stored.review?.reason === "source_voided") delete stored.review;
+  if (stored.review?.sessionIds) {
+    stored.review = { ...stored.review };
+    delete stored.review.sessionIds;
+  }
+  return stored;
+}
+
 function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
   const audit: KnowledgeAuditRecord = {
     id: input.id ?? randomUUID(),
     knowledgeId: input.knowledge.id,
     projectId: input.knowledge.projectId,
     action: input.action,
-    ...(input.before ? { before: input.before } : {}),
-    after: input.knowledge,
+    ...(input.before ? { before: storedSnapshot(input.before) } : {}),
+    after: storedSnapshot(input.knowledge),
     changedFields: [...new Set(input.changedFields)],
     occurredAt: input.occurredAt,
   };
@@ -702,7 +742,7 @@ export class KnowledgeService {
         action: "updated",
         changedFields: [
           ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
-          ...(isDeepStrictEqual(before.review, after.review) ? [] : ["review"]),
+          ...(isDeepStrictEqual(storedSnapshot(before).review, storedSnapshot(after).review) ? [] : ["review"]),
           ...(conventionWithdrawn ? ["convention"] : []),
         ],
         occurredAt: completedAt,
@@ -828,6 +868,19 @@ export class KnowledgeService {
     return { ...knowledge, ...(evidence ? { evidence } : {}), ...(forkedWith ? { forkedWith } : {}) };
   }
 
+  /** With its doubt as the database has it now, for a record the write itself put together. */
+  private withDoubt(knowledge: KnowledgeRecord): KnowledgeRecord {
+    const row = prepared(
+      this.db,
+      `SELECT ${KNOWLEDGE_DOUBT_SQL("k")} FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ?`,
+    ).get(knowledge.id) as KnowledgeDoubtRow;
+    const { review, sourceState } = knowledgeDoubtOf(row);
+    const next = { ...knowledge, review, sourceState };
+    if (!review) delete next.review;
+    if (!sourceState) delete next.sourceState;
+    return next;
+  }
+
   /** A record opened by itself. */
   private withKnowledgeTrust(knowledge: KnowledgeRecord, totals?: ReportTotals): TrustedKnowledge {
     const { completeness, ...signals } = this.stalenessOfOne(knowledge);
@@ -843,7 +896,7 @@ export class KnowledgeService {
    * not tell.
    */
   public trustedOnceCommitted<Answer extends TrustedKnowledge>(answer: Answer): Answer {
-    answer.knowledge = this.withStanding(answer.knowledge);
+    answer.knowledge = this.withStanding(this.withDoubt(answer.knowledge));
     runAfterImmediateTransaction(this.db, () => {
       const scans: PendingCompleteness[] = [];
       try {
@@ -1158,13 +1211,9 @@ export class KnowledgeService {
   }
 
   /** The person's own confirmation of the text they saved, with what the record says of itself after it. */
-  private confirmEdited(next: KnowledgeRecord, auditId: string, updatedAt: string): void {
-    insertPersonsReport(this.db, {
-      id: auditId,
-      knowledgeId: next.id,
-      projectId: next.projectId,
-      at: personsReportTime(this.db, next.id, updatedAt),
-    });
+  private confirmEdited(next: KnowledgeRecord, auditId: string, updatedAt: string, shown?: readonly string[]): void {
+    const at = personsReportTime(this.db, next.id, updatedAt);
+    insertPersonsReport(this.db, { id: auditId, knowledgeId: next.id, projectId: next.projectId, at }, shown);
     const confirmed = toKnowledge(knowledgeRowById(this.db, next.id)!);
     delete next.lastConfirmedSessionId;
     delete next.review;
@@ -1200,13 +1249,15 @@ export class KnowledgeService {
       next: KnowledgeRecord;
       changedFields: string[];
       updatedAt: string;
+      /** The contradictions the reader was shown, when the caller says. */
+      shown: readonly string[] | undefined;
     },
   ): void {
     const { current, before, next, changedFields, updatedAt } = edit;
     const id = judged.verdictId ?? randomUUID();
     const confirmed: string[] = [];
     if (input.confirm) {
-      this.confirmEdited(next, id, updatedAt);
+      this.confirmEdited(next, id, updatedAt, edit.shown);
       confirmed.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
     }
     this.insertKnowledgeAudit({
@@ -1274,16 +1325,21 @@ export class KnowledgeService {
 
       this.storeEdited(next);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      this.auditEdited(input, judged, { current, before: cleanCurrent, next, changedFields, updatedAt });
+      const compared = actor === "agent" && (input.review !== undefined || verdictId !== undefined);
+      const shown = shownToReader(current, input, compared);
+      this.auditEdited(input, judged, { current, before: cleanCurrent, next, changedFields, updatedAt, shown });
       const predecessorConventions = this.settleReplaced(current, next, updatedAt);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
         outcome: "knowledge_updated",
         knowledge: next,
         redactions,
-        ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
-          ? codedWarnings<KnowledgeWarningCode>([["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]])
-          : {}),
+        ...codedWarnings<KnowledgeWarningCode>([
+          ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
+            ? [["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING] as const]
+            : []),
+          ...unnamedContradictions(current, input, shown),
+        ]),
       });
       if (changedFields.includes("appliesTo") && next.status === "active") {
         this.addBreadthAfterCommit(updated, project, next.appliesTo);
