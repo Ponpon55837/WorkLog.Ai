@@ -100,6 +100,7 @@ describe("a key only another computer used", () => {
             completedAt: at(2),
             inProgress: true,
             madeHere: false,
+            checkout: "unknown",
           },
         ],
       });

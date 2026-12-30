@@ -22,6 +22,7 @@ import {
   type PagePoint,
   type ReviewBasis,
 } from "../knowledge-page-progress.js";
+import { NEWEST_REQUEST_SQL } from "../knowledge-page-requests.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
@@ -196,7 +197,8 @@ function needsSourceCheck(page: PageFacts, sections: Sections, present: Readonly
 function derivePage(db: DatabaseSync, id: string): Derived {
   const page = db
     .prepare(
-      `SELECT k.id, k.project_id, ${PROJECT_COLUMN_SQL("k", "walk_seq")} AS project, k.sections_json, k.version, k.sourced_through, k.update_requested_at,
+      `SELECT k.id, k.project_id, ${PROJECT_COLUMN_SQL("k", "walk_seq")} AS project, k.sections_json, k.version, k.sourced_through,
+         ${NEWEST_REQUEST_SQL("k.id")} AS update_requested_at,
          COALESCE((SELECT v.created_at FROM knowledge_page_versions v WHERE v.page_id = k.id AND v.version = k.version),
            k.created_at) AS saved_at,
          k.covered_through_completed_at, k.covered_through_session_id, k.reviewed_through_revision, k.review_basis_json,

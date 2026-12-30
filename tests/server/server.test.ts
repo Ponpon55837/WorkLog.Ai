@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import process from "node:process";
@@ -683,6 +692,28 @@ describe("Work Intelligence REST API", () => {
       lockConnection.exec("ROLLBACK");
       lockConnection.close();
     }
+  });
+
+  it("answers with the project a folder already has when it is added again by a link", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-same-folder-test-"));
+    const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
+    const { server, baseUrl } = await startApi(store);
+    resources.push({ server, store, root });
+    const folder = join(root, "same-folder");
+    const link = join(root, "same-folder-link");
+    mkdirSync(folder);
+    symlinkSync(folder, link, "junction");
+    const add = (name: string, rootPath: string) =>
+      requestJson<{ id: string }>(baseUrl, "/api/projects", { method: "POST", body: { name, rootPath } });
+
+    const first = await add("First", folder);
+    const written = await add("Again", folder);
+    const linked = await add("Linked", link);
+
+    expect(first.status).toBe(201);
+    expect(written).toMatchObject({ status: 201, body: first.body });
+    expect(linked).toMatchObject({ status: 201, body: first.body });
+    expect(store.listProjects()).toHaveLength(1);
   });
 
   it("returns database_read_only for a write to a read-only database and keeps reads working", async () => {
@@ -1667,6 +1698,10 @@ describe("Work Intelligence REST API", () => {
         },
       ],
     });
+    expect(JSON.stringify(found.body)).not.toMatch(/more|needsReview/);
+    store.setSessionVoid({ sessionId: finalized.session.id, voided: true, reason: "Recorded twice." });
+    const marked = await requestJson(baseUrl, "/api/knowledge-pages/search?q=quorum");
+    expect(marked.body).toMatchObject({ items: [{ pageId: requested.page.id, needsReview: true }] });
     for (const query of ["", "?q=", "?q=%20%20", `?q=${"a".repeat(201)}`]) {
       expect((await requestJson(baseUrl, `/api/knowledge-pages/search${query}`)).status).toBe(400);
     }
@@ -1700,11 +1735,13 @@ describe("Work Intelligence REST API", () => {
     });
     if (finalized.outcome !== "finalized") throw new Error("Expected the API fixture Session to finalize.");
 
-    const requested = await requestJson<{ outcome: string; page: { id: string; status: string } }>(
-      baseUrl,
-      "/api/knowledge-pages/update-requests",
-      { method: "POST", body: { projectRoot: root, slug: "architecture" } },
-    );
+    const requested = await requestJson<{
+      outcome: string;
+      page: { id: string; status: string; updateRequests: Array<{ id: string }> };
+    }>(baseUrl, "/api/knowledge-pages/update-requests", {
+      method: "POST",
+      body: { projectRoot: root, slug: "architecture" },
+    });
     expect(requested.body).toMatchObject({ outcome: "knowledge_page_update_requested", page: { status: "empty" } });
     const invalid = await requestJson(baseUrl, "/api/knowledge-pages/update-requests", {
       method: "POST",
@@ -1717,6 +1754,7 @@ describe("Work Intelligence REST API", () => {
       method: "PATCH",
       body: {
         sections: [{ heading: "Layout", content: "Hand-written.", sourceSessionIds: [finalized.session.id] }],
+        seenRequestIds: requested.body.page.updateRequests.map(({ id }) => id),
       },
     });
     expect(edited.body).toMatchObject({ outcome: "knowledge_page_updated", page: { version: 1, lastAuthor: "web" } });
@@ -2215,7 +2253,7 @@ describe("Work Intelligence REST API", () => {
       completedAt: "2026-09-03T12:00:00.000Z",
     });
     const range = `projectId=${project.id}&from=2026-09-01&to=2026-09-30&timeZone=UTC`;
-    const first = await requestJson<{ completeness: { nextCursor?: string } }>(
+    const first = await requestJson<{ completeness: { nextCursor?: string }; totals: object }>(
       baseUrl,
       `/api/insights/timeline?${range}&limit=1`,
     );
@@ -2237,7 +2275,7 @@ describe("Work Intelligence REST API", () => {
       completeness: { state: "complete" },
     });
     expect(first.body).not.toHaveProperty("truncated");
-    expect(second.body).not.toHaveProperty("totals");
+    expect(second.body).toMatchObject({ totals: first.body.totals });
     const otherRange = await requestJson(
       baseUrl,
       `/api/insights/timeline?projectId=${project.id}&from=2026-09-02&to=2026-09-30&cursor=${cursor}`,

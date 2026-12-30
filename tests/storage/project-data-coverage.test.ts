@@ -61,6 +61,7 @@ const NO_FREE_TEXT: Record<string, string> = {
   session_links: "ids, relation, and source only",
   attention_preferences: "source ids, fingerprints, display intent, revision and times only; no searchable content",
   knowledge_feedback: "ids, kind, and time only",
+  knowledge_page_update_requests: "ids, time, and the id of the answer only",
   outstanding_item_events: "item/session ids, status transitions, source, and time only",
   outstanding_cleanup_requests: "ids, idempotency key, status, and times only",
   outstanding_cleanup_submissions: "ids, idempotency key, payload hash, and time only",

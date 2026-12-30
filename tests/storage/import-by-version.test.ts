@@ -13,7 +13,7 @@ import {
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { observeReads } from "../helpers/observe-reads.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
@@ -88,7 +88,7 @@ function bring(
   }: { bundle?: ProjectDataExport; strategy?: ProjectDataImportStrategy } = {},
 ) {
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
-  const result = to.store.importProjectData(importInputThrough(path, bundle, { remap, strategy }));
+  const result = importThrough(path, to.store, bundle, { remap, strategy });
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }
@@ -154,7 +154,7 @@ const covers = (one: History, other: History) => [...other].every((change) => on
 function exchange(to: Machine, from: Machine, path: ImportPath, histories: Map<Machine, Map<string, History>>) {
   const [file, here] = [saidBy(from), saidBy(to)];
   const result = bring(to, from, path);
-  const listed = Object.fromEntries(result.conflictDetails.map(({ table, category }) => [table, category]));
+  const listed = Object.fromEntries(result.asked.map(({ table, origin }) => [table, origin]));
   const expected = WHOLES.map((table) => {
     const [theirs, ours] = [histories.get(from)!.get(table)!, histories.get(to)!.get(table)!];
     const take = file[table] !== here[table] && covers(theirs, ours);
@@ -167,7 +167,7 @@ function exchange(to: Machine, from: Machine, path: ImportPath, histories: Map<M
   expect(listed).not.toHaveProperty("session_diagrams");
   const again = bring(to, from, path);
   expect(again.changed, "the same file again").toBe(false);
-  expect(again.conflictDetails).toEqual(result.conflictDetails);
+  expect([again.asked, again.conflictDetails]).toEqual([result.asked, result.conflictDetails]);
 }
 
 describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) => {
@@ -231,14 +231,14 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     const bundle = fileOf(a);
     for (const table of VERSIONED_TABLES) for (const row of bundle.tables[table]!) delete row.vv;
     const before = saidBy(b);
-    const { conflictDetails } = bring(b, a, path, { bundle });
-    expect(conflictDetails.map(({ table, category, newer }) => [table, category, newer])).toEqual([
+    const { asked } = bring(b, a, path, { bundle });
+    expect(asked.map(({ table, origin, newer }) => [table, origin, newer])).toEqual([
       ["sessions", "order_unknown", "file"],
       ["evidence", "order_unknown", "local"],
       ["knowledge", "order_unknown", "local"],
     ]);
     expect(saidBy(b)).toEqual(before);
-    expect(bring(b, a, path, { bundle })).toMatchObject({ changed: false, conflictDetails });
+    expect(bring(b, a, path, { bundle })).toMatchObject({ changed: false, asked });
   });
 
   it.each(["the rejection", "the correction"])(
@@ -265,16 +265,14 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
         [last, early],
       ] as const;
       for (const [to, from] of [...turns, ...turns]) {
-        const { conflictDetails } = bring(to, from, path);
-        expect(conflictDetails).toContainEqual(
-          expect.objectContaining({ table: "session_decisions", category: "both_changed" }),
-        );
+        const { asked } = bring(to, from, path);
+        expect(asked).toContainEqual(expect.objectContaining({ table: "session_decisions", origin: "both_changed" }));
       }
       expect([decision(c), decision(o)]).toEqual([rejected, corrected]);
     },
   );
 
-  it("compares many rows with as many statements as few, beside one look for the key of each row it takes", () => {
+  it("compares many rows with as many statements as few, beside one look for the key of each row it takes or offers", () => {
     const statementsFor = (items: number) => {
       const a = first();
       const keys = Array.from({ length: items }, (_, n) => `more-${n}`);
@@ -295,9 +293,10 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
       const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
       const input = importInputThrough(path, fileOf(a), { remap, strategy: "newer-wins" });
       const { result, reads } = observeReads(b.db, () => b.store.previewProjectDataImport(input));
-      expect(result.conflicts.knowledge).toBe(Math.ceil((items + 1) / 3));
+      const offered = Math.ceil((items + 1) / 3);
+      expect(result.differences?.groups).toMatchObject([{ table: "knowledge", count: offered }]);
       const compared = reads.filter(({ sql }) => !sql.endsWith("idempotency_key = +?"));
-      expect(reads.length - compared.length).toBe(result.updates.knowledge);
+      expect(reads.length - compared.length).toBe(result.updates.knowledge! + offered);
       return compared.map(({ sql }) => sql);
     };
     expect(statementsFor(29)).toEqual(statementsFor(5));
@@ -313,7 +312,7 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     const before = saidBy(b);
     for (const _again of [1, 2]) {
       const { conflictDetails } = bring(b, a, path, { bundle });
-      expect(conflictDetails).toMatchObject([{ table: "knowledge", category: "blocked", newer: "file" }]);
+      expect(conflictDetails).toMatchObject([{ table: "knowledge", category: "blocked" }]);
       expect(saidBy(b)).toEqual(before);
     }
   });

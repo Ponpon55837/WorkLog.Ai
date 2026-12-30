@@ -11,7 +11,12 @@ import {
   PhTrash,
   PhWarning,
 } from "@phosphor-icons/vue";
-import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
+import {
+  isDefaultKnowledgePageSlug,
+  KNOWLEDGE_PAGE_INSUFFICIENT,
+  type KnowledgePageReviewSource,
+  type ProjectRecord,
+} from "@work-intelligence/core";
 import { useKnowledgePageDownload } from "../../composables/useKnowledgePageDownload";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
@@ -101,7 +106,7 @@ const visibleSections = computed(() =>
 const sourceTitles = computed(() => {
   const titles = new Map(sources.value.map((source) => [source.id, source.title]));
   for (const section of openPage.value?.reviewSections ?? []) {
-    for (const source of section.sources) titles.set(source.sourceSessionId, source.title);
+    for (const source of section.sources) titles.set(source.sourceSessionId, reviewSourceTitle(source));
   }
   return titles;
 });
@@ -159,6 +164,10 @@ const menuItems = computed(() => [
 function reviewSourcesForHeading(heading: string) {
   if (viewingOlder.value) return [];
   return openPage.value?.reviewSections?.find((section) => section.heading === heading)?.sources ?? [];
+}
+
+function reviewSourceTitle(source: KnowledgePageReviewSource): string {
+  return source.reasons.includes("source_missing") ? t("knowledge.sourceNotAccessible") : source.title;
 }
 
 function openSource(sessionId: string): void {
@@ -344,7 +353,7 @@ defineExpose({ openAt });
         <div class="page-reader__review-list">
           <div v-for="source in reviewSourcesForHeading(section.heading)" :key="source.sourceSessionId">
             <UiButton size="sm" variant="link" :icon="PhArrowSquareOut" @click="openSource(source.sourceSessionId)">{{
-              source.title
+              reviewSourceTitle(source)
             }}</UiButton>
             <span>{{
               source.reasons.map((reason) => knowledgePageReviewReasonLabels[reason]).join(t("knowledge.semicolon"))

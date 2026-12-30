@@ -115,9 +115,11 @@ describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", 
   const take = (to: WorkIntelligenceStore, from: WorkIntelligenceStore) =>
     importThrough(path, to, exportOf(from), { strategy: "newer-wins" });
 
-  /** What an import tells of the Session: the category and the copy with the later time. */
-  const told = (result: ReturnType<typeof take>) =>
-    result.conflictDetails.map(({ table, category, newer }) => [table, category, newer]);
+  /** What an import tells of the Session: conflicts, and the rows it asks about with the copy that has the later time. */
+  const told = ({ conflictDetails, asked }: ReturnType<typeof take>) => [
+    ...conflictDetails.map(({ table, category }) => [table, category]),
+    ...asked.map(({ table, origin, newer }) => [table, origin, newer]),
+  ];
 
   it("lists an edit made before the upgrade against a computer that only linked, and keeps each copy", () => {
     const fixture = computers();

@@ -235,43 +235,18 @@ describe("the basic report's Markdown follows the language", () => {
     expect(download(store, "en-US").report.risks).toEqual(zh.risks);
   });
 
-  it.each<[Language, string[]]>([
-    [
-      "zh-TW",
-      [
-        "本期符合條件的 Session 超過 200 筆，Session 清單只列出最新 200 筆。",
-        "Session 明細：顯示 4／共 4。",
-        "- 另有 1 筆未列出",
-        "來源 Session IDs：無",
-      ],
-    ],
-    [
-      "en-US",
-      [
-        "More than 200 Sessions match this period, so the Session list holds the newest 200 only.",
-        "Session details: 4 of 4 shown.",
-        "- 1 more not listed",
-        "Source Session IDs: none",
-      ],
-    ],
-  ])("says in %s when the report leaves data out", (language, expected) => {
-    const report = download(setup(), "zh-TW").report;
-    const cut: WorkReport = {
-      ...report,
-      sessionTruncation: { currentPeriod: true },
-      inProgress: { ...report.inProgress, total: report.inProgress.total + 1 },
-      sourceSessionIds: [],
-    };
-
-    const content = new ReportBuilder().toMarkdown(cut, [], language);
-
-    for (const line of expected) expect(content).toContain(line);
+  it.each<[Language, string]>([
+    ["zh-TW", "來源 Session IDs：無"],
+    ["en-US", "Source Session IDs: none"],
+  ])("says in %s when a report has no source Session", (language, expected) => {
+    const report: WorkReport = { ...download(setup(), "zh-TW").report, sourceSessionIds: [] };
+    expect(new ReportBuilder().toMarkdown(report, [], language)).toContain(expected);
   });
 });
 
 describe("the report page's risks and evidence follow the language", () => {
   function page(store: WorkIntelligenceStore, language: Language, evidenceQuery?: string) {
-    const result = store.getReport({ ...WEEK, language, evidenceQuery, includeAllEvidence: true });
+    const result = store.getReport({ ...WEEK, language, evidenceQuery });
     if (result.outcome !== "report") throw new Error(result.outcome);
     return result;
   }

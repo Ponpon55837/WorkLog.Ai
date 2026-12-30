@@ -1,9 +1,9 @@
-import type {
-  ReportInsightKind,
-  ReportWorkState,
-  SessionVerificationFilter,
-  VerificationSummary,
-  WorkReport,
+import {
+  counted,
+  type ReportInsightKind,
+  type ReportRiskCode,
+  type VerificationSummary,
+  type WorkReport,
 } from "@work-intelligence/core";
 
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
@@ -23,8 +23,6 @@ interface Params {
   evidenceFilterNote: { kind: boolean; keyword: boolean; count: number };
 }
 
-export type ReportRiskCode = "not_supplied" | "not_run" | "failed" | "gaps" | "no_handoff" | "no_files";
-
 interface Wording {
   label: string;
   detail: string;
@@ -41,10 +39,6 @@ interface MarkdownParams {
   scope: { value: string };
   allProjects: void;
   timeZone: { value: string };
-  coverageHeading: void;
-  currentCut: void;
-  listed: { shown: number; total: number };
-  coverageRule: void;
   summaryHeading: void;
   comparisonHeading: void;
   metric: void;
@@ -72,7 +66,6 @@ interface MarkdownParams {
   noDecisions: void;
   inProgressHeading: void;
   inProgressRule: void;
-  moreInProgress: { count: number };
   started: { at: string };
   completed: { at: string };
   updated: { at: string };
@@ -93,10 +86,6 @@ interface MarkdownParams {
   sourceIds: { ids: readonly string[] };
   aside: { text: string };
   times: { parts: readonly string[] };
-}
-
-function counted(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 const VERIFICATION_STATUS: Record<DisplayLanguage, Record<VerificationSummary["status"], string>> = {
@@ -328,24 +317,6 @@ export const REPORT_MARKDOWN_TEXT: {
     "zh-TW": ({ value }) => `時區：${value}`,
     "en-US": ({ value }) => `Time zone: ${value}`,
   },
-  coverageHeading: {
-    "zh-TW": () => "資料範圍提醒",
-    "en-US": () => "Data coverage",
-  },
-  currentCut: {
-    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，Session 清單只列出最新 200 筆。",
-    "en-US": () => "More than 200 Sessions match this period, so the Session list holds the newest 200 only.",
-  },
-  listed: {
-    "zh-TW": ({ shown, total }) => `Session 明細：顯示 ${shown}／共 ${total}。`,
-    "en-US": ({ shown, total }) => `Session details: ${shown} of ${total} shown.`,
-  },
-  coverageRule: {
-    "zh-TW": () =>
-      "期間摘要、上一期比較、專案分布、verification 統計、風險、趨勢與時段涵蓋整個期間；完成事項、決策與來源證據只依列出的 Session 計算。",
-    "en-US": () =>
-      "The period summary, comparison, project distribution, verification counts, risks, trend and time slots cover the whole period; completed work, decisions and source evidence come from the listed Sessions only.",
-  },
   summaryHeading: {
     "zh-TW": () => "期間摘要",
     "en-US": () => "Period summary",
@@ -456,10 +427,6 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () =>
       "These work records are not finished (verification is in_progress) and are not in the completed numbers above.",
   },
-  moreInProgress: {
-    "zh-TW": ({ count }) => `另有 ${count} 筆未列出`,
-    "en-US": ({ count }) => `${count} more not listed`,
-  },
   started: {
     "zh-TW": ({ at }) => `開始 ${at}`,
     "en-US": ({ at }) => `started ${at}`,
@@ -556,7 +523,6 @@ export const REPORT_PRESENTATION_TEXT = {
     allSources: "完整原報告來源（含隱藏群組）",
     sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認，見來源清單。",
     countedNotice: "有來源在報告開始後有過變動、已作廢或無法確認：",
-    workRecords: (count: number) => `根據 ${count} 筆工作記錄`,
     separator: "、",
     reasons: {
       changed: "在報告開始後有過變動",
@@ -586,7 +552,6 @@ export const REPORT_PRESENTATION_TEXT = {
     allSources: "Original report sources (including hidden sections)",
     sourceNotice: "Some sources changed after the report was started, are voided or cannot be checked; see the list.",
     countedNotice: "Some sources changed after the report was started, are voided or cannot be checked: ",
-    workRecords: (count: number) => `Based on ${counted(count, "work record", "work records")}`,
     separator: ", ",
     reasons: {
       changed: "changed after the report was started",
@@ -609,213 +574,6 @@ export const REPORT_PRESENTATION_TEXT = {
 
 /** Whether a copied report names its sources by id (`list`) or says only how many there are (`count`). */
 export type ReportSourceForm = "count" | "list";
-
-interface ReportWorksWording {
-  did: string;
-  stands: string;
-  more: (count: number) => string;
-  decisions: string;
-  decisionsAcross: string;
-  since: string;
-  otherWork: string;
-  left: string;
-  leftRule: string;
-  uncertain: string;
-  notChecked: string;
-  stillOpen: string;
-  earlierGaps: string;
-  openItems: (count: number) => string;
-  status: Record<SessionVerificationFilter, string>;
-  done: Record<SessionVerificationFilter, string>;
-  unfinished: Record<SessionVerificationFilter, string>;
-  state: Record<Extract<ReportWorkState, "in_progress" | "failed" | "unknown">, string>;
-  failureLeft: (last: SessionVerificationFilter, count: number) => string;
-  unread: string;
-  continuedIn: (title: string) => string;
-  then: (status: string, now: string) => string;
-  before: (status: string, now: string) => string;
-  after: (title: string, state: string) => string;
-  later: (title: string, state: string) => string;
-  changedSince: string;
-  unknownSince: string;
-  voided: (count: number) => string;
-  unreadable: (count: number) => string;
-  projectMore: (project: string, count: number, unfinished: number) => string;
-  running: (count: number) => string;
-  moreWorks: (count: number) => string;
-  lastTouched: string;
-  files: (total: number) => string;
-  moreItems: (count: number) => string;
-  statusAsOf: (time: string) => string;
-  adjusted: (count: number) => string;
-  sourceChanges: string;
-  noProject: string;
-  colon: string;
-  list: string;
-  clauses: string;
-  aside: (text: string) => string;
-}
-
-const ZH_LAST: Record<SessionVerificationFilter, string> = {
-  passed: "通過",
-  partial: "通過（有沒驗到的）",
-  failed: "驗證失敗",
-  in_progress: "還在進行",
-  not_run: "沒有驗證",
-  not_supplied: "沒有驗證",
-};
-const EN_LAST: Record<SessionVerificationFilter, string> = {
-  passed: "passed",
-  partial: "passed with gaps",
-  failed: "failed",
-  in_progress: "is still in progress",
-  not_run: "was not verified",
-  not_supplied: "was not verified",
-};
-
-/** Every fixed word of a report written by work, with the punctuation that puts a line together. */
-export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
-  "zh-TW": {
-    did: "做了什麼",
-    stands: "停在哪",
-    more: (count) => `另有 ${count} 件，見下面。`,
-    decisions: "這期間的決定",
-    decisionsAcross: "跨工作的決定",
-    since: "報告之後才發生的",
-    otherWork: "其他",
-    left: "當時留下、之後沒看到有人處理的",
-    leftRule: "只看工作記錄判斷；沒記錄的不會出現在這裡。",
-    uncertain: "不確定的事",
-    notChecked: "沒驗到的：",
-    stillOpen: "還沒做的：",
-    earlierGaps: "較早的紀錄寫過沒驗到、之後沒再提：",
-    openItems: (count) => `${count} 項待辦沒關`,
-    status: {
-      passed: "通過",
-      partial: "通過，有沒驗到的",
-      failed: "驗證失敗",
-      in_progress: "還在進行",
-      not_run: "沒有驗證",
-      not_supplied: "沒有驗證",
-    },
-    done: {
-      passed: "完成",
-      partial: "完成，有沒驗到的",
-      failed: "",
-      in_progress: "",
-      not_run: "完成，沒有驗證",
-      not_supplied: "完成，沒有驗證",
-    },
-    unfinished: {
-      passed: "還沒接完",
-      partial: "還沒接完，有沒驗到的",
-      failed: "",
-      in_progress: "",
-      not_run: "還沒接完，沒有驗證",
-      not_supplied: "還沒接完，沒有驗證",
-    },
-    state: { in_progress: "還在進行", failed: "最後一次驗證沒通過", unknown: "無法確認現況" },
-    failureLeft: (last, count) => `最後一次${ZH_LAST[last]}，但之前有 ${count} 筆沒通過，沒看到後來怎麼處理`,
-    unread: "後續連結太多，沒有讀完",
-    continuedIn: (title) => `之後接到「${title}」`,
-    then: (status, now) => `當時：${status} → ${now}`,
-    before: (status, now) => `引用的紀錄：${status}；${now}`,
-    after: (title, state) => `之後「${title}」：${state}`,
-    later: (title, state) => `另一筆「${title}」：${state}`,
-    changedSince: "報告後改過",
-    unknownSince: "無法確認哪些是報告之後才發生的。",
-    voided: (count) => `另有 ${count} 筆已作廢，不列。`,
-    unreadable: (count) => `另有 ${count} 筆不在這台電腦，或專案目前不在追蹤中。`,
-    projectMore: (project, count, unfinished) =>
-      `${project}：另有 ${count} 筆${unfinished ? `，其中 ${unfinished} 筆還沒完成` : ""}`,
-    running: (count) => `現在還在進行的 ${count} 件：`,
-    moreWorks: (count) => `另有 ${count} 件`,
-    lastTouched: "最後停在",
-    files: (total) => `等 ${total} 個檔案`,
-    moreItems: (count) => `另有 ${count} 項`,
-    statusAsOf: (time) => `狀態以 ${time} 的記錄為準`,
-    adjusted: (count) => `版面調整第 ${count} 次`,
-    sourceChanges: "來源的變動",
-    noProject: "無法確認專案",
-    colon: "：",
-    list: "、",
-    clauses: "；",
-    aside: (text) => `（${text}）`,
-  },
-  "en-US": {
-    did: "What was done",
-    stands: "Where it stands",
-    more: (count) => `${count} more below.`,
-    decisions: "Decisions",
-    decisionsAcross: "Decisions that cross works",
-    since: "Since this report",
-    otherWork: "Other work",
-    left: "Left open, and not picked up since",
-    leftRule: "This goes by the work records only; what was not recorded is not here.",
-    uncertain: "Still uncertain",
-    notChecked: "Not checked: ",
-    stillOpen: "Still to do: ",
-    earlierGaps: "An earlier record left this unchecked and nothing later mentions it: ",
-    openItems: (count) => counted(count, "open item", "open items"),
-    status: {
-      passed: "passed",
-      partial: "passed with gaps",
-      failed: "failed verification",
-      in_progress: "in progress",
-      not_run: "not verified",
-      not_supplied: "not verified",
-    },
-    done: {
-      passed: "Done",
-      partial: "Done, with gaps",
-      failed: "",
-      in_progress: "",
-      not_run: "Done, but not verified",
-      not_supplied: "Done, but not verified",
-    },
-    unfinished: {
-      passed: "Not finished",
-      partial: "Not finished, with gaps",
-      failed: "",
-      in_progress: "",
-      not_run: "Not finished, and not verified",
-      not_supplied: "Not finished, and not verified",
-    },
-    state: {
-      in_progress: "In progress",
-      failed: "The last check did not pass",
-      unknown: "Can't tell where it stands",
-    },
-    failureLeft: (last, count) =>
-      `The last run ${EN_LAST[last]}, but ${count === 1 ? "1 earlier record did not pass and nothing later picks it up" : `${count} earlier records did not pass and nothing later picks them up`}`,
-    unread: "there are too many later links to read them all",
-    continuedIn: (title) => `carried on in “${title}”`,
-    then: (status, now) => `Then: ${status} → ${now}`,
-    before: (status, now) => `Cited record: ${status}; ${now}`,
-    after: (title, state) => `since “${title}”: ${state}`,
-    later: (title, state) => `another record “${title}”: ${state}`,
-    changedSince: "changed since the report",
-    unknownSince: "Can't tell what happened after this report.",
-    voided: (count) => `${counted(count, "voided record", "voided records")} not listed.`,
-    unreadable: (count) =>
-      `${counted(count, "record is", "records are")} not on this computer or in a project that is not tracked now.`,
-    projectMore: (project, count, unfinished) =>
-      `${project}: ${count} more${unfinished ? `, ${unfinished} unfinished` : ""}`,
-    running: (count) => `Still in progress now (${count}): `,
-    moreWorks: (count) => `${count} more`,
-    lastTouched: "Last touched",
-    files: (total) => `and more (${total} files in all)`,
-    moreItems: (count) => `${count} more`,
-    statusAsOf: (time) => `status as of ${time}`,
-    adjusted: (count) => `layout adjusted ${count === 1 ? "once" : `${count} times`}`,
-    sourceChanges: "Source changes",
-    noProject: "Project unknown",
-    colon: ": ",
-    list: ", ",
-    clauses: "; ",
-    aside: (text) => ` (${text})`,
-  },
-};
 
 /** Every place a copied report names its sources by id goes through here, so leaving the ids out is one change. */
 export function sourceIdLines(

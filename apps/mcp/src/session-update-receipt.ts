@@ -6,7 +6,7 @@ import {
   type KeyConflictCause,
   type GitRejectionCode,
 } from "@work-intelligence/core";
-import type { WorkIntelligenceStore } from "@work-intelligence/storage";
+import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
   COMMIT_ACTION,
@@ -52,12 +52,12 @@ import {
   everyCode,
 } from "./receipt-shape.js";
 
-type MetadataResult = ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>;
-type SummaryResult = ReturnType<WorkIntelligenceStore["updateSessionSummary"]>;
-type TitleResult = ReturnType<WorkIntelligenceStore["updateSessionTitle"]>;
-type WorkSummaryResult = ReturnType<WorkIntelligenceStore["updateSessionWorkSummary"]>;
-type VoidResult = ReturnType<WorkIntelligenceStore["setSessionVoid"]>;
-type LinkResult = ReturnType<WorkIntelligenceStore["linkSessions"]>;
+type MetadataResult = ReturnType<AgentStore["updateSessionMetadata"]>;
+type SummaryResult = ReturnType<AgentStore["updateSessionSummary"]>;
+type TitleResult = ReturnType<AgentStore["updateSessionTitle"]>;
+type WorkSummaryResult = ReturnType<AgentStore["updateSessionWorkSummary"]>;
+type VoidResult = ReturnType<AgentStore["setSessionVoid"]>;
+type LinkResult = ReturnType<AgentStore["linkSessions"]>;
 type WorkSessionRecord = Extract<MetadataResult, { outcome: "updated" }>["session"];
 type WorkSummarySectionName = keyof NonNullable<WorkSessionRecord["workSummary"]>;
 

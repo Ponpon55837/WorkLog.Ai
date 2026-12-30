@@ -188,6 +188,17 @@ export interface TestedRequest {
   readonly first: number;
   /** How many rows are examined at most (S). */
   readonly examine: number;
+  /** The projects of `keys` (`projectIdsOf`), read in the same snapshot. */
+  readonly projects: readonly string[];
+}
+
+/** The projects the rows `keys` names may be of. */
+export function projectIdsOf(db: DatabaseSync, { projects }: SessionKeys): string[] {
+  if (typeof projects === "object") return projects.id === null ? [] : [projects.id];
+  const found = db.prepare(`SELECT tracked.value AS id FROM ${leadingProjects(projects, false)}`).all() as Array<{
+    id: string;
+  }>;
+  return found.map((row) => row.id);
 }
 
 /**
@@ -205,7 +216,7 @@ export interface TestedRequest {
 export function testedInOrder<Row extends SessionKey>(
   db: DatabaseSync,
   keys: SessionKeys,
-  { completed, after, columns, tests, first, examine }: TestedRequest,
+  { completed, after, columns, tests, first, examine, projects }: TestedRequest,
 ): { rows: Generator<Row, void, undefined>; goesOnAfter(): SessionKey | undefined } {
   const partition = partitionOf(keys);
   const [completedAt, walkSeq] = SESSIONS_BY_COMPLETED.columns;
@@ -228,14 +239,6 @@ export function testedInOrder<Row extends SessionKey>(
   const rowsSql = `SELECT ${columns} FROM json_each(?) part
     CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = part.value WHERE ${tests.sql}`;
   let rest: SessionKey | undefined;
-
-  function projectIds(): string[] {
-    if (typeof keys.projects === "object") return keys.projects.id === null ? [] : [keys.projects.id];
-    const found = db
-      .prepare(`SELECT tracked.value AS id FROM ${leadingProjects(keys.projects, false)}`)
-      .all() as Array<{ id: string }>;
-    return found.map((row) => row.id);
-  }
 
   /** The next batch of each of `from`, held in order: one statement for each batch size. */
   function read(from: readonly Cursor[]): void {
@@ -260,7 +263,7 @@ export function testedInOrder<Row extends SessionKey>(
   }
 
   function* rows(): Generator<Row, void, undefined> {
-    const partitions: Cursor[] = projectIds()
+    const partitions: Cursor[] = projects
       .flatMap((id) => partition.list?.map((part) => [id, ...part]) ?? [[id, "", ""]])
       .map((values) => ({ values, last: start, more: true, batch: 0, held: [] }));
     const opening = partitions.length > 1 ? 2 : first;
@@ -305,10 +308,11 @@ export function testedInOrder<Row extends SessionKey>(
 export function newestTested<Row extends SessionKey>(
   db: DatabaseSync,
   keys: SessionKeys,
-  { limit, ...request }: Omit<TestedRequest, "after" | "first" | "examine"> & { readonly limit: number },
+  { limit, ...request }: Omit<TestedRequest, "after" | "first" | "examine" | "projects"> & { readonly limit: number },
 ): Row[] {
   const found: Row[] = [];
-  for (const row of testedInOrder<Row>(db, keys, { ...request, first: limit, examine: Infinity }).rows) {
+  const all = { ...request, first: limit, examine: Infinity, projects: projectIdsOf(db, keys) };
+  for (const row of testedInOrder<Row>(db, keys, all).rows) {
     found.push(row);
     if (found.length === limit) break;
   }

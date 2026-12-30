@@ -196,6 +196,7 @@ describe("Knowledge pages", () => {
       title: expect.any(String),
       completedAt: expect.any(String),
       workSummary: { outcomes: ["first outcome"], decisions: [], nextSteps: [] },
+      checkout: "unknown",
     });
     expect(store.getKnowledgePageContext({ projectRoot, slug: "missing" })).toMatchObject({ outcome: "not_found" });
 
@@ -264,7 +265,8 @@ describe("Knowledge pages", () => {
     expect(context.sessions.length).toBeLessThan(60);
     expect(context.completeness.state).toBe("partial");
     expect(context.sessions.map((session) => session.id)).toEqual(ids.reverse().slice(0, context.sessions.length));
-    expect(JSON.stringify(context.sessions).length).toBeLessThanOrEqual(12_000);
+    const words = context.sessions.map(({ checkout: _checkout, ...rest }) => rest);
+    expect(JSON.stringify(words).length).toBeLessThanOrEqual(12_000);
     for (const session of context.sessions) {
       expect(session.truncated).toBe(true);
       expect(Object.keys(session.workSummary).sort()).toEqual(["decisions", "nextSteps", "outcomes"]);
@@ -1138,7 +1140,6 @@ describe("Knowledge pages", () => {
       sections_json: string;
       sourced_through: string | null;
       checked_through_session_id: string | null;
-      update_requested_at: string | null;
       covered_through_completed_at: string | null;
       covered_through_session_id: string | null;
     };
@@ -1460,16 +1461,17 @@ describe("Knowledge pages", () => {
         });
         store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
         const before = rawPage();
-        expect(before.update_requested_at).not.toBeNull();
+        const { updateRequests } = page();
+        expect(updateRequests).toHaveLength(1);
         expect(page().newSessionCount).toBe(1);
 
         sectionUpdate("keeps-cursor", { removeHeadings: ["Feeding"] });
         expect(rawPage()).toMatchObject({
           checked_through_session_id: checked,
-          update_requested_at: before.update_requested_at,
           covered_through_completed_at: before.covered_through_completed_at,
           covered_through_session_id: before.covered_through_session_id,
         });
+        expect(page().updateRequests).toEqual(updateRequests);
         expect(page().newSessionCount).toBe(1);
       });
 

@@ -2,7 +2,7 @@
 // product here. `it.fails` is wrong with it and without it; a plain test holds here and goes red once it is applied.
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../../packages/core/src/index.js";
-import { bring, cleanup, conflicts, fileOf, first, row, twin, type Pc } from "./world.js";
+import { bring, cleanup, conflicts, fileOf, first, openRequests, row, twin, type Pc } from "./world.js";
 
 afterAll(cleanup);
 beforeEach(() => {
@@ -37,7 +37,12 @@ function save(pc: Pc, content: string): void {
   tick();
   const { id, version } = page(pc);
   const sections = [{ heading: "Rule", content, sourceSessionIds: [String(row(pc, "sessions").id)] }];
-  const result = pc.store.updateKnowledgePage({ pageId: String(id), baseVersion: Number(version), sections });
+  const result = pc.store.updateKnowledgePage({
+    pageId: String(id),
+    baseVersion: Number(version),
+    sections,
+    seenRequestIds: openRequests(pc),
+  });
   expect(result.outcome).toBe("knowledge_page_updated");
 }
 const request = (pc: Pc) => {
@@ -77,7 +82,7 @@ describe("a text of 1.7 dated before the one it was saved over", () => {
     expect(shown(c)).toBe("Over");
   });
 
-  it.fails("H: nor is a text saved after the upgrade", () => {
+  it("H: nor is a text saved after the upgrade", () => {
     const { a, c } = three();
     // A's clock is behind the one that made "Under", and right after the last version there is.
     off(-10, () => save(a, "After the upgrade"));
@@ -107,13 +112,13 @@ describe("a version dated later than it was saved", () => {
   it("M with the proposal: a request made on B after the save stays when A takes both", () => {
     const { a, b } = behind();
     off(-9, () => request(b));
-    expect(page(b).update_requested_at).not.toBeNull();
+    expect(openRequests(b)).toHaveLength(1);
     expect(take(a, b)).toEqual([]);
     expect(shown(a)).toBe("Two");
-    expect(page(a).update_requested_at).not.toBeNull();
+    expect(openRequests(a)).toHaveLength(1);
   });
 
-  it.fails("M: a request made under a fast clock does not come back after it was answered", () => {
+  it("M: a request made under a fast clock does not come back after it was answered", () => {
     const a = first("A");
     const b = twin(a, "B");
     save(a, "One");
@@ -121,10 +126,10 @@ describe("a version dated later than it was saved", () => {
     off(60, () => request(b));
     expect(take(a, b)).toEqual([]);
     save(a, "The answer");
-    expect(page(a).update_requested_at).toBeNull();
+    expect(openRequests(a)).toEqual([]);
     expect(take(b, a)).toEqual([]);
     expect(shown(b)).toBe("The answer");
-    expect(page(b).update_requested_at).toBeNull();
+    expect(openRequests(b)).toEqual([]);
   });
 });
 
@@ -148,7 +153,7 @@ describe("version numbers an import gives anew", () => {
     expect(shown(a)).toBe(history(a).at(-1));
   });
 
-  it.fails("M: an Agent's save sent again under its key is still the same save", () => {
+  it("M: an Agent's save sent again under its key is still the same save", () => {
     const a = first("A");
     const section = (heading: string, content: string) => ({
       heading,

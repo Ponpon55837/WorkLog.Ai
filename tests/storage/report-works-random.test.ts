@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ReportWorks, VerificationSummary } from "../../packages/core/src/index.js";
 import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
-import {
-  laterListed,
-  presentationOf,
-  reportWorksWorld,
-  summaryOf,
-  type FixtureStatus,
-} from "../helpers/report-works-fixture.js";
+import { presentationOf, summaryOf } from "../helpers/report-summary-fixture.js";
+import { laterListed, reportWorksWorld, type FixtureStatus } from "../helpers/report-works-fixture.js";
 
 const WORLDS = Number(process.env.REPORT_WORKS_WORLDS ?? 500);
 const SEED = Number(process.env.REPORT_WORKS_SEED ?? 734);

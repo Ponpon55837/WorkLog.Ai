@@ -21,7 +21,8 @@ const TABLES = `
   CREATE TABLE knowledge_feedback (knowledge_id, session_id, kind, occurred_at);
   CREATE TABLE knowledge_candidates (project_id, status);
   CREATE TABLE knowledge_pages (id, slug, project_id, created_at, covered_through_completed_at,
-    covered_through_session_id, reviewed_through_revision DEFAULT 0, update_requested_at);
+    covered_through_session_id, reviewed_through_revision DEFAULT 0);
+  CREATE TABLE knowledge_page_update_requests (page_id, answered_by);
   CREATE TABLE knowledge_page_versions (page_id, created_at);
   CREATE TABLE session_decisions (id, session_id, position, origin, review_status);
   CREATE TABLE outstanding_items (project_id, source_session_id, text, status, position);
@@ -292,7 +293,15 @@ describe("the reminders", () => {
     ["a request that is not finished", "INSERT INTO metadata_backfill_requests VALUES ('failed')"],
     ["a reminder put away", "INSERT INTO attention_preferences VALUES ('snoozed')"],
     ["a Knowledge replaced twice", "UPDATE knowledge SET supersedes_id = 'k-old' WHERE id IN ('k-own', 'k-glob')"],
-    ["a page a person asked to update", "UPDATE knowledge_pages SET update_requested_at = created_at"],
+    [
+      "a page a person asked to update",
+      "INSERT INTO knowledge_page_update_requests SELECT id, NULL FROM knowledge_pages",
+    ],
+    [
+      "a page a person asked to update",
+      `DROP TABLE knowledge_page_update_requests;
+       ALTER TABLE knowledge_pages ADD COLUMN update_requested_at DEFAULT '2026-01-01T00:00:00.000Z'`,
+    ],
   ])("are refused for %s, which the truth does not cover (%s)", (what, change) => {
     db.exec(change);
     expect(() => groupedAttentionTruth(db)).toThrow(what);

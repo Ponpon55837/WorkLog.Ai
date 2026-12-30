@@ -1,11 +1,12 @@
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import { inEachLanguage } from "@work-intelligence/shared/language-error";
 import { cleanupOrphanedStagingDirectories, publishDatabaseFile, stagingDirectoryName } from "./backup.js";
 import { assertNothingLeftAt, DatabaseInitializationError, openDatabaseConnection } from "./database-connection.js";
 import { type DatabaseInitializationOptions, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { databaseName, DEFAULT_BUSY_TIMEOUT_MS, holdDatabaseName } from "./database-open.js";
-import { DATABASE_BUSY_MESSAGE } from "./sqlite-errors.js";
+import { databaseUnavailableMessage } from "./sqlite-errors.js";
 import { truncateWal } from "./sqlite-transaction.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
@@ -64,7 +65,10 @@ export function createDatabaseFile(
       assertNothingLeftAt(held, backupDirectory);
       return publishDatabaseFile(file, held);
     });
-    if (!published) throw new DatabaseInitializationError("DATABASE_BUSY", DATABASE_BUSY_MESSAGE);
+    if (!published) {
+      const busy = inEachLanguage((language) => databaseUnavailableMessage("busy", undefined, language));
+      throw new DatabaseInitializationError("DATABASE_BUSY", busy);
+    }
     return published.done;
   } finally {
     try {

@@ -58,7 +58,7 @@ const stats = computed(() => {
 .usage-summary__stats {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(9rem, 45%), 1fr));
-  gap: var(--space-5) var(--space-4);
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;

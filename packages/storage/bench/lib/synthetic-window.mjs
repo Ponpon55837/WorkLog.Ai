@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { projectionSettler } from "./settle-projections.mjs";
-import { copier, sectionsCheckedAtSave, templateRow } from "./synthetic-scale.mjs";
+import { copier, pageReadAtSave, templateRow } from "./synthetic-scale.mjs";
 
 export const WINDOW_COUNTS = {
   versions: 60,
@@ -162,7 +162,7 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     sections: [{ heading: "Window", content: "Window page content.", sourceSessionIds: [pageSession] }],
   });
   if (saved.outcome !== "knowledge_page_saved") throw new Error("Could not seed the page.");
-  sectionsCheckedAtSave(databasePath, saved.page.id);
+  pageReadAtSave(databasePath, saved.page.id);
 
   const pendingProject = project("pending");
   finalize(pendingProject, "o-0", {

@@ -30,13 +30,9 @@ function dayKey(at: string): string {
  * position differs from the recorded position before it (the main folder before the first): a member with nothing
  * recorded neither moves the work nor is counted as part of the stretch before it.
  */
-export function threadTimeline(
-  rows: readonly ThreadRow[],
-  folds: ReadonlyMap<string, FoldMembers>,
-  atLeast: boolean,
-): ThreadTimeline {
+export function threadTimeline(rows: readonly ThreadRow[], folds: ReadonlyMap<string, FoldMembers>): ThreadTimeline {
   const members: ThreadMember[] = [];
-  let hidden = atLeast;
+  let hidden = false;
   for (const row of rows) {
     if (row.kind === "session") {
       members.push(row);

@@ -11,6 +11,8 @@ import { prepared } from "./prepared-statements.js";
 import { SESSION_BY_KEY } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { recordKeyOf, recordNamedBy } from "./record-key.js";
+import { REASON_ZH } from "./result-reason-text.js";
+import { storedSource } from "./session-source.js";
 
 /** How many records a question offers, and how much of each summary: the answer names the exact total. */
 const OFFERED_RECORDS = 5;
@@ -42,7 +44,7 @@ const KEYED_SESSIONS_SQL = `
 
 /** Parameter: the id. */
 const OFFERED_SQL = `
-  SELECT s.title, substr(s.summary, 1, ${OFFERED_SUMMARY_LENGTH}) AS summary, s.completed_at,
+  SELECT s.title, substr(s.summary, 1, ${OFFERED_SUMMARY_LENGTH}) AS summary, s.completed_at, s.checkout,
       ${SESSION_VERIFICATION_SQL("s")} = 'in_progress' AS in_progress
     FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`;
 
@@ -54,10 +56,11 @@ export function sessionsUnderKey(db: DatabaseSync, projectId: string, key: strin
 function offered(db: DatabaseSync, sessions: readonly KeyedSession[]): FinalizeKeyCandidate[] {
   const read = prepared(db, OFFERED_SQL);
   return sessions.slice(0, OFFERED_RECORDS).map(({ id, made_here }) => {
-    const { title, summary, completed_at, in_progress } = read.get(id) as {
+    const { title, summary, completed_at, checkout, in_progress } = read.get(id) as {
       title: string;
       summary: string;
       completed_at: string;
+      checkout: string | null;
       in_progress: 0 | 1;
     };
     return {
@@ -68,6 +71,7 @@ function offered(db: DatabaseSync, sessions: readonly KeyedSession[]): FinalizeK
       completedAt: completed_at,
       inProgress: in_progress === 1,
       madeHere: made_here === 1,
+      checkout: storedSource(checkout),
     };
   });
 }
@@ -141,12 +145,9 @@ export function recordToWrite(
 }
 
 const QUESTIONS = {
-  which_record:
-    "這個 idempotencyKey 在這個專案已有別的電腦記的紀錄，或不只一筆紀錄用過，無法確認這次是哪一件工作，這次沒有寫入任何內容。candidates 裡有這次的同一件工作時，用那一筆的 idempotencyKey（record:…）重送；都不是同一件時，改用新的 idempotencyKey 另記一筆。",
-  record_not_here:
-    "這個 idempotencyKey 指定的紀錄不在這台電腦的這個專案，這次沒有寫入任何內容；請先匯入那台電腦的專案資料檔，再重送。record: 開頭的 idempotencyKey 只用來指既有的紀錄，新的工作要自己取另一個。",
-  record_deleted:
-    "這個 idempotencyKey 的紀錄已被使用者永久刪除，這次沒有寫入任何內容。同一件工作不要再記一次；另一件工作請改用新的 idempotencyKey。",
+  which_record: REASON_ZH.keyNamesSeveralRecords,
+  record_not_here: REASON_ZH.keyNamesRecordElsewhere,
+  record_deleted: REASON_ZH.keyNamesDeletedRecord,
 } as const;
 
 /** The answer to a call whose key is a question. It names records of the call's own project only. */

@@ -15,6 +15,11 @@ function timeline(overrides: Partial<Extract<TimelineResult, { outcome: "timelin
     knowledgeEvents: [],
     links: [],
     completeness: { state: "complete" },
+    totals: {
+      days: [],
+      completedAfterRange: { sessions: 0, passed: 0, failed: 0, partial: 0 },
+      knowledgeEvents: { created: 0, confirmed: 0, contradicted: 0, superseded: 0 },
+    },
     ...overrides,
   };
 }
@@ -49,8 +54,7 @@ describe("session day insights", () => {
     expect(insights.days.get("2030-10-07")).toEqual({ total: 1, passed: 0, failed: 0, partial: 0 });
   });
 
-  it("returns nothing for a timeline page without totals, a skipped or a missing timeline", () => {
-    expect(buildSessionDayInsights(timeline())).toBeNull();
+  it("returns nothing for a skipped or a missing timeline", () => {
     expect(buildSessionDayInsights(undefined)).toBeNull();
     expect(
       buildSessionDayInsights({ outcome: "skipped", projectRoot: "x", projectStatus: "ignored", reason: "r" } as never),

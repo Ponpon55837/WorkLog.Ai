@@ -62,6 +62,10 @@ export class ImportParents {
     return this.written.get(`${table} ${id}`) ?? this.storedRow(table, id) ?? this.fileRow(table, id);
   }
 
+  public isStored(table: ProjectDataTable, id: string): boolean {
+    return this.storedRow(table, id) !== undefined;
+  }
+
   /** The file's own row, with its project as it is here. */
   public fileRow(table: ProjectDataTable, id: string): ProjectDataRow | undefined {
     let rows = this.inFile.get(table);
@@ -156,7 +160,9 @@ function referenceIssue(
   }
   if (reference.travels && !parents.fileRow(reference.parent, id)) return reference.travels;
   const expected = reference.unavailable !== undefined && (parent !== undefined || !reference.optional);
-  if (expected && !available(reference.parent, id)) return reference.unavailable;
+  const serves = () =>
+    available(reference.parent, id) || (reference.storedServes === true && parents.isStored(reference.parent, id));
+  if (expected && !serves()) return reference.unavailable;
   return parent && disagreement(reference, row, parent, parents);
 }
 

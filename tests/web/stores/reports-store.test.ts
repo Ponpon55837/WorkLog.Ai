@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
+import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
-import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { viewerTimeZone } from "../../../apps/web/src/utils/time-zone.js";
@@ -19,10 +19,11 @@ let stateSummary: () => Record<string, unknown> | undefined;
 let stateOthers: Array<Record<string, unknown>>;
 
 const VIEWER_KEY = "c1:viewer";
+const EVIDENCE = "/api/reports/lists/evidence";
 
 const report = {
   outcome: "report",
-  sessionTruncation: { currentPeriod: false },
+  ...EMPTY_REPORT_LISTS,
   period: "week",
   range: { from: "2026-09-21", to: "2026-09-27" },
   totals: {
@@ -38,18 +39,21 @@ const report = {
     events: { current: 3, previous: 2, difference: 1, percent: 50 },
     changedFiles: { current: 4, previous: 3, difference: 1, percent: 33 },
   },
-  evidence: [{ id: "evidence-1", kind: "event", reference: "event-1" }],
-  evidencePageInfo: {
-    page: 1,
-    pageSize: 10,
-    total: 1,
-    totalPages: 1,
-    from: 1,
-    to: 1,
-    hasPrevious: false,
-    hasNext: false,
-  },
 };
+
+/** One Session with one piece of evidence, whose reference is the text searched for. */
+const evidencePage = (url: URL) => ({
+  outcome: "report_list",
+  list: "evidence",
+  items: [
+    {
+      session: { id: "session-1", title: "Session", changedFiles: [] },
+      evidence: [{ kind: "event", reference: url.searchParams.get("evidenceQuery") ?? "all" }],
+    },
+  ],
+  total: 1,
+  completeness: { state: "complete" },
+});
 
 const synthesisRequest = () => ({
   id: "request-1",
@@ -66,6 +70,7 @@ function reportResponder({ url, method }: StoreRequest): unknown {
     const to = url.searchParams.get("to");
     return { ...report, range: from && to ? { from, to } : report.range };
   }
+  if (url.pathname === EVIDENCE) return evidencePage(url);
   if (url.pathname === "/api/sessions") {
     const page = Number(url.searchParams.get("page") ?? 1);
     const pageSize = Number(url.searchParams.get("pageSize") ?? 10);
@@ -179,29 +184,6 @@ describe("reports store", () => {
     expect(harness.count("/api/reports/synthesis-requests", "POST")).toBe(0);
   });
 
-  it("asks for the decisions of the chosen project, which other projects' newer ones would crowd out", async () => {
-    harness.setResponder((request) =>
-      request.url.pathname === "/api/projects"
-        ? [{ id: "project-1", name: "Fiction", rootPath: "/tmp/fiction", status: "tracked" }]
-        : reportResponder(request),
-    );
-    const store = useReportsStore();
-    const lastRoot = () =>
-      harness.calls
-        .filter(({ url }) => url.pathname === "/api/session-decisions")
-        .at(-1)
-        ?.url.searchParams.get("projectRoot");
-    store.setReportDecisionsActive(true);
-    store.loadReport();
-    await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBeGreaterThan(0));
-    expect(lastRoot()).toBeNull();
-
-    await useProjectsStore().loadProjects();
-    store.reportProjectId = "project-1";
-    store.loadReport();
-    await vi.waitFor(() => expect(lastRoot()).toBe("/tmp/fiction"));
-  });
-
   it("keys report, evidence, and source Session queries by their complete scopes", async () => {
     const store = useReportsStore();
     store.reportDate = "2026-09-24";
@@ -235,20 +217,17 @@ describe("reports store", () => {
     expect(synthesisRequest?.url.searchParams.get("to")).toBe("2026-09-07");
     expect(synthesisRequest?.url.searchParams.get("projectId")).toBe("project-1");
 
-    store.reportEvidencePage = 2;
-    store.reportEvidencePageSize = 20;
     store.reportEvidenceKind = "event";
     store.reportEvidenceQuery = " build ";
-    store.loadReportEvidence();
-    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(4));
-    const evidenceRequest = harness.calls.filter(({ url }) => url.pathname === "/api/reports")[3];
+    store.applyEvidenceQuery();
+    await vi.waitFor(() => expect(harness.count(EVIDENCE)).toBe(1));
+    const evidenceRequest = harness.calls.find(({ url }) => url.pathname === EVIDENCE);
     expect(evidenceRequest?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(evidenceRequest?.url.searchParams.get("to")).toBe("2026-09-07");
     expect(evidenceRequest?.url.searchParams.get("projectId")).toBe("project-1");
-    expect(evidenceRequest?.url.searchParams.get("evidencePage")).toBe("2");
-    expect(evidenceRequest?.url.searchParams.get("evidencePageSize")).toBe("20");
     expect(evidenceRequest?.url.searchParams.get("evidenceKind")).toBe("event");
     expect(evidenceRequest?.url.searchParams.get("evidenceQuery")).toBe("build");
+    expect(harness.count("/api/reports")).toBe(3);
 
     store.reportSessionPage = 2;
     store.reportSessionPageSize = 20;
@@ -275,9 +254,10 @@ describe("reports store", () => {
     expect(store.reportSynthesisCanRetry).toBe(true);
     expect(store.reportSynthesisSummary?.id).toBe("current");
 
-    await store.loadReportEvidence();
-    await vi.waitFor(() => expect(store.report?.evidence).toEqual(report.evidence));
-    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(2));
+    expect(harness.count(EVIDENCE)).toBe(0);
+    store.setReportEvidenceActive(true);
+    await vi.waitFor(() => expect(store.reportLists.evidence.total).toBe(1));
+    expect(harness.count("/api/reports")).toBe(1);
     await store.loadReportSynthesis();
     await store.refreshReportSynthesis();
     store.selectReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
@@ -448,9 +428,10 @@ describe("the evidence filter a report export carries", () => {
     const store = await loaded();
     store.reportEvidenceKind = kind;
     store.reportEvidenceQuery = query;
-    store.loadReportEvidence();
-    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(2));
-    expect(filterOf("/api/reports")).toEqual(expected);
+    store.setReportEvidenceActive(true);
+    store.applyEvidenceQuery();
+    await vi.waitFor(() => expect(store.reportLists.evidence.loaded).toBe(true));
+    expect(filterOf(EVIDENCE)).toEqual(expected);
 
     await store.prepareMarkdown();
     expect(filterOf("/api/reports/export")).toEqual(expected);
@@ -462,7 +443,7 @@ describe("the evidence filter a report export carries", () => {
   it("is the applied one while the search box is still ahead of the list", async () => {
     const store = await loaded();
     store.reportEvidenceQuery = "build";
-    store.loadReportEvidence();
+    store.applyEvidenceQuery();
     store.reportEvidenceQuery = "builder";
 
     await store.prepareMarkdown();
@@ -476,13 +457,11 @@ describe("the evidence filter a report export carries", () => {
     const store = await loaded();
     store.reportEvidenceKind = "event";
     store.reportEvidenceQuery = "build";
-    store.loadReportEvidence();
-    store.reportEvidencePage = 3;
+    store.applyEvidenceQuery();
 
     store.clearEvidenceFilter("query");
     await store.prepareMarkdown();
     expect(filterOf("/api/reports/export")).toEqual({ kind: "event", query: null });
-    expect(store.reportEvidencePage).toBe(1);
 
     store.clearEvidenceFilter();
     await store.prepareMarkdown();
@@ -494,16 +473,16 @@ describe("the evidence filter a report export carries", () => {
   it("is applied from a search that settles while another period is loading", async () => {
     const store = useReportsStore();
     store.reportEvidenceQuery = "build";
-    store.loadReportEvidence();
+    store.applyEvidenceQuery();
     expect(store.appliedEvidenceFilter.evidenceQuery).toBe("build");
     store.loadReport();
-    await vi.waitFor(() => expect(filterOf("/api/reports").query).toBe("build"));
+    await vi.waitFor(() => expect(filterOf(EVIDENCE).query).toBe("build"));
   });
 
   it("is named with the listed count only once the list for it has arrived", async () => {
     const store = await loaded();
     store.reportEvidenceQuery = "old";
-    store.loadReportEvidence();
+    store.applyEvidenceQuery();
     await vi.waitFor(() =>
       expect(store.evidenceExportNote).toBe(
         t("reports.evidenceExportCounted", { count: 1, filters: t("reports.evidenceQueryChip", { value: "old" }) }),
@@ -513,7 +492,7 @@ describe("the evidence filter a report export carries", () => {
     // Until the list for the new filter arrives, no count is its.
     const filters = t("reports.evidenceQueryChip", { value: "build" });
     store.reportEvidenceQuery = "build";
-    store.loadReportEvidence();
+    store.applyEvidenceQuery();
     expect(store.evidenceExportNote).toBe(t("reports.evidenceExportFiltered", { filters }));
     await vi.waitFor(() =>
       expect(store.evidenceExportNote).toBe(t("reports.evidenceExportCounted", { count: 1, filters })),
@@ -524,37 +503,28 @@ describe("the evidence filter a report export carries", () => {
     let answer!: (value: unknown) => void;
     harness.setResponder((request) => {
       const query = request.url.searchParams.get("evidenceQuery");
-      if (request.url.pathname !== "/api/reports" || request.method !== "GET") return reportResponder(request);
-      if (query === "beta") return new Promise((resolve) => (answer = resolve));
-      const page = Number(request.url.searchParams.get("evidencePage") ?? 1);
-      return {
-        ...report,
-        evidence: [{ kind: "event", reference: `${query ?? "all"}-${page}` }],
-        evidencePageInfo: { ...report.evidencePageInfo, page },
-      };
+      if (request.url.pathname !== EVIDENCE) return reportResponder(request);
+      return query === "beta" ? new Promise((resolve) => (answer = resolve)) : evidencePage(request.url);
     });
     const store = await loaded();
-    const listed = () => store.report?.evidence.map((item) => item.reference);
+    const { evidence } = store.reportLists;
+    const listed = () => evidence.items.flatMap((source) => source.evidence.map((item) => item.reference));
+    store.setReportEvidenceActive(true);
+    await vi.waitFor(() => expect(listed()).toEqual(["all"]));
     store.reportEvidenceQuery = "alpha";
-    store.loadReportEvidence();
-    await vi.waitFor(() => expect(listed()).toEqual(["alpha-1"]));
-
-    // Another page of the same filter keeps the list on screen.
-    store.reportEvidencePage = 2;
-    expect(listed()).toEqual(["alpha-1"]);
-    await vi.waitFor(() => expect(listed()).toEqual(["alpha-2"]));
+    store.applyEvidenceQuery();
+    expect(listed()).toEqual([]);
+    await vi.waitFor(() => expect(listed()).toEqual(["alpha"]));
 
     store.reportEvidenceQuery = "beta";
-    store.loadReportEvidence();
+    store.applyEvidenceQuery();
     expect(listed()).toEqual([]);
-    expect(store.reportEvidenceUnavailable).toBe(true);
-    await vi.waitFor(() => expect(store.reportEvidenceLoading).toBe(true));
+    expect(evidence.loaded).toBe(false);
 
     await vi.waitFor(() => expect(answer).toBeDefined());
     answer(new Response('{"error":"x"}', { status: 500, headers: { "Content-Type": "application/json" } }));
-    await vi.waitFor(() => expect(store.reportError).not.toBe(""));
-    expect(store.reportEvidenceLoading).toBe(false);
+    await vi.waitFor(() => expect(evidence.error).not.toBe(""));
     expect(listed()).toEqual([]);
-    expect(store.reportEvidenceUnavailable).toBe(true);
+    expect(evidence.loaded).toBe(false);
   });
 });

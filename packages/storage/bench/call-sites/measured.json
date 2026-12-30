@@ -698,6 +698,7 @@
     "packages/storage/src/query/link-candidates.ts#linkCandidates:92220e21e0",
     "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657",
     "packages/storage/src/query/link-candidates.ts#pairedLinks:7e21dce13e",
+    "packages/storage/src/query/link-candidates.ts#readContinuations:ee9b34a4ef",
     "packages/storage/src/query/page-anchors.ts#withPageAnchors:236608c652",
     "packages/storage/src/query/page-anchors.ts#withPageAnchors:792f9d10fa",
     "packages/storage/src/query/page-anchors.ts#withPageAnchors:907cea4299",
@@ -708,9 +709,7 @@
     "packages/storage/src/query/thread-reads.ts#readThreadMemberFacts:62d62849f3",
     "packages/storage/src/query/thread-reads.ts#readThreadMemberFacts:6ae871b5bf",
     "packages/storage/src/query/thread-reads.ts#readThreadMemberFacts:92e3d8b28f",
-    "packages/storage/src/query/thread-reads.ts#readThreadSession:ebf1d9cd3c",
-    "packages/storage/src/query/thread-reads.ts#readTrackedProjectIds:99a3d806ac",
-    "packages/storage/src/query/thread-reads.ts#walkThreadSessions:56fe307974",
+    "packages/storage/src/query/thread-reads.ts#readThreadSessions:92fe794420",
     "packages/storage/src/related-pending.ts#pathContexts:dacd07b1ae",
     "packages/storage/src/related-pending.ts#readItems:a2152771a8",
     "packages/storage/src/related-pending.ts#readSources:265c4ed033",
@@ -931,7 +930,6 @@
     "packages/storage/src/timeline-repository.ts#TimelineRepository.totals:8db85dd836",
     "packages/storage/src/timeline-repository.ts#TimelineRepository.totals:dd61442334",
     "packages/storage/src/unreported-knowledge.ts#findUnreportedKnowledge:f361fc96d6",
-    "packages/storage/src/void-impact.ts#citingReports:1d4e54fd8c",
-    "packages/storage/src/void-impact.ts#citingReports:a3e13102b0"
+    "packages/storage/src/void-impact.ts#citingReports:c849472d62"
   ]
 }

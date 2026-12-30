@@ -61,7 +61,6 @@ const {
   knowledgeLoaded,
   knowledgeLoading,
   knowledgeError,
-  knowledgeSkippedRecords,
   knowledgePending,
   openedKnowledge,
   knowledgeHistoryError,
@@ -197,6 +196,7 @@ function rowMarkLabel(item: KnowledgeRecord): string {
   return [
     item.review ? knowledgeTrustVisual.needsReview.label : "",
     item.possiblyStale ? knowledgeTrustVisual.possiblyStale.label : "",
+    item.forkedWith ? t("knowledge.fork.mark", { count: item.forkedWith.total }) : "",
   ]
     .filter(Boolean)
     .join(t("common.listSeparator"));
@@ -206,6 +206,7 @@ function rowText(item: KnowledgeRecord): string {
   return [
     item.conventionConfirmedAt ? t("knowledge.convention") : "",
     item.status !== "active" ? knowledgeStatusLabels[item.status] : "",
+    item.forkedWith ? t("knowledge.fork.mark", { count: item.forkedWith.total }) : "",
     firstSentence(item.body),
   ]
     .filter(Boolean)
@@ -213,7 +214,7 @@ function rowText(item: KnowledgeRecord): string {
 }
 
 function rowState(item: KnowledgeRecord) {
-  if (item.review || item.possiblyStale) return { icon: PhWarning, tone: "tone-attention" };
+  if (item.review || item.possiblyStale || item.forkedWith) return { icon: PhWarning, tone: "tone-attention" };
   return { icon: PhDotOutlineFill, tone: "" };
 }
 
@@ -364,9 +365,6 @@ onBeforeUnmount(() => {
         <template #actions
           ><UiButton size="sm" @click="retryKnowledge">{{ t("common.retry") }}</UiButton></template
         >
-      </UiFlash>
-      <UiFlash v-else-if="knowledgeSkippedRecords > 0" tone="attention" data-testid="knowledge-search-incomplete">
-        {{ t("common.searchSkippedRecords", { count: knowledgeSkippedRecords }) }}
       </UiFlash>
       <!-- A list of the possibly stale alone is itself short of records. -->
       <PendingNotice

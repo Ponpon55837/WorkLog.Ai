@@ -4,6 +4,7 @@ import type {
   TimelineKnowledgeEventKind,
   TimelineResult,
   TimelineSession,
+  TimelineTotals,
 } from "@work-intelligence/core";
 import { formatShortDay } from "./format";
 import { timelineDate } from "./timeline-days";
@@ -38,6 +39,12 @@ export const knowledgeEventIcons: Record<TimelineKnowledgeEventKind, typeof PhCh
   superseded: PhWarning,
   contradicted: PhX,
 };
+
+/** Every record of the period, on the pages not read yet too: the entries `timelineDayGroups` makes of all of them. */
+export function timelineEntryTotal({ days, completedAfterRange, knowledgeEvents }: TimelineTotals): number {
+  const sessions = days.reduce((sum, day) => sum + day.sessions, completedAfterRange.sessions);
+  return Object.values(knowledgeEvents).reduce((sum, count) => sum + count, sessions);
+}
 
 /** The period's records, newest first, under the day each happened. */
 export function timelineDayGroups(

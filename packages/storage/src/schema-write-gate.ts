@@ -1,14 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
+import { LanguageError } from "@work-intelligence/shared/language-error";
+import { DATABASE_STOP } from "./database-error-text.js";
 import { prepared } from "./prepared-statements.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 
 export const DATABASE_SCHEMA_CHANGED_CODE = "DATABASE_SCHEMA_CHANGED";
 
-export class DatabaseSchemaChangedError extends Error {
+export class DatabaseSchemaChangedError extends LanguageError {
   public readonly code = DATABASE_SCHEMA_CHANGED_CODE;
 
   public constructor(options?: ErrorOptions) {
-    super("資料庫 schema 已更新，請重新啟動 Work Intelligence。", options);
+    super(DATABASE_STOP.schemaChanged, options);
     this.name = "DatabaseSchemaChangedError";
   }
 }

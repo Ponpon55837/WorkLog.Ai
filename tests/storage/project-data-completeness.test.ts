@@ -15,7 +15,8 @@ import {
   type ProjectDataValue,
 } from "../../packages/core/src/index.js";
 import { completenessChecks, incompleteTables } from "../../packages/storage/src/project-data-completeness.js";
-import { isFoundBy, rowsOfProjects } from "../../packages/storage/src/project-data-export-rows.js";
+import { runReadTransaction } from "../../packages/storage/src/project-data-export.js";
+import { isFoundBy, rowsOfProjects, withExportSessions } from "../../packages/storage/src/project-data-export-rows.js";
 import {
   parentTableOf,
   PROJECT_DATA_REFERENCES,
@@ -124,6 +125,10 @@ function copyOf(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
   return { ...row, ...unique };
 }
 
+/** Runs `read` as an export of the projects does: in a read transaction, their Sessions listed. */
+const inExport = <T>(projectIds: string[], read: () => T): T =>
+  runReadTransaction(db, () => withExportSessions(db, projectIds, read));
+
 /** Whether an import into an empty database takes the row as it is. */
 function importTakes({ table, id, column, value, parents }: Planted): boolean {
   const bundle = structuredClone(file);
@@ -151,7 +156,9 @@ function exportStops({ table, id, column, value, parents }: Planted, projectIds:
       insertRow(db, parent.table, parent.row);
     }
     db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(value, id);
-    return incompleteTables(db, projectIds).some((found) => found.table === table && found.ids.includes(id));
+    return withExportSessions(db, projectIds, () => incompleteTables(db, projectIds)).some(
+      (found) => found.table === table && found.ids.includes(id),
+    );
   } finally {
     db.exec("ROLLBACK");
   }
@@ -164,7 +171,7 @@ const named = PROJECT_DATA_REFERENCES.map((reference) => {
 
 describe("an export and an import judge the same rows by one list", () => {
   it("and both take the world as the product wrote it", () => {
-    expect(incompleteTables(db, world.projectIds)).toEqual([]);
+    expect(inExport(world.projectIds, () => incompleteTables(db, world.projectIds))).toEqual([]);
     const store = new WorkIntelligenceStore(":memory:");
     expect(store.previewProjectDataImport({ bundle: file }).conflictDetails).toEqual([]);
     store.close();
@@ -275,11 +282,13 @@ describe("the list of references", () => {
       const { where, values } = rowsOfProjects(table, world.projectIds);
       return { table, sql: `SELECT id FROM ${table} WHERE ${where} ORDER BY id`, values };
     });
-    for (const { table, sql, values } of [...completenessChecks(world.projectIds), ...rows]) {
-      const plan = db
+    const planOf = (sql: string, values: readonly ProjectDataValue[]) =>
+      db
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...values)
         .map(({ detail }) => String(detail));
+    for (const { table, sql, values } of [...completenessChecks(world.projectIds), ...rows]) {
+      const plan = inExport(world.projectIds, () => planOf(sql, values));
       expect(
         plan.filter((step) => /^SCAN (?!json_each)/.test(step)),
         `${table}: ${sql}`,

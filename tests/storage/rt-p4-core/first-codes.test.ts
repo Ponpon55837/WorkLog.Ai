@@ -4,6 +4,7 @@ import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/s
 import { firstVersion } from "../../../packages/storage/src/first-versions.js";
 import { verdictOf } from "../../../packages/storage/src/project-data-row-verdict.js";
 import { readSessionRevision } from "../../../packages/storage/src/session-text-writes.js";
+import { importChoosing } from "../../helpers/import-choices.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
 import { walkFirstCodes, type Rules } from "./first-codes.js";
 import { bring, cleanup, conflicts, fileOf, finalize, first, openPc, row, twin, type Pc } from "./world.js";
@@ -138,6 +139,25 @@ describe("a masked row keeps no code made from the text it had", () => {
     expect(codeOf(b, table, where)).not.toContain(ofFile);
   });
 
+  it.each(["local", "file"] as const)("M: a record both changed, once a person chose the %s copy", (side) => {
+    const { a, b } = taken();
+    const file = structuredClone(fileOf(a));
+    file.tables.session_diagrams![0]!.title = `Valve ${token}`;
+    const theirs = file.tables.knowledge!.find(({ title }) => title === "K 0")!;
+    const [ofFile] = Object.keys(JSON.parse(String(theirs.vv)) as object);
+    Object.assign(theirs, { body: `Drier ${token}`, vv: JSON.stringify({ [ofFile!]: 1, AAAAAAAAAAA: 1 }) });
+    b.db.prepare("UPDATE knowledge SET body = 'Wet.' WHERE title = 'K 0'").run();
+    const input = { bundle: file, strategy: "newer-wins" } as const;
+    expect(importChoosing(b.store, input, side).asked).toMatchObject([{ table: "knowledge", origin: "order_unknown" }]);
+    const { body, vv } = row(b, "knowledge", "title = 'K 0'");
+    expect(body).toBe(side === "local" ? "Wet." : `Drier ${String(body).split(" ")[1]}`);
+    expect(body).not.toContain(token);
+    expect(vv).toContain("AAAAAAAAAAA");
+    expect(vv).not.toContain(ofFile);
+    const { asked, changed } = importChoosing(b.store, input);
+    expect({ asked, changed }).toEqual({ asked: [], changed: false });
+  });
+
   it("M: a Session whose own words a person hid", () => {
     const a = upgraded(first("A"));
     const { id } = row(a, "sessions", MAIN);
@@ -154,6 +174,64 @@ describe("a masked row keeps no code made from the text it had", () => {
     expect(result.outcome).toBe("summary_updated");
     expect(row(a, "sessions", MAIN).summary).not.toContain("fictional");
     expect(codeOf(a, "sessions", MAIN)).not.toContain("~");
+  });
+});
+
+describe("two copies with one first code in common, and each with one of its own", () => {
+  const [COMMON, THEIRS, OURS] = ["~AAAAAAAAAAA", "~BBBBBBBBBBB", "~CCCCCCCCCCC"];
+  /** A change of 1.8 on their side, which had not met ours: it alone would say that theirs is the later one. */
+  const CHANGE = "AAAAAAAAAAA";
+  const K = "title = 'K 0'";
+  const token = `ghp_${"D".repeat(36)}`;
+  const put = (pc: Pc, body: string, codes: readonly string[]) => {
+    const vv = JSON.stringify(Object.fromEntries(codes.map((code) => [code, 1])));
+    // The counts are written alone.
+    pc.db.prepare(`UPDATE knowledge SET body = ? WHERE ${K}`).run(body);
+    pc.db.prepare(`UPDATE knowledge SET vv = ? WHERE ${K}`).run(vv);
+  };
+  const counts = (pc: Pc) => JSON.parse(codeOf(pc, "knowledge", K)) as Record<string, number>;
+  const said = (pc: Pc) => [row(pc, "knowledge", K).body, codeOf(pc, "knowledge", K)];
+
+  it.each(["local", "file"] as const)("asks, and the %s copy chosen settles it on every computer", (side) => {
+    const a = upgraded(first("A"));
+    const b = twin(a, "B");
+    put(a, "Theirs.", [CHANGE, COMMON, THEIRS]);
+    const c = twin(a, "C");
+    put(b, "Ours.", [COMMON, OURS]);
+    const input = { bundle: fileOf(a), strategy: "newer-wins" } as const;
+    expect(importChoosing(b.store, input, side).asked).toMatchObject([{ table: "knowledge", origin: "both_changed" }]);
+    expect(row(b, "knowledge", K).body).toBe(side === "local" ? "Ours." : "Theirs.");
+    // The codes of both, and one change made here.
+    const { [CHANGE]: change, [COMMON]: common, [THEIRS]: theirs, [OURS]: ours, ...made } = counts(b);
+    expect([change, common, theirs, ours, Object.values(made)]).toEqual([1, 1, 1, 1, [1]]);
+    expect(Object.keys(made)[0]).not.toContain("~");
+
+    const { asked, changed } = importChoosing(b.store, input);
+    expect({ asked, changed }).toEqual({ asked: [], changed: false });
+    // The one asked about, and a third that holds the same copy.
+    for (const other of [a, c]) {
+      expect(conflicts(bring(other, fileOf(b)))).toEqual([]);
+      expect(said(other)).toEqual(said(b));
+      const again = importChoosing(b.store, { bundle: fileOf(other), strategy: "newer-wins" });
+      expect([again.asked, again.changed]).toEqual([[], false]);
+    }
+  });
+
+  it.each(["local", "file"] as const)("brings no code of a text masked here, the %s copy chosen", (side) => {
+    const a = upgraded(first("A"));
+    const b = twin(a, "B");
+    put(b, "Ours.", [COMMON, OURS]);
+    const file = structuredClone(fileOf(a));
+    const theirs = file.tables.knowledge!.find(({ title }) => title === "K 0")!;
+    const vv = JSON.stringify({ [CHANGE]: 1, [COMMON]: 1, [THEIRS]: 1 });
+    Object.assign(theirs, { body: `Theirs ${token}`, vv });
+    const input = { bundle: file, strategy: "newer-wins" } as const;
+    expect(importChoosing(b.store, input, side).asked).toMatchObject([{ table: "knowledge", origin: "order_unknown" }]);
+    expect(row(b, "knowledge", K).body).toMatch(side === "local" ? /^Ours\.$/ : /^Theirs \[REDACTED/);
+    expect(counts(b)).toMatchObject({ [CHANGE]: 1, [COMMON]: 1, [OURS]: 1 });
+    expect(counts(b)).not.toHaveProperty([THEIRS]);
+    const { asked, changed } = importChoosing(b.store, input);
+    expect({ asked, changed }).toEqual({ asked: [], changed: false });
   });
 });
 
@@ -200,7 +278,7 @@ describe("a row changed back in 1.7 to what it said", () => {
       Object.keys(JSON.parse(firstVersion("sessions", dated(day, title, []))) as object)[0]!;
     const back = dated(3, "First", [codeAt(3, "First")]);
     const here = dated(5, "Between, longer", [OWN, codeAt(1, "First"), codeAt(2, "Between")]);
-    expect(verdictOf(back, here, rules)).toMatchObject({ category: "order_unknown" });
+    expect(verdictOf(back, here, rules)).toEqual({ ask: "order_unknown" });
   });
 
   it.each(["evidence", "knowledge"] as const)(

@@ -223,6 +223,17 @@ export function seedProjectDataWorld(
     );
     insertRow(
       db,
+      "knowledge_page_update_requests",
+      row("knowledge_page_update_requests", {
+        id: fixtureId("page-request-alpha"),
+        page_id: fixtureId("page-alpha"),
+        project_id: projectIds[0],
+        requested_at: "2026-09-21T11:00:00.000Z",
+        answered_by: fixtureId("page-alpha-v1"),
+      }),
+    );
+    insertRow(
+      db,
       "knowledge_candidate_requests",
       row("knowledge_candidate_requests", {
         id: fixtureId("candidate-request-alpha"),

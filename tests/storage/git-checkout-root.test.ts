@@ -7,7 +7,7 @@ import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { applySchemaMigrations, restoreStoredTimeTriggers } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { requestCellLast, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
 
 // Migration 70 adds `projects.git_checkout_root`, the checkout a user lets Git be read in for a project inside it
@@ -66,6 +66,8 @@ function world69(): DatabaseSync {
     (92, 'answer-row-indexes', 'fixture'),
     -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
     (93, 'first-idempotency-key', 'fixture'),
+    -- Migration 94 makes a table of the update requests an older schema keeps in knowledge_pages.
+    (94, 'knowledge-page-update-requests', 'fixture'),
     -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
     (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
@@ -84,7 +86,7 @@ function upgrade(db: DatabaseSync): void {
 const schemaOf = (db: DatabaseSync) =>
   new Map(
     rowsOf(db, "SELECT type, name, sql FROM sqlite_master WHERE name <> 'schema_migrations' AND sql IS NOT NULL").map(
-      ({ type, name, sql }) => [`${type} ${name}`, String(sql).replace(/\s+/g, " ").trim()],
+      ({ type, name, sql }) => [`${type} ${name}`, requestCellLast(String(sql).replace(/\s+/g, " ").trim())],
     ),
   );
 

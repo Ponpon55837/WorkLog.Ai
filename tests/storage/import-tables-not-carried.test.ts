@@ -56,8 +56,8 @@ function emptyStore(): WorkIntelligenceStore {
 }
 
 describe("the kinds a project data file does not carry", () => {
-  it("are six of the 35 known ones, and no export has them", () => {
-    expect(PROJECT_DATA_TABLES).toHaveLength(35);
+  it("are six of the 36 known ones, and no export has them", () => {
+    expect(PROJECT_DATA_TABLES).toHaveLength(36);
     expect(PROJECT_DATA_TABLES_NOT_CARRIED).toHaveLength(6);
     expect([...PROJECT_DATA_CARRIED_TABLES, ...PROJECT_DATA_TABLES_NOT_CARRIED].sort()).toEqual(
       [...PROJECT_DATA_TABLES].sort(),

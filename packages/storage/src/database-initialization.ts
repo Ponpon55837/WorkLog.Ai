@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
+import { inEachLanguage, type LanguageText } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions } from "./backup.js";
 import {
   backupDatabaseBeforeMigration,
@@ -46,6 +47,7 @@ import {
 } from "./sqlite-errors.js";
 import { runImmediateTransaction, truncateWal, withoutBusyWait } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
+import { DATABASE_STOP, DATABASE_STOP_WITH } from "./database-error-text.js";
 import { assertWriteLock, DEFAULT_BUSY_TIMEOUT_MS } from "./database-open.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
@@ -57,6 +59,13 @@ import {
   type UpgradeDisk,
   upgradeVolumes,
 } from "./upgrade-space.js";
+import {
+  diskFilledText,
+  leftoverJournalText,
+  notCommittedText,
+  spaceShortfallText,
+  type UpgradeOutcome,
+} from "./upgrade-stop-text.js";
 
 /** Whatever stopped the open before the upgrade's write lock: nothing was written and no backup was made. */
 const BEFORE_LOCK: UpgradeStop = { database: "unchanged", backup: "none" };
@@ -289,9 +298,11 @@ function useWriteAheadLog(db: DatabaseSync): void {
 function unavailableError(error: unknown): DatabaseInitializationError | undefined {
   const reason = databaseUnavailableReason(error);
   return reason
-    ? new DatabaseInitializationError(DATABASE_UNAVAILABLE_CODES[reason], databaseUnavailableMessage(reason, error), {
-        cause: error,
-      })
+    ? new DatabaseInitializationError(
+        DATABASE_UNAVAILABLE_CODES[reason],
+        inEachLanguage((language) => databaseUnavailableMessage(reason, error, language)),
+        { cause: error },
+      )
     : undefined;
 }
 
@@ -310,16 +321,15 @@ function assertSchemaVersionSupported(db: DatabaseSync): void {
   }
   const versions = getAppliedSchemaVersions(db);
   if (versions.some((version) => !Number.isSafeInteger(version) || version < 1)) {
-    throw new DatabaseInitializationError(
-      "DATABASE_SCHEMA_VERSION_INVALID",
-      "資料庫的 schema 版本資訊無效；Work Intelligence 尚未修改資料庫。請更新 Work Intelligence 或從備份還原。",
-    );
+    throw new DatabaseInitializationError("DATABASE_SCHEMA_VERSION_INVALID", DATABASE_STOP.schemaVersionInvalid);
   }
   const databaseVersion = Math.max(0, ...versions);
   if (databaseVersion > LATEST_SCHEMA_VERSION) {
     throw new DatabaseInitializationError(
       "DATABASE_SCHEMA_VERSION_TOO_NEW",
-      `資料庫 schema 版本 ${databaseVersion} 比此程式支援的版本 ${LATEST_SCHEMA_VERSION} 新。請更新 Work Intelligence 後再開啟資料庫。`,
+      inEachLanguage((language) =>
+        DATABASE_STOP_WITH.schemaVersionTooNew[language](databaseVersion, LATEST_SCHEMA_VERSION),
+      ),
     );
   }
 }
@@ -375,17 +385,11 @@ function readBusyTimeout(db: DatabaseSync): number {
 
 function backupFailed(error: unknown): DatabaseInitializationError {
   if (databaseUnavailableReason(error) === "disk_full") {
-    return new DatabaseInitializationError(
-      "DATABASE_DISK_FULL",
-      "磁碟空間不足，寫不下更新前的備份；Work Intelligence 尚未修改資料庫。請釋放備份資料夾所在磁碟的空間後再試。",
-      { cause: error },
-    );
+    return new DatabaseInitializationError("DATABASE_DISK_FULL", DATABASE_STOP.backupDiskFull, { cause: error });
   }
-  return new DatabaseInitializationError(
-    "DATABASE_MIGRATION_BACKUP_FAILED",
-    "migration 前自動備份失敗；為保護資料，Work Intelligence 已停止開啟這個資料庫。請檢查備份目錄後再試。",
-    { cause: error },
-  );
+  return new DatabaseInitializationError("DATABASE_MIGRATION_BACKUP_FAILED", DATABASE_STOP.migrationBackupFailed, {
+    cause: error,
+  });
 }
 
 /**
@@ -427,16 +431,10 @@ export type UpgradeFenceVerdict = "allowed" | "revoked" | "unconfirmed";
 function assertUpgradeAllowed(upgradeFence: (() => UpgradeFenceVerdict) | undefined): void {
   const verdict = upgradeFence?.() ?? "allowed";
   if (verdict === "revoked") {
-    throw new DatabaseInitializationError(
-      "DATABASE_UPGRADE_REVOKED",
-      "這次資料庫更新已由 App 的啟動復原撤回；Work Intelligence 沒有修改資料庫。",
-    );
+    throw new DatabaseInitializationError("DATABASE_UPGRADE_REVOKED", DATABASE_STOP.upgradeRevoked);
   }
   if (verdict === "unconfirmed") {
-    throw new DatabaseInitializationError(
-      "DATABASE_UPGRADE_UNCONFIRMED",
-      "讀不到 App 的操作紀錄，無法確認這次資料庫更新仍然有效；Work Intelligence 沒有修改資料庫。請再試一次更新。",
-    );
+    throw new DatabaseInitializationError("DATABASE_UPGRADE_UNCONFIRMED", DATABASE_STOP.upgradeUnconfirmed);
   }
 }
 
@@ -482,7 +480,7 @@ function knownInitializationError(error: unknown): DatabaseInitializationError |
 
 /** The facts are decided where the upgrade entry gives up, from what it saw of the file. */
 function stopped(error: DatabaseInitializationError, upgrade: UpgradeStop): DatabaseInitializationError {
-  return new DatabaseInitializationError(error.code, error.message, { cause: error.cause, upgrade });
+  return new DatabaseInitializationError(error.code, error.text, { cause: error.cause, upgrade });
 }
 
 /**
@@ -493,7 +491,7 @@ function stopped(error: DatabaseInitializationError, upgrade: UpgradeStop): Data
 function forUpgrade(error: DatabaseInitializationError, pending: boolean): DatabaseInitializationError {
   return pending || !error.upgrade
     ? error
-    : new DatabaseInitializationError(error.code, error.message, { cause: error.cause });
+    : new DatabaseInitializationError(error.code, error.text, { cause: error.cause });
 }
 
 /**
@@ -517,10 +515,6 @@ export interface DatabaseInitializationOptions extends Omit<SchemaMigrationConte
   upgradeFence?: () => UpgradeFenceVerdict;
 }
 
-function gibibytes(bytes: number): string {
-  return (bytes / 1024 ** 3).toFixed(2);
-}
-
 /**
  * Empties the WAL when no reader still needs it, without waiting: its committed frames go into the file first, and the
  * frames an interrupted or rolled-back transaction left are dropped. True when nothing is left beside the file.
@@ -535,19 +529,10 @@ function reclaimJournal(db: DatabaseSync, databasePath: string): boolean {
   return journalBytesOnDisk(databasePath) === 0;
 }
 
-function leftoverJournalNote(databasePath: string): string {
+function leftoverJournalNote(databasePath: string): LanguageText {
   // The WAL only: asked under the write lock, where a rollback-journal file has this transaction's own journal beside it.
-  const leftover = journalBytesOnDisk(databasePath, ["-wal"]);
-  return leftover === 0
-    ? ""
-    : `另外，資料庫旁的暫存檔（-wal）目前占用約 ${gibibytes(leftover)} GiB：還有其他程式（例如 Agent 的 MCP）開著這個資料庫，SQLite 要等它們讀完才能清空；它們關閉後，下次更新前 Work Intelligence 會自動回收。`;
+  return leftoverJournalText(journalBytesOnDisk(databasePath, ["-wal"]));
 }
-
-/** What a kept backup does for the next attempt, wherever a message says it was kept. */
-const REUSED_NEXT_TIME = "資料庫沒有變動時，下次更新會沿用這一份，不會多留一份";
-
-/** What a message says instead when this attempt's backup was taken back (`withdrawn`). */
-const EARLIER_BACKUPS_STAY = "先前的更新前備份都還在，這次沒有多留一份";
 
 /** Refused under the lock, before any change to the database, when what the upgrade writes cannot fit. */
 function upgradeSpaceOrRefuse(
@@ -560,44 +545,20 @@ function upgradeSpaceOrRefuse(
 ): number | undefined {
   const plan = planUpgradeSpace(db, databasePath, backupDirectory, disk, copy, temporaryBytesNeeded);
   if (plan.fits) return plan.maxPageCount;
-  const { neededBytes, freeBytes, backupBytes, temporaryBytes, volume, directory } = plan.shortfall;
-  // SQLite's temporary folder on this volume: index builds write there, outside the page cap (B32 round 5, MF-C).
-  const temporary =
-    temporaryBytes > 0
-      ? `SQLite 的暫存資料夾也在這個磁碟上，建立索引時的暫存檔最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；`
-      : "";
-  const place = { database: "資料庫", backup: "備份資料夾", temporary: "暫存資料夾" }[volume];
-  const needed = `約 ${gibibytes(neededBytes)} GiB`;
-  const headroom = `${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB`;
-  const only = `這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
-  const compared = `更新前會先寫一份約 ${gibibytes(backupBytes)} GiB 的備份和現有的比對，相同就不會留下`;
-  let parts: string;
-  if (volume === "database") {
-    const journalBytes = neededBytes - (copy === "kept" ? backupBytes : 0) - temporaryBytes - UPGRADE_HEADROOM_BYTES;
-    const backup =
-      backupBytes === 0
-        ? ""
-        : copy === "kept"
-          ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；`
-          : `${compared}，比對時用的也是這些空間；`;
-    parts = `更新需要在資料庫所在磁碟暫時使用${needed}（${backup}${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(journalBytes)} GiB，完成或取消後歸還；另外留 ${headroom} 給系統），${only}`;
-  } else if (volume === "temporary") {
-    parts = `更新建立索引時，SQLite 會在暫存資料夾（${directory}）寫入暫存檔，最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；加上留給系統的 ${headroom}，需要${needed}，${only}`;
-  } else if (copy === "compared") {
-    const there = listDatabaseBackups(databasePath, backupDirectory).filter(({ kind }) => kind === "migration");
-    const total = there.reduce((sum, { bytes }) => sum + bytes, 0);
-    // Said only where it helps: with SQLite's temporary files here too, the room they need stays the same.
-    const removable = temporaryBytes === 0 ? "，不再需要的可以刪除" : "";
-    parts = `${compared}；備份資料夾所在磁碟需要${needed}（${temporary}含留給系統的 ${headroom}），${only}。備份資料夾裡已有 ${there.length} 份這個資料庫的更新前備份，共約 ${gibibytes(total)} GiB${removable}`;
-  } else {
-    const use = copy === "kept" ? "更新前的備份需要在備份資料夾所在磁碟使用" : "備份資料夾所在磁碟需要留有";
-    parts = `${use}${needed}（${temporary}含留給系統的 ${headroom}），${only}`;
-  }
-  const checked = copy === "none" ? "寫好更新前的備份後重新確認，" : "";
-  const removed = copy === "none" ? "剛才寫的備份已經刪除，" : "";
+  const { volume } = plan.shortfall;
+  const earlier =
+    copy === "compared" && volume === "backup"
+      ? listDatabaseBackups(databasePath, backupDirectory).filter(({ kind }) => kind === "migration")
+      : [];
   throw new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，無法安全更新資料庫：${checked}${parts}。請在${place}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。${removed}Work Intelligence 尚未修改資料庫，也沒有留下任何檔案。${leftoverJournalNote(databasePath)}`,
+    spaceShortfallText({
+      ...plan.shortfall,
+      copy,
+      headroomBytes: UPGRADE_HEADROOM_BYTES,
+      earlier: { count: earlier.length, bytes: earlier.reduce((sum, { bytes }) => sum + bytes, 0) },
+      leftoverJournal: leftoverJournalNote(databasePath),
+    }),
   );
 }
 
@@ -616,69 +577,17 @@ function upgradeDiskFull(
   error: unknown,
 ): DatabaseInitializationError {
   const upgrade = upgradeStopOf(settled);
-  const { backup, withdrawn } = settled;
   const unchanged = upgrade.database === "unchanged";
   // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
   // connection may be in SQLite's error state, where reading the journal mode fails too.
   const written = !unchanged || databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
   const emptied = written === 0 || reclaimJournal(db, databasePath);
-  const returned = [...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : [])];
-  const keptBytes = backup ? gibibytes(backup.bytes) : undefined;
-  const state = unchanged
-    ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
-        keptBytes
-          ? `更新前的備份（約 ${keptBytes} GiB）已保留；${REUSED_NEXT_TIME}；比對時會暫時多用約 ${keptBytes} GiB。`
-          : withdrawn
-            ? `${EARLIER_BACKUPS_STAY}。`
-            : ""
-      }`
-    : `更新已取消，但無法確認資料庫仍是更新前的版本${
-        keptBytes ? `；更新前的備份（約 ${keptBytes} GiB）已保留` : ""
-      }。資料庫旁若留下沒有完成的變更，下一次開啟會停下說明；請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`;
-  const kept =
-    written > 0 && !emptied
-      ? `更新過程的暫存（約 ${gibibytes(written)} GiB，資料庫旁的 -wal 檔）還沒有歸還：還有其他程式（例如 Agent 的 MCP）正在讀這個資料庫，SQLite 要等它讀完才能清空；它關閉後，下次更新前 Work Intelligence 會自動回收。`
-      : "";
-  const { short, free } = filledVolume(databasePath, backupDirectory, disk);
+  const volumes = databasePath === ":memory:" ? [] : upgradeVolumes(databasePath, backupDirectory, disk);
   return new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，資料庫更新沒有完成：${short}。${state}${
-      returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
-    }${kept}${free}`,
+    diskFilledText(volumes, outcomeOf(settled), { bytes: written, emptied }),
     { cause: error, upgrade },
   );
-}
-
-/**
- * Which disk an upgrade filled, as far as it can be told (B32 round 6, S-i). SQLITE_FULL is the same for the page cap,
- * the database's disk, the backup and SQLite's temporary files. With every folder on the database's disk that is the
- * one; otherwise each disk the upgrade writes to is named with its folder and what it has free now.
- */
-function filledVolume(
-  databasePath: string,
-  backupDirectory: string,
-  disk: UpgradeDisk | undefined,
-): { short: string; free: string } {
-  const volumes = databasePath === ":memory:" ? [] : upgradeVolumes(databasePath, backupDirectory, disk);
-  if (volumes.length <= 1) {
-    const temporary = volumes[0]?.folders.find((folder) => folder.name === "temporary");
-    return {
-      short: `更新需要的空間比資料庫所在磁碟目前可用的多${
-        temporary ? `（SQLite 的暫存資料夾 ${temporary.directory} 也在這個磁碟上）` : ""
-      }`,
-      free: "請釋放資料庫所在磁碟的空間後再試。",
-    };
-  }
-  const names = { database: "資料庫", backup: "備份資料夾", temporary: "SQLite 的暫存資料夾" };
-  const listed = volumes.map((volume) => {
-    const folders = volume.folders.map((folder) => `${names[folder.name]}（${folder.directory}）`).join("、");
-    const free = volume.freeBytes === undefined ? "" : `，現在可用 ${gibibytes(volume.freeBytes)} GiB`;
-    return `${folders}所在的磁碟${free}`;
-  });
-  return {
-    short: `更新寫入的磁碟中有一個空間不夠，SQLite 不會指出是哪一個：${listed.join("；")}`,
-    free: "請釋放其中空間不足的磁碟後再試。",
-  };
 }
 
 /**
@@ -698,15 +607,10 @@ function failedAfterCommit(
 ): DatabaseInitializationError {
   const diskFull = databaseUnavailableReason(error) === "disk_full";
   const upgrade: UpgradeStop = { database: "upgraded", backup: backup ? "kept" : "none" };
+  const facts = { migrated, backupKept: backup !== undefined, diskFull };
   return new DatabaseInitializationError(
     diskFull ? "DATABASE_DISK_FULL" : "DATABASE_MIGRATION_FAILED",
-    `${migrated ? "資料庫已更新到新版本" : "資料庫已是新版本，不需要更新"}${upgrade.backup === "kept" ? "，更新前的備份已保留" : ""}。${
-      migrated ? "更新完成後" : ""
-    }切換到 WAL 寫入模式時${
-      diskFull
-        ? "磁碟空間不足，所以還沒有切換。請釋放資料庫所在磁碟的空間後再開啟，Work Intelligence 會接著切換。"
-        : "失敗，所以還沒有切換。請再開啟一次；仍然失敗時，請從備份還原或更新 Work Intelligence。"
-    }`,
+    inEachLanguage((language) => DATABASE_STOP_WITH.switchFailed[language](facts)),
     { cause: error, upgrade },
   );
 }
@@ -778,8 +682,13 @@ function upgradeStopOf(settled: SettledBackup): UpgradeStop {
   };
 }
 
+/** What a message says of a settled upgrade. */
+function outcomeOf({ unchanged, backup, withdrawn }: SettledBackup): UpgradeOutcome {
+  return { unchanged, backupBytes: backup?.bytes, withdrawn };
+}
+
 /** What stopped an upgrade over a foreign key, read from the rolled back file; a failed read leaves the plain message. */
-function missingParentsBehind(db: DatabaseSync, error: unknown): string | undefined {
+function missingParentsBehind(db: DatabaseSync, error: unknown): LanguageText | undefined {
   if (!(error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))) return undefined;
   try {
     return describeMissingParents(db);
@@ -793,25 +702,9 @@ function upgradeNotCommitted(db: DatabaseSync, settled: SettledBackup, error: un
   const upgrade = upgradeStopOf(settled);
   const known = knownInitializationError(error);
   if (known) return stopped(known, upgrade);
-  const unchanged = upgrade.database === "unchanged";
-  const disk = isDiskIoError(error)
-    ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
-    : undefined;
-  const kept = upgrade.backup === "kept" ? "更新前的備份已保留" : "";
-  const missing = unchanged ? missingParentsBehind(db, error) : undefined;
-  const advice = missing
-    ? `有紀錄指向已經不存在的資料，這一版還不能自動處理：${missing}。原本使用的版本仍可開啟這個資料庫。`
-    : "請更新 Work Intelligence。";
-  const message = unchanged
-    ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
-        kept ? `（${kept}；${REUSED_NEXT_TIME}）` : settled.withdrawn ? `（${EARLIER_BACKUPS_STAY}）` : ""
-      }。${disk ? `${disk}。` : advice}`
-    : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
-        disk
-          ? `${disk}；資料庫旁若留下沒有完成的變更，下一次開啟會停下說明，請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`
-          : "請從備份還原或更新 Work Intelligence。"
-      }`;
-  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error, upgrade });
+  const missing = settled.unchanged ? missingParentsBehind(db, error) : undefined;
+  const text = notCommittedText(outcomeOf(settled), isDiskIoError(error), missing);
+  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", text, { cause: error, upgrade });
 }
 
 function readMaxPageCount(db: DatabaseSync): number {
@@ -874,7 +767,7 @@ export function initializeWorkIntelligenceDatabase(
     });
   } catch (error) {
     if (!(error instanceof LongWriteInProgressError)) throw error;
-    throw new DatabaseInitializationError("DATABASE_BUSY", error.message, { cause: error, upgrade: BEFORE_LOCK });
+    throw new DatabaseInitializationError("DATABASE_BUSY", error.text, { cause: error, upgrade: BEFORE_LOCK });
   }
 }
 

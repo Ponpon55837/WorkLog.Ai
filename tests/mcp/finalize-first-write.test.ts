@@ -55,6 +55,7 @@ async function connect() {
     return JSON.parse(text) as Record<string, unknown>;
   };
   await finalize("seed", {
+    completedAt: "2025-12-01T00:00:00.000Z",
     workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: ["Water the trees"] },
   });
   const listed = store.listOutstandingItems({ projectRoot: root });

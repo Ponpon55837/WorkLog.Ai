@@ -2,13 +2,14 @@ import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import type {
   SessionDetail,
+  ThreadListResult,
   ThreadMember,
   ThreadOwedThing,
   ThreadResult,
   ThreadSummary,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
-import { nextCursorOf, useCursorPages, type CursorPage } from "../composables/useCursorPages";
+import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { useGraphStore } from "./graph";
@@ -26,6 +27,8 @@ export interface FoldMembers {
   items: ThreadMember[];
   hasMore: boolean;
 }
+
+type ThreadsPage = Extract<ThreadListResult, { outcome: "threads_page" }>;
 
 interface ThreadAnswer {
   result: ThreadResult;
@@ -64,13 +67,13 @@ export const useThreadsStore = defineStore("threads", () => {
     key: listKey,
     enabled: () => active.value,
     refetchOnMount: "always",
-    query: async ({ signal }): Promise<CursorPage<ThreadSummary>> => {
+    query: async ({ signal }): Promise<ThreadsPage> => {
       const result = await useApi().client.getThreads(listInput(), signal);
       if (result.outcome !== "threads_page") throw new Error(result.reason);
       return result;
     },
   });
-  const listPages = useCursorPages<ThreadSummary>({
+  const listPages = useCursorPages<ThreadSummary, ThreadsPage>({
     key: listKey,
     firstPage: () => listQuery.data.value,
     loadPage: async (cursor, signal) => {
@@ -81,6 +84,8 @@ export const useThreadsStore = defineStore("threads", () => {
   });
 
   const threads = listPages.items;
+  /** Every thread the list holds, on the pages not read yet too. */
+  const threadTotal = computed(() => listPages.latest.value?.total);
   const linkedThread = computed({
     get: () => (chosen.value ? openedId.value : ""),
     set: (sessionId: string) => {
@@ -385,6 +390,7 @@ export const useThreadsStore = defineStore("threads", () => {
 
   return {
     threads,
+    threadTotal,
     selectedId,
     linkedThread,
     linkedMember,
@@ -400,7 +406,6 @@ export const useThreadsStore = defineStore("threads", () => {
     member,
     listLoading: computed(() => listQuery.isLoading.value),
     listHasMore: listPages.hasMore,
-    listCheckedNothing: listPages.checkedNothing,
     listLoadingMore: listPages.loading,
     threadLoading: computed(() => threadQuery.isLoading.value),
     listError,

@@ -1,6 +1,6 @@
 /**
  * What a hidden or snoozed reminder is compared by (#725). `own` is the reminder's own content; `related` names each
- * record it is about, by the part it plays and which occurrence it is: a request by its time, a Session by its completion.
+ * record it is about, by the part it plays and which occurrence it is: a request by its id, a Session by its completion.
  * Neither holds a count of the project.
  *
  *   suppressed ⟺ own(now) = own(seen) ∧ related(now) ⊆ related(seen)

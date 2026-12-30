@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   GC_STATE_FILE_NAME,
@@ -625,10 +626,15 @@ describe("collectOldRuntimes: the record cannot be written", () => {
 });
 
 describe("REAL_COLLECTION_DEPS", () => {
+  // By order and not by a clock: a timer counts from the time its turn of the event loop began, so it may end early.
   it("sleeps for the time asked", async () => {
-    const started = performance.now();
-    await REAL_COLLECTION_DEPS.sleep(5);
-    expect(performance.now() - started).toBeGreaterThanOrEqual(4);
+    const ended: string[] = [];
+    await Promise.all([
+      REAL_COLLECTION_DEPS.sleep(20).then(() => ended.push("asked")),
+      delay(10).then(() => ended.push("shorter")),
+      delay(30).then(() => ended.push("longer")),
+    ]);
+    expect(ended).toEqual(["shorter", "asked", "longer"]);
   });
 });
 

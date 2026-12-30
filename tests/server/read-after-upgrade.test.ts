@@ -58,7 +58,8 @@ async function fixture() {
   });
   if (made.outcome !== "finalized") throw new Error(made.outcome);
   buildProjections(store);
-  const server: Server = createServer(createApiHandler(store));
+  // No idle limit: a blocked thread would close a kept connection just as the next request is sent on it.
+  const server: Server = createServer({ keepAliveTimeout: 0 }, createApiHandler(store));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => {
     server.closeAllConnections();
@@ -69,7 +70,10 @@ async function fixture() {
   const { port } = server.address() as { port: number };
   const queries = QUERIES(root);
   const get = async (pattern: string, id = "none") => {
-    const path = pattern.replace(/:sessionId/gu, made.session.id).replace(/:\w+/gu, id);
+    const path = pattern
+      .replace(/:sessionId/gu, made.session.id)
+      .replace(/:list/gu, "sessions")
+      .replace(/:\w+/gu, id);
     const query = new URLSearchParams(queries[pattern]).toString();
     const answer = await fetch(`http://127.0.0.1:${port}${path}?${query}`);
     return { status: answer.status, body: await answer.text() };

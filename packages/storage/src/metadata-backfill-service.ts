@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  AgentMetadataBackfillContextQueryResult,
+  AgentMetadataBackfillItem,
   CountedSources,
   CancelMetadataBackfillRequestResult,
   CreateMetadataBackfillRequestInput,
@@ -37,10 +39,12 @@ import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
+import { storedSource } from "./session-source.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
@@ -273,6 +277,14 @@ function toMetadataBackfillItem(
   };
 }
 
+/** The item as an Agent is given it: with where the Session was made. */
+function toAgentBackfillItem(
+  row: MetadataBackfillRow,
+  mapSession: (row: SessionRow) => WorkSessionRecord,
+): AgentMetadataBackfillItem {
+  return { ...toMetadataBackfillItem(row, mapSession), checkout: storedSource(row.checkout) };
+}
+
 export class MetadataBackfillService {
   private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;
 
@@ -300,6 +312,10 @@ export class MetadataBackfillService {
 
   private toMetadataBackfillItem(row: MetadataBackfillRow): MetadataBackfillItem {
     return toMetadataBackfillItem(row, (sessionRow) => this.store.toSession(sessionRow));
+  }
+
+  private toAgentBackfillItem(row: MetadataBackfillRow): AgentMetadataBackfillItem {
+    return toAgentBackfillItem(row, (sessionRow) => this.store.toSession(sessionRow));
   }
 
   /**
@@ -405,7 +421,7 @@ export class MetadataBackfillService {
           ? {
               budget: {
                 capacity: answer.capacity - answer.frame(frame),
-                weigh: (row: MetadataBackfillRow) => answer.weigh(this.toMetadataBackfillItem(row)),
+                weigh: (row: MetadataBackfillRow) => answer.weigh(this.toAgentBackfillItem(row)),
               },
             }
           : {}),
@@ -415,7 +431,7 @@ export class MetadataBackfillService {
     return {
       outcome: "backfill_preview",
       ...frame,
-      items: page.items.map((row) => this.toMetadataBackfillItem(row)),
+      items: page.items.map((row) => this.toAgentBackfillItem(row)),
       completeness: page.completeness,
     };
   }
@@ -455,7 +471,7 @@ export class MetadataBackfillService {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: named.idempotency_key,
-        reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+        reason: REASON_ZH.backfillKeyTaken,
       };
     }
     const request = toMetadataBackfillRequest(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named));
@@ -501,7 +517,7 @@ export class MetadataBackfillService {
         return {
           outcome: "metadata_backfill_not_needed",
           scannedSessions: preview.scannedSessions,
-          reason: "目前沒有需要回補的 metadata。",
+          reason: REASON_ZH.backfillNotNeeded,
         };
       }
       const id = randomUUID();
@@ -660,7 +676,7 @@ export class MetadataBackfillService {
           outcome: "metadata_backfill_cancel_rejected",
           requestId,
           status: request.status,
-          reason: "只有等待 Agent 處理或 Agent 處理中的 metadata 回補可以取消。",
+          reason: REASON_ZH.backfillNotCancellable,
         };
       }
 
@@ -680,6 +696,15 @@ export class MetadataBackfillService {
     });
   }
 
+  /** What REST answers: the Agent's context without where each Session was made. */
+  public getMetadataBackfillContext(
+    options: Omit<MetadataBackfillRequestContextQuery, "budget">,
+  ): MetadataBackfillRequestContextQueryResult {
+    const context = this.getMetadataBackfillContextForAgent(options);
+    if (context.outcome !== "metadata_backfill_context") return context;
+    return { ...context, items: context.items.map(({ checkout: _checkout, ...item }) => item) };
+  }
+
   /**
    * A request's open gaps, by cursor (`BACKFILL_CONTEXT_BY_POSITION`): its saved Sessions, from the cursor's position on,
    * each looked up by key and kept while it is live, in a tracked project (the request's, for a project request) and
@@ -690,9 +715,9 @@ export class MetadataBackfillService {
    * A read moves a pending request to processing, so it times out even with nothing to fill. A read from the start
    * completes it when no source keeps a gap (`SOURCE_GAP_SQL`); a cursor page completes nothing.
    */
-  public getMetadataBackfillContext(
+  public getMetadataBackfillContextForAgent(
     options: MetadataBackfillRequestContextQuery,
-  ): MetadataBackfillRequestContextQueryResult {
+  ): AgentMetadataBackfillContextQueryResult {
     const { requestId } = options;
     const scope = this.requestScope(requestId);
     if ("outcome" in scope) return scope;
@@ -710,9 +735,7 @@ export class MetadataBackfillService {
   }
 
   /** Undefined when the lock is needed first: a request still pending, or one this read from the start completes. */
-  private contextOf(
-    options: MetadataBackfillRequestContextQuery,
-  ): MetadataBackfillRequestContextQueryResult | undefined {
+  private contextOf(options: MetadataBackfillRequestContextQuery): AgentMetadataBackfillContextQueryResult | undefined {
     const row = this.requestById(options.requestId);
     if (!row) return { outcome: "not_found", requestId: options.requestId };
     const request = toMetadataBackfillRequest(row);
@@ -722,7 +745,7 @@ export class MetadataBackfillService {
         request,
         reason:
           request.status === "cancelled"
-            ? "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。"
+            ? REASON_ZH.backfillCancelledBeforeRead
             : (request.failureReason ?? BACKFILL_REQUESTS.failureReason),
       };
     }
@@ -772,7 +795,7 @@ export class MetadataBackfillService {
         return {
           outcome: "metadata_backfill_request_not_ready",
           request,
-          reason: "這筆 metadata 回補請求已取消；不允許再寫入 Session。",
+          reason: REASON_ZH.backfillCancelledBeforeWrite,
         };
       }
       const now = nowIso();
@@ -879,7 +902,7 @@ export class MetadataBackfillService {
   private contextPage(
     request: MetadataBackfillRequest,
     options: MetadataBackfillRequestContextQuery,
-  ): MetadataBackfillRequestContextQueryResult {
+  ): AgentMetadataBackfillContextQueryResult {
     const answer = options.budget;
     const lookup = this.db.prepare(
       backfillRowsSql(`FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
@@ -899,7 +922,7 @@ export class MetadataBackfillService {
           ? {
               budget: {
                 capacity: answer.capacity - answer.frame({ request }),
-                weigh: (gap: ContextRow) => answer.weigh(this.toMetadataBackfillItem(gap)),
+                weigh: (gap: ContextRow) => answer.weigh(this.toAgentBackfillItem(gap)),
               },
             }
           : {}),
@@ -921,7 +944,7 @@ export class MetadataBackfillService {
     return {
       outcome: "metadata_backfill_context",
       request,
-      items: page.items.map((gap) => this.toMetadataBackfillItem(gap)),
+      items: page.items.map((gap) => this.toAgentBackfillItem(gap)),
       completeness: page.completeness,
     };
   }

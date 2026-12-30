@@ -333,6 +333,43 @@ describe("knowledge page editor after a version conflict", () => {
   });
 });
 
+describe("knowledge page editor and the page's update requests", () => {
+  const section = { heading: "Harbour", content: "Berth 4", sourceSessionIds: ["s1"] };
+  const requested = (version: number, ...ids: string[]) =>
+    ({
+      ...pageAt(version, [section]),
+      updateRequests: ids.map((id) => ({ id, requestedAt: "2026-12-29T00:00:00.000Z" })),
+    }) as KnowledgePageRecord;
+
+  beforeEach(() => {
+    store.updatePage.mockReset();
+    store.loadLatestPage.mockReset();
+  });
+
+  it("names the requests shown when it opened, not one that arrived while the user wrote", async () => {
+    const editor = await mountEditor(requested(1, "r1"));
+    await editor.setOpen(true, requested(1, "r1", "r2"));
+    store.updatePage.mockResolvedValueOnce({ outcome: "version_conflict", currentVersion: 2 });
+    await editor.save();
+    expect(store.updatePage).toHaveBeenLastCalledWith(expect.objectContaining({ seenRequestIds: ["r1"] }));
+
+    store.loadLatestPage.mockResolvedValueOnce(requested(2, "r1", "r2", "r3"));
+    await editor.click(t("knowledge.viewLatestVersion"));
+    store.updatePage.mockResolvedValueOnce({ outcome: "knowledge_page_updated", page: requested(3, "r2", "r3") });
+    await editor.save();
+    expect(store.updatePage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseVersion: 2, seenRequestIds: ["r1"] }),
+    );
+
+    await editor.setOpen(false);
+    await editor.setOpen(true, requested(3, "r2", "r3"));
+    store.updatePage.mockResolvedValueOnce({ outcome: "knowledge_page_updated", page: pageAt(4, [section]) });
+    await editor.save();
+    expect(store.updatePage).toHaveBeenLastCalledWith(expect.objectContaining({ seenRequestIds: ["r2", "r3"] }));
+    editor.unmount();
+  });
+});
+
 describe("knowledge page editor with an unsaved draft", () => {
   const route = (query: Record<string, string>, tab = "pages"): Route => ({
     name: "knowledge",

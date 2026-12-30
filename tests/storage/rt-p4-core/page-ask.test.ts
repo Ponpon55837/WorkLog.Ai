@@ -1,5 +1,5 @@
-// Red team of "ask where time went back" (0792dc806, section 1), which is not in the product here. The files are what
-// 1.7.36 itself saved, imported and exported. `it.fails` is wrong today and stays wrong, or goes red, with the rule.
+// Red team of asking a person where a page's time went back (`orderOfPage`). The files are what 1.7.36 itself saved,
+// imported and exported.
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../../packages/core/src/index.js";
@@ -66,10 +66,13 @@ describe("the four rules, in every short history", () => {
 
 const texts = (sections: unknown) => (JSON.parse(String(sections)) as Array<{ content: string }>)[0]?.content;
 const shown = (pc: Pc) => texts(row(pc, "knowledge_pages").sections_json);
-const file = (name: string) =>
-  JSON.parse(readFileSync(new URL(`./pages-of-1.7.36/${name}.json`, import.meta.url), "utf8")) as ProjectDataExport;
+const SAMPLES = { contained: "../../fixtures/page-order/", spec: "./pages-of-1.7.36/" };
+const file = (name: `${keyof typeof SAMPLES}-${string}`) => {
+  const folder = SAMPLES[name.startsWith("spec") ? "spec" : "contained"];
+  return JSON.parse(readFileSync(new URL(`${folder}${name}.json`, import.meta.url), "utf8")) as ProjectDataExport;
+};
 /** A new computer that takes the files one after another, and what it is told on the way. */
-function takes(...names: readonly string[]): { pc: Pc; told: string[] } {
+function takes(...names: ReadonlyArray<Parameters<typeof file>[0]>): { pc: Pc; told: string[] } {
   const pc = blank("N");
   const told = names.flatMap((name) => {
     const bundle = file(name);
@@ -99,13 +102,10 @@ describe("the files of 1.7.36", () => {
 
   /** The orders of section 1: B saved over the text of A, under a clock gone back; C knows of neither. */
   function isRight(order: string): boolean {
-    const { pc, told } = takes("spec-O", ...[...order].map((name) => `spec-${name}`));
+    const { pc, told } = takes("spec-O", ...[...order].map((name) => `spec-${name}` as const));
     return told.length > 0 || shown(pc) !== "A";
   }
-  it.each(["ABC", "BAC", "BCA", "CBA"])("the text of A is not back after %s", (order) => {
-    expect(isRight(order)).toBe(true);
-  });
-  it.fails.each(["ACB", "CAB"])("H: the text of A is not back after %s", (order) => {
+  it.each(["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"])("the text of A is not back after %s", (order) => {
     expect(isRight(order)).toBe(true);
   });
 });

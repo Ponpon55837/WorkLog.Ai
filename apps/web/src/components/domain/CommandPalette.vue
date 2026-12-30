@@ -10,6 +10,7 @@ import {
 } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { KnowledgePageSearchItem, KnowledgePageSearchSection } from "@work-intelligence/core";
+import StatusLabel from "./StatusLabel.vue";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
 import { useBackdropClose } from "../../composables/useBackdropClose";
@@ -22,21 +23,32 @@ import { usePreferencesStore } from "../../stores/preferences";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatRelative } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
+import { knowledgeTrustVisual } from "../../utils/status";
 import { LOCALE_OPTIONS, t } from "../../i18n";
 
-type PaletteItem = { id: string; group: string; label: string; hint?: string; icon: IconComponent; run: () => void };
+type PaletteItem = {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  /** The item has a source to check. */
+  needsReview?: boolean;
+  /** What of it is not listed. */
+  more?: string;
+  icon: IconComponent;
+  run: () => void;
+};
 
 const open = defineModel<boolean>("open", { required: true });
 
 const paletteStore = useCommandPaletteStore();
 const {
   sessions,
-  sessionsSkipped,
   sessionsFailed,
   knowledge,
-  knowledgeSkipped,
   knowledgeFailed,
   knowledgePages,
+  moreKnowledgePages,
   knowledgePagesPartial,
   knowledgePagesFailed,
   searchingKnowledgePages,
@@ -66,14 +78,11 @@ const pagesPending = computed(() => !remotePending.value && remoteReady.value &&
 const notices = computed(() => {
   if (!remoteReady.value) return [];
   const failed = (source: string) => t("palette.sourceFailed", { source });
-  const skipped = (source: string, count: number) =>
-    t("palette.sourceNotice", { source, notice: t("common.searchSkippedRecords", { count }) });
   return [
     ...(sessionsFailed.value ? [failed("Session")] : []),
-    ...(sessionsSkipped.value ? [skipped("Session", sessionsSkipped.value)] : []),
     ...(knowledgeFailed.value ? [failed("Knowledge")] : []),
-    ...(knowledgeSkipped.value ? [skipped("Knowledge", knowledgeSkipped.value)] : []),
     ...(knowledgePagesFailed.value ? [failed(t("common.knowledgePages"))] : []),
+    ...(moreKnowledgePages.value ? [t("palette.moreKnowledgePages", { count: moreKnowledgePages.value })] : []),
     ...(knowledgePagesPartial.value ? [t("palette.knowledgePagesPartial")] : []),
   ];
 });
@@ -143,12 +152,12 @@ function openKnowledgePage(page: KnowledgePageSearchItem, section?: KnowledgePag
   });
 }
 
-/** One row for the page when its title matched, then one for each matching section. */
+/** One row for the page when its title matched, then one for each listed section. The first row says what the page needs. */
 function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
   const group = t("common.knowledgePages");
   const id = `knowledge-page-${page.pageId}`;
   const titleRow = { id, group, label: page.title, hint: page.projectName, icon: PhArticle };
-  return [
+  const rows: PaletteItem[] = [
     ...(page.titleMatched ? [{ ...titleRow, run: () => openKnowledgePage(page) }] : []),
     ...page.sections.map((section) => ({
       id: `${id}-${section.index}`,
@@ -159,6 +168,12 @@ function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
       run: () => openKnowledgePage(page, section),
     })),
   ];
+  const more = page.moreSections ? t("palette.moreSections", { count: page.moreSections }) : undefined;
+  return rows.map((row, index) => ({
+    ...row,
+    needsReview: index === 0 && page.needsReview,
+    more: index === rows.length - 1 ? more : undefined,
+  }));
 }
 
 function isGroupStart(index: number): boolean {
@@ -245,7 +260,14 @@ watch(
             >
               <component :is="item.icon" :size="18" aria-hidden="true" />
               <span class="palette__label">{{ item.label }}</span>
+              <StatusLabel
+                v-if="item.needsReview"
+                class="palette__mark"
+                :status="knowledgeTrustVisual.needsReview"
+                :text="t('knowledge.sourcesNeedChecking')"
+              />
               <span v-if="item.hint" class="palette__hint">{{ item.hint }}</span>
+              <span v-if="item.more" class="palette__more">{{ item.more }}</span>
               <PhArrowElbowDownLeft v-if="index === activeIndex" :size="16" class="palette__enter" aria-hidden="true" />
             </li>
           </template>
@@ -339,7 +361,7 @@ watch(
   cursor: pointer;
 }
 
-.palette__item :deep(svg) {
+.palette__item > svg {
   color: var(--fg-muted);
 }
 
@@ -362,6 +384,16 @@ watch(
   font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.palette__mark,
+.palette__more {
+  flex: none;
+}
+
+.palette__more {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .palette__enter {

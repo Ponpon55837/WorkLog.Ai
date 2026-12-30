@@ -233,9 +233,9 @@ describe("a content time the old backfill took from a completion time after the 
     b = upgrade(b, () => open("b"));
     for (const store of [a, b]) expect(version(store, id)).toBe(String(row(store, id).updated_at));
 
-    const { conflictDetails } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
 
-    expect(conflictDetails).toMatchObject([{ table: "sessions", id, category: "order_unknown", newer: "file" }]);
+    expect(asked).toMatchObject([{ table: "sessions", id, origin: "order_unknown", newer: "file" }]);
     expect(row(a, id).title).toBe("Title one");
   });
 });
@@ -377,9 +377,9 @@ describe("an import of equal content that stands later", () => {
     review(b, "confirmed");
     list(b, "user_requested");
 
-    const { conflictGroups } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
 
-    expect(conflictGroups).toMatchObject([{ table: "session_decisions", category: "both_changed", count: 1 }]);
+    expect(asked).toMatchObject([{ table: "session_decisions", origin: "both_changed" }]);
     expect(decisions(a, id).map(({ origin }) => origin)).toEqual(["agent_autonomous", "user_requested"]);
     expect(row(a, id).vv).toBe(row(b, id).vv);
   });
@@ -403,9 +403,9 @@ describe("an import of equal content that stands later", () => {
     decide(b, id, "user_requested");
     const before = String(row(a, id).vv);
 
-    const { conflictGroups } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
 
-    expect(conflictGroups).toMatchObject([{ table: "sessions", category: "both_changed" }]);
+    expect(asked).toMatchObject([{ table: "sessions", origin: "both_changed" }]);
     expect(decisions(a, id)).toMatchObject([{ origin: "user_requested" }]);
     const counted = String(row(a, id).vv);
     expect(standingOf(counted, before)).toBe("newer");
@@ -446,14 +446,14 @@ describe("an import of equal content that stands later", () => {
       .prepare("UPDATE session_decisions SET review_status = 'confirmed', reviewed_at = ? WHERE session_id = ?")
       .run(at(1), id);
 
-    const { conflictGroups } = importThrough(path, b, exportOf(a), { strategy: "newer-wins" });
+    const { asked } = importThrough(path, b, exportOf(a), { strategy: "newer-wins" });
 
-    expect(conflictGroups).toMatchObject([{ table: "session_decisions", category: "both_changed" }]);
+    expect(asked).toMatchObject([{ table: "session_decisions", origin: "both_changed" }]);
     expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
     // The title came, with the counts it was sent with.
     expect(row(b, id)).toMatchObject({ title: "Edited on A", vv: row(a, id).vv });
-    expect(importThrough(path, a, exportOf(b), { strategy: "newer-wins" }).conflictGroups).toMatchObject([
-      { table: "session_decisions", category: "both_changed" },
+    expect(importThrough(path, a, exportOf(b), { strategy: "newer-wins" }).asked).toMatchObject([
+      { table: "session_decisions", origin: "both_changed" },
     ]);
     expect(row(a, id).vv).toBe(row(b, id).vv);
   });

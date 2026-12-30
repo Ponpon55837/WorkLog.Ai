@@ -110,7 +110,6 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "sections_json",
     "version",
     "sourced_through",
-    "update_requested_at",
     "last_author",
     "checked_through_session_id",
     "created_at",
@@ -133,6 +132,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "read_from_completed_at",
     "read_from_session_id",
   ],
+  knowledge_page_update_requests: ["id", "page_id", "project_id", "requested_at", "answered_by"],
   session_diagrams: [
     "id",
     "session_id",

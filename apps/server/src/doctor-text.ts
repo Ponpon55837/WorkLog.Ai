@@ -1,4 +1,4 @@
-import type { UserServiceStatus } from "@work-intelligence/core";
+import type { SqliteRuntimeStatus, UserServiceStatus } from "@work-intelligence/core";
 import type { TextTable } from "./text-table.js";
 
 export const DOCTOR_TEXT = {
@@ -82,25 +82,13 @@ export const DOCTOR_TEXT = {
     "en-US": (range: string) => `the current version is outside the supported range ${range}`,
   },
   nodeDetail: {
-    "zh-TW": (
-      node: string,
-      sqlite: boolean,
-      fts5: boolean,
-      wal: { version: string; affected: boolean } | undefined,
-      range: string,
-    ) =>
+    "zh-TW": (node: string, sqlite: boolean, fts5: boolean, running: SqliteRuntimeStatus | undefined, range: string) =>
       `目前版本 ${node}，node:sqlite ${sqlite ? "可用" : "無法使用"}，FTS5 ${fts5 ? "可用" : "無法使用"}` +
-      `${wal ? `，SQLite ${wal.version}${wal.affected ? "（可能受 WAL-reset 資料庫損毀問題影響）" : ""}` : ""}` +
+      `${running ? `，SQLite ${running.version}${!running.walResetFixed ? "（可能受 WAL-reset 資料庫損毀問題影響）" : ""}` : ""}` +
       `；需要 Node.js ${range}。`,
-    "en-US": (
-      node: string,
-      sqlite: boolean,
-      fts5: boolean,
-      wal: { version: string; affected: boolean } | undefined,
-      range: string,
-    ) =>
+    "en-US": (node: string, sqlite: boolean, fts5: boolean, running: SqliteRuntimeStatus | undefined, range: string) =>
       `Current version ${node}, node:sqlite ${sqlite ? "available" : "unavailable"}, FTS5 ${fts5 ? "available" : "unavailable"}` +
-      `${wal ? `, SQLite ${wal.version}${wal.affected ? " (may be affected by the WAL-reset database corruption problem)" : ""}` : ""}` +
+      `${running ? `, SQLite ${running.version}${!running.walResetFixed ? " (may be affected by the WAL-reset database corruption problem)" : ""}` : ""}` +
       `; Node.js ${range} is required.`,
   },
   nodeMissingFix: {
@@ -112,6 +100,12 @@ export const DOCTOR_TEXT = {
       `請改用符合 ${range} 的官方 Node.js，它內建已修正的 SQLite；若 Node.js 使用系統的 SQLite，${fixedIn ? `請讓它達到 ${fixedIn} 以上。` : "請升級到已修正 WAL-reset 的版本。"}`,
     "en-US": (range: string, fixedIn: string | undefined) =>
       `Use an official Node.js that matches ${range}, which bundles a fixed SQLite; if Node.js uses the system SQLite, ${fixedIn ? `bring it to ${fixedIn} or later.` : "upgrade it to a version with the WAL-reset fix."}`,
+  },
+  nodeRankingFix: {
+    "zh-TW": (range: string, maintain: string) =>
+      `SQLite 低於 3.54 時，搜尋結果的排序會隨記錄更新慢慢偏移，記錄內容不受影響：改用符合 ${range} 的官方 Node.js，或把系統的 SQLite 升到 3.54 以上，再執行一次 ${maintain} 重建搜尋索引。`,
+    "en-US": (range: string, maintain: string) =>
+      `With a SQLite older than 3.54 the order of search results slowly drifts as records are updated; the records themselves are not affected. Use an official Node.js that matches ${range}, or bring the system SQLite to 3.54 or later, then run ${maintain} once to rebuild the search index.`,
   },
   envTitle: {
     "zh-TW": () => "環境設定",

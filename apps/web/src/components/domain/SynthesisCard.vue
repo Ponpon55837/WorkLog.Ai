@@ -25,8 +25,6 @@ import { t } from "../../i18n";
 defineProps<{ versionOptions: ReadonlyArray<{ value: "agent" | "raw"; label: string }> }>();
 const version = defineModel<"agent" | "raw">("version", { required: true });
 defineSlots<{
-  /** Notices about the report itself, under the title. */
-  notices(): unknown;
   raw(): unknown;
 }>();
 const reportsStore = useReportsStore();
@@ -192,7 +190,6 @@ function versionMeta(version: ReportSummary): string {
       </div>
     </UiFlash>
     <ReportSourceNotices v-if="summary" @open-sources="openSources" />
-    <slot name="notices" />
 
     <template v-if="showBanner">
       <p class="synthesis__note">{{ pendingMessage }}</p>

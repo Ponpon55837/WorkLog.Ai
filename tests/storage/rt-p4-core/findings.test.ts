@@ -1,4 +1,4 @@
-// The findings of the red team, each as its shortest history. `it.fails` says what should hold and does not yet.
+// The findings of the red team, each as its shortest history.
 import { afterAll, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../../packages/storage/src/backup.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
@@ -12,6 +12,7 @@ import {
   finalize,
   first,
   openPc,
+  openRequests,
   row,
   twin,
   type Pc,
@@ -45,6 +46,7 @@ const savePage = (pc: Pc, content: string) =>
   pc.store.updateKnowledgePage({
     pageId: String(row(pc, "knowledge_pages").id),
     sections: [{ heading: "H", content, sourceSessionIds: [sessionOf(pc)] }],
+    seenRequestIds: openRequests(pc),
   });
 const chosen = (pc: Pc) => row(pc, "session_decisions").knowledge_id;
 const upgraded = (pc: Pc): Pc => {
@@ -187,16 +189,16 @@ describe("M2: a row masked as it was added", () => {
 });
 
 describe("M3: a page update request that was answered", () => {
-  it.fails("does not come back with an older file", () => {
+  it("does not come back with an older file", () => {
     const a = first();
     const b = twin(a, "B");
     const older = fileOf(b);
     savePage(a, "v1");
-    expect(row(a, "knowledge_pages").update_requested_at).toBeNull();
+    expect(openRequests(a)).toEqual([]);
     bring(a, older);
-    expect(row(a, "knowledge_pages").update_requested_at).toBeNull();
+    expect(openRequests(a)).toEqual([]);
   });
-  it.fails("and then a file sent again writes nothing", () => {
+  it("and then a file sent again writes nothing", () => {
     const a = first();
     const b = twin(a, "B");
     const older = fileOf(b);

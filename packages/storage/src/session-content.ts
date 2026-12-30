@@ -15,11 +15,16 @@ export function sessionParts(drawn: string, origins: readonly unknown[]): string
   return JSON.stringify([drawn, origins]);
 }
 
+/** The decisions of a summary, by their places. */
+export function listedTexts(session: ProjectDataRow): string[] {
+  const summary = hydrateRow(session).work_summary_json;
+  return listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions);
+}
+
 /** The rows at the places the summary has, in its order. A row the summary has no place for says nothing. */
 export function listedDecisions(session: ProjectDataRow, decisions: readonly ProjectDataRow[]): ProjectDataRow[] {
   if (decisions.length === 0) return [];
-  const summary = hydrateRow(session).work_summary_json;
-  const places = listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions).length;
+  const places = listedTexts(session).length;
   return decisions
     .filter((row) => (row.retired_at ?? null) === null && Number(row.position) < places)
     .sort((left, right) => Number(left.position) - Number(right.position));

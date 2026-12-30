@@ -10,6 +10,8 @@ export const queryKeys = {
     list: ["attention", "list"] as const,
     /** The unnarrowed first page, for the sidebar count and the list alike. One entry keeps one `enabled`, so only the attention store defines it. */
     overview: ["attention", "list", "overview"] as const,
+    /** Under the list prefix: what is put away, answered or added to it changes this count. */
+    waitingKnowledge: ["attention", "list", "waiting-knowledge"] as const,
     /** What the reader says under one pointer; outside the list prefix, so saving a display choice does not reread it. */
     detail: ["attention", "detail"] as const,
     /** A list row that reads nothing still needs a key of its own. */
@@ -32,7 +34,11 @@ export const queryKeys = {
     deletionAudits: ["project-deletion-audits"] as const,
     backups: ["projects", "backups"] as const,
     handoffImportPreview: ["projects", "handoff-import-preview"] as const,
-    projectDataImportPreview: ["projects", "data-import-preview"] as const,
+    /** What an export would hold: the prefix of the two below, so an import refreshes both. */
+    dataExport: ["projects", "data-export"] as const,
+    exportCounts: ["projects", "data-export", "counts"] as const,
+    exportPreview: ["projects", "data-export", "preview"] as const,
+    importDifferences: ["projects", "import-differences"] as const,
     importHistory: ["import-history"] as const,
     metadataBackfillView: ["projects", "metadata-backfill-view"] as const,
     metadataBackfillPreview: ["projects", "metadata-backfill-preview"] as const,
@@ -40,9 +46,10 @@ export const queryKeys = {
   knowledge: {
     list: knowledgeListKey,
     history: ["knowledge", "history"] as const,
+    /** The rules that replaced one item, by the id of that item. */
+    fork: ["knowledge", "fork"] as const,
     conventions: ["knowledge", "conventions"] as const,
     candidates: ["knowledge", "candidates"] as const,
-    candidatesPendingTotal: ["knowledge", "candidates", "pending-total"] as const,
     pages: ["knowledge", "pages"] as const,
     pagesCycle: ["knowledge", "pages", "cycle"] as const,
     pageVersions: ["knowledge", "page-versions"] as const,
@@ -51,7 +58,6 @@ export const queryKeys = {
   },
   sessionDecisions: {
     list: ["session-decisions", "list"] as const,
-    pendingTotal: ["session-decisions", "list", "pending-total"] as const,
   },
   agentReview: {
     root: ["agent-review"] as const,
@@ -85,7 +91,8 @@ export const queryKeys = {
   },
   reports: {
     report: [...reportsViewKey, "report"] as const,
-    evidence: [...reportsViewKey, "evidence"] as const,
+    // Under the report's own prefix: whatever changes its numbers changes its lists.
+    lists: [...reportsViewKey, "report", "list"] as const,
     sessions: [...reportsViewKey, "sessions"] as const,
     synthesis: [...reportsViewKey, "synthesis"] as const,
   },

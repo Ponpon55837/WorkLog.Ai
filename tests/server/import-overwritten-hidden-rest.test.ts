@@ -23,6 +23,8 @@ async function answers(made: ExchangedRecord, on: Computer): Promise<string> {
     `/api/sessions/${made.sessionId}`,
     "/api/insights/timeline",
     "/api/reports?period=month&date=2031-01-01",
+    "/api/reports/lists/sessions?period=month&date=2031-01-01",
+    "/api/reports/lists/evidence?period=month&date=2031-01-01",
     "/api/search?q=quokka", // the answer repeats the words asked for, so not the whole secret
   ]) {
     const response = await fetch(`http://127.0.0.1:${port}${path}`);

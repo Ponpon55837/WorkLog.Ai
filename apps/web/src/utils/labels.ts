@@ -3,9 +3,12 @@ import type {
   ChangedFileSource,
   DatabaseBackupKind,
   GraphNode,
+  ImportDifferenceField,
+  ImportTakenCounts,
   KnowledgeAuditAction,
   KnowledgeCandidateOverlap,
   OutstandingItemStatus,
+  ProjectDataCounts,
   ProjectDataTable,
   ProjectDeletionCounts,
   ReportEvidence,
@@ -14,6 +17,9 @@ import type {
   WorkReportPeriod,
   WorkSummarySections,
 } from "@work-intelligence/core";
+import { formatCount } from "./format";
+import { ownEntry } from "./own-entry";
+import { countedTables, totalCount } from "./project-data-import";
 import {
   knowledgeKindVisual,
   knowledgeStatusVisual,
@@ -21,7 +27,7 @@ import {
   trackingStatus,
   type StatusVisual,
 } from "./status";
-import { translatedOptions, translatedRecord } from "../i18n";
+import { t, translatedOptions, translatedRecord } from "../i18n";
 
 function labelsOf<K extends string>(visuals: Record<K, StatusVisual>): Record<K, string> {
   const labels = {} as Record<K, string>;
@@ -60,6 +66,7 @@ export const projectDataTableLabels: Record<ProjectDataTable, string> = translat
   session_decisions: "labels.dataTable.sessionDecisions",
   knowledge_pages: "labels.dataTable.knowledgePages",
   knowledge_page_versions: "labels.dataTable.knowledgePageVersions",
+  knowledge_page_update_requests: "labels.dataTable.knowledgePageUpdateRequests",
   session_diagrams: "labels.dataTable.sessionDiagrams",
   knowledge_audit: "labels.dataTable.knowledgeAudit",
   knowledge_feedback: "labels.dataTable.knowledgeFeedback",
@@ -83,6 +90,58 @@ export const projectDataTableLabels: Record<ProjectDataTable, string> = translat
   agent_review_requests: "labels.dataTable.agentReviewRequests",
   agent_review_submissions: "labels.dataTable.agentReviewSubmissions",
   agent_review_request_items: "labels.dataTable.agentReviewRequestItems",
+});
+
+const NAMED_TABLES: ReadonlySet<ProjectDataTable> = new Set(["sessions", "knowledge", "knowledge_pages"]);
+
+/** How many rows of each record type, by name: "Session 2、知識頁 1". */
+export function tableCountsText(counts: ReadonlyArray<{ table: ProjectDataTable; count: number }>): string {
+  return counts.map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`).join(t("common.listSeparator"));
+}
+
+/** The records an import leaves out, naming those a person knows by name: "9 筆（Session 3、知識頁 1）". */
+export function leftOutText(counts: ProjectDataCounts): string {
+  const count = totalCount(counts);
+  const kinds = tableCountsText(countedTables(counts).filter(({ table }) => NAMED_TABLES.has(table)));
+  return kinds ? t("importPutBack.recordsOfKinds", { count, kinds }) : t("importPutBack.records", { count });
+}
+
+/** What an import will do with the differences: "換成檔案的 3 筆、保留本機 2 筆", and the rows not chosen if any. */
+export function differencesText({ file, local, undecided }: ImportTakenCounts): string {
+  const counts = { file: formatCount(file), local: formatCount(local), undecided: formatCount(undecided) };
+  return undecided > 0 ? t("importDifferences.willTakeSome", counts) : t("importDifferences.willTake", counts);
+}
+
+/** The same once the import is done. */
+export function differencesResultText({ file, local, undecided }: ImportTakenCounts): string {
+  const counts = { file: formatCount(file), local: formatCount(local), undecided: formatCount(undecided) };
+  return undecided > 0 ? t("importDifferences.tookSome", counts) : t("importDifferences.took", counts);
+}
+
+export const importDifferenceFieldLabels: Record<ImportDifferenceField, string> = translatedRecord({
+  title: "importDifferences.field.title",
+  question: "importDifferences.field.question",
+  summary: "importDifferences.field.summary",
+  outcomes: "importDifferences.field.outcomes",
+  decisions: "importDifferences.field.decisions",
+  open_items: "importDifferences.field.openItems",
+  diagrams: "importDifferences.field.diagrams",
+  body: "importDifferences.field.body",
+  sections: "importDifferences.field.sections",
+  tags: "importDifferences.field.tags",
+  applies_to: "importDifferences.field.appliesTo",
+  references: "importDifferences.field.references",
+  changed_files: "importDifferences.field.changedFiles",
+  verification: "importDifferences.field.verification",
+  commit: "importDifferences.field.commit",
+  branch: "importDifferences.field.branch",
+  started_at: "importDifferences.field.startedAt",
+  completed_at: "importDifferences.field.completedAt",
+  kind: "importDifferences.field.kind",
+  status: "importDifferences.field.status",
+  void_state: "importDifferences.field.voidState",
+  review: "importDifferences.field.review",
+  other: "importDifferences.field.other",
 });
 
 export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, string> = translatedRecord({
@@ -119,6 +178,7 @@ export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, str
   agentReviewSubmissions: "labels.agentReviewSubmissions",
   knowledgePages: "common.knowledgePages",
   knowledgePageVersions: "labels.knowledgePageVersions",
+  knowledgePageUpdateRequests: "labels.dataTable.knowledgePageUpdateRequests",
   knowledgeFeedback: "labels.knowledgeConfirmationAndContradictionRecords",
   sessionDiagrams: "labels.sessionDiagrams",
   searchChunks: "labels.searchIndexChunks",
@@ -230,6 +290,24 @@ export const evidenceKindLabels: Record<ReportEvidence["kind"], string> = transl
   event: "labels.event",
   attached: "labels.attachedEvidenceTerm",
 });
+
+const attachedKinds: Readonly<Record<string, string>> = translatedRecord({
+  test: "session.kindTest",
+  screenshot: "session.kindScreenshot",
+  command: "session.kindCommand",
+});
+
+/** The kind an Agent gave attached evidence; one the page has no words for reads as it was given. */
+export const attachedKindLabel = (kind: string): string => ownEntry(attachedKinds, kind, kind);
+
+export const decisionOrigins: Readonly<Record<string, string>> = translatedRecord({
+  unspecified: "session.sourceNotMarked",
+  user_requested: "session.requestedByYou",
+  agent_autonomous: "session.agentSOwnChoice",
+});
+
+export const decisionOriginLabel = (origin: string): string =>
+  ownEntry(decisionOrigins, origin, t("session.sourceNotMarked"));
 
 export const knowledgeAuditActionLabels: Record<KnowledgeAuditAction, string> = translatedRecord({
   created: "labels.create",

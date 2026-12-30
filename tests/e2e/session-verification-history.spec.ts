@@ -1,11 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
-import { Client } from "../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
-import { StdioClientTransport } from "../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js";
+import { withAgent } from "./helpers/agent-client.js";
 import { tt } from "./helpers/i18n.js";
 
 const projectRoot = fileURLToPath(new URL("../../e2e-gap-history-fixture", import.meta.url));
-const mcpEntry = fileURLToPath(new URL("../../apps/mcp/dist/index.js", import.meta.url));
 // Synthetic gap text stored by the fixtures, not interface copy.
 const SAFARI = "Safari 真實用戶端";
 const WINDOWS = "Windows 桌面端";
@@ -38,33 +36,15 @@ async function seed(request: APIRequestContext, key: string, gaps: string[], sta
 }
 
 /** An update made the way an Agent makes it, then read back the way an Agent reads it. */
-async function agentUpdateAndRead(sessionId: string, gaps: string[]): Promise<unknown> {
-  const client = new Client({ name: "gap-history-e2e", version: "1.0.0" });
-  const env = {
-    ...(process.env as Record<string, string>),
-    WORK_INTELLIGENCE_DB: process.env.WORK_INTELLIGENCE_E2E_DB!,
-  };
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: [mcpEntry], env, stderr: "ignore" }),
-  );
-  try {
-    const call = async (dispatcher: string, operation: string, args: Record<string, unknown>) => {
-      const result = (await client.callTool({ name: dispatcher, arguments: { operation, arguments: args } })) as {
-        isError?: boolean;
-        content: Array<{ text: string }>;
-      };
-      expect(result.isError ?? false, result.content[0]?.text).toBe(false);
-      return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
-    };
+function agentUpdateAndRead(sessionId: string, gaps: string[]): Promise<unknown> {
+  return withAgent(process.env.WORK_INTELLIGENCE_E2E_DB!, async (call) => {
     await call("work_write_overwrite", "work_update_session_metadata", {
       sessionId,
       verification: { status: "passed", summary: "Unit tests.", gaps },
     });
     return (await call("work_read", "work_get_session", { sessionId, select: ["session.verification"] }))
       .verificationHistory;
-  } finally {
-    await client.close();
-  }
+  });
 }
 
 test("shows which gaps each Verification update added and removed @cross-browser", async ({ page, request }, info) => {

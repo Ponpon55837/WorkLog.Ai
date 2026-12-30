@@ -31,7 +31,9 @@ import {
   readingZone,
   resolveCalendarRange,
   type CalendarRangeRule,
+  PROJECT_NAME_MAX_LENGTH,
   REPORT_PERIODS,
+  REPORT_LISTS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
   SESSION_SUMMARY_UPDATE_MODES,
@@ -69,11 +71,15 @@ import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
+  VERSIONED_TABLES,
   boundedText,
   readInstant,
   readStoredJsonTimes,
   storedTimeGroupLine,
   StoredTimeFindings,
+  KNOWLEDGE_PAGE_REQUEST_ANSWERS,
+  RETIRED_TIME_COLUMN_LIST,
+  RETIRED_TIME_COLUMNS,
   TIME_COLUMN_LIST,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
@@ -232,7 +238,7 @@ export const workEventTypeSchema = z.enum(WORK_EVENT_TYPES);
 export const staticFileRequestPathSchema = z.string().min(1).max(4_096).startsWith("/");
 
 export const createProjectInputSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH),
   rootPath: z.string().trim().min(1).max(1_000),
 });
 
@@ -245,7 +251,7 @@ const repositoryUrlSchema = z
   });
 
 export const updateProjectInputSchema = z.object({
-  name: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH).optional(),
   status: projectStatusSchema.optional(),
   repositoryUrl: repositoryUrlSchema.nullable().optional(),
 });
@@ -1001,12 +1007,13 @@ export const reportQueryObjectSchema = z.object({
   projectId: z.string().trim().min(1).max(200).optional(),
   evidenceKind: z.enum(REPORT_EVIDENCE_KINDS).optional(),
   evidenceQuery: z.string().trim().max(500).optional(),
-  evidencePage: z.number().int().min(1).max(10_000).default(1),
-  evidencePageSize: listPageSizeSchema.default(20),
 });
 
 export const reportQuerySchema = reportQueryObjectSchema
   .extend({ timeZone: timeZoneSchema.optional(), knowledgeCounts: z.boolean().optional() })
+  .superRefine(checkCustomReportRange);
+export const reportListQuerySchema = reportQueryObjectSchema
+  .extend({ list: z.enum(REPORT_LISTS), cursor: cursorSchema.optional(), timeZone: timeZoneSchema.optional() })
   .superRefine(checkCustomReportRange);
 const agentReportViewShape = {
   view: z.enum(["agent", "full"]).default("agent"),
@@ -1024,14 +1031,12 @@ function checkPagedView(value: { view: "agent" | "full"; cursor?: string; limit?
       });
   }
 }
-export const mcpReportQueryObjectSchema = reportQueryObjectSchema
-  .omit({ evidencePage: true, evidencePageSize: true })
-  .extend({
-    ...agentReportViewShape,
-    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
-    // The read pages the `sessions.list` keyset, whose page bound is the Session list's L.
-    limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),
-  });
+export const mcpReportQueryObjectSchema = reportQueryObjectSchema.extend({
+  ...agentReportViewShape,
+  cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+  // The read pages the `sessions.list` keyset, whose page bound is the Session list's L.
+  limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),
+});
 export const mcpReportQuerySchema = mcpReportQueryObjectSchema
   .superRefine(checkCustomReportRange)
   .superRefine(checkPagedView);
@@ -1679,12 +1684,22 @@ export const saveKnowledgePageInputSchema = saveKnowledgePageInputSchemaBase.sup
     removed.add(key);
   });
 });
+const knowledgePageRequestIdsSchema = z.array(z.string().min(1).max(300)).max(1_000);
 export const updateKnowledgePageInputSchema = z
   .object({
     pageId: z.string().trim().min(1).max(200),
     title: z.string().trim().min(1).max(80).optional(),
     sections: knowledgePageSectionsSchema,
     baseVersion: z.number().int().min(0).optional(),
+    seenRequestIds: knowledgePageRequestIdsSchema.optional(),
+  })
+  .strict();
+
+export const answerKnowledgePageRequestsInputSchema = z
+  .object({
+    pageId: z.string().trim().min(1).max(200),
+    answer: z.enum(KNOWLEDGE_PAGE_REQUEST_ANSWERS),
+    requestIds: knowledgePageRequestIdsSchema.min(1),
   })
   .strict();
 
@@ -1758,6 +1773,8 @@ export const storedKnowledgeCandidateOverlapsSchema = z
   .refine((overlaps) => new Set(overlaps.map((overlap) => `${overlap.type}:${overlap.id}`)).size === overlaps.length, {
     message: "Each matched record appears once.",
   });
+
+export const waitingKnowledgeQuerySchema = z.object({ projectId: z.string().trim().min(1).max(300).optional() });
 
 export const knowledgeCandidateListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
@@ -2398,6 +2415,8 @@ const projectDataTablesShape = {
   agent_review_requests: projectDataRows.default([]),
   agent_review_submissions: projectDataRows.default([]),
   agent_review_request_items: projectDataRows.default([]),
+  // A file from before the rows has none; the cell its pages carry is read into rows on import.
+  knowledge_page_update_requests: projectDataRows.default([]),
   // Only files of 1.7.x and before hold the kinds below; no import takes them (`PROJECT_DATA_TABLES_NOT_CARRIED`).
   report_synthesis_requests: projectDataRows.default([]),
   report_summaries: projectDataRows.default([]),
@@ -2507,6 +2526,7 @@ const projectDataRequiredColumns: Record<ProjectDataCarriedTable, readonly strin
   ],
   session_decisions: ["id", "session_id", "project_id", "position", "text", "origin", "review_status"],
   knowledge_pages: ["id", "project_id", "slug", "title", "question", "sections_json", "created_at", "updated_at"],
+  knowledge_page_update_requests: ["id", "page_id", "project_id", "requested_at"],
   knowledge_page_versions: [
     "id",
     "page_id",
@@ -2696,6 +2716,7 @@ export const projectDataColumnDefaults: Partial<
   agent_review_submissions: omittedColumns("agent_review_submissions"),
   // A format-1 decision has no sequence; 0 orders it after the numbered decisions of its millisecond, then by ID.
   agent_review_request_items: { ...omittedColumns("agent_review_request_items"), decision_sequence: 0 },
+  knowledge_page_update_requests: omittedColumns("knowledge_page_update_requests"),
   knowledge_page_versions: { read_from_completed_at: null, read_from_session_id: null },
   knowledge_pages: {
     ...NOT_COUNTED,
@@ -2767,16 +2788,18 @@ export type ProjectDataRowChecker = (
 ) => void;
 
 /** Columns an older file may carry that are no longer stored. */
-export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<ProjectDataCarriedTable, readonly string[]>> = {
+export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // 1.8 files before the source became this machine's own (#706 A3 r4): read, never stored.
   sessions: ["checkout"],
+  // The one update request a page held before requests were rows.
+  knowledge_pages: ["update_requested_at"],
 };
 
 // The stored-time columns in the order of the lists that declare them; a group's place is its column's place, so the
 // whole-file import (tables in `PROJECT_DATA_TABLES` order) and the streaming import (tables in the file's order) word
 // one file alike.
 const TIME_GROUP_POSITION = new Map(
-  [...TIME_COLUMN_LIST, ...TIME_JSON_FIELDS.map(timeJsonFieldColumn)].map(
+  [...TIME_COLUMN_LIST, ...RETIRED_TIME_COLUMN_LIST, ...TIME_JSON_FIELDS.map(timeJsonFieldColumn)].map(
     (column, position) => [`${column.table}.${column.column}`, position] as const,
   ),
 );
@@ -2857,11 +2880,19 @@ export function createProjectDataRowChecker(
   const required = new Set(projectDataRequiredColumns[table]);
   const numeric = new Set(projectDataNumericColumns[table] ?? []);
   const timeColumns = new Map(
-    Object.entries(TIME_COLUMNS[table] ?? {}).map(([column, entry]) => [column, { table, column, ...entry }] as const),
+    Object.entries({ ...TIME_COLUMNS[table], ...RETIRED_TIME_COLUMNS[table] }).map(
+      ([column, entry]) => [column, { table, column, ...entry }] as const,
+    ),
   );
   const timeJsonFields = new Map(
     TIME_JSON_FIELDS.filter((field) => field.table === table).map((field) => [field.column, field] as const),
   );
+  const retired = Object.keys(RETIRED_TIME_COLUMNS[table] ?? {});
+  /** The columns a row must have, and the retired times it still has. */
+  const checkedColumns = (row: Readonly<Record<string, unknown>>): readonly string[] =>
+    retired.length === 0
+      ? projectDataExportTableColumns[table]
+      : [...projectDataExportTableColumns[table], ...retired.filter((column) => Object.hasOwn(row, column))];
   const valueChecks = [
     ...(STORED_VALUE_CHECKS[table] ?? []),
     ...(isVersionedTable(table)
@@ -2913,7 +2944,7 @@ export function createProjectDataRowChecker(
     } else {
       ids.add(row.id);
     }
-    for (const column of projectDataExportTableColumns[table]) {
+    for (const column of checkedColumns(row)) {
       const value = projectDataColumnValue(table, row, column);
       if (numeric.has(column)) {
         if (
@@ -3042,6 +3073,47 @@ export const projectPathRemapSchema = z
     "The source and destination path prefixes must be absolute paths.",
   );
 
+const importedTableSchema = z.enum(VERSIONED_TABLES);
+
+/** Two answers for one row would leave the order they were sent in to decide. */
+function refineOneAnswerEach<Entry>(field: "rules" | "picks", keyOf: (entry: Entry) => string[]) {
+  return (entries: readonly Entry[], context: z.RefinementCtx) => {
+    const seen = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const key = JSON.stringify(keyOf(entry));
+      if (seen.has(key))
+        context.addIssue({ code: "custom", path: [index], message: `Each entry of ${field} can be given only once.` });
+      seen.add(key);
+    }
+  };
+}
+
+const importChoicesSchema = z
+  .object({
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    rules: z
+      .array(
+        z
+          .object({
+            projectId: z.string().min(1).max(200),
+            table: importedTableSchema,
+            take: z.enum(["newer", "undecided", "local", "file"]),
+          })
+          .strict(),
+      )
+      .max(MAX_PROJECT_DATA_ROWS)
+      .superRefine(refineOneAnswerEach("rules", ({ projectId, table }) => [projectId, table])),
+    picks: z
+      .array(
+        z
+          .object({ table: importedTableSchema, id: z.string().min(1).max(200), side: z.enum(["local", "file"]) })
+          .strict(),
+      )
+      .max(MAX_PROJECT_DATA_ROWS)
+      .superRefine(refineOneAnswerEach("picks", ({ table, id }) => [table, id])),
+  })
+  .strict();
+
 const projectDataImportOptionsShape = {
   projectId: z.string().trim().min(1).max(200).optional(),
   remap: z.array(projectPathRemapSchema).max(20).optional(),
@@ -3051,6 +3123,7 @@ const projectDataImportOptionsShape = {
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
+  choices: importChoicesSchema.optional(),
 };
 
 function refineUniqueRemapSources(input: { remap?: Array<{ from: string }> }, context: z.RefinementCtx): void {
@@ -3072,6 +3145,19 @@ export const projectDataImportOptionsSchema = z
   .object(projectDataImportOptionsShape)
   .strict()
   .superRefine(refineUniqueRemapSources);
+
+/** A page of the rows of a staged preview; the options are the ones it was made with, and its digest. */
+export const importDifferencesQuerySchema = z
+  .object({
+    options: projectDataImportOptionsSchema,
+    projectId: z.string().min(1).max(200).optional(),
+    table: importedTableSchema.optional(),
+    cursor: z
+      .string()
+      .regex(/^\d{1,9}$/)
+      .optional(),
+  })
+  .strict();
 
 export const projectDataImportInputSchema = z
   .object({ bundle: projectDataExportSchema, ...projectDataImportOptionsShape })

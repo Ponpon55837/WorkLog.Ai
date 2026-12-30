@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { standingOf, type ProjectDataRow } from "@work-intelligence/core";
+import { standingOf, type ImportSide, type ProjectDataRow } from "@work-intelligence/core";
 import type { DecisionSetPlan } from "./project-data-decision-sets.js";
 import { rowsBy } from "./project-data-file-versions.js";
-import { listedDecisions, listedOrigins } from "./session-content.js";
+import { listedDecisions, listedOrigins, listedTexts } from "./session-content.js";
 
 const same = (left: readonly unknown[], right: readonly unknown[]) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -34,32 +34,53 @@ export class DecisionOrigins {
 
   /**
    * Who made each decision a Session here lists, as its file is compared with it. A decision a person is asked about is
-   * no difference of the Session: the question is on the decision.
+   * no difference of the Session: the question is on the decision. Nor is one that was answered here while others are
+   * still asked: the Session waits for all of them, and would ask the same again.
    */
   public merged(sessionId: string): unknown[] {
     const inFile = this.listedInFile(sessionId);
+    const waits = this.asked(sessionId).length > 0;
     return this.listedHere(sessionId).map((here) => {
       const row = inFile.get(String(here.id));
       const standing = row && standingOf(String(row.vv), String(here.vv));
-      return !row || standing === "older" || (standing === "newer" && !this.takesNewer(row)) ? here.origin : row.origin;
+      const stays = (standing === "older" && !waits) || (standing === "newer" && !this.takesNewer(row!));
+      return !row || stays ? here.origin : row.origin;
     });
   }
 
-  /** Whether both sides list a decision, name another maker of it, and neither copy was made knowing the other. */
-  public isAsked(sessionId: string): boolean {
+  /** The decisions both sides list, naming another maker of each, where neither copy was made knowing the other. */
+  public asked(sessionId: string): string[] {
     const rows = new Map((this.file.get(sessionId) ?? []).map((row) => [String(row.id), row.origin]));
     if (
       !(this.here.get(sessionId) ?? []).some(
         ({ id, origin }) => rows.has(String(id)) && rows.get(String(id)) !== origin,
       )
     )
-      return false;
+      return [];
     const inFile = this.listedInFile(sessionId);
-    return this.listedHere(sessionId).some((here) => {
-      const row = inFile.get(String(here.id));
-      if (!row || row.origin === here.origin) return false;
-      return !["newer", "older"].includes(standingOf(String(row.vv), String(here.vv)));
+    return this.listedHere(sessionId).flatMap(({ id, origin, vv }) => {
+      const row = inFile.get(String(id));
+      if (!row || row.origin === origin) return [];
+      return ["newer", "older"].includes(standingOf(String(row.vv), String(vv))) ? [] : [String(id)];
     });
+  }
+
+  /**
+   * Each decision with who made it, where a Session lists the same ones on both sides and the makers are part of what
+   * differs: a decision a side has no row of has no maker there. Undefined otherwise.
+   */
+  public differing(sessionId: string): Record<ImportSide, string | null> | undefined {
+    const [ours, theirs] = [this.listedHere(sessionId), [...this.listedInFile(sessionId).values()]];
+    const texts = listedTexts(this.stored.get(sessionId)!);
+    const origins = theirs.map(({ origin }) => origin);
+    if (same(this.merged(sessionId), origins) || !same(texts, listedTexts(this.sessions.get(sessionId)!))) return;
+    const lines = (rows: readonly ProjectDataRow[]) => {
+      const makers = new Map(rows.map(({ position, origin }) => [Number(position), String(origin)]));
+      return texts
+        .map((text, place) => [text, ...(makers.has(place) ? [makers.get(place)] : [])].join("\t"))
+        .join("\n");
+    };
+    return { local: lines(ours), file: lines(theirs) };
   }
 
   /** Whether the import leaves `session` with other makers than it has where it comes from: the file, or here. */

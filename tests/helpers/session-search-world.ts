@@ -18,6 +18,7 @@ import type { SessionListQuery } from "../../packages/storage/src/session-reposi
 import { randomFrom } from "./random-text.js";
 import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
 import { assertTextIndexMatchesFacts, searchedValues, sessionFacts } from "./session-text-truth.js";
+import { importChoosing } from "./import-choices.js";
 
 /** A list's words as typed, and the words they are read as. */
 interface Query {
@@ -255,7 +256,7 @@ class SearchHistory {
       other.store.updateProject(id, { status: "tracked" });
       this.finalize(other.store, root);
       this.finalize(other.store, root);
-      this.store.importProjectData({
+      importChoosing(this.store, {
         bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ projectIds: [id] }))),
         remap: [{ from: root, to: this.pick(this.projects).root }],
         strategy: "newer-wins",
@@ -417,7 +418,7 @@ class SearchHistory {
     return sessionFacts(this.db)
       .map((session): Fact => ({
         ...session,
-        values: session.summary === LONG ? [] : searchedValues(this.db, session),
+        values: searchedValues(this.db, session),
         status: statuses.get(session.id),
         tracked: tracked.has(session.project_id),
       }))

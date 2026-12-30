@@ -265,11 +265,17 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge_pages",
     sql: "CREATE UNIQUE INDEX idx_knowledge_pages_project_slug ON knowledge_pages(project_id, slug)",
   },
-  // Partial: a statement that names it states `update_requested_at IS NOT NULL` as written here.
-  idx_knowledge_pages_update_requested: {
-    table: "knowledge_pages",
-    sql: `CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
-        WHERE update_requested_at IS NOT NULL`,
+  // The pending requests of a page (`answered_by IS NULL`) lie together in time order, apart from every answered one.
+  idx_knowledge_page_update_requests_page: {
+    table: "knowledge_page_update_requests",
+    sql: `CREATE INDEX idx_knowledge_page_update_requests_page
+        ON knowledge_page_update_requests(page_id, answered_by, requested_at, id)`,
+  },
+  // The pending requests of a project, page by page.
+  idx_knowledge_page_update_requests_project: {
+    table: "knowledge_page_update_requests",
+    sql: `CREATE INDEX idx_knowledge_page_update_requests_project
+        ON knowledge_page_update_requests(project_id, answered_by, page_id, requested_at)`,
   },
   idx_report_synthesis_requests_status: {
     table: "report_synthesis_requests",

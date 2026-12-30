@@ -19,7 +19,13 @@ import { withClearedReferences } from "./deletion-record.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { incompleteTables, type IncompleteExportTable } from "./project-data-completeness.js";
 import { OversizeFindings, type ProjectDataOversize } from "./project-data-oversize.js";
-import { countRows, JSON_IDS, rowsOfProjects, type ExportRowSource } from "./project-data-export-rows.js";
+import {
+  countRows,
+  JSON_IDS,
+  rowsOfProjects,
+  withExportSessions,
+  type ExportRowSource,
+} from "./project-data-export-rows.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { ownStatusSql } from "./knowledge-own-status.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -43,6 +49,7 @@ export type ProjectDataTransferErrorCode =
   | "project_not_found"
   | "project_backup_failed"
   | "import_plan_changed"
+  | "import_choices_required"
   | "export_too_large"
   | "export_incomplete";
 
@@ -318,20 +325,31 @@ export function exportedProjects(db: DatabaseSync, scope: ProjectDataExportScope
   return projectIds;
 }
 
-/** Checks what an export was asked for, in the read transaction that will read it. */
-export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExportScope): ProjectDataExportScope {
-  const projectIds = exportedProjects(db, scope);
+/** Runs `read` on what an export was asked for, checked in the read transaction that reads it. */
+export function readExport<T>(
+  db: DatabaseSync,
+  asked: ProjectDataExportScope,
+  read: (scope: ProjectDataExportScope) => T,
+): T {
+  return runReadTransaction(db, () => {
+    const projectIds = exportedProjects(db, asked);
+    return withExportSessions(db, projectIds, () => {
+      assertComplete(db, projectIds);
+      return read({ projectIds });
+    });
+  });
+}
+
+function assertComplete(db: DatabaseSync, projectIds: readonly string[]): void {
   const incomplete = incompleteTables(db, projectIds);
-  if (incomplete.length > 0) {
-    const tables = incomplete.map(({ table, count }) => `${table} ${count}`).join(", ");
-    throw new ProjectDataTransferError(
-      "export_incomplete",
-      `The export would not hold every row of the projects: ${tables}.`,
-      undefined,
-      { incomplete },
-    );
-  }
-  return { projectIds };
+  if (incomplete.length === 0) return;
+  const tables = incomplete.map(({ table, count }) => `${table} ${count}`).join(", ");
+  throw new ProjectDataTransferError(
+    "export_incomplete",
+    `The export would not hold every row of the projects: ${tables}.`,
+    undefined,
+    { incomplete },
+  );
 }
 
 /** The condition was read once for the rows and is counted once more, so a row lost on the way stops the export. */
@@ -427,8 +445,7 @@ function tablesOf(rowsOf: (table: ProjectDataCarriedTable) => ProjectDataRow[]):
 }
 
 export function readProjectDataRows(db: DatabaseSync, asked: ProjectDataExportScope): ReadProjectData {
-  return runReadTransaction(db, () => {
-    const scope = openProjectDataExport(db, asked);
+  return readExport(db, asked, (scope) => {
     const rows = tablesOf((table) => {
       const source = rowsOfProjects(table, scope.projectIds);
       const read = [...fileRows(db, source)];

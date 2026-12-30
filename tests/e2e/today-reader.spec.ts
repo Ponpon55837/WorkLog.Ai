@@ -226,6 +226,32 @@ test("keeps the actions still while the content arrives, and a late answer stays
   expect(reads.filter((path) => path.startsWith("/api/sessions/"))).toHaveLength(2);
 });
 
+test("a reminder put away late leaves the pointer opened meanwhile on screen @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const { id, root } = await project(request, "Reader Late");
+  for (const name of ["first", "second", "third"])
+    await finalize(request, root, `Source ${name}`, { decisions: [`Decision ${name}`] });
+  await quiet(page);
+  let release = async (): Promise<void> => {};
+  await page.route("**/api/attention/preferences", (route) => void (release = () => route.continue()));
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
+  await expect(rows(page)).toHaveCount(3);
+  const asked = page.waitForRequest("**/api/attention/preferences");
+  await reader(page)
+    .getByRole("button", { name: tt("attention.snooze"), exact: true })
+    .click();
+  await asked;
+  await rowButton(page, 2).click();
+  const opened = await reader(page).getByRole("heading", { level: 2 }).first().textContent();
+
+  await release();
+  await expect(page.getByText(tt("attention.preferenceSaved"))).toBeVisible();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(reader(page).getByRole("heading", { level: 2 }).first()).toHaveText(opened!);
+});
+
 test("says when the content cannot be read, and the decision can still be settled", async ({ page, request }) => {
   const { id, root } = await project(request, "Reader Failure");
   await finalize(request, root, "Unreadable source", { decisions: ["Unreadable one", "Unreadable two"] });

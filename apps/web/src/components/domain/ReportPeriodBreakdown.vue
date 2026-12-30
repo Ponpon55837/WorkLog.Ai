@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { storeToRefs } from "pinia";
 import { computed } from "vue";
-import type { WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportPage, WorkSessionRecord } from "@work-intelligence/core";
 import ReportStackBars from "./ReportStackBars.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
-import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiButton from "../ui/UiButton.vue";
 import SessionRow from "./SessionRow.vue";
 import {
@@ -15,20 +13,17 @@ import {
   type ReportBucket,
 } from "../../utils/report";
 import ReportSection from "./ReportSection.vue";
-import { useReportsStore } from "../../stores/reports";
 import { formatPeriodRange, localDate, weekdayLabel } from "../../utils/format";
-import { sessionBars } from "../../utils/report-trend";
+import { trendBars } from "../../utils/report-trend";
 import { verifyMarks } from "../../utils/verify-marks";
 import { t } from "../../i18n";
 
-const props = defineProps<{ report: WorkReport }>();
+const props = defineProps<{ report: ReportPage }>();
 const emit = defineEmits<{
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
   showAll: [];
   openBucket: [period: "day" | "week" | "month" | "quarter", date: string];
 }>();
-
-const { reportBucketBars } = storeToRefs(useReportsStore());
 
 const dayLimit = 8;
 
@@ -44,19 +39,16 @@ const busiest = computed(() =>
   ),
 );
 const marks = computed(verifyMarks);
-/** The report's own Sessions unless the period has more than it carries; then the day counts are read. */
 const counted = computed(() => {
   const ranges = buckets.value.map((bucket) => ({ from: bucket.date, to: bucket.to }));
-  return props.report.sessionTruncation.currentPeriod
-    ? reportBucketBars.value
-    : sessionBars(ranges, props.report.sessions, props.report.timezone);
+  return trendBars(ranges, [], [props.report.days]);
 });
 const columns = computed(() =>
   buckets.value.map((bucket, index) => ({
     key: bucket.key,
     short: shortLabel(bucket),
     name: bucketName(bucket),
-    counts: counted.value?.[index]?.counts ?? null,
+    counts: counted.value[index]?.counts ?? null,
     current: false,
     sessions: bucket.sessions,
     events: bucket.events,
@@ -106,7 +98,7 @@ function openBucket(index: number): void {
           <SessionRow :session="session" :show-summary="false" @open="emit('open', $event, report.sessions)" />
         </div>
       </div>
-      <div v-if="report.sessions.length > dayLimit">
+      <div v-if="report.totals.sessions > dayLimit">
         <UiButton variant="invisible" size="sm" @click="emit('showAll')">
           {{ t("reports.seeAllSessionsInRaw", { length: report.totals.sessions }) }}
         </UiButton>
@@ -116,13 +108,7 @@ function openBucket(index: number): void {
     <ReportSection v-else :title="unit.title">
       <p v-if="!busiest" class="report-breakdown__muted">{{ t("reports.noWorkCompletedInThis") }}</p>
       <template v-else>
-        <UiSkeleton v-if="!counted" variant="text" :count="3" :label="t('reports.loadingTheWorkReport')" />
-        <ReportStackBars
-          v-else
-          :label="t('reports.reportPeriodDistributionList')"
-          :bars="columns"
-          @select="openBucket"
-        />
+        <ReportStackBars :label="t('reports.reportPeriodDistributionList')" :bars="columns" @select="openBucket" />
         <p class="report-breakdown__muted report-breakdown__busiest">
           {{ t("reports.busiestColumn", { label: bucketName(busiest) }) }}
         </p>

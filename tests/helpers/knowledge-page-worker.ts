@@ -1,6 +1,7 @@
 // A process of its own for the two-process tests of the Knowledge pages' state. It prints "ready", and for each line from
 // stdin does one part of its work and prints "done", until stdin ends.
 //   write <db> <project root> <count>   finalizes `count` Sessions a part, every third of them completed before all others
+//   request <db> <project root> <count> asks for an update of its page `count` times a part
 //   import <db> <bundle file>           imports an exported project
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -30,6 +31,9 @@ process.stdout.write("ready\n");
 for await (const _line of input) {
   if (mode === "write")
     for (const end = finalized + Number(count); finalized < end; finalized += 1) finalize(finalized);
+  else if (mode === "request")
+    for (let index = 0; index < Number(count); index += 1)
+      store.requestKnowledgePageUpdate({ projectRoot: target, slug: "architecture" });
   else store.importProjectData({ bundle: JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport });
   process.stdout.write("done\n");
 }

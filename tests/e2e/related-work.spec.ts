@@ -80,7 +80,7 @@ test("related work distinguishes loading, failure and partial empty coverage @cr
   await box.scrollIntoViewIfNeeded();
   await expect(box.getByRole("button", { name: textIn("zh-TW", "common.retry") })).toBeVisible();
   await expect(box).not.toContainText(textIn("zh-TW", "related.empty"));
-  await page.unrouteAll({ behavior: "wait" });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.route("**/api/sessions/*/related", (route) =>
     route.fulfill({
       json: {

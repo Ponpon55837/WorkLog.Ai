@@ -1,0 +1,878 @@
+{
+ "O": {
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-05T07:00:00.000Z",
+  "scope": {
+   "type": "project",
+   "projectId": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6"
+  },
+  "tables": {
+   "projects": [
+    {
+     "id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "name": "Synthetic orchard",
+     "root_path": "/synthetic/orchard",
+     "status": "tracked",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "last_ingested_at": "2026-01-05T06:00:00.000Z",
+     "repository_url": null
+    }
+   ],
+   "sessions": [
+    {
+     "id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "external_session_id": null,
+     "idempotency_key": "gates",
+     "title": "Gates",
+     "summary": "Looked at the gates.",
+     "work_summary_json": "{}",
+     "status": "finalized",
+     "execution_status": "completed",
+     "completed_at": "2026-01-05T06:00:00.000Z",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "commit_sha": null,
+     "git_branch": null,
+     "changed_files_json": "[]",
+     "changed_files_provenance_json": "[]",
+     "changed_file_changes_json": "[]",
+     "changed_files_confirmed": 0,
+     "redaction_count": 0,
+     "verification_json": null,
+     "voided_at": null,
+     "void_reason": null,
+     "started_at": null,
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "content_updated_at": "2026-01-05T06:00:00.000Z",
+     "agent_client": null,
+     "agent_model": null
+    }
+   ],
+   "work_events": [
+    {
+     "id": "da07b025-0975-47cc-af07-092eabffc84f",
+     "session_id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "type": "finalized",
+     "summary": "Session finalized after closing handoff.",
+     "details_json": null,
+     "occurred_at": "2026-01-05T06:00:00.000Z"
+    }
+   ],
+   "raw_snapshots": [],
+   "evidence": [],
+   "void_audit": [],
+   "session_verification_updates": [],
+   "session_links": [],
+   "knowledge": [],
+   "session_decisions": [],
+   "knowledge_pages": [
+    {
+     "id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "slug": "gates",
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "version": 1,
+     "sourced_through": "2026-01-05T07:00:00.000Z",
+     "update_requested_at": null,
+     "last_author": "agent",
+     "checked_through_session_id": null,
+     "created_at": "2026-01-05T07:00:00.000Z",
+     "updated_at": "2026-01-05T07:00:00.000Z",
+     "covered_through_completed_at": "",
+     "covered_through_session_id": null
+    }
+   ],
+   "knowledge_page_versions": [
+    {
+     "id": "94dd98ce-df11-404c-a8d0-6c368bb87558",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 1,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "agent",
+     "idempotency_key": "opening",
+     "created_at": "2026-01-05T07:00:00.000Z"
+    }
+   ],
+   "session_diagrams": [],
+   "knowledge_audit": [],
+   "knowledge_feedback": [],
+   "knowledge_candidate_requests": [],
+   "knowledge_candidates": [],
+   "report_synthesis_requests": [],
+   "report_summaries": [],
+   "report_presentations": [],
+   "attention_preferences": [],
+   "metadata_backfill_requests": [],
+   "session_summary_updates": [],
+   "session_work_summary_updates": [],
+   "outstanding_items": [],
+   "outstanding_item_events": [],
+   "outstanding_cleanup_requests": [],
+   "outstanding_cleanup_submissions": [],
+   "outstanding_cleanup_request_items": [],
+   "outstanding_cleanup_proposals": [],
+   "outstanding_cleanup_proposal_evidence": [],
+   "agent_review_requests": [],
+   "agent_review_submissions": [],
+   "agent_review_request_items": []
+  }
+ },
+ "A": {
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-05T12:00:00.000Z",
+  "scope": {
+   "type": "project",
+   "projectId": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6"
+  },
+  "tables": {
+   "projects": [
+    {
+     "id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "name": "Synthetic orchard",
+     "root_path": "/synthetic/orchard",
+     "status": "tracked",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "last_ingested_at": "2026-01-05T06:00:00.000Z",
+     "repository_url": null
+    }
+   ],
+   "sessions": [
+    {
+     "id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "external_session_id": null,
+     "idempotency_key": "gates",
+     "title": "Gates",
+     "summary": "Looked at the gates.",
+     "work_summary_json": "{}",
+     "status": "finalized",
+     "execution_status": "completed",
+     "completed_at": "2026-01-05T06:00:00.000Z",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "commit_sha": null,
+     "git_branch": null,
+     "changed_files_json": "[]",
+     "changed_files_provenance_json": "[]",
+     "changed_file_changes_json": "[]",
+     "changed_files_confirmed": 0,
+     "redaction_count": 0,
+     "verification_json": null,
+     "voided_at": null,
+     "void_reason": null,
+     "started_at": null,
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "content_updated_at": "2026-01-05T06:00:00.000Z",
+     "agent_client": null,
+     "agent_model": null
+    }
+   ],
+   "work_events": [
+    {
+     "id": "da07b025-0975-47cc-af07-092eabffc84f",
+     "session_id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "type": "finalized",
+     "summary": "Session finalized after closing handoff.",
+     "details_json": null,
+     "occurred_at": "2026-01-05T06:00:00.000Z"
+    }
+   ],
+   "raw_snapshots": [],
+   "evidence": [],
+   "void_audit": [],
+   "session_verification_updates": [],
+   "session_links": [],
+   "knowledge": [],
+   "session_decisions": [],
+   "knowledge_pages": [
+    {
+     "id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "slug": "gates",
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"A\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "version": 2,
+     "sourced_through": "2026-01-05T12:00:00.000Z",
+     "update_requested_at": null,
+     "last_author": "web",
+     "checked_through_session_id": null,
+     "created_at": "2026-01-05T07:00:00.000Z",
+     "updated_at": "2026-01-05T12:00:00.000Z",
+     "covered_through_completed_at": null,
+     "covered_through_session_id": null
+    }
+   ],
+   "knowledge_page_versions": [
+    {
+     "id": "325757e6-e721-4712-9b40-4ddd68f5c4b8",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 2,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"A\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T12:00:00.000Z"
+    },
+    {
+     "id": "94dd98ce-df11-404c-a8d0-6c368bb87558",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 1,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "agent",
+     "idempotency_key": "opening",
+     "created_at": "2026-01-05T07:00:00.000Z"
+    }
+   ],
+   "session_diagrams": [],
+   "knowledge_audit": [],
+   "knowledge_feedback": [],
+   "knowledge_candidate_requests": [],
+   "knowledge_candidates": [],
+   "report_synthesis_requests": [],
+   "report_summaries": [],
+   "report_presentations": [],
+   "attention_preferences": [],
+   "metadata_backfill_requests": [],
+   "session_summary_updates": [],
+   "session_work_summary_updates": [],
+   "outstanding_items": [],
+   "outstanding_item_events": [],
+   "outstanding_cleanup_requests": [],
+   "outstanding_cleanup_submissions": [],
+   "outstanding_cleanup_request_items": [],
+   "outstanding_cleanup_proposals": [],
+   "outstanding_cleanup_proposal_evidence": [],
+   "agent_review_requests": [],
+   "agent_review_submissions": [],
+   "agent_review_request_items": []
+  }
+ },
+ "B": {
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-05T08:00:00.000Z",
+  "scope": {
+   "type": "project",
+   "projectId": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6"
+  },
+  "tables": {
+   "projects": [
+    {
+     "id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "name": "Synthetic orchard",
+     "root_path": "/synthetic/orchard",
+     "status": "tracked",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "updated_at": "2026-01-05T12:00:00.000Z",
+     "last_ingested_at": "2026-01-05T06:00:00.000Z",
+     "repository_url": null
+    }
+   ],
+   "sessions": [
+    {
+     "id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "external_session_id": null,
+     "idempotency_key": "gates",
+     "title": "Gates",
+     "summary": "Looked at the gates.",
+     "work_summary_json": "{}",
+     "status": "finalized",
+     "execution_status": "completed",
+     "completed_at": "2026-01-05T06:00:00.000Z",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "commit_sha": null,
+     "git_branch": null,
+     "changed_files_json": "[]",
+     "changed_files_provenance_json": "[]",
+     "changed_file_changes_json": "[]",
+     "changed_files_confirmed": 0,
+     "redaction_count": 0,
+     "verification_json": null,
+     "voided_at": null,
+     "void_reason": null,
+     "started_at": null,
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "content_updated_at": "2026-01-05T06:00:00.000Z",
+     "agent_client": null,
+     "agent_model": null
+    }
+   ],
+   "work_events": [
+    {
+     "id": "da07b025-0975-47cc-af07-092eabffc84f",
+     "session_id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "type": "finalized",
+     "summary": "Session finalized after closing handoff.",
+     "details_json": null,
+     "occurred_at": "2026-01-05T06:00:00.000Z"
+    }
+   ],
+   "raw_snapshots": [],
+   "evidence": [],
+   "void_audit": [],
+   "session_verification_updates": [],
+   "session_links": [],
+   "knowledge": [],
+   "session_decisions": [],
+   "knowledge_pages": [
+    {
+     "id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "slug": "gates",
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"B\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "version": 3,
+     "sourced_through": "2026-01-05T08:00:00.000Z",
+     "update_requested_at": null,
+     "last_author": "web",
+     "checked_through_session_id": null,
+     "created_at": "2026-01-05T07:00:00.000Z",
+     "updated_at": "2026-01-05T08:00:00.000Z",
+     "covered_through_completed_at": null,
+     "covered_through_session_id": null
+    }
+   ],
+   "knowledge_page_versions": [
+    {
+     "id": "325757e6-e721-4712-9b40-4ddd68f5c4b8",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 2,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"A\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T12:00:00.000Z"
+    },
+    {
+     "id": "94dd98ce-df11-404c-a8d0-6c368bb87558",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 1,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "agent",
+     "idempotency_key": "opening",
+     "created_at": "2026-01-05T07:00:00.000Z"
+    },
+    {
+     "id": "a4d933a0-f171-434f-84c5-d60623195359",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 3,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"B\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T08:00:00.000Z"
+    }
+   ],
+   "session_diagrams": [],
+   "knowledge_audit": [],
+   "knowledge_feedback": [],
+   "knowledge_candidate_requests": [],
+   "knowledge_candidates": [],
+   "report_synthesis_requests": [],
+   "report_summaries": [],
+   "report_presentations": [],
+   "attention_preferences": [],
+   "metadata_backfill_requests": [],
+   "session_summary_updates": [],
+   "session_work_summary_updates": [],
+   "outstanding_items": [],
+   "outstanding_item_events": [],
+   "outstanding_cleanup_requests": [],
+   "outstanding_cleanup_submissions": [],
+   "outstanding_cleanup_request_items": [],
+   "outstanding_cleanup_proposals": [],
+   "outstanding_cleanup_proposal_evidence": [],
+   "agent_review_requests": [],
+   "agent_review_submissions": [],
+   "agent_review_request_items": []
+  }
+ },
+ "C": {
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-05T10:00:00.000Z",
+  "scope": {
+   "type": "project",
+   "projectId": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6"
+  },
+  "tables": {
+   "projects": [
+    {
+     "id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "name": "Synthetic orchard",
+     "root_path": "/synthetic/orchard",
+     "status": "tracked",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "updated_at": "2026-01-05T07:00:00.000Z",
+     "last_ingested_at": "2026-01-05T06:00:00.000Z",
+     "repository_url": null
+    }
+   ],
+   "sessions": [
+    {
+     "id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "external_session_id": null,
+     "idempotency_key": "gates",
+     "title": "Gates",
+     "summary": "Looked at the gates.",
+     "work_summary_json": "{}",
+     "status": "finalized",
+     "execution_status": "completed",
+     "completed_at": "2026-01-05T06:00:00.000Z",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "commit_sha": null,
+     "git_branch": null,
+     "changed_files_json": "[]",
+     "changed_files_provenance_json": "[]",
+     "changed_file_changes_json": "[]",
+     "changed_files_confirmed": 0,
+     "redaction_count": 0,
+     "verification_json": null,
+     "voided_at": null,
+     "void_reason": null,
+     "started_at": null,
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "content_updated_at": "2026-01-05T06:00:00.000Z",
+     "agent_client": null,
+     "agent_model": null
+    }
+   ],
+   "work_events": [
+    {
+     "id": "da07b025-0975-47cc-af07-092eabffc84f",
+     "session_id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "type": "finalized",
+     "summary": "Session finalized after closing handoff.",
+     "details_json": null,
+     "occurred_at": "2026-01-05T06:00:00.000Z"
+    }
+   ],
+   "raw_snapshots": [],
+   "evidence": [],
+   "void_audit": [],
+   "session_verification_updates": [],
+   "session_links": [],
+   "knowledge": [],
+   "session_decisions": [],
+   "knowledge_pages": [
+    {
+     "id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "slug": "gates",
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"C\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "version": 2,
+     "sourced_through": "2026-01-05T10:00:00.000Z",
+     "update_requested_at": null,
+     "last_author": "web",
+     "checked_through_session_id": null,
+     "created_at": "2026-01-05T07:00:00.000Z",
+     "updated_at": "2026-01-05T10:00:00.000Z",
+     "covered_through_completed_at": null,
+     "covered_through_session_id": null
+    }
+   ],
+   "knowledge_page_versions": [
+    {
+     "id": "94dd98ce-df11-404c-a8d0-6c368bb87558",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 1,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "agent",
+     "idempotency_key": "opening",
+     "created_at": "2026-01-05T07:00:00.000Z"
+    },
+    {
+     "id": "a6504a0d-310c-4f27-b38b-2139ec5013b0",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 2,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"C\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T10:00:00.000Z"
+    }
+   ],
+   "session_diagrams": [],
+   "knowledge_audit": [],
+   "knowledge_feedback": [],
+   "knowledge_candidate_requests": [],
+   "knowledge_candidates": [],
+   "report_synthesis_requests": [],
+   "report_summaries": [],
+   "report_presentations": [],
+   "attention_preferences": [],
+   "metadata_backfill_requests": [],
+   "session_summary_updates": [],
+   "session_work_summary_updates": [],
+   "outstanding_items": [],
+   "outstanding_item_events": [],
+   "outstanding_cleanup_requests": [],
+   "outstanding_cleanup_submissions": [],
+   "outstanding_cleanup_request_items": [],
+   "outstanding_cleanup_proposals": [],
+   "outstanding_cleanup_proposal_evidence": [],
+   "agent_review_requests": [],
+   "agent_review_submissions": [],
+   "agent_review_request_items": []
+  }
+ },
+ "BC": {
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-05T13:00:00.000Z",
+  "scope": {
+   "type": "project",
+   "projectId": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6"
+  },
+  "tables": {
+   "projects": [
+    {
+     "id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "name": "Synthetic orchard",
+     "root_path": "/synthetic/orchard",
+     "status": "tracked",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "updated_at": "2026-01-05T12:00:00.000Z",
+     "last_ingested_at": "2026-01-05T06:00:00.000Z",
+     "repository_url": null
+    }
+   ],
+   "sessions": [
+    {
+     "id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "external_session_id": null,
+     "idempotency_key": "gates",
+     "title": "Gates",
+     "summary": "Looked at the gates.",
+     "work_summary_json": "{}",
+     "status": "finalized",
+     "execution_status": "completed",
+     "completed_at": "2026-01-05T06:00:00.000Z",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "commit_sha": null,
+     "git_branch": null,
+     "changed_files_json": "[]",
+     "changed_files_provenance_json": "[]",
+     "changed_file_changes_json": "[]",
+     "changed_files_confirmed": 0,
+     "redaction_count": 0,
+     "verification_json": null,
+     "voided_at": null,
+     "void_reason": null,
+     "started_at": null,
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "content_updated_at": "2026-01-05T06:00:00.000Z",
+     "agent_client": null,
+     "agent_model": null
+    }
+   ],
+   "work_events": [
+    {
+     "id": "da07b025-0975-47cc-af07-092eabffc84f",
+     "session_id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "type": "finalized",
+     "summary": "Session finalized after closing handoff.",
+     "details_json": null,
+     "occurred_at": "2026-01-05T06:00:00.000Z"
+    }
+   ],
+   "raw_snapshots": [],
+   "evidence": [],
+   "void_audit": [],
+   "session_verification_updates": [],
+   "session_links": [],
+   "knowledge": [],
+   "session_decisions": [],
+   "knowledge_pages": [
+    {
+     "id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "slug": "gates",
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"B\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "version": 4,
+     "sourced_through": "2026-01-05T08:00:00.000Z",
+     "update_requested_at": null,
+     "last_author": "web",
+     "checked_through_session_id": null,
+     "created_at": "2026-01-05T07:00:00.000Z",
+     "updated_at": "2026-01-05T10:00:00.000Z",
+     "covered_through_completed_at": null,
+     "covered_through_session_id": null
+    }
+   ],
+   "knowledge_page_versions": [
+    {
+     "id": "325757e6-e721-4712-9b40-4ddd68f5c4b8",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 4,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"A\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T12:00:00.000Z"
+    },
+    {
+     "id": "94dd98ce-df11-404c-a8d0-6c368bb87558",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 1,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "agent",
+     "idempotency_key": "opening",
+     "created_at": "2026-01-05T07:00:00.000Z"
+    },
+    {
+     "id": "a4d933a0-f171-434f-84c5-d60623195359",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 2,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"B\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T08:00:00.000Z"
+    },
+    {
+     "id": "a6504a0d-310c-4f27-b38b-2139ec5013b0",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 3,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"C\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T10:00:00.000Z"
+    }
+   ],
+   "session_diagrams": [],
+   "knowledge_audit": [],
+   "knowledge_feedback": [],
+   "knowledge_candidate_requests": [],
+   "knowledge_candidates": [],
+   "report_synthesis_requests": [],
+   "report_summaries": [],
+   "report_presentations": [],
+   "attention_preferences": [],
+   "metadata_backfill_requests": [],
+   "session_summary_updates": [],
+   "session_work_summary_updates": [],
+   "outstanding_items": [],
+   "outstanding_item_events": [],
+   "outstanding_cleanup_requests": [],
+   "outstanding_cleanup_submissions": [],
+   "outstanding_cleanup_request_items": [],
+   "outstanding_cleanup_proposals": [],
+   "outstanding_cleanup_proposal_evidence": [],
+   "agent_review_requests": [],
+   "agent_review_submissions": [],
+   "agent_review_request_items": []
+  }
+ },
+ "CB": {
+  "format": "work-intelligence-export",
+  "formatVersion": 1,
+  "schemaVersion": 46,
+  "exportedAt": "2026-01-05T13:00:00.000Z",
+  "scope": {
+   "type": "project",
+   "projectId": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6"
+  },
+  "tables": {
+   "projects": [
+    {
+     "id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "name": "Synthetic orchard",
+     "root_path": "/synthetic/orchard",
+     "status": "tracked",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "updated_at": "2026-01-05T07:00:00.000Z",
+     "last_ingested_at": "2026-01-05T06:00:00.000Z",
+     "repository_url": null
+    }
+   ],
+   "sessions": [
+    {
+     "id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "external_session_id": null,
+     "idempotency_key": "gates",
+     "title": "Gates",
+     "summary": "Looked at the gates.",
+     "work_summary_json": "{}",
+     "status": "finalized",
+     "execution_status": "completed",
+     "completed_at": "2026-01-05T06:00:00.000Z",
+     "created_at": "2026-01-05T06:00:00.000Z",
+     "commit_sha": null,
+     "git_branch": null,
+     "changed_files_json": "[]",
+     "changed_files_provenance_json": "[]",
+     "changed_file_changes_json": "[]",
+     "changed_files_confirmed": 0,
+     "redaction_count": 0,
+     "verification_json": null,
+     "voided_at": null,
+     "void_reason": null,
+     "started_at": null,
+     "updated_at": "2026-01-05T06:00:00.000Z",
+     "content_updated_at": "2026-01-05T06:00:00.000Z",
+     "agent_client": null,
+     "agent_model": null
+    }
+   ],
+   "work_events": [
+    {
+     "id": "da07b025-0975-47cc-af07-092eabffc84f",
+     "session_id": "19933a70-edd4-4986-bac4-aeb981d4b1e5",
+     "type": "finalized",
+     "summary": "Session finalized after closing handoff.",
+     "details_json": null,
+     "occurred_at": "2026-01-05T06:00:00.000Z"
+    }
+   ],
+   "raw_snapshots": [],
+   "evidence": [],
+   "void_audit": [],
+   "session_verification_updates": [],
+   "session_links": [],
+   "knowledge": [],
+   "session_decisions": [],
+   "knowledge_pages": [
+    {
+     "id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "slug": "gates",
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"B\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "version": 4,
+     "sourced_through": "2026-01-05T08:00:00.000Z",
+     "update_requested_at": null,
+     "last_author": "web",
+     "checked_through_session_id": null,
+     "created_at": "2026-01-05T07:00:00.000Z",
+     "updated_at": "2026-01-05T10:00:00.000Z",
+     "covered_through_completed_at": null,
+     "covered_through_session_id": null
+    }
+   ],
+   "knowledge_page_versions": [
+    {
+     "id": "325757e6-e721-4712-9b40-4ddd68f5c4b8",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 4,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"A\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T12:00:00.000Z"
+    },
+    {
+     "id": "94dd98ce-df11-404c-a8d0-6c368bb87558",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 1,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"O\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "agent",
+     "idempotency_key": "opening",
+     "created_at": "2026-01-05T07:00:00.000Z"
+    },
+    {
+     "id": "a4d933a0-f171-434f-84c5-d60623195359",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 2,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"B\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T08:00:00.000Z"
+    },
+    {
+     "id": "a6504a0d-310c-4f27-b38b-2139ec5013b0",
+     "page_id": "b9dd542e-f2bb-4d5a-bb27-20e79cf4e09a",
+     "project_id": "6871fdde-7715-426e-a35e-a2e2bc7e7bb6",
+     "version": 3,
+     "title": "Gates",
+     "question": "Do they swing?",
+     "sections_json": "[{\"heading\":\"Gate\",\"content\":\"C\",\"sourceSessionIds\":[\"19933a70-edd4-4986-bac4-aeb981d4b1e5\"]}]",
+     "author": "web",
+     "idempotency_key": null,
+     "created_at": "2026-01-05T10:00:00.000Z"
+    }
+   ],
+   "session_diagrams": [],
+   "knowledge_audit": [],
+   "knowledge_feedback": [],
+   "knowledge_candidate_requests": [],
+   "knowledge_candidates": [],
+   "report_synthesis_requests": [],
+   "report_summaries": [],
+   "report_presentations": [],
+   "attention_preferences": [],
+   "metadata_backfill_requests": [],
+   "session_summary_updates": [],
+   "session_work_summary_updates": [],
+   "outstanding_items": [],
+   "outstanding_item_events": [],
+   "outstanding_cleanup_requests": [],
+   "outstanding_cleanup_submissions": [],
+   "outstanding_cleanup_request_items": [],
+   "outstanding_cleanup_proposals": [],
+   "outstanding_cleanup_proposal_evidence": [],
+   "agent_review_requests": [],
+   "agent_review_submissions": [],
+   "agent_review_request_items": []
+  }
+ }
+}

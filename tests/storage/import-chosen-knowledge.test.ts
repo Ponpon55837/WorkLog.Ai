@@ -8,6 +8,7 @@ import type { ProjectDataImportStrategy } from "../../packages/core/src/index.js
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -69,13 +70,15 @@ const optionsOf = (to: Machine, from: Machine) => ({
 
 function bring(to: Machine, from: Machine, path: ImportPath, strategy: ProjectDataImportStrategy = "newer-wins") {
   const input = importInputThrough(path, fileOf(from), { ...optionsOf(to, from), strategy });
-  const result = to.store.importProjectData(input);
+  const result = importChoosing(to.store, input);
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }
 
-const listed = (result: { conflictDetails: ReadonlyArray<{ table: string; category?: string }> }) =>
-  result.conflictDetails.map(({ table, category }) => `${table} ${category}`);
+const listed = ({ conflictDetails, asked }: ReturnType<typeof importChoosing>) => [
+  ...conflictDetails.map(({ table, category }) => `${table} ${category}`),
+  ...asked.map(({ table, origin }) => `${table} ${origin}`),
+];
 
 const decision = (m: Machine) =>
   m.db.prepare("SELECT id, review_status AS status, knowledge_id AS knowledge, vv FROM session_decisions").get() as {

@@ -280,21 +280,32 @@ describe("knowledge page body and maintenance state across machines", () => {
     expect(stateOf(destination, machines)).toEqual(before);
   });
 
-  it("keeps the local body and reports a conflict when two versions share a created_at but differ", () => {
+  it("lets the id decide between two versions of one created_at, alike in both directions", () => {
     const machines = createMachines(false);
+    const secondOf = ({ tables }: ProjectDataExport) =>
+      tables.knowledge_page_versions.find((entry) => entry.version === 2)!;
     const sameTime = structuredClone(machines.exportB);
-    const bVersion = sameTime.tables.knowledge_page_versions.find((entry) => entry.version === 2);
-    const aVersion = machines.exportA.tables.knowledge_page_versions.find((entry) => entry.version === 2);
-    if (!bVersion || !aVersion) throw new Error("Expected both machines' version 2.");
-    bVersion.created_at = aVersion.created_at as string;
+    secondOf(sameTime).created_at = secondOf(machines.exportA).created_at!;
+    const aWins = String(secondOf(machines.exportA).id) > String(secondOf(sameTime).id);
     for (const [entry, read] of reads) {
-      const destination = cloneMachine(machines.exportA, machines.projectId);
-      const before = stateOf(destination, machines);
-      const preview = destination.previewProjectDataImport(read(sameTime, machines.root));
-      expect(preview.conflicts.knowledge_pages, entry).toBe(1);
-      destination.importProjectData(read(sameTime, machines.root));
-      expect(stateOf(destination, machines), entry).toEqual(before);
-      expect(pageOf(destination, machines.projectRoot).sections[0]?.content).toBe("A body");
+      for (const [base, file] of [
+        [machines.exportA, sameTime],
+        [sameTime, machines.exportA],
+      ] as const) {
+        const destination = cloneMachine(base, machines.projectId);
+        expect(destination.importProjectData(read(file, machines.root)).conflictDetails, entry).toEqual([]);
+        const page = pageOf(destination, machines.projectRoot);
+        expect([page.version, page.sections[0]?.content], entry).toEqual([3, aWins ? "A body" : "B body"]);
+        const ids = [secondOf(machines.exportA).id, secondOf(sameTime).id];
+        const kept = historyOf(destination, machines.pageId).slice(1);
+        expect(
+          kept.map(({ id }) => id),
+          entry,
+        ).toEqual(aWins ? ids.reverse() : ids);
+        const before = stateOf(destination, machines);
+        expect(destination.importProjectData(read(file, machines.root)).changed, entry).toBe(false);
+        expect(stateOf(destination, machines), entry).toEqual(before);
+      }
     }
   });
 

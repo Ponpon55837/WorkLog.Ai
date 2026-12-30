@@ -1,5 +1,6 @@
 import { requestStatuses } from "./request-statuses.js";
 import type { WorkReportProblem } from "./report-works.js";
+import type { AttentionCursorRefusal, PutAwayRecord } from "./attention.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -30,6 +31,8 @@ export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
 export * from "./report-works.js";
+export * from "./report-works-text.js";
+export * from "./report-works-reading.js";
 export * from "./safe-text.js";
 export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
@@ -76,6 +79,7 @@ export const API_ERROR_CODES = [
   "project_name_mismatch",
   "project_backup_failed",
   "import_plan_changed",
+  "import_choices_required",
   "export_incomplete",
   "project_delete_failed",
   "session_not_found",
@@ -118,6 +122,13 @@ export const SESSION_VERIFICATION_FILTERS = [
   "not_supplied",
 ] as const;
 export type SessionVerificationFilter = (typeof SESSION_VERIFICATION_FILTERS)[number];
+
+/** The verification of a listed Session: the status it was recorded with, marked when it is a pass with gaps. */
+export interface RecordedVerification {
+  verificationStatus: ReportVerificationStatus;
+  /** Passed with at least one verification gap. */
+  partiallyVerified?: true;
+}
 export const CHANGED_FILE_SOURCES = ["agent", "handoff", "git", "worktree"] as const;
 export type ChangedFileSource = (typeof CHANGED_FILE_SOURCES)[number];
 export const CHANGED_FILES_MODES = ["replace", "merge"] as const;
@@ -258,6 +269,7 @@ export interface ProjectDeletionCounts {
   agentReviewRequestItems: number;
   knowledgePages: number;
   knowledgePageVersions: number;
+  knowledgePageUpdateRequests: number;
   knowledgeFeedback: number;
   sessionDiagrams: number;
   searchChunks: number;
@@ -645,6 +657,22 @@ export interface WorkSessionRecord {
 /** `main`: the project's own checkout; `linked:<name>`: a linked worktree of it. A read leaves the key out when nothing was observed (the column is NULL). */
 export type SessionCheckout = "main" | `linked:${string}`;
 
+/** A Session's `checkout` in an Agent's answer: always there, `unknown` when nothing was observed (an old record, an imported one, or what an Agent claimed). */
+export type SessionSource = SessionCheckout | "unknown";
+
+/** Where the request that starts work stands now, as a finalize sent from the same folder would find it. */
+export interface WorkPosition {
+  /** `unconfirmed`: which checkout the Agent works in cannot be told (`gitOmitted` says why); `none`: no Git checkout. */
+  checkout: SessionCheckout | "unconfirmed" | "none";
+  /** Absent for a project that is a folder of the checkout. */
+  checkoutRoot?: string;
+  /** Absent with a `head`: the HEAD is detached. */
+  branch?: string;
+  /** Absent without a `gitOmitted`: there is no commit yet. */
+  head?: string;
+  gitOmitted?: Exclude<NonNullable<FinalizedSessionResult["gitOmitted"]>, "backfill">;
+}
+
 export interface VoidState {
   at: string;
   reason: string;
@@ -872,7 +900,7 @@ export interface ThreadOwedThing extends ThreadSessionRef {
   text: string;
 }
 
-/** Counts of a thread; with `atLeast` it was longer than one request reads, and every count is a lower bound. */
+/** A thread with its counts, over all its members. */
 export interface ThreadSummary {
   startSessionId: string;
   startTitle: string;
@@ -886,11 +914,11 @@ export interface ThreadSummary {
   sessionCount: number;
   voidedCount: number;
   owedCount: number;
-  atLeast: boolean;
 }
 
 export type ThreadListResult =
-  ({ outcome: "threads_page" } & Page<ThreadSummary>) | { outcome: "invalid_cursor"; reason: string };
+  /** `total`: every thread of the filter, in the snapshot of this page. */
+  ({ outcome: "threads_page"; total: number } & Page<ThreadSummary>) | { outcome: "invalid_cursor"; reason: string };
 
 export type ThreadResult =
   | {
@@ -904,12 +932,12 @@ export type ThreadResult =
   | { outcome: "not_found"; sessionId: string };
 
 export type ThreadOwedPageResult =
-  | ({ outcome: "thread_owed_page"; sessionId: string; total: number; atLeast: boolean } & Page<ThreadOwedThing>)
+  | ({ outcome: "thread_owed_page"; sessionId: string; total: number } & Page<ThreadOwedThing>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
 export type ThreadSegmentPageResult =
-  | ({ outcome: "thread_segment_page"; sessionId: string; atLeast: boolean } & Page<ThreadMember>)
+  | ({ outcome: "thread_segment_page"; sessionId: string } & Page<ThreadMember>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
@@ -1027,14 +1055,14 @@ export interface VoidImpactReport {
 
 /**
  * What cites a Session that can be voided: the answer of the void itself when it would be refused or change nothing.
- * Each list holds at most 50 items; `total` and `count` hold them all, and a `partial` count is a lower bound.
+ * Each list holds at most 50 items; `total` and `count` hold them all.
  */
 export type SessionVoidImpactResult =
   | {
       outcome: "session_void_impact";
       sessionId: string;
       pages: { items: VoidImpactPage[]; total: number };
-      reports: { items: VoidImpactReport[]; count: number; completeness: ScanCompleteness };
+      reports: { items: VoidImpactReport[]; count: number };
     }
   | SetSessionVoidResult;
 
@@ -1448,12 +1476,11 @@ export interface SessionListResult {
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
   warnings?: string[];
-  searchSkippedRecords?: number;
 }
 
 /**
  * Where one Session stands in a filtered Sessions list, in the list's order across all its pages: `position` is 1 for
- * the first row. With `searchSkippedRecords` a text search left records out, so `position` and `total` are lower bounds.
+ * the first row.
  */
 export interface AdjacentSessions {
   outcome: "adjacent";
@@ -1462,7 +1489,6 @@ export interface AdjacentSessions {
   position: number;
   total: number;
   warnings?: string[];
-  searchSkippedRecords?: number;
 }
 
 /** `not_found`: no such Session, or the filter does not list it. */
@@ -1489,7 +1515,6 @@ export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
   items: Item[];
   pageInfo: PageInfo;
   warnings?: string[];
-  searchSkippedRecords?: number;
   /** Present only while the answer lacks something: `possiblyStale` could not be told of every record. */
   completeness?: PendingCompleteness;
 }
@@ -1707,6 +1732,8 @@ export interface GraphPathQuery {
   from: string;
   to: string;
   includeDerived?: boolean;
+  /** Of the reasons in the answer; zh-TW when absent. */
+  language?: "zh-TW" | "en-US";
 }
 
 export interface GraphPathStep {
@@ -1892,11 +1919,12 @@ export interface ReportSpanningSession {
   updatedAt: string;
 }
 
-export interface ReportSpanningSessions {
-  startedEarlier: ReportSpanningSession[];
-  continuedLater: ReportSpanningSession[];
-  updatedInPeriod: ReportSpanningSession[];
-}
+export type ReportSpanningList = "startedEarlier" | "continuedLater" | "updatedInPeriod";
+
+export type ReportSpanningSessions = Record<ReportSpanningList, ReportSpanningSession[]> & {
+  /** How many Sessions each list that is cut has over the whole period; a list not named here is whole. */
+  total?: Partial<Record<ReportSpanningList, number>>;
+};
 
 export interface ReportInProgressSessions {
   total: number;
@@ -1925,10 +1953,6 @@ export interface WorkReport {
   periodSummary: string;
   sourceSessionIds: string[];
   sessions: WorkSessionRecord[];
-  /** Legacy for the Web, derived from `completeness`. */
-  sessionTruncation: {
-    currentPeriod: boolean;
-  };
   /** Partial (window report.sessions) when the period has more Sessions than the listed newest 200. */
   completeness: ScanCompleteness;
   completedWork: WorkSessionRecord[];
@@ -1960,9 +1984,6 @@ export interface WorkReport {
   /** Start records (verification in_progress) of the period; they are not counted as completed work. */
   inProgress: ReportInProgressSessions;
   evidence: ReportEvidence[];
-  evidencePageInfo: PageInfo;
-  /** Only when the reader asked for it (the Web report page). */
-  knowledge?: ReportKnowledgeCounts;
 }
 
 export interface SkippedReportResult extends Refused {
@@ -1973,6 +1994,92 @@ export interface SkippedReportResult extends Refused {
 }
 
 export type ReportQueryResult = WorkReport | SkippedReportResult | CalendarRangeIssue;
+
+/** How many rows a list of a report has over the whole period, and where it is read on when more than the ones given. */
+export interface ReportListHead {
+  total: number;
+  /** For `GET /api/reports/lists/:list`. */
+  nextCursor?: string;
+}
+
+/** The lists whose first rows a report page holds itself. */
+export type ReportHeadList = "sessions" | ReportSpanningList | "inProgress";
+
+export type ReportRiskCode = "not_supplied" | "not_run" | "failed" | "gaps" | "no_handoff" | "no_files";
+
+/** A risk of a report page: what the page needs to say it in its own words and to open the work behind it. */
+export interface ReportPageRisk extends Omit<ReportInsight, "sourceSessionIds"> {
+  code: ReportRiskCode | "hotspot";
+  /** The newest Session it holds for. */
+  newestSessionId?: string;
+  /** Not on a hotspot: how many of its Sessions changed no file, so the `unverified` list leaves them out. */
+  withoutFiles?: number;
+  /** Only on a hotspot: how many of its Sessions failed verification. */
+  failedCount?: number;
+}
+
+/**
+ * The report as the Web reads it: every number counts the whole period, and each list holds its first rows with its
+ * total and the cursor of the rest. The lists of `ReportListItems` that are not here are read on their own.
+ */
+export type ReportPage = Omit<
+  WorkReport,
+  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning"
+> & {
+  spanning: Omit<ReportSpanningSessions, "total">;
+  projects: Array<Omit<ReportProjectSummary, "sourceSessionIds">>;
+  risks: ReportPageRisk[];
+  lists: Record<ReportHeadList, ReportListHead>;
+  /** The period's days with finished Sessions. */
+  days: TimelineDayTotal[];
+  /** Only when the reader asked for it. */
+  knowledge?: ReportKnowledgeCounts;
+};
+
+export type ReportPageResult = ReportPage | SkippedReportResult | CalendarRangeIssue;
+
+/** What a row of each list of a report is. */
+export interface ReportListItems {
+  sessions: WorkSessionRecord;
+  /** The Sessions that changed files and did not verify all of it. */
+  unverified: WorkSessionRecord;
+  startedEarlier: ReportSpanningSession;
+  continuedLater: ReportSpanningSession;
+  updatedInPeriod: ReportSpanningSession;
+  inProgress: ReportSpanningSession;
+  /** An Agent's decisions that wait for the user. */
+  pendingDecisions: SessionDecisionRecord;
+  /** Every other decision of the period's work. */
+  decidedDecisions: SessionDecisionRecord;
+  /** The Sessions that have evidence the filter keeps, each with that evidence. */
+  evidence: ReportSource;
+}
+
+export const REPORT_LISTS = [
+  "sessions",
+  "unverified",
+  "startedEarlier",
+  "continuedLater",
+  "updatedInPeriod",
+  "inProgress",
+  "pendingDecisions",
+  "decidedDecisions",
+  "evidence",
+] as const satisfies readonly (keyof ReportListItems)[];
+export type ReportListName = (typeof REPORT_LISTS)[number];
+
+/** One page of a list of a report, newest completion first. */
+export interface ReportListPage<Name extends ReportListName = ReportListName> {
+  outcome: "report_list";
+  list: Name;
+  items: ReportListItems[Name][];
+  /** On the first page: how many rows the whole period has; for `evidence`, the pieces of evidence. */
+  total?: number;
+  completeness: Completeness;
+}
+
+export type ReportListResult<Name extends ReportListName = ReportListName> =
+  ReportListPage<Name> | AttentionCursorRefusal | SkippedReportResult | CalendarRangeIssue;
 
 export interface ReportExport {
   outcome: "report_export";
@@ -2215,22 +2322,18 @@ export interface ReportSynthesisContextHandoff {
 }
 
 /** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
-export interface ReportSourcePreview {
+export interface ReportSourcePreview extends RecordedVerification {
   id: string;
   title: string;
   summary: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
   truncatedFields: string[];
   /** In a synthesis context, the same number for the Sessions that continuation links join; absent for the others. */
   continuation?: number;
 }
 
 /** The period's report without its source Sessions and their evidence, which a report read pages (`ReportSource`). */
-export type ReportBlock = Omit<
-  WorkReport,
-  "sourceSessionIds" | "sessions" | "completedWork" | "evidence" | "evidencePageInfo" | "sessionTruncation"
->;
+export type ReportBlock = Omit<WorkReport, "sourceSessionIds" | "sessions" | "completedWork" | "evidence">;
 
 /** A source Session of a report page with the evidence it carries: a page is cut between sources, never inside one. */
 export interface ReportSource {
@@ -2506,6 +2609,11 @@ interface DecidedFolder {
    * again inside its transaction, over these paths. For the store's own use: no answer carries it.
    */
   member?: readonly string[];
+  /**
+   * The folder is registered by another name: the root the project has. A write takes the decision again over it, as
+   * over `member`. For the store's own use too.
+   */
+  registeredAs?: string;
 }
 
 export interface AllowedDecision extends DecidedFolder {
@@ -2644,6 +2752,7 @@ export interface FinalizeKeyCandidate {
   inProgress: boolean;
   /** Made under this key on this computer, not brought in by an import. */
   madeHere: boolean;
+  checkout: SessionSource;
 }
 
 /**
@@ -2786,11 +2895,14 @@ export interface MetadataBackfillItem {
 }
 
 /** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
+/** `MetadataBackfillItem` as an Agent is given it: REST keeps the other. */
+export type AgentMetadataBackfillItem = MetadataBackfillItem & { checkout: SessionSource };
+
 export interface MetadataBackfillPreviewCursorQuery {
   projectRoot?: string;
   cursor?: string;
   limit?: number;
-  budget?: AnswerBudget<MetadataBackfillItem>;
+  budget?: AnswerBudget<AgentMetadataBackfillItem>;
 }
 
 /**
@@ -2798,7 +2910,7 @@ export interface MetadataBackfillPreviewCursorQuery {
  * scoped read's project. No totals: they would count a scan of every Session on every page.
  */
 export type MetadataBackfillPreviewCursorResult =
-  | ({ outcome: "backfill_preview"; items: MetadataBackfillItem[]; completeness: Completeness } & Pick<
+  | ({ outcome: "backfill_preview"; items: AgentMetadataBackfillItem[]; completeness: Completeness } & Pick<
       ListFrame,
       "project"
     >)
@@ -2921,7 +3033,7 @@ export interface MetadataBackfillRequestContextQuery {
   requestId: string;
   cursor?: string;
   limit?: number;
-  budget?: AnswerBudget<MetadataBackfillItem, { request: MetadataBackfillRequest }>;
+  budget?: AnswerBudget<AgentMetadataBackfillItem, { request: MetadataBackfillRequest }>;
 }
 
 /**
@@ -2946,6 +3058,11 @@ export interface MetadataBackfillRequestNotReadyResult {
   request: MetadataBackfillRequest;
   reason: string;
 }
+
+/** `MetadataBackfillRequestContextQueryResult` in the Agent's form. */
+export type AgentMetadataBackfillContextQueryResult =
+  | (Omit<MetadataBackfillRequestContextResult, "items"> & { items: AgentMetadataBackfillItem[] })
+  | Exclude<MetadataBackfillRequestContextQueryResult, MetadataBackfillRequestContextResult>;
 
 export type MetadataBackfillRequestContextQueryResult =
   | MetadataBackfillRequestContextResult
@@ -3331,7 +3448,7 @@ export type UpdateSessionWorkSummaryResult =
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
-export interface SessionDigest {
+export interface SessionDigest extends RecordedVerification {
   id: string;
   projectId: string;
   projectName?: string;
@@ -3343,7 +3460,6 @@ export interface SessionDigest {
   updatedAt: string;
   gitBranch?: string;
   checkout?: SessionCheckout;
-  verificationStatus: ReportVerificationStatus;
   changedFilesCount: number;
   openItems: string[];
 }
@@ -3444,6 +3560,7 @@ export interface KnowledgeCandidateSourceSession {
   id: string;
   title: string;
   completedAt: string;
+  checkout: SessionSource;
   /** How many items each section stores, whatever `workSummary` shows of them. */
   sections: Record<KnowledgeCandidateSection, number>;
   /** A handoff text exists; `work_get_session` reads it. */
@@ -3641,7 +3758,12 @@ export interface KnowledgePageRecord {
   lastAuthor?: KnowledgePageAuthor;
   /** When the page was last written (its content reflects Sessions up to this time). */
   sourcedThrough?: string;
+  /** The time of the newest request nothing has answered. */
   updateRequestedAt?: string;
+  /** The oldest 10 requests nothing has answered, oldest first; absent when there is none. A write answers those it names. */
+  updateRequests?: KnowledgePageUpdateRequest[];
+  /** How many requests nothing has answered, shown or not; absent when there is none. */
+  updateRequestsWaiting?: number;
   createdAt: string;
   updatedAt: string;
   /**
@@ -3786,17 +3908,39 @@ export type MarkKnowledgePageCheckedResult =
   | KnowledgePageTokenRefusal
   | KnowledgePageSkippedResult;
 
+export interface KnowledgePageUpdateRequest {
+  id: string;
+  requestedAt: string;
+}
+
 export interface UpdateKnowledgePageInput {
   pageId: string;
   title?: string;
   sections: KnowledgePageSection[];
   baseVersion?: number;
+  /** The ids of `updateRequests` the editor showed. The save answers these and no other. */
+  seenRequestIds?: string[];
 }
+
+/** `checked`: the page still holds; `cancelled`: the request is withdrawn. Neither writes a version. */
+export const KNOWLEDGE_PAGE_REQUEST_ANSWERS = ["checked", "cancelled"] as const;
+
+export interface AnswerKnowledgePageRequestsInput {
+  pageId: string;
+  answer: (typeof KNOWLEDGE_PAGE_REQUEST_ANSWERS)[number];
+  requestIds: string[];
+}
+
+export type AnswerKnowledgePageRequestsResult =
+  | { outcome: "knowledge_page_requests_answered"; page: KnowledgePageRecord; answered: number }
+  | { outcome: "not_found"; pageId: string; reason: string }
+  | KnowledgePageSkippedResult;
 
 export interface KnowledgePageContextSession {
   id: string;
   title: string;
   completedAt: string;
+  checkout: SessionSource;
   workSummary: Pick<WorkSummarySections, "outcomes" | "decisions" | "nextSteps">;
   truncated?: boolean;
   reasons?: KnowledgePageContextSessionReason[];
@@ -3805,6 +3949,7 @@ export interface KnowledgePageContextSession {
 export interface KnowledgePageContextSessionStub {
   id: string;
   title: string;
+  checkout: SessionSource;
   reasons: KnowledgePageContextSessionReason[];
   previewSeen: true;
 }
@@ -3817,7 +3962,7 @@ export type KnowledgePageSectionReviewReason =
 
 export interface KnowledgePageContext {
   outcome: "knowledge_page_context";
-  page: KnowledgePageRecord;
+  page: Omit<KnowledgePageRecord, "updateRequestedAt">;
   mode: "full" | "review";
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
   omittedSessionFields: Array<"summary" | "workSummary.scope" | "workSummary.verification">;
@@ -3837,7 +3982,7 @@ export interface KnowledgePageFocusedContext {
   match: "sections" | "none";
   page: Pick<KnowledgePageRecord, "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt"> & {
     needsReview?: true;
-    updateRequestedAt?: string;
+    updateRequestsWaiting?: number;
   };
   sections: Array<KnowledgePageSection & { needsReview?: true }>;
   reviewToken: string;
@@ -3868,7 +4013,7 @@ export interface KnowledgePageReviewContext {
   size: KnowledgePageSize;
   splitSuggestion?: KnowledgePageSplitSuggestion;
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
-  unmappedSessions: Array<Pick<KnowledgePageContextSession, "id" | "title" | "completedAt">>;
+  unmappedSessions: Array<Pick<KnowledgePageContextSession, "id" | "title" | "completedAt" | "checkout">>;
   checkedThroughCandidate?: string;
   omittedSessionFields: KnowledgePageContext["omittedSessionFields"];
   sessionReadWith: "work_get_session";
@@ -3944,11 +4089,17 @@ export interface KnowledgePageSearchItem {
   titleMatched: boolean;
   /** The best matching sections; empty only when `titleMatched`. */
   sections: KnowledgePageSearchSection[];
+  /** How many more sections of the page match; absent for none. */
+  moreSections?: number;
+  /** A section has a source to check, as `KnowledgePageRecord.needsReview`. */
+  needsReview?: true;
 }
 
 export interface KnowledgePageSearchResult {
   outcome: "knowledge_page_search";
   items: KnowledgePageSearchItem[];
+  /** How many more pages match; absent for none, and when the search was cut (`completeness`), which cannot say. */
+  morePages?: number;
   completeness: ScanCompleteness;
 }
 
@@ -4086,6 +4237,7 @@ export type KnowledgePageVersionResult =
 
 export interface KnowledgePageDeletionCounts {
   knowledgePageVersions: number;
+  knowledgePageUpdateRequests: number;
   attentionPreferences: number;
 }
 
@@ -4115,6 +4267,27 @@ export interface KnowledgePageDigest {
   needsReview?: boolean;
   reviewSections?: KnowledgePageReviewSection[];
 }
+
+/** One of the lists under 待確認, over all of it. */
+export interface WaitingList {
+  /** How many records the list has, put away or not. */
+  listed: number;
+  /** Those of them put away (`GET /api/attention?view=suppressed`), in no order. */
+  putAway: PutAwayRecord[];
+}
+
+export type WaitingKnowledgeResult =
+  | {
+      outcome: "waiting_knowledge";
+      /** What waits for an answer: every record listed, without those put away. Absent while one count is not known. */
+      total?: number;
+      decisions: WaitingList;
+      /** No reminder is about a candidate, so none is put away. */
+      candidates: WaitingList;
+      /** Active Knowledge that may be out of date. Absent while the server has not caught up with every record. */
+      stale?: WaitingList;
+    }
+  | ProjectIdSkippedResult;
 
 export interface KnowledgeCandidateListInput {
   projectRoot?: string;
@@ -4161,16 +4334,15 @@ export type DecideKnowledgeCandidateResult =
 
 export type ProjectScopedItem<T extends { projectId: string }> = Omit<T, "projectId" | "projectName"> & {
   projectId?: string;
-  projectName?: string;
-};
+} & AnswerLabel<"projectName">;
 
 export interface ContextResult {
   outcome: "context";
   projectStatus?: "tracked";
   tracked?: true;
   clock: ServerClock;
-  project?: ProjectRecord;
-  projects: ProjectRecord[];
+  project?: ProjectRecord & AnswerLabel<"name">;
+  projects: Array<ProjectRecord & AnswerLabel<"name">>;
   recentSessions: ProjectScopedItem<SessionDigest>[];
   recentDecisions: RelevantDecisionDigest[];
   recentKnowledge: ProjectScopedItem<KnowledgeDigest>[];
@@ -4181,10 +4353,12 @@ export interface ContextResult {
   metadataFollowUps: MetadataBackfillPreview["totals"];
   /** Pending or processing Agent requests in this scope, newest first (at most 5 of each kind); Knowledge candidate requests also list failed ones, which block a new request until resumed. */
   pendingRequests: {
-    reportSynthesis: Array<ReportSynthesisRequest & { sourceSessionIdsOmittedCount?: number }>;
-    metadataBackfill: MetadataBackfillRequest[];
+    reportSynthesis: Array<
+      ReportSynthesisRequest & AnswerLabel<"projectName"> & { sourceSessionIdsOmittedCount?: number }
+    >;
+    metadataBackfill: Array<MetadataBackfillRequest & AnswerLabel<"projectName">>;
     outstandingCleanup?: OutstandingCleanupRequest[];
-    knowledgeCandidates: KnowledgeCandidateRequest[];
+    knowledgeCandidates: Array<KnowledgeCandidateRequest & AnswerLabel<"projectName">>;
     knowledgeBacklog?: {
       uncoveredSessions: number;
       highValueSessions: number;
@@ -4207,7 +4381,7 @@ export interface ContextResult {
   };
   /** User-confirmed project conventions (at most 5, titles at most 60 characters); never trimmed by the budget. */
   conventions?: {
-    readWith: "work_get_knowledge_history";
+    readWith: "work_get_knowledge_history (view current)";
     items: Array<{ id: string; title: string; forked?: true }>;
   };
   relevant?: RelevantContext;
@@ -4216,6 +4390,24 @@ export interface ContextResult {
   /** Partial when the Knowledge scans behind `relevant` left records unread; MCP omits a complete one (D3). */
   completeness: Completeness;
 }
+
+export type AgentContextSupplement =
+  | Extract<ContextSupplementIndicator, { type: "knowledge" }>
+  | (Extract<ContextSupplementIndicator, { type: "session" }> & { checkout: SessionSource });
+
+/** `ContextResult` as `work_get_context` answers it: REST keeps the other. */
+export type AgentContextResult = Omit<ContextResult, "project" | "recentSessions" | "relevant"> & {
+  project?: Pick<ProjectRecord, "id" | "name" | "rootPath">;
+  position?: WorkPosition;
+  recentSessions: Array<
+    Omit<ProjectScopedItem<SessionDigest>, "checkout" | "updatedAt"> & { checkout: SessionSource; updatedAt?: string }
+  >;
+  relevant?: Omit<RelevantContext, "knowledge" | "sessions" | "supplements"> & {
+    knowledge: Array<Omit<RelevantContext["knowledge"][number], "type">>;
+    sessions: Array<Omit<RelevantContext["sessions"][number], "type"> & { checkout: SessionSource }>;
+    supplements?: AgentContextSupplement[];
+  };
+};
 
 export interface ContextOmission {
   section: string;
@@ -4434,7 +4626,7 @@ export interface OutstandingCleanupItem {
   stale: boolean;
 }
 
-export interface OutstandingCleanupSession {
+export interface OutstandingCleanupSession extends RecordedVerification {
   id: string;
   title: string;
   titleTruncated?: boolean;
@@ -4444,7 +4636,6 @@ export interface OutstandingCleanupSession {
   outcomes: string[];
   outcomesOmitted: number;
   outcomesTruncated: boolean;
-  verificationStatus: VerificationStatus | "not_supplied";
   branch?: string;
   branchTruncated?: boolean;
   commitSha?: string;
@@ -4582,6 +4773,16 @@ export type OutstandingCleanupContextResult =
   | { outcome: "invalid_cursor"; reason: string }
   | KnowledgeCandidateSkippedResult
   | OutstandingCleanupFailure;
+/** `OutstandingCleanupContextResult` in the Agent's form: every Session says where it was made. */
+export type AgentOutstandingCleanupResult =
+  | (Omit<CleanupContextListed, "sessions" | "completedAfterRequest"> & {
+      sessions: Array<Omit<OutstandingCleanupSession, "checkout"> & { checkout: SessionSource }>;
+      completedAfterRequest?: Omit<OutstandingCleanupCompletedAfterRequest, "sessions"> & {
+        sessions: Array<OutstandingCleanupCompletedAfterRequest["sessions"][number] & { checkout: SessionSource }>;
+      };
+    })
+  | Exclude<OutstandingCleanupContextResult, CleanupContextListed>;
+type CleanupContextListed = Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }>;
 export type SubmitOutstandingCleanupProposalsResult =
   | {
       outcome: "outstanding_cleanup_proposals_submitted";
@@ -4717,6 +4918,7 @@ export interface AgentReviewSessionContext {
   title: string;
   titleTruncated?: boolean;
   completedAt: string;
+  checkout: SessionSource;
   outcomes: string[];
   outcomesTruncated?: boolean;
   otherDecisions: string[];
@@ -4765,7 +4967,7 @@ export interface AgentReviewContextItem {
   doubt?: AgentReviewKnowledgeDoubt;
   createdAt?: string;
   lastConfirmedAt?: string;
-  laterSessions?: AgentReviewLaterSession[];
+  laterSessions?: Array<AgentReviewLaterSession & { checkout: SessionSource }>;
   laterSessionsOmitted?: number;
   overlaps: KnowledgeCandidateOverlap[];
   /** The whole length of a list this answer shows a part of; absent when the list is whole. */
@@ -4777,7 +4979,7 @@ export interface AgentReviewContextItem {
 
 export interface AgentReviewContext {
   outcome: "agent_review_context";
-  request: AgentReviewRequest;
+  request: AgentReviewRequest & AnswerLabel<"projectName">;
   items: AgentReviewContextItem[];
   sessions: AgentReviewSessionContext[];
   /** On the first page only (a read without a cursor). */
@@ -5060,15 +5262,12 @@ export interface TimelineQuery extends DateRange {
   cursor?: string;
 }
 
-export interface TimelineSession {
+export interface TimelineSession extends RecordedVerification {
   id: string;
   projectId: string;
   title: string;
   startedAt?: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
-  /** Passed with at least one verification gap. */
-  partiallyVerified?: true;
 }
 
 export const TIMELINE_KNOWLEDGE_EVENTS = ["created", "confirmed", "contradicted", "superseded"] as const;
@@ -5138,8 +5337,8 @@ export type TimelineResult =
        */
       links: TimelineLink[];
       completeness: Completeness;
-      /** Only on the first page (no cursor); later pages carry only their rows. */
-      totals?: TimelineTotals;
+      /** Of every page, in the snapshot of its rows. */
+      totals: TimelineTotals;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedContextResult
@@ -5281,17 +5480,25 @@ export interface SkippedProjectContextResult extends SkippedContextResult {
   tracked: false;
 }
 
+/** `ContextQueryResult` in the Agent's form. */
+export type AgentContextQueryResult = AgentContextResult | Exclude<ContextQueryResult, ContextResult>;
+
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
-/** The other checkouts of a folder's repository, and the registered projects at them. */
+/**
+ * What a folder that is not registered as it is written belongs to: the projects registered at the folder itself by
+ * another name of it, or, when there is none, the other checkouts of its repository, also by the names they are
+ * registered under, and the projects there.
+ */
 export interface RepositoryCheckouts {
+  same: GrantedProject[];
   checkouts: readonly string[];
   projects: GrantedProject[];
 }
 
 export interface ProjectReader {
   readProjectByRootPath(rootPath: string): GrantedProject | undefined;
-  /** Both are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
+  /** The last two are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
   readRepositoryProjects?(rootPath: string): RepositoryCheckouts;
 }
 
@@ -5316,9 +5523,16 @@ export interface ProjectStatusResult {
 
 export type RawSnapshotSummary = Omit<RawSnapshotRecord, "content"> & { contentLength: number };
 
-export interface SessionDetailResult extends Omit<SessionDetail, "session" | "rawSnapshots" | "nextStepStatuses"> {
+/** A linked Session as an Agent is given it: REST keeps `SessionLinkRecord`. */
+export type AgentSessionLink = SessionLinkRecord & { checkout: SessionSource };
+
+export interface SessionDetailResult extends Omit<
+  SessionDetail,
+  "session" | "rawSnapshots" | "nextStepStatuses" | "links"
+> {
   outcome: "session_detail";
-  session: WorkSessionRecord & AgentSessionRevision;
+  session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
+  links: Page<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }
 
@@ -5382,11 +5596,10 @@ export interface SessionProjectionResult {
         | "changedFileChanges"
         | "commitSha"
         | "gitBranch"
-        | "checkout"
       >
-    > & { workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
+    > & { checkout: SessionSource; workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
   decisions?: SessionDecisionRecord[];
-  links?: Page<SessionLinkRecord>;
+  links?: Page<AgentSessionLink>;
   verificationHistory?: VerificationUpdateRecord[];
   voidHistory?: VoidAuditRecord[];
   events?: WorkEventRecord[];
@@ -5401,8 +5614,11 @@ export interface SessionUnchangedResult {
   outcome: "session_unchanged";
   session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision"> & AgentSessionRevision;
 }
+export type AgentSessionLinkPageResult =
+  | ({ outcome: "session_links_page"; sessionId: string } & Page<AgentSessionLink>)
+  | Exclude<SessionLinkPageResult, { outcome: "session_links_page" }>;
 export type SessionAgentReadResult =
-  SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | SessionLinkPageResult;
+  SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | AgentSessionLinkPageResult;
 
 export interface SessionNotFoundResult {
   outcome: "not_found";
@@ -5546,6 +5762,8 @@ export interface SqliteRuntimeStatus {
   version: string;
   walResetFixed: boolean;
   fixedIn?: string;
+  /** Only search ranking is affected: it drifts as records are updated. Absent when it does not. */
+  searchRankingDrifts?: true;
 }
 
 export interface SystemDesktopStatus {
@@ -5630,6 +5848,7 @@ export const PROJECT_DATA_TABLES = [
   "session_decisions",
   "knowledge_pages",
   "knowledge_page_versions",
+  "knowledge_page_update_requests",
   "session_diagrams",
   "knowledge_audit",
   "knowledge_feedback",
@@ -5752,6 +5971,8 @@ export interface ProjectDataImportInput {
   takeBack?: string[];
   /** The `planDigest` of the preview the user confirmed; an import whose plan differs is refused with `import_plan_changed`. */
   expectedPlanDigest?: string;
+  /** Required by an import whose preview has `differences`. */
+  choices?: ImportChoices;
 }
 
 export type ProjectDataCounts = Partial<Record<ProjectDataTable, number>>;
@@ -5760,24 +5981,17 @@ export type ProjectDataImportConflictCategory =
   | "path"
   | "newer_content"
   | "content"
-  /** Both computers changed the row, each without knowing the other's change; the local one stays. */
-  | "both_changed"
-  /** The file does not count the changes of the row, so neither copy can be shown to come after the other. */
-  | "order_unknown"
   /** The file's copy comes after the local one but holds text that is masked here. */
   | "blocked"
   | "unique"
   | "dependency"
-  | "missing_parent"
-  | "deleted";
+  | "missing_parent";
 
 export interface ProjectDataImportConflict {
   table: ProjectDataTable;
   id: string;
   reason: string;
   category?: ProjectDataImportConflictCategory;
-  /** Of `both_changed`, `order_unknown` and `blocked`: the copy with the later time; `null` where the times say nothing. */
-  newer?: "file" | "local" | null;
 }
 
 export interface ProjectDataImportConflictGroup {
@@ -5787,6 +6001,88 @@ export interface ProjectDataImportConflictGroup {
   count: number;
   sampleIds: string[];
 }
+
+/** `both_changed`: each copy was edited after the version they share. `order_unknown`: nothing recorded says which follows. */
+export type ImportDifferenceOrigin = "both_changed" | "order_unknown";
+export type ImportSide = "local" | "file";
+/** What a row takes: a side, the side whose time is later (none when unknown), or nothing yet, which keeps the local copy. */
+export type ImportTake = "newer" | "undecided" | ImportSide;
+
+export type ImportDifferenceField =
+  | "title"
+  | "question"
+  | "summary"
+  | "outcomes"
+  | "decisions"
+  | "open_items"
+  | "diagrams"
+  | "body"
+  | "sections"
+  | "tags"
+  | "applies_to"
+  | "references"
+  | "changed_files"
+  | "verification"
+  | "commit"
+  | "branch"
+  | "started_at"
+  | "completed_at"
+  | "kind"
+  | "status"
+  | "void_state"
+  | "review"
+  | "other";
+
+/** Rows alike in all of these; the groups of a preview are disjoint and together hold every such row. */
+export interface ImportDifferenceGroup {
+  /** The project's id in the file. */
+  projectId: string;
+  table: ProjectDataTable;
+  origin: ImportDifferenceOrigin;
+  /** `null`: the times are missing or say nothing. */
+  newer: ImportSide | null;
+  count: number;
+}
+
+/** The rows on both sides with different content where neither copy can be shown to follow the other. */
+export interface ImportDifferences {
+  /** Identifies the rows and both copies of each; a choice holds only for the digest it was made on. */
+  digest: string;
+  /** What every row takes before the user chooses. */
+  preselected: ImportTake;
+  groups: ImportDifferenceGroup[];
+}
+
+export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"> {
+  id: string;
+  name: string;
+  localChangedAt: string | null;
+  fileChangedAt: string | null;
+  /** Whole values as text, a list as one item per line; `null` when that copy has none. */
+  fields: Array<{ field: ImportDifferenceField; local: string | null; file: string | null }>;
+}
+
+export interface ImportDifferencesQuery {
+  /** The choices and the `planDigest` of the preview the rows belong to; another plan is refused with `import_plan_changed`. */
+  options: ProjectDataStagedImportOptions;
+  projectId?: string;
+  table?: ProjectDataTable;
+  cursor?: string;
+}
+
+export type ImportDifferencesPage = Page<ImportDifferenceRow>;
+
+/** A row takes its pick, or else the rule of its project and table. */
+export interface ImportChoices {
+  /** The `digest` of the differences these were made on; an import with another one is refused. */
+  digest: string;
+  /** One for every project and table among the groups. */
+  rules: Array<{ projectId: string; table: ProjectDataTable; take: ImportTake }>;
+  picks: Array<{ table: ProjectDataTable; id: string; side: ImportSide }>;
+}
+
+/** How many rows took each side; `undecided` rows kept the local copy and are listed again by the next import. */
+export type ImportTakenCounts = Record<ImportSide | "undecided", number>;
 
 export interface ProjectDataAutoRemap {
   projectId: string;
@@ -5821,10 +6117,17 @@ export interface ProjectDataImportPreview {
     sourceRootPath: string;
     rootPath: string;
     resolution: "existing" | "new" | "conflict";
-    /** Permanently deleted here: the project, or what it had, stays out unless `takeBack` names it. */
-    deletedHere?: true;
+    /**
+     * Permanently deleted here: the rows of the file that went with the project, by table. They stay out unless
+     * `takeBack` names the project, and are not in `conflicts`.
+     */
+    deletedHere?: ProjectDataCounts;
     folderStatus?: ProjectFolderStatus;
   }>;
+  /** The rows of the file deleted here by themselves, by table: no `takeBack` returns them. Not in `conflicts`. */
+  deletedAlone: ProjectDataCounts;
+  /** Absent when there are none. These rows are in none of the counts above. */
+  differences?: ImportDifferences;
   remappedPaths: ProjectDataPathRemapCount[];
   autoRemaps: ProjectDataAutoRemap[];
   conflictDetails: ProjectDataImportConflict[];
@@ -5874,6 +6177,8 @@ export interface ProjectDataImportResult extends Omit<ProjectDataImportPreview, 
   outcome: "project_data_imported";
   importedAt: string;
   changed: boolean;
+  /** Present when the plan had `differences`. */
+  taken?: ImportTakenCounts;
   redactions?: RedactionSummary;
   backupFileName?: string;
   /** This machine's records a page's new content shares no file or link with, passed without being listed. */

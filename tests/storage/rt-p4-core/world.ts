@@ -9,12 +9,14 @@ import {
 } from "../../../packages/core/src/index.js";
 import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
+import { importAsking } from "../../helpers/import-choices.js";
 
 export const base = mkdtempSync(join(tmpdir(), "rt-p4-"));
 const template = join(base, "template.sqlite");
 new WorkIntelligenceStore(template).close();
 export const DIAGRAM = (label: string) => JSON.stringify({ version: 1, nodes: [{ id: "valve", label }], edges: [] });
 let made = 0;
+const opened: WorkIntelligenceStore[] = [];
 export interface Pc {
   name: string;
   store: WorkIntelligenceStore;
@@ -26,6 +28,7 @@ export interface Pc {
 
 export function openPc(name: string, path: string, projectId: string): Pc {
   const store = new WorkIntelligenceStore(path);
+  opened.push(store);
   return { name, store, db: store.databaseHandle, root: join(base, "root"), path, projectId };
 }
 export function blank(name: string): Pc {
@@ -36,7 +39,11 @@ export function blank(name: string): Pc {
   pc.db.prepare("UPDATE change_revisions SET author = ?").run(newVersionAuthor());
   return pc;
 }
-export const cleanup = () => rmSync(base, { recursive: true, force: true });
+/** Windows removes no open file. */
+export function cleanup(): void {
+  for (const store of opened.splice(0)) if (store.databaseHandle.isOpen) store.close();
+  rmSync(base, { recursive: true, force: true });
+}
 
 export function finalize(pc: Pc, over: Record<string, unknown> = {}): string {
   const result = pc.store.finalizeSession({
@@ -74,7 +81,7 @@ export function first(name = "A", over: Record<string, unknown> = {}): Pc {
 export const fileOf = (pc: Pc) => pc.store.exportProjectData({ projectIds: [pc.projectId] });
 export function bring(to: Pc, bundle: ProjectDataExport, strategy: ProjectDataImportStrategy = "newer-wins") {
   const preview = to.store.previewProjectDataImport({ bundle, strategy });
-  const result = to.store.importProjectData({ bundle, strategy, expectedPlanDigest: preview.planDigest });
+  const result = importAsking(to.store, { bundle, strategy, expectedPlanDigest: preview.planDigest });
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }
@@ -86,6 +93,12 @@ export function twin(of: Pc, name: string): Pc {
 }
 export const row = (pc: Pc, table: string, where = "1") =>
   pc.db.prepare(`SELECT * FROM ${table} WHERE ${where}`).get() as Record<string, string | null>;
+/** The requests to write the page again that nobody has answered. */
+export const openRequests = (pc: Pc): string[] =>
+  pc.db
+    .prepare("SELECT id FROM knowledge_page_update_requests WHERE answered_by IS NULL ORDER BY id")
+    .all()
+    .map(({ id }) => String(id));
 export const conflicts = (r: { conflictDetails: ReadonlyArray<{ table: string; category?: string }> }) =>
   r.conflictDetails.map(({ table, category }) => `${table}:${category}`);
 export const allVectors = (pc: Pc) =>

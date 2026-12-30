@@ -214,7 +214,7 @@ describe("Knowledge pages a context has no room for", () => {
     ]);
     // What a context cannot trim leaves no room for every page.
     const [listed] = store.listProjects();
-    store.updateProject(listed!.id, { name: "Heron ".repeat(1_900) });
+    store.updateProject(listed!.id, { repositoryUrl: `https://example.com/${"heron-".repeat(1_900)}` });
     const context = contextOf(store, root);
     expect(context.knowledgePages.length).toBeLessThan(3);
     expectEveryPageOnce(context, written);

@@ -11,12 +11,17 @@ import {
   readStoredTime,
   storedTimeFindingLine,
   TIME_COLUMN_COPIES,
+  RETIRED_TIME_COLUMN_LIST,
   TIME_COLUMN_LIST,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
   type TimeColumn,
 } from "../../packages/core/src/index.js";
-import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
+import {
+  DatabaseMaintenanceError,
+  maintainDatabase,
+  repairStoredTimes,
+} from "../../packages/storage/src/database-maintenance.js";
 import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import {
@@ -420,7 +425,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
         .prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'trg_instant_%' ORDER BY type, name")
         .all()
         .filter((row) => (row as { name: string }).name !== "schema_migrations"),
-      rows: Object.keys(TIME_COLUMNS).map(
+      rows: [...new Set(presentTimeColumns(db, TIME_COLUMN_LIST).map(({ table }) => table))].map(
         (table) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number },
       ),
       times: presentTimeColumns(db, TIME_COLUMN_LIST).map((entry) =>
@@ -441,7 +446,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
         .all() as Array<{ name: string }>
     ).map((row) => row.name);
     expect(triggers).toEqual(
-      Object.keys(TIME_COLUMNS)
+      [...new Set(presentTimeColumns(here.db, TIME_COLUMN_LIST).map(({ table }) => table))]
         .flatMap((table) => [`trg_instant_${table}_insert`, `trg_instant_${table}_update`])
         .sort(),
     );
@@ -1051,7 +1056,8 @@ describe("the preflight reads the file once per entry point (M4)", () => {
     });
     // The file is at schema 56, so a column a later migration adds is not scanned.
     const scanned = new DatabaseSync(clean, { readOnly: true });
-    expect(perPass).toBe(presentTimeColumns(scanned, TIME_COLUMN_LIST).length + TIME_JSON_FIELDS.length);
+    const listed = [...TIME_COLUMN_LIST, ...RETIRED_TIME_COLUMN_LIST];
+    expect(perPass).toBe(presentTimeColumns(scanned, listed).length + TIME_JSON_FIELDS.length);
     scanned.close();
 
     const opened = copyOf(clean, "opened");
@@ -1125,6 +1131,10 @@ describe("readings given to db:repair-instants (M1, T7)", () => {
     }
     expect(refused).toMatchObject({ code: "TIME_READING_CONFLICT" });
     expect((refused as Error).message).toContain("0000-01-01T01:00:00.000Z、1999-09-09T09:09:09.000Z");
+    expect(refused).toBeInstanceOf(DatabaseMaintenanceError);
+    expect((refused as DatabaseMaintenanceError).describe("en-US")).toContain(
+      "was given two different times (0000-01-01T01:00:00.000Z, 1999-09-09T09:09:09.000Z); each text can have only one.",
+    );
     expect(sha(here.path)).toBe(before);
     expect(backupCount(here.backups)).toBe(0);
 
@@ -1463,7 +1473,7 @@ function indexedAt56(
 describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)", () => {
   it("lists 81 stored times, names each index copy with its source once, with no instant trigger on an index table (A1)", () => {
     expect(TIME_COLUMN_LIST).toHaveLength(81);
-    expect(new Set(TIME_COLUMN_LIST.map((entry) => entry.table)).size).toBe(40);
+    expect(new Set(TIME_COLUMN_LIST.map((entry) => entry.table)).size).toBe(41);
     for (const table of DERIVED_TIME_TABLES) {
       expect(TIME_COLUMNS[table], table).toBeUndefined();
       expect(NOT_TIME_COLUMNS[table], table).toBeUndefined();
@@ -1483,7 +1493,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const instantTriggers = handle(fresh)
       .prepare("SELECT tbl_name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%'")
       .all() as Array<{ tbl_name: string }>;
-    expect(instantTriggers).toHaveLength(80);
+    expect(instantTriggers).toHaveLength(82);
     expect(instantTriggers.filter((row) => (DERIVED_TIME_TABLES as readonly string[]).includes(row.tbl_name))).toEqual(
       [],
     );
@@ -1698,7 +1708,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       reopened
         .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%'")
         .get(),
-    ).toEqual({ n: 80 });
+    ).toEqual({ n: 82 });
     expect(backupCount(here.backups)).toBe(backups + 1);
     close(stores.at(-1)!);
     expect(preflightScans(() => open(here.path, here.backups))).toBe(0);

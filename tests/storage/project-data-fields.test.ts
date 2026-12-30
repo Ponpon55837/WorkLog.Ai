@@ -93,9 +93,8 @@ const ANSWERS: Partial<Record<ProjectDataCarriedTable, Record<string, Answer>>> 
     slug: "once",
     created_at: "once",
     updated_at: "joined",
-    // The later pending request (`mergedUpdateRequest`).
-    update_requested_at: "joined",
   },
+  knowledge_page_update_requests: { requested_at: "once" },
   knowledge_page_versions: {
     read_from_session_id: "once",
     read_from_completed_at: "once",

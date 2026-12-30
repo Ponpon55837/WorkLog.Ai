@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { searchKnowledgePages } from "../../packages/storage/src/knowledge-page-search.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 type Words = string[];
 interface Section {
@@ -112,6 +113,11 @@ class World {
     this.pages.set(written.page, { ...written, at });
   }
 
+  /** Voids or restores the one source the project's pages cite. */
+  voidSource(name: string, voided: boolean): void {
+    this.store.setSessionVoid({ sessionId: this.projects.get(name)!.session, voided, reason: "Recorded twice." });
+  }
+
   remove(page: string): void {
     this.store.deleteKnowledgePage(this.ids.get(page)!);
     this.pages.delete(page);
@@ -149,24 +155,23 @@ class World {
   }
 
   private expected(query: Words, scanned: number) {
-    const found = this.readable()
-      .slice(0, scanned)
-      .flatMap((page) => {
-        const own = page.sections.map(
-          (entry) => query.filter((word) => matches(word, [...entry.heading, ...entry.words])).length,
-        );
-        const units = [page.title, ...page.sections.map((entry) => [...entry.heading, ...entry.words])];
-        if (!query.every((word) => units.some((words) => matches(word, words)))) return [];
-        const titleMatched = query.every((word) => matches(word, page.title));
-        const rows = own
-          .map((count, index) => ({ count, index }))
-          .filter(({ count }) => count > 0)
-          .sort((a, b) => b.count - a.count || a.index - b.index)
-          .map(({ index }) => index)
-          .slice(0, titleMatched ? 1 : 2);
-        return [{ page, titleMatched, best: Math.max(0, ...own), rows }];
-      });
-    return found
+    const readable = this.readable();
+    const found = readable.slice(0, scanned).flatMap((page) => {
+      const own = page.sections.map(
+        (entry) => query.filter((word) => matches(word, [...entry.heading, ...entry.words])).length,
+      );
+      const units = [page.title, ...page.sections.map((entry) => [...entry.heading, ...entry.words])];
+      if (!query.every((word) => units.some((words) => matches(word, words)))) return [];
+      const titleMatched = query.every((word) => matches(word, page.title));
+      const rows = own
+        .map((count, index) => ({ count, index }))
+        .filter(({ count }) => count > 0)
+        .sort((a, b) => b.count - a.count || a.index - b.index)
+        .map(({ index }) => index);
+      const shown = rows.slice(0, titleMatched ? 1 : 2);
+      return [{ page, titleMatched, best: Math.max(0, ...own), rows: shown, moreRows: rows.length - shown.length }];
+    });
+    const items = found
       .sort(
         (a, b) =>
           Number(b.titleMatched) - Number(a.titleMatched) ||
@@ -175,7 +180,14 @@ class World {
           order(this.ids.get(a.page.page)!, this.ids.get(b.page.page)!),
       )
       .slice(0, 5)
-      .map(({ page, titleMatched, rows }) => ({ page: page.page, project: page.project, titleMatched, rows }));
+      .map(({ page, titleMatched, rows, moreRows }) => ({
+        page: page.page,
+        project: page.project,
+        titleMatched,
+        rows,
+        moreRows,
+      }));
+    return { items, morePages: scanned === readable.length ? found.length - items.length : 0 };
   }
 
   /**
@@ -205,12 +217,16 @@ class World {
     const least = reach((length) => 256 + length * 13);
     const most = reach((length) => 256 + length);
     const answer = this.search(query, budget);
-    const seen = answer.items.map((item) => ({
-      page: names.get(item.pageId),
-      project: item.projectName,
-      titleMatched: item.titleMatched,
-      rows: item.sections.map((entry) => entry.index),
-    }));
+    const seen = {
+      items: answer.items.map((item) => ({
+        page: names.get(item.pageId),
+        project: item.projectName,
+        titleMatched: item.titleMatched,
+        rows: item.sections.map((entry) => entry.index),
+        moreRows: item.moreSections ?? 0,
+      })),
+      morePages: answer.morePages ?? 0,
+    };
     let agreed = false;
     let complete = false;
     for (let scanned = most; scanned >= least && !agreed; scanned -= 1) {
@@ -336,6 +352,47 @@ describe("Knowledge page search", () => {
     for (const n of [1, 2, 3, 4, 5, 6]) write(`p${n}`, ["ledger"], [section(["例外"], ["api"])], { minute: n });
     write("p0", ["api"], [section(["例外"], ["金鑰"])]);
     expect(world.rows(["api"])).toEqual(["p0^", "p6#0", "p5#0", "p4#0", "p3#0"]);
+  });
+
+  it("says how many more pages and sections match, and nothing when all of them are listed", () => {
+    const hit = (n: number) => section([`h${n}`], ["api"]);
+    for (const n of [1, 2, 3, 4, 5]) write(`p${n}`, ["ledger"], [hit(1), hit(2)], { minute: n });
+    const all = world.search(["api"]);
+    expect(all.items).toHaveLength(5);
+    expect(all).not.toHaveProperty("morePages");
+    for (const item of all.items) expect(item).not.toHaveProperty("moreSections");
+
+    write("p6", ["ledger"], [hit(1), hit(2), hit(3), section(["例外"], ["簽章"])], { minute: 6 });
+    write("p7", ["api"], [hit(1), hit(2), hit(3)], { minute: 7 });
+    const some = world.search(["api"]);
+    expect(some.morePages).toBe(2);
+    // A title match lists the page itself and one section.
+    expect(some.items.map((item) => item.moreSections)).toEqual([2, 1, undefined, undefined, undefined]);
+  });
+
+  it("gives no number of further pages once its budget cut it, since it cannot know it", () => {
+    for (let n = 0; n < 12; n += 1) write(`p${n}`, ["ledger"], [section(["例外"], ["api"])], { minute: n });
+    // A step is less than one page costs, so the last cut answer had read eleven of the twelve.
+    const answers = Array.from({ length: 80 }, (_, step) => world.search(["api"], 1 + step * 100));
+    const cut = answers.filter((answer) => answer.completeness.state === "partial");
+    expect(cut.at(-1)!.items).toHaveLength(5);
+    for (const answer of cut) expect(answer).not.toHaveProperty("morePages");
+    expect(answers.at(-1)).toMatchObject({ morePages: 7, completeness: { state: "complete" } });
+  });
+
+  it.each(["behind the records", "up to date"])("marks the pages with a source to check, kept state %s", (state) => {
+    write("p1", ["ledger"], [section(["例外"], ["api"])]);
+    write("p2", ["ledger"], [section(["例外"], ["api"])], { project: "orchard", minute: 1 });
+    const marks = () => {
+      if (state === "up to date") buildProjections(world.store);
+      return world.search(["api"]).items.map((item) => item.needsReview);
+    };
+    expect(marks()).toEqual([undefined, undefined]);
+    vi.setSystemTime(START + 60 * 60_000);
+    world.voidSource("apiary", true);
+    expect(marks()).toEqual([undefined, true]);
+    world.voidSource("orchard", true);
+    expect(marks()).toEqual([true, true]);
   });
 
   it("shows the part of a long section that holds the word, and says whether its heading is unique", () => {

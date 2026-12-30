@@ -261,7 +261,6 @@ export const SEARCH_UNINDEXED_COLUMNS: Readonly<Record<string, readonly string[]
     "knowledge_pages.question",
     "knowledge_pages.sections_json",
     "knowledge_pages.sourced_through",
-    "knowledge_pages.update_requested_at",
     "knowledge_pages.last_author",
     "knowledge_pages.created_at",
     "knowledge_pages.updated_at",

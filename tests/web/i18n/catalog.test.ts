@@ -175,13 +175,19 @@ describe("t()", () => {
     ["manage.lastBackupDone", "time"],
     ["manage.lastWorkStored", "time"],
     ["threads.lead", "time"],
-    ["threads.leadAtLeast", "time"],
     ["threads.fold", "day"],
     ["threads.foldSmooth", "day"],
     ["threads.foldWith", "day"],
   ] as const)("puts a named day where English takes one: %s", (key, name) => {
     locale.value = "en-US";
     for (const count of [1, 2]) expect(t(key, { count, [name]: "Today 11:52" })).toMatch(/(?:^|\(|: )Today 11:52/);
+  });
+
+  it("keeps the sentences of the status page apart in English", () => {
+    locale.value = "en-US";
+    for (const first of [t("manage.noWorkStored"), t("manage.lastWorkStored", { time: "11:52" })])
+      for (const next of [t("manage.firstBackupTomorrow"), t("manage.lastBackupDone", { time: "11:52" })])
+        expect(first + next).toMatch(/\. [A-Z]/);
   });
 
   it("counts work in English by the piece or the Session, never as “a work”", () => {

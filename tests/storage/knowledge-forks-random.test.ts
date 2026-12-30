@@ -8,6 +8,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /** `FORK_HISTORIES=from-to` runs others than these. */
 const [FIRST, LAST] = (process.env.FORK_HISTORIES ?? "0-4").split("-").map(Number) as [number, number];
@@ -286,7 +287,7 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
       remap: [{ from: from.root, to: to.root }],
     });
   const preview = to.store.previewProjectDataImport(input());
-  const result = to.store.importProjectData(input());
+  const result = importChoosing(to.store, input());
   expect(storedOf(to, held)).toEqual(untouched);
   const listed = (told: (conflict: (typeof result.conflictDetails)[number]) => boolean) =>
     result.conflictDetails
@@ -303,7 +304,11 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
   );
   const apart = new Set([...settled].flatMap(([id, item]) => (item.apart ? [id] : [])));
   if (apart.size > 0) apartImports += 1;
-  expect(listed(({ category }) => category === "both_changed")).toEqual([...apart].sort());
+  expect(
+    result.asked
+      .map(({ table, id, origin }) => [table, origin, id])
+      .sort(([, , one], [, , other]) => (one! < other! ? -1 : 1)),
+  ).toEqual([...apart].sort().map((id) => ["knowledge", "both_changed", id]));
   for (const [id, { known }] of settled) to.known.set(id, known);
   for (const decision of from.decisions) {
     if (!held.has(decision.about) && !to.decisions.includes(decision)) to.decisions.push(decision);

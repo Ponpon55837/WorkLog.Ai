@@ -9,6 +9,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+import { answerPage, askPage } from "../helpers/page-request-rows.js";
 
 const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`;
 const PASSED = '{"status":"passed"}';
@@ -189,8 +190,14 @@ describe("the state of a Knowledge page", () => {
     });
     const before = { k: Date.parse(at(6)), unwritten: Date.parse(at(4)) };
     assert.deepStrictEqual(saved(), before);
-    for (const change of ["update_requested_at = ?1", "update_requested_at = NULL", "title = 'new'"]) {
-      run(db, `UPDATE knowledge_pages SET ${change}, updated_at = ?1`, at(9));
+    const changes = [
+      () => askPage(db, "k", at(9)),
+      () => answerPage(db, "k"),
+      () => run(db, "UPDATE knowledge_pages SET title = 'new'"),
+    ];
+    for (const change of changes) {
+      change();
+      run(db, "UPDATE knowledge_pages SET updated_at = ?", at(9));
       assert.deepStrictEqual(saved(), before);
     }
   });
@@ -282,12 +289,10 @@ describe("the state of a Knowledge page", () => {
     for (let i = 0; i < 30; i += 1) page(`k${i}`, at(3), "src");
     state();
     const preparedFor = (pages: number, requested: string | null): string[] => {
-      run(
-        db,
-        "UPDATE knowledge_pages SET update_requested_at = ? WHERE id IN (SELECT id FROM knowledge_pages ORDER BY id LIMIT ?)",
-        requested,
-        pages,
-      );
+      for (const { id } of all<{ id: string }>(db, `SELECT id FROM knowledge_pages ORDER BY id LIMIT ${pages}`)) {
+        if (requested) askPage(db, id, requested);
+        else answerPage(db, id);
+      }
       const texts: string[] = [];
       const prepare = db.prepare.bind(db);
       db.prepare = (sql: string) => {
@@ -316,11 +321,13 @@ describe("the state of a Knowledge page", () => {
   ])("$name, written from outside", ({ sql }) => {
     /** Two pages wait for their request; the kept rows are damaged and one request ends. */
     function damaged(): void {
-      page("k1", at(3), "src", { update_requested_at: at(4) });
-      page("k2", at(3), "src", { update_requested_at: at(4) });
+      for (const id of ["k1", "k2"]) {
+        page(id, at(3), "src");
+        askPage(db, id, at(4));
+      }
       assert.deepStrictEqual(state().waiting, ["k1:0", "k2:0"]);
       run(db, sql);
-      run(db, "UPDATE knowledge_pages SET update_requested_at = NULL WHERE id = 'k1'");
+      answerPage(db, "k1");
     }
     const isReset = () => {
       assert.deepStrictEqual(pagesHeld(db), { pages: [], readable: [], waiting: [], counts: [], sources: [] });

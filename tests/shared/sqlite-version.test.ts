@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assessSqliteWalResetFix,
   parseSqliteVersion,
+  searchRankingDrifts,
   sqliteStat4Problem,
 } from "../../packages/shared/src/sqlite-version.js";
 
@@ -74,5 +75,18 @@ describe("sqliteStat4Problem (the packaged runtime smoke's STAT4 check)", () => 
     { stat4: "false" },
   ])("fails a launcher that does not report stat4 as false: %j", (sqlite) => {
     expect(sqliteStat4Problem(sqlite)).toMatch(/did not report/);
+  });
+});
+
+describe("searchRankingDrifts", () => {
+  it.each(["3.44.6", "3.51.3", "3.53.4", "3.53.99", "2.99.0", "unknown", ""])(
+    "%j lets the ranking drift",
+    (version) => {
+      expect(searchRankingDrifts(version)).toBe(true);
+    },
+  );
+
+  it.each(["3.54.0", "3.54.1", "3.55.0", "4.0.0"])("%s does not", (version) => {
+    expect(searchRankingDrifts(version)).toBe(false);
   });
 });

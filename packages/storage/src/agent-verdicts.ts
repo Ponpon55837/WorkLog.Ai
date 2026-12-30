@@ -5,6 +5,7 @@ import { nextDecisionSequence, readKnowledgeRevision } from "./agent-decision-or
 import { throughIndex } from "./database-schema.js";
 import { ownStatusSql } from "./knowledge-own-status.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { recordKeyOf } from "./record-key.js";
 
 /**
  * One Agent verdict is one `agent_review_request_items` row, and the Knowledge audit row (and confirmation report) its
@@ -161,8 +162,8 @@ export function judgeDirectWrite(
 
 /**
  * Stores a general tool's verdict as a review request of one item, born completed, so the list a person overturns from,
- * its count and the overturn read it like any other. Nobody sent it a key, so its key is its id, as an import gives a
- * request. In the write's transaction.
+ * its count and the overturn read it like any other. Nobody sent it a key, so its key is its address, as an import gives
+ * a request. In the write's transaction.
  */
 export function recordDirectVerdict(
   db: DatabaseSync,
@@ -184,7 +185,7 @@ export function recordDirectVerdict(
        (id, project_id, idempotency_key, status, requested_at, started_at, completed_at, item_count, omitted_count,
         completion_pages_json)
      VALUES (?, ?, ?, 'completed', ?, ?, ?, 1, 0, '[]')`,
-  ).run(requestId, verdict.projectId, requestId, verdict.at, verdict.at, verdict.at);
+  ).run(requestId, verdict.projectId, recordKeyOf(requestId), verdict.at, verdict.at, verdict.at);
   db.prepare(
     `INSERT INTO agent_review_request_items
        (id, request_id, project_id, item_kind, item_id, position, fingerprint, verdict, outcome, reason, knowledge_id,

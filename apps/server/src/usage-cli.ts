@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { ProjectRecord } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
@@ -9,7 +9,7 @@ import {
   formatTable,
   type UsageProjectInput,
 } from "@work-intelligence/shared/agent-usage";
-import { canonicalizeProjectRoot, isPathWithinProject, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { isPathWithinProject, projectAtFolder, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import { cliDashHelp, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";
 import { buildUsageResponse } from "./usage-response.js";
 import { runUsageScan, USAGE_SCAN_TIMEOUT_MS, type UsageScanContext } from "./usage-scan.js";
@@ -125,12 +125,11 @@ function readOptions(parsed: ParsedCliArgs, language: DisplayLanguage): UsageOpt
   };
 }
 
-function sameRoot(project: ProjectRecord, value: string, directory: string): boolean {
-  try {
-    return canonicalizeProjectRoot(resolve(directory, value)) === project.rootPath;
-  } catch {
-    return false;
-  }
+/** The project of the nearest folder around `directory` that is registered by another name. */
+function projectAround(tracked: ProjectRecord[], directory: string): ProjectRecord | undefined {
+  const found = projectAtFolder(tracked, directory);
+  const parent = dirname(directory);
+  return found || parent === directory ? found : projectAround(tracked, parent);
 }
 
 function selectProjects(
@@ -143,16 +142,18 @@ function selectProjects(
   if (options.projects.length > 0) {
     const selected: ProjectRecord[] = [];
     for (const value of options.projects) {
-      const match = tracked.find(
-        (project) => project.name === value || project.id === value || sameRoot(project, value, directory),
-      );
+      const atFolder = projectAtFolder(tracked, resolve(directory, value));
+      const match = tracked.find((project) => project.name === value || project.id === value || project === atFolder);
       if (!match) return TEXT.projectNotFound[language](value);
       if (!selected.includes(match)) selected.push(match);
     }
     return selected;
   }
   const containing = tracked.filter((project) => isPathWithinProject(directory, project.rootPath));
-  if (containing.length === 0) return tracked;
+  if (containing.length === 0) {
+    const around = projectAround(tracked, resolve(directory));
+    return around ? [around] : tracked;
+  }
   return [containing.reduce((best, project) => (project.rootPath.length > best.rootPath.length ? project : best))];
 }
 

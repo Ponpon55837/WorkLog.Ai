@@ -5,7 +5,9 @@ import type {
   WorkReportPeriod,
   ReportExportFormat,
   ReportExportResult,
-  ReportQueryResult,
+  ReportListName,
+  ReportListResult,
+  ReportPageResult,
   ReportSynthesisScopeType,
   ReportSummaryQueryResult,
   ReportSynthesisRequestListQueryResult,
@@ -18,7 +20,13 @@ import { appendQuery, type ApiTransport } from "./transport";
 import { viewerTimeZone } from "../utils/time-zone";
 
 export interface ReportsApi {
-  getReport(options: ReportRequest, signal?: AbortSignal): Promise<ReportQueryResult>;
+  getReport(options: ReportRequest, signal?: AbortSignal): Promise<ReportPageResult>;
+  /** The first page of a list of a report, or the one after `cursor`. */
+  getReportList<Name extends ReportListName>(
+    list: Name,
+    options: Omit<ReportRequest, "knowledgeCounts" | "locale"> & { cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<ReportListResult<Name>>;
   listReportSynthesisRequests(
     options?: {
       period?: WorkReportPeriod;
@@ -70,8 +78,8 @@ export interface ReportsApi {
 
 export function createReportsApi(client: ApiTransport): ReportsApi {
   return {
-    getReport(options: ReportRequest, signal?: AbortSignal): Promise<ReportQueryResult> {
-      return client.request<ReportQueryResult>(
+    getReport(options: ReportRequest, signal?: AbortSignal): Promise<ReportPageResult> {
+      return client.request<ReportPageResult>(
         appendQuery("/api/reports", {
           period: options.period,
           date: options.date,
@@ -79,12 +87,31 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           to: options.to,
           timeZone: viewerTimeZone(),
           projectId: options.projectId,
-          evidencePage: options.evidencePage,
-          evidencePageSize: options.evidencePageSize === "all" ? 0 : options.evidencePageSize,
           evidenceKind: options.evidenceKind,
           evidenceQuery: options.evidenceQuery,
           knowledgeCounts: options.knowledgeCounts,
           locale: options.locale,
+        }),
+        { signal },
+      );
+    },
+
+    getReportList<Name extends ReportListName>(
+      list: Name,
+      options: Omit<ReportRequest, "knowledgeCounts" | "locale"> & { cursor?: string },
+      signal?: AbortSignal,
+    ): Promise<ReportListResult<Name>> {
+      return client.request<ReportListResult<Name>>(
+        appendQuery(`/api/reports/lists/${list}`, {
+          period: options.period,
+          date: options.date,
+          from: options.from,
+          to: options.to,
+          timeZone: viewerTimeZone(),
+          projectId: options.projectId,
+          evidenceKind: options.evidenceKind,
+          evidenceQuery: options.evidenceQuery,
+          cursor: options.cursor,
         }),
         { signal },
       );
@@ -225,8 +252,6 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           timeZone: viewerTimeZone(),
           projectId: options.projectId,
           format: options.format,
-          evidencePage: options.evidencePage,
-          evidencePageSize: options.evidencePageSize === "all" ? 0 : options.evidencePageSize,
           evidenceKind: options.evidenceKind,
           evidenceQuery: options.evidenceQuery,
           locale: options.locale,

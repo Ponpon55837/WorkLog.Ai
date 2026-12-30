@@ -22,6 +22,7 @@ import {
   runListSearchScan,
   widestOverBoundWarning,
 } from "./list-search-scan.js";
+import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
@@ -77,7 +78,7 @@ type KnowledgeCursorQueryResult<Item> =
   KnowledgeCursorResult<Item> | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
 type KnowledgeMapper = (row: KnowledgeRepositoryRow) => KnowledgeRecord;
-type KnowledgePage<Row> = { rows: Row[]; pageInfo: PageInfo; warnings: string[]; skippedRecords?: number };
+type KnowledgePage<Row> = { rows: Row[]; pageInfo: PageInfo };
 type PageInfoBuilder = (
   pageValue: number | undefined,
   pageSizeValue: number | undefined,
@@ -138,6 +139,7 @@ export class KnowledgeRepository {
     private readonly dependencies: KnowledgeRepositoryDependencies,
   ) {}
 
+  /** The App's list: its total counts every record that matches, so a search reads each one whatever its size. */
   public search(options: KnowledgeQuery = {}): KnowledgeQueryResult | KnowledgeSkippedResult {
     return this.searchRows(options, RECORD_COLUMNS, this.mapKnowledge);
   }
@@ -164,23 +166,20 @@ export class KnowledgeRepository {
       terms,
       warnings,
       pending: [pending],
-    } = this.whereClause(options, projectId);
+    } = this.whereClause(options, projectId, "every");
     const pageSize = options.pageSize ?? options.limit ?? 50;
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const page =
       terms.length > 0
         ? this.searchTextPage<Row>(columns, where, parameters, options.page, pageSize, projectId)
         : this.searchPage<Row>(columns, where, parameters, options.page, pageSize, projectId);
-    const allWarnings = [...warnings, ...page.warnings];
-    const skipped = page.skippedRecords ?? 0;
     return {
       outcome: "knowledge",
       project,
       projects,
       items: page.rows.map(map),
       pageInfo: page.pageInfo,
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-      ...(skipped > 0 ? { searchSkippedRecords: skipped } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       ...(pending ? { completeness: pending } : {}),
     };
   }
@@ -378,7 +377,7 @@ export class KnowledgeRepository {
          ORDER BY k.updated_at DESC, k.walk_seq DESC
          LIMIT ? OFFSET ?`,
     ).all(...source.parameters, ...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
-    return { rows, pageInfo, warnings: [] };
+    return { rows, pageInfo };
   }
 
   private searchTextPage<Row>(
@@ -390,21 +389,15 @@ export class KnowledgeRepository {
     projectId: string | undefined,
   ): KnowledgePage<Row> {
     const source = knowledgeSource(projectId);
-    const { value: ids, scan } = runListSearchScan(
-      this.db,
-      1,
-      () =>
-        (
-          prepared(
-            this.db,
-            `SELECT k.id
-             FROM ${source.from}
-             WHERE ${where}
-             ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-          ).all(...source.parameters, ...parameters) as Array<{ id: string }>
-        ).map((row) => row.id),
-      KNOWLEDGE_SEARCH_ROW_BYTES,
-    );
+    const ids = (
+      prepared(
+        this.db,
+        `SELECT k.id
+           FROM ${source.from}
+           WHERE ${where}
+           ORDER BY k.updated_at DESC, k.walk_seq DESC`,
+      ).all(...source.parameters, ...parameters) as Array<{ id: string }>
+    ).map((row) => row.id);
     const pageInfo = this.buildPageInfo(page, pageSize, ids.length, 200);
     const pageIds = ids.slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize);
     const rows =
@@ -418,14 +411,14 @@ export class KnowledgeRepository {
                  ON tracked_project.id = k.project_id
                ORDER BY ids.key`,
           ).all(idListJson(pageIds)) as Row[]);
-    const truncated = listSearchOverBoundWarning(scan);
-    return { rows, pageInfo, warnings: truncated ? [truncated] : [], skippedRecords: scan.overBound };
+    return { rows, pageInfo };
   }
 
   /** The conditions on the Knowledge row; its project is the source's (`knowledgeSource`). */
   private whereClause(
     options: KnowledgeQuery,
     projectId: string | undefined,
+    searched: SearchedText = "capped",
   ): {
     where: string;
     parameters: Array<string | number>;
@@ -466,10 +459,10 @@ export class KnowledgeRepository {
     if (terms.length > 0) {
       // The charge sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN
       // branch the OR was computed as a value and every column was searched.
+      const charge = searched === "every" ? "" : `${LIST_SEARCH_CHARGE_FUNCTION}(${SEARCHED_BYTES}) AND`;
       const termClauses = terms.map(
         () =>
-          `CASE WHEN ${LIST_SEARCH_CHARGE_FUNCTION}(${SEARCHED_BYTES})
-             AND (${SEARCHED_COLUMNS.map((column) => `instr(LOWER(k.${column}), ?) > 0`).join(" OR ")}) THEN 1 ELSE 0 END`,
+          `CASE WHEN ${charge} (${SEARCHED_COLUMNS.map((column) => `instr(LOWER(k.${column}), ?) > 0`).join(" OR ")}) THEN 1 ELSE 0 END`,
       );
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));

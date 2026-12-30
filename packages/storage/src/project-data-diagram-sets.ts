@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import type { ImportSide, ProjectDataRow } from "@work-intelligence/core";
 import { DRAWN_COLUMNS, drawnByPlace, finalizeDiagramKeys } from "./finalize-drawings.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
+import { hydrateRow } from "./project-data-spill.js";
 import { sessionParts } from "./session-content.js";
 
 /**
@@ -12,17 +13,34 @@ import { sessionParts } from "./session-content.js";
 export interface DiagramSetPlan {
   /** Rows of the file that are not written: the local set stays. */
   keepIds: ReadonlySet<string>;
+  /** Those of them a person chose the local set over: what is here was kept knowing them. */
+  answered: ReadonlySet<string>;
   /** Rows of the file that are written whatever their own counts say. */
   taken: ReadonlySet<string>;
   /** Local rows of a set that lost: they are deleted before the file's are written. */
   removed: ReadonlySet<string>;
 }
 
-export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), taken: new Set(), removed: new Set() };
+const noSets = () => ({
+  keepIds: new Set<string>(),
+  answered: new Set<string>(),
+  taken: new Set<string>(),
+  removed: new Set<string>(),
+});
+export const NO_DIAGRAM_SETS: DiagramSetPlan = noSets();
 
 type Drawings = ReadonlyMap<string, ProjectDataRow>;
 const NONE: Drawings = new Map();
+const without = (ids: readonly string[], others: readonly string[]) => ids.filter((id) => !others.includes(id));
 const idsOf = (drawings: Drawings) => [...drawings.values()].map(({ id }) => String(id));
+
+/** Its title, after a tab that it is voided, and why on a line of its own. */
+const drawingLine = ({ title, voided_at: voidedAt, void_reason: reason }: ProjectDataRow): string =>
+  `${String(title)}${voidedAt ? "\tvoided" : ""}${reason ? `\n${String(reason)}` : ""}`;
+
+/** One drawing of a side, with its source where nothing else tells the two apart. */
+const drawingText = (row: ProjectDataRow | undefined, withSource: boolean | undefined): string | undefined =>
+  row && [drawingLine(row), ...(withSource ? [String(row.source)] : [])].join("\n");
 
 /** What the Sessions of a file say beside their columns, here and there, and the finalize drawings of both by key. */
 export class DiagramSets {
@@ -82,6 +100,24 @@ export class DiagramSets {
     return answer;
   }
 
+  /** The drawings at the places where the two sides differ, as a person is shown them; undefined where none does. */
+  public differing(sessionId: string): Record<ImportSide, string | null> | undefined {
+    const madeUnder = String(this.sessions.get(sessionId)!.idempotency_key);
+    const theirs = this.file.get(sessionId) ?? NONE;
+    const ours = new Map(this.storedDrawings(sessionId).map((row) => [String(row.idempotency_key), row]));
+    const says = (row: ProjectDataRow | undefined) => drawnByPlace(madeUnder, row ? [row] : []);
+    const places = finalizeDiagramKeys(madeUnder).flatMap((key) => {
+      const [local, inFile] = [ours.get(key), theirs.get(key)];
+      const file = inFile && hydrateRow(inFile);
+      if ([local, local && this.rules.asImported(local)].some((row) => says(row) === says(file))) return [];
+      const alike = local && file && drawingLine(local) === drawingLine(file);
+      return [{ local: drawingText(local, alike), file: drawingText(file, alike) }];
+    });
+    if (places.length === 0) return undefined;
+    const lines = (side: ImportSide) => places.flatMap((place) => place[side] ?? []).join("\n") || null;
+    return { local: lines("local"), file: lines("file") };
+  }
+
   /** What a preview depends on beside the rows it lists: the local drawings where the two sides differ. */
   public digest(): unknown[] {
     return [...new Set([...this.file.keys(), ...this.here.keys()])]
@@ -106,8 +142,8 @@ export class DiagramSets {
     sessions: readonly PlannedSession[],
     issueOf: (row: ProjectDataRow) => string | undefined,
   ): DiagramSetPlan {
-    const plan = { keepIds: new Set<string>(), taken: new Set<string>(), removed: new Set<string>() };
-    for (const { row: session, disposition } of sessions) {
+    const plan = noSets();
+    for (const { row: session, disposition, taken } of sessions) {
       const sessionId = String(session.id);
       const [file, here] = [this.file.get(sessionId) ?? NONE, this.here.get(sessionId) ?? NONE];
       const [theirs, ours] = [idsOf(file), idsOf(here)];
@@ -115,11 +151,10 @@ export class DiagramSets {
       if ([...file.values()].some((row) => issueOf({ ...row }) !== undefined)) continue;
       const alike = this.alike(sessionId);
       const comes = !alike && (disposition === "add" || disposition === "update");
-      for (const id of theirs) {
-        if (comes) plan.taken.add(id);
-        else if (!alike || !ours.includes(id)) plan.keepIds.add(id);
-      }
-      for (const id of ours) if (comes && !theirs.includes(id)) plan.removed.add(id);
+      const apart = alike ? without(theirs, ours) : theirs;
+      for (const id of apart) (comes ? plan.taken : plan.keepIds).add(id);
+      if (comes) for (const id of without(ours, theirs)) plan.removed.add(id);
+      if (taken === "local") for (const id of theirs) plan.answered.add(id);
     }
     return plan;
   }

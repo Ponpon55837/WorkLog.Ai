@@ -137,13 +137,13 @@ function watchWitnessEnd(): { startedAtEnd: () => number | undefined } {
 
 for (const shape of shapes) {
   describe(`the argv of every process: ${shape.name}`, () => {
-    it("HEAD: the witness, then one process pinned to it", () => {
+    it("HEAD: the witness, and nothing after it", () => {
       const root = shape.make();
       gitSpawn.reset();
       const scope = scopeOf(root);
       const observed = headOf(root);
       expect(observed?.commitSha).toMatch(/^[0-9a-f]{40}$/);
-      expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "rev-parse"]);
+      expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness"]);
       expectArguments(gitSpawn.calls, scope, root);
     });
 

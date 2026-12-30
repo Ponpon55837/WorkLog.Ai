@@ -183,13 +183,33 @@ export const CONTINUATIONS_READ = rangesSql([[1, "continues"]]);
 
 /**
  * Every live `continues` link `endpoint` made (`parents`) or received (`children`), in `walk_seq` order, for a walk that
- * reads many Sessions: each statement is prepared once, and a stream is closed before the next of its kind is opened.
+ * reads many Sessions: each statement is prepared once.
  */
 export function continuationReader(
   db: DatabaseSync,
-): (read: "parents" | "children", endpoint: string) => Iterator<LinkCandidate> {
+): (read: "parents" | "children", endpoint: string) => LinkCandidate[] {
   const statements = { parents: db.prepare(LINK_READS.parents), children: db.prepare(CONTINUATIONS_READ) };
-  return (read, endpoint) => statements[read].iterate(endpoint, 0) as Iterator<LinkCandidate>;
+  return (read, endpoint) => [...(statements[read].iterate(endpoint, 0) as IterableIterator<LinkCandidate>)];
+}
+
+export type ContinuationRow = {
+  walk_seq: number;
+  session_id: string;
+  related_session_id: string;
+};
+
+/** The live `continues` links the Sessions of a list made and received, each side in a statement of its own. */
+export function readContinuationsOf(db: DatabaseSync, sessionIds: readonly string[]): ContinuationRow[] {
+  const list = idListJson(sessionIds);
+  return SIDES.flatMap(
+    ({ side, index }) =>
+      db
+        .prepare(
+          `SELECT l.walk_seq, l.session_id, l.related_session_id FROM ${byIdList(index, "l")} ON l.${side} = ids.value
+           WHERE l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}`,
+        )
+        .all(list) as ContinuationRow[],
+  );
 }
 
 /**
@@ -355,6 +375,19 @@ export function continuationsAmong(db: DatabaseSync, sessionIds: string): Array<
          FROM ${byIdList("idx_session_links_from_walk", "l")} ON l.session_id = ids.value AND l.relation = 'continues'
          WHERE ${LIVE_LINK_SQL("l")} AND l.related_session_id IN (SELECT value FROM json_each(?))`,
   ).all(sessionIds, sessionIds) as Array<{ later: string; earlier: string }>;
+}
+
+/** Whether a live `continues` link is made by or to one of the Sessions of the JSON list `sessionIds`. */
+export function anyContinuation(db: DatabaseSync, sessionIds: string): boolean {
+  const found = (index: "idx_session_links_from_walk" | "idx_session_links_to_walk", own: string) =>
+    `EXISTS (SELECT 1 FROM ${byIdList(index, "l")} ON l.${own} = ids.value AND l.relation = 'continues'
+      WHERE ${LIVE_LINK_SQL("l")})`;
+  const { linked } = prepared(
+    db,
+    `SELECT ${found("idx_session_links_from_walk", "session_id")}
+       OR ${found("idx_session_links_to_walk", "related_session_id")} AS linked`,
+  ).get(sessionIds, sessionIds) as { linked: number };
+  return linked === 1;
 }
 
 export interface ReportWorkEdge {
