@@ -103,7 +103,7 @@ import {
   staysReadable,
   uncomparedColumns,
   verdictOf,
-  choicesOf,
+  holdsChoices,
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
@@ -134,6 +134,7 @@ import {
   linkPairKey,
   linkRowOf,
   readVersionedPairLink,
+  holdsLink,
   sameLink,
   settleLinks,
   writeLink,
@@ -1659,10 +1660,10 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
-/** Whether a row that stays holds all that the file's copy says, a link's maker and the choices of a row included. */
-function saysSame(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
-  if (table === "session_links") return sameLink(linkRowOf(here), linkRowOf(row));
-  return !isVersionedTable(table) || choicesOf(table, here) === choicesOf(table, row);
+/** Whether a row that stays holds all that an alike copy of the file says: that somebody decided a link, and its choices. */
+function holdsAll(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
+  if (table === "session_links") return holdsLink(linkRowOf(here), linkRowOf(row));
+  return !isVersionedTable(table) || holdsChoices(table, here, row);
 }
 
 /** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
@@ -2226,7 +2227,7 @@ class ImportPlanner {
     }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition">,
   ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
-    const leftOut = disposition === "skip" && !answered && !saysSame(table, here, row);
+    const leftOut = disposition === "skip" && !answered && !holdsAll(table, here, row);
     if (leftOut || this.sameWords.isOpen(table, String(row.id))) return here.vv;
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };

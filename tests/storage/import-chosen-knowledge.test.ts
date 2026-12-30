@@ -195,6 +195,27 @@ describe.each(IMPORT_PATHS)("the Knowledge a decision became (%s)", (path) => {
   });
 });
 
+describe.each(IMPORT_PATHS)("the item only the copy here has (%s)", (path) => {
+  it.each(["newer-wins", "merge"] as const)("keeps no count of the file's from being taken, by %s", (strategy) => {
+    const a = machine();
+    const item = recorded(a, finalized(a), "k1");
+    review(a, "promoted", item);
+    const b = machine(a.projectId);
+    bring(b, a, path);
+    // A newer copy's empty column is taken by newer-wins, so there both computers changed the row.
+    for (const m of strategy === "merge" ? [b] : [a, b]) {
+      review(m, "rejected");
+      review(m, "promoted", item);
+    }
+    b.db.exec("UPDATE session_decisions SET knowledge_id = NULL");
+    bring(a, b, path, strategy);
+    expect(decision(a).knowledge).toBe(item);
+    review(a, "rejected");
+    expect(listed(bring(b, a, path))).toEqual([]);
+    expect(decision(b)).toEqual(decision(a));
+  });
+});
+
 describe.each(IMPORT_PATHS)("the Knowledge a candidate became (%s)", (path) => {
   /** A candidate nobody has decided, on both computers. */
   function pair() {

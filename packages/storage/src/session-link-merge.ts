@@ -217,6 +217,9 @@ const saysTheSame = (left: LinkRow, right: LinkRow): boolean =>
 export const sameLink = (left: LinkRow, right: LinkRow): boolean =>
   saysTheSame(left, right) && isDecidedLink(left) === isDecidedLink(right);
 
+/** Whether the row here says as much as an alike copy of it. */
+export const holdsLink = (here: LinkRow, file: LinkRow): boolean => isDecidedLink(here) || !isDecidedLink(file);
+
 /**
  * What an import does with the file's link of a pair that has a row here. A copy made knowing the other follows it.
  * Where nothing proves that and a person or an Agent decided both, neither is taken; otherwise max(stored, file) stands,
