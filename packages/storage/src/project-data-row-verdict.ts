@@ -7,6 +7,7 @@ import {
   type ProjectDataRow,
   type VersionedTable,
 } from "@work-intelligence/core";
+import { IMPORT_REASON_ZH } from "./import-reason-text.js";
 import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
 
 /** What an import does with a row that both sides hold with another content. */
@@ -15,9 +16,6 @@ export type RowVerdict =
   | { take: false; category?: ProjectDataImportConflictCategory; reason?: string }
   /** Nothing proves which copy was made knowing the other: a person decides. */
   | { ask: ImportDifferenceOrigin };
-
-export const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
-const REWRITTEN_REASON = "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。";
 
 const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set([
   "content",
@@ -104,8 +102,9 @@ export function verdictOf(
     case "older":
       return { take: false };
     case "newer":
-      if (strategy !== "newer-wins") return { take: false, category: "newer_content", reason: NEWER_CONTENT_REASON };
-      return masked ? { take: false, category: "blocked", reason: REWRITTEN_REASON } : { take: true };
+      if (strategy !== "newer-wins")
+        return { take: false, category: "newer_content", reason: IMPORT_REASON_ZH.newerContent };
+      return masked ? { take: false, category: "blocked", reason: IMPORT_REASON_ZH.masked } : { take: true };
     case "unknown":
       return { ask: "order_unknown" };
     default:

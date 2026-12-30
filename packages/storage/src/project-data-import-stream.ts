@@ -16,13 +16,15 @@ import {
   projectDataImportEnvelopeSchema,
   projectDataImportOptionsSchema,
   projectDataImportRowSchema,
-  projectDataValueTooLongMessage,
-  validationIssueMessage,
+  projectDataValueTooLong,
   type ProjectDataBundleIssue,
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
+import { inEachLanguage, LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
+import { TRANSFER_REFUSAL, TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
+import { invalidFile, invalidFileText, issueWords, projectDataRowTooLarge } from "./project-data-file-issue.js";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { importedRow, projectDataRowTooLargeMessage, type SessionLists } from "./project-data-stored-lists.js";
+import { importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
@@ -43,12 +45,12 @@ export interface ProjectDataImportStreamOptions {
 
 export type ProjectDataImportSyntaxErrorKind = "invalid_json" | "row_too_large";
 
-export class ProjectDataImportSyntaxError extends Error {
+export class ProjectDataImportSyntaxError extends LanguageError {
   public constructor(
     public readonly kind: ProjectDataImportSyntaxErrorKind,
-    message = "Invalid JSON request body.",
+    text: string | LanguageText = "Invalid JSON request body.",
   ) {
-    super(message);
+    super(text);
     this.name = "ProjectDataImportSyntaxError";
   }
 }
@@ -145,21 +147,18 @@ function compareIssueOrder(left: number[], right: number[]): number {
   return left.length - right.length;
 }
 
-type ZodIssueLike = { code: string; message: string; path: PropertyKey[]; keys?: string[] };
+type ZodIssueLike = { code: string; message: string; english?: string; path: PropertyKey[]; keys?: string[] };
 
 function tooManyRowsIssue(table: ProjectDataTable): ZodIssueLike {
   return {
     code: "too_big",
-    message: `${table} 超過 ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} 列的上限。`,
+    ...issueWords(
+      inEachLanguage((language) =>
+        TRANSFER_REFUSAL_OF.tooManyRows[language](table, MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")),
+      ),
+    ),
     path: ["bundle", "tables", table],
   };
-}
-
-function invalidFormat(issue: ZodIssueLike | ProjectDataBundleIssue): ProjectDataTransferError {
-  return new ProjectDataTransferError(
-    "invalid_input",
-    `匯入檔格式錯誤：${validationIssueMessage({ code: "custom", ...issue }) ?? "欄位驗證失敗。"}`,
-  );
 }
 
 class TableState {
@@ -511,9 +510,9 @@ class ProjectDataImportStreamReader {
     if (capture.row && frame?.kind === "rows")
       throw new ProjectDataImportSyntaxError(
         "row_too_large",
-        `匯入檔格式錯誤：${projectDataRowTooLargeMessage(frame.table, frame.index)}`,
+        invalidFileText(projectDataRowTooLarge(frame.table, frame.index)),
       );
-    throw new ProjectDataTransferError("invalid_input", "匯入檔格式錯誤：內容結構異常或過於龐大。");
+    throw new ProjectDataTransferError("invalid_input", invalidFileText(TRANSFER_REFUSAL.structureTooLarge));
   }
 
   private completeCapture(capture: Capture, end: number): void {
@@ -593,8 +592,8 @@ class ProjectDataImportStreamReader {
       const issue = parsed.error.issues[0] as ZodIssueLike;
       const path = ["bundle", "tables", frame.table, index, ...issue.path];
       // The row schema sees only the column; name the table and row as the whole-file path does.
-      const message = issue.code === "too_big" ? projectDataValueTooLongMessage(path) : issue.message;
-      state.structuralIssue = { ...issue, message, path };
+      const words = issue.code === "too_big" ? projectDataValueTooLong(path) : {};
+      state.structuralIssue = { ...issue, ...words, path };
       this.structuralFailure = true;
       state.rows = [];
       return;
@@ -670,28 +669,28 @@ class ProjectDataImportStreamReader {
     if (structural.length > 0) {
       const ranked = structural.map((issue) => ({ issue, order: issueOrder(issue) }));
       ranked.sort((left, right) => compareIssueOrder(left.order, right.order));
-      throw invalidFormat((ranked[0] as { issue: ZodIssueLike }).issue);
+      throw invalidFile((ranked[0] as { issue: ZodIssueLike }).issue);
     }
     if (!envelope.success) throw new Error("Unreachable: an envelope without issues failed.");
     const data = envelope.data;
     for (const table of PROJECT_DATA_TABLES) {
       const issue = this.tableStates.get(table)?.contentIssue;
-      if (issue) throw invalidFormat({ ...issue, path: ["bundle", ...issue.path] });
+      if (issue) throw invalidFile({ ...issue, path: ["bundle", ...issue.path] });
     }
     const timeIssue = this.times.issue();
-    if (timeIssue) throw invalidFormat({ ...timeIssue, path: ["bundle", ...timeIssue.path] });
+    if (timeIssue) throw invalidFile({ ...timeIssue, path: ["bundle", ...timeIssue.path] });
     const projects = this.tableStates.get("projects");
     let totalRows = 0;
     for (const state of this.tableStates.values()) totalRows += state.count;
     checkProjectDataBundleSummary(
       { totalRows, scope: data.bundle.scope, projectIds: projects?.ids ?? new Set() },
       (issue) => {
-        throw invalidFormat({ ...issue, path: ["bundle", ...issue.path] });
+        throw invalidFile({ ...issue, path: ["bundle", ...issue.path] });
       },
     );
     const { bundle, ...choices } = data;
     const options = projectDataImportOptionsSchema.safeParse(choices);
-    if (!options.success) throw invalidFormat(options.error.issues[0] as ZodIssueLike);
+    if (!options.success) throw invalidFile(options.error.issues[0] as ZodIssueLike);
 
     // Table order as the whole-file validation builds it, so the import audit's source digest matches the bundle path.
     const tables = Object.fromEntries(
