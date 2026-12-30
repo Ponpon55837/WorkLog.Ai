@@ -127,4 +127,19 @@ describe("useRowWindow, while the browser is still scrolling", () => {
     await nextTick();
     expect(viewport.scrollTop).toBe(3_050);
   });
+
+  it("keeps a new scroll whose event has not come when the last one is over", async () => {
+    const { viewport, rows, measure } = openList();
+    viewport.scrollTop = 3_000;
+    rows.handleScroll();
+    await measure("row 28", 150);
+    viewport.scrollTop = 2_940;
+    vi.advanceTimersByTime(150);
+    await nextTick();
+    // The scroll is still going on, so the position is left alone and the spacers keep the row 50 lower.
+    expect(viewport.scrollTop).toBe(2_940);
+    vi.advanceTimersByTime(1_000);
+    await nextTick();
+    expect(viewport.scrollTop).toBe(2_990);
+  });
 });
