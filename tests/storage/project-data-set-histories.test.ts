@@ -289,22 +289,28 @@ describe("the lists of two computers over random histories", () => {
       const [here, there] = [versionsOf(a), versionsOf(b)];
       const raw = new Set(ids.filter((id) => (here.get(id)!.json + there.get(id)!.json).includes(TOKEN)));
       const settled = ids.filter((id) => words(here.get(id)!.json) === words(there.get(id)!.json));
-      // Every Session that is not one list on both computers is told of on both.
-      for (const { conflictGroups, asked } of last) {
-        const kept = conflictGroups!.filter(({ table, category }) => table === "sessions" && category !== "content");
-        const told = asked.filter(({ table }) => table === "sessions").length;
-        expect(kept.reduce((sum, { count }) => sum + count, told)).toBeGreaterThanOrEqual(ids.length - settled.length);
-      }
+      // Every Session that is not one list on both computers is told of: on both, or where only one of them lacks what
+      // the other says of the same words, on that one.
+      const told = new Set(
+        last.flatMap(({ conflictDetails, asked }) =>
+          [...conflictDetails.filter(({ category }) => category !== "content"), ...asked]
+            .filter(({ table }) => table === "sessions")
+            .map(({ id }) => id),
+        ),
+      );
+      expect(ids.filter((id) => !settled.includes(id) && !told.has(id))).toEqual([]);
       if (counted === "time") expect(settled.length).toBeGreaterThan(ids.length * 0.95);
       else expect(ids.length - settled.length).toBeGreaterThan(ids.length * 0.25);
+      const open = new Set(last.flatMap(({ asked }) => asked.map(({ id }) => id)));
       for (const [table, section] of [
         ["outstanding_items", "nextSteps"],
         ["session_decisions", "decisions"],
       ] as const) {
         const [mine, theirs] = [listed(a, table, section), listed(b, table, section)];
         for (const id of settled) {
-          // Where one side stored its list before the rule, each keeps its own rows for the same words.
-          if (mine.has(id) && theirs.has(id) && !raw.has(id))
+          // Where one side stored its list before the rule, each keeps its own rows for the same words; so does each
+          // where somebody is asked which of two rows of the same words stays, which nobody answers here.
+          if (mine.has(id) && theirs.has(id) && !raw.has(id) && !open.has(id))
             expect(mine.get(id), `${table} ${id}`).toEqual(theirs.get(id));
         }
         if (table === "outstanding_items") expect([mine.size, theirs.size]).toEqual([ids.length, ids.length]);

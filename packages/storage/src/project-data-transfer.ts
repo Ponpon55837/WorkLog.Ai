@@ -67,7 +67,6 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
-import { DecisionOrigins } from "./project-data-decision-origins.js";
 import { applyDiagramSets, DiagramSets, noDiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
 import {
   countTaken,
@@ -105,6 +104,7 @@ import {
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
+import { isClosedByLeaving, SameWords } from "./project-data-same-words.js";
 import {
   applyItemSets,
   emptyItemSets,
@@ -155,7 +155,7 @@ import {
 } from "./knowledge-own-session.js";
 import { showSupersession, supersession, withdrawConventionsInDoubt, type Supersession } from "./knowledge-service.js";
 import { SESSION_COLUMN_CLASSES } from "./schema-migrations.js";
-import { SESSION_UNCOMPARED_COLUMNS, VERSION_TIME_FIELDS, versionColumns } from "./version-rank.js";
+import { rankSuccessor, SESSION_UNCOMPARED_COLUMNS, VERSION_TIME_FIELDS, versionColumns } from "./version-rank.js";
 import { convertFilePageRequests } from "./page-request-import.js";
 import {
   applyRequestEffects,
@@ -596,6 +596,7 @@ interface TransferPlan {
   decisionSets: DecisionSetPlan;
   diagramSets: DiagramSetPlan;
   itemSets: ItemSetPlan;
+  sameWords: SameWords;
   replacedLocal: ProjectDataCounts;
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
   supersession: Supersession;
@@ -1616,10 +1617,10 @@ interface RowRules {
   masked: boolean;
   /** The drawings the Sessions were finalized with, which are part of what they say. */
   drawings: DiagramSets;
-  /** Whether a person is asked who made a decision the Session lists. */
-  originAsked: boolean;
-  /** Whether the row comes with its Session, whatever its own counts say. */
-  taken: boolean;
+  /** Whether the Session is a question for the words both sides list (`SameWords`). */
+  asks: boolean;
+  /** The side whose copy comes with its Session, whatever its own counts say. */
+  taken: ImportSide | undefined;
   mergeRequest: RequestMerge;
   /** Lists the row as a difference and says what a person chose for it. */
   ask: (origin: ImportDifferenceOrigin) => RowSide;
@@ -1628,10 +1629,15 @@ interface RowRules {
 /** A verdict with its question answered. */
 type Settled = Exclude<RowVerdict, { ask: unknown }> | "undecided";
 
+const sideTaken = (side: ImportSide): Exclude<RowVerdict, { ask: unknown }> => ({ take: side === "file" });
+
+const askedVerdict = (verdict: RowVerdict, asks: boolean): RowVerdict =>
+  asks && !("ask" in verdict) ? { ask: "both_changed" } : verdict;
+
 function settled(verdict: RowVerdict, { ask }: Pick<RowRules, "ask">): Settled {
   if (!("ask" in verdict)) return verdict;
   const side = ask(verdict.ask);
-  return side === "undecided" ? side : { take: side === "file" };
+  return side === "undecided" ? side : sideTaken(side);
 }
 
 /** Why the file's copy can never replace the stored row; undefined when it can. */
@@ -1700,13 +1706,18 @@ function planSameContent(
   table: VersionedTable,
   current: ProjectDataRow,
   row: ProjectDataRow,
-  { strategy, followsSession, citations, originAsked, addPlan }: RowRules,
+  { strategy, followsSession, citations, addPlan }: RowRules,
 ): void {
-  const next = joinedAlike(table, current, row);
-  // To join the counts is to have seen the other copy, and nobody has chosen between the makers of a decision yet.
-  if (originAsked) next[VERSION_COLUMN] = current[VERSION_COLUMN]!;
-  // An item closed by leaving its list says so by both of its times, which therefore come from one copy.
-  if (table === "outstanding_items" && laterTimestamp(current.updated_at, row.updated_at)) takeStatus(row, next);
+  // A copy the row here was made knowing adds nothing, its times included.
+  const known = standingOf(String(row.vv), String(current.vv)) === "older";
+  const next = known ? { ...current, vv: row.vv! } : joinedAlike(table, current, row);
+  // An item closed by leaving its list says so by both of its times, which therefore come from one copy: the one that
+  // somebody gave its status, before one that only left.
+  if (table === "outstanding_items" && !known) {
+    const left = isClosedByLeaving(current);
+    const theirs = left === isClosedByLeaving(row) ? laterTimestamp(current.updated_at, row.updated_at) : left;
+    takeStatus(theirs ? row : current, next);
+  }
   for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])]) next[column] = row[column] ?? null;
   const differs = Object.keys(next).some(
     (column) => column !== VERSION_COLUMN && !citations.includes(column) && next[column] !== current[column],
@@ -1728,11 +1739,11 @@ function planVersionedRow(
   }
   const full = hydrateRow(row);
   const drawnAlike = table !== "sessions" || rules.drawings.alike(String(row.id));
-  if (drawnAlike && sameContent(table, current, full, rules.citations)) {
+  if (!rules.asks && drawnAlike && sameContent(table, current, full, rules.citations)) {
     planSameContent(table, current, full, rules);
     return;
   }
-  const verdict = rules.taken ? { take: true as const } : verdictOf(row, current, rules);
+  const verdict = rules.taken ? sideTaken(rules.taken) : askedVerdict(verdictOf(row, current, rules), rules.asks);
   // Nobody can choose a copy that cannot be written, so it is no question.
   const refused = "ask" in verdict ? irreplaceable(db, table, { current, row }, rules.releasedIds) : undefined;
   if (refused) {
@@ -2077,7 +2088,7 @@ class ImportPlanner {
   private readonly differences = new Map<string, ImportDifference>();
 
   private decisionSets = emptyDecisionSets();
-  private readonly origins: DecisionOrigins;
+  private readonly sameWords: SameWords;
   private readonly drawings: DiagramSets;
   private diagramSets: DiagramSetPlan = noDiagramSets();
   private itemSets = emptyItemSets();
@@ -2107,15 +2118,15 @@ class ImportPlanner {
     this.existingIds = perTable((table) => getRows(db, table));
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
-    this.origins = new DecisionOrigins(
-      db,
-      this.file.rows,
-      this.existingRowsById.sessions,
-      (row) => this.strategy === "newer-wins" && !this.file.isMasked("session_decisions", row),
-    );
+    this.sameWords = new SameWords(db, this.file.rows, {
+      stored: this.existingRowsById.sessions,
+      lists: validated.rewritten.lists,
+      sides,
+      takesNewer: (table, row) => this.strategy === "newer-wins" && !this.file.isMasked(table, row),
+    });
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
       partsOf: filePartsOf(input.bundle.tables),
-      originsOf: (sessionId) => this.origins.merged(sessionId),
+      originsOf: (sessionId) => this.sameWords.originsHere(sessionId),
       asImported: (row) => importedForm("session_diagrams", row).row,
     });
     this.mergeRequest = requestMerge(this.existingRowsById, this.file.rows);
@@ -2184,7 +2195,8 @@ class ImportPlanner {
 
   private plannedRow(table: ProjectDataTable, row: ProjectDataRow, disposition: PlannedRow["disposition"]): PlannedRow {
     const difference = this.differences.get(differenceKey(table, String((this.stored(table, row) ?? row).id)));
-    if (!difference) return { row, disposition };
+    const chosen = this.sameWords.chosenOf(table, String(row.id));
+    if (!difference) return { row, disposition, ...(chosen && { taken: chosen }) };
     const { side } = difference;
     return { row, disposition, asked: true, ...(side === "undecided" ? {} : { taken: side }) };
   }
@@ -2199,16 +2211,39 @@ class ImportPlanner {
     const here = this.stored(table, row);
     const answers = taken !== undefined || this.isKeptByRule(table, row);
     const settled = disposition === "update" || disposition === "skip" || (disposition === "keep" && answers);
+    if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
     if (!settled || !here || !hasVersion(here) || !hasVersion(row)) return;
-    const joined = this.file.isMasked(table, row) && !taken ? here.vv : joinVersions(here.vv, row.vv);
-    const version = taken || countsChoice(table, here, row) ? this.countedHere(joined) : joined;
+    if (taken && table === "outstanding_items")
+      this.settleChosenItem(disposition === "update" ? row : here, disposition);
+    const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
+    const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
+    const read = { ...this.asMade(table, here), vv: here.vv };
+    const version = taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
   }
 
+  /**
+   * An item somebody chose to keep closed is closed by them from now on, not by the list it left. Its time moves by the
+   * least there is and from the row alone, not to now: where both computers choose this copy, both write the same row.
+   */
+  private settleChosenItem(chosen: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
+    if (!isClosedByLeaving(chosen)) return;
+    const at = rankSuccessor("outstanding_items", chosen);
+    if (disposition === "update") chosen.updated_at = at;
+    else this.itemSets.keptClosed.set(String(chosen.id), at);
+  }
+
   /** Whether a row that stays has answered the file's copy though its own counts did not say so. */
   private isKeptByRule(table: ProjectDataTable, row: ProjectDataRow): boolean {
-    return table === "session_links" || this.diagramSets.answered.has(String(row.id));
+    const id = String(row.id);
+    return (
+      table === "session_links" || this.diagramSets.answered.has(id) || this.sameWords.answerOf(table, id) !== undefined
+    );
+  }
+
+  private asMade(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
+    return table === "session_decisions" ? this.sameWords.withMaker(row) : row;
   }
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {
@@ -2336,7 +2371,10 @@ class ImportPlanner {
     for (const row of table === "knowledge" ? orderKnowledgeRows(fileRows) : fileRows) {
       this.planRow(this.entryOf(table, row));
     }
-    if (table === "session_decisions") this.settleOrigins();
+    if (table === "sessions") this.sameWords.settle(this.rows.sessions);
+    for (const { id, vv } of this.sameWords.chosenHere(table)) {
+      this.joinedVersions[table].set(String(id), this.countedHere(vv));
+    }
   }
 
   /**
@@ -2386,81 +2424,21 @@ class ImportPlanner {
     ];
   }
 
-  /** Whether a person has yet to say who made one of the decisions the Session lists; undefined when none is asked. */
-  private originsAnswer(sessionId: string): "answered" | "undecided" | undefined {
-    const asked = this.origins.asked(sessionId);
-    if (asked.length === 0) return undefined;
-    const sides = asked.map((id) => this.sides.get(differenceKey("session_decisions", id)) ?? "undecided");
-    return sides.includes("undecided") ? "undecided" : "answered";
-  }
-
-  /**
-   * Who made the decisions a Session lists is part of what it says, and each decision is merged by its own counts. The
-   * Session was changed here once more, whatever the number of its decisions,
-   *
-   *   where that leaves another list than the Session has that stays or comes
-   *   where a person has chosen for all that were asked, either side, and the Session itself is alike or came before
-   *
-   * and not while one is still asked, as nothing is chosen before the answer. One that was chosen itself is counted.
-   */
-  private settleOrigins(): void {
-    const { rows } = this;
-    const { place, removeIds } = this.decisionSets;
-    const sets = { place, removed: new Set(removeIds) };
-    const written = rowsBy(
-      rows.session_decisions.flatMap(({ row, disposition }) =>
-        disposition === "add" || disposition === "update" ? [row] : [],
-      ),
-      "session_id",
-    );
-    for (const { row: session, disposition, taken } of rows.sessions) {
-      const id = String(session.id);
-      const stored = this.stored("sessions", session);
-      const answer = this.originsAnswer(id);
-      if (!stored || taken || answer === "undecided") continue;
-      const comes = disposition === "update";
-      const answered = answer === "answered" && this.isCovered(session, stored, disposition);
-      if (answered || this.origins.changedBy(comes ? session : stored, written.get(id) ?? [], sets, comes))
-        this.countSession(session, stored, { comes, answered });
-    }
-  }
-
-  /** Counts one change here on the Session that comes or stays; one that stays was `answered` with the file's known. */
-  private countSession(
-    session: ProjectDataRow,
-    stored: ProjectDataRow,
-    { comes, answered }: { comes: boolean; answered: boolean },
-  ): void {
-    if (!hasVersion(stored) || !hasVersion(session)) return;
-    if (comes) {
-      session.vv = this.countedHere(session.vv);
-      return;
-    }
-    const id = String(stored.id);
-    const here = this.joinedVersions.sessions.get(id) ?? stored.vv;
-    const joined = answered && !this.file.isMasked("sessions", session) ? joinVersions(here, session.vv) : here;
-    this.joinedVersions.sessions.set(id, this.countedHere(joined));
-  }
-
-  /** Whether the file's Session says nothing this one does not: it is alike, or this one was made knowing it. */
-  private isCovered(session: ProjectDataRow, stored: ProjectDataRow, disposition: PlannedRow["disposition"]): boolean {
-    if (disposition !== "update") return disposition === "skip" || disposition === "keep";
-    return this.drawings.alike(String(session.id)) && sameContent("sessions", stored, hydrateRow(session), []);
-  }
-
   /** The rows that stand for a list or set of their Session are placed together before any is planned by itself. */
   private planSets(table: ProjectDataTable): void {
     const { db, rows, validated } = this;
+    const { lists } = validated.rewritten;
+    const { swaps } = this.sameWords;
     const fileRows = this.file.rows;
     const issueOf = (row: ProjectDataRow) => this.issueOf(table, row);
     if (table === "session_decisions") {
-      this.decisionSets = planDecisionSets(db, fileRows[table], rows.sessions, validated.rewritten.lists, issueOf);
+      this.decisionSets = planDecisionSets(db, fileRows[table], rows.sessions, lists, swaps, issueOf);
       this.released = this.decisionSets.released;
     } else if (table === "session_diagrams") {
       this.diagramSets = this.drawings.plan(rows.sessions, issueOf);
       this.released = this.diagramSets.removed;
     } else if (table === "outstanding_items") {
-      this.itemSets = planItemSets(db, fileRows[table], rows.sessions, validated.rewritten.lists, issueOf);
+      this.itemSets = planItemSets(db, fileRows[table], rows.sessions, lists, swaps, issueOf);
       const { create } = this.itemSets;
       fileRows.outstanding_items = [...fileRows.outstanding_items, ...create.map((item) => item.row)];
       fileRows.outstanding_item_events = [...fileRows.outstanding_item_events, ...create.map((item) => item.event)];
@@ -2481,18 +2459,19 @@ class ImportPlanner {
 
   private entryOf(table: ProjectDataTable, sourceRow: ProjectDataRow): FileEntry {
     const { here, inFile } = this.placementOf(table, String(sourceRow.id));
-    const row = inFile ? placedRow(hydrateRow(sourceRow), inFile) : { ...sourceRow };
+    const row = this.asMade(table, inFile ? placedRow(hydrateRow(sourceRow), inFile) : { ...sourceRow });
     const dependencyError = this.issueOf(table, row);
     const stored = this.existingRowsById[table].get(String(row.id));
     keepKeyHere(row, stored);
     // Both sides of an item take its place; each copy that left keeps the time it left (`settleShared`).
-    const current = stored && here ? placedRow(stored, here) : stored;
-    // A local decision that stays listed and moves is written even where the two copies now agree.
+    const current = stored && this.asMade(table, here ? placedRow(stored, here) : stored);
+    // A local decision that stays listed and moves, or has another maker, is written even where the copies now agree.
     const moved =
       table === "session_decisions" &&
-      here?.retiredAt === null &&
       stored !== undefined &&
-      (stored.position !== here.position || stored.retired_at !== null || stored.text !== here.text);
+      (stored.origin !== current?.origin ||
+        (here?.retiredAt === null &&
+          (stored.position !== here.position || stored.retired_at !== null || stored.text !== here.text)));
     const writeOnce = writeOnceColumns(table);
     for (const column of writeOnce) row[column] ??= current?.[column] ?? null;
     return {
@@ -2564,6 +2543,10 @@ class ImportPlanner {
     const id = String(row.id);
     const { db, sides } = this;
     const key = differenceKey(table, id);
+    if (this.sameWords.answerOf(table, id) === "undecided") {
+      plan(table, row, "undecided");
+      return;
+    }
     // A copy closed by leaving a list that lost has no say: both sides are read with the other copy's status. Except
     // where a person was shown both copies as they are.
     const overruled = table === "outstanding_items" && !sides.has(key) ? this.itemSets.overruled.get(id) : undefined;
@@ -2592,10 +2575,10 @@ class ImportPlanner {
       corrections: () => (this.fileCorrections ??= correctionsInFile(this.validated.input.bundle.tables.work_events)),
       masked: this.file.isMasked(table, row),
       drawings: this.drawings,
-      originAsked: table === "sessions" && this.originsAnswer(id) === "undecided",
-      taken: this.diagramSets.taken.has(id),
+      asks: table === "sessions" && this.sameWords.asks(id),
+      taken: this.diagramSets.taken.has(id) ? "file" : this.sameWords.chosenOf(table, id),
       mergeRequest: this.mergeRequest,
-      ask: (origin) => this.ask(entry, current, origin),
+      ask: (origin) => this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin),
     });
   }
 
@@ -2613,8 +2596,12 @@ class ImportPlanner {
       local,
       file: row,
       side,
+      // Its Session says who made a decision, so that is no part of this question.
+      ...(table === "session_decisions" && {
+        beside: () => ({ origin: { local: String(local.origin), file: String(row.origin) } }),
+      }),
       ...(table === "sessions" && {
-        beside: () => ({ drawings: this.drawings.differing(id), makers: this.origins.differing(id) }),
+        beside: () => ({ drawings: this.drawings.differing(id), ...this.sameWords.differing(id) }),
       }),
     });
     return side;
@@ -2744,6 +2731,7 @@ class ImportPlanner {
       decisionSets,
       diagramSets,
       itemSets,
+      sameWords: this.sameWords,
       supersession: tail.supersession,
       doubtedConventions: tail.doubted,
       knowledgeForks: tail.forks.size,
@@ -2778,6 +2766,7 @@ class ImportPlanner {
     pageVersionRenumbers: TransferPlan["pageVersionRenumbers"],
   ): string {
     const { itemSets, decisionSets } = this;
+    const sameWords = this.sameWords.digest();
     return computePlanDigest({
       source: this.validated.planSource(),
       entries: planDigestEntries(this.rows, this.existingRowsById),
@@ -2791,6 +2780,7 @@ class ImportPlanner {
         removedDiagrams: [...this.diagramSets.removed].sort(),
         drawings: this.drawings.digest(),
         decisionPlacements: itemSetsDigest(decisionSets),
+        ...(sameWords.length > 0 ? { sameWords } : {}),
         knowledgeTail: [
           ...tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
           ...tail.supersession.released.map((id) => [id, "released"]),
@@ -3035,6 +3025,7 @@ function planWritesData(plan: TransferPlan): boolean {
     plan.pageVersionRenumbers.length > 0 ||
     plan.requestEffects.length > 0 ||
     plan.decisionSets.writes > 0 ||
+    plan.sameWords.remade().length > 0 ||
     plan.diagramSets.removed.size > 0 ||
     plan.itemSets.writes > 0 ||
     // The counts of rows both sides hold alike. Without them the next change of one computer would look like two.
@@ -3345,7 +3336,7 @@ export class ProjectDataTransferService {
       );
       takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
-      applyDecisionSets(this.db, plan.decisionSets);
+      applyDecisionSets(this.db, plan.decisionSets, plan.sameWords);
       applyDiagramSets(this.db, plan.diagramSets);
       applyItemSets(this.db, plan.itemSets);
       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);
