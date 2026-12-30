@@ -58,7 +58,7 @@
 | 5、6 manifest 缺少或不符 | 沒有 manifest | 不適用（設計已改） |
 | 7 升級成功後的去留：兩份，含這次沿用的那一份 | `storage/backup-identity` › "keeps two after the upgrade commits, one of them the backup it used"、"keeps the backup it used again, whatever else is there" | ✔ |
 | 8 錯誤實作都要變紅 | `node tests/backup-identity/run-mutants.mjs` | ✔ 錯誤實作全部抓到（一個與原版等價，照預期通過） |
-| 9 故障矩陣 1,386 種重跑 | `node tests/backup-identity/matrix.mjs packages/storage/dist`：原矩陣沒有留在儲存庫，依正文重寫，種類比原來多；`storage/backup-identity-histories` › "removes and changes no backup in an upgrade that ends at any step before its commit" 每次跑其中一小份；另跑 `histories.mjs` 種子 1 到 200 | ✔（這次補上）：矩陣 99 份跑完 36 份，全過，其餘還在跑；隨機歷史 200 條、1,873 步，0 失敗 |
+| 9 故障矩陣 1,386 種重跑 | `node tests/backup-identity/matrix.mjs packages/storage/dist`：原矩陣沒有留在儲存庫，依正文重寫，種類比原來多；`storage/backup-identity-histories` › "removes and changes no backup in an upgrade that ends at any step before its commit" 每次跑其中一小份；另跑 `histories.mjs` 種子 1 到 200 | ✔（這次補上）：矩陣 27,864 種（27,365 種沒有提交、499 種已提交），0 種違規；隨機歷史 200 條、1,873 步，0 失敗 |
 | 10 舊資料夾已有多份同狀態的備份 | `storage/backup-identity` › "removes none of more backups than it needs"、"uses the first backup again when the data was changed and changed back" | ✔ |
 | `bench:upgrade-scale` 加「失敗後重試」並回報讀寫位元組 | `node packages/storage/bench/upgrade-scale.bench.mjs --mode=retry` | 部分：有量測了，但正文要的「重試寫入 0 位元組」**沒有做到**。92.3 MB 的檔案，重試讀 593.7 MB、寫 88.6 MB、600 ms（第一次讀 350.6 MB、寫 88.6 MB、402 ms）：先寫暫存副本再比對，相同就丟掉，備份仍只有一份。這是 2026-12-26 留言裡接受的取捨 |
 | 超過 1 GiB 的 Windows lock-byte page | `storage/backup-identity` › "keeps one backup of a file past the lock-byte page"，只在 Windows 或 `WI_LARGE_DATABASE=1` 執行 | ✔ GitHub 的 Windows 機器跑過兩次都通過：7eb368ef1（run 52613510416，39 秒）與 576cd6696（run 52593878166）。這兩次 job 因別的測試失敗而整體是紅的；885bddc3b 本身沒有在 Windows 跑 |
