@@ -1,30 +1,19 @@
 import { useQueryCache } from "@pinia/colada";
-import { createRenderer, h, nextTick, type RendererOptions } from "vue";
+import { h, nextTick } from "vue";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiErrorCode, ProjectGitSource, ProjectListRecord } from "@work-intelligence/core";
 import ProjectGitSourceDialog from "../../../apps/web/src/components/domain/ProjectGitSourceDialog.vue";
 import { loadCatalog, locale, t, type MessageKey } from "../../../apps/web/src/i18n/index.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
+import { descendants, hostRenderer, textOf, type HostNode } from "../helpers/host-renderer.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 
-// The UI kit is replaced by plain tags so the dialog can be mounted with no DOM; each tag keeps its props and listeners.
+// The UI kit is replaced by plain tags so the dialog can be mounted with no DOM.
 async function uiStub(tag: string, name: string) {
-  const { defineComponent, h: createElement } = await import("vue");
-  return {
-    default: defineComponent({
-      name,
-      inheritAttrs: false,
-      setup: (_props, { attrs, slots }) => {
-        return () => {
-          if (name === "UiDialog" && !attrs["open"]) return null;
-          return createElement(tag, attrs, [slots.default?.(), slots.footer?.()]);
-        };
-      },
-    }),
-  };
+  return (await import("../helpers/host-renderer.js")).uiStub(tag, name);
 }
 vi.mock("../../../apps/web/src/components/ui/UiButton.vue", () => uiStub("button", "UiButton"));
 vi.mock("../../../apps/web/src/components/ui/UiCheckbox.vue", () => uiStub("checkbox", "UiCheckbox"));
@@ -32,54 +21,6 @@ vi.mock("../../../apps/web/src/components/ui/UiDialog.vue", () => uiStub("dialog
 vi.mock("../../../apps/web/src/components/ui/UiField.vue", () => uiStub("field", "UiField"));
 vi.mock("../../../apps/web/src/components/ui/UiFlash.vue", () => uiStub("flash", "UiFlash"));
 vi.mock("../../../apps/web/src/components/ui/UiTextInput.vue", () => uiStub("input", "UiTextInput"));
-
-type HostNode = {
-  type: string;
-  props: Record<string, unknown>;
-  children: HostNode[];
-  parent?: HostNode;
-  text?: string;
-};
-
-const hostRenderer = createRenderer<HostNode, HostNode>({
-  patchProp(node, key, _previous, next) {
-    node.props[key] = next;
-  },
-  insert(node, parent, anchor) {
-    node.parent = parent;
-    const index = anchor ? parent.children.indexOf(anchor) : -1;
-    if (index < 0) parent.children.push(node);
-    else parent.children.splice(index, 0, node);
-  },
-  remove(node) {
-    const siblings = node.parent?.children;
-    const index = siblings ? siblings.indexOf(node) : -1;
-    if (siblings && index >= 0) siblings.splice(index, 1);
-    node.parent = undefined;
-  },
-  createElement: (type) => ({ type, props: {}, children: [] }),
-  createText: (text) => ({ type: "#text", props: {}, children: [], text }),
-  createComment: (text) => ({ type: "#comment", props: {}, children: [], text }),
-  setText(node, text) {
-    node.text = text;
-  },
-  setElementText(node, text) {
-    node.children = [{ type: "#text", props: {}, children: [], text }];
-  },
-  parentNode: (node) => node.parent ?? null,
-  nextSibling(node) {
-    const siblings = node.parent?.children ?? [];
-    return siblings[siblings.indexOf(node) + 1] ?? null;
-  },
-} satisfies RendererOptions<HostNode, HostNode>);
-
-function descendants(node: HostNode): HostNode[] {
-  return node.children.flatMap((child) => [child, ...descendants(child)]);
-}
-
-function textOf(node: HostNode): string {
-  return node.type === "#comment" ? "" : (node.text ?? node.children.map(textOf).join(""));
-}
 
 const project: ProjectListRecord = {
   id: "project-1",

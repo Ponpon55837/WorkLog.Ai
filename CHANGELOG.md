@@ -208,6 +208,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Close, Esc or a click outside, pressed while the Git source, repository URL or custom Knowledge page dialog is still saving, is no longer ignored: the dialog closes once it is saved, and stays open with the reason when the save fails. A change to a project shows as saved as soon as it is, without waiting for the list to be read again.
+  在 Git 來源、repository URL 或自訂知識頁視窗儲存途中按關閉、按 Esc 或點視窗外，不再被忽略：存好就關上；存不成就留著並顯示原因。專案的變更一存好就顯示為已儲存，不等清單重新讀取。
 - In English the three default Knowledge pages (Architecture and conventions, Work in progress and open items, Common gotchas) have English titles and questions wherever the web shows them, a downloaded page included. What is stored does not change, and a page you renamed keeps your title.
   介面用英文時，三個預設知識頁的標題與問題在網頁各處（含下載的頁）都顯示英文。存著的資料不變，你自己改過的標題照你寫的顯示。
 - The Knowledge page counts every project convention, and the open Agent reviews are all listed; past 100 conventions or 20 open reviews the rest were left out without a word, and a decision that waits for the Agent did not say so.

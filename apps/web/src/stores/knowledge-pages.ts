@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
   KnowledgePageListResult,
+  KnowledgePageRecord,
   KnowledgePageVersionListResult,
   KnowledgePageVersionRecord,
   KnowledgePageVersionResult,
@@ -158,26 +159,32 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     ]);
   }
 
+  /** A page the list does not hold yet, as one just asked for, comes with the re-read. */
+  function placePage(saved: KnowledgePageRecord): void {
+    placeAnswer<KnowledgePageListResult>(queryCache, { key: queryKeys.knowledge.pages }, (shown) =>
+      shown.outcome === "knowledge_pages"
+        ? {
+            ...shown,
+            items: shown.items.map((page) =>
+              page.id === saved.id ? newest(page, saved, ({ version }) => version) : page,
+            ),
+          }
+        : shown,
+    );
+  }
+
   const requestMutation = useMutation({
     mutation: (input: RequestKnowledgePageUpdateInput) => useApi().client.requestKnowledgePageUpdate(input),
-    onSuccess: invalidatePages,
+    // The request is saved once answered; nothing waits for the lists to be read again.
+    onSuccess: (result) => {
+      if (result.outcome === "knowledge_page_update_requested") placePage(result.page);
+      void invalidatePages();
+    },
   });
   const updateMutation = useMutation({
     mutation: (input: UpdateKnowledgePageInput) => useApi().client.updateKnowledgePage(input),
     onSuccess: async (result) => {
-      if (result.outcome === "knowledge_page_updated") {
-        const saved = result.page;
-        placeAnswer<KnowledgePageListResult>(queryCache, { key: queryKeys.knowledge.pages }, (shown) =>
-          shown.outcome === "knowledge_pages"
-            ? {
-                ...shown,
-                items: shown.items.map((page) =>
-                  page.id === saved.id ? newest(page, saved, ({ version }) => version) : page,
-                ),
-              }
-            : shown,
-        );
-      }
+      if (result.outcome === "knowledge_page_updated") placePage(result.page);
       await invalidatePages();
     },
   });
