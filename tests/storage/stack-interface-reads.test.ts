@@ -33,7 +33,7 @@ function world() {
       .all<{ name: string }>("SELECT name FROM pragma_table_xinfo('sessions') WHERE hidden = 0")
       .map(({ name }) => name)
       // Assigned by the database.
-      .filter((name) => !["walk_seq", "change_seq", "content_seq"].includes(name));
+      .filter((name) => !["walk_seq", "change_seq", "content_seq", "vv"].includes(name));
     for (const last = made + count; made < last; made += 1) {
       const id = `around-${made}`;
       const own: Record<string, string> = {

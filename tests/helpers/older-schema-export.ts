@@ -10,7 +10,8 @@ import { PROJECT_DATA_EXPORT_COLUMNS, PROJECT_DATA_TABLES } from "../../packages
  *
  * The exporter also stops a page's position and lowers its section times by columns that the older schema may lack. They
  * stand empty while `read` runs: a page without a position keeps it, as the older exporter left every page. So does the
- * table of update requests, which an older file has in its pages instead.
+ * table of update requests, which an older file has in its pages instead, and `status_overridden` of a Knowledge item,
+ * which holds 0: the item's own status, as the older schema stored it.
  */
 export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
   const lists = PROJECT_DATA_EXPORT_COLUMNS as unknown as Record<string, string[]>;
@@ -43,6 +44,8 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
     "source_marks_json",
   ].filter((column) => !pageColumns.has(column));
   for (const column of added) db.exec(`ALTER TABLE knowledge_pages ADD COLUMN ${column} TEXT`);
+  const noOverride = !db.prepare("SELECT 1 FROM pragma_table_info('knowledge') WHERE name = 'status_overridden'").get();
+  if (noOverride) db.exec("ALTER TABLE knowledge ADD COLUMN status_overridden INTEGER NOT NULL DEFAULT 0");
   const noRecord = !hasTable("cleared_refs");
   if (noRecord) db.exec("CREATE TABLE cleared_refs (tbl TEXT, id TEXT, col TEXT, value TEXT)");
   try {
@@ -56,6 +59,7 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
     return file;
   } finally {
     if (noRecord) db.exec("DROP TABLE cleared_refs");
+    if (noOverride) db.exec("ALTER TABLE knowledge DROP COLUMN status_overridden");
     if (noRequests) db.exec("DROP TABLE knowledge_page_update_requests");
     for (const column of added) db.exec(`ALTER TABLE knowledge_pages DROP COLUMN ${column}`);
     for (const [table, columns] of original) lists[table] = columns;
