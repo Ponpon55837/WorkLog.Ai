@@ -11,6 +11,9 @@ import { cleanup, fileOf, first, row, twin, type Pc } from "./world.js";
 
 const VALVE = "Measure the valve.";
 const STATUSES = ["completed", "not_needed", "pending"] as const;
+/** Closed by the list it left, which writes both times alike and is nobody's conclusion. */
+const byList = (item: Record<string, string | null>) =>
+  item.status === "not_needed" && item.retired_at === item.updated_at;
 const SIDES = ["file", "local", "undecided"] as const;
 type Side = (typeof SIDES)[number];
 type Strategy = "merge" | "newer-wins";
@@ -91,10 +94,15 @@ export function playAlike(seed: number, computers: number, steps: number, tally:
       return { asked: true, told };
     }
     if (itsOwn === "undecided" && now.status !== here.status) say("沒選卻改了", about);
-    if (!itsOwn && now.status !== here.status && !within(mine, theirs))
+    const counted = (copy: Record<string, string | null>) => ["same", "older"].includes(standingOf(file.vv!, copy.vv!));
+    if (byList(now) && !byList(file) && counted(now) && !counted(here)) say("沒收人給的狀態卻計了次", about);
+    if (!itsOwn && now.status !== here.status && !byList(here) && !within(mine, theirs))
       say(its ? `隨工作（${its}）蓋掉有人給的狀態` : "不問就蓋掉有人給的狀態", about);
-    if (!itsOwn && now.status !== file.status && !within(theirs, mine) && !told) say("不說就沒收", about);
-    if (!itsOwn && now.status === file.status) knows.set(to, new Set([...mine, ...theirs]));
+    if (!itsOwn && now.status !== file.status && !byList(file) && !within(theirs, mine) && !told)
+      say("不說就沒收", about);
+    // A row its list closed holds nothing of what somebody said by closing it.
+    if (!itsOwn && now.status === file.status && byList(now) === byList(file))
+      knows.set(to, new Set([...mine, ...theirs]));
     return { asked: itsOwn !== undefined || its !== undefined, told };
   };
   const importing = (): void => {

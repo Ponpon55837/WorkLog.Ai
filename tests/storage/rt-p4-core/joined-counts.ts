@@ -173,13 +173,19 @@ export function heldBack({ before, file, after }: Copies, told: ReadonlySet<stri
   });
 }
 
-/** What a copy says beyond what is compared: its choices, and that somebody decided a link. */
+/** What a copy says beyond what is compared: its choices, and that somebody decided a link or closed an item. */
 function beyond(table: VersionedTable, row: ProjectDataRow): string[] {
   const chosen = Object.entries(COUNTED_COLUMNS[table]).filter(
     ([column, [verdict]]) => verdict === "choice" && row[column],
   );
   const decided = table === "session_links" && isDecidedLink(row as unknown as LinkRow);
-  return [...chosen.map(([column]) => `${column} ${String(row[column])}`), ...(decided ? ["decided"] : [])];
+  // Its list closes an item with both times alike; a person's "not needed" has a time of its own.
+  const closed = table === "outstanding_items" && row.status === "not_needed" && row.retired_at !== row.updated_at;
+  return [
+    ...chosen.map(([column]) => `${column} ${String(row[column])}`),
+    ...(decided ? ["decided"] : []),
+    ...(closed ? ["closed by a person"] : []),
+  ];
 }
 
 /**
