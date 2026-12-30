@@ -1495,7 +1495,9 @@ export class KnowledgeService {
     if (before.conventionWithdrawal?.reason === "unmarked") return undefined;
     const { confirmedAt, title, body } = mark;
     if (!confirmedAt || before.title !== title || before.body !== body) return "text_changed";
-    const refused = this.conventionRefusal(before);
+    // The mark supports the rule again, so a voided source is no reason to leave it out.
+    const { review, ...supported } = before;
+    const refused = this.conventionRefusal(review?.reason === "source_voided" ? supported : before);
     if (refused) return refused;
     const after: KnowledgeRecord = { ...before, conventionConfirmedAt: confirmedAt };
     delete after.conventionWithdrawal;

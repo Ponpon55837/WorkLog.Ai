@@ -157,13 +157,13 @@ describe("a rule whose source Session is voided", () => {
     expect([told(m, late), m.shown(late)]).toEqual([QUIET, "none"]);
   });
 
-  it("differs after a merge only by the convention, which each computer keeps for itself", () => {
+  it("is the same on both computers after a merge, which brings the convention", () => {
     const { m, source, rule } = world();
     const other = m.copy();
     expect(m.mark(rule)).toBe(true);
     m.setVoided(source, true);
     other.receive(m.file());
-    expect([told(m, rule), told(other, rule)]).toEqual([MARKED, UNSUPPORTED]);
+    expect([told(m, rule), told(other, rule)]).toEqual([MARKED, MARKED]);
     const unmarked = m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId: rule, confirmed: false });
     expect(unmarked.outcome).toBe("knowledge_updated");
     expect(told(m, rule)).toEqual(UNSUPPORTED);

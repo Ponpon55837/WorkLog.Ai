@@ -1113,6 +1113,23 @@ describe("Agent review verdicts and project conventions", () => {
     expect(JSON.parse(last!.changed)).toEqual(["convention"]);
   });
 
+  it.each(VERDICTS)("puts the mark back on a rule whose source was voided while it was marked (%s)", (...judged) => {
+    const [kind, extra] = judged;
+    const fixture = setup();
+    const source = fixture.finalize("source", ["src/other.ts"]);
+    const id = staleKnowledge(fixture, "hives");
+    fixture.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(source, id);
+    mark(fixture, id);
+    const markedAt = fixture.read(id).conventionConfirmedAt!;
+    fixture.store.setSessionVoid({ sessionId: source, voided: true, reason: "Fictional." });
+    expect(fixture.read(id)).not.toHaveProperty("review");
+    fixture.submit(fixture.open().id, [verdict(id, kind, extra)]);
+
+    expect(outcomeOf(fixture.overturn(id))).toMatchObject({ action: "restored", convention: "restored" });
+    expect(fixture.read(id)).toMatchObject({ status: "active", conventionConfirmedAt: markedAt });
+    expect(fixture.read(id)).not.toHaveProperty("review");
+  });
+
   it.each(VERDICTS)("restores the rule alone while the project has five conventions (%s)", (...judged) => {
     const { fixture, id } = archivedConvention(...judged);
     for (const key of ["a", "b", "c", "d", "e"]) mark(fixture, fixture.record(key));
