@@ -1,17 +1,19 @@
 // 專案慣例標記的匯入。標記是人對「這條規則的這份內文」的決定；每台最多 5 條。
 //   可收(k)  <=> 這台沒表示過 ∨ 這台只因名額被撤回
 //   帶入(k)  <=> 可收 ∧ 檔案標著 ∧ 匯入後內文 = 檔案的內文 ∧ 匯入後可當慣例；由舊到新補到 5 為止，這台的不讓位
+//   留著(k)  <=> 這台標著 ∧ 匯入後可當慣例 ∧（內文沒變 ∨ 檔案的新內文也標著：人對那份內文也說過）
 // 真值另外記：said[k] = 這台的人最後對 k 說的話（標、取消、沒說過）；標記是給哪份內文的。
 // 遺失 = 檔案有標、這台沒說過、內文相同、有位置，卻沒帶入；或這台的人說過的被改掉；或標到檔案沒標的內文；或超過 5 條。
 let s = 20261230; const rnd = (n) => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9) >>> 0), Math.floor((s / 2 ** 32) * n));
 const CAP = 5, KEYS = 8; const marked = (m) => m.filter((r) => r.mark?.t !== undefined).length;
 const mk = () => Array.from({ length: KEYS }, () => ({ text: 0, ok: true, mark: null, said: null }));
 const open = (r) => r.mark === null || r.mark.cap === true;
-const rule = { can: open, text: true, cap: true };
+const rule = { can: open, text: true, cap: true, kept: "both" };
 const versions = { "基準 只留這台的": { ...rule, can: () => false }, "錯版 取消過的也收": { ...rule, can: (r) => r.mark?.t === undefined },
-  "錯版 不看內文": { ...rule, text: false }, "錯版 不看名額": { ...rule, cap: false }, "錯版 檔案蓋過這台": { ...rule, can: () => true }, "錯版 因名額撤回的不再補": { ...rule, can: (r) => r.mark === null } };
+  "錯版 換了內文就撤，不看檔案也標著": { ...rule, kept: "same" }, "錯版 換了內文也一律留": { ...rule, kept: "always" }, "錯版 不看內文": { ...rule, text: false }, "錯版 不看名額": { ...rule, cap: false }, "錯版 檔案蓋過這台": { ...rule, can: () => true }, "錯版 因名額撤回的不再補": { ...rule, can: (r) => r.mark === null } };
 function bring(here, file, v) { const out = here.map((r) => ({ ...r })); const add = [];
-  file.forEach((f, k) => { const r = out[k]; if (f.newer) { r.text = f.text; r.ok = f.ok; }
+  file.forEach((f, k) => { const r = out[k]; if (f.newer) { const other = r.text !== f.text; r.text = f.text; r.ok = f.ok;
+      if (other && r.mark?.t !== undefined && v.kept !== "always" && !(v.kept === "both" && f.mark?.t !== undefined)) r.mark = { sys: true }; }
     if (!r.ok && r.mark?.t !== undefined) r.mark = { sys: true };
     if (v.can(r) && f.mark?.t !== undefined && r.ok && (!v.text || r.text === f.text)) add.push(k); });
   add.sort((a, b) => file[a].mark.t - file[b].mark.t || a - b);
@@ -19,7 +21,9 @@ function bring(here, file, v) { const out = here.map((r) => ({ ...r })); const a
 function wrong(here, file, out) { if (marked(out) > CAP) return true;
   return out.some((r, k) => { const h = here[k], f = file[k], is = r.mark?.t !== undefined, fm = f.mark?.t !== undefined;
     if (h.said === "off" && is) return true;
-    if (h.said === "on" && r.ok && h.mark?.t !== undefined && (!is || r.mark.t !== h.mark.t)) return true;
+    const alike = r.text === h.text;
+    if (is && h.mark?.t !== undefined && !alike && !fm) return true;
+    if (h.said === "on" && r.ok && (alike || fm) && h.mark?.t !== undefined && (!is || r.mark.t !== h.mark.t)) return true;
     if (is && h.mark?.t === undefined && r.text !== f.text) return true;
     return h.said === null && fm && r.ok && r.text === f.text && !is && marked(out) < CAP; }); }
 const N = 40000; let lost = 0, again = 0, apart = 0; const bad = {};
