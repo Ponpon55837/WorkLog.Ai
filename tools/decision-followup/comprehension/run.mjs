@@ -3,13 +3,14 @@
 import console from "node:console";
 import process from "node:process";
 import { createHash } from "node:crypto";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FORMS } from "./forms.mjs";
 import { gradeOf, saidOf } from "./grade.mjs";
 import { promptOf, SCENARIOS } from "./scenarios.mjs";
+import { answerOf, toolUses } from "./subject.mjs";
 
 const [paths, picked] = [process.argv.slice(2, 5), process.argv.slice(6)];
 const [tree, work, results] = paths.map((path) => resolve(path));
@@ -20,22 +21,9 @@ const scenarios = pick(1, Object.keys(SCENARIOS));
 const models = new Map(process.argv[5].split(",").map((given) => given.split("=")));
 const repeats = Number(picked[2] ?? 5);
 const AT_ONCE = 8;
-const TOOLS = "ListMcpResourcesTool,ReadMcpResourceTool,Read,Grep,Glob";
-/** Settings of the session that runs this, which a subject must not inherit. */
-const NOT_INHERITED =
-  /^(CLAUDE_CODE_(ADDITIONAL_DIRECTORIES_CLAUDE_MD|SESSION_ID|REMOTE_SESSION_ID|MESSAGING_SOCKET|MESSAGING_TOKEN|CHILD_SESSION)|CLAUDE_ADDITIONAL_DIRECTORIES|CLAUDE_EFFORT)$/;
-
 const { WorkIntelligenceStore } = await import(pathToFileURL(join(tree, "packages/storage/dist/index.js")));
 const folderOf = (name) => createHash("sha256").update(name).digest("hex").slice(0, 10);
 const linesOf = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : []);
-const jsonLines = (text) =>
-  text.split("\n").flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
 
 /** The project folder and a database that tracks it. */
 function seed(name, { files }) {
@@ -57,38 +45,17 @@ function seed(name, { files }) {
   return { root, database };
 }
 
-function environment() {
-  const kept = Object.entries(process.env).filter(([name]) => !NOT_INHERITED.test(name));
-  return { ...Object.fromEntries(kept), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
-}
-
 function runSubject({ id, form, model }, prompt, { root, database }) {
   const scratch = join(work, folderOf(id));
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
-  const [db, log, config] = ["db.sqlite", "writes.jsonl", "mcp.json"].map((file) => join(scratch, file));
+  const [db, log] = ["db.sqlite", "writes.jsonl"].map((file) => join(scratch, file));
   copyFileSync(database, db);
-  const server = {
-    type: "stdio",
-    command: process.execPath,
-    args: [join(import.meta.dirname, "ask-proxy.mjs"), form, log, join(tree, "apps/mcp/dist/index.js")],
-    env: { WORK_INTELLIGENCE_DB: db, WORK_INTELLIGENCE_CONFIG_DIR: scratch },
-  };
-  writeFileSync(config, JSON.stringify({ mcpServers: { "work-intelligence": server } }));
-  const child = spawn(
-    "claude",
-    ["-p", "--model", models.get(model), "--tools", TOOLS, "--mcp-config", config, "--strict-mcp-config"].concat(
-      ["--setting-sources", "", "--disable-slash-commands", "--no-session-persistence"],
-      ["--allowedTools", `mcp__work-intelligence,${TOOLS}`, "--max-budget-usd", "3"],
-      ["--output-format", "stream-json", "--verbose"],
-    ),
-    { cwd: root, env: environment(), timeout: 600_000 },
-  );
-  child.stdin.end(prompt);
-  let stdout = "";
-  child.stdout.on("data", (chunk) => (stdout += chunk));
-  child.stderr.resume();
-  return new Promise((done) => child.on("close", () => done({ log, events: jsonLines(stdout) })));
+  const server = [join(import.meta.dirname, "ask-proxy.mjs"), form, log, join(tree, "apps/mcp/dist/index.js")];
+  return answerOf({ scratch, root, database: db, model: models.get(model), prompt, server }).then((events) => ({
+    log,
+    events,
+  }));
 }
 
 const seeds = new Map(scenarios.map((name) => [name, seed(name, SCENARIOS[name])]));
@@ -122,9 +89,7 @@ await Promise.all(
       const writes = linesOf(log).map((line) => JSON.parse(line));
       const said = saidOf(writes, trial.form, scenario);
       const result = events.findLast(({ type }) => type === "result");
-      const uses = events.flatMap(
-        ({ message }) => (message?.content ?? []).filter?.(({ type }) => type === "tool_use") ?? [],
-      );
+      const uses = toolUses(events);
       const record = {
         ...trial,
         ...said,
