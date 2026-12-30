@@ -150,6 +150,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 - `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held_by_user`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的或重新開啟的。使用者加的，確定不再需要時用 `work_resolve_outstanding_items` 的 `supersededOutstandingItemIds` 結案；本 Session 結掉後使用者又重新開啟的，留給使用者決定。`held_for_review`：項目正在整理待審，所以仍待處理。
 - `voided`：這筆 Session 已作廢，寫入有保存，但不會出現在任何清單。標題、摘要、工作摘要、metadata、關聯與重送的 finalize 都照常寫入並附這一句；證據、圖表、Knowledge 與未結項結案仍要先還原。
 - `convention_withdrawn`：這次寫入讓使用者設的專案慣例被取消（回報 `contradictedKnowledgeIds`、把完成時間改到較晚，或還原一筆含反駁的 Session）；`convention_stays_withdrawn`：這次收回了反駁（改報 `appliedKnowledgeIds`，或作廢那筆 Session），但慣例不會自己回來。兩者都帶 `knowledgeIds`（最多 3 筆，其餘在 `more`），只有使用者能在網頁重新設定。重送同一個 finalize 時，使用者已重新設定的不再說。
+- `handoff_masked_whole`：交接內容太長又反覆出現疑似憑證，整份換成標記，沒有留下內容；下一筆工作需要知道的寫進工作摘要（只有 finalize 會有）。
 - 放不下時先留 `notes`，依上面的順序；`notes.omitted`、`replaced.omitted` 是沒列出的數量。
 - 清單逐項判斷，標題、摘要與驗證各算一項。這台電腦記下哪些項目是 Agent 放進去、之後沒有別人再寫的；Agent 拿掉或改掉的項目裡，只要有一項不在其中，就把整個欄位原本的內容留一份並列出。被人改過、匯入帶來，或這個版本之前寫的，都當成可能是使用者的；Agent 把使用者的項目原樣送回，那一項仍是使用者的。只在原本的文字後面附加，或寫入的內容與原本相同，不會列出。同一個呼叫重送時，`replaced` 與第一次相同；中間有別的寫入時，被換掉的內容仍在歷史，但回條不再列出。
 

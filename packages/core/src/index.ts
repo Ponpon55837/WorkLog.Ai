@@ -3171,6 +3171,8 @@ export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEf
   /** Only in the answer of the call that writes. */
   startedAtSource?: "reported" | "events" | "server_observed";
   redactions?: RedactionSummary;
+  /** The handoff was too long and repeated what looks like credentials, so all of it is stored masked. */
+  handoffMaskedWhole?: true;
   verificationFollowUp?: VerificationFollowUp;
   changedFilesFollowUp?: ChangedFilesFollowUp;
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;

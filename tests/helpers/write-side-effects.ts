@@ -7,6 +7,8 @@
  *
  * A change is `table: "+ - column …"`: rows added, rows removed, columns that moved.
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Answered as Receipt } from "./entry-computer.js";
 import { DERIVED, diagramInput, reportOf, type WriteEntry, type WriteWorld, PROJECT_TEXT } from "./write-world.js";
@@ -116,6 +118,7 @@ export const ENTRIES: Readonly<Record<string, WriteEntry>> = {
         diagrams: [diagramInput("Map")],
       }),
   },
+  "work_finalize_session with a handoff": { input: (w) => start(w, { handoffContent: "Done." }) },
   "work_update_session_metadata of times, Git and Knowledge": {
     input: ({ ids }) => ({
       sessionId: ids.first,
@@ -180,6 +183,7 @@ export const REGISTER: Readonly<Record<string, Registered>> = {
       session_diagrams: "+",
       session_links: "+",
       knowledge_feedback: "+",
+      raw_snapshots: "+",
     },
   },
   work_update_session_metadata: {
@@ -400,6 +404,15 @@ const VOIDED: Pick<Dependent, "done" | "told"> = {
 };
 /** Each write of the Session that goes through while it is voided. */
 const whileVoided = (entry: WriteEntry, id = first): Dependent => ({ entry, present: voids(id), ...VOIDED });
+
+const HANDOFF = "handoff.md";
+const handoffOf =
+  (text: string): Dependent["present"] =>
+  ({ root }) =>
+    writeFileSync(join(root, HANDOFF), text, "utf8");
+/** Text whose masking takes so many passes that the whole of it is masked; put together here, it is no credential. */
+const MASKED_WHOLE = `x://u:${["AI", "za-"].join("").repeat(25_600)}`;
+
 const startRecord = ({ found }: WriteWorld) => found.id!;
 const gap = ({ ids }: WriteWorld) => ids.gap!;
 
@@ -564,6 +577,14 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
       void user.resolveOutstandingItems({ sessionId: ids.second!, resolvedOutstandingItemIds: [ids.item!] }),
     done: (w) => one(w, "SELECT 1 FROM outstanding_items WHERE status = 'completed'") !== undefined,
     told: (receipt) => noted("closed_items_stay")(receipt) && receipt.outstandingItems.closed === 1,
+  },
+
+  "work_finalize_session with a handoff that is masked whole": {
+    entry: { given: handoffOf("Done."), input: (w) => start(w, { handoffPath: HANDOFF }) },
+    present: handoffOf(MASKED_WHOLE),
+    done: (w) =>
+      one(w, "SELECT 1 FROM raw_snapshots WHERE kind = 'handoff' AND content LIKE '[REDACTED:%'") !== undefined,
+    told: noted("handoff_masked_whole"),
   },
 
   "work_finalize_session of a voided start record": whileVoided(completes, startRecord),

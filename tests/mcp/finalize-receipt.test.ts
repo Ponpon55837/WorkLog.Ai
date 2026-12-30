@@ -55,6 +55,14 @@ describe("finalize receipt", () => {
     expect(JSON.stringify(receipt)).not.toContain("Fictional gaps hint.");
   });
 
+  it("says that the handoff was masked whole, and nothing when it was not", () => {
+    const request = { changedFiles: ["src/ledger.ts"], startedAt: SESSION.startedAt };
+    expect(toFinalizeReceipt(request, finalized({ handoffMaskedWhole: true }))).toMatchObject({
+      notes: { items: [{ code: "handoff_masked_whole" }] },
+    });
+    expect(toFinalizeReceipt(request, finalized())).not.toHaveProperty("notes");
+  });
+
   it("names the two verification-gap cases by two codes, each with one action", () => {
     const passed = { ...SESSION, verification: { status: "passed" as const, summary: "Fictional summary." } };
     const missing = toFinalizeReceipt(

@@ -116,6 +116,9 @@ function skippedCandidate(
   };
 }
 
+const MASKED_WHOLE_DETAIL =
+  "The content is too long and repeats what looks like credentials, so all of it was masked; the handoff was not imported.";
+
 // The file-system message names the absolute path, so the preview answers with fixed text and the relative path.
 function unreadableCandidate(sourcePath: string): HandoffImportCandidate {
   return skippedCandidate(sourcePath, "error", "unreadable", "The handoff file could not be read.");
@@ -149,7 +152,10 @@ function parseCandidate(registeredRoot: string, filePath: string, sourcePath: st
         ? { ...unreadableCandidate(sourcePath), detail: "The handoff file is too large to read." }
         : notRegularFileCandidate(sourcePath);
     }
-    const content = sliceWholeCharacters(redactText(file.text).value, 0, MAX_HANDOFF_CONTENT_LENGTH);
+    const masked = redactText(file.text);
+    // Nothing of the file is left to read a status from, so the reason is this and not a missing one.
+    if (masked.maskedWhole) return skippedCandidate(sourcePath, "excluded", "unreadable", MASKED_WHOLE_DETAIL);
+    const content = sliceWholeCharacters(masked.value, 0, MAX_HANDOFF_CONTENT_LENGTH);
     const parsed = parseHandoffContent(content, registeredRoot, sourcePath);
     const time = handoffCompletedAt(file.modifiedAt, parsed.recordedDate);
     const dated = "completedAt" in time;

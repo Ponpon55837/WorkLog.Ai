@@ -1318,6 +1318,7 @@
     "notCheckedYet": "尚未檢查",
     "notRegularFileSkipped": "不是一般檔案，略過",
     "invalidDateSkipped": "日期無法讀取，略過",
+    "maskedWholeSkipped": "內容太長、反覆出現疑似憑證，整份遮蔽",
     "nothingAwaitingBackfill": "目前沒有缺資料的工作",
     "onceTrackedTheAgentCan": "切換後，Agent 可以在這個專案讀取交接檔、Git／worktree 與原始碼並保存工作紀錄。其他狀態會安靜略過所有讀取。",
     "onlyDocumentsExplicitlyMarkedComplete": "只有明確標示完成的文件可匯入；受阻、待處理、僅規劃與缺少完成狀態的文件會列出原因，但不會變成工作紀錄。",

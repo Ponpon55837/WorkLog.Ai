@@ -1318,6 +1318,7 @@
     "notCheckedYet": "Not checked yet",
     "notRegularFileSkipped": "Not a regular file, skipped",
     "invalidDateSkipped": "Date cannot be read, skipped",
+    "maskedWholeSkipped": "Too long with repeated credential-like text, all masked",
     "nothingAwaitingBackfill": "No Sessions are missing details",
     "onceTrackedTheAgentCan": "Once set to Recording, the Agent can read hand-over files, Git/worktree and source in this project and save work records. Every other status silently skips all reads.",
     "onlyDocumentsExplicitlyMarkedComplete": "Only documents explicitly marked complete can be imported. Blocked, pending, planning-only and documents without a completion status are listed with a reason but create no Session.",

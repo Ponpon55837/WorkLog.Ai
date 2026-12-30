@@ -31,6 +31,8 @@ const NOTES = {
     "Items off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. One the user added that is no longer needed: work_resolve_outstanding_items (supersededOutstandingItemIds). One this Session closed and the user opened again: leave it to the user.",
   held_for_review:
     "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
+  handoff_masked_whole:
+    "handoffContent was long and repeated what looks like credentials, so all of it is stored masked and cannot be read. Tell the user; put what the next Session needs in the work summary (work_update_session_work_summary).",
   page_text_stays:
     "The page was here already, so the title or question you sent (notChanged) was not applied. Ask the user to change it in the Web UI.",
   earlier_version_text:
@@ -38,8 +40,13 @@ const NOTES = {
 } as const;
 type NoteCode = keyof typeof NOTES;
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
-/** The notes of a write to a Session's record; the others are of voiding one, of a Knowledge page and of a report. */
-const OTHER_NOTES: readonly NoteCode[] = ["closed_items_stay", "page_text_stays", "earlier_version_text"];
+/** The notes of a write to a Session's record; the others are of voiding one, of its handoff, of a Knowledge page and of a report. */
+const OTHER_NOTES: readonly NoteCode[] = [
+  "closed_items_stay",
+  "handoff_masked_whole",
+  "page_text_stays",
+  "earlier_version_text",
+];
 const RECORD_NOTES = NOTE_CODES.filter((code) => !OTHER_NOTES.includes(code));
 
 /** The contract's half of the notes: what every one of these writes does, and where it says what this one did. */
@@ -94,6 +101,8 @@ type Told = SessionSideEffects & {
   closedStay?: number;
   /** Whether a Session it wrote to is voided. */
   voided?: boolean;
+  /** Whether its handoff is stored masked from end to end. */
+  handoffMaskedWhole?: boolean;
   /** The words of a Knowledge page it was sent and did not apply. */
   notChanged?: readonly unknown[];
   /** Whether the report it took the place of holds words of the user. */
@@ -111,6 +120,7 @@ export function notesOf(told: Told) {
     conventionsStillWithdrawn = [],
     closedStay = 0,
     voided = false,
+    handoffMaskedWhole = false,
     notChanged = [],
     replacesManualText = false,
   } = told;
@@ -122,6 +132,7 @@ export function notesOf(told: Told) {
     voided,
     held_by_user: held > heldForReview,
     held_for_review: heldForReview > 0,
+    handoff_masked_whole: handoffMaskedWhole,
     page_text_stays: notChanged.length > 0,
     earlier_version_text: replacesManualText,
   };

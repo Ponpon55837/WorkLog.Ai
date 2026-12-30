@@ -176,7 +176,8 @@ function compile(shape: StoredJsonShape): StoredShape {
         ? { props: new Map(Object.entries(shape.props).map(([key, child]) => [key, compile(child)])) }
         : {}),
       ...(shape.item ? { item: compile(shape.item) } : {}),
-      ...(shape.names ? { names: nameTest(shape.names) } : {}),
+      // A name told by its length alone is free text; the other rules hold only a closed form.
+      ...(shape.names ? { names: nameTest(shape.names), closed: !("maxLength" in shape.names) } : {}),
     };
     compiled.set(shape, result);
   }
