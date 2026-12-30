@@ -39,10 +39,16 @@ function copiesOf(bundle: ProjectDataExport, table: VersionedTable): Map<string,
   );
 }
 
+/** A link says neither end first here, nor who made it; a row that is stored under a key is read as under that key. */
+const NO_CONTENT: Partial<Record<VersionedTable, readonly string[]>> = {
+  session_links: ["session_id", "related_session_id", "source"],
+  session_diagrams: ["idempotency_key"],
+};
+
 /** The columns in which two copies say another thing, by the list written by hand. */
 function apart(table: VersionedTable, one: ProjectDataRow, other: ProjectDataRow): string[] {
   const columns = Object.entries(COUNTED_COLUMNS[table]).filter(([column, [verdict]]) => {
-    if (table === "session_links" && ["session_id", "related_session_id"].includes(column)) return false;
+    if (NO_CONTENT[table]?.includes(column)) return false;
     const [left, right] = [one[column] ?? null, other[column] ?? null];
     if (verdict === "counts") return left !== right;
     if (verdict === "presence") return Boolean(left) !== Boolean(right);
@@ -60,6 +66,27 @@ const sessionOf = (table: VersionedTable, row: ProjectDataRow) =>
       : undefined;
 const saysMore = (vv: string, than: string) => !["same", "older"].includes(standingOf(vv, than));
 
+/** An item that only its list closed says nothing of its own. */
+const leftItsList = (row: ProjectDataRow) => Boolean(row.retired_at) && row.status === "not_needed";
+
+/**
+ * What a row says that its Session decides: who made a decision, and an item that a list closed. The Session does so
+ * where its own order is told, and the row then says what the newer one gives it.
+ */
+function bySession(table: VersionedTable, column: string, { was, theirs, now, order }: Judging): boolean {
+  if (order !== "newer" && order !== "older") return false;
+  const given = order === "newer" ? theirs : was;
+  if (table === "session_decisions") return column === "origin" && now.origin === given.origin;
+  return table === "outstanding_items" && column === "status" && (leftItsList(was) || leftItsList(theirs));
+}
+interface Judging {
+  was: Copy;
+  theirs: Copy;
+  now: Copy;
+  /** Where the Session of the file stands against the one here. */
+  order: string | undefined;
+}
+
 /**
  * The rows whose counts an import made larger, though the two copies did not say the same as they were stored, nobody
  * chose between them or between their Sessions, and no order of theirs was told and followed.
@@ -67,29 +94,26 @@ const saysMore = (vv: string, than: string) => !["same", "older"].includes(stand
 export function wronglyJoined({ before, file, after }: Copies, sideOf: (table: string, key: string) => Side): string[] {
   const sessions = { before: copiesOf(before, "sessions"), file: copiesOf(file, "sessions") };
   return VERSIONED_TABLES.flatMap((table) => {
-    const [held, sent, kept] = [before, file, after].map((each) => copiesOf(each, table)) as [
-      Map<string, Copy>,
-      Map<string, Copy>,
-      Map<string, Copy>,
-    ];
-    return [...kept].flatMap(([key, now]) => {
-      const was = held.get(key);
+    const [held, sent] = [copiesOf(before, table), copiesOf(file, table)];
+    return [...copiesOf(after, table)].flatMap(([key, now]) => {
+      const [was, theirs] = [held.get(key), sent.get(key)];
       if (!was || !saysMore(now.vv, was.vv)) return [];
-      const session = sessionOf(table, was);
-      const chosen =
-        sideOf(table, key) !== "undecided" || (session && sideOf("sessions", String(session)) !== "undecided");
-      if (chosen) return [];
-      const theirs = sent.get(key);
-      if (!theirs) return [`${table} counts more, and the file does not hold it`];
-      const differ = apart(table, was, theirs);
+      const session = String(sessionOf(table, was));
+      if (sideOf(table, key) !== "undecided" || sideOf("sessions", session) !== "undecided") return [];
+      const joined = theirs && saysMore(theirs.vv, was.vv) && !saysMore(theirs.vv, now.vv);
+      if (!joined)
+        return apart(table, was, now).length > 0 ? [] : [`${table} counts more by itself, and says the same`];
+      const [ours, other] = [sessions.before.get(session), sessions.file.get(session)];
+      const order = ours && other && standingOf(other.vv, ours.vv);
+      const settled = (column: string) => bySession(table, column, { was, theirs, now, order });
+      const differ = apart(table, was, theirs).filter((column) => !settled(column));
       if (differ.length === 0) return [];
       const standing = standingOf(theirs.vv, was.vv);
-      const left = apart(table, now, theirs);
+      const left = apart(table, now, theirs).filter((column) => !settled(column));
       // The newer copy was taken: what is left of the difference is none.
       if (standing === "newer" && left.length === 0) return [];
-      const [ours, other] = [sessions.before.get(String(session)), sessions.file.get(String(session))];
-      const order = ours && other ? `, its Session ${standingOf(other.vv, ours.vv)}` : "";
-      return [`${table} joined ${standing}${order}: apart in ${differ.join()}, still in ${left.join() || "nothing"}`];
+      const told = order ? `, its Session ${order}` : "";
+      return [`${table} joined ${standing}${told}: apart in ${differ.join()}, still in ${left.join() || "nothing"}`];
     });
   });
 }
