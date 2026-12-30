@@ -35,13 +35,24 @@ const attentionReasonKeys = {
 } as const satisfies Record<AttentionItem["reason"], MessageKey>;
 
 /** Why a pointer is listed. A decision waits for a person, which the shared "pending" wording does not say. */
-export function attentionReasonKey(item: Pick<AttentionItem, "kind">, reason: AttentionItem["reason"]): MessageKey {
+export function attentionReasonKey(
+  item: Pick<AttentionItem, "kind" | "sourceVoided">,
+  reason: AttentionItem["reason"],
+): MessageKey {
+  if (item.sourceVoided) return "attention.reasons.knowledgeSourceVoided";
   if (item.kind === "knowledge" && reason === "review") return "attention.reasons.knowledgeReview";
   if (item.kind === "knowledge" && reason === "stale") return "attention.reasons.knowledgeStale";
   if (item.kind === "knowledge_page" && reason === "review") return "attention.reasons.pageReview";
   return item.kind === "decision" && reason === "pending"
     ? "attention.reasons.decisionPending"
     : attentionReasonKeys[reason];
+}
+
+/** Why the members of a group wait: Knowledge under review can wait for either of two reasons. */
+export function attentionGroupReasonKey({ kind, reason }: AttentionItemGroup): MessageKey {
+  return kind === "knowledge" && reason === "review"
+    ? "attention.reasons.knowledgeReviewGroup"
+    : attentionReasonKey({ kind }, reason);
 }
 
 /** What a project's open items are called: the one thing left, or how many there are. */

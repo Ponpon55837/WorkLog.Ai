@@ -2399,7 +2399,9 @@
       "missing": "metadata 缺漏",
       "decisionPending": "Agent 自己決定的，還沒有人確認",
       "pageReview": "有來源工作的結論後來改過",
-      "knowledgeReview": "被回報不成立，或來源工作已作廢",
+      "knowledgeReview": "有一次工作回報它不成立",
+      "knowledgeReviewGroup": "被回報不成立或來源作廢",
+      "knowledgeSourceVoided": "來源工作已作廢",
       "knowledgeStale": "相關的檔案後來改過，可能不成立了"
     },
     "view": "提醒顯示",

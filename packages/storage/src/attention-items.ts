@@ -21,7 +21,7 @@ const FORK_NAMED_LIMIT = 3;
 
 /** What a kind adds to the parts every item has. */
 type Shown = Pick<AttentionItem, "title"> &
-  Partial<Pick<AttentionItem, "count" | "forked">> & { target?: Partial<AttentionItem["target"]> };
+  Partial<Pick<AttentionItem, "count" | "forked" | "sourceVoided">> & { target?: Partial<AttentionItem["target"]> };
 type BySource<T> = ReadonlyMap<string, T>;
 /** At most how many records of a reminder can matter to the choice made about it. */
 type RecordLimit = (row: AttentionRow) => number;
@@ -239,7 +239,16 @@ class KnowledgeReminders implements KindReader {
         target: { knowledgeIds: ruleIds.slice(0, FORK_NAMED_LIMIT) },
       }),
       (items) =>
-        new Map(items.map(({ id, title }) => [id, { title, ...(rules.has(id) ? { forked: true as const } : {}) }])),
+        new Map(
+          items.map(({ id, title, review }) => [
+            id,
+            {
+              title,
+              ...(rules.has(id) ? { forked: true } : {}),
+              ...(review?.reason === "source_voided" ? { sourceVoided: true } : {}),
+            },
+          ]),
+        ),
     );
   }
 
@@ -345,6 +354,7 @@ export class AttentionItems {
         reason,
         ...(found.count ? { count: found.count } : {}),
         ...(found.forked ? { forked: true } : {}),
+        ...(found.sourceVoided ? { sourceVoided: true } : {}),
         updatedAt: row.key[1],
         target: { kind, sourceId, ...project, ...found.target },
       });

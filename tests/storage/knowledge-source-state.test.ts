@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { attentionPage } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { closeMachines, Machine, startClock, tick } from "../helpers/feedback-machine.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
@@ -59,6 +60,9 @@ describe("a rule whose source Session is voided", () => {
     expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([UNSUPPORTED, 1, "review shown"]);
     expect(stored(m.db, rule)).toEqual(before);
 
+    const waiting = attentionPage(m.store, { projectId: m.projectId, kind: "knowledge" });
+    expect(waiting.items).toMatchObject([{ sourceId: rule, reason: "review", sourceVoided: true }]);
+
     m.setVoided(source, false);
     expect(m.current(rule)).not.toHaveProperty("review");
     expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([QUIET, 0, "none"]);
@@ -103,6 +107,8 @@ describe("a rule whose source Session is voided", () => {
     expect(list.outcome === "knowledge" && list.items.map(({ id }) => id)).toEqual([rule]);
     expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([UNSUPPORTED, 1, "review shown"]);
     expect(m.current(rule).review?.reason).toBe("contradicted");
+    const [reminder] = attentionPage(m.store, { projectId: m.projectId, kind: "knowledge" }).items;
+    expect(reminder).not.toHaveProperty("sourceVoided");
     const counted = m.store.listAgentReviewPending();
     expect(counted.outcome === "agent_review_pending" && counted.projects.map((it) => it.knowledgeCount)).toEqual([1]);
   });

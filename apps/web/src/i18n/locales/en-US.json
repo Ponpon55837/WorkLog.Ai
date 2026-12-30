@@ -2399,7 +2399,9 @@
       "missing": "metadata missing",
       "decisionPending": "Decided by the Agent; nobody has confirmed it yet",
       "pageReview": "A source session has since changed its conclusion",
-      "knowledgeReview": "Reported as not holding, or its source Session is voided",
+      "knowledgeReview": "A Session reported that it does not hold",
+      "knowledgeReviewGroup": "Reported as not holding or source voided",
+      "knowledgeSourceVoided": "Its source Session is voided",
       "knowledgeStale": "Related files changed later, so it may not hold"
     },
     "view": "Reminder view",

@@ -1,7 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AttentionItem, AttentionItemGroup, KnowledgeRecord } from "../../../packages/core/src/index.js";
 import {
+  attentionGroupReasonKey,
   attentionGroupRoute,
+  attentionReasonKey,
   attentionRoute,
   isWaitingForAgent,
   knowledgeDoubt,
@@ -138,5 +140,22 @@ describe("attentionGroupRoute", () => {
     expect(routeOf("decision")).toEqual(route("decisions"));
     expect(routeOf("knowledge")).toEqual(route("list"));
     expect(routeOf("knowledge_page")).toEqual(route("pages"));
+  });
+});
+
+describe("why Knowledge under review waits", () => {
+  it("tells a voided source from a report against it, and names both for a group", () => {
+    const key = (sourceVoided?: true) => attentionReasonKey({ kind: "knowledge", sourceVoided }, "review");
+    expect([key(true), key()]).toEqual([
+      "attention.reasons.knowledgeSourceVoided",
+      "attention.reasons.knowledgeReview",
+    ]);
+    const group = { id: "g", projectId: "p", count: 2, updatedAt: "2026-09-10T12:00:00Z", preview: [] };
+    expect(attentionGroupReasonKey({ ...group, kind: "knowledge", reason: "review" })).toBe(
+      "attention.reasons.knowledgeReviewGroup",
+    );
+    expect(attentionGroupReasonKey({ ...group, kind: "knowledge", reason: "stale" })).toBe(
+      "attention.reasons.knowledgeStale",
+    );
   });
 });

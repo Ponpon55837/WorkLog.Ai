@@ -464,6 +464,8 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 `GET /api/attention` 接受 `projectId`、`kind`、`view`（`visible` 或 `suppressed`，預設 `visible`）、`rows`（1–10,000）、`limit`（1–50）與 `cursor`（上一頁的 `completeness.nextCursor`）。`rows` 一次讀回清單的前幾列，全部出自同一份快照，收起的再多也不會提早結束；三個都不給時等於 `rows=50`。`rows` 不能和 `limit` 或 `cursor` 一起用，回 400。只給 `cursor` 時一頁 20 列。未知參數及無效值回 400 `invalid_input`，不能用的游標回 200 `{ outcome: "invalid_cursor", reason }`：`malformed`、`other_query`、`other_version`、`other_database`，或 `data_changed`（第一頁之後有資料寫入，請從第一頁重讀；`view=suppressed` 不會回這個原因）。1.8.0 起 `page` 與 `pageSize` 不再接受。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只列 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
 
+Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（不是被回報不成立）時，帶 `sourceVoided: true`。
+
 回應 `outcome: attention` 包含 `items`、`completeness` 與 `groups`，第一頁另有 `total` 與 `suppressedCount`。`items` 的一列是一則提醒，或一組提醒。decision、knowledge 與 knowledge_page 的提醒，同一種類、原因與專案有兩則以上時合成一組：`{ id, kind, reason, projectId, count, updatedAt, preview }`，`id` 是 `kind:reason:projectId`，`count` 是這一組還在等、沒有收起的實際數量，`updatedAt` 是其中最新一則的時間，`preview` 依清單順序列出前 3 則提醒。只有一則時直接回那則提醒；同時指定 `projectId` 與 `kind`，或 `view=suppressed` 時一律逐則列出。提醒是有界來源指標：穩定 tuple ID、kind／sourceId／projectId、最多 500 字標題、reason、可用數量、updatedAt、sourceRevision 與固定種類 target；決策另有 `sessionId`，指向做出它的工作；沒有任意 URL、workspace root、來源全文或內部例外。查看或聚合都不結案，原領域依既有契約處理審閱／確認／取消。
 
 順序固定為（優先序、時間由新到舊、種類、寫入順序由新到舊、決策在 Session 裡的位置），一組排在它最新一則沒有收起的提醒的位置。`limit` 算的是列數，逐頁讀到 `completeness.state` 為 `complete` 就是全部，沒有上限，每列只出現一次，各列提醒數的總和等於 `total`。游標帶著第一頁的資料版本，途中有寫入（包括收起提醒）時下一頁回 `data_changed`。以 `limit` 或 `cursor` 逐則列出時，一次請求最多檢查 5,000 則提醒，所以連續很多則都已收起時，一頁可能是空的但仍有 `nextCursor`，帶著它繼續讀即可。
