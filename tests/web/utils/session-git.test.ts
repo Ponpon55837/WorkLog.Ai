@@ -92,7 +92,7 @@ const states = [
     zh: "沒有可讀取的 Git，工作仍會存，但沒有分支與提交",
     en: "No Git to read: work is still stored, without branches and commits",
   },
-  { state: undefined, zh: "專案沒有追蹤，資料夾沒有讀取", en: "Not tracked, so the folder is not read" },
+  { state: undefined, zh: "專案沒有追蹤，資料夾沒有讀取", en: "Not recording, so the folder is not read" },
 ] as const;
 
 describe.each(["zh-TW", "en-US"] as const)("project Git source wording (%s)", (language) => {

@@ -155,7 +155,7 @@ describe("a report of every project (#567)", () => {
     store.updateProject(projects[1]!.id, { status: "paused" });
     expect(store.getReportPresentation(summary.id).sources).toEqual([{ sessionId: other, reason: "untracked" }]);
     const { content } = exportMarkdown(store, summary.id, 0);
-    expect(content).toContain(`- ${other} — project not tracked`);
+    expect(content).toContain(`- ${other} — project not recording`);
     expect(content).not.toContain("Fictional other");
     store.updateProject(projects[1]!.id, { status: "tracked" });
     expect(store.getReportPresentation(summary.id).sources).toEqual([]);
