@@ -141,10 +141,7 @@ describe("a report's decisions and notes", () => {
   });
 
   it("leaves out the notes the server wrote, those of an older version or an import too", () => {
-    const { store, db, owner, sessions, report } = world([
-      { notes: ["Said by the Agent."] },
-      { notes: ["Older note."] },
-    ]);
+    const { store, db, sessions, report } = world([{ notes: ["Said by the Agent."] }, { notes: ["Older note."] }]);
     store.updateSessionTitle({ sessionId: sessions[0]!, title: "Renamed work" });
     const event = db.prepare("SELECT * FROM work_events WHERE summary = 'Older note.'").get() as Record<
       string,

@@ -133,16 +133,6 @@ export interface KeysetPage<Row> {
  *   total = |items| when the first page is the whole list, else count()
  */
 export function firstPageTotal(
-  cursor: undefined,
-  page: { readonly items: readonly unknown[]; readonly completeness: Completeness },
-  count: () => number,
-): { total: number };
-export function firstPageTotal(
-  cursor: string | undefined,
-  page: { readonly items: readonly unknown[]; readonly completeness: Completeness },
-  count: () => number,
-): { total?: number };
-export function firstPageTotal(
   cursor: string | undefined,
   page: { readonly items: readonly unknown[]; readonly completeness: Completeness },
   count: () => number,
