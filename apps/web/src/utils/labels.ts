@@ -124,7 +124,7 @@ export function differencesText({ file, local, undecided, waiting }: DifferenceC
 }
 
 /** What the last question before an import says of the differences, and what of this computer's copies only the backup keeps. */
-export function differencesToConfirm(taken: ImportTakenCounts): string[] {
+export function differencesToConfirm(taken: DifferenceCounts): string[] {
   return [differencesText(taken), ...(taken.file > 0 ? [t("importDifferences.onlyInBackup")] : [])];
 }
 
