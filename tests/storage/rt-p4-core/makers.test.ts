@@ -295,6 +295,19 @@ describe("a Session and the decisions of it that another maker is told of on eac
     expect(seen).toEqual(both([{ asked: ["session_decisions"], faults: [] }, quiet, end, end]));
   });
 
+  // M: a merge leaves the newer Session out, whose order is known: the decision is asked of, and no answer is ever taken.
+  it.fails.each(["file", "local"] as const)("ask by a merge only what an answer settles, answered %s", (side) => {
+    const a = first("A");
+    list(a, "agent_autonomous");
+    const b = twin(a, "B");
+    list(a, "user_requested");
+    review(b, "rejected");
+    expect(standingOf(versionOf(a), versionOf(b))).toBe("newer");
+    const { rows, result } = importAnswered(b, fileOf(a), "merge", () => side);
+    const taken = result.taken ?? { file: 0, local: 0 };
+    expect(taken.file + taken.local).toBe(rows.length);
+  });
+
   describe("of which one has an order of its own, while the Sessions are alike and have none", () => {
     /** B changed the first decision knowing A's row of it; of the second, each has a review the other never saw. */
     function ordered(second: boolean): [Pc, Pc] {

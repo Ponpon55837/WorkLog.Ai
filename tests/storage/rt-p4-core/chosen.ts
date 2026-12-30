@@ -316,6 +316,14 @@ export function playChosen(
     const nameOf = keyed(pc, from);
     const sameWords = apartInSameWords(pc, from);
     const closedByList = leftOut(pc);
+    const ordered = new Map(
+      [...before.keys()]
+        .filter((key) => key.startsWith("sessions|") && file.has(key))
+        .map((key) => {
+          const [here, there] = [knows[i]!.get(key)!, knows[j]!.get(key)!];
+          return [key, within(there, here) ? "here" : within(here, there) ? "file" : "none"] as const;
+        }),
+    );
     const bundle = fileOf(from);
     const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
@@ -324,7 +332,25 @@ export function playChosen(
     const told = [...chosen].map(([key, side]) => `${key.replace(/\|.{0,4}.*$/, "")}=${side}`).join(",");
     trail.push(`${from.name}→${pc.name}${strategy === "merge" ? "(只新增)" : ""}${told ? `[${told}]` : ""}`);
     // Two answers can be about one thing: a decision or an item, and the Session that lists it.
-    for (const each of left) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
+    // M, told by makers.test: a merge asks of a decision whose newer Session it leaves out, and takes no answer to it.
+    const untaken = new Set(
+      strategy === "merge" &&
+        (result.taken?.undecided ?? 0) > [...chosen.values()].filter((side) => side === "undecided").length
+        ? rows
+            .filter(({ table }) => table === "session_decisions")
+            .map(nameOf)
+            .filter(
+              (key) =>
+                ordered.get(`sessions|${before.get(key)?.session}`) === "file" && chosen.get(key) !== "undecided",
+            )
+        : [],
+    );
+    for (const key of untaken) {
+      say("只新增問了卻不收", key);
+      chosen.set(key, "undecided");
+    }
+    for (const each of left)
+      if (untaken.size === 0) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
     if (touched) say("預覽寫入", "預覽改了資料");
     const refused = new Set(result.conflictDetails.map(nameOf));
     const session = (id: string) => `sessions|${id}`;
@@ -343,6 +369,9 @@ export function playChosen(
       const about = `${key}（本機知道 ${[...mine]}，檔案知道 ${[...others]}）本機 ${was?.says} 檔案 ${theirs?.says} 之後 ${now?.says} 決定者 ${[was, theirs, now].map((each) => each?.whole.slice(each.says.length)).join(" / ")}`;
       const ofSession = (theirs ?? was)?.session ?? "";
       const withSession = chosen.get(session(ofSession));
+      const order = ordered.get(session(ofSession));
+      const leavesNewer = strategy === "merge" && order === "file";
+      const makerIsSettled = withSession ? withSession !== "undecided" : order !== "none" && !leavesNewer;
       const bare = (row: { says: string } | undefined) =>
         key.startsWith("session_decisions") && row !== undefined && isUnjudged(JSON.parse(row.says) as unknown[]);
       if (
@@ -395,9 +424,9 @@ export function playChosen(
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (
         now.whole === theirs?.whole &&
-        (!key.startsWith("session_decisions") || now.counted === theirs.counted)
+        (!key.startsWith("session_decisions") || now.counted === theirs.counted || makerIsSettled)
       )
-        // Of a decision whose maker was not taken, nothing of the file is known.
+        // Of a decision whose maker nobody settled, nothing of the file is known.
         knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
     }

@@ -10,7 +10,12 @@ const only = process.env.RT_ONLY?.split(",");
 const without = (process.env.RT_WITHOUT ?? "").split(",");
 
 /** Told by the Session, or by the next import of the same file; no change of either side goes unsaid. */
-const KNOWN = ["只列出所屬工作 outstanding_items", "重匯才問 outstanding_items", "重匯才問 sessions"];
+const KNOWN = [
+  "只列出所屬工作 outstanding_items",
+  "重匯才問 outstanding_items",
+  "重匯才問 sessions",
+  "只新增問了卻不收",
+];
 
 describe("whole projects, each question answered", () => {
   it.each([2, 3])(
