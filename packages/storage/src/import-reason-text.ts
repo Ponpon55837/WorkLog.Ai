@@ -10,7 +10,7 @@ const PAGE_ORDER_EN = (where: string): string =>
 /**
  * Why an import leaves a row out: one of these sentences, or several one after another. The plan holds this text; the
  * other language is chosen where the answer leaves (`conflictsInLanguage`). Each language is a constant of its own, as
- * in result-reason-text.ts.
+ * in result-reason-text.ts, and calls nothing the bundler has to keep: the MCP server leaves the English out.
  */
 export const IMPORT_REASON_ZH = {
   contentDiffers: "相同 ID 的既有資料內容不同。",
@@ -102,9 +102,9 @@ export const IMPORT_REASON_EN: Readonly<Record<ImportReasonName, string>> = {
   duplicateProject: "The import file contains a duplicate project ID.",
   projectUnavailable: "Its project is in conflict or missing.",
   unnamed: "Data conflict.",
-  pageOrderHere: PAGE_ORDER_EN("this computer"),
-  pageOrderThere: PAGE_ORDER_EN("the other computer"),
-  pageOrderBoth: PAGE_ORDER_EN("this computer and the other one"),
+  pageOrderHere: /* @__PURE__ */ PAGE_ORDER_EN("this computer"),
+  pageOrderThere: /* @__PURE__ */ PAGE_ORDER_EN("the other computer"),
+  pageOrderBoth: /* @__PURE__ */ PAGE_ORDER_EN("this computer and the other one"),
   otherProject: "The parent record belongs to another project.",
   linkToItself: "A Session cannot be related to itself.",
   cleanupEventHalf: "A cleanup audit event must reference both a request and a proposal.",
