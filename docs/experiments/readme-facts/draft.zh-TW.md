@@ -95,29 +95,46 @@ node docs/experiments/readme-facts/report.mjs --work=../run --tier=S
 
 ## 和同類專案比較
 
-下表用同一組問題看幾個為編碼 Agent 保存記憶或工作的專案，依名稱排序，不是排名。內容取自各專案的官方頁面或套件，查證日期是 2026-12-26。「沒有查到」表示這次沒有讀到原始資料，不表示它沒有這項功能。
+很多專案也替編碼 Agent 保存記憶或工作。WorkLog.Ai 以「一筆工作」為單位：結果、決策、變更檔案、提交、驗證和未結項放在同一筆 Session。它不擷取對話，要由 Agent 明確保存，而且只支援 Codex 和 Claude Code。和我們很接近的是 [Memorix](https://github.com/AVIDS2/memorix)：它也記下任務的決策與驗證、連到 Git 提交，並在程式碼改動後標示可疑的內容；它支援 21 種工具，也能自動擷取。
 
-| 專案 | 資料存在哪裡 | 誰寫入 | 需要雲端或模型金鑰嗎 | 過時或矛盾時 | 支援的 Agent |
-| --- | --- | --- | --- | --- | --- |
-| [Basic Memory](https://pypi.org/project/basic-memory/1.1.0/) 1.1.0 | 本機 Markdown 檔與索引；雲端選用 | AI 和人 | 本機版不需要 | 有整理矛盾與過時內容的技能，先列計畫 | Claude、Codex、Cursor、ChatGPT 等 |
-| [beads](https://pkg.go.dev/github.com/gastownhall/beads@v1.4.2) 1.4.2 | 專案裡的 Dolt 資料庫，或 Dolt 伺服器 | Agent 或人用指令建立 | 不需要；選用的 AI 功能要金鑰 | 可標示被哪一筆取代，並列出久未更新的項目 | Claude Code、Codex、Cursor 等 |
-| [Claude Code 內建記憶](https://code.claude.com/docs/en/memory) | 專案裡的 CLAUDE.md；自動記憶在使用者資料夾 | 人寫 CLAUDE.md，Claude 寫自動記憶 | 需要能使用 Claude 的帳號或供應商 | 指示矛盾時可能任選其一；有指令可以檢查 | Claude Code |
-| [claude-mem](https://www.npmjs.com/package/claude-mem/v/17.20.8) 17.20.8 | 本機資料夾，SQLite；雲端同步選用 | 自動擷取，由另一個 Agent 整理 | 不需要雲端帳號；整理時會用所選的模型 | 沒有查到 | Claude Code、Codex、Cursor、OpenCode 等 |
-| [Codex 內建記憶](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) 0.180.0 | 使用者的 `~/.codex/memories`，加上本機狀態資料庫 | 開啟後，新對話開始時由模型在背景整理以前的對話 | 需要能使用 Codex 的帳號或供應商 | 由模型在整理時處理；使用記憶時會提醒可能過時 | Codex |
-| [mem0](https://pypi.org/project/mem0ai/2.2.1/) 2.2.1 | 預設是本機向量庫；可自架或用雲端 | 你的程式呼叫，預設由模型抽取 | 預設要 OpenAI 金鑰，可換供應商 | 抽取時只新增、不覆寫；可設到期日 | 以函式庫或服務接入，不限編碼 Agent |
-| WorkLog.Ai | 本機 SQLite | Agent 依你的要求保存；你也可以在 Dashboard 編輯 | 不需要 | 標示可能過時，由你或 Agent 審查 | Codex、Claude Code |
+下表每一類列一到三個代表，不是排名。內容取自各專案的官方儲存庫或文件，查證日期是 2026-12-30。「沒有查到」表示這次讀的檔案裡沒有，不表示它沒有這項功能。
 
-授權、匯出、刪除和畫面的對照在[完整的事實表](peers.md)。
+| 類別與代表 | 保存什麼 | 怎麼寫入 | 內容舊了或矛盾時 |
+| --- | --- | --- | --- |
+| 本機記憶：[Memorix](https://github.com/AVIDS2/memorix)、[Basic Memory](https://github.com/basicmachines-co/basic-memory)、[MemPalace](https://github.com/MemPalace/mempalace) | Memorix：記憶、任務紀錄與 Git 提交。Basic Memory：Markdown 筆記。MemPalace：對話原文 | 三者都能由 Agent 寫入，也都有掛鉤可以自動保存 | Memorix：引用的程式碼改了就標示可疑。Basic Memory：有整理矛盾與過時內容的技能。MemPalace：可以把事實標為已結束 |
+| 自動擷取：[claude-mem](https://github.com/thedotmack/claude-mem)、[ai-memory](https://github.com/akitaonrails/ai-memory) | 從 Agent 的動作整理出的筆記；ai-memory 另有交接 | 掛鉤自動記錄。claude-mem 由另一個 Agent 整理；ai-memory 預設不用模型 | claude-mem：沒有查到。ai-memory：記憶隨時間淡出，並標出可能的矛盾 |
+| Agent 內建：[Claude Code](https://code.claude.com/docs/en/memory)、[Codex](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) | Claude Code：CLAUDE.md 的規則與自動記憶。Codex：從以前對話整理出的記憶 | Claude Code：人寫規則，Claude 寫自動記憶。Codex：開啟後由模型在背景整理，預設關閉 | Claude Code：指示矛盾時可能任選其一，有指令可以檢查。Codex：由模型在整理時處理 |
+| 任務與交接：[beads](https://github.com/gastownhall/beads)、[Storybloq](https://github.com/Storybloq/storybloq)、[Backlog.md](https://github.com/MrLesk/Backlog.md) | 任務與相依關係；Storybloq 另有交接與經驗，Backlog.md 另有決策與文件 | Agent 或人用指令建立；Storybloq 也能由 Agent 經 MCP 寫入 | 都能標示被哪一筆取代：beads 的任務、Storybloq 的經驗、Backlog.md 的決策 |
+| 對話檢視：[agentsview](https://github.com/kenn-io/agentsview)、[Omnilogue](https://github.com/jhlee0409/omnilogue) | 不另外寫紀錄；讀取 Agent 已經存在電腦上的對話 | 自動讀取對話檔 | agentsview：抽取出的知識可以核准或封存（實驗功能）。Omnilogue：沒有查到 |
+| 記憶函式庫：[mem0](https://github.com/mem0ai/mem0)、[Graphiti](https://github.com/getzep/graphiti) | mem0：從訊息抽取出的記憶。Graphiti：有時間的事實與關係 | 你的程式呼叫，由模型抽取 | mem0：只新增、不覆寫，可設到期日。Graphiti：舊的事實標為失效，不刪除 |
+| 決策與來由：[Entire CLI](https://github.com/entireio/cli)、[cogit](https://github.com/erensrtky/cogit)、[Selvedge](https://github.com/masondelan/selvedge) | Entire CLI：每個提交背後的對話。cogit：每則訊息的決策與否決的選項。Selvedge：決策、理由與否決的做法 | Entire CLI 與 cogit：自動記錄。Selvedge：由你或 Agent 明確保存 | Entire CLI：沒有查到。cogit：決策文件可以標為已被取代。Selvedge：列出該重新檢視的決策 |
+| 連到程式碼：[Loom](https://github.com/ClickHouse/loom) | 連到函式與檔案的經驗 | 由 Agent 保存 | 函式或檔案改了就標示，並指出是哪個提交 |
+| WorkLog.Ai | 一筆工作：結果、決策、變更檔案、提交、驗證與未結項；另有可重複使用的 Knowledge | Agent 依你的要求保存；你也可以在 Dashboard 編輯 | Knowledge 適用的檔案後來改了，就標示可能過時，由你或 Agent 審查 |
+
+每個專案的授權、資料位置、金鑰、支援的 Agent、匯出和畫面在[完整的事實表](peers.md)，全部名單和選法在[盤點](peers-inventory.md)。
 
 ### 什麼情況選別的比較合適
 
-- 想把筆記留成自己能編輯的檔案，或要跨裝置使用：Basic Memory。它的資料就是 Markdown，也有雲端版。
-- 多個 Agent 分工處理有先後相依的長任務：beads。它能記錄任務的相依關係，並用 Git remote 同步。
-- 只用 Claude Code，需要的是規則和少量偏好：它內建的記憶。不必另外安裝，開場會自動載入。
-- 只用 Codex，想讓它自己記住以前的對話：它內建的記憶。預設是關閉的，要先開啟。
-- 不想每次提醒 Agent 保存：claude-mem。它會自動擷取，支援的 Agent 也比較多。
-- 正在開發自己的 Agent 或應用：mem0。它是可以嵌入的函式庫，模型和向量庫都能換。
+- 常換用很多種 Agent，或想自動擷取，又想把記憶留在本機：Memorix。想把筆記留成自己能編輯的檔案，或要跨裝置使用：Basic Memory。想找回一字不差的對話：MemPalace。
+- 不想每次提醒 Agent 保存：claude-mem 或 ai-memory。兩者都會自動記錄，支援的 Agent 也比較多；ai-memory 還能讓團隊共用。
+- 只用 Claude Code 或只用 Codex，需要的是規則和少量偏好：它們內建的記憶。不必另外安裝；Codex 的要先開啟。
+- 要先安排任務，再讓 Agent 動手：beads 適合多個 Agent 分工處理有先後相依的長任務，Storybloq 有從計畫、審查到交接的流程，Backlog.md 有看板和驗收條件。
+- 只想找回以前的對話，不想改變工作方式：agentsview 或 Omnilogue。兩者直接讀現有的對話檔；agentsview 也統計用量和費用。
+- 正在開發自己的 Agent 或應用：mem0 或 Graphiti。兩者可以嵌入你的程式；需要查某個時間點的事實時選 Graphiti。
+- 想從提交或一行程式碼找回當時的理由：Entire CLI 保存整段對話，cogit 自動記下決策和否決的選項。只想明確保存決策，並寫明何時重新檢視：Selvedge。
+- 程式碼常重構，希望記憶跟著函式搬移，或要讓團隊共用：Loom。
 - 用 Codex 或 Claude Code，想在自己的電腦查做過什麼、為什麼、驗證過沒有、還剩什麼：WorkLog.Ai。
+
+### 已經在用筆記、議題或 Git
+
+下面這些不是同類專案，但也有人用它們記錄 Agent 的工作，或讓 Agent 直接讀寫。「多了什麼」和「少了什麼」是和 WorkLog.Ai 相比的判斷；用範本或外掛可以補上一部分。
+
+| 工具 | 多了什麼 | 少了什麼 | 什麼時候用它就夠了 | 怎麼搭配 |
+| --- | --- | --- | --- | --- |
+| 筆記：[Obsidian](https://github.com/obsidianmd/obsidian-skills)、[Notion](https://github.com/makenotion/notion-mcp-server) | 什麼內容都能記；Notion 有託管服務 | 驗證、變更檔案和未結項沒有固定欄位；檔案改了，筆記不會自己標示 | 已經習慣自己整理筆記 | 可以把 Session 複製成 Markdown、把知識頁或報告下載成 Markdown，再自己貼上；不會自動同步 |
+| 議題追蹤：[GitHub Issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issues)、[Linear](https://docs.github.com/en/copilot/how-tos/copilot-integrations/integrate-cloud-agent-with-linear)、[Jira](https://github.com/atlassian/atlassian-mcp-server) | 團隊共用與分派；GitHub 合併 PR 時可以自動關閉 issue | 重點是要做的事；做完後的決策和驗證要自己寫進去 | 每件工作都有 issue，結果也寫在裡面 | 可以把 Session 的 Markdown 貼進 issue；不會自動建立或同步 |
+| Git 歷史加 [ADR](https://github.com/adr/madr)（架構決策紀錄） | 跟著專案走；`git blame` 能查某一行來自哪個提交 | 沒寫進提交說明的事查不到；ADR 的狀態要自己更新 | 提交說明寫得完整，重要決策都有 ADR | Session 會記下提交代碼，可以互相對照；不會替你寫 ADR |
+| 專案裡的 Markdown：[CLAUDE.md](https://code.claude.com/docs/en/memory)、[AGENTS.md](https://github.com/agentsmd/agents.md)、[計畫檔](https://github.com/OthmanAdi/planning-with-files) | 不必安裝；Claude Code 開場會讀 CLAUDE.md | 檔案變長要自己整理；不能依日期或驗證結果篩選 | 只要幾條規則，或只追蹤手上這一件工作 | 規則留在這些檔案；Session 可以複製成 Markdown，自己存進專案 |
 
 ## 不適合的情況
 

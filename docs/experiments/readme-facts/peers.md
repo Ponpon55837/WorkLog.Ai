@@ -1,94 +1,220 @@
 # 同類專案的事實對照
 
-查證日期：每一格都是 2026-12-26，逐格打開官方頁面或官方發行的套件核對。依專案名稱的字母順序排列，本產品放最後；不是排名。查不到的寫「沒有查到」。
+查證日期：每一格都是 2026-12-30。內容取自各專案的官方儲存庫或官方文件，逐格打開核對。這不是排名。
 
-## 選法
+- 找到的全部專案、選法與入選理由在[盤點](peers-inventory.md)。這裡比較入選的 18 個，再加上本產品。
+- 括號裡是檔案與行號，指「來源」表列出的那個提交。`README:28` 指儲存庫根目錄的 `README.md` 第 28 行。
+- 「沒有查到」表示在這次讀的檔案裡沒有找到，不代表那個產品沒有這項功能。
+- 只讀文件與原始碼，沒有安裝或執行別人的工具。寫的是它們自己說明的行為，不是實測結果。
 
-「同類」指為編碼 Agent 保存跨工作階段的記錄或記憶，而且文件或套件可公開查閱。每種做法至少選一個：
+## 來源
 
-| 專案 | 版本 | 代表的做法 | 主要來源 |
-| --- | --- | --- | --- |
-| Basic Memory | 1.1.0 | 人與 AI 共寫的 Markdown 筆記 | [PyPI 原始碼套件][bm] |
-| beads | 1.4.2 | 任務與工作追蹤 | [Go module 文件][beads] |
-| Claude Code 內建記憶 | 文件，查證日版本 | 規則檔與 Agent 內建記憶 | [官方文件][cc] |
-| claude-mem | 17.20.8 | 自動擷取對話 | [npm 套件][cm] |
-| Codex 內建記憶 | CLI 0.180.0 | Agent 內建記憶 | [官方儲存庫][cx]的 0.180.0 標籤與 [npm 套件][cxn] |
-| Cursor Rules | 文件，查證日版本 | 編輯器的專案規則檔 | [官方文件][cu]讀不到 |
-| mem0 | 2.2.1 | 記憶函式庫與服務 | [PyPI 原始碼套件][m0] |
-| Work Intelligence | `cc89b549` | 明確保存的工作記錄 | 本 repository |
+| 類別 | 專案 | 版本 | 讀的提交或頁面 | 授權 |
+| --- | --- | --- | --- | --- |
+| 本機記憶 | Memorix | 2.7.0 | [04a8447][memorix] | Apache-2.0（LICENSE:1） |
+| 本機記憶 | Basic Memory | 2026-12-29 的提交 | [ba1f3d9][bm] | AGPL-3.0（README:4） |
+| 本機記憶 | MemPalace | 3.13.0 | [8815db8][mp] | MIT（README:411） |
+| 自動擷取 | claude-mem | 18.1.2 | [37f6381][cm] | Apache-2.0（README:59） |
+| 自動擷取 | ai-memory | 3.8.5 | [5d22708][aim] | MIT（README:878） |
+| 內建記憶 | Claude Code | 查證日的線上文件 | [官方文件][cc] | 依官方條款使用 |
+| 內建記憶 | Codex | CLI 0.180.0 | [cc8ab2e][cx] | Apache-2.0（LICENSE:1） |
+| 任務與交接 | beads | 2026-12-29 的提交 | [0c7c593][beads] | MIT（LICENSE:1） |
+| 任務與交接 | Storybloq | 1.16.0 | [5e62733][sb] | PolyForm Shield 1.0.0，原始碼可讀但有使用限制（README:85） |
+| 任務與交接 | Backlog.md | 2.1.1 | [0a20bc8][bl] | MIT（README:55） |
+| 對話檢視 | agentsview | 2026-12-29 的提交 | [cf9ef7c][av] | MIT（README:9） |
+| 對話檢視 | Omnilogue | 2.2.6 | [18249b9][om] | MIT（README:71） |
+| 記憶函式庫 | mem0 | 2.2.1 | [01e7109][m0] | Apache-2.0（README:270） |
+| 記憶函式庫 | Graphiti | 1.0.1 | [b5b3075][gr] | Apache-2.0（LICENSE:1） |
+| 決策與來由 | Entire CLI | 2026-12-30 的提交 | [dfdbf25][en] | MIT（README:13） |
+| 決策與來由 | cogit | 1.5.3 | [71a5b29][cg] | MIT（README:184） |
+| 決策與來由 | Selvedge | 0.3.22 | [28a7b3c][sv] | MIT（README:18） |
+| 連到程式碼 | Loom | 1.4.1 | [2dc2129][lm] | Apache-2.0（README:11） |
+| 本產品 | Work Intelligence | 1.8.0 發行前 | `885bddc3` | MIT（LICENSE） |
 
-沒有選入：MCP 官方的參考記憶伺服器（用途是示範）、Serena（重點是程式碼導覽）、其他以 MCP 保存記憶的小型專案（做法已有代表，而且只查到自述）。
+讀不到的官方網域：`cursor.com`、`docs.letta.com`、`linear.app`、`developers.notion.com`、`www.notion.com`、`obsidian.md`、`help.obsidian.md`、`docs.logseq.com`、`support.atlassian.com`、`geminicli.com`、`adr.github.io`、`agents.md`、`git-scm.com`、`clickhouse.com`、`glama.ai`、`sessions-viewer.js-bridge.com`。需要時改讀同一個專案的官方儲存庫；沒有替代來源的就不列。
 
-各欄的事實取自上表的來源；套件內的檔案位置寫在括號裡。Cursor 的文件網域在這個環境被網路政策擋下，搜尋摘要不當作依據，所以讀不到原頁的格子一律寫「沒有查到」，README 初稿也不列它。Codex 的文件網域同樣讀不到，改讀官方儲存庫裡同一版的說明與程式。那代表這次沒有讀到，不代表那個產品沒有這項功能。
+## 和我們最像的
+
+六個做法逐項看。「有」只代表文件或原始碼寫了這項功能，沒有比較好壞。
+
+| 做法 | Memorix | Storybloq | cogit | Loom | ai-memory | Work Intelligence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 明確保存一筆工作 | 有：Task Continuity 記一個任務的需求、決策、驗證、風險與結果（docs/API_REFERENCE.md:325） | 有：工作項目與交接（README:37） | 沒有查到；每則訊息自動記錄（README:81） | 沒有查到；保存的單位是記憶（README:54） | 交接可以明確建立（docs/users.md:256）；平常由掛鉤自動記錄（README:67） | 有：Session（packages/core/src/index.ts:618） |
+| 連著檔案與提交 | 有：Git Memory 記提交與變更檔案（docs/GIT_MEMORY.md:14） | 問題可指到檔案、行號與版本（src/models/issue.ts:36） | 有：提交帶 `Thought:` 標記（README:86） | 有：連到函式與檔案，並指出是哪個提交改的（README:93、94） | 交接列出碰過的檔案（docs/frontend-api.md:557）；連到程式碼提交沒有查到 | 有（packages/core/src/index.ts:643、647） |
+| 驗證結果與未完成事項 | 有：驗證分六種狀態，結案時沒有足夠驗證會標成 `unverified`（docs/API_REFERENCE.md:347、355） | 有：審查證據（README:83）與未完成的工作（README:46） | 未完成事項有，預設關閉（README:94）；驗證結果沒有查到 | 記憶可標示由誰確認過（docs/concepts/memory.md:147）；測試結果與未完成事項沒有查到 | 未完成事項有（README:33）；驗證結果沒有查到 | 有：四種狀態與「還沒驗證」的說明（packages/core/src/index.ts:107、325）；未結項（:400） |
+| 標示可能過時，由人審查 | 有：引用的程式碼改了就標為可疑或過時（src/codegraph/freshness.ts:23）；由人或 Agent 審查（docs/1.2.0-CLAIM-LEDGER.md:36） | 有取代關係與上次確認日期（src/models/lesson.ts:13、18）；程式碼改動後自動標示沒有查到 | ADR 有取代狀態（docs/guide/adr.md:22）；自動標示沒有查到 | 有：標示改過、搬走或找不到（README:93）；由人接受修正，仍在推出中（README:60） | 標出可能的矛盾（README:79）；使用者或 Agent 可以回報過時（docs/ARCHITECTURE.md:774） | 有：後來的工作改了適用的檔案就標示（packages/core/src/index.ts:1138、1217）；由人或 Agent 審查（README.zh-TW.md:62） |
+| 兩種以上的 Agent | 有：21 種工具（README:55） | 有：Claude Code、Codex（README:40） | 有：Claude Code、Codex CLI（README:118） | 有：Claude Code、Codex、Cursor 與其他 MCP client（README:4） | 有：二十種以上（README:29） | 有：Codex、Claude Code（packages/agent-setup/src/adopt.ts:49） |
+| 本機畫面 | 有（docs/DASHBOARD.md:27） | Claude Code 側邊的面板（README:66）；Mac App 是另外的產品（README:42） | 有：工作階段的地圖（README:83） | 有（README:137） | 有：唯讀網頁，要另外開啟（README:656） | 有：Dashboard（README.zh-TW.md:183）與桌面 App（README.zh-TW.md:13） |
+
+**最像的是 Memorix。** 六項它都有對應的功能，而且程式碼改動後標示可疑、驗證沒做完就結案會標明，做法和我們很接近。讀得到的差別：
+
+- Memorix 支援的工具多得多，可以用掛鉤自動擷取，也能追到函式。它把記憶、任務紀錄、提交記憶分開保存。
+- Work Intelligence 只支援兩種 Agent，不擷取對話。一筆 Session 同時放結果、決策、檔案、驗證與未完成事項，另外有工作報告和桌面 App；Memorix 有沒有這兩項，這次沒有查到。
+
+其次是 Storybloq、cogit、Loom 與 ai-memory，各自有幾項重疊。
 
 ## 資料與寫入
 
 | 專案 | 資料存在哪裡 | 誰寫入 | 能不能追到來源 |
 | --- | --- | --- | --- |
-| Basic Memory | 本機 Markdown 檔，另有 SQLite 索引（README:462），也可用 Postgres（README:694）；雲端選用 | AI 與人都可寫；Claude Code 外掛在壓縮前自動留檢查點（plugins/claude-code） | 筆記就是檔案；逐筆對回原對話的機制沒有查到 |
-| beads | repository 內 `.beads/embeddeddolt/`，或 Dolt 伺服器（README:148） | Agent 或人用 `bd` 指令明確建立 | 可以：`bd history <id> --events`、`bd provenance`（README:77、docs/CLI_REFERENCE.md:1351） |
-| Claude Code | CLAUDE.md 在專案裡；自動記憶在 `~/.claude/projects/<project>/memory/` | CLAUDE.md 由人寫；自動記憶由 Claude 寫，本機預設開啟 | 逐筆來源沒有查到 |
-| claude-mem | 本機 `~/.claude-mem`，SQLite；雲端同步選用（README:151） | 掛鉤自動擷取，由另一個 Agent 整理；也能明確保存 | 每筆 observation 有可引用的 ID（README:333）；逐筆對回原對話沒有查到 |
-| Codex | `~/.codex/memories` 的 Markdown 檔，加上本機狀態資料庫（codex-rs/memories/README.md「Phase 2」、memories/write/src/lib.rs:121） | 開啟記憶功能後，新對話開始時在背景由模型逐段擷取，再由內部 Agent 整理；預設關閉（features/src/lib.rs:1743） | 整理結果列出原對話的檔案路徑與 thread id（memories/write/templates/memories/consolidation.md:241）；回答用到記憶時要附引用（ext/memories/templates/memories/read_path.md:75） |
-| Cursor | 沒有查到 | 沒有查到 | 沒有查到 |
-| mem0 | 函式庫預設本機 Qdrant（mem0/configs/vector_stores/qdrant.py:16）；也可自架或用雲端 | 程式呼叫 `add()`，預設由 LLM 抽取（mem0/memory/main.py:770） | 有每筆記憶的變更歷史 `history()`（main.py:1960）；對回原對話沒有查到 |
-| Work Intelligence | 本機 SQLite，設定在 `~/.work-intelligence` | Agent 明確保存，通常因為使用者要求；啟用 hook 時，改了檔案卻沒保存會提醒一次（README.zh-TW.md:227）。人也能在 Dashboard 寫；不擷取對話 | 可以：Session 有檔案、提交與驗證；未結項與 Knowledge 記錄來源 Session（packages/core/src/index.ts:378、1031） |
+| Memorix | 本機 SQLite（README:49） | Agent 經 MCP 寫入，也可用掛鉤自動擷取（README:55） | 可以：提交代碼與變更檔案（docs/GIT_MEMORY.md:14） |
+| Basic Memory | 本機 Markdown 檔與 SQLite 索引（README:34、547）；雲端選用（README:46） | AI 和人（README:34）；Claude Code 外掛在壓縮前留檢查點（plugins/claude-code/README.md:22） | 筆記就是檔案；逐筆對回原對話沒有查到 |
+| MemPalace | 本機 `~/.mempalace/palace`（website/guide/configuration.md:18） | 掛鉤自動保存（README:360），也能由 Agent 寫入（website/reference/mcp-tools.md:124） | 保存的就是對話原文（README:28） |
+| claude-mem | 本機 `~/.claude-mem`，雲端同步選用（README:157） | 掛鉤自動擷取，由另一個 Agent 整理（README:383、384）；也能明確保存（README:296） | 每筆 observation 有可引用的 ID（README:341） |
+| ai-memory | Git 管理的 Markdown（README:61），資料庫是可重建的索引（README:63） | 掛鉤自動記錄（README:67） | 可以：每頁記錄由哪些 observation 整理而來（docs/ARCHITECTURE.md:779） |
+| Claude Code | CLAUDE.md 在專案裡；自動記憶在 `~/.claude/projects/<project>/memory/`（「Storage location」） | 人寫 CLAUDE.md；Claude 寫自動記憶，本機預設開啟（「Auto memory」） | 沒有查到 |
+| Codex | `~/.codex/memories`（codex-rs/memories/write/src/lib.rs:121） | 開啟後，新對話開始時由模型在背景整理以前的對話（codex-rs/memories/README.md:31、38）；預設關閉（codex-rs/features/src/lib.rs:1747） | 可以：列出原對話的檔案與 thread id（codex-rs/memories/write/templates/memories/consolidation.md:241） |
+| beads | 專案裡的 `.beads/embeddeddolt/`，或 Dolt 伺服器（README:148、149） | Agent 或人用 `bd` 指令建立（README:74） | 可以：`bd history <id> --events`（README:77） |
+| Storybloq | 專案裡 `.story/` 的 JSON 與 Markdown（README:37） | Agent 經 MCP，或人用指令（README:39、40） | 問題可指到檔案、行號與版本（src/models/issue.ts:36） |
+| Backlog.md | 專案裡的 Markdown（README:44） | Agent 或人用指令、終端介面或網頁（README:79、90、198） | 任務就是 Git 裡的檔案（README:44） |
+| agentsview | 把各 Agent 已有的對話同步到本機 SQLite（README:22） | 讀取 Agent 自己寫的對話檔，不必另外保存（README:22） | 可以：變更檔案連回那則訊息（README:53） |
+| Omnilogue | 直接讀本機的對話檔（README:35） | 讀取 Agent 自己寫的對話檔，不必另外保存（README:35） | 顯示的就是原對話與工具呼叫（README:33） |
+| mem0 | 函式庫預設放本機 Qdrant（mem0/configs/vector_stores/qdrant.py:16）；可自架或用雲端（README:110） | 你的程式呼叫 `add()`，預設由模型抽取（mem0/memory/main.py:760、770） | 對回原對話沒有查到 |
+| Graphiti | 自備的圖資料庫（README:81） | 你的程式加入資料，由模型整理成圖（graphiti_core/graphiti.py:1397） | 可以：每個事實都連回原始資料（README:127） |
+| Entire CLI | 專案的 Git 參照，預設跟程式碼一起推送（README:137） | 啟用後由掛鉤自動記錄（README:137） | 可以：提交帶 `Entire-Checkpoint` 標記，連到對話與檔案（README:137） |
+| cogit | 專案裡的 `.cogit/`，Git 會忽略（docs/guide/faq.md:97） | 自動記錄每則訊息，由小模型整理（README:81、102） | 可以：提交帶 `Thought:` 標記（README:86） |
+| Selvedge | 專案裡 `.selvedge/` 的 SQLite（README:31） | Agent 或人明確保存（README:76） | 記錄可帶提交代碼（docs/architecture.md:203） |
+| Loom | ClickHouse（README:68）；單機版在 `~/.loom/lite`（README:137） | Agent 保存，連到函式與檔案（README:54） | 可以：連到程式碼並指出改動的提交（README:93、94） |
+| Work Intelligence | 本機 SQLite（README.zh-TW.md:204） | Agent 明確保存，通常因為你要求；掛鉤只提醒（README.zh-TW.md:218）。人也能在 Dashboard 編輯（README.zh-TW.md:82） | 可以：Session 有檔案、提交與驗證（packages/core/src/index.ts:643、647、650）；未結項記錄來源 Session（:402） |
 
 ## 過時、雲端與支援範圍
 
-| 專案 | 過時或矛盾時 | 需要雲端服務或金鑰嗎 | 支援哪些 Agent |
+| 專案 | 過時或矛盾時 | 需要雲端服務或模型金鑰嗎 | 支援哪些 Agent |
 | --- | --- | --- | --- |
-| Basic Memory | `memory-defrag` 技能整理矛盾與過時內容，先列計畫（skills/memory-defrag） | 本機版不需要；雲端個人方案每月 19 美元（README:146） | Claude、Codex、Cursor、ChatGPT 與其他 MCP client（README:130） |
-| beads | `bd supersede` 以新的一筆取代並關閉舊的（docs/CLI_REFERENCE.md:2653）；`bd stale` 列出久未更新的工作（docs/CLI_REFERENCE.md:2139） | 本身不需要；自動壓縮與 AI 比對重複要模型金鑰，另有不需金鑰的做法（docs/CLI_REFERENCE.md:6214、2045） | Claude Code、Codex、Cursor 等（README:45） |
-| Claude Code | 指示互相矛盾時可能任選其一；`/doctor prompt-audit` 可檢查指示檔 | 需要能使用 Claude 的帳號或供應商；記憶檔在本機 | Claude Code；也能讀 AGENTS.md |
-| claude-mem | 沒有查到 | 不需要雲端帳號（README:251）；整理時會用所選的模型（README:390）。使用統計預設開啟，可關閉（README:151） | Claude Code、Codex、Cursor、OpenCode 等；其他 MCP client 可以搜尋（README:251） |
-| Codex | 整理時由模型處理矛盾與過時內容，來源刪除後清掉只靠它的記憶（consolidation.md:170、334）；太久沒用到的不再選入（README「Phase 2」）；使用時要說明可能過時（read_path.md:65） | 需要能使用 Codex 的帳號或供應商；記憶檔在本機，擷取時把對話內容送給模型（README「Phase 1」） | Codex |
-| Cursor | 沒有查到 | 沒有查到 | 沒有查到 |
-| mem0 | 抽取只新增、不覆寫（README:57）；可設到期日，也可自行更新 | 預設需要 OpenAI 的模型與 embedding（mem0/llms/openai.py:40、mem0/embeddings/openai.py:15），可換供應商 | 以 SDK 或服務接入，不限編碼 Agent |
-| Work Intelligence | 標示可能過時（packages/core/src/index.ts:1050），可用新的一筆取代舊的（:1044）；是否真的過時由人或 Agent 審查 | 不需要；產品程式不呼叫模型 | 連接設定只支援 Codex 與 Claude Code（packages/agent-setup/src/adopt.ts:49） |
+| Memorix | 引用的程式碼改了就標為可疑，找不到就標為過時（src/codegraph/freshness.ts:23、14） | 本機保存與搜尋不需要模型金鑰（README:194） | 21 種工具與其他 MCP client（README:55） |
+| Basic Memory | 有整理矛盾與過時內容的技能，先列計畫（skills/memory-defrag/SKILL.md:3） | 本機版不需要雲端；雲端每月 19 美元起（README:185） | Claude、Codex、Cursor、ChatGPT 等（README:32） |
+| MemPalace | 可以把事實標為已結束（website/concepts/knowledge-graph.md:13）；自動偵測矛盾還在規劃（website/concepts/contradiction-detection.md:4） | 不需要（README:296） | Claude Code、Codex CLI、Cursor 有自動保存（README:360）；其他可用 MCP |
+| claude-mem | 沒有查到 | 本機使用不需要雲端帳號（README:257）；整理時會用所選的模型（README:398）。使用統計預設開啟，可關閉（README:157） | Claude Code、Codex、Cursor、OpenCode 與另外 11 種（README:138） |
+| ai-memory | 記憶隨時間淡出（README:74），標出可能的矛盾（README:79） | 預設不呼叫模型，不需要金鑰（README:71） | 二十種以上（README:29） |
+| Claude Code | 指示互相矛盾時可能任選其一（「Consistency」）；`/doctor prompt-audit` 可以檢查（「Audit your instruction files」） | 需要能使用 Claude 的帳號或供應商 | Claude Code；也能讀 AGENTS.md（「AGENTS.md」） |
+| Codex | 由模型在整理時處理（codex-rs/memories/write/templates/memories/consolidation.md:334）；引用時要說可能過時（codex-rs/ext/memories/templates/memories/read_path.md:58） | 需要能使用 Codex 的帳號或供應商 | Codex |
+| beads | 可標示被哪一筆取代，舊的會關閉（docs/CLI_REFERENCE.md:2656）；列出久未更新的項目（:2142） | 本身不需要；選用的 AI 比對要金鑰（docs/CLI_REFERENCE.md:2047） | Claude Code、Codex、Cursor 等（README:45） |
+| Storybloq | 經驗可標示取代了哪一筆，並記上次確認日期（src/models/lesson.ts:13、18） | 沒有查到需要帳號；審查功能要用 Codex 等工具的登入（README:64） | Claude Code、Codex（README:40） |
+| Backlog.md | 決策可以標示被哪一筆取代（CLI-INSTRUCTIONS.md:54） | 不需要（README:55） | Claude Code、Codex、Cursor 等（README:198） |
+| agentsview | 抽取出來的知識可以核准或封存，仍是實驗功能（README:58） | 不需要；伺服器預設只在本機（README:773） | 讀得到 Claude Code、Codex、Cursor 等的對話（README:374、377、383） |
+| Omnilogue | 沒有查到 | 不需要帳號，不上傳對話（README:35） | 讀得到 Claude Code、Codex CLI、Cursor 等的對話（README:41） |
+| mem0 | 抽取時只新增、不覆寫（README:58）；可設到期日（mem0/memory/main.py:788） | 需要模型，預設用 OpenAI，可換供應商（README:197） | 以函式庫或服務接入，不限編碼 Agent（README:110） |
+| Graphiti | 事實有有效期間，變動時舊的標為失效而不刪除（README:125） | 需要模型與圖資料庫（README:81、167）；模型可以用本機的（README:282） | 以函式庫接入（README:81）；另有 MCP 伺服器（README:348） |
+| Entire CLI | 沒有查到 | 記錄對話不需要帳號（README:51）；託管與審查功能要登入（README:59） | Claude Code、Codex、Cursor 等（README:11） |
+| cogit | ADR 有取代狀態（docs/guide/adr.md:22） | 沒有伺服器與帳號（README:107）；整理時用你自己的 Claude Code 或 Codex 登入（docs/guide/faq.md:139、docs/guide/codex.md:75） | Claude Code、Codex CLI（README:118） |
+| Selvedge | 列出到了重新檢視時間，或條件已成立的決策（README:569） | 不需要（README:32） | Claude Code、Codex CLI、Cursor 等（README:320、321、322） |
+| Loom | 函式或檔案改了就標示，原文不變（README:93、95） | 單機版啟動不需要金鑰（README:122）；使用統計預設開啟，可關閉（docs/features/observability/telemetry.md:22、README:138） | Claude Code、Codex、Cursor 與其他 MCP client（README:4） |
+| Work Intelligence | 後來的 Session 改了適用的檔案就標示可能過時（packages/core/src/index.ts:1217），可用新的取代（:1132）；由人或 Agent 審查（README.zh-TW.md:62） | 不需要；產品程式不呼叫模型，不送出記錄（SECURITY.md:9） | Codex、Claude Code（packages/agent-setup/src/adopt.ts:49） |
 
-## 帶走、授權與畫面
+## 帶走、刪除與畫面
 
-| 專案 | 匯出與刪除 | 授權 | 畫面 |
-| --- | --- | --- | --- |
-| Basic Memory | 檔案可直接帶走；可刪除筆記 | AGPL-3.0-or-later（PKG-INFO） | 本機用 Obsidian 或編輯器看；雲端版有網頁 |
-| beads | `bd export`（docs/CLI_REFERENCE.md:3010）；`bd prune`、`bd purge` 永久刪除已關閉的項目（:5663、:5722） | MIT（LICENSE） | 官方是命令列；網頁與終端介面是社群專案（README:219） |
-| Claude Code | 純 Markdown，可直接編輯、複製或刪除；`/memory` | 專有條款（npm 套件 LICENSE.md，2.1.358） | 在對話中用 `/memory` 瀏覽 |
-| claude-mem | 可刪除 observation（plugin/scripts/server-service.cjs 的 `deleteObservation`）；可選擇逐筆複製到 GBrain（README:367）；OpenClaw 版的決策工具可匯出 Markdown（README:238）；主程式的整批匯出指令沒有查到 | Apache-2.0（package.json） | 有本機網頁（README:310） |
-| Codex | 沒有查到 | Apache-2.0（npm `@openai/codex` 0.180.0 的 package.json） | 沒有查到 |
-| Cursor | 沒有查到 | 沒有查到 | 沒有查到 |
-| mem0 | `delete()`、`delete_all()`（main.py:1883、1904）；專用匯出沒有查到 | Apache-2.0（PKG-INFO） | 自架與雲端有 Dashboard；函式庫沒有（README:113） |
-| Work Intelligence | 專案可匯出 JSON；作廢後可永久刪除 Session，也可刪除整個專案（apps/server/src/routes/sessions.ts:43、packages/storage/src/project-deletion-service.ts:410） | MIT（LICENSE） | 本機 Dashboard；桌面 App 支援 Windows x64 與 macOS |
+| 專案 | 匯出與刪除 | 畫面 |
+| --- | --- | --- |
+| Memorix | 可匯出 Markdown（docs/API_REFERENCE.md:171）；可刪除記憶（:1586） | 本機 Dashboard（docs/DASHBOARD.md:27） |
+| Basic Memory | 檔案放在自己的磁碟，可直接帶走（README:186、190） | 用 Obsidian 或編輯器看（README:209）；雲端版有網頁（README:201） |
+| MemPalace | 可匯出（website/reference/cli.md:151）；可逐筆刪除（website/reference/mcp-tools.md:159） | 沒有查到 |
+| claude-mem | 有匯出與匯入的腳本（docs/public/usage/export-import.mdx:96） | 本機網頁（README:316、326） |
+| ai-memory | Markdown 檔可直接帶走（README:61）；有清除指令（README:95） | 唯讀網頁，要另外開啟（README:656） |
+| Claude Code | 自動記憶是 Markdown，可編輯或刪除（「Audit and edit your memory」） | 對話中用 `/memory` 瀏覽（「View and edit with /memory」） |
+| Codex | 沒有查到 | 沒有查到 |
+| beads | `bd export`（docs/CLI_REFERENCE.md:3011）；`bd prune`、`bd purge` 清除（:5696、:5762） | 官方是命令列；其他畫面由社群製作（README:586） |
+| Storybloq | 可匯出 JSON 或 Markdown（README:400）；可刪除（README:352） | Claude Code 側邊的面板（README:66）；另有 Mac App（README:42） |
+| Backlog.md | 任務就是 Markdown；可匯出成網頁（README:269）；可刪除（CLI-INSTRUCTIONS.md:198） | 本機網頁看板與終端介面（README:79、90、187） |
+| agentsview | 可匯出 HTML（README:63）；可移到垃圾桶（docs/usage.md:1220） | 本機網頁與桌面 App（README:23） |
+| Omnilogue | 可匯出 HTML 或 JSON（CHANGELOG.md:562）；可清除遺失位置的對話（CHANGELOG.md:136） | 桌面 App，支援 macOS、Windows、Linux（README:18） |
+| mem0 | 可刪除（mem0/memory/main.py:1883）；專用匯出沒有查到 | 自架與雲端版有 Dashboard，函式庫沒有（README:114） |
+| Graphiti | 可移除加入過的資料（graphiti_core/graphiti.py:2346）；專用匯出沒有查到 | 沒有內建，要自己做（README:108） |
+| Entire CLI | 紀錄是 Git 參照，可用 Git 帶走（README:137）；可刪除 checkpoint（README:179） | 命令列；另有 entire.com 網站（README:154） |
+| cogit | `cogit prune` 刪除舊紀錄（README:110）；專用匯出沒有查到 | 本機的工作階段地圖（README:83） |
+| Selvedge | 可匯出 CSV（README:287）；預設不刪除，可設保留天數（README:714） | 命令列；網頁還在規劃（docs/architecture.md:2216） |
+| Loom | 可匯出 Markdown（docs/reference/cli.md:539） | Dashboard（README:73、137） |
+| Work Intelligence | 專案匯出 JSON（apps/server/src/routes/system.ts:409）；Session 可複製成 Markdown（apps/web/src/components/domain/SessionPanel.vue:59）；知識頁與報告可下載 Markdown（docs/user-guide.md:253、103）。作廢後可永久刪除 Session（apps/server/src/routes/sessions.ts:43），也可刪除專案（apps/server/src/routes/projects.ts:175） | 本機 Dashboard；桌面 App 支援 Windows x64 與 macOS（README.zh-TW.md:13） |
 
 ## 各自比較合適的情況
 
-這張表是依上面的事實整理的判斷。Cursor 沒有讀到原頁，所以不列。
+這張表是依上面的事實整理的判斷。
 
 | 專案 | 它做得比較好的地方 | 什麼情況選它比較合適 |
 | --- | --- | --- |
-| Basic Memory | 資料就是人能直接編輯的 Markdown；支援的 client 多；有跨裝置與團隊雲端 | 想把筆記留在 Obsidian 或一般檔案裡，或要跨裝置使用 |
-| beads | 任務相依、可接手的工作與稽核；資料跟著 repository 走，可用 Git remote 同步 | 多個 Agent 分工處理有相依關係的長任務 |
-| Claude Code | Claude Code 內建，不必另外安裝；開場自動載入 | 只用 Claude Code，需要的是規則與少量偏好 |
-| claude-mem | 不必要求就會記錄；支援的 Agent 多；有選用的雲端同步 | 不想每次提醒 Agent 保存，也接受由模型整理對話內容 |
-| Codex | Codex 內建，不必另外安裝；開啟後自動從以前的對話整理 | 只用 Codex，想讓它自己記住以前的對話 |
-| mem0 | 可嵌入自己的程式；模型、embedding 與向量庫都能換 | 正在開發自己的 Agent 或應用，需要一層記憶 |
-| Work Intelligence | 一筆工作連著檔案、提交、驗證與未完成事項；有可審查的 Knowledge 與本機 Dashboard；不需要模型金鑰 | 用 Codex 或 Claude Code，想在自己的電腦查「做過什麼、為什麼、還剩什麼」 |
+| Memorix | 支援的工具多；能追到函式；驗證狀態分得細 | 常換用很多種 Agent，或想自動擷取 |
+| Basic Memory | 資料就是人能編輯的 Markdown；有雲端與團隊版 | 想把筆記留成檔案，或要跨裝置使用 |
+| MemPalace | 保存對話原文，不經過摘要 | 想找回當時一字不差的內容 |
+| claude-mem | 不必要求就會記錄；支援的 Agent 多；有雲端同步 | 不想提醒 Agent 保存，也接受由模型整理 |
+| ai-memory | 自動記錄而且預設不用模型；有多人共用的伺服器 | 想自動交接，或整個團隊共用一份記憶 |
+| Claude Code | 已經內建，開場自動載入 | 只用 Claude Code，需要的是規則與少量偏好 |
+| Codex | 已經內建，開啟後自動整理 | 只用 Codex，想讓它自己記住以前的對話 |
+| beads | 任務相依、稽核與多寫入者 | 多個 Agent 分工處理有先後相依的長任務 |
+| Storybloq | 從計畫、審查到交接有一套流程 | 想讓 Agent 照固定流程做，並跟著專案保存 |
+| Backlog.md | 看板、驗收條件與 Markdown 任務 | 想先審任務與計畫，再讓 Agent 動手 |
+| agentsview | 能搜尋很多種 Agent 的完整對話，並統計費用 | 想找回對話原文，或看用量 |
+| Omnilogue | 桌面 App 支援三種系統，讀現有的對話檔 | 只想瀏覽以前的對話，不想改變工作方式 |
+| mem0 | 可嵌入自己的程式，模型與向量庫都能換 | 正在開發自己的 Agent 或應用 |
+| Graphiti | 事實有有效期間，能查某個時間點的狀態 | 開發的應用需要追蹤事實怎麼變 |
+| Entire CLI | 每個提交自動連到完整對話 | 想從提交回看整段對話，也接受推到 Git 遠端 |
+| cogit | 從一行程式碼找回理由；自動記下否決的選項 | 想逐行追問「為什麼」，不想手動保存 |
+| Selvedge | 決策可寫明何時該重新檢視 | 只想明確保存決策與否決的做法 |
+| Loom | 記憶跟著函式搬移與改名；可給團隊自架 | 程式碼常重構，或要團隊共用 |
+| Work Intelligence | 一筆工作連著檔案、提交、驗證與未完成事項；有報告與桌面 App；不需要模型金鑰 | 用 Codex 或 Claude Code，想在自己的電腦查「做過什麼、為什麼、還剩什麼」 |
+
+## 不是同類，但常拿來做這件事的工具
+
+這些工具的用途更廣，不是專門替 Agent 保存工作，所以分開列。先確認有官方外掛、範本或 MCP 連接，或有公開專案真的這樣用，再決定列不列。沒有寫提交的來源，讀的是查證日的預設分支或線上文件。
+
+| 工具 | 有人這樣用的來源 | 結果 |
+| --- | --- | --- |
+| Obsidian | 官方提供給 Agent 的技能，列出 Claude、Codex、Cursor 等（[obsidian-skills][obs] README:3、35） | 列入筆記類 |
+| Notion | 官方 MCP 伺服器，Agent 可讀寫頁面（[notion-mcp-server][nt] README:6、12） | 列入筆記類 |
+| Logseq | 官方桌面程式內有 MCP 伺服器的程式碼（[logseq][ls] src/electron/electron/mcp_server.cljs:1），官方使用說明讀不到 | 不列入 README：用法查不到 |
+| GitHub Issues | 官方 MCP 伺服器可建立與更新 issue（[github-mcp-server][gh] README:9）；[ccpm][ccpm] 用 issue 當 Agent 工作的依據（README:115） | 列入議題追蹤 |
+| Jira | 官方 MCP 伺服器，附 Claude Code 與 Codex 的設定（[atlassian-mcp-server][at] README:47、115、116） | 列入議題追蹤 |
+| Linear | GitHub 官方文件說明 Copilot 可直接處理 Linear 的 issue（[整合說明][lin]）；Linear 自己的網站讀不到 | 列入議題追蹤，只寫這份文件有的事 |
+| git 歷史加 ADR | 官方 ADR 範本（[MADR][madr] README:14）；cogit 會把 ADR 帶給 Agent（docs/guide/adr.md:22） | 列入 |
+| 專案裡的 Markdown | [AGENTS.md][ag] 格式；Claude Code 讀 CLAUDE.md（[官方文件][cc]）；[planning-with-files][pwf] 用三個 Markdown 檔記計畫、發現與進度（README:15） | 列入 |
+
+「比 WorkLog.Ai 多或少」是依上面的來源與本產品的程式整理的判斷。少的那一項指工具本身沒有這種固定欄位或自動行為；用範本或外掛可以自己補。
+
+| 工具 | 適合做什麼 | 記 Agent 的工作時多了什麼 | 少了什麼 | 什麼時候用它就夠了 | 能不能搭配 |
+| --- | --- | --- | --- | --- | --- |
+| 筆記：Obsidian、Notion | 寫與整理各種筆記 | 內容不限於程式；Obsidian 的筆記是 Markdown 檔（obsidian-skills README:113），Notion 有託管服務（notion-mcp-server README:6） | 沒有固定的驗證、變更檔案與未完成欄位；適用的檔案改了，筆記不會自己標示 | 已經有整理筆記的習慣，而且由你決定要記什麼 | 可以：Session 複製成 Markdown，知識頁與報告下載成 Markdown，再自己貼上。沒有自動同步 |
+| 議題追蹤：GitHub Issues、Linear、Jira | 安排與分派要做的事 | 團隊共用；GitHub 的 issue 有相依關係與子項目（[About issues][ghi]），合併 PR 可自動關閉 issue（[連結 PR][ghl]） | 重點是要做的事；做完後的決策與驗證要自己寫進內容或留言 | 每件工作都已經有 issue，結果也寫在裡面 | 可以：把 Session 的 Markdown 貼進 issue。沒有自動建立或同步 |
+| git 歷史加 ADR | 保存程式改動與重要決策 | 跟著專案走，每個人都拿得到；`git blame` 可以查某一行是哪個提交改的（[git-blame][gb]:21） | 沒寫進提交說明的事查不到；ADR 的狀態由人更新（[MADR 範本][madr] template/adr-template.md:3） | 提交說明寫得完整，重要決策也都有 ADR | 可以：Session 記錄提交代碼（packages/core/src/index.ts:643）。不會替你寫 ADR |
+| 專案裡的 Markdown | 給 Agent 看的規則、計畫與進度 | 不必安裝；Claude Code 開場會載入 CLAUDE.md | 檔案會越來越長，要自己整理；沒有依專案、日期或驗證結果的篩選 | 只需要幾條規則，或只追蹤手上這一件工作 | 可以：Session 複製成 Markdown 後自己存檔。規則仍適合放在 CLAUDE.md 或 AGENTS.md |
+
+Work Intelligence 這邊的依據：複製成 Markdown 在 `apps/web/src/components/domain/SessionPanel.vue:59`；知識頁下載在 `apps/web/src/composables/useKnowledgePageDownload.ts:47`；報告下載見 `docs/user-guide.md:103`。
 
 ## Work Intelligence 不適合的情況
 
-- 希望完全自動記錄。Agent 沒有保存，就不會有那一筆工作；hook 只提醒，不會代為保存（README.zh-TW.md:227）。
-- 需要團隊共用或跨裝置同步。API 只在本機 `127.0.0.1` 提供（apps/server/src/start-api.ts:307），沒有同步服務。
+- 希望完全自動記錄。Agent 沒有保存，就不會有那一筆工作；掛鉤只提醒，不會代為保存（README.zh-TW.md:218）。
+- 需要團隊共用或跨裝置同步。API 只在本機 `127.0.0.1` 提供（apps/server/src/start-api.ts:318），沒有同步服務。
 - 主要使用 Codex 與 Claude Code 以外的 Agent。
-- 需要靜態加密。JSON 匯出沒有加密，資料庫與備份也應視為含私人記錄（docs/user-guide.md:333）。
-- 需要 Linux 桌面安裝檔，或有發行者簽章的安裝檔（README.zh-TW.md）。
+- 需要靜態加密。JSON 匯出沒有加密，資料庫與備份也應視為含私人記錄（docs/user-guide.md:390）。
+- 需要 Linux 桌面安裝檔，或有發行者簽章的安裝檔（README.zh-TW.md:21、232）。
 - 只需要幾條規則。CLAUDE.md 或 AGENTS.md 就夠了。
 - 要求資料完全不離開電腦。產品不會上傳記錄，但 Agent 讀到的內容可能由 Agent 送往遠端模型（SECURITY.md:9）。
 
-[bm]: https://pypi.org/project/basic-memory/1.1.0/
-[beads]: https://pkg.go.dev/github.com/gastownhall/beads@v1.4.2
+[memorix]: https://github.com/AVIDS2/memorix/tree/04a84477759cae3c1ef2b816e5911fac3fe6dd12
+[bm]: https://github.com/basicmachines-co/basic-memory/tree/ba1f3d9d5cad2f6fdd9f7e4d42b62ae461d8e341
+[mp]: https://github.com/MemPalace/mempalace/tree/8815db887bd3c6a078cc9bcdffacecf5f898b408
+[cm]: https://github.com/thedotmack/claude-mem/tree/37f6381b5c87cc6a07b79474e4e85a1cdf169ead
+[aim]: https://github.com/akitaonrails/ai-memory/tree/5d22708a12e72bce1e5a69ca947abc1b20a37ad2
 [cc]: https://code.claude.com/docs/en/memory
-[cm]: https://www.npmjs.com/package/claude-mem/v/17.20.8
-[cx]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md
-[cxn]: https://www.npmjs.com/package/@openai/codex/v/0.180.0
-[cu]: https://cursor.com/docs/rules
-[m0]: https://pypi.org/project/mem0ai/2.2.1/
+[cx]: https://github.com/openai/codex/tree/rust-v0.180.0
+[beads]: https://github.com/gastownhall/beads/tree/0c7c59330f4d47d492923af2575eee1e7051941f
+[sb]: https://github.com/Storybloq/storybloq/tree/5e627331ded4c9d9cd6ecdd8e5d3103272f68af3
+[bl]: https://github.com/MrLesk/Backlog.md/tree/0a20bc83f55187038997e67a5e956050591a1b2b
+[av]: https://github.com/kenn-io/agentsview/tree/cf9ef7c0bf44c5ff82686e01258682b9ffe68ff5
+[om]: https://github.com/jhlee0409/omnilogue/tree/18249b949725ce97e11fe1d780a0741fb80cab66
+[m0]: https://github.com/mem0ai/mem0/tree/01e71093f862b7a76d83384433f7be3a955da06e
+[gr]: https://github.com/getzep/graphiti/tree/b5b3075fc80edbb72e5cc04b66fc21218bca295a
+[en]: https://github.com/entireio/cli/tree/dfdbf256aea331ffe43e6c7f5899f2e0cb8348ce
+[cg]: https://github.com/erensrtky/cogit/tree/71a5b29dc78c49cc5751344cbc3c76b3c1fb4f02
+[sv]: https://github.com/masondelan/selvedge/tree/28a7b3c2fb365cddf6fa12a623fff230a2df2b5a
+[lm]: https://github.com/ClickHouse/loom/tree/2dc21293b4104f00ac488d3843eda0f0e7fb9eec
+[obs]: https://github.com/obsidianmd/obsidian-skills/tree/43d0e1faa2c671b07264cfd5e2406d6f5745eba5
+[nt]: https://github.com/makenotion/notion-mcp-server/tree/9508ae7c1b19baff04e247d864cf82cf42e53072
+[ls]: https://github.com/logseq/logseq/tree/da145f0ab6bd1383577f0e9474da1ac92de892b1
+[gh]: https://github.com/github/github-mcp-server/tree/abadc771cdadacb4de16dc59dd8faf748ee82ab6
+[ccpm]: https://github.com/automazeio/ccpm
+[at]: https://github.com/atlassian/atlassian-mcp-server/tree/1b4f2d5304589c9a562753850150843bb4fea2a5
+[lin]: https://docs.github.com/en/copilot/how-tos/copilot-integrations/integrate-cloud-agent-with-linear
+[madr]: https://github.com/adr/madr/tree/0aeec91ad7d208ecc1e8244b4d8b73ee11aeb26d
+[ag]: https://github.com/agentsmd/agents.md
+[pwf]: https://github.com/OthmanAdi/planning-with-files
+[ghi]: https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issues
+[ghl]: https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+[gb]: https://github.com/git/git/blob/master/Documentation/git-blame.adoc
