@@ -192,12 +192,14 @@ function notHeard(
     const [here, there, now] = (["local", "file", "now"] as const).map((copy) => find(copies[copy], row.table, row.id));
     if (!here || !there || !now) continue;
     const counts = [here, there].every((copy) => standingOf(String(now.vv), String(copy.vv)) === "newer");
-    if (heard === "undecided" ? now.vv !== here.vv : !counts)
+    // The maker a settled Session tells its decision of is a version of this computer's, and nothing of the file's.
+    const told = !waits && now.origin !== here.origin && standingOf(String(there.vv), String(now.vv)) === "diverged";
+    if (heard === "undecided" ? now.vv !== here.vv && !told : !counts)
       faults.push(`${heard === "undecided" ? "沒收的題目計了次" : "收了的答案沒計次"} ${row.table}`);
   }
-  const told = taken ?? { file: 0, local: 0, undecided: 0 };
+  const result = taken ?? { file: 0, local: 0, undecided: 0 };
   const sides = ["file", "local", "undecided"] as const;
-  return [...faults, ...(sides.some((side) => told[side] !== expected[side]) ? ["問了卻不收答案"] : [])];
+  return [...faults, ...(sides.some((side) => result[side] !== expected[side]) ? ["問了卻不收答案"] : [])];
 }
 
 /** Does it with the file as it was sent, or with its rows read one by one from the bytes. */
