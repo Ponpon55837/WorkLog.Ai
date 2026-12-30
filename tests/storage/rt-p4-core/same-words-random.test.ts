@@ -9,7 +9,8 @@ import { cleanup, fileOf, first, row, twin, type Pc } from "./world.js";
 
 vi.mock("node:crypto", async (original) => (await import("./ids.js")).ordered(await original()));
 
-afterAll(cleanup);
+// Hundreds of histories leave some thousand databases to remove.
+afterAll(cleanup, 300_000);
 const SEEDS = Number(process.env.RT_SEEDS ?? 12);
 const FROM = Number(process.env.RT_FROM ?? 1);
 const WORDS = ["Use steel.", "Oil it.", "Call them."];
