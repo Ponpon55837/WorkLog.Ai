@@ -4,6 +4,7 @@ import {
   KEYSET_CURSOR_SHAPES,
   type AttentionCursorRefusal,
   type Hotspot,
+  type ReportDecisions,
   type ReportEvidenceKind,
   type ReportHeadList,
   type ReportInsight,
@@ -123,6 +124,21 @@ const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
     WHERE e.session_id = s.id AND e.voided_at IS NULL)`,
 };
 
+/** The first `limit` items of a list, or all it has when fewer, and how many it has. */
+function firstItems<Item>(read: ListRead<Item>, limit: number): { items: Item[]; total: number } {
+  const items: Item[] = [];
+  const total = read.total({ items });
+  const wanted = Math.min(limit, total);
+  let after: SessionKey | undefined;
+  while (items.length < wanted) {
+    const page = read.page(after);
+    items.push(...page.items);
+    if (!page.next) break;
+    after = page.next;
+  }
+  return { items, total };
+}
+
 /** The Session changed files and did not verify all of it: `unverified` in SQL is the total of what this keeps. */
 function isUnverified({ changedFiles, verification }: WorkSessionRecord): boolean {
   return changedFiles.length > 0 && (verification?.status !== "passed" || Boolean(verification.gaps?.length));
@@ -162,7 +178,15 @@ export class ReportListReader {
     scope: ReportListScope,
     read: { days?: TimelineDayTotal[]; risks?: readonly ReportRiskFact[]; hotspots?: readonly Hotspot[] },
   ): ReportPage {
-    const { sourceSessionIds: _ids, completedWork: _completed, evidence: _evidence, projects, risks, ...page } = report;
+    const {
+      sourceSessionIds: _ids,
+      completedWork: _completed,
+      evidence: _evidence,
+      decisions: _decisions,
+      projects,
+      risks,
+      ...page
+    } = report;
     const { total: cut = {}, ...lists } = report.spanning;
     const head = (list: ReportHeadList, shown: readonly { id: string }[], total: number): ReportListHead => {
       if (shown.length >= total) return { total };
@@ -205,6 +229,20 @@ export class ReportListReader {
         ? { state: "partial", reason: "page_limit", nextCursor: this.cursor(query, next, place) }
         : COMPLETE,
     };
+  }
+
+  /**
+   * The decisions of the period, `limit` of them, newest work first: the lists `pendingDecisions` and
+   * `decidedDecisions` together, which share no decision and leave none out. Each is in the order of its Sessions, so
+   * the first `limit` of both hold the first `limit` of the two merged.
+   */
+  public decisions(scope: ReportListScope, limit = Infinity): ReportDecisions {
+    const reads = this.reads({ ...scope, reads: { names: new Map() } }, {});
+    const pending = firstItems(reads.pendingDecisions(), limit);
+    const decided = firstItems(reads.decidedDecisions(), limit);
+    const completed = (decision: SessionDecisionRecord) => Date.parse(decision.sessionCompletedAt!);
+    const items = [...pending.items, ...decided.items].sort((left, right) => completed(right) - completed(left));
+    return { total: pending.total + decided.total, items: items.slice(0, limit) };
   }
 
   private queryOf(list: ReportListName, { range, projectId }: ReportListScope, filter: ReportListFilter): KeysetQuery {

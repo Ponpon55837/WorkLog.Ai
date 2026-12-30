@@ -49,6 +49,7 @@ import {
   type MemberRow,
   readAsStored,
 } from "./outstanding-item-membership.js";
+import { itemTextFilter, type ItemTextFilter } from "./outstanding-item-text.js";
 import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
@@ -429,9 +430,10 @@ export class OutstandingItemService {
     private readonly dependencies: OutstandingItemDependencies,
   ) {}
 
-  /** The tracked project, status, closer and date filter that `list` and `walk` share. */
+  /** The tracked project, status, closer, date and text filter that `list` and `walk` share. */
   private resolveScope(input: Omit<ListOutstandingItemsInput, "page" | "pageSize">):
     | {
+        text: ItemTextFilter;
         where: string;
         itemWhere: string;
         /** `itemWhere` without the project: the conditions of one project's items once the project is bound. */
@@ -491,17 +493,20 @@ export class OutstandingItemService {
     const status = input.status ?? "pending";
     const closedBy = [...new Set(input.closedBy ?? [])];
     const completed = rangeClauses("s.completed_at", range);
+    const text = itemTextFilter(input.q);
     const statusWhere = `${sourceSessionId === undefined ? "" : "AND i.source_session_id = ?"} AND i.status = ?
-      ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""}`;
+      ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""} ${text.where}`;
     const itemWhere = `${projectId ? "AND i.project_id = ?" : ""} ${statusWhere}`;
     const sessionWhere = completed.clauses.map((clause) => `AND ${clause}`).join(" ");
     const statusParams = [
       ...(sourceSessionId === undefined ? [] : [sourceSessionId]),
       status,
       ...(closedBy.length ? [JSON.stringify(closedBy)] : []),
+      ...text.parameters,
     ];
     const itemParams = [...(projectId ? [projectId] : []), ...statusParams];
     return {
+      text,
       where: `${itemWhere} ${sessionWhere}`,
       itemWhere,
       statusWhere,
@@ -580,6 +585,7 @@ export class OutstandingItemService {
       items: rows.map(toOutstandingItem),
       pageInfo,
       ...(scope.range ? { timeZone: scope.range.timeZone } : {}),
+      ...scope.text.said,
     };
   }
 
@@ -607,11 +613,16 @@ export class OutstandingItemService {
       closedBy: [...new Set(input.closedBy ?? [])],
       range: rangeFilterValue(scope.range) ?? null,
       sourceSessionId: scope.sourceSessionId ?? null,
+      ...scope.text.bound,
     };
     const items = projection === "items";
     // A cursor call continues the list alone; the total belongs to the first page.
     const total = items && input.cursor === undefined ? this.countMatching(scope) : undefined;
-    const frame = { ...(scope.project ? { project: scope.project } : {}), ...(total === undefined ? {} : { total }) };
+    const frame = {
+      ...(scope.project ? { project: scope.project } : {}),
+      ...(total === undefined ? {} : { total }),
+      ...scope.text.said,
+    };
     const answer = items ? input.budget : undefined;
     const budget = answer && {
       capacity: answer.capacity - answer.frame(frame),
@@ -659,6 +670,7 @@ export class OutstandingItemService {
         itemIds: page.items.map((row) => row.id),
         completeness: page.completeness,
         ...timeZone,
+        ...scope.text.said,
       };
     return {
       outcome: "outstanding_items",

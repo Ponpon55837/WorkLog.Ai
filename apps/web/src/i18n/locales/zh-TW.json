@@ -1528,7 +1528,6 @@
     "removeVersionConfirm": "移除版本",
     "removeCurrentVersionMessage": "{title} 是目前版本。移除後，由它沒有取代的最新版本成為目前版本；若沒有其他版本，這段日期就沒有 AI 整理。此動作無法復原。",
     "timeZoneNotRecorded": "時區未記錄",
-    "reportDecisionsList": "報表決策清單",
     "reportEvidenceList": "報告來源證據清單",
     "reportExportFailed": "報告匯出失敗。",
     "reportPeriodDistributionList": "報告期間分布清單",

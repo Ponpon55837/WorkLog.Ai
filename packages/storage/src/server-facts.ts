@@ -71,6 +71,18 @@ function isServerFact(event: object): event is ServerFact {
 export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN json_valid(e.details_json)
   THEN json_type(e.details_json, '$.previous') IS NOT NULL ELSE 0 END)`;
 
+/** `source` in the details of the closing event the server writes into a Session it imports from a handoff file. */
+export const HANDOFF_IMPORT_SOURCE = "handoff-import";
+
+/**
+ * Whether the event `e` is a note the server wrote. Every fact names its `field`, so an `unverified` one that does is
+ * read as a fact here: this only leaves it out of what Agents said and trusts nothing it holds.
+ */
+export const SERVER_NOTE_SQL = `(e.origin IS 'server' OR CASE WHEN json_valid(e.details_json)
+  THEN (e.origin IS NOT NULL AND json_type(e.details_json, '$.field') IS NOT NULL)
+    OR json_extract(e.details_json, '$.source') IS '${HANDOFF_IMPORT_SOURCE}'
+  ELSE 0 END)`;
+
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
 const EVENT_COLUMNS = ["id", "session_id", "type", "summary", "details_json", "occurred_at", "origin"] as const;

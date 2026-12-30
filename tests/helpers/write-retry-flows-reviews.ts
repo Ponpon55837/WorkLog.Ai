@@ -1,5 +1,6 @@
 /* The rows of the write retry contract for judging what was proposed: candidates, Agent verdicts, cleanups, items. */
 import type { AgentReviewVerdict } from "../../packages/core/src/index.js";
+import { buildProjections } from "./build-projections.js";
 import {
   candidateOf,
   candidateRequest,
@@ -47,6 +48,8 @@ export function reviewed(world: World, verdict: Judged) {
 export function confirmedByReview(world: World) {
   const knowledgeId = recorded(world, "doubted");
   session(world, "doubter", 2, { contradictedKnowledgeIds: [knowledgeId] });
+  // A verdict on Knowledge waits for the first build of the index later work is read from.
+  buildProjections(world.store);
   const { requestId, sent } = reviewed(world, { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm" });
   const listed = expectOutcome(
     world.store.listAgentReviewedKnowledge({ projectRoot: world.root }),
@@ -128,6 +131,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
   },
   {
     name: "overturn a rule an Agent confirmed",
+    writesAfterCommit: true,
     prepare: (world) => {
       const { knowledgeId, requestId, revision } = confirmedByReview(world);
       const input = {

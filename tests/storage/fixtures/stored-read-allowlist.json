@@ -918,7 +918,7 @@
         "reason": "decision entries of Sessions not yet covered by a candidate"
       },
       "loadUncoveredBacklogSessions": {
-        "count": 4,
+        "count": 2,
         "reason": "decision entries of Sessions not yet covered by a candidate"
       }
     },
@@ -1023,6 +1023,10 @@
         "count": 2,
         "reason": "event details that keep server facts, and a bound list of events to insert"
       },
+      "SERVER_NOTE_SQL": {
+        "count": 3,
+        "reason": "event details that say the server wrote the note, guarded by json_valid"
+      },
       "insertServerFacts": {
         "count": 7,
         "reason": "event details that keep server facts, and a bound list of events to insert"
@@ -1063,9 +1067,9 @@
       }
     },
     "packages/storage/src/agent-verdicts.ts": {
-      "statusChanges": {
-        "count": 4,
-        "reason": "audit before and after values that say whether a verdict was taken over; guarded or server-written"
+      "snapshotValueSql": {
+        "count": 2,
+        "reason": "audit before and after values that say whether a verdict was taken over; guarded by json_valid"
       },
       "takenOver": {
         "count": 3,
@@ -1095,8 +1099,12 @@
       }
     },
     "packages/storage/src/cites-sessions.ts": {
+      "storedListSql": {
+        "count": 1,
+        "reason": "the one guarded form of a stored list: a text that is not JSON is an empty list"
+      },
       "citesSessionsSql": {
-        "count": 2,
+        "count": 1,
         "reason": "the one SQL predicate for records that cite Sessions, guarded by json_valid"
       }
     },

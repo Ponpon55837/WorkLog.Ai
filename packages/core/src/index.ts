@@ -429,6 +429,8 @@ export interface ListOutstandingItemsInput {
   to?: string;
   /** IANA zone of `from` and `to`; without it, the server's zone. */
   timeZone?: string;
+  /** Only the items whose text holds every word of it, by the rule of the other lists (`parseListSearchTerms`). */
+  q?: string;
 }
 
 export interface OutstandingItemListResult {
@@ -437,6 +439,8 @@ export interface OutstandingItemListResult {
   pageInfo: PageInfo;
   /** The zone of `from` and `to`, when the read had either. */
   timeZone?: string;
+  /** The words of `q` that were cut or not used. */
+  warnings?: string[];
 }
 
 export interface ContextOutstandingItem extends OutstandingItem {
@@ -462,11 +466,16 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
   limit?: number;
 };
 
+/** What frames a page of the items' walk; `warnings` names the words of `q` that were cut or not used, on every page. */
+export type OutstandingItemFrame = ListFrame & { warnings?: string[] };
+
 /**
  * The items' walk with each page cut by its answer's budget: `capacity` is B, `frame` gives F for what the page is framed
- * with (the scoped read's project, the first page's total) and `weigh` an item's size in the answer.
+ * with (the scoped read's project, the first page's total, the words not used) and `weigh` an item's size in the answer.
  */
-export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & { budget?: AnswerBudget<OutstandingItem> };
+export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & {
+  budget?: AnswerBudget<OutstandingItem, OutstandingItemFrame>;
+};
 
 /**
  * The items in walk order (arrival, oldest first): a walk that follows `completeness.nextCursor` lists every item that
@@ -478,13 +487,19 @@ export type OutstandingItemWalkResult =
       items: OutstandingItem[];
       completeness: Completeness;
       timeZone?: string;
-    } & ListFrame)
+    } & OutstandingItemFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
 /** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =
-  | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness; timeZone?: string }
+  | {
+      outcome: "outstanding_item_ids";
+      itemIds: string[];
+      completeness: Completeness;
+      timeZone?: string;
+      warnings?: string[];
+    }
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
@@ -962,7 +977,8 @@ export type LinkSessionsResult =
       sessionId: string;
       /** The pair's link as stored now, seen from `sessionId`; absent when the pair has none. */
       relation?: SessionLinkDirection;
-      links: Page<SessionLinkRecord>;
+      /** The first page of the Session's links, with how many all its pages hold. */
+      links: Page<SessionLinkRecord> & { total: number };
     }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
@@ -1889,12 +1905,20 @@ export interface ReportInsight {
   sourceSessionIds: string[];
 }
 
-export interface ReportDecision {
+/** A closing or note an Agent wrote with its work; what the server noted of itself is none. */
+export interface ReportNote {
   sessionId: string;
   sessionTitle: string;
   projectName?: string;
   summary: string;
   occurredAt: string;
+}
+
+/** The decisions of the period's finished work, the ones that wait for the user too, newest work first. */
+export interface ReportDecisions {
+  /** How many the period has; more than `items` when a report lists only the first of them. */
+  total: number;
+  items: SessionDecisionRecord[];
 }
 
 export const REPORT_EVIDENCE_KINDS = ["handoff", "verification", "changed-files", "event", "attached"] as const;
@@ -1976,7 +2000,9 @@ export interface WorkReport {
   comparison: ReportComparison;
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
   risks: ReportInsight[];
-  decisions: ReportDecision[];
+  decisions: ReportDecisions;
+  /** The newest eight of the period. */
+  notes: ReportNote[];
   agentAutonomousDecisions: {
     total: number;
     pending: number;
@@ -2030,7 +2056,7 @@ export interface ReportPageRisk extends Omit<ReportInsight, "sourceSessionIds"> 
  */
 export type ReportPage = Omit<
   WorkReport,
-  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning"
+  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning" | "decisions"
 > & {
   spanning: Omit<ReportSpanningSessions, "total">;
   projects: Array<Omit<ReportProjectSummary, "sourceSessionIds">>;
@@ -2696,6 +2722,8 @@ export interface FinalizedSessionResult {
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
   timestampWarnings?: string[];
+  /** The code of each sentence of `timestampWarnings`, in its order. */
+  timestampWarningCodes?: FinalizeTimeWarningCode[];
   knowledgePagesAcknowledged?: string[];
   knowledgePageMaintenanceHint?: string;
   resolvedOutstandingItemIds?: string[];
@@ -3210,6 +3238,8 @@ export type HandoffImportBatchResult = HandoffImportResult | SkippedResult;
 /** What a metadata update warns of in a time: the first two were not applied, a long segment is stored as sent. */
 export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_after_completed", "long_segment"] as const;
 export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
+/** What a finalize warns of in a time: only a start after the completion was not applied. */
+export type FinalizeTimeWarningCode = "completed_long_ago" | "started_after_completed" | "long_segment";
 
 /** Why a Knowledge id was not recorded as sent, or what recording it replaced; the code says which of the two lists holds it (`in_both_lists`: applied). */
 export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [

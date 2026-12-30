@@ -86,7 +86,8 @@ describe("the receipt of a finalize sent again", () => {
           { list: "appliedKnowledgeIds", code: "not_found", index: 0 },
         ],
       },
-      counts: { redacted: 1, timestampWarnings: 2, privateTagsUnclosed: 1 },
+      timestampWarnings: { items: [{ code: "completed_long_ago" }, { code: "long_segment" }] },
+      counts: { redacted: 1, privateTagsUnclosed: 1 },
     });
     expect(await finalize("whole", everyRefusal(item))).toEqual({ ...first, duplicate: true });
   });

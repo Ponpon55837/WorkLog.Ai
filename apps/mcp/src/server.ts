@@ -33,6 +33,7 @@ import {
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type OutstandingItem,
+  type OutstandingItemFrame,
   type ReportSynthesisRequest,
   type SessionDigest,
   type SessionListFrame,
@@ -1356,7 +1357,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_items", {
     title: "List outstanding work items",
     description:
-      "List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer's size (about 24,000 characters), so its item count varies; limit caps it lower. Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
+      'List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer\'s size (about 24,000 characters), so its item count varies; limit caps it lower. q keeps the items whose text holds every word ("a phrase" counts as one word). Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.',
     inputShape: mcpOutstandingItemListQuerySchema.shape,
     schema: mcpOutstandingItemListQuerySchema,
     annotations: READ_ONLY,
@@ -1364,12 +1365,12 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const projectAtTop = input.projectRoot !== undefined;
       const { status } = input;
-      const frame = ({ project, total }: ListFrame) =>
+      const frame = ({ project, total, warnings }: OutstandingItemFrame) =>
         listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, {
           ...(projectAtTop && project ? { project } : {}),
           ...(total === undefined ? {} : { total }),
         }) +
-        addedLength({ status }) +
+        addedLength({ status, warnings }) +
         // The dictionary's braces: each entry counts the separator before it, which the first one does not take.
         addedLength({ sessions: {} }) -
         1;
@@ -1380,7 +1381,7 @@ export function createWorkIntelligenceMcpServer(
         capacity: AGENT_ANSWER_CHARACTERS,
         frame,
         // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
-        rowFrame: ({ project }) => frame({ project, total: WIDEST_INTEGER }),
+        rowFrame: (framed) => frame({ ...framed, total: WIDEST_INTEGER }),
         row: ({ item, checkout }: { item: OutstandingItem; checkout: SessionSource }) => ({
           ...agentOutstandingItem(item),
           session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop, checkout) },
@@ -1416,7 +1417,7 @@ export function createWorkIntelligenceMcpServer(
         },
       });
       if (result.outcome !== "outstanding_items") return result;
-      const { outcome, project, items, completeness, total } = result;
+      const { outcome, project, items, completeness, total, warnings } = result;
       // The first item of each Session gives the page's entry, as `exact` counted it.
       const entries = new Map<string, ReturnType<typeof parts>["dictionary"]>();
       const shown = partsOf(items).map(({ stored, item, dictionary }) => {
@@ -1432,6 +1433,7 @@ export function createWorkIntelligenceMcpServer(
         items: shown,
         completeness,
         ...(total === undefined ? {} : { total }),
+        warnings,
       };
       return fitAnswer(answer, ["sessions", "items"]);
     },
@@ -1662,7 +1664,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_link_sessions", {
     title: "Link related work sessions",
     description:
-      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a relation you send replaces it, linked: false removes it. A relation the user set: do not change it unless the user asks. Omit relation to keep the pair's link as it is, in either direction; only a pair with no link then becomes related. The receipt gives the relation now stored, seen from sessionId (continued_by: relatedSessionId continues it), and counts the links (linksPartial: there are more); read them with work_get_session or the graph. Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
+      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a relation you send replaces it, linked: false removes it. A relation the user set: do not change it unless the user asks. Omit relation to keep the pair's link as it is, in either direction; only a pair with no link then becomes related. The receipt gives the relation now stored, seen from sessionId (continued_by: relatedSessionId continues it), and counts all its links; read them with work_get_session or the graph. Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
     inputShape: linkSessionsInputSchema.shape,
     schema: linkSessionsInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
@@ -1931,7 +1933,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report", {
     title: "Get a work report",
     description:
-      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions, trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor; projection.readWith holds, beside source and details, the arguments that ask details for this same report.",
+      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions (total of the period and its newest 20 as items, each with its source Session, origin and reviewStatus), notes (the newest 8 closings and notes Agents wrote; not decisions), trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor; projection.readWith holds, beside source and details, the arguments that ask details for this same report.",
     inputShape: mcpReportQueryObjectSchema.shape,
     schema: mcpReportQuerySchema,
     validationNotes: [

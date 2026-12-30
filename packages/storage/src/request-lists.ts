@@ -6,6 +6,7 @@ import {
   type AnswerBudget,
 } from "@work-intelligence/core";
 import { BACKFILL_REQUESTS_PAGE_LIMIT, SYNTHESIS_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
+import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import {
@@ -78,7 +79,7 @@ const REQUEST_LISTS = {
       r.source_session_ids_json, r.walk_seq`,
     counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
       r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
-      json_array_length(r.source_session_ids_json) AS source_session_count, r.walk_seq`,
+      json_array_length(${storedListSql("r.source_session_ids_json")}) AS source_session_count, r.walk_seq`,
     statuses: REPORT_SYNTHESIS_STATUSES,
     list: "idx_report_synthesis_requests_list",
     key: "sqlite_autoindex_report_synthesis_requests_1",
@@ -89,7 +90,7 @@ const REQUEST_LISTS = {
     columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
       r.completed_at, r.failure_reason, r.source_session_ids_json, r.walk_seq`,
     counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
-      r.completed_at, r.failure_reason, json_array_length(r.source_session_ids_json) AS source_session_count,
+      r.completed_at, r.failure_reason, json_array_length(${storedListSql("r.source_session_ids_json")}) AS source_session_count,
       r.walk_seq`,
     statuses: METADATA_BACKFILL_REQUEST_STATUSES,
     list: "idx_metadata_backfill_requests_scope",

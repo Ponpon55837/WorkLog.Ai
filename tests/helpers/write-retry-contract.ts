@@ -169,7 +169,7 @@ export function describeWriteRetries(flows: readonly Flow[]): void {
         });
         expect(contentOf(store), at).toEqual(contentOf(await succeeded()));
       } else {
-        expect(flow.cleansUpAfterCommit, at).toBe(true);
+        expect(flow.writesAfterCommit, at).toBe(true);
         expect(watched.steps.slice(0, step - 1), at).toContain("COMMIT");
         expect(reply, at).toMatchObject({ answer: base.calls.stored });
         // A cut-off cleanup leaves the file rewrite it owes on record; finishing the deletion pays it.
