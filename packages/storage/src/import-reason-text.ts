@@ -19,8 +19,7 @@ export const IMPORT_REASON_ZH = {
   newerContent: "匯入資料較新；選擇「較新者優先」即可更新本機資料。",
   masked: "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。",
   fork: "匯入後會有多條規則取代這一筆，它們都保留有效，請到待處理清單決定。",
-  opposed:
-    "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。 The two computers decided opposite things about this group of rules, so it was not imported. Archive or restore one of them on either computer, then import again.",
+  opposed: "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。",
   projectNotInFile: "所屬專案不在匯入檔中。",
   sessionNotInFile: "所屬 Session 不在匯入檔中。",
   correctionNotTaken: "歷程說已更正，這台的證據仍是作廢。",

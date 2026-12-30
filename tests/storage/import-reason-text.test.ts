@@ -27,6 +27,8 @@ describe("why an import leaves a row out, in each language", () => {
     for (const name of names) {
       expect(inEnglish(IMPORT_REASON_ZH[name]), name).toBe(IMPORT_REASON_EN[name]);
       expect(IMPORT_REASON_EN[name]).not.toMatch(CHINESE);
+      // A name such as "Agent" or "supersedes" stays in a Chinese sentence; an English sentence beside it does not.
+      expect(IMPORT_REASON_ZH[name]).not.toMatch(/[a-z]+ [a-z]+ [a-z]+/i);
     }
     expect(new Set(Object.values(IMPORT_REASON_EN)).size).toBe(names.length);
   });
