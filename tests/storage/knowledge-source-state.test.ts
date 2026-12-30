@@ -81,6 +81,15 @@ describe("a rule whose source Session is voided", () => {
     expect([told(m, rule), m.waiting()]).toEqual([MARKED, 0]);
   });
 
+  it("waits again once the confirmation that supported it is taken back", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    m.confirm(rule);
+    const seen = [told(m, rule), m.waiting()];
+    m.takeBack(rule);
+    expect([...seen, told(m, rule), m.waiting()]).toEqual([MARKED, 0, UNSUPPORTED, 1]);
+  });
+
   it("names in its history only what the row holds when a use ends the wait", () => {
     const { m, source, rule } = world();
     m.setVoided(source, true);

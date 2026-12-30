@@ -452,14 +452,7 @@ describe("two rules at a time", () => {
       moved(() => m.setVoided(session, true)),
       moved(() => m.setVoided(session, false)),
       moved(() => m.confirm(rule)),
-      moved(() => {
-        tick();
-        const confirmedAt = m.current(rule).lastConfirmedAt!;
-        const { knowledgeService } = m.store as unknown as {
-          knowledgeService: { withdrawConfirmation(projectId: string, knowledgeId: string, since: string): unknown };
-        };
-        knowledgeService.withdrawConfirmation(m.projectId, rule, confirmedAt);
-      }),
+      moved(() => m.takeBack(rule)),
     ]).toEqual(Array.from({ length: 5 }, () => [true, true]));
   });
 
