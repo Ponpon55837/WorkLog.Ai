@@ -427,6 +427,8 @@ export interface ListOutstandingItemsInput {
   to?: string;
   /** IANA zone of `from` and `to`; without it, the server's zone. */
   timeZone?: string;
+  /** Only the items whose text holds every word of it, by the rule of the other lists (`parseListSearchTerms`). */
+  q?: string;
 }
 
 export interface OutstandingItemListResult {
@@ -435,6 +437,8 @@ export interface OutstandingItemListResult {
   pageInfo: PageInfo;
   /** The zone of `from` and `to`, when the read had either. */
   timeZone?: string;
+  /** The words of `q` that were cut or not used. */
+  warnings?: string[];
 }
 
 export interface ContextOutstandingItem extends OutstandingItem {
@@ -460,11 +464,16 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
   limit?: number;
 };
 
+/** What frames a page of the items' walk; `warnings` names the words of `q` that were cut or not used, on every page. */
+export type OutstandingItemFrame = ListFrame & { warnings?: string[] };
+
 /**
  * The items' walk with each page cut by its answer's budget: `capacity` is B, `frame` gives F for what the page is framed
- * with (the scoped read's project, the first page's total) and `weigh` an item's size in the answer.
+ * with (the scoped read's project, the first page's total, the words not used) and `weigh` an item's size in the answer.
  */
-export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & { budget?: AnswerBudget<OutstandingItem> };
+export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & {
+  budget?: AnswerBudget<OutstandingItem, OutstandingItemFrame>;
+};
 
 /**
  * The items in walk order (arrival, oldest first): a walk that follows `completeness.nextCursor` lists every item that
@@ -476,13 +485,19 @@ export type OutstandingItemWalkResult =
       items: OutstandingItem[];
       completeness: Completeness;
       timeZone?: string;
-    } & ListFrame)
+    } & OutstandingItemFrame)
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
 /** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =
-  | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness; timeZone?: string }
+  | {
+      outcome: "outstanding_item_ids";
+      itemIds: string[];
+      completeness: Completeness;
+      timeZone?: string;
+      warnings?: string[];
+    }
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 

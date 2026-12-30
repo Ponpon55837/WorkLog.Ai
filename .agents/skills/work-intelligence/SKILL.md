@@ -72,6 +72,7 @@ After the planning → execution → verification → closing-handoff workflow c
 ## Other requests
 
 - To find a specific Session, recall or list Sessions within the tracked project and read that one in full; do not guess a sessionId.
+- Before you start work and before you finalize it, look for outstanding items it is about: `work_list_outstanding_items` with `q` (topic, path or issue number).
 - Never create a replacement Session just to fix its text or metadata; read the repair guide first.
 - Mention an `outstandingCleanup` request once at closing; never process it unasked.
 - Record or update Knowledge only when the user asks or when the MCP workflow explicitly calls for it, and only with reusable, source-supported facts; read the knowledge guide first (also for `pendingRequests.knowledgeBacklog`).

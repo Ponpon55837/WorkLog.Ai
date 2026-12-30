@@ -15,6 +15,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- Outstanding items can be searched by words (#747): `q` on `work_list_outstanding_items`, `GET /api/outstanding-items` and `GET /api/outstanding-items/ids` keeps the items whose text holds every word, split as in the Sessions list. The total counts the matches, and a cursor belongs to its words. The web app has no search box for it yet.
+  未結項可以用文字搜尋（#747）：`work_list_outstanding_items`、`GET /api/outstanding-items`、`GET /api/outstanding-items/ids` 加上 `q`，只留下文字含有每個字詞的項目，拆詞方式與工作記錄清單相同。總數是符合的筆數，游標綁定字詞。網頁還沒有這個搜尋框。
 - The first page of `work_list_sessions`, `work_search_knowledge`, `work_list_outstanding_cleanup_requests`, `work_list_report_synthesis_requests`, `work_preview_metadata_backfill` and `work_list_metadata_backfill_requests` gives `total`, the exact number of items all pages hold (#659; MCP). A page read by cursor has none. For Knowledge it counts `items` only, not `relaxedMatches`.
   `work_list_sessions`、`work_search_knowledge`、`work_list_outstanding_cleanup_requests`、`work_list_report_synthesis_requests`、`work_preview_metadata_backfill`、`work_list_metadata_backfill_requests` 的第一頁會回 `total`，也就是全部頁面合計的確切筆數（#659；MCP）；用游標讀的頁沒有。Knowledge 只計 `items`，不計 `relaxedMatches`。
 - `pnpm check` and System status say when Node.js runs on a SQLite older than 3.54, where the order of search results slowly drifts as records are updated, and how to fix it (#673). Nothing is refused; only a Node.js linked to a system SQLite can show it. `GET /api/system/status` adds `sqlite.searchRankingDrifts` then.

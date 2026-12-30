@@ -370,10 +370,16 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 `sourceSessionId`（完整 id）只列某一筆 Session 的項目，依 `position` 排序；可以不帶 `projectRoot`，Session 所屬專案仍經過政策閘門。id 不存在，或 Session 不屬於 `projectRoot` 指定的專案時回 `{ outcome: "not_found", argument: "sourceSessionId" }`（短前綴另帶提示），不回空清單；未追蹤專案的 Session 回 `skipped`；已作廢的 Session 不列出項目。
 
+`q` 只留下文字含有每個字詞的項目，拆詞規則與 `work_list_sessions` 的 `q` 相同：不分英文大小寫、引號內算一個字詞、最多 8 個字詞；空白等於沒帶。沒用到或截短的字詞寫在 `warnings`。`total` 是符合的筆數，`cursor` 也綁定字詞。開工或收尾前先用關鍵字（主題、路徑或 issue 編號）找有沒有相關的未結項。
+
 這個操作不建立、刪除或更新項目；Web UI 負責狀態管理。只有經本次工作確認完成的 pending 項目，才可在 `work_finalize_session` 傳入其 id。
 
 ```json
 { "projectRoot": "C:\\work\\assistant", "status": "pending" }
+```
+
+```json
+{ "projectRoot": "C:\\work\\assistant", "q": "匯出 #123" }
 ```
 
 ```json
