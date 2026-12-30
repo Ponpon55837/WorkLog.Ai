@@ -5,12 +5,12 @@
  * `node judge.mjs --of=<case.group.json> --work=<directory>` writes `<name>.judged.json` beside this file; with
  * `--show`, it prints what the judge would read and asks nothing.
  */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import console from "node:console";
 import process from "node:process";
 import { URL } from "node:url";
+import { askJudge } from "./agent.mjs";
 import { harderCases } from "./cases.mjs";
 import { masker, namesIn } from "./mask.mjs";
 
@@ -123,27 +123,7 @@ function paper(round) {
   return parts.map(masker(parts, names)).join("\n\n");
 }
 
-function judge(round) {
-  const home = join(resolve(option("work")), `judge-${source}`, round.name);
-  mkdirSync(home, { recursive: true });
-  const run = spawnSync(
-    "claude",
-    ["-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "project", "--output-format", "json"],
-    {
-      cwd: home,
-      input: paper(round),
-      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "settings"), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
-      encoding: "utf8",
-      timeout: 10 * 60_000,
-    },
-  );
-  const said = JSON.parse(run.stdout).result;
-  try {
-    return JSON.parse(said.slice(said.indexOf("{"), said.lastIndexOf("}") + 1));
-  } catch {
-    return { unreadable: said };
-  }
-}
+const judge = (round) => askJudge(join(resolve(option("work")), `judge-${source}`, round.name), paper(round));
 
 if (process.argv.includes("--show"))
   console.log(

@@ -8,15 +8,15 @@
  * [--trial]` writes `<case>.<group>.json`, or `<case>.<group>.trial.json`, beside this file. With `--only`, the round is part of the name. `--plumbing` sends
  * "answer OK" instead of the prompts and writes to the work directory only.
  */
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import console from "node:console";
 import { createHash, randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { clearTimeout, setTimeout } from "node:timers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { converse, hide, homeEnvironment } from "./agent.mjs";
 import { harderCases } from "./cases.mjs";
 
 const option = (name) =>
@@ -29,7 +29,6 @@ const repository = resolve(fileURLToPath(new URL("../../../..", import.meta.url)
 const product = resolve(option("product") ?? repository);
 const group = option("group");
 const work = join(resolve(option("work")), [option("case"), group, option("only")].filter(Boolean).join("-"));
-const LIMIT = 15 * 60_000;
 
 const PROMPTS = {
   A:
@@ -297,17 +296,7 @@ async function prepare(name) {
   git(project, "config", "user.name", "demo");
   git(project, "config", "user.email", "demo@example.com");
   git(project, "config", "commit.gpgsign", "false");
-  const env = {
-    ...process.env,
-    HOME: user,
-    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-  };
-  // Settings of the machine that runs this: its account's plugins and skills belong to no group, and a prompt must
-  // not start before the group's tools are there.
-  for (const setting of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SYNC_PLUGINS", "CLAUDE_CODE_SYNC_SKILLS"])
-    delete env[setting];
-  env.MCP_CONNECTION_NONBLOCKING = "false";
+  const env = homeEnvironment(user);
   Object.assign(env, GROUPS[group].env?.({ home }));
   const installed = (await GROUPS[group].install?.({ home, user, project, env })) ?? [];
   git(project, "add", ".");
@@ -325,63 +314,17 @@ function forget({ home, user }) {
   cpSync(join(home, "installed"), user, { recursive: true, filter: own });
 }
 
-/** Without the machine's paths, the link of the running conversation and the model's name. */
-const shown = (text, home) =>
-  text
-    .replaceAll(home, "<demo>")
-    .replaceAll(product, "<product>")
-    .replaceAll(repository, "<checkout>")
-    .replaceAll(/https:\/\/claude\.ai\/code\/session_\w+/g, "<session>")
-    .replaceAll(/claude-(?:[a-z]+-)?\d[\w.-]*(?:\[1m\])?/g, "<model>")
-    .replaceAll(/(?:Claude )?(?:Opus|Sonnet|Haiku|Fable) \d[\d.]*/g, "<model>");
-
-async function converse({ home, project, env }, prompt, { id, resume }) {
-  const started = Date.now();
-  const child = spawn(
-    "claude",
-    [
-      ...["-p", flag("plumbing") ? "不要使用工具，只回答 OK。" : prompt, "--output-format", "stream-json", "--verbose"],
-      ...[resume ? "--resume" : "--session-id", id],
-      ...["--setting-sources", "user,project,local", "--allowedTools"],
-      [...GROUPS[group].tools, "Skill,Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(git:*),Bash(TZ=*)"].join(","),
-    ],
-    { cwd: project, env, stdio: ["ignore", "pipe", "inherit"] },
+const shown = (text, home) => hide(text, { demo: home, product, checkout: repository });
+const talk = (demo, prompt, options) =>
+  converse(
+    {
+      ...demo,
+      tools: [...GROUPS[group].tools, "Skill,Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(git:*),Bash(TZ=*)"],
+      shown: (text) => shown(text, demo.home),
+    },
+    flag("plumbing") ? "不要使用工具，只回答 OK。" : prompt,
+    options,
   );
-  const timer = setTimeout(() => child.kill("SIGTERM"), LIMIT);
-  let output = "";
-  child.stdout.on("data", (chunk) => (output += chunk));
-  const exit = await new Promise((done) => child.once("close", done));
-  clearTimeout(timer);
-  const events = output
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  const parts = events.flatMap((event) => (Array.isArray(event.message?.content) ? event.message.content : []));
-  const text = (content) =>
-    typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n");
-  const results = new Map(parts.filter((part) => part.type === "tool_result").map((part) => [part.tool_use_id, part]));
-  const result = events.findLast((event) => event.type === "result");
-  const init = events.find((event) => event.subtype === "init") ?? {};
-  return {
-    prompt,
-    exit,
-    seconds: Math.round((Date.now() - started) / 1000),
-    servers: init.mcp_servers?.map(({ name, status }) => `${name}: ${status}`),
-    plugins: init.plugins?.map(({ name }) => name),
-    skills: init.skills,
-    offered: init.tools?.filter((name) => name.startsWith("mcp__")),
-    calls: parts
-      .filter((part) => part.type === "tool_use")
-      .map((part) => ({
-        tool: part.name,
-        input: JSON.parse(shown(JSON.stringify(part.input), home)),
-        // The guide pages of the server are part of the product, not of the run.
-        ...(part.name === "ReadMcpResourceTool" ? {} : { result: shown(text(results.get(part.id)?.content), home) }),
-        ...(results.get(part.id)?.is_error ? { error: true } : {}),
-      })),
-    answer: shown(result?.result ?? "", home),
-  };
-}
 
 async function round(name, plan) {
   const demo = await prepare(name);
@@ -412,7 +355,7 @@ async function round(name, plan) {
     }
     const resume = conversation in ids;
     ids[conversation] ??= randomUUID();
-    steps[step] = { ...(does ? { does } : {}), ...(await converse(demo, prompt, { id: ids[conversation], resume })) };
+    steps[step] = { ...(does ? { does } : {}), ...(await talk(demo, prompt, { id: ids[conversation], resume })) };
     if (plan[index + 1]?.conversation !== conversation) forget(demo);
     await look(step);
     console.log(
