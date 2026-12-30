@@ -2666,11 +2666,10 @@ try {
     "getMcpRuntimeStatus (286 expired leases)": 100,
     "registerMcpProcess (286 expired leases)": 100,
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": 150,
-    // The operations of createBackup and of the two imports are gated by operationReferences; their limits here hold
-    // their health probes only.
+    // The operations of createBackup, the project data export and the two imports are gated by operationReferences; their
+    // limits here hold their health probes only.
     createBackup: 300,
     "exportTo (whole database)": 300,
-    // 1.1x the highest quiet local p90 (312-327 ms, measured to the response's last byte since 1.6.45).
     "exportProjectData (all projects)": 360,
     "previewProjectDataImport (all projects)": 1500,
     "importProjectData (all projects, already present)": 1500,
@@ -2678,14 +2677,16 @@ try {
   // An operation gated by its per-round ratio to reference work timed next to it in the same round, because
   // runner speed varies more than a fixed limit can absorb (docs/testing.md, the createBackup row). The ratio cannot see
   // the file grow: --work gates that.
-  // Each ratio is over all rounds of one statistic. An import takes the median: on a busy runner single rounds spread from
-  // 0.8 to 1.5 times it, so their p90 sits at the limit while the median stays put and still doubles when the work does.
-  // The import limit of 17 waits for the user's approval; limitsMs keeps holding their health probes.
-  const importReference = { reference: fixedWorkMs, statistic: "median", ratio: 17 };
+  // A ratio is read as one statistic of the rounds. Against fixed work it is the median (of 10 sorted ratios the 6th):
+  // on a busy runner single rounds spread far around it, so a p90 would sit at the limit. A limit holds where
+  // highest normal < limit < lowest known-slow. 3.2 and 17 wait for the user's approval; limitsMs keeps holding the
+  // health probes of these cases.
+  const overFixedWork = (ratio) => ({ reference: fixedWorkMs, statistic: "median", ratio });
   const operationReferences = {
     createBackup: { reference: rawBackupMs, statistic: "p90", ratio: 1.5 },
-    "previewProjectDataImport (all projects)": importReference,
-    "importProjectData (all projects, already present)": importReference,
+    "exportProjectData (all projects)": overFixedWork(3.2),
+    "previewProjectDataImport (all projects)": overFixedWork(17),
+    "importProjectData (all projects, already present)": overFixedWork(17),
   };
   // The heavy fixture the backup copies, as --work seeds it (its size is in docs/testing.md). A change that grows the file
   // (a redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
