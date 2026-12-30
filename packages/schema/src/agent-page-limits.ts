@@ -180,7 +180,7 @@ export const CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT = Math.floor(
  * stored width and no open item, with the project read once at the top.
  * @internal test-only: exported for the test that holds the MCP's decision form to it.
  */
-export const LIGHTEST_SESSION_DECISION: AgentSessionDecision = {
+export const LIGHTEST_SESSION_DECISION = {
   id: "",
   text: "",
   origin: shortestOf(SESSION_DECISION_ORIGINS) as AgentSessionDecision["origin"],
@@ -189,7 +189,7 @@ export const LIGHTEST_SESSION_DECISION: AgentSessionDecision = {
   sessionTitle: "",
   completedAt: INSTANT_LAYOUT,
   sessionOpenItemCount: 0,
-};
+} satisfies AgentSessionDecision;
 
 /** L of `work_list_decisions`: `floor((B - F) / w_min)`, F the smallest frame, w_min the lightest decision. */
 export const AGENT_DECISIONS_PAGE_LIMIT = Math.floor(
