@@ -349,7 +349,7 @@ import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
-import { storeDecisionsLeft } from "./decision-left.js";
+import { decisionsUnsaidEntry, storeDecisionsLeft } from "./decision-left.js";
 import { deletionsUnderKey } from "./deletion-record.js";
 import { keyQuestionAnswer, meaningOfKey, recordToWrite, sessionsUnderKey } from "./session-key.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
@@ -3462,6 +3462,7 @@ export class AgentStore {
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
         workSummaryFollowUp: getWorkSummaryFollowUp(session),
+        ...decisionsUnsaidEntry(this.db, sessionId),
       };
     });
     if (result.outcome === "finalized") {
@@ -4025,6 +4026,7 @@ export class AgentStore {
         : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
       ...changedFileChangesFollowUpEntry(existing),
       workSummaryFollowUp: getWorkSummaryFollowUp(existing),
+      ...decisionsUnsaidEntry(this.db, existing.id),
     };
   }
 

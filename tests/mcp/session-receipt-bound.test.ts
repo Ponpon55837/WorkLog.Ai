@@ -526,6 +526,7 @@ describe("work_update_session_work_summary", () => {
         items: RANK.map((index) => ({ index, category: index === 3 ? IMPORTED : "unverified_platform" })),
         message: IMPORTED,
       },
+      decisionsUnsaid: RANK,
     };
     const input = { workSummary: sections(() => IMPORTED) };
     const receipt = made("work_update_session_work_summary", toSessionWorkSummaryReceipt(input, result as any, AROUND));
@@ -535,6 +536,7 @@ describe("work_update_session_work_summary", () => {
       masked: { outcomes: RANK, scope: RANK, decisions: RANK, verification: RANK, nextSteps: RANK },
       outstandingItems: result.outstandingItems,
       nextStepsWarnings: { unverified_platform: RANK.filter((index) => index !== 3), other: [3] },
+      decisionsUnsaid: RANK,
       ...WIDEST_UPDATE_RECEIPT,
     });
     const started = toSessionWorkSummaryReceipt(input, { ...result, session: STARTED } as any, AROUND);

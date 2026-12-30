@@ -134,7 +134,7 @@ import {
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
-import { originAndLeft, storeDecisionsLeft } from "./decision-left.js";
+import { decisionsUnsaidEntry, originAndLeft, storeDecisionsLeft } from "./decision-left.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
@@ -1391,6 +1391,7 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+      ...decisionsUnsaidEntry(this.db, input.sessionId),
     };
   }
 
@@ -1515,6 +1516,7 @@ export class SessionRecordService {
             ...(outstandingSummary.reworded + outstandingSummary.created + outstandingSummary.closed > 0
               ? { outstandingItems: outstandingSummary }
               : {}),
+            ...decisionsUnsaidEntry(this.db, input.sessionId),
           };
         }),
       ),

@@ -2869,6 +2869,8 @@ export interface FinalizedSessionResult {
   changedFileChangesSource?: { serverObservedGit: number };
   baselineChangedFiles?: { excluded: number; reattributed: number };
   workSummaryFollowUp?: WorkSummaryFollowUp;
+  /** 0-based places of the user's decisions that no write said what is left of, or not all of it. */
+  decisionsUnsaid?: number[];
   referenceWarnings?: FinalizeReferenceReason[];
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
@@ -3618,6 +3620,8 @@ export interface UpdatedSessionWorkSummaryResult {
   redactions?: RedactionSummary;
   privateTagWarnings?: PrivateTagWarnings;
   outstandingItems?: OutstandingItemSyncSummary;
+  /** 0-based places of the user's decisions that no write said what is left of, or not all of it. */
+  decisionsUnsaid?: number[];
   nextStepsWarnings?: NextStepsWarnings;
 }
 

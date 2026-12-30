@@ -86,6 +86,7 @@ const NEXT_ACTIONS = {
   change_status_missing:
     'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
   summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace } with all five sections",
+  decisions_unsaid: "work_update_session_work_summary { sessionId, mode: patch, decisions with places, nextSteps }",
   verification_gaps_missing:
     "the text names unverified scope: resend verification whole with gaps via work_update_session_metadata",
   gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
@@ -571,6 +572,7 @@ function nextCodes(input: FinalizeReceiptRequest, result: FinalizedResult): Next
   if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
   if (result.changedFileChangesFollowUp) next.push("change_status_missing");
   if (result.workSummaryFollowUp) next.push("summary_sections_missing");
+  if (result.decisionsUnsaid) next.push("decisions_unsaid");
   if (result.verificationGapsHint) {
     next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");
   }

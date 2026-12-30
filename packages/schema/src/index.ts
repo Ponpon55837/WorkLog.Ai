@@ -445,7 +445,10 @@ const workSummaryDecisionInputSchema = z.union([
             .strict(),
         )
         .max(20)
-        .optional(),
+        .optional()
+        .describe(
+          "user_requested only, required there. Every place in the project the decision covers, not only those this work changed: search for them. nextStep: the index of the nextSteps entry for a place still to do; without it the place is done and verified. [] only for a rule about how to work, which covers no place.",
+        ),
       rule: z.literal(true).optional(),
     })
     .strict(),

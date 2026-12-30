@@ -37,6 +37,18 @@ export function leftSaid({ places, rule }: WorkSummaryDecisionInput): LeftSaid |
   return { steps: [...steps], ...(rule ? { rule } : {}) };
 }
 
+/** The places of a Session's user decisions with a part nobody spoke for, as they stand; nothing when there is none. */
+export function decisionsUnsaidEntry(db: DatabaseSync, sessionId: string): { decisionsUnsaid?: number[] } {
+  const rows = prepared(
+    db,
+    `SELECT d.position FROM ${throughIndex("idx_session_decisions_session_position", "d")}
+     WHERE d.session_id = ? AND d.retired_at IS NULL AND d.origin = 'user_requested'
+       AND (d.left_json IS NULL OR EXISTS (SELECT 1 FROM json_each(d.left_json, '$.items') part WHERE part.value IS NULL))
+     ORDER BY d.position`,
+  ).all(sessionId) as Array<{ position: number }>;
+  return rows.length > 0 ? { decisionsUnsaid: rows.map(({ position }) => position) } : {};
+}
+
 /** Who made a decision, with what is left of it where that was said: one nobody spoke for reads as it always did. */
 export function originAndLeft(origin: unknown, left: unknown): unknown {
   return left ? [origin, left] : origin;

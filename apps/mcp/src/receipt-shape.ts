@@ -71,6 +71,16 @@ export const groupsOf = (codes: readonly string[], element: Leaf | Shape, max: n
   codes,
 });
 
+/**
+ * An array of at most `max` elements, each at most `element` wide: 2 + max · (b(element) + 1) − 1.
+ */
+export const listOf = (element: Leaf, max: number): Leaf => ({ width: 1 + max * (element.width + 1) });
+
+/** A place in a list the request sent, from 0: every list answered by place holds at most 100. */
+export const POSITION: Leaf = { width: 2 };
+/** A section of the work summary holds at most this many items. */
+export const MAX_SECTION_ITEMS = 20;
+
 /** The one way a code from data enters an answer: itself when the leaf knows it, else the fixed unknown code. */
 export function codeOf(leaf: Leaf, value: string): string {
   return leaf.codes === undefined || leaf.codes.includes(value) ? value : UNKNOWN_CODE;
@@ -128,7 +138,7 @@ export class Receipt<S extends Shape> {
    */
   put(
     path: PathOf<S>,
-    value: string | number | boolean | readonly string[] | Groups<string | number> | undefined,
+    value: string | number | boolean | readonly (string | number)[] | Groups<string | number> | undefined,
   ): void {
     if (value === undefined) return;
     const keys = path.split(".");

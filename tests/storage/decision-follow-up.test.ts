@@ -118,6 +118,59 @@ describe("what a save says is left", () => {
     expect(stateOf()).toBe("rule");
   });
 
+  it("answers with the places of the user's decisions that have a part nobody spoke for, until it is said", () => {
+    const { store, owner, patch } = world();
+    const request = {
+      projectRoot: owner.root,
+      idempotencyKey: "partly",
+      title: "Session partly",
+      summary: "Fictional work.",
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        verification: [],
+        nextSteps: [AGENT],
+        decisions: [
+          user(TOTALS),
+          { text: "Read the rows once.", origin: "agent_autonomous" as const },
+          user("Say how many are hidden.", FINISHED),
+          user("Name the filter in the title.", { places: [open(7)] }),
+        ],
+      },
+      changedFiles: [],
+      verification: { status: "passed" as const },
+    };
+    const finalize = () => {
+      const result = store.finalizeSession(request);
+      if (result.outcome !== "finalized") throw new Error(result.outcome);
+      return result;
+    };
+    const { session, decisionsUnsaid } = finalize();
+    expect(decisionsUnsaid).toEqual([0, 3]);
+    const update = (idempotencyKey: string, workSummary: object) => {
+      const result = store.updateSessionWorkSummary({
+        sessionId: session.id,
+        idempotencyKey,
+        mode: "patch",
+        workSummary,
+      } as never);
+      if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
+      return result;
+    };
+    const decisions = [
+      user(TOTALS, { places: [open(0)] }),
+      request.workSummary.decisions[1],
+      user("Say how many are hidden.", FINISHED),
+      user("Name the filter in the title.", FINISHED),
+    ];
+    expect(update("said", { decisions, nextSteps: [AGENT] })).not.toHaveProperty("decisionsUnsaid");
+    expect(finalize()).toMatchObject({ duplicate: true });
+    expect(finalize()).not.toHaveProperty("decisionsUnsaid");
+    // A next step more, and nobody says whose it is.
+    patch(session.id, { nextSteps: [AGENT, WEB] });
+    expect(finalize().decisionsUnsaid).toEqual([0, 2, 3]);
+  });
+
   it("holds one item for each of the decisions that leave it", () => {
     const { save, stateOf } = world();
     save([user(TOTALS, { places: [open(0)] }), user("Say how many are hidden.", { places: [open(0)] })], [AGENT]);

@@ -37,6 +37,8 @@ import {
   BOOL,
   COUNT,
   DISPLAY_TEXT,
+  MAX_SECTION_ITEMS,
+  POSITION,
   Receipt,
   TRUE,
   UNKNOWN_CODE,
@@ -44,6 +46,7 @@ import {
   displayText,
   groupBy,
   groupsOf,
+  listOf,
   oneOf,
   subsetOf,
   within,
@@ -103,9 +106,6 @@ function putUpdated(
 function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
-
-/** A place in a list the request sent, from 0; no such list of these operations holds more than 100. */
-const POSITION: Leaf = { width: 2 };
 
 /** `updateSessionMetadata` takes at most this many ids in each of its two Knowledge lists. */
 const MAX_KNOWLEDGE_IDS = 30;
@@ -307,8 +307,6 @@ const SECTIONS = everyCode<WorkSummarySectionName>({
   verification: true,
   nextSteps: true,
 });
-/** A section holds at most this many items. */
-const MAX_SECTION_ITEMS = 20;
 const MASKED_ITEMS = groupsOf(SECTIONS, POSITION, SECTIONS.length * MAX_SECTION_ITEMS);
 const NEXT_STEPS_WARNINGS = groupsOf([...NEXT_STEP_CATEGORIES, UNKNOWN_CODE], POSITION, MAX_SECTION_ITEMS);
 
@@ -319,6 +317,7 @@ const WORK_SUMMARY_SHAPES = {
     masked: MASKED_ITEMS,
     outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, closed: COUNT },
     nextStepsWarnings: NEXT_STEPS_WARNINGS,
+    decisionsUnsaid: listOf(POSITION, MAX_SECTION_ITEMS),
     ...UPDATED,
   },
   work_summary_update_idempotency_conflict: conflictShape("work_summary_update_idempotency_conflict"),
@@ -355,6 +354,7 @@ export function toSessionWorkSummaryReceipt(
   }
   const flagged = (result.nextStepsWarnings?.items ?? []).map((item) => [item.category, count(item.index)] as const);
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));
+  receipt.put("decisionsUnsaid", result.decisionsUnsaid);
   putUpdated(receipt, result);
   putServer(receipt, around.server);
   return receipt.value;
