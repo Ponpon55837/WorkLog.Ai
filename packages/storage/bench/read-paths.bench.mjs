@@ -2477,7 +2477,7 @@ try {
       for (const row of fixedRows) insert.run(row.id, JSON.stringify(row));
       const hash = createHash("sha256");
       for (const { body } of memory.prepare("SELECT body FROM t ORDER BY id").iterate())
-        hash.update(JSON.stringify(JSON.parse(body)));
+        hash.update(JSON.stringify(JSON.parse(String(body))));
       hash.digest("hex");
     } finally {
       memory.close();
