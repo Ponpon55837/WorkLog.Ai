@@ -1,5 +1,6 @@
-// boundary-plants.mjs <moved and built tree>: what the boundary check says of one planted change at a time, on a small
+// boundary-plants.mjs <moved and built tree> [--checker=<module>]: what the boundary check says of one planted change at a time, on a small
 // source tree of its own. `bad` rows are violations the check has to report, `good` rows are legal and must stay quiet.
+// A checker module takes the place of the tree's scan.mjs and exports the same `openSchema` and `scan`.
 // Exit 1 when a row is answered wrongly.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const tree = resolve(process.argv[2]);
-const { openSchema, scan } = await import(pathToFileURL(join(tree, "scripts/storage-boundaries/scan.mjs")).href);
+const checker = process.argv[3]?.split("--checker=")[1] ?? join(tree, "scripts/storage-boundaries/scan.mjs");
+const { openSchema, scan } = await import(pathToFileURL(resolve(checker)).href);
 
 const READER = "knowledge/reader.ts";
 const BASE = {
@@ -76,6 +78,16 @@ const PLANTS = {
     ),
   ],
   "SQL, star": ["bad", sql('export const X = "SELECT * FROM sessions";')],
+  "SQL, inside a WITH": [
+    "bad",
+    sql('export const X = "WITH recent AS (SELECT summary FROM sessions) SELECT * FROM recent";'),
+  ],
+  "SQL, in a WITH that has a hole": [
+    "bad",
+    sql(
+      "export const x = (n: number) => `WITH recent AS (SELECT summary FROM sessions LIMIT ${n}) SELECT * FROM recent`;",
+    ),
+  ],
   "SQL, write": ["bad", sql('export const X = "UPDATE sessions SET summary = ? WHERE id = ?";')],
   "SQL, lower case": ["bad", sql('export const X = "select summary from sessions";')],
   "SQL, after a '--' in a string": ["bad", sql(`export const X = "SELECT '--', summary FROM sessions";`)],
