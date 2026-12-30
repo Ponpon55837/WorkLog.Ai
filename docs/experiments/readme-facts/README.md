@@ -7,6 +7,7 @@
 | [draft.zh-TW.md](draft.zh-TW.md)、[draft.en.md](draft.en.md) | README 初稿，兩份內容相同 |
 | [claims.md](claims.md) | 初稿每一句事實的依據與日期 |
 | [peers.md](peers.md) | 同類專案的事實對照 |
+| [peers-inventory.md](peers-inventory.md) | 找到的同類專案全部名單、選法與入選理由 |
 | [answers.mjs](answers.mjs)、[answers.json](answers.json) | 同一份資料問兩版同樣的問題，與兩邊的實際回答 |
 | [compare.mjs](compare.mjs)、[report.mjs](report.mjs)、`results-*.json` | 性能量測與結果 |
 
