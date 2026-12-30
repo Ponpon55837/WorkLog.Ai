@@ -44,7 +44,10 @@ const LEFT: Record<string, { count: number; seenBy: string }> = {
   "apps/server/src/routes/usage.ts": { count: 7, seenBy: CODE },
   "apps/web/src/components/domain/SynthesisBlock.vue": { count: 1, seenBy: "nobody: compared with a stored summary" },
   "apps/web/src/i18n/index.ts": { count: 1, seenBy: "everyone: a language is listed under its own name" },
-  "packages/core/src/index.ts": { count: 7, seenBy: `${STORED} (the default Knowledge pages, and 資料不足)` },
+  "packages/core/src/index.ts": {
+    count: 8,
+    seenBy: `${STORED} (the default Knowledge pages, an earlier question of one, and 資料不足)`,
+  },
   "packages/desktop-core/src/shell/i18n.ts": { count: 1, seenBy: GUIDE },
   "packages/desktop-core/src/shell/setup-i18n.ts": { count: 1, seenBy: GUIDE },
   "packages/schema/src/index.ts": { count: 6, seenBy: "an Agent, in the summary contract and in an MCP answer" },

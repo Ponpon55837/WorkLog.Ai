@@ -93,21 +93,21 @@ describe("an Agent's report answers", () => {
     ],
     [
       200,
-      "cbfbd5abf2858995652b0362723f8b146352254d6b1f3132dad3aa1bd4941f24",
-      "472fabf1fda50f8ec628dce4cafefaf334d5e3a3b21502fdd70ebb57307169ac",
-      "d3c9d82aceb0535d65c823344ea1609ad903871a0ac435ee6c0ce19f2122784e",
+      "5dacd93d900d26bdd4fe2f16f4c74447fdf70459b0341aca71393151fdd3d2e2",
+      "e413bee7d6df4c4466c52d181d85e0dc12a3fe8bb0747ad1e910c556647ff102",
+      "43f85fa5cfd5ec2a94c3dc01e76f2ce747b4975ad52380da0f36b6f5bead4479",
     ],
     [
       201,
-      "2c8bbe4b0fa702dfea384a4d70178ca02c9e0482c66c740ded00aa1ed33afc1f",
-      "f391212ba3472391eb9c429be35c69ea52ef11091512a806edead33b4ddd6cdc",
-      "345f9d2e3c1ec9686035ef755f907b679f62152d16b3bd498be38889c2e71ccf",
+      "609fc7facdc3842b69d082ab5292e339db27e45cc88bc670eb82c9484010e0c4",
+      "8de14980b0abfa45359d405bc0a4712ba8faa00fad4e406e2681654499c6f698",
+      "2fe2db09b0ba26e273a647332906cf548843ecce4a5005306650fc17a32b62b6",
     ],
     [
       450,
-      "dc581066b79f1e1046d891b7e1e64d9668f109df8d7fa5fe4e8d1858caaaef30",
-      "facf20ccd202c39f8fe63f630f68156941b8dedef86de5555b42bd3bb9877ac0",
-      "b113afac9854078d702b408d498e1bda314773c6ea6aa73c2447db49125e9fd1",
+      "94275575531abd5a919ace9a4c866a291dec8aafa49e3fd8aefca71a9aca17ea",
+      "442c2797b2c668424c9012332ee30a70a9e3f88c187bfb20162788a3104f9221",
+      "84ec564c6f9d30f2fd8d7b6ec56b5449a635dacd869e5f542062ce2c771f877e",
     ],
   ])("are the bytes recorded for %i Sessions", (total, paged, full, context) => {
     const f = fixture();
