@@ -103,7 +103,6 @@ import {
   uncomparedColumns,
   verdictOf,
   joinedAlike,
-  isSameRow,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
 import {
@@ -2560,18 +2559,6 @@ class ImportPlanner {
     } else this.planStored(entry, current);
   }
 
-  /**
-   * Whether the file has the row exactly as it is stored and nothing that goes with it can tell the two apart: a
-   * Session's drawings and the makers of its decisions can differ under equal columns, and a page is judged by its
-   * versions and open requests.
-   */
-  private isAsStored({ table, row, stored }: FileEntry, current: ProjectDataRow): boolean {
-    if (table === "knowledge_pages" || this.differences.has(differenceKey(table, String(current.id)))) return false;
-    const full = hydrateRow(row);
-    if (!isSameRow(table, current, full) || (stored !== current && !isSameRow(table, stored!, full))) return false;
-    return table !== "sessions" || this.drawings.alike(String(row.id));
-  }
-
   private planStored(entry: FileEntry, current: ProjectDataRow): void {
     const { table, row, stored, moved, writeOnce, plan } = entry;
     const id = String(row.id);
@@ -2585,11 +2572,6 @@ class ImportPlanner {
     // Two copies of one write can record different leaving times: the local one then changes with nothing taken.
     const restamped = typeof read.retired_at === "string" && typeof stored?.retired_at === "string";
     const changed = moved || overruled === true || (restamped && stored.retired_at !== read.retired_at);
-    // Merging a row with itself leaves it, so nothing below needs to be read, compared or counted.
-    if (!changed && overruled === undefined && !sides.has(key) && this.isAsStored(entry, current)) {
-      plan(table, read, "skip");
-      return;
-    }
     planExistingRow(db, table, read, row, {
       strategy: this.strategy,
       addPlan: (rowTable, plannedRow, disposition, reason, category) => {

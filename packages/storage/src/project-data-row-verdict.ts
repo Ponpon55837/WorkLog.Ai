@@ -5,10 +5,8 @@ import {
   type ProjectDataImportConflictCategory,
   type ProjectDataImportStrategy,
   type ProjectDataRow,
-  type ProjectDataTable,
   type VersionedTable,
 } from "@work-intelligence/core";
-import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
 
 /** What an import does with a row that both sides hold with another content. */
@@ -31,11 +29,6 @@ const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = n
 export function staysReadable(entry: { disposition: string; category?: ProjectDataImportConflictCategory }): boolean {
   if (entry.disposition === "undecided") return true;
   return entry.category !== undefined && NON_BLOCKING_CONFLICTS.has(entry.category);
-}
-
-/** Whether two copies hold the same value in every column a file carries. */
-export function isSameRow(table: ProjectDataTable, local: ProjectDataRow, file: ProjectDataRow): boolean {
-  return projectDataExportTableColumns[table].every((column) => (local[column] ?? null) === (file[column] ?? null));
 }
 
 /** What a write counts (`versionChangedSql`) and what never changes: a difference elsewhere is nobody's edit. */
