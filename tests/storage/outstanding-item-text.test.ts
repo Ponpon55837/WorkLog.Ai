@@ -5,8 +5,8 @@ import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 
 type Walked = Extract<OutstandingItemWalkResult, { outcome: "outstanding_items" }>;
 
-/** One project whose items, in arrival order, are `texts`, one source Session to every two of them. */
-function world(texts: readonly string[]) {
+/** One project whose items, in arrival order, are `texts`, of its two Sessions in turn, which have `titles`. */
+function world(texts: readonly string[], titles: readonly [string, string] = ["First", "Second"]) {
   const f = fixture();
   const owner = f.project("orchard");
   const sessions = [1, 2].map((day) =>
@@ -16,6 +16,7 @@ function world(texts: readonly string[]) {
       nextSteps: day === 1 ? ["template"] : [],
     }),
   );
+  sessions.forEach((sessionId, index) => f.store.updateSessionTitle({ sessionId, title: titles[index]! }));
   const template = f.db.prepare("SELECT * FROM outstanding_items").get() as Record<string, unknown>;
   f.db.exec("DELETE FROM outstanding_items");
   const add = copyRows(f.db, "outstanding_items", template);
@@ -48,7 +49,7 @@ function world(texts: readonly string[]) {
     if (ids.outcome !== "outstanding_item_ids" || list.outcome !== "outstanding_items") throw new Error("refused");
     return { agent, total, web: ids.itemIds, list: list.items.map((item) => item.id), listTotal: list.pageInfo.total };
   };
-  return { ...f, owner, page, cursorOf, found };
+  return { ...f, owner, sessions, page, cursorOf, found };
 }
 
 const TEXTS = [
@@ -92,6 +93,46 @@ describe("outstanding items found by their words", () => {
       completeness: { state: "complete" },
     });
     expect(found("needle")).toMatchObject({ agent: ["item-02000"], total: 1, web: ["item-02000"], listTotal: 1 });
+  });
+
+  it.each([
+    ["the title alone", "匯出 PANEL", ["item-00000", "item-00002"]],
+    ["the title and the text, a word in each", "panel button", ["item-00000"]],
+    ["the text of one and the title of another", "label", ["item-00001", "item-00002", "item-00003"]],
+    ["no word across the two", '"panel rename"', []],
+    ["a word that neither has", "panel absent", []],
+  ])("by %s", (_name, q, ids) => {
+    const { found } = world(
+      ["Rename the button", "Check the index", "Move the label", "Draw the frame"],
+      ["匯出 panel", "Label printer"],
+    );
+    const { agent, total, web, list, listTotal } = found(q, 1);
+    expect({ agent, total, web, listTotal }).toEqual({
+      agent: ids,
+      total: ids.length,
+      web: ids,
+      listTotal: ids.length,
+    });
+    expect([...list].sort()).toEqual(ids);
+  });
+
+  it("leaves out the items of a voided Session whose title matches", () => {
+    const { store, sessions, found } = world(["one", "two"], ["Orchard panel", "Harbor panel"]);
+    store.setSessionVoid({ sessionId: sessions[0]!, voided: true, reason: "Recorded twice." });
+    expect(found("panel")).toMatchObject({ agent: ["item-00001"], total: 1, web: ["item-00001"], listTotal: 1 });
+  });
+
+  it("finds the one item of a Session by its title behind 2,000 of another", () => {
+    const { db, sessions, page, found } = world(
+      Array.from({ length: 2_001 }, () => "straw"),
+      ["Plain", "Needle case"],
+    );
+    db.prepare(
+      "UPDATE outstanding_items SET source_session_id = ?, position = position + 5000 WHERE id < 'item-02000'",
+    ).run(sessions[0]!);
+    db.prepare("UPDATE outstanding_items SET source_session_id = ? WHERE id = 'item-02000'").run(sessions[1]!);
+    expect(page({ q: "needle", limit: 5 })).toMatchObject({ items: [{ id: "item-02000" }], total: 1 });
+    expect(found("needle straw")).toMatchObject({ agent: ["item-02000"], total: 1, web: ["item-02000"], listTotal: 1 });
   });
 
   it("counts the matches of every page on the first page alone", () => {

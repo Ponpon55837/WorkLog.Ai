@@ -427,7 +427,7 @@ export interface ListOutstandingItemsInput {
   to?: string;
   /** IANA zone of `from` and `to`; without it, the server's zone. */
   timeZone?: string;
-  /** Only the items whose text holds every word of it, by the rule of the other lists (`parseListSearchTerms`). */
+  /** Only the items with every word of it in the text or the source Session's title, by `parseListSearchTerms`. */
   q?: string;
 }
 
