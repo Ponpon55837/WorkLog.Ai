@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { textIn } from "./helpers/i18n.js";
+import { textIn, type MessageKey } from "./helpers/i18n.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -10,7 +10,9 @@ test.afterAll(() => {
 });
 
 /** A tracked project with one finished Session. */
-async function citedSession(request: APIRequestContext): Promise<{ projectId: string; sessionId: string }> {
+async function citedSession(
+  request: APIRequestContext,
+): Promise<{ projectId: string; projectRoot: string; sessionId: string }> {
   const root = mkdtempSync(join(tmpdir(), "wi-e2e-void-impact-"));
   roots.push(root);
   const project = (await (
@@ -30,7 +32,7 @@ async function citedSession(request: APIRequestContext): Promise<{ projectId: st
       },
     })
   ).json()) as { session: { id: string } };
-  return { projectId: project.id, sessionId: session.id };
+  return { projectId: project.id, projectRoot: root, sessionId: session.id };
 }
 
 /** A report of the week of 2026-09-10 that cites the Session, in the group of the given time zone. */
@@ -171,4 +173,45 @@ test("a report link opens that report or says why it cannot @cross-browser", asy
     // Put it back for the next round.
     removed.id = await write(removed.title, removed.timeZone);
   }
+});
+
+test("a rule waits once the Session it came from is voided, and both questions name it first", async ({
+  page,
+  request,
+}) => {
+  const tt = (key: MessageKey, params?: Record<string, string | number>) => textIn("zh-TW", key, params);
+  const { projectId, projectRoot, sessionId } = await citedSession(request);
+  const saved = await request.post("/api/knowledge", {
+    data: {
+      projectRoot,
+      sessionId,
+      idempotencyKey: "sourced",
+      kind: "pattern",
+      title: "Fictional sourced rule",
+      body: "Fictional body.",
+    },
+  });
+  expect(saved.ok()).toBeTruthy();
+
+  const impact = await openImpactList(page, sessionId);
+  await expect(impact).toContainText(tt("session.voidImpactKnowledge", { count: 1 }));
+  await expect(impact.getByRole("link", { name: "Fictional sourced rule" })).toBeVisible();
+  const voided = await request.patch(`/api/sessions/${sessionId}/void`, {
+    data: { reason: "Fictional reason" },
+  });
+  expect(voided.ok()).toBeTruthy();
+
+  await page.goto(`/dashboard?attentionProject=${projectId}&attentionKind=knowledge`);
+  const waiting = page.getByTestId("attention-box").locator("[data-row]").filter({ hasText: "Fictional sourced rule" });
+  await expect(waiting).toContainText(tt("attention.reasons.knowledgeSourceVoided"));
+  await waiting.getByRole("button").click();
+  await expect(page.getByTestId("attention-reader")).toContainText(
+    tt("attention.detail.staleSourceVoided", { when: tt("common.today") }),
+  );
+
+  await page.goto(`/sessions?session=${sessionId}`);
+  await page.getByRole("button", { name: tt("session.deletePermanently") }).click();
+  await expect(page.getByRole("dialog", { name: tt("session.deleteSessionPermanently") })).toContainText(
+    tt("session.deleteSessionKnowledge", { count: 1, titles: "Fictional sourced rule" }),
+  );
 });

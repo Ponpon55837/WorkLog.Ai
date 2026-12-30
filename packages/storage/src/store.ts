@@ -72,6 +72,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  SessionDeletionImpactResult,
   SessionVoidImpactResult,
   SessionVoidedFilter,
   VerificationUpdateSource,
@@ -428,7 +429,7 @@ import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService, SOURCED_SESSIONS, STORED_SESSIONS } from "./outstanding-cleanup-service.js";
-import { readSessionVoidImpact } from "./void-impact.js";
+import { readSessionDeletionImpact, readSessionVoidImpact } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
@@ -2394,6 +2395,10 @@ export class AgentStore {
       },
       sessionId,
     );
+  }
+
+  public getSessionDeletionImpact(sessionId: string): SessionDeletionImpactResult {
+    return readSessionDeletionImpact(this.db, sessionId);
   }
 
   public setEvidenceVoid(input: SetEvidenceVoidInput): SetEvidenceVoidResult {

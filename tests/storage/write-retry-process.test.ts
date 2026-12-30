@@ -83,7 +83,7 @@ describe.each(["record a rule", "save an editor's edits", "delete a Session"])(
           expect(factsOf(store), at).toEqual(untouched);
           expect(await base.calls.send(store), at).toMatchObject(base.calls.stored);
         } else {
-          if (base.flow.cleansUpAfterCommit) expect(finishDeletion(store.databaseHandle, PROJECTIONS), at).toBe(true);
+          if (base.flow.writesAfterCommit) expect(finishDeletion(store.databaseHandle, PROJECTIONS), at).toBe(true);
           expect(factsWithoutIdsAndTimes(store), at).toEqual(onceFacts);
           const again = base.calls.again;
           if ("refusedWith" in again)

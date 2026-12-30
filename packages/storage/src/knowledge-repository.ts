@@ -28,13 +28,19 @@ import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
+import { staleFlags } from "./stale-flags.js";
 import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { firstPageTotal, keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
-import { IN_DOUBT_SQL, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
+import {
+  KNOWLEDGE_DOUBT_SQL,
+  knowledgeDoubtOf,
+  type KnowledgeAnswerRow,
+  type KnowledgeDoubtRow,
+} from "./knowledge-feedback.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -69,7 +75,7 @@ type KnowledgeRepositoryRow = KnowledgeAnswerRow & {
   supersedes_id?: string | null;
 };
 
-type CompactKnowledgeRow = {
+type CompactKnowledgeRow = KnowledgeDoubtRow & {
   id: string;
   project_id: string;
   project_name: string | null;
@@ -78,7 +84,6 @@ type CompactKnowledgeRow = {
   title: string;
   updated_at: string;
   applies_to_count: number;
-  needs_review: number;
   supersedes_id: string | null;
 };
 
@@ -112,7 +117,7 @@ const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k
 const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
 const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at, k.supersedes_id,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
-  ${IN_DOUBT_SQL("k")} AS needs_review`;
+  ${KNOWLEDGE_DOUBT_SQL("k")}`;
 
 /**
  * The Knowledge a list reads, through its (project, status, updated_at, walk_seq) index: one tracked project's rows of
@@ -138,7 +143,7 @@ function toCompactKnowledgeItem(row: CompactKnowledgeRow): CompactKnowledgeItem 
     title: row.title,
     updatedAt: row.updated_at,
     ...(row.applies_to_count > 0 ? { appliesToCount: row.applies_to_count } : {}),
-    ...(row.needs_review ? { needsReview: true as const } : {}),
+    ...staleFlags(knowledgeDoubtOf(row)),
   };
 }
 

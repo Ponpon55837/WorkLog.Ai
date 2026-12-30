@@ -131,6 +131,8 @@ function focusedChanges(db, project) {
 /**
  * The active Knowledge of the tracked projects with what stands for and against it:
  *   change(k) = the newest focused Session after max(created(k), last(k)) that touches what k covers, its own left out
+ * With no contradiction, a record whose own Session is voided is in doubt since the void, unless a confirmation counts or
+ * it is marked a convention.
  */
 export function knowledgeStates(db, projectId) {
   const reports = reportsOf(db);
@@ -148,11 +150,15 @@ export function knowledgeStates(db, projectId) {
       };
       return db
         .prepare(
-          "SELECT id, session_id, created_at, applies_to_json FROM knowledge WHERE project_id = ? AND status = 'active'",
+          `SELECT k.id, k.session_id, k.created_at, k.applies_to_json, k.convention_confirmed_at AS marked, s.voided_at
+           FROM knowledge k LEFT JOIN sessions s ON s.id = k.session_id
+           WHERE k.project_id = ? AND k.status = 'active'`,
         )
         .all(project.id)
-        .map(({ id, session_id: source, created_at: created, applies_to_json: entries }) => {
-          const { last, doubt } = reports.get(id) ?? {};
+        .map(({ id, session_id: source, created_at: created, applies_to_json: entries, marked, voided_at: voided }) => {
+          const { last, doubt: contradicted } = reports.get(id) ?? {};
+          const unsupported = voided && !last && !marked && { session_id: source, at: voided, source: true };
+          const doubt = contradicted ?? (unsupported || undefined);
           const since = last && last.at > created ? last.at : created;
           const change = newestFirst(
             listOf(entries)
@@ -172,7 +178,7 @@ export function knowledgeStates(db, projectId) {
 export function knowledgeMarks({ id, last, doubt, change }) {
   return [
     ...(last ? [`confirmed:${id}|${last.session_id ?? ""}|${last.at}`] : []),
-    ...(doubt ? [`contradicted:${id}|${doubt.session_id}|${doubt.at}`] : []),
+    ...(doubt ? [`${doubt.source ? "source_voided" : "contradicted"}:${id}|${doubt.session_id}|${doubt.at}`] : []),
     ...(change ? [`changed:${id}|${change.id}|${change.at}`] : []),
   ];
 }

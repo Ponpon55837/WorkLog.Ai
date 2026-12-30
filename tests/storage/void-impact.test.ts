@@ -97,6 +97,19 @@ function impact(sessionId = x): Impact {
   return result;
 }
 
+function rule(title: string, sessionId?: string): string {
+  const saved = store.recordKnowledge({
+    projectRoot,
+    idempotencyKey: `rule-${title}`,
+    kind: "gotcha",
+    title,
+    body: "Synthetic rule.",
+    sessionId,
+  });
+  if (saved.outcome !== "knowledge_recorded") throw new Error("Missing Knowledge");
+  return saved.knowledge.id;
+}
+
 const reportIds = (result: Impact) => result.reports.items.map((item) => item.id).sort();
 const totalChanges = () => store.databaseHandle.prepare("SELECT total_changes() AS n").get()!.n as number;
 
@@ -259,6 +272,29 @@ describe("the preview before a Session is voided", () => {
     expect(result.reports.items).toHaveLength(50);
     expect(result.reports.count).toBe(51);
     expect(result.reports.items.map((item) => item.title)).not.toContain("Range 0");
+  });
+
+  it("names the active Knowledge that came from the Session, as the question before a permanent deletion does", () => {
+    const [first, second, gone] = [rule("First", x), rule("Second", x), rule("Gone", x)];
+    rule("Of y", y);
+    rule("Written by a person");
+    store.updateKnowledge({ projectRoot, knowledgeId: gone, status: "archived" });
+    const { knowledge } = impact();
+    expect(knowledge.total).toBe(2);
+    expect(new Set(knowledge.items.map(({ id }) => id))).toEqual(new Set([first, second]));
+
+    store.setSessionVoid({ sessionId: x, voided: true, reason: "Wrong." });
+    const marked = store.searchKnowledge({ projectId, status: "active", pageSize: 50 });
+    const voided = marked.outcome === "knowledge" ? marked.items.filter((item) => item.sourceState === "voided") : [];
+    expect(new Set(voided.map(({ id }) => id))).toEqual(new Set([first, second]));
+    expect(store.getSessionDeletionImpact(x)).toEqual({ outcome: "session_deletion_impact", sessionId: x, knowledge });
+    expect(store.getSessionDeletionImpact("missing")).toEqual({ outcome: "not_found", sessionId: "missing" });
+  });
+
+  it("lists at most 50 Knowledge and counts them all", () => {
+    for (let index = 0; index < 51; index += 1) rule(`Rule ${index}`, x);
+    const { knowledge } = impact();
+    expect([knowledge.items.length, knowledge.total]).toEqual([50, 51]);
   });
 
   it("writes nothing, and a citation added after it does not stop the void", () => {

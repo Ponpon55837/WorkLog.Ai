@@ -47,7 +47,9 @@ import type {
   CreateAgentReviewRequestInput,
   CreateAgentReviewRequestResult,
   KnowledgeCandidateOverlap,
+  AgentReviewKnowledgeDoubt,
   KnowledgeRecord,
+  KnowledgeReview,
   KnowledgeStatus,
   AgentReviewFailure,
   OverturnAgentReviewInput,
@@ -496,6 +498,20 @@ function knowledgeFingerprint(row: KnowledgeRow, later: LaterSessions | undefine
     // In time order. 0 for none, as 1.7 stored it: an upgrade carries such a fingerprint.
     later ? later.changes.map(({ id, completedAt, paths }) => JSON.stringify([completedAt, id, paths])).sort() : 0,
   ]);
+}
+
+/** The review of a record with the title of the Session it names, under what that Session did to the record. */
+function reviewDoubt(
+  { reason, sessionId, at }: KnowledgeReview,
+  sessions: ReadonlyMap<string, SessionRow>,
+): AgentReviewKnowledgeDoubt {
+  const session = sessionId ? sessions.get(sessionId) : undefined;
+  const said = {
+    ...(sessionId ? { sessionId } : {}),
+    ...(session ? { sessionTitle: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text } : {}),
+    at,
+  };
+  return reason === "source_voided" ? { sourceVoided: said } : { contradicted: said };
 }
 
 /** Why the rows cannot tell what later work says of them; undefined when they can. */
@@ -1445,7 +1461,6 @@ export class AgentReviewService {
     sources: SessionSources,
   ): AgentReviewContextItem {
     const review = record.review;
-    const reviewSession = review?.sessionId ? sessions.get(review.sessionId) : undefined;
     const shown = sources
       .mark(later?.sessions ?? [], ({ id }) => id)
       .map((session) => ({ ...session, title: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text }));
@@ -1463,17 +1478,7 @@ export class AgentReviewService {
       ...(record.lastConfirmedAt ? { lastConfirmedAt: record.lastConfirmedAt } : {}),
       doubt: {
         ...(record.possiblyStale ? { possiblyStale: { reason: record.possiblyStale.reason, ...later?.counts } } : {}),
-        ...(review
-          ? {
-              contradicted: {
-                ...(review.sessionId ? { sessionId: review.sessionId } : {}),
-                ...(reviewSession
-                  ? { sessionTitle: clipToJsonWidth(reviewSession.title, SESSION_TITLE_WIDTH).text }
-                  : {}),
-                at: review.at,
-              },
-            }
-          : {}),
+        ...(review ? reviewDoubt(review, sessions) : {}),
       },
       ...(shown.length > 0 ? { laterSessions: shown } : {}),
       ...(omitted > 0 ? { laterSessionsOmitted: omitted } : {}),

@@ -3,11 +3,12 @@ import { computed } from "vue";
 import type { SessionVoidImpactResult, VoidImpactReport } from "@work-intelligence/core";
 import { formatDateRangeText } from "../../utils/format";
 import { knowledgePageTitle } from "../../utils/knowledge-page-words";
+import { knowledgeRoute } from "../../utils/knowledge-route";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { t } from "../../i18n";
 
-/** What cites the Session about to be voided. It only informs: no state here blocks the void. */
+/** What cites the Session about to be voided and what came from it. It only informs: no state here blocks the void. */
 const props = defineProps<{
   impact?: Extract<SessionVoidImpactResult, { outcome: "session_void_impact" }>;
   failed: boolean;
@@ -15,14 +16,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{ navigate: [] }>();
 
-const uncited = computed(() => props.impact?.pages.total === 0 && props.impact.reports.count === 0);
-const listed = computed(() => (props.impact?.pages.items.length ?? 0) + (props.impact?.reports.items.length ?? 0));
-const truncated = computed(() => {
-  const impact = props.impact;
-  return Boolean(
-    impact && (impact.pages.items.length < impact.pages.total || impact.reports.items.length < impact.reports.count),
-  );
+/** Each list as the read cut it, and how many there are. */
+const lists = computed(() => {
+  const { pages, reports, knowledge } = props.impact ?? {};
+  return [
+    { shown: pages?.items.length ?? 0, total: pages?.total ?? 0 },
+    { shown: reports?.items.length ?? 0, total: reports?.count ?? 0 },
+    { shown: knowledge?.items.length ?? 0, total: knowledge?.total ?? 0 },
+  ];
 });
+const cited = computed(() => lists.value.slice(0, 2).some(({ total }) => total > 0));
+const listed = computed(() => lists.value.some(({ shown }) => shown > 0));
+const truncated = computed(() => lists.value.some(({ shown, total }) => shown < total));
 
 function reportLocation(report: VoidImpactReport) {
   const range =
@@ -45,9 +50,11 @@ function reportLocation(report: VoidImpactReport) {
   <div class="void-impact" data-testid="void-impact">
     <p v-if="failed" class="void-impact__line">{{ t("session.voidImpactFailed") }}</p>
     <UiSkeleton v-else-if="!impact" variant="text" :count="1" :label="t('session.voidImpactLoading')" />
-    <p v-else-if="uncited" class="void-impact__line">{{ t("session.voidImpactNone") }}</p>
+    <p v-else-if="!cited && impact.knowledge.total === 0" class="void-impact__line">
+      {{ t("session.voidImpactNone") }}
+    </p>
     <template v-else>
-      <p class="void-impact__line">
+      <p v-if="cited" class="void-impact__line">
         {{
           t("session.voidImpactSummary", {
             pages: impact.pages.total,
@@ -55,7 +62,10 @@ function reportLocation(report: VoidImpactReport) {
           })
         }}
       </p>
-      <UiDisclosure v-if="listed > 0" :title="t('session.voidImpactShowList')">
+      <p v-if="impact.knowledge.total > 0" class="void-impact__line">
+        {{ t("session.voidImpactKnowledge", { count: impact.knowledge.total }) }}
+      </p>
+      <UiDisclosure v-if="listed" :title="t('session.voidImpactShowList')">
         <ul class="void-impact__list">
           <li v-for="page in impact.pages.items" :key="page.id">
             <RouterLink
@@ -70,6 +80,9 @@ function reportLocation(report: VoidImpactReport) {
             <span class="void-impact__meta">{{
               formatDateRangeText({ from: report.rangeFrom, to: report.rangeTo })
             }}</span>
+          </li>
+          <li v-for="item in impact.knowledge.items" :key="item.id">
+            <RouterLink :to="knowledgeRoute(undefined, item.id)" @click="emit('navigate')">{{ item.title }}</RouterLink>
           </li>
         </ul>
         <p v-if="truncated" class="void-impact__meta">{{ t("session.voidImpactTruncated") }}</p>

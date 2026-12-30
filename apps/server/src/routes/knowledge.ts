@@ -17,7 +17,7 @@ import {
   keepKnowledgeForkInputSchema,
   knowledgeForkQuerySchema,
   setKnowledgeConventionInputSchema,
-  updateKnowledgeInputSchema,
+  updateKnowledgeByPersonInputSchema,
   updateKnowledgePageInputSchema,
   waitingKnowledgeQuerySchema,
   flattenInputError,
@@ -124,7 +124,7 @@ export const knowledgeRoutes: Route[] = [
     method: "PATCH",
     pattern: "/api/knowledge/:knowledgeId",
     handler: validatedRoute(
-      updateKnowledgeInputSchema,
+      updateKnowledgeByPersonInputSchema,
       "Invalid knowledge update payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), knowledgeId: params.knowledgeId }),
       ({ store }, data) => store.updateKnowledge(data, "user"),

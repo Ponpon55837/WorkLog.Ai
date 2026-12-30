@@ -17,7 +17,7 @@ const TABLES = `
   CREATE TABLE sessions (id, project_id, completed_at, changed_files_json, voided_at,
     changed_files_confirmed DEFAULT 1, verification_json DEFAULT '{"status":"passed"}', receipt_revision DEFAULT 0);
   CREATE TABLE knowledge (id, project_id, session_id, created_at, updated_at, applies_to_json, supersedes_id,
-    status DEFAULT 'active');
+    convention_confirmed_at, status DEFAULT 'active');
   CREATE TABLE knowledge_feedback (knowledge_id, session_id, kind, occurred_at);
   CREATE TABLE knowledge_candidates (project_id, status);
   CREATE TABLE knowledge_pages (id, slug, project_id, created_at, covered_through_completed_at,
@@ -205,6 +205,24 @@ describe("what stands for and against a Knowledge", () => {
       `changed:k-confirmed|s8|${day(8)}`,
       `changed:k-glob|s3|${day(3)}`,
       `changed:k-plain|s8|${day(8)}`,
+    ]);
+  });
+
+  it("doubts a record whose own Session is voided unless a confirmation counts or it is a convention", () => {
+    for (const id of ["k-left", "k-used", "k-mark", "k-against"]) knowledge(id, 11, [], "s4");
+    report("k-left", "confirmed", "s4");
+    report("k-used", "confirmed", "s3");
+    report("k-against", "contradicted", "s3");
+    db.exec(`UPDATE knowledge SET convention_confirmed_at = '${day(6)}' WHERE id = 'k-mark'`);
+    const sourced = new Set(["k-left", "k-used", "k-mark", "k-against"]);
+    expect(
+      knowledgeListTruth(db, { projectId: "a" })
+        .ids.filter((mark) => mark.includes(":") && sourced.has(mark.slice(mark.indexOf(":") + 1, mark.indexOf("|"))))
+        .sort(),
+    ).toEqual([
+      `confirmed:k-used|s3|${day(3)}`,
+      `contradicted:k-against|s3|${day(3)}`,
+      `source_voided:k-left|s4|${day(5)}`,
     ]);
   });
 

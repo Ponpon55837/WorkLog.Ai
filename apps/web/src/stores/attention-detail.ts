@@ -92,7 +92,9 @@ async function readKnowledgeWork(
   knowledge: KnowledgeRecord,
   signal: AbortSignal,
 ): Promise<{ later?: SessionDetail; source?: SessionDetail }> {
-  const laterId = knowledge.review?.sessionId ?? knowledge.possiblyStale?.sessionId;
+  // A voided source is the work it was saved by, not a later one.
+  const reported = knowledge.review?.reason === "contradicted" ? knowledge.review.sessionId : undefined;
+  const laterId = reported ?? knowledge.possiblyStale?.sessionId;
   const [later, source] = await Promise.all([
     laterId ? readWork(laterId, signal) : undefined,
     knowledge.sessionId && knowledge.sessionId !== laterId ? readWork(knowledge.sessionId, signal) : undefined,

@@ -1,6 +1,6 @@
 # Knowledge candidates, Knowledge pages, and recorded Knowledge
 
-Read this guide with the core [Work Intelligence skill](../SKILL.md) when the user asks to extract Knowledge candidates, update the project's Knowledge pages, or record Knowledge, or when `pendingRequests.knowledgePages` in the context lists a page. The Knowledge candidate and Knowledge page contracts in the matching operation contracts apply as well.
+Read this guide with the core [Work Intelligence skill](../SKILL.md) when the user asks to extract Knowledge candidates, update the project's Knowledge pages, or record Knowledge, or when `pendingRequests.knowledgePages` lists a page. The matching operation contracts apply as well.
 
 ## Git state and memory
 
@@ -8,13 +8,15 @@ Git is the source of truth for branch, commit, PR, and merge state; pages do not
 
 ## Record Knowledge
 
-Record only reusable, source-supported facts, not guesses or a whole Session transcript. When recording, set the paths it applies to when they are clear, and name the older Knowledge it replaces instead of leaving both active.
+Record only reusable, source-supported facts, not guesses or a whole Session transcript. Set the paths it applies to when they are clear, and name the older Knowledge it replaces instead of leaving both active.
 
 ## Check the scope of recorded Knowledge
 
-`work_record_knowledge`, and `work_update_knowledge` when it changes `appliesTo` on an active Knowledge, return `appliesToBreadth`: `share` is the fraction of the project's newest 200 Sessions with 1–20 changed files that touched `appliesTo`, by definition not of older ones; `sessions` is how many there were. When `broad` is `true` (at least 10 Sessions and a share above 0.15), `warnings` has `applies_to_broad`. Then replace wide entries (a whole folder or broad glob) with the specific files or subdirectories it is about, and update it again. Keep a wide scope only when the Knowledge really covers it, and say so when you report.
+`work_record_knowledge`, and `work_update_knowledge` when it changes `appliesTo` on an active Knowledge, return `appliesToBreadth`: `share` is the fraction of the project's newest 200 Sessions with 1–20 changed files that touched `appliesTo`; `sessions` is how many there were. When `broad` is `true` (at least 10 Sessions and a share above 0.15), `warnings` has `applies_to_broad`. Then replace wide entries (a whole folder or broad glob) with the specific files or subdirectories it is about. Keep a wide scope only when the Knowledge really covers it, and say so when you report.
 
-Restoring an archived Knowledge (`status: "active"`) that an active successor supersedes returns `outcome: "rejected"` with `reason: "superseded_by_active"`. Do not retry: update the successor instead, or leave the old record archived.
+Restoring an archived Knowledge (`status: "active"`) that an active successor supersedes returns `outcome: "rejected"` with `reason: "superseded_by_active"`. Update the successor instead, or leave it archived.
+
+`sourceState` (`voided` or `verification_failed`) says the source Session is not in order: check the claim against the code or another Session first. Never archive Knowledge only for that.
 
 ## Propose Knowledge candidates
 

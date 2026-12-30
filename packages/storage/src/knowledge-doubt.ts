@@ -1,13 +1,19 @@
 /*
- * The active Knowledge of tracked projects that needs a person: a contradiction stands against it, or later work changed
- * what it covers. The contradictions are read from the reports themselves; the later work from `knowledge_waiting`, and
+ * The active Knowledge of tracked projects that needs a person: it is in doubt by itself (`knowledge-feedback.ts`), or later
+ * work changed what it covers. The first is read from the facts themselves; the later work from `knowledge_waiting`, and
  * only while that may be told, so an answer that lacks some never lists a guess (`pending` says why).
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeRecord, KnowledgeReview, PendingCompleteness } from "@work-intelligence/core";
+import type { KnowledgeRecord, PendingCompleteness } from "@work-intelligence/core";
 import type { ReminderFacts } from "./attention-facts.js";
 import { throughIndex } from "./database-schema.js";
-import { DOUBTED_AT_SQL, IN_DOUBT_SQL, REVIEW_SQL, STANDING_CONTRADICTIONS_SQL } from "./knowledge-feedback.js";
+import {
+  DOUBTED_AT_SQL,
+  IN_DOUBT_SQL,
+  parseReview,
+  REVIEW_SQL,
+  STANDING_CONTRADICTIONS_SQL,
+} from "./knowledge-feedback.js";
 import {
   hasKnowledgeWithAppliesTo,
   laterSessions,
@@ -21,11 +27,12 @@ import {
   byIdList,
   idListJson,
   leadingProjectNumbers,
+  perTrackedProject,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseJson, parseStoredObject } from "./stored-json.js";
+import { parseJson } from "./stored-json.js";
 
 export type InDoubtKnowledge = Pick<
   KnowledgeRecord,
@@ -41,7 +48,7 @@ export interface DoubtRead<T> {
   pending?: PendingCompleteness;
 }
 
-/** A Knowledge a contradiction stands against, at the time of the latest one. */
+/** A Knowledge in doubt by itself, whatever later work did (`IN_DOUBT_SQL`), at the time of `review.at`. */
 export type DoubtedKnowledge = { id: string; projectId: string; at: string; seq: number };
 
 interface InDoubtRow {
@@ -57,12 +64,16 @@ interface InDoubtRow {
 }
 
 /**
- * The active Knowledge of tracked projects with a contradiction that stands, as `k`: every one with a report against
- * it, checked once. The reports against are few. Ends in a WHERE clause.
+ * The active Knowledge of tracked projects in doubt by itself, as `k`: each with a report against it or from a voided
+ * Session, checked once however many of these it has. Both are few. Ends in a WHERE clause.
  */
-const CONTRADICTED_SQL = `FROM (SELECT DISTINCT f.knowledge_id AS id
+const DOUBTED_SQL = `FROM (SELECT f.knowledge_id AS id
      FROM ${throughIndex("idx_knowledge_feedback_against", "f")}
-     WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL) AS reported
+     WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL
+     UNION
+     SELECT own.id FROM ${perTrackedProject("idx_sessions_project_voided_walk", "voided")} AND voided.voided_at IS NOT NULL
+     CROSS JOIN ${throughIndex("idx_knowledge_session_active", "own")}
+       ON own.session_id = voided.id AND own.status = 'active') AS reported
    CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reported.id
    WHERE k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")} AND ${IN_DOUBT_SQL("k")}`;
 
@@ -74,10 +85,10 @@ const WAITING = throughIndex("sqlite_autoindex_knowledge_waiting_1", "w");
 
 /**
  * How many Knowledge of each tracked project are in doubt and not overturned, as rows (`project_id`, `count`) to add up:
- * |stale| - |stale and overturned| + |contradicted and not overturned|. No Knowledge is in both sets while later work may
- * be told: a row is stale only when no contradiction stands, every change of the reports is applied by then, and a
- * Knowledge passed over keeps no earlier row. The stale are counted in their index alone; only what a person overturned
- * or a report contradicts, both few, is looked up. `?1` is 1 when later work may be told, else 0.
+ * |stale| - |stale and overturned| + |doubted and not overturned|. No Knowledge is in both sets while later work may
+ * be told: a row is stale only when nothing else puts it in doubt, every change of the reports and of the sources is
+ * applied by then, and a Knowledge passed over keeps no earlier row. The stale are counted in their index alone; only what
+ * a person overturned, a report contradicts or a voided Session leaves behind, all few, is looked up. `?1` is 1 when later work may be told, else 0.
  */
 export const IN_DOUBT_COUNTS_SQL = `
   SELECT lead.id AS project_id, COUNT(*) AS count FROM ${leadingProjectNumbers("tracked", false)}
@@ -90,13 +101,13 @@ export const IN_DOUBT_COUNTS_SQL = `
     WHERE ?1 AND i.item_kind = 'knowledge' AND i.overturned_at IS NOT NULL AND ${STALE_REASON_SQL}
       AND p.id = +i.project_id AND p.status = 'tracked' GROUP BY i.project_id
   UNION ALL
-  SELECT k.project_id, COUNT(*) ${CONTRADICTED_SQL}
+  SELECT k.project_id, COUNT(*) ${DOUBTED_SQL}
       AND NOT EXISTS (SELECT 1 FROM ${OVERTURNED} WHERE i.project_id = k.project_id AND i.item_kind = 'knowledge'
         AND i.item_id = k.id AND i.overturned_at IS NOT NULL)
     GROUP BY k.project_id`;
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
-  const review = parseStoredObject<KnowledgeReview>(row.review_json);
+  const review = parseReview(row.review_json);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -126,7 +137,7 @@ export class KnowledgeDoubtReader {
    */
   public inDoubt(projectId?: string, staleness?: StalenessOnce): DoubtRead<string[]> {
     const read = (told: boolean) => [
-      ...this.contradicted<{ id: string }>("k.id", projectId).map(({ id }) => id),
+      ...this.doubtedRows<{ id: string }>("k.id", projectId).map(({ id }) => id),
       ...(told ? this.stale(projectId) : []),
     ];
     return staleness ? this.doubtIn(staleness(), projectId, read) : this.readDoubt(projectId, read);
@@ -147,17 +158,17 @@ export class KnowledgeDoubtReader {
     return ids.length === 0 ? [] : this.rows(ids, staleness());
   }
 
-  /** Every Knowledge a contradiction stands against, of one tracked project or of every one. */
+  /** Every Knowledge in doubt by itself, of one tracked project or of every one. */
   public doubted(projectId?: string): DoubtedKnowledge[] {
-    return this.contradicted(
+    return this.doubtedRows(
       `k.id, k.project_id AS projectId, ${DOUBTED_AT_SQL("k")} AS at, k.walk_seq AS seq`,
       projectId,
     );
   }
 
-  private contradicted<Row>(columns: string, projectId?: string): Row[] {
+  private doubtedRows<Row>(columns: string, projectId?: string): Row[] {
     return this.db
-      .prepare(`SELECT ${columns} ${CONTRADICTED_SQL} ${projectId === undefined ? "" : "AND k.project_id = ?"}`)
+      .prepare(`SELECT ${columns} ${DOUBTED_SQL} ${projectId === undefined ? "" : "AND k.project_id = ?"}`)
       .all(...(projectId === undefined ? [] : [projectId])) as Row[];
   }
 
@@ -236,8 +247,8 @@ export class KnowledgeDoubtReader {
   }
 
   /**
-   * What each reminder is compared by: the record's text and scope, the Sessions whose contradiction stands and every
-   * later one that changed its files. A review and staleness are one set, so an answered part is never news.
+   * What each reminder is compared by: the record's text and scope, the Sessions whose contradiction stands, the voided
+   * one that leaves it without support and every later one that changed its files. A review and staleness are one set, so an answered part is never news.
    */
   public reminderFacts(items: readonly InDoubtKnowledge[]): Map<string, ReminderFacts> {
     if (items.length === 0) return new Map();
@@ -259,7 +270,11 @@ export class KnowledgeDoubtReader {
           {
             ...(pending && item.appliesTo.length > 0 ? { undetermined: 1 } : {}),
             own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
-            related: [...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`), ...(changed.get(item.id) ?? [])],
+            related: [
+              ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
+              ...(item.review?.reason === "source_voided" ? [`source_voided:${item.review.sessionId}`] : []),
+              ...(changed.get(item.id) ?? []),
+            ],
           },
         ]),
       );

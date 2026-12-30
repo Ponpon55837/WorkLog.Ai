@@ -56,6 +56,8 @@ export interface AttentionItem {
   undetermined?: number;
   /** Of a Knowledge item in doubt that is also on an undecided fork, which has a reminder of its own. */
   forked?: true;
+  /** Of a Knowledge item that waits because its source Session is voided, and not because a Session contradicted it. */
+  sourceVoided?: true;
   preference?: AttentionPreference;
   target: {
     kind: AttentionKind;
