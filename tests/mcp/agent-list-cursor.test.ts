@@ -198,6 +198,11 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
       ordered,
     );
     expectTieAcrossPages(answers, times);
+    // The open next steps alone: every other Session here has some.
+    const open = await readAll(client, "work_list_sessions", { projectRoot, openItems: "only" });
+    expect(open.flatMap((answer) => answer.value.items.map((item) => item.id))).toEqual(
+      ordered.filter((_, index) => (ordered.length - 1 - index) % 2 === 0),
+    );
   });
 
   // Card 1 acceptance 3 for Knowledge, full view: each record's trust (here a later Session that changed its appliesTo)

@@ -847,6 +847,8 @@ export const hotspotSessionsQuerySchema = z
 const listPageSizeSchema = z.union([z.literal(0), z.number().int().min(1).max(100)]);
 
 const voidedFilterSchema = z.enum(["exclude", "include", "only"]);
+/** `only`: the Sessions with a next step still open. One name in the REST and the Agent's list. */
+const openItemsFilterSchema = z.enum(["only"]);
 
 export const sessionsQuerySchema = z
   .object({
@@ -855,6 +857,7 @@ export const sessionsQuerySchema = z
     agent: z.string().trim().min(1).max(100).optional(),
     voided: voidedFilterSchema.default("exclude"),
     verification: z.enum(SESSION_VERIFICATION_FILTERS).optional(),
+    openItems: openItemsFilterSchema.optional(),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     timeZone: timeZoneSchema.optional(),
@@ -871,6 +874,7 @@ export const sessionsCursorQuerySchema = z
     agent: z.string().trim().min(1).max(100).optional(),
     voided: voidedFilterSchema.default("exclude"),
     verification: z.enum(SESSION_VERIFICATION_FILTERS).optional(),
+    openItems: openItemsFilterSchema.optional(),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     timeZone: timeZoneSchema.optional(),
@@ -987,6 +991,7 @@ export const mcpListSessionsInputSchemaBase = z
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     voided: voidedFilterSchema.default("exclude"),
+    openItems: openItemsFilterSchema.optional(),
     commitSha: commitShaFilterSchema.optional(),
     cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
     limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),

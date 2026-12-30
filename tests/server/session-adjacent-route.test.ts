@@ -45,7 +45,7 @@ async function startApi() {
     const response = await fetch(`http://127.0.0.1:${address.port}${path}`);
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   };
-  return { get, ids, projectId: project.id };
+  return { get, ids, projectId: project.id, store, root };
 }
 
 describe("REST adjacent Sessions", () => {
@@ -83,6 +83,40 @@ describe("REST list filters", () => {
       "/api/sessions?verification=success",
       "/api/sessions?verification=Passed&limit=5",
       `/api/sessions/${ids[1]}/adjacent?verification=passed,failed`,
+    ])
+      expect((await get(path)).status, path).toBe(400);
+  });
+
+  it("filters Sessions and their neighbors by an open next step and refuses any value but only", async () => {
+    const { get, ids, store, root } = await startApi();
+    for (const day of [4, 5]) {
+      const saved = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `open-${day}`,
+        title: `Open ${day}`,
+        summary: "Fictional session.",
+        completedAt: `2026-01-0${day}T00:00:00.000Z`,
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: ["Prune the hedge"] },
+      });
+      if (saved.outcome !== "finalized") throw new Error("Could not finalize.");
+      ids.push(saved.session.id);
+    }
+    const [, , , older, newer] = ids;
+    const listed = async (query: string) =>
+      ((await get(`/api/sessions?${query}`)).body.items as Array<{ id: string }>).map((item) => item.id);
+    expect((await get("/api/sessions?openItems=only")).body).toMatchObject({ pageInfo: { total: 2 } });
+    for (const query of ["openItems=only", "openItems=only&limit=5"])
+      expect(await listed(query)).toEqual([newer, older]);
+    expect(await listed("openItems=")).toHaveLength(5);
+    expect((await get(`/api/sessions/${older}/adjacent?openItems=only`)).body).toEqual({
+      ...{ outcome: "adjacent", previousId: newer, nextId: null },
+      ...{ position: 2, total: 2 },
+    });
+    expect((await get(`/api/sessions/${ids[0]}/adjacent?openItems=only`)).body).toEqual({ outcome: "not_found" });
+    for (const path of [
+      "/api/sessions?openItems=true",
+      "/api/sessions?openItems=Only&limit=5",
+      `/api/sessions/${older}/adjacent?openItems=exclude`,
     ])
       expect((await get(path)).status, path).toBe(400);
   });
