@@ -1,7 +1,7 @@
 // Small cases with hand-written answers. A case is a list of steps and expectations in order; ids name Sessions.
 // `raw` writes the stored JSON as given: rows an import or an older version can hold, which finalize would normalize.
-// `product` on an expectation says how the read at bfda28ba differs: "product" (its answer is wrong by the contract
-// and by the recorded facts) or "normalization" (its path rule is another one, on purpose).
+// `product` on an expectation says how the read as built differs: "product" (its answer is wrong by the contract and by
+// the recorded facts) or "normalization" (its path rule is another one, on purpose). None does now.
 const day = (n, hour = 12) => new Date(Date.UTC(2026, 0, n, hour)).toISOString();
 const numbered = (count, prefix) => Array.from({ length: count }, (_, index) => `${prefix}-${index}.ts`);
 const renamed = (from, to) => ({ path: to, previousPath: from, status: "renamed" });
@@ -182,7 +182,7 @@ export const FIXTURES = [
       done("s2", 2, ["src/cafe\u0301.ts"]),
       done("s3", 3, ["src/\u0130.ts"]),
       done("s4", 4, ["src/i.ts"]),
-      key("src/caf\u00e9.ts", ["s2", "s1"], { product: "product", why: "no NFC in the key" }),
+      key("src/caf\u00e9.ts", ["s2", "s1"]),
       exact("src/caf\u00e9.ts", ["s1"]),
       exact("src/cafe\u0301.ts", ["s2"]),
       key("src/\u0130.ts", ["s3"]),
@@ -190,8 +190,8 @@ export const FIXTURES = [
       key("src/I.ts", ["s4"]),
       done("s5", 5, ["src/J\u030c.ts"]),
       done("s6", 6, ["src/\u01f0.ts"]),
-      key("src/J\u030c.ts", ["s6", "s5"], { product: "product", why: "no NFC in the key" }),
-      key("src/\u01f0.ts", ["s6", "s5"], { product: "product", why: "no NFC in the key" }),
+      key("src/J\u030c.ts", ["s6", "s5"]),
+      key("src/\u01f0.ts", ["s6", "s5"]),
       exact("src/J\u030c.ts", ["s5"]),
     ],
   },
@@ -209,7 +209,7 @@ export const FIXTURES = [
       done("s5", 5, ["src//win.ts"], { raw: true }),
       done("s6", 6, ["././src/win.ts"], { raw: true }),
       done("s7", 7, [".//src/win.ts"], { raw: true }),
-      key("src/win.ts", ["s7", "s6", "s5", "s3", "s2", "s1"], { product: "normalization", why: "// is kept, one ./ is cut" }),
+      key("src/win.ts", ["s7", "s6", "s5", "s3", "s2", "s1"]),
       exact(".\\src//win.ts", ["s7", "s6", "s5", "s3", "s2", "s1"]),
     ],
   },
@@ -220,8 +220,8 @@ export const FIXTURES = [
       done("s1", 1, ["src/note.ts"]),
       done("s2", 2, ["src/note.ts:12"]),
       done("s3", 3, ["src/note.ts#L7"]),
-      key("src/note.ts", ["s1"], { product: "normalization", why: "a line suffix is cut" }),
-      key("src/note.ts:12", ["s2"], { product: "normalization", why: "a line suffix is cut" }),
+      key("src/note.ts", ["s1"]),
+      key("src/note.ts:12", ["s2"]),
       exact("src/note.ts#L7", ["s3"]),
     ],
   },
@@ -231,8 +231,8 @@ export const FIXTURES = [
       project(),
       done("s1", 1, ["src/a.ts"]),
       done("s2", 2, ["alpha/src/a.ts"]),
-      key("src/a.ts", ["s1"], { product: "normalization", why: "a leading project name is cut" }),
-      key("alpha/src/a.ts", ["s2"], { product: "normalization", why: "a leading project name is cut" }),
+      key("src/a.ts", ["s1"]),
+      key("alpha/src/a.ts", ["s2"]),
     ],
   },
   {
@@ -259,11 +259,9 @@ export const FIXTURES = [
     script: [
       project(),
       moved("s1", 1, [["src/old.ts", "src/new.ts"]], { raw: true }),
-      key("src/old.ts", ["s1"], { product: "product", why: "the rename list is not read" }),
+      key("src/old.ts", ["s1"]),
       key("src/new.ts", ["s1"], {
         hints: hint("s1", 1, ["src/old.ts"]),
-        product: "product",
-        why: "the rename list is not read",
       }),
     ],
   },

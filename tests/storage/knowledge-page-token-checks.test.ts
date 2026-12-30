@@ -73,13 +73,14 @@ function page(store: WorkIntelligenceStore, projectRoot: string) {
       reviewToken,
       sections: [{ ...SECTION, sourceSessionIds: [source] }],
     });
-  const addSection = (key: string, source: string, reviewToken: string, heading = "Smoke") =>
+  const addSection = (key: string, source: string, reviewToken: string, heading = "Smoke", through?: string) =>
     store.saveKnowledgePage({
       projectRoot,
       slug: SLUG,
       idempotencyKey: key,
       reviewToken,
       upsertSections: [{ heading, content: "Smoke lightly.", sourceSessionIds: [source] }],
+      ...(through ? { checkedThroughSessionId: through } : {}),
     });
   const mark = (reviewToken: string, throughSessionId?: string) =>
     store.markKnowledgePageChecked({
@@ -124,6 +125,22 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     expect(stored()).toEqual(before);
     expect(mark(read, listed.at(-1))).toMatchObject({ outcome: "knowledge_page_checked" });
     expect(stored()).toMatchObject({ id: listed.at(-1) });
+  });
+
+  it("does not let a section update say it checked past the last Session the read returned (#698)", () => {
+    const { finalize, write, token, newIds, addSection, stored } = setup();
+    const source = finalize();
+    write(source);
+    const later = Array.from({ length: 61 }, () => finalize());
+    const read = token();
+    const listed = newIds();
+    const before = stored();
+    const update = (through: string) => addSection(`through-${through}`, source, read, "Smoke", through);
+
+    expect(update(later.at(-1)!)).toMatchObject({ outcome: "invalid_cursor", code: "past_read" });
+    expect(stored()).toEqual(before);
+    expect(update(listed.at(-1)!)).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(stored()).toMatchObject({ version: 2, id: listed.at(-1) });
   });
 
   it("refuses a check or a save made from another question", () => {

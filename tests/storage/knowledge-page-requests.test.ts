@@ -9,7 +9,7 @@ import {
 } from "../../packages/storage/src/projector/projector.js";
 import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { IMPORT_PATHS } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { exchange, holdClock, PageComputer, SLUG, tick } from "../helpers/page-request-world.js";
 
 const STRATEGIES = ["merge", "newer-wins"] as const;
@@ -288,6 +288,86 @@ describe.each(IMPORT_PATHS)("update requests of two computers, %s", (path) => {
     const written = [again.additions, again.updates, again.conflicts].flatMap((counts) => Object.values(counts));
     expect([again.changed, ...written.filter((count) => count !== 0)]).toEqual([false]);
     expect(held()).toEqual(state);
+  });
+
+  it.each(STRATEGIES.flatMap((strategy) => [0, 1].map((later) => ({ strategy, later }))))(
+    "previews what it then does, sent once and again: $strategy, a request $later ms after the save",
+    ({ strategy, later }) => {
+      a.writePage();
+      const old = a.twin();
+      a.save(a.read().reviewToken);
+      tick(later);
+      const id = a.request();
+      const file = a.file();
+      // One computer that holds the page as it was, and one that holds nothing.
+      for (const computer of [old, PageComputer.withProject()]) {
+        for (const writes of [true, false]) {
+          const preview = computer.store.previewProjectDataImport(importInputThrough(path, file, { strategy }));
+          const result = computer.take(file, strategy, path);
+          const { additions, updates, conflicts, changed } = result;
+          expect(preview).toMatchObject({ additions, updates, conflicts, writesData: changed });
+          expect(changed).toBe(writes);
+          expect((additions.knowledge_page_update_requests ?? 0) > 0).toBe(writes);
+          expect(computer.pending()).toEqual([id]);
+        }
+      }
+    },
+  );
+
+  /** Takes one file three times: `waiting` stays what the first import left, and the two after it write nothing. */
+  function takeThrice(to: PageComputer, from: PageComputer, waiting: string[]): void {
+    const file = from.file();
+    const held = () => [
+      to.rows(),
+      to.store.databaseHandle.prepare("SELECT * FROM knowledge_pages").all(),
+      to.store.databaseHandle.prepare("SELECT id, version FROM knowledge_page_versions ORDER BY id").all(),
+      to.store.databaseHandle.prepare("SELECT data_revision FROM change_revisions").get(),
+    ];
+    to.take(file, "newer-wins", path);
+    expect(to.pending()).toEqual(waiting);
+    expect((to.page().updateRequests ?? []).map(({ id }) => id)).toEqual(waiting);
+    const state = held();
+    for (const time of ["second", "third"]) {
+      const again = to.take(file, "newer-wins", path);
+      const written = [again.additions, again.updates, again.conflicts].flatMap((counts) => Object.values(counts));
+      expect([again.changed, ...written.filter((count) => count !== 0)], time).toEqual([false]);
+      expect(held(), time).toEqual(state);
+    }
+  }
+
+  // The time a page held was cleared by the first import of these files and written back by the second.
+  it("keep a request a later web save had not seen, however often its file comes in", () => {
+    a.request();
+    const b = a.twin();
+    tick();
+    a.webSave(a.page());
+    tick();
+    const id = a.request();
+    tick();
+    b.webSave(b.page());
+    tick();
+    takeThrice(b, a, [id]);
+    takeThrice(a, b, [id]);
+  });
+
+  it("do not bring back a request a web save answered, from a computer that never wrote the page", () => {
+    a.request();
+    const b = a.twin();
+    tick();
+    b.webSave(b.page());
+    tick();
+    takeThrice(b, a, []);
+    takeThrice(a, b, []);
+  });
+
+  it("do not bring back a request a web save answered, from a computer that wrote the page before", () => {
+    a.writePage().request();
+    const b = a.twin();
+    tick();
+    b.webSave(b.page());
+    tick();
+    takeThrice(b, a, []);
+    takeThrice(a, b, []);
   });
 
   it("leaves out the request of a page that is not here, and refuses another request under a held id", () => {

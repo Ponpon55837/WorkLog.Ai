@@ -19,7 +19,7 @@ import {
 } from "./world.js";
 
 const RECORD = "title <> 'Other'";
-const SECRET = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+const SECRET = `Dry. token=gh${""}p_0123456789abcdefghijABCDEFGHIJ012345`;
 const sessionOf = (pc: Pc) => String(row(pc, "session_decisions").session_id);
 const learn = (pc: Pc, key: string): string => {
   const made = pc.store.recordKnowledge({

@@ -1,0 +1,98 @@
+# Writes the table of register values from the logs in the first argument; remeasure.sh calls it.
+import re,collections,json,os,sys
+HERE=os.path.dirname(os.path.abspath(__file__))+'/'
+S=sys.argv[1]+'/'
+state=json.load(open(S+'measured-at.json'))
+at=lambda k:state.get(k,'?')[:9]
+def rd(f):
+    o={}
+    for l in open(f):
+        m=re.match(r'FAIL (?:regression|stale record): (.*): (\w+) (\S+) against the ledger (\S+)',l)
+        if m:o[(m[1],m[2])]=(m[3],m[4])
+    return o
+h=rd(S+'work.log');b=rd(HERE+'base-work.txt')
+N={'executions':'執行','rows':'列','bytes':'位元組','vmSteps':'步','changes':'寫入','lockExecutions':'鎖內執行','lockVmSteps':'鎖內步'}
+Rp='報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc）｜必要'
+Pg='更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組）｜必要'
+Ck='每個 Session 附上建立位置（第 11 組）｜必要'
+Lk='報告來源附接續編號（899f2d605）；只在該頁有接續時才查整份，步 13,135→4,040｜必要'
+G='原因未查｜待查'
+V='每列多讀一個版本欄 vv，每列 +17 位元組（匯入 core，schema 96）｜必要（量測：差額是 17 的整數倍）'
+W='每次改內容多記一次「這台改了幾次」（匯入 core，schema 96）｜必要（讀碼）'
+Cx='頁面多帶「等待中的請求」欄位，每次固定 +10～30 位元組；仍低於登記值（第 5 組）｜必要（讀碼）'
+R={'report fixed-source context page':Lk,'listThreads (first page)':'第一頁回真正總數，改從連結兩端數（步 368,410→135,384）；執行次數反而下降（第 2–4 組）｜必要','searchKnowledgePages (words in page text)':'搜尋頁面附總數與來源待確認標記（第 6 組）｜必要',
+'listKnowledgePages (staleness)':'每頁查等待請求並給精確筆數（第 5、13 組）｜必要','getAttention (mixed sources)':'更新請求改從請求表找頁面（第 5 組）｜必要（推論）',
+'agentReview (200 possibly stale Knowledge: snapshot, first context page)':Ck,'getFileHistory (3 paths)':Ck,'daily: Session continued and read by an Agent':Ck+'；延續工作另查一次連結',
+'daily: Knowledge page saved':'存檔逐筆結清請求，版本順序多查一次最大時間（第 5、14 組）｜必要','daily: Agent review':'接受 Knowledge 前確認來源沒作廢（第 13 組）；位元組比登記少｜必要（推論）',
+'daily: Knowledge candidates':'寫入前確認來源 Session 沒作廢（第 13 組）｜必要（推論）','daily: Knowledge kept':'同上，直接記錄也確認來源（第 13 組）；步數 +0.05%｜必要（推論）',
+'recall evaluator (snapshot + MCP recall/context)':'樣本頁面的請求已先結清，寫入變少（樣本改變，a9e5d905a）；步數 +0.01%｜必要（推論）',
+'searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)':'兩段文字的編號改成一次往前掃完（16c264b60）｜變好',
+'searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)':'同上｜變好'}
+def reason(c):
+    if c.startswith(('getSessionDetail','getSessionProjection')) or c=='listSessionDecisions (pending)': return V
+    if c in ('daily: evidence and diagrams','daily: Session edits'): return W+'；附圖或改圖時另算一次整組圖表的內容'
+    if c in ('daily: next steps and their cleanup','daily: metadata backfill','daily: reminder hidden and shown again'): return W
+    if c.startswith('daily:') and c in R: return R[c]+'；'+W
+    if c in R:return R[c]
+    if c.startswith('getContext'):return Cx
+    if c.startswith('compareBackup'):return '新資料表在兩邊各多算一列（第 5 組，migration 94）｜必要（讀碼）'
+    if c=='report Agent context later page':return Lk
+    if '500 pending decisions' in c:return V+'；步數 +0.5%'
+    if c.startswith('getReport') or 'report written' in c or 'what a period' in c or c=='report Agent context budget':return Rp
+    if 'nowledgePageContext' in c or 'more Knowledge pages' in c:return Pg
+    return G
+cases=collections.OrderedDict()
+for k in h: cases.setdefault(k[0],{})[k[1]]=1
+A=[];B=[]
+for c,ms in cases.items():
+    ch=[];st=[]
+    for m in ms:
+        if m=='result':
+            if h[(c,m)]!=b.get((c,m)): ch.append('結果摘要換新')
+            continue
+        n,l=h[(c,m)]; bv=b.get((c,m),(None,))[0]
+        (st if bv==n else ch).append(f"{N[m]} {l}→{n}"+(f"（基準已是 {bv}）" if bv and bv!=n else ''))
+    if [x for x in ch if x!='結果摘要換新']: A.append((c,ch+[x+'（基準已過期）' for x in st]))
+    else: B.append((c,st,bool(ch)))
+o=[]
+p=o.append
+p('## 1. packages/storage/bench/work-baseline.json');p(f'量測：{at("work")}，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。\n')
+p('### 1a 這次改變的案例');p('| 案例 | 舊→新 | 原因｜分類 |');p('|---|---|---|')
+for c,ch in A: 
+    r=reason(c).replace('｜','；',0); p(f"| {c} | {'；'.join(ch)} | {r.replace('｜',' — ')} |")
+p('| getReportPage year | 無→執行 22、列 768、位元組 443761、步 1116702 | 新案例：報告頁（第 8 組） — 必要 |')
+p("| getReportList year (each list's first page) | 無→執行 352、列 2957、位元組 1725789、步 743939 | 新案例：各清單第一頁合計 — 必要 |")
+p('| getReportList year (evidence of a rare text) | 無→執行 501、列 7910、位元組 2893912、步 499949 | 新案例：找罕見字要讀完整段期間 — 必要 |')
+p('| (fixture) 樣本指紋 | 2b4700af…→523a24ab… | 四個 migration（93–96）、樣本頁面的請求已結清，且作者編號改為固定（之後重跑都會是同一個值） — 必要 |')
+p('\n### 1b 基準就已過期（036b0724c 量到的數字相同，不是這次造成）');p('| 案例 | 舊→新 |');p('|---|---|')
+nores=0
+for c,st,res in B:
+    if st: p(f"| {c} | {'；'.join(st)}{'；結果摘要換新' if res else ''} |")
+    else: nores+=1
+p(f'\n另有 {nores} 個案例只有「結果摘要」要換新，數字都沒變：'+'、'.join(c for c,st,_ in B if not st)+'。')
+print(len(A),len(B),nores)
+p('\n## 2. packages/storage/bench/scale-derived-storage.json');p(f'量測：{at("scale")}。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。\n');p('| 級 | 名稱 | 舊→新 | 差 |');p('|---|---|---|---|')
+for l in open(S+'scale.log'):
+    m=re.match(r'FAIL derived storage at (\w): (\S+) takes (\d+) bytes, registered as (\d+)',l)
+    if m: n,q=int(m[3]),int(m[4]);p(f"| {m[1]} | {m[2]} | {q}→{n} | {(n-q)/q*100:+.1f}% |")
+def cs(f): return [l.strip().split('FAIL ')[1] for l in open(f) if 'FAIL' in l]
+H=cs(S+'cs.log');Bc=set(cs(HERE+'base-call-sites.txt'))
+p('\n## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）')
+sh=lambda x:x.split(': ',1)[1].replace('packages/storage/src/','')
+new=[x for x in H if x.startswith('query without')];old=[x for x in H if not x.startswith('query without')]
+p(f'量測：{at("cs")}。共 {len(H)} 條：{len(new)} 條查詢要登記（基準已有 {sum(x in Bc for x in new)} 條），{len(old)} 條舊項要移除（基準已有 {sum(x in Bc for x in old)} 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
+def grp(xs):
+    g=collections.OrderedDict()
+    for x in xs:
+        s=sh(x);f,r=s.split('#',1); g.setdefault(f,[]).append(('*' if x in Bc else '')+r)
+    for f,v in g.items(): p(f"- {f}："+'、'.join(v))
+p('**要登記**（* 為基準已有）');grp(new);p('\n**要移除**（* 為基準已有）');grp(old)
+o.insert(0,open(HERE+'head.md').read().replace('@SHA@',state['last']));p(open(HERE+'tail.md').read().replace('@EQ@',at('eq')).replace('@BYTES@',f"{int(state['bytesNow']):,}").replace('@ROOM@',f"{int(state['room']):,}"))
+open(S+'register-draft.md','w').write('\n'.join(o))
+
+known=(r'FAIL (regression|stale record): .*: \w+ \S+ against the ledger',r'FAIL derived storage at',r'FAIL no (work|scale) scenario reaches',r'FAIL reached by (work|scale)')
+for f in ('work.log','scale.log'):
+    for l in open(S+f):
+        if l.startswith('FAIL') and not any(re.match(k,l) for k in known): print('UNLISTED',f,l.strip()[:300])
+for c,_ in A:
+    if reason(c) is G or reason(c)==G: print('NO REASON',c)

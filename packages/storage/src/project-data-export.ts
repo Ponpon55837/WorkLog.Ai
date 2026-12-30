@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   boundedMessage,
-  listedIds,
   MAX_EXPORT_PROJECTS,
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
@@ -15,7 +14,9 @@ import {
   type ProjectDataValue,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { inEachLanguage, LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import { withClearedReferences } from "./deletion-record.js";
+import { TRANSFER_REFUSAL, TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { incompleteTables, type IncompleteExportTable } from "./project-data-completeness.js";
 import { OversizeFindings, type ProjectDataOversize } from "./project-data-oversize.js";
@@ -53,20 +54,22 @@ export type ProjectDataTransferErrorCode =
   | "export_too_large"
   | "export_incomplete";
 
-export class ProjectDataTransferError extends Error {
+export class ProjectDataTransferError extends LanguageError {
   public readonly incomplete?: IncompleteExportTable[];
   public readonly oversize?: ProjectDataOversize;
 
   public constructor(
     public readonly code: ProjectDataTransferErrorCode,
-    message: string,
+    text: string | LanguageText,
     /** Which import limit an `export_too_large` export passed. */
     public readonly limit?: "rows" | "bytes" | "values",
     /** The rows an `export_incomplete` export stopped at, or the values an `export_too_large` one did. */
     found: { incomplete?: IncompleteExportTable[]; oversize?: ProjectDataOversize } = {},
   ) {
-    // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
-    super(boundedMessage(message));
+    // The one source of every import and export refusal: whatever worded the sentence, it does not follow the file's size.
+    super(
+      typeof text === "string" ? boundedMessage(text) : inEachLanguage((language) => boundedMessage(text[language])),
+    );
     this.name = "ProjectDataTransferError";
     if (found.incomplete) this.incomplete = found.incomplete;
     if (found.oversize) this.oversize = found.oversize;
@@ -307,11 +310,13 @@ function sourceSql(source: ExportRowSource, columns: string): string {
 /** The ids an export was asked for, each once and in order, so the same choice always writes the same header. */
 export function exportedProjects(db: DatabaseSync, scope: ProjectDataExportScope): string[] {
   const projectIds = [...new Set(scope.projectIds)].sort();
-  if (projectIds.length === 0) throw new ProjectDataTransferError("invalid_input", "請至少選擇一個要匯出的專案。");
+  if (projectIds.length === 0) throw new ProjectDataTransferError("invalid_input", TRANSFER_REFUSAL.noProjectChosen);
   if (projectIds.length > MAX_EXPORT_PROJECTS) {
     throw new ProjectDataTransferError(
       "invalid_input",
-      `一次最多匯出 ${MAX_EXPORT_PROJECTS.toLocaleString("en-US")} 個專案。`,
+      inEachLanguage((language) =>
+        TRANSFER_REFUSAL_OF.tooManyProjects[language](MAX_EXPORT_PROJECTS.toLocaleString("en-US")),
+      ),
     );
   }
   const missing = (
@@ -320,7 +325,10 @@ export function exportedProjects(db: DatabaseSync, scope: ProjectDataExportScope
       .all(JSON.stringify(projectIds)) as Array<{ id: string }>
   ).map(({ id }) => id);
   if (missing.length > 0) {
-    throw new ProjectDataTransferError("project_not_found", `找不到要匯出的專案：${listedIds(missing)}。`);
+    throw new ProjectDataTransferError(
+      "project_not_found",
+      inEachLanguage((language) => TRANSFER_REFUSAL_OF.projectsNotFound[language](missing)),
+    );
   }
   return projectIds;
 }

@@ -3,7 +3,12 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, URL } from "node:url";
 import { WorkIntelligenceStore } from "../../../packages/storage/dist/index.js";
+import { projectionSettler } from "../../../packages/storage/bench/lib/settle-projections.mjs";
+
+/** Brings the derived rows up to the stored facts, as the App does between calls. */
+const settle = await projectionSettler(fileURLToPath(new URL("../../..", import.meta.url)));
 
 function must(result, outcome) {
   if (result.outcome !== outcome) throw new Error(`Expected ${outcome}, received ${JSON.stringify(result)}`);
@@ -11,7 +16,7 @@ function must(result, outcome) {
 }
 
 export class ProductDriver {
-  name = "product at bfda28ba";
+  name = "product as built";
   #directory = mkdtempSync(join(tmpdir(), "p26-file-history-"));
   #store;
   #projects = new Map();
@@ -44,7 +49,7 @@ export class ProductDriver {
         if (!this.#projects.has(step.project)) break;
         const other = this.#other(step.project);
         for (const row of step.sessions) this.#finalize(other.store, step.project, row);
-        const bundle = other.store.exportProjectData({ type: "project", projectId: other.id });
+        const bundle = other.store.exportProjectData({ projectIds: [other.id] });
         this.#store.importProjectData({ bundle: JSON.parse(JSON.stringify(bundle)), remap: [] });
         break;
       }
@@ -123,6 +128,7 @@ export class ProductDriver {
 
   read({ project, paths, mode, cursor, pageSize }) {
     if (mode === "exact") return { outcome: "unsupported", capability: "exact mode" };
+    settle(this.#store);
     const result = this.#store.getFileHistory({
       projectRoot: this.#projects.get(project).root,
       paths,
@@ -213,7 +219,7 @@ export class ProductDriver {
     if (step.raw) this.#writeRaw(result.session.id, step);
   }
 
-  /** The same two statements the legacy-values test uses: the row as given, and its search entry marked stale. */
+  /** The row as given; the change it leaves marks its derived rows. */
   #writeRaw(id, { files, changes = [] }) {
     const db = this.#store.db;
     db.prepare("UPDATE sessions SET changed_files_json = ?, changed_file_changes_json = ? WHERE id = ?").run(
@@ -221,6 +227,5 @@ export class ProductDriver {
       JSON.stringify(changes),
       id,
     );
-    db.prepare("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) VALUES ('session', ?)").run(id);
   }
 }

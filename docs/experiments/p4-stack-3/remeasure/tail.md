@@ -1,0 +1,92 @@
+
+## 4. packages/storage/bench/call-sites/repeats.json
+前一稿的三條都已修掉，不必登記，也不必調高 `most`：
+| 入口 | 查詢 | 前一稿 | 現在 |
+|---|---|---|---|
+| decideKnowledgeCandidate（Agent 審查的接受同樣修了） | 來源沒作廢 | 問兩次 | 一次 |
+| getReportList | 專案清單 | 38 次 | 一次 |
+| getReportList | 專案名稱 | 37 次 | 一次 |
+
+## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
+| 案例／查詢 | 舊→新 | 原因 — 分類 |
+|---|---|---|
+| knowledgePages.list／pages | 頁 36→86；新增有請求的頁 2、列出的請求 12、等待的請求 3 | 精確顯示等待筆數 — 放寬（等待筆數無上限，1 萬筆約 3 萬步） |
+| knowledgePages 另一案例的頁清單（說明文字） | 每頁 29–36→63–70，每筆請求 14 | 頁面多查等待中的請求 — 必要；數字於最後一版重核 |
+| report (year)／期間總數 | Session 94→117；新增沒有檔案的 Session 16；專案 37→39 | 另數有無檔案、有無交接 — 必要（基準公式已過期） |
+| report (year)／前一期間 | 專案 37→39 | 同上 — 必要 |
+| report (year)／最新註記 | 新增 18×專案＋15×Session＋4×列出的 Session＋6×其他事件＋8×被擋的註記＋1×結尾註記＋31×留下的註記＋6×最新事件＋9×最新註記＋24 | 只排序可能被列出的註記，不再排序整段期間 — 變好（M 級約 40.6 萬→7.2 萬步） |
+| timeline (month)、(year)／每天總數 | 每專案每天 14→9，加「查得到資料的天」5 | 合計不變，只把查到索引盡頭的情形分開 — 必要（不放寬） |
+| read budget: timeline | 新增 33×Session＋278，例外 growth、aggregated（#659） | 後續頁也回真正總數 — 放寬 |
+
+**scale-known-violations.json**
+| 案例 | 舊→新 | 原因 — 分類 |
+|---|---|---|
+| session.detail，M 級 | 位元組 17,063→17,097 | 每列多讀版本欄 vv，這個畫面用不到 — 放寬。另一個做法是把 `SELECT *` 改成列出欄位，就不必登記；先前加 walk_seq（每列 +8）時也是登記 |
+
+## 6. packages/storage/bench/equivalence/
+S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 20 個。下面把 20 個案例逐項核對，**全部是「預期」，沒有「要修」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對。
+
+### 這條分支才有的不同
+| 案例 | 不同在哪 | 判定與依據 |
+|---|---|---|
+| getKnowledgePageContext | budget_moved 0→4；checkout；reviewToken 的 at、id、n、m、d | 預期。同一次讀取**多列 4 個** Session（48→52），不是少列。預算仍是 12,000 字元，但不再計入送出時會省略的理由標記：52 個計 11,919 字元，舊算法 12,855。建立位置另計 1,092 字元，整份回答 13,479→15,564 字元。憑證的位置跟著列到哪裡走（第 5、11 組） |
+| getKnowledgePageContext (review only) | sessions、unmappedSessions 多了 checkout | 預期。列出的 Session 相同（第 11 組） |
+| getSessionDetailForAgent 四種 | 新欄位 session.checkout，revision 換新 | 預期。revision 是內容的摘要，其他欄位相同（第 11 組） |
+| fileHistory (hot)、(cold)、knowledge.appliesTo (file history) | 每筆多了 checkout | 預期。筆數、順序、其他欄位相同（第 11 組） |
+| report、(week)、(month) | evidence 20→640、56、301 筆；evidencePageInfo、sessionTruncation 移除 | 預期。讀整段期間，不再只給一頁（第 8 組）。只有 MCP 的 view=full 用這份回答，說明文字本來就寫「全部證據、沒有預算」；預設的 Agent 讀法仍有字元預算，網頁不讀它 |
+| attention、(grouped) | 知識頁提醒的 sourceRevision 換新 | 預期。它只供畫面送回這次選擇時核對，不存進資料庫。列出的提醒、順序、筆數相同（第 5 組） |
+| previewProjectDataImport | 五處 knowledge_page_update_requests: 0；新欄位 deletedAlone | 預期。新資料表的筆數（第 5 組）；單獨刪除過而不匯入的筆數另列一欄（匯入選擇） |
+
+升級後藏起來的提醒會不會回來，實際試過：基準版把 11 則全部藏起來，再用這條分支打開，9 則仍藏著，2 則「已要求更新」的知識頁會再出現一次，因為請求改用編號辨認。基準版沒有發行過；從 1.7.36 升級的人本來就會看到每則提醒再出現一次，更新紀錄已寫明。
+
+### 基準就已經有的不同（這條分支沒有改變）
+| 案例 | 不同在哪 | 判定與依據 |
+|---|---|---|
+| candidates.overlap（W、M） | both_missed 1、marker_added 1 移除，old_dropped 1 | 預期。舊版漏掉的重疊，新版找得到 |
+| knowledge.list、knowledge.appliesTo (search) | appliesToBreadth.windowLimit | 預期。新增欄位，寫明只看最近 200 筆 |
+| knowledge.history | 整份摘要 | 預期。可能過時的依據改指最新的 Session，並附最後確認時間與是否完整 |
+| candidates.pending、candidates.rejected | 整份摘要；elsewhereRequests | 預期。新增欄位（這份資料裡是空的）與真正總數 |
+| report、(week)、(month) | risks 的 sourceSessionCount；年報 risks 的 detail | 預期。風險數改算整段期間，年報 200→1,118 |
+| report、(week)、(month) | periodSummary 的文字 | 預期。「檔案變更 metadata」改寫為「檔案變更」，數字不變（#724，5a05a5647） |
+| getKnowledgePageContext、(review only) | notListed、completeness 取代 truncated | 預期。寫明沒列出幾筆 |
+
+核准後要寫進兩份帳本的是上面兩張表的項目；目前都沒寫。
+
+## 7. 測試裡的允許清單與固定值（已提交，仍請核准）
+| 檔名 | 舊→新 | 原因 — 分類 |
+|---|---|---|
+| tests/storage/fixtures/query-contract-allowlist.json | 新增 query/thread-starts.ts 的 LIMIT 2 | 只判斷是否至少有兩個相連 Session，不是給人看的清單 — 放寬 |
+| 同上（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-requests.ts 的 REQUESTS_SHOWN（10） | 一次讀頁最多給 10 筆等待中的請求，存檔也只結清給過的；另附真正總數，其餘下次再給 — 放寬 |
+| tests/storage/query-contract-inventory.test.ts 的 SESSION_LINK_FILES（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-import.ts | 只從匯入檔的列裡挑出連結，不查資料表；匯入分支 c69eb4e8c 上就漏列了 — 必要 |
+| tests/storage/fixtures/query-contract-allowlist.json | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
+| tests/storage/fixtures/not-read-window-constants.json | 新增 REPORT_SPANNING_LIMIT、REPORT_PENDING_DECISION_LIMIT（display-cap-with-count） | 顯示上限，附真正總數 — 放寬 |
+| tests/scripts/interface-language.test.ts 的 LEFT | 新檢查，列 34 檔還有單語文字；#724 後匯入的三個檔已不在名單，schema/src/index.ts 剩 6 | 沒有雙語的文字只能變少；每檔都寫明誰看得到 — 必要 |
+| tests/mcp/mcp-language.test.ts | 雜湊 d2229dec…→23162b05… | 知識頁合約文字改寫 — 必要 |
+| tests/server/__golden__/cli-language-zh-TW-catalog.txt | 對基準 +23／−10 行 | 命令列新訊息與改寫 — 必要 |
+| report-agent-bytes 的 paged、context 雜湊 | 換新 | 多了建立位置；450 個 Session 時第一個來源少放 2 筆證據並寫明 — 必要 |
+| runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
+
+## 8. 時間上限（暫不改）
+| 案例 | 上限 | 量到 | 處理 |
+|---|---|---|---|
+| importProjectData（全部已存在） | 1,500 毫秒 | GitHub 1,524 | core 併入後改成工作量加同輪比例 |
+
+## 9. MCP 啟動載入
+上限 4,450,000 位元組不變；4,496,157→@BYTES@，餘 @ROOM@ — 變好。
+
+## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
+同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
+| 資料 | 範圍 | 基準 | 前一稿 | 現在 | 現在，同資料再讀 |
+|---|---|---|---|---|---|
+| S 5,000，工作量檢查的連結 | 一個專案 | 5.52／8.08 | 11.37／13.14 | 10.34／17.42 | 4.77／5.42 |
+| S 5,000，工作量檢查的連結 | 全部專案 | 17.48／22.59 | 9.89／17.39 | 9.75／10.51 | 4.95／5.22 |
+| S 5,000 | 一個專案 | 12.15／16.51 | 8.73／10.94 | 6.42／7.27 | 3.75／4.08 |
+| S 5,000 | 全部專案 | 23.52／29.75（空） | 7.61／10.01 | 7.06／7.65 | 4.24／4.58 |
+| M 20,000 | 一個專案 | 20.35／29.16（空） | 20.55／21.63 | 11.66／13.14 | 5.47／6.11 |
+| M 20,000 | 全部專案 | 32.84／40.16（空） | 12.70／16.49 | 15.18／17.04 | 7.49／8.01 |
+| L 100,000 | 一個專案 | 21.17／25.35（空） | 96.56／119.74 | 40.34／41.36 | 15.52／17.98 |
+| L 100,000 | 全部專案 | 56.95／69.81（空） | 64.50／68.72 | 63.31／65.78 | 33.83／36.34 |
+| L 100,000，每三筆一串 | 一個專案 | 4.22／5.28 | 96.76／102.95 | 97.78／102.76 | 5.30／5.88 |
+| L 100,000，每三筆一串 | 全部專案 | 7.99／13.72 | 90.32／93.58 | 92.79／95.31 | 9.60／12.28 |
+
+只讀索引：原本就只讀索引，走完 10 萬筆只要 5.6 毫秒，貴的是逐筆查連結。所以改成連結在 8,192 條以內時從連結的兩端出發，超過才走全部 Session，與清單本身同一個判斷。

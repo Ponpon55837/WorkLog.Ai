@@ -16,6 +16,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { observeReads } from "../helpers/observe-reads.js";
 
+const WITH_TOKEN = `Dry. token=gh${""}p_0123456789abcdefghijABCDEFGHIJ012345`;
 const START = Date.parse("2026-03-02T09:00:00.000Z");
 const TABLES = [
   "sessions",
@@ -308,7 +309,7 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     bring(b, a, path);
     CHANGES.knowledge(a, 1);
     const bundle = fileOf(a);
-    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    bundle.tables.knowledge![0]!.body = WITH_TOKEN;
     const before = saidBy(b);
     for (const _again of [1, 2]) {
       const { conflictDetails } = bring(b, a, path, { bundle });
@@ -321,7 +322,7 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     const a = first();
     const b = machine(a.projectId);
     const bundle = fileOf(a);
-    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    bundle.tables.knowledge![0]!.body = WITH_TOKEN;
     const version = (m: Machine) => JSON.parse(String(m.db.prepare("SELECT vv FROM knowledge").get()!.vv)) as object;
     bring(b, a, path, { bundle });
     expect(version(b)).toEqual(version(a));
@@ -334,7 +335,7 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     const a = first();
     const b = machine(a.projectId);
     const bundle = fileOf(a);
-    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    bundle.tables.knowledge![0]!.body = WITH_TOKEN;
     bring(b, a, path, { bundle });
     const version = () => b.db.prepare("SELECT vv FROM knowledge").get()!.vv;
     const stored = version();

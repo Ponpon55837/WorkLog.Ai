@@ -21,6 +21,8 @@ function olderExport(file: ProjectDataExport): ProjectDataExport {
     );
     page.update_requested_at = waiting.sort().at(-1) ?? null;
   }
+  // No row had a version of its own then.
+  for (const rows of Object.values(tables)) for (const row of rows) delete row.vv;
   return { ...file, schemaVersion: CELL_SCHEMA, tables: tables as ProjectDataExport["tables"] };
 }
 
@@ -95,6 +97,24 @@ describe("a page of an earlier version", () => {
     for (const strategy of ["merge", "newer-wins"] as const) {
       expect(upgraded.take(file, strategy, path).changed).toBe(false);
     }
+    expect(upgraded.rows()).toEqual(answered);
+    expect(upgraded.pending()).toEqual([]);
+  });
+
+  // The cell was emptied by the answer, so nothing tells the file's request from a new one; no clock is asked.
+  it.each(IMPORT_PATHS)("an older file asks once more for a request answered before the upgrade (%s)", (path) => {
+    a.writePage().request();
+    const file = olderExport(a.file());
+    tick();
+    a.webSave(a.page());
+    const upgraded = a.upgraded(a.olderFile());
+    expect(upgraded.rows()).toEqual([]);
+    expect(upgraded.take(file, "newer-wins", path).changed).toBe(true);
+    expect(upgraded.pending()).toHaveLength(1);
+    expect(upgraded.take(file, "newer-wins", path).changed).toBe(false);
+    upgraded.webAnswer(upgraded.page(), "checked");
+    const answered = upgraded.rows();
+    for (let time = 0; time < 2; time += 1) expect(upgraded.take(file, "newer-wins", path).changed).toBe(false);
     expect(upgraded.rows()).toEqual(answered);
     expect(upgraded.pending()).toEqual([]);
   });

@@ -1,5 +1,7 @@
 # 用 App 設定 Agent
 
+建議使用桌面 App；還沒安裝的話，見 [README 的下載與安裝](../README.zh-TW.md#下載與安裝)。命令列步驟在[命令列（進階）](#命令列進階)，給開發者與沒有安裝檔的系統（例如 Linux）。
+
 Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude Code 自己啟動。它與 App 的本機服務使用同一份資料庫。這一頁說明在桌面 App 中設定 Agent 的方式，以及保存提醒 hook 的行為。
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）

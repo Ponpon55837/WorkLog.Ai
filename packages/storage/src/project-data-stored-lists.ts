@@ -1,6 +1,5 @@
 import {
   isCarriedProjectDataTable,
-  MAX_PROJECT_DATA_ROW_BYTES,
   projectDataRowExcess,
   readStoredJsonTimes,
   readStoredTime,
@@ -15,19 +14,20 @@ import {
   type TimeJsonField,
 } from "@work-intelligence/core";
 import {
-  isCommitPrefix,
-  isFullOid,
-  isValidBranchName,
-  projectDataValueTooLongMessage,
+  projectDataValueTooDeep,
+  projectDataValueTooLong,
+  type ProjectDataIssueWords,
 } from "@work-intelligence/schema";
+import { inEachLanguage } from "@work-intelligence/shared/language-error";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
+import { importedGitFacts } from "./imported-git-facts.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
+import { issueWords, projectDataRowTooLarge } from "./project-data-file-issue.js";
 import { canonicalJsonColumns, jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
 
-interface StoredListIssue {
+interface StoredListIssue extends ProjectDataIssueWords {
   path: (string | number)[];
-  message: string;
 }
 
 /** The items of one list before and after the import masked it, place by place. */
@@ -123,48 +123,6 @@ function storedTimesForm(table: ProjectDataTable, row: ProjectDataRow): { row: P
 }
 
 /**
- * An imported Session's Git facts as the predicates take them (`packages/schema/src/git-facts.ts`), the one rule of every
- * writer. The file is not trusted to have been written by this product: a complete commit id and a
- * prefix of at least 7 digits (which older versions stored as sent, kept as the claim it was) are stored in lower case, the
- * one spelling every filter looks for; any other `commit_sha`
- * is stored as NULL. A `git_branch` Git would not take is NULL. `checkout` is not read: where a commit was observed is
- * this machine's own knowledge (a file only says what another machine saw), so an import never writes it, and an update
- * clears it when the file replaces the commit or the branch. A value the rule drops does not refuse the file, which is
- * otherwise whole. Other tables and rows without these columns are returned as they
- * are.
- *
- * @internal test-only (the import paths call it through `importedRow`)
- */
-export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
-  if (table !== "sessions") return row;
-  const commit = row.commit_sha;
-  const commitKept =
-    commit === undefined || commit === null
-      ? commit
-      : typeof commit === "string" && isFullOid(commit)
-        ? commit.toLowerCase()
-        : typeof commit === "string" && isCommitPrefix(commit)
-          ? commit.toLowerCase()
-          : null;
-  const branch = row.git_branch;
-  const branchKept =
-    branch === undefined || branch === null || (typeof branch === "string" && isValidBranchName(branch))
-      ? branch
-      : null;
-  if (commitKept === commit && branchKept === branch) return row;
-  return {
-    ...row,
-    ...(commitKept === undefined ? {} : { commit_sha: commitKept }),
-    ...(branchKept === undefined ? {} : { git_branch: branchKept }),
-  };
-}
-
-/** The one wording of a row over the row limit, for both import paths. */
-export function projectDataRowTooLargeMessage(table: ProjectDataTable, index: number): string {
-  return `tables.${table}[${index}] 超過單筆資料 ${MAX_PROJECT_DATA_ROW_BYTES / (1024 * 1024)} MiB 的大小上限。`;
-}
-
-/**
  * A row with its JSON nulls as SQL NULL, masked once.
  * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and keeps a canonical
  * document canonical, so for the row `y` it gives of a canonical one, `redactRow(y)` is `y` itself: an export, which
@@ -179,29 +137,30 @@ function maskedForm(
 }
 
 /**
- * A row already stored as an import would store it (`canonicalJsonColumns`, then `maskedForm`), to compare it with a
- * file's row.
+ * A row as an import stores it: JSON in its one spelling (`canonicalJsonColumns`), Git facts (`importedGitFacts`),
+ * stored times (`storedTimesForm`), JSON nulls and masking (`maskedForm`). A file's row goes through it when it is read,
+ * and a row stored here before it is compared with one, so a value that only reading changes is no difference. The
+ * spellings come first so that masking and the refusal bounds see the stored text: a respelled baseline lengthens a
+ * page's sections by seven characters each.
  */
-export function importedForm(table: ProjectDataTable, input: ProjectDataRow): ReturnType<typeof maskedForm> {
-  return maskedForm(table, canonicalJsonColumns(table, input));
+export function importedForm(table: ProjectDataTable, input: ProjectDataRow) {
+  const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
+  return { ...maskedForm(table, timed.row), instantsRewritten: timed.rewritten };
 }
 
 /**
  * The one row pipeline of both import paths (the whole file and the stream), run on each row of the file as read, before
- * the stream sets any long value aside: JSON in its one spelling (`canonicalJsonColumns`), Git facts
- * (`importedGitFacts`), stored times (`storedTimesForm`), JSON nulls and masking (`maskedForm`), then `storedRowIssue`
- * on exactly the row that will be stored. `redactions` counts what that masking hid. The spellings come first so that
- * masking and the refusal bounds see the stored text: a respelled baseline lengthens a page's sections by seven
- * characters each. A row of a kind no import takes is passed on as read: it only counts in the file's digest.
+ * the stream sets any long value aside: `importedForm`, then `storedRowIssue` on exactly the row that will be stored.
+ * `redactions` counts what that masking hid. A row of a kind no import takes is passed on as read: it only counts in the
+ * file's digest.
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
   // The file's row as it was read, then the row that will be stored: the stream meets the first in the file's bytes.
   if (projectDataRowExcess(table, input).some(({ limit }) => limit === "bytes"))
-    return { issue: { path: ["tables", table, index], message: projectDataRowTooLargeMessage(table, index) } };
+    return { issue: { path: ["tables", table, index], ...issueWords(projectDataRowTooLarge(table, index)) } };
   if (!isCarriedProjectDataTable(table))
     return { row: input, redactions: { total: 0, byKind: {} }, instantsRewritten: 0 };
-  const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
-  const stored = maskedForm(table, timed.row);
+  const stored = importedForm(table, input);
   const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };
   const lists: RewrittenLists = {};
@@ -212,10 +171,8 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
     }
   }
   return {
+    ...stored,
     ...(Object.keys(lists).length > 0 ? { lists } : {}),
-    row: stored.row,
-    redactions: stored.redactions,
-    instantsRewritten: timed.rewritten,
   };
 }
 
@@ -225,12 +182,12 @@ function excessIssue(
   { limit, column, max }: ProjectDataExcess,
 ): StoredListIssue {
   const path = ["tables", table, index, ...(column === undefined ? [] : [column])];
-  const message = {
-    length: () => projectDataValueTooLongMessage(path),
-    depth: () => `tables.${table}[${index}].${column} 的巢狀層數不可超過 ${max} 層。`,
-    bytes: () => projectDataRowTooLargeMessage(table, index),
+  const words = {
+    length: () => projectDataValueTooLong(path),
+    depth: () => projectDataValueTooDeep(table, index, String(column), max),
+    bytes: () => issueWords(projectDataRowTooLarge(table, index)),
   }[limit]();
-  return { path, message };
+  return { path, ...words };
 }
 
 /**
@@ -256,6 +213,8 @@ export function storedRowIssue(
   if (shape === undefined) return undefined;
   return {
     path: ["tables", table, index, shape.column],
-    message: `tables.${table}[${index}].${shape.column} ${shape.expected}`,
+    ...issueWords(
+      inEachLanguage((language) => `tables.${table}[${index}].${shape.column} ${shape.expected[language]}`),
+    ),
   };
 }

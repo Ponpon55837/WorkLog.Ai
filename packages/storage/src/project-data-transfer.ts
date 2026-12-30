@@ -43,12 +43,15 @@ import {
   projectDataColumnValue,
   projectDataExportTableColumns,
   PROJECT_DATA_LEGACY_COLUMNS,
-  validationIssueMessage,
 } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
+import { inEachLanguage } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions } from "./backup.js";
+import { IMPORT_REASON_ZH } from "./import-reason-text.js";
+import { TRANSFER_REFUSAL, TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
 import { parseStoredSections, sectionsText } from "./knowledge-page-row.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
+import { invalidFile, issueText } from "./project-data-file-issue.js";
 import {
   buildProjectDataExport,
   ProjectDataTransferError,
@@ -68,7 +71,7 @@ import {
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
 import { DecisionOrigins } from "./project-data-decision-origins.js";
-import { applyDiagramSets, NO_DIAGRAM_SETS, DiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
+import { applyDiagramSets, DiagramSets, noDiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
 import {
   countTaken,
   describeDifferences,
@@ -81,7 +84,6 @@ import {
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
-import { UNAVAILABLE_KNOWLEDGE_REASON } from "./project-data-references.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import {
   returnReferences,
@@ -96,7 +98,6 @@ import {
 import type { Placement } from "./outstanding-item-membership.js";
 import { readVersionAuthor } from "./row-versions.js";
 import {
-  NEWER_CONTENT_REASON,
   sameChoices,
   sameStates,
   staysReadable,
@@ -317,13 +318,6 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   // Read and written by the rule that removes a citation of another project's Session, whatever else reads them.
   knowledge: KNOWLEDGE_CITATION_RULE_COLUMNS,
 };
-const IMPORT_PLAN_CHANGED_MESSAGE =
-  "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
-const IMPORT_CHOICES_REQUIRED_MESSAGE =
-  "匯入檔有兩邊內容不同、無法判斷先後的紀錄，匯入前要先選擇各用哪一邊；沒有寫入任何資料。";
-const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
-const PART_REFUSED_REASON = "這筆工作紀錄有一張圖、一個決策或一個未結項無法匯入，整筆不匯入：";
-const OTHER_OWNER_REASON = "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。";
 /**
  * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number and an
  * Agent decision's sequence were backfilled per machine from its local row order (or are 0 from a format-1 file).
@@ -363,17 +357,6 @@ const NO_IDS: ReadonlySet<string> = new Set();
 const NO_SIDES: ReadonlyMap<string, RowSide> = new Map();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
 /** Added to what a conflict says of an item that more than one other replaces once the file is in. */
-const FORK_REASON = "匯入後會有多條規則取代這一筆，它們都保留有效，請到待處理清單決定。";
-const OPPOSED_REASON =
-  "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。 The two computers decided opposite things about this group of rules, so it was not imported. Archive or restore one of them on either computer, then import again.";
-const MISSING_PROJECT_REASON = "所屬專案不在匯入檔中。";
-const MISSING_SESSION_REASON = "所屬 Session 不在匯入檔中。";
-const CORRECTION_NOT_TAKEN_NOTE = "歷程說已更正，這台的證據仍是作廢。";
-const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
-const DUPLICATE_IN_FILE_REASON = "匯入檔內有重複的唯一識別值。";
-function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
-  return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
-}
 
 /**
  * Refuses an import request whose file has a version outside `[OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION,
@@ -387,13 +370,19 @@ export function assertImportableSchemaVersion(request: unknown): void {
   if (version > LATEST_SCHEMA_VERSION) {
     throw new ProjectDataTransferError(
       "unsupported_schema",
-      `匯入檔使用較新的 schema 版本 ${version}，此程式最高支援 ${LATEST_SCHEMA_VERSION}。請先更新 Work Intelligence 再匯入。`,
+      inEachLanguage((language) => TRANSFER_REFUSAL_OF.newerSchema[language](version, LATEST_SCHEMA_VERSION)),
     );
   }
   if (version < OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION) {
     throw new ProjectDataTransferError(
       "unsupported_schema",
-      `匯入檔使用 schema 版本 ${version}，此程式可匯入 ${OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION} 至 ${LATEST_SCHEMA_VERSION} 的匯出檔。`,
+      inEachLanguage((language) =>
+        TRANSFER_REFUSAL_OF.olderSchema[language](
+          version,
+          OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION,
+          LATEST_SCHEMA_VERSION,
+        ),
+      ),
     );
   }
 }
@@ -461,7 +450,7 @@ export class ValidatedProjectDataImport {
     } catch (error) {
       if (error instanceof ProjectDataTransferError) throw error;
       // A hostile bundle can still trip an unforeseen limit (stack depth, memory); it is a bad input, not a server fault.
-      throw new ProjectDataTransferError("invalid_input", "匯入檔無法處理：內容結構異常或過於複雜。");
+      throw new ProjectDataTransferError("invalid_input", TRANSFER_REFUSAL.tooComplex);
     }
   }
 
@@ -469,7 +458,7 @@ export class ValidatedProjectDataImport {
     assertImportableSchemaVersion(value);
     const parsed = projectDataImportInputSchema.safeParse(value);
     if (!parsed.success) {
-      throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${firstIssueMessage(parsed.error.issues)}`);
+      throw invalidFile(parsed.error.issues[0]);
     }
     const input = parsed.data.bundle.tables;
     // Each row through the one row pipeline the streamed import runs, so both store and digest the same text.
@@ -482,8 +471,7 @@ export class ValidatedProjectDataImport {
         table,
         input[table].map((row, index) => {
           const imported = importedRow(table, row, index);
-          if (imported.issue)
-            throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${imported.issue.message}`);
+          if (imported.issue) throw invalidFile(imported.issue);
           tally.add(table, row, imported.row, imported.redactions);
           instantsRewritten += imported.instantsRewritten;
           if (imported.lists) lists.set(String(imported.row.id), imported.lists);
@@ -508,9 +496,10 @@ export class ValidatedProjectDataImport {
   public withOptions(options: unknown): ValidatedProjectDataImport {
     const parsed = projectDataImportOptionsSchema.safeParse(options);
     if (!parsed.success) {
+      const issue = issueText(parsed.error.issues[0]);
       throw new ProjectDataTransferError(
         "invalid_input",
-        `匯入選項格式錯誤：${firstIssueMessage(parsed.error.issues)}`,
+        inEachLanguage((language) => TRANSFER_REFUSAL_OF.invalidOptions[language](issue)),
       );
     }
     return new ValidatedProjectDataImport(
@@ -684,11 +673,11 @@ function bundleForScope(
     ),
   );
   if (selectedIds.size === 0) {
-    throw new ProjectDataTransferError("invalid_bundle", "匯入檔中沒有可匯入的專案。");
+    throw new ProjectDataTransferError("invalid_bundle", TRANSFER_REFUSAL.noProjectInFile);
   }
   const selectedProjects = bundle.tables.projects.filter((project) => selectedIds.has(String(project.id)));
   if (selectedProjects.length !== selectedIds.size) {
-    throw new ProjectDataTransferError("invalid_bundle", "所選專案不在匯入檔中。");
+    throw new ProjectDataTransferError("invalid_bundle", TRANSFER_REFUSAL.projectNotInFile);
   }
 
   const missingParents: MissingParentRow[] = [];
@@ -701,7 +690,7 @@ function bundleForScope(
   const byProject = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     bundle.tables[table].filter((row) => {
       if (selectedIds.has(String(row.project_id))) return true;
-      if (!unselectedProject(row.project_id)) reportMissing(table, row, MISSING_PROJECT_REASON);
+      if (!unselectedProject(row.project_id)) reportMissing(table, row, IMPORT_REASON_ZH.projectNotInFile);
       return false;
     });
 
@@ -715,7 +704,7 @@ function bundleForScope(
   const bySession = (table: ProjectDataTable, rows: ProjectDataRow[]): ProjectDataRow[] =>
     rows.filter((row) => {
       if (sessionIds.has(String(row.session_id))) return true;
-      if (!unselectedSession(row.session_id)) reportMissing(table, row, MISSING_SESSION_REASON);
+      if (!unselectedSession(row.session_id)) reportMissing(table, row, IMPORT_REASON_ZH.sessionNotInFile);
       return false;
     });
   const filterSessionChildrenByScope = selectedIds.size < fileProjectIds.size;
@@ -725,7 +714,7 @@ function bundleForScope(
     selected: sessionIds,
     unselected: unselectedSession,
   });
-  for (const row of links.missing) reportMissing("session_links", row, MISSING_SESSION_REASON);
+  for (const row of links.missing) reportMissing("session_links", row, IMPORT_REASON_ZH.sessionNotInFile);
   const carried: Record<ProjectDataCarriedTable, ProjectDataRow[]> = {
     projects: selectedProjects,
     sessions,
@@ -1024,8 +1013,10 @@ function takenValueReason(
   planned: ReadonlySet<string>,
   releasedIds: ReadonlySet<string>,
 ): string | undefined {
-  if (existingUniqueRow(db, table, row, undefined, releasedIds)) return UNIQUE_TAKEN_REASON;
-  return plannedUniqueKeysForRow(table, row).some((key) => planned.has(key)) ? DUPLICATE_IN_FILE_REASON : undefined;
+  if (existingUniqueRow(db, table, row, undefined, releasedIds)) return IMPORT_REASON_ZH.uniqueTaken;
+  return plannedUniqueKeysForRow(table, row).some((key) => planned.has(key))
+    ? IMPORT_REASON_ZH.duplicateInFile
+    : undefined;
 }
 
 function countPlan(plan: TransferPlan): Record<Exclude<PlannedRow["disposition"], "undecided">, ProjectDataCounts> {
@@ -1181,24 +1172,6 @@ function shownVersion(page: ProjectDataRow, versions: readonly PageVersionEntry[
 const inOrder = (shown: PageVersionEntry | undefined, versions: readonly PageVersionEntry[]): boolean =>
   versions.length === 0 || (shown !== undefined && latestFirst(versions)[0]?.id === shown.id);
 
-/** Why the import cannot tell which text of a page is newer; `where` shows a text that its own history has gone past. */
-const PAGE_ORDER_UNKNOWN = {
-  "zh-TW": {
-    here: "這台",
-    there: "另一台",
-    both: "這台與另一台",
-    reason: (where: string) =>
-      `${where}顯示的正文不是該台版本歷史中時間最晚的一版，無法判斷哪一份正文較新，正文與歷史都沒有改。請核對兩台的正文，在${where}把要保留的內容存一次，再匯入。`,
-  },
-  "en-US": {
-    here: "this computer",
-    there: "the other computer",
-    both: "this computer and the other one",
-    reason: (where: string) =>
-      `The text shown on ${where} is not the latest version in the history there, so it cannot be told which text is newer; neither the text nor the history was changed. Compare the texts of both computers, save the one to keep on ${where}, and import again.`,
-  },
-};
-
 interface PageOrder {
   here?: PageVersionEntry | undefined;
   theirs?: PageVersionEntry | undefined;
@@ -1224,9 +1197,8 @@ function orderOfPage({ local, file }: PageHistory, current: ProjectDataRow, impo
   if ((hereInOrder && theirsInOrder) || (local.length === 0 && theirs)) return { here, theirs, current: later };
   const held = new Set(local.map(({ id }) => id));
   if (here && file.every(({ id }) => held.has(id) && id !== here.id)) return { here, theirs, current: here };
-  const texts = PAGE_ORDER_UNKNOWN["zh-TW"];
-  const where = hereInOrder ? texts.there : theirsInOrder ? texts.here : texts.both;
-  return { here, theirs, unknown: texts.reason(where) };
+  const unknown = hereInOrder ? "pageOrderThere" : theirsInOrder ? "pageOrderHere" : "pageOrderBoth";
+  return { here, theirs, unknown: IMPORT_REASON_ZH[unknown] };
 }
 
 function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDataValue | undefined): boolean {
@@ -1338,12 +1310,14 @@ function pageBodyTaken(
 ): PageBody | { refused: [string, ProjectDataImportConflictCategory] } {
   if (!samePage(current, imported)) {
     const elsewhere = belongsToAnotherOwner("knowledge_pages", current, row);
-    return { refused: elsewhere ? [OTHER_OWNER_REASON, "dependency"] : [CONTENT_DIFFERS_REASON, "content"] };
+    return {
+      refused: elsewhere ? [IMPORT_REASON_ZH.otherOwner, "dependency"] : [IMPORT_REASON_ZH.contentDiffers, "content"],
+    };
   }
   const order = orderOfPage(pageHistoryOf(db, String(current.id), versions), current, imported);
   if (order.unknown !== undefined) return { refused: [order.unknown, "content"] };
   const body = pageBodyOf(order, current, imported);
-  if (body.imported && strategy !== "newer-wins") return { refused: [NEWER_CONTENT_REASON, "newer_content"] };
+  if (body.imported && strategy !== "newer-wins") return { refused: [IMPORT_REASON_ZH.newerContent, "newer_content"] };
   return body;
 }
 
@@ -1497,7 +1471,7 @@ function planLink(
 ): void {
   const [here, file] = [linkRowOf(stored), linkRowOf(row)];
   if (linkPairKey(here) !== linkPairKey(file)) {
-    addPlan("session_links", row, "conflict", OTHER_OWNER_REASON, "dependency");
+    addPlan("session_links", row, "conflict", IMPORT_REASON_ZH.otherOwner, "dependency");
     return;
   }
   const standing = standingOf(String(row.vv ?? ""), String(stored.vv ?? ""));
@@ -1510,7 +1484,7 @@ function planLink(
       addPlan("session_links", { ...chosenLink(chosen, other, nowIso()), vv: row.vv ?? null }, "update");
     }
   } else if (disposition === "newer") {
-    addPlan("session_links", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
+    addPlan("session_links", row, "conflict", IMPORT_REASON_ZH.newerContent, "newer_content");
   } else addPlan("session_links", row, disposition);
 }
 
@@ -1562,7 +1536,7 @@ function namingCorrectionNotTaken(
       planned,
       plannedRow,
       disposition,
-      disposition === "conflict" ? `${reason}${CORRECTION_NOT_TAKEN_NOTE}` : reason,
+      disposition === "conflict" ? `${reason}${IMPORT_REASON_ZH.correctionNotTaken}` : reason,
       category,
     );
 }
@@ -1641,8 +1615,8 @@ function irreplaceable(
   { current, row }: Record<"current" | "row", ProjectDataRow>,
   releasedIds: ReadonlySet<string>,
 ): [string, ProjectDataImportConflictCategory] | undefined {
-  if (belongsToAnotherOwner(table, current, row)) return [OTHER_OWNER_REASON, "dependency"];
-  if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) return [UNIQUE_TAKEN_REASON, "unique"];
+  if (belongsToAnotherOwner(table, current, row)) return [IMPORT_REASON_ZH.otherOwner, "dependency"];
+  if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) return [IMPORT_REASON_ZH.uniqueTaken, "unique"];
   return undefined;
 }
 
@@ -1765,14 +1739,14 @@ function planExistingRow(
   }
   const full = hydrateRow(row);
   if (onlyPathsDiffer(table, current, full)) {
-    addPlan(table, row, "conflict", "只有路徑不同；請確認路徑前綴轉換。", "path");
+    addPlan(table, row, "conflict", IMPORT_REASON_ZH.onlyPathsDiffer, "path");
     return;
   }
   // The larger copy of a request or of its row is the answer under either strategy, so it is never a conflict.
   const merged = given.mergeRequest(table, current, full);
   if (merged === "keep") addPlan(table, row, "keep");
   else if (merged) planNewerRow(db, table, { current, row, full }, rules);
-  else addPlan(table, row, "conflict", CONTENT_DIFFERS_REASON, "content");
+  else addPlan(table, row, "conflict", IMPORT_REASON_ZH.contentDiffers, "content");
 }
 
 /** `full` carries the columns a streamed file keeps out of the planner row; the result is written to `row`. */
@@ -1893,9 +1867,9 @@ function heldVerdict(
 ): [PlannedRow["disposition"], string?, ProjectDataImportConflictCategory?] | undefined {
   const item = knowledgeItemOf(table, row);
   if (item === undefined || !held.has(item)) return undefined;
-  if (table === "knowledge") return ["conflict", OPPOSED_REASON, "content"];
+  if (table === "knowledge") return ["conflict", IMPORT_REASON_ZH.opposed, "content"];
   // Not available to the rows that cite it unless it is stored: a new row of a held group is never written.
-  if (!current) return ["conflict", UNAVAILABLE_KNOWLEDGE_REASON, "dependency"];
+  if (!current) return ["conflict", IMPORT_REASON_ZH.knowledgeUnavailable, "dependency"];
   return [equalRows(table, current, row, columns) ? "skip" : "keep"];
 }
 
@@ -1956,8 +1930,6 @@ interface FileEntry {
   /** `addPlan`, except that a row differing only in a write-once reference it lacks here takes it. */
   plan: AddPlan;
 }
-
-const NOT_IMPORTED_SESSION_REASON = "所屬的工作紀錄沒有匯入。";
 
 function fileContents(db: DatabaseSync, { input, rewritten }: ValidatedProjectDataImport): FileContents {
   const { tables: rows, missingParents } = bundleForScope(db, input.bundle, input.projectId);
@@ -2079,7 +2051,7 @@ class ImportPlanner {
   private decisionSets = emptyDecisionSets();
   private readonly origins: DecisionOrigins;
   private readonly drawings: DiagramSets;
-  private diagramSets = NO_DIAGRAM_SETS;
+  private diagramSets: DiagramSetPlan = noDiagramSets();
   private itemSets = emptyItemSets();
   /** Local rows of the table being planned that give their place up. */
   private released = NO_IDS;
@@ -2153,7 +2125,7 @@ class ImportPlanner {
     this.planMissingParents();
     for (const entry of this.rows.knowledge) {
       if (entry.disposition !== "conflict" || !staysReadable(entry)) continue;
-      if (tail.forks.has(String(entry.row.id))) entry.reason = `${entry.reason}${FORK_REASON}`;
+      if (tail.forks.has(String(entry.row.id))) entry.reason = `${entry.reason}${IMPORT_REASON_ZH.fork}`;
     }
     return this.finished(tail);
   }
@@ -2267,7 +2239,7 @@ class ImportPlanner {
       this.addPlan("projects", row, "skip");
       this.selectedProjects.push({ ...selected, resolution: here.byRoot ? "existing" : "new" });
     } else if (this.plannedProjectIds.has(id)) {
-      this.addPlan("projects", row, "conflict", "匯入檔中有重複的專案 ID。", "unique");
+      this.addPlan("projects", row, "conflict", IMPORT_REASON_ZH.duplicateProject, "unique");
       this.selectedProjects.push({ ...selected, resolution: "conflict" });
     } else {
       this.projectIds.set(id, id);
@@ -2324,7 +2296,7 @@ class ImportPlanner {
   private issueOf(table: ProjectDataTable, row: ProjectDataRow): string | undefined {
     if (typeof row.project_id === "string") {
       const projectId = this.projectIds.get(row.project_id);
-      if (!projectId || !this.available("projects", projectId)) return "所屬專案發生衝突或不存在。";
+      if (!projectId || !this.available("projects", projectId)) return IMPORT_REASON_ZH.projectUnavailable;
       row.project_id = projectId;
     }
     return parentIssue(table, row, this.parents, this.available);
@@ -2522,7 +2494,7 @@ class ImportPlanner {
     // A Session the import cannot write keeps its items as they are.
     if (table === "outstanding_items" && this.itemSets.unplanned.has(String(row.source_session_id))) {
       if (current) plan(table, row, equalRows(table, current, row, writeOnce) ? "skip" : "keep");
-      else plan(table, row, "conflict", dependencyError ?? NOT_IMPORTED_SESSION_REASON, "dependency");
+      else plan(table, row, "conflict", dependencyError ?? IMPORT_REASON_ZH.sessionNotImported, "dependency");
       return;
     }
     if (this.decisionSets.keepIds.has(String(row.id)) || this.diagramSets.keepIds.has(String(row.id))) {
@@ -2531,7 +2503,7 @@ class ImportPlanner {
     }
     const partRefused = table === "sessions" ? this.heldSessions.get(String(row.id)) : undefined;
     if (partRefused !== undefined) {
-      plan(table, row, "conflict", `${PART_REFUSED_REASON}${partRefused}`, "dependency");
+      plan(table, row, "conflict", `${IMPORT_REASON_ZH.partRefused}${partRefused}`, "dependency");
       return;
     }
     const leftOut = heldVerdict(table, row, current, writeOnce, this.held);
@@ -2842,14 +2814,14 @@ function planChosen(db: DatabaseSync, validated: ValidatedProjectDataImport): Tr
   const { expectedPlanDigest, choices } = validated.input;
   const previewed = makePlan(db, validated);
   if (expectedPlanDigest !== undefined && expectedPlanDigest !== previewed.digest) {
-    throw new ProjectDataTransferError("import_plan_changed", IMPORT_PLAN_CHANGED_MESSAGE);
+    throw new ProjectDataTransferError("import_plan_changed", TRANSFER_REFUSAL.planChanged);
   }
   const differences = describeDifferences(previewed.differences, validated.contentDigest(), previewed.strategy);
   if (differences && !choices) {
-    throw new ProjectDataTransferError("import_choices_required", IMPORT_CHOICES_REQUIRED_MESSAGE);
+    throw new ProjectDataTransferError("import_choices_required", TRANSFER_REFUSAL.choicesRequired);
   }
   if (choices && choices.digest !== differences?.digest) {
-    throw new ProjectDataTransferError("import_plan_changed", IMPORT_PLAN_CHANGED_MESSAGE);
+    throw new ProjectDataTransferError("import_plan_changed", TRANSFER_REFUSAL.planChanged);
   }
   if (!choices) return previewed;
   const sides = sidesTaken(previewed.differences, choices);
@@ -2897,7 +2869,7 @@ function conflictReport(
   const groups = new Map<string, ProjectDataImportConflictGroup>();
   for (const { table, entry } of reported) {
     const id = sliceWholeCharacters(String(entry.row.id), 0, MAX_CONFLICT_ID_LENGTH);
-    const reason = entry.reason ?? "資料衝突。";
+    const reason = entry.reason ?? IMPORT_REASON_ZH.unnamed;
     const category = entry.category!;
     if (conflicts.length < CONFLICT_DETAIL_LIMIT) conflicts.push({ table, id, reason, category });
     const groupKey = JSON.stringify([table, category, reason]);
@@ -3096,7 +3068,10 @@ function rowValues(table: ProjectDataTable, row: ProjectDataRow, columns: readon
   return columns.map((column) => {
     const value = projectDataColumnValue(table, row, column);
     if (value === undefined) {
-      throw new ProjectDataTransferError("invalid_bundle", `匯入的 ${table} 資料缺少 ${column} 欄位。`);
+      throw new ProjectDataTransferError(
+        "invalid_bundle",
+        inEachLanguage((language) => TRANSFER_REFUSAL_OF.columnMissing[language](table, column)),
+      );
     }
     return value;
   });
@@ -3331,8 +3306,7 @@ export class ProjectDataTransferService {
     const backup = {
       kind: "import" as const,
       options: this.backupOptions,
-      failed: () =>
-        new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。"),
+      failed: () => new ProjectDataTransferError("project_backup_failed", TRANSFER_REFUSAL.backupFailed),
       expected: planWritesData(planned.plan),
     };
     return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inspectDatabaseReadOnlyMetadata } from "../../apps/server/src/database-inspection.js";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { startApi } from "../../apps/server/src/start-api.js";
 
@@ -25,8 +26,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function oldDatabase(damage: string): void {
-  copyFileSync(join(import.meta.dirname, "../fixtures/upgrade/schema-42.sqlite"), path);
+function oldDatabase(damage: string, schema = 42): void {
+  copyFileSync(join(import.meta.dirname, `../fixtures/upgrade/schema-${schema}.sqlite`), path);
   const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
   db.exec(damage);
   db.close();
@@ -69,14 +70,22 @@ async function restoreEveryBackup() {
 }
 
 describe("a file the server upgraded with a row whose parent is gone, restored from the command line", () => {
-  it("restores the backups made before and after the upgrade, and says how many rows were lost (#665)", async () => {
-    oldDatabase(LOST_EVENT);
-    await projectsServed(path);
-    for (const { code, said } of await restoreEveryBackup()) {
-      expect(said).toContain("備份裡原本就有 1 筆資料指向不存在的項目，已照原樣還原。");
-      expect(code).toBe(0);
-    }
-  });
+  // 45 is the schema 1.7.9 wrote, which the report was made on.
+  it.each([42, 45])(
+    "restores the backups made before and after the upgrade of schema %i, and says how many rows were lost (#665)",
+    async (schema) => {
+      oldDatabase(LOST_EVENT, schema);
+      await projectsServed(path);
+      await expect(inspectDatabaseReadOnlyMetadata(path, { checkIntegrity: true })).resolves.toMatchObject({
+        state: "ok",
+        foreignKeyViolations: 1,
+      });
+      for (const { code, said } of await restoreEveryBackup()) {
+        expect(said).toContain("備份裡原本就有 1 筆資料指向不存在的項目，已照原樣還原。");
+        expect(code).toBe(0);
+      }
+    },
+  );
 
   it("serves a project that is gone as paused, after the upgrade and after either restore (#736)", async () => {
     oldDatabase(LOST_PROJECT);

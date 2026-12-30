@@ -488,17 +488,27 @@ describe("the first count of a row", () => {
     expect(made({ related_session_id: "c" })).not.toBe(made({}));
   });
 
+  it("is that of the row as a file's reading has it: a Git value no longer taken makes no other one", () => {
+    const made = (commit_sha: string | null, git_branch: string | null) =>
+      firstVersion("sessions", { id: "s", title: "T", commit_sha, git_branch, created_at: "2026-01-01T00:00:00.000Z" });
+    expect(made("", "bad..branch")).toBe(made(null, null));
+    expect(made("ABCDEF0", "main")).toBe(made("abcdef0", "main"));
+    expect(made("abcdef0", "main")).not.toBe(made(null, null));
+  });
+
   it("stays the one already given: these are stored on computers and in files", () => {
-    const row = (table: VersionedTable): ProjectDataRow =>
-      Object.fromEntries(
+    const row = (table: VersionedTable): ProjectDataRow => ({
+      ...Object.fromEntries(
         PROJECT_DATA_EXPORT_COLUMNS[table].map((column) => [
           column,
           column.endsWith("_at") ? "2026-01-01T00:00:00.000Z" : column.endsWith("_json") ? '["a"]' : column,
         ]),
-      );
+      ),
+      ...(table === "sessions" ? { commit_sha: "abcdef0", git_branch: "main" } : {}),
+    });
     expect(VERSIONED_TABLES.map((table) => firstVersion(table, row(table)))).toMatchInlineSnapshot(`
       [
-        "{"~WQxouVazNmA":1}",
+        "{"~2iQx6bQbZ-k":1}",
         "{"~EmXt99fIEOA":1}",
         "{"~9n_DrQjEPBI":1}",
         "{"~jRVYe2t8NtY":1}",

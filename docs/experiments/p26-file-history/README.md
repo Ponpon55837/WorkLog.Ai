@@ -72,5 +72,5 @@ node docs/experiments/p26-file-history/run-sequences.mjs --driver product
 1. 寫一個 driver，提供 `apply(step)`、`facts()`、`read({ project, paths, mode, cursor, pageSize })`、`close()`；`product-driver.mjs` 的前兩項可以直接沿用，只改 `read`。
 2. `read` 的 `unsupported` 留空，`complete`、`spellings`、`hint` 就會被比對。放不進預算的線索回 `{ omitted: true }`。
 3. K 要能由建構參數傳入：手寫測資用 800，序列用 40 才會常常跨過上限。
-4. `run-current-product.mjs` 第 3 類修好後會報「declared difference is gone」，這時刪掉測資上的 `product` 標記。
+4. `run-current-product.mjs` 第 3 類修好後會報「declared difference is gone」，這時刪掉測資上的 `product` 標記。1.8.0 的讀取已全部符合，標記都刪了。
 5. 已決定：行號後綴與專案名前綴不另外處理。改用 `pathKey` 後，查詢不再收進帶這些後綴、前綴的舊紀錄，結果變少是可接受的。

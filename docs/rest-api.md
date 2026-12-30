@@ -356,8 +356,8 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 備份與匯出
 
-- REST：GET /api/backups 列出備份（檔名、種類、時間、大小，及手動／自動各自的保留份數）；POST /api/backups（body `{}`）建立手動備份。
-- 自動備份以 server 的本機日曆日為單位每天最多建立一份，預設保留最近 3 份；手動備份另有獨立的 3 份保留額度，不會影響自動備份排程或刪除自動備份。
+- REST：GET /api/backups 列出備份（檔名、種類、時間、大小，及手動／自動的保留份數 `keep`／`automaticKeep`）；POST /api/backups（body `{}`）建立手動備份。
+- 自動備份以 server 的本機日曆日為單位每天最多建立一份，預設保留最近 3 份；手動備份另有獨立的 3 份保留額度，不會影響自動備份排程或刪除自動備份。每種備份各自計算份數，互不擠掉：整理前（種類 `maintenance`）、還原前（`restore`，檔名 `pre-restore-` 開頭）與刪除專案前（`deletion`）的份數同手動備份（`keep`），匯入前（`import`）同自動備份（`automaticKeep`），刪除 Session 前固定 3 份，升級前固定 2 份。
 - REST：POST /api/export（body `{}`）即時產生整份資料的 SQLite 快照，以 `application/vnd.sqlite3` 下載，暫存檔在傳送後刪除。可攜式 JSON 使用 `{"projectIds":["<id>", …]}`，1 到 5,000 個專案合成一個檔案，要全部就列出全部的 id；空清單回 400 `invalid_input`，不會變成整份匯出。重複的 id 算一次，檔頭的 `scope.projectIds` 依 id 排序；有任何一個 id 不存在就回 404 `project_not_found` 並列出每一個找不到的 id。1.8.0 起不再接受 `scope` 與 `projectId`（1.7 匯出的檔案仍可匯入）。檔案上限為 256 MiB，超過回 413。匯出在背景子行程直接寫成暫存檔再串流下載，記憶體不隨檔案大小增加。
 - REST：可攜式 JSON 匯出超過匯入端的上限時回 413 `payload_too_large`，不傳回任何檔案：所有資料表合計超過 200,000 筆，檔案超過 256 MiB，或有一個值超過 2,000,000 個字元。`error` 依 `x-work-intelligence-locale`（`zh-TW`／`en-US`）說明是哪一項與可行的做法；只選一個專案時不會建議分成幾次匯出。
 - 可攜式 JSON 帶 29 種資料。以下六種留在原本的電腦：報告的請求、摘要、改寫與版面、取代紀錄，metadata 回補請求，提醒的顯示偏好；整份 SQLite 快照會保留它們。1.7 匯出的檔案可能有這六種列，匯入時略過，預覽與結果以 `notCarried` 回報各資料表筆數（沒有時省略）。工作關聯要兩端的 Session 都在所選專案裡才會寫進檔案。
@@ -388,6 +388,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - `takeBack`：要放回來的專案 id 陣列。Preview 對因刪除而沒有匯入的專案帶 `selectedProjects[].deletedHere`（依資料表的筆數）；把它的 id 放進 `takeBack` 重新預覽，結果就是這個專案與和它一起刪除的資料照常匯入。先前單獨刪除的 Session 與知識頁仍不匯入。Preview 不改刪除紀錄，正式匯入才在同一個交易裡移除那個專案的紀錄。沒刪除過的 id 不影響結果。檔案的專案在這台曾用另一個編號、那個專案已永久刪除，而檔案的編號不在這台時，同樣視為刪除過：放回之前一筆都不匯入，也不建立空專案。
 - 引用的對象不在這台時（例如 Knowledge 的來源 Session 已刪除），這一列照常匯入，欄位存成 NULL，原本的值另外記住並隨匯出檔帶出；對象之後匯入這台時，引用自動補回。
 - 正式匯入（1.6.29 起）先在讀取快照上計算匯入計畫；計畫會新增或更新資料時（1.6.30 起），才在寫入前建立並檢查整份 SQLite 快照（`pre-import-` 開頭，備份種類 `import`），回應帶 `backupFileName`。所有資料都已存在的匯入不建立快照、不帶 `backupFileName`，回應 `changed: false`（有寫入時為 `true`）；計畫階段就失敗的匯入（例如所選專案不在檔案中）也不建立快照，所以這些嘗試不會擠掉先前真正改過資料的匯入快照。寫不出快照時不匯入，回 503 `project_backup_failed`（資料庫忙碌、唯讀或磁碟已滿仍回原本的代碼）。這類快照獨立保留，份數與自動備份相同（預設 3 份），不佔用手動、刪除前或 migration 備份的額度。in-memory 資料庫沒有檔案可備份，直接匯入、不帶 `backupFileName`。計畫在讀取交易裡計算，快照與寫入在同一個寫入交易裡：交易一開始先確認資料庫的 schema 版本仍是這個程序的版本（不是時回 503 `server_restart_required`，不寫快照、不刪舊快照），再確認資料版本（`data_revision`）沒變，有變就在交易內重新計算；計畫會寫入資料時，在第一筆寫入之前建立快照，接著寫入。舊快照在寫入提交後才依保留份數刪除。交易失敗時資料庫不變；能確認資料庫與快照相同時刪掉這份快照，無法確認時保留，兩種情況都不刪舊快照。
+- 匯入、匯入預覽與可攜式匯出的回應依每次請求的語言（`x-work-intelligence-locale`，或 `?locale=`；沒帶時依記錄的語言、系統語言）：錯誤的 `error`，以及 `conflictDetails`、`conflictGroups` 的 `reason`。`code`、`category` 與 `planDigest` 不隨語言改變，所以同一份暫存檔可以換語言重看再確認。
 - 預覽與確認綁定：每個預覽回應（`POST /api/import/preview`、`POST /api/import/staged` 的初始預覽、`POST /api/import/staged/:stagingId/preview`）都帶 `planDigest`，是 server 對這份計畫算出的 SHA-256：包含排序後每一列的（資料表、id、動作），非新增列在本機當下的版本時間，來源檔摘要，策略、所選專案、要放回的專案與路徑轉換，本機未結項會改變的清單位置與文字，以及檔案只帶某 Session 的未結項、沒帶 Session 時該本機 Session 的版本。正式匯入（`POST /api/import`、`POST /api/import/staged/:stagingId`）可選帶 `expectedPlanDigest`（64 位小寫十六進位字串，格式不符回 400）：server 在計畫階段與寫入鎖內重新計算（資料版本 `data_revision` 沒變時沿用已算好的計畫），與 `expectedPlanDigest` 不同就回 409 `import_plan_changed`，不寫入、不建立匯入前快照，暫存檔保留，使用者可直接重新預覽。只有件數相同但新增或更新的列不同、動作同為更新但本機那一列在預覽後被改過，也算不同；只更新無關專案不會改變摘要。不帶 `expectedPlanDigest`（例如 CLI）時行為不變。Web 一律帶上最後顯示的預覽的 `planDigest`，收到 `import_plan_changed` 後保留選項、自動重新預覽並提示再確認一次。`planDigest` 只在預覽與同一個資料狀態下有意義，不是穩定的檔案識別。
 - 匯入歷程：`GET /api/import/history` 回 `{ items, hasOlder }`，是本機已提交匯入的最近 10 筆，新的在前；`hasOlder` 表示還有更早的。每筆有 `importedAt`、`sameSourceAsPrevious`（匯入檔與專案、路徑轉換、策略等選項都和前一次相同）、`additions`、`skipped`、`conflicts`（依資料表的筆數），以及 `strategy`、`updates`、`keptLocal`、`renumbered`、`replacedLocal`、`changed`（沒有記錄時為 `null`）。無法解析的紀錄只有 `importedAt`、`sameSourceAsPrevious` 與 `unreadable: true`。回應不含來源雜湊、紀錄 ID 或路徑；歷程不在可攜式匯出裡。
 - 匯入檔的解析、驗證、備份、計畫與寫入都在背景 worker 執行，主執行緒只負責接收 request body、回應與 SSE，所以匯入期間 `/api/health` 與其他請求不會被卡住；資料版本改變照常觸發 `changed` 事件，搜尋索引由背景追平。每條路徑（REST、worker、CLI、直接呼叫 store）都只驗證一次完整檔案。單一專案匯出會一併帶入引用該專案 Session 的跨專案報告請求、摘要與 metadata 回補請求。新專案以 `paused` 狀態加入，既有專案狀態不變；匯入會留下摘要稽核紀錄，變更佇列讓搜尋索引在背景追平。服務不必停止。
@@ -422,10 +423,10 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 ## 永久刪除專案
 
 - REST：DELETE `/api/projects/:id` 接受 JSON body `{ "confirmationName": "<專案名稱>" }`。名稱必須與 registry 中的專案名稱完全相同；輸入錯誤回 409，不存在回 404，輸入格式錯誤回 400。
-- 刪除前會建立並檢查整份 SQLite 快照，回應 `backupFileName`；檔案歸類為手動備份，遵循手動備份保留額度。備份失敗回 503 並保留專案；交易失敗回 500 並保留已建立的備份。in-memory database 無法建立必要備份，因此會拒絕刪除。
+- 刪除前會建立並檢查整份 SQLite 快照，回應 `backupFileName`；這類快照獨立保留，份數與手動備份相同（預設 3 份），不佔用手動備份的額度。備份失敗回 503 並保留專案；交易失敗回 500 並保留已建立的備份。in-memory database 無法建立必要備份，因此會拒絕刪除。
 - 一個 SQLite transaction 會刪除專案、Sessions、events、handoff、Evidence、Knowledge、候選與請求、稽核記錄、verification／summary 修改紀錄、search index，以及任何一端連到目標 Session 的 Session 關聯。共享報告與回補請求只要引用目標 Sessions，也會整筆移除，避免留下相關內容或 ID；刪除筆數會回傳在 `deletedCounts`。
 - `project_deletion_audit` 只留下時間、被刪除的 project id 與各類筆數，不保存專案名稱、路徑或被刪資料內容。專案 workspace 資料夾及原始檔案不會被 REST 操作觸及。
-- 刪除提交後會重寫資料庫檔（`DELETE /api/sessions/:id` 與 `DELETE /api/knowledge-pages/:id` 相同），三者的成功回應都帶 `fileRewritten`；`false` 表示刪除已提交但檔案沒有重寫完成。刪除前的備份仍含原內容，由使用者自行刪除。範圍與限制見 [使用手冊](user-guide.md#刪除與遮蔽之後資料庫檔裡不留舊內容)。
+- 刪除提交後會重寫資料庫檔（`DELETE /api/sessions/:id` 與 `DELETE /api/knowledge-pages/:id` 相同），三者的成功回應都帶 `fileRewritten`；`false` 表示刪除已提交但檔案沒有重寫完成。刪除前的備份仍含原內容，由使用者自行刪除。範圍與限制見 [使用手冊](user-guide.md#永久刪除後哪些地方還可能留有資料)。
 - 三種永久刪除都在背景 worker 執行，和匯入、備份、匯出依序進行，所以刪除期間 `/api/health` 與讀取照常回答。worker 中途結束時回 500；資料可能沒刪，也可能已經刪除，重送時回 404 就是已經刪除。
 - REST：GET `/api/project-deletion-audits` 唯讀回傳依時間排序的紀錄，每筆只有 `deletedAt`、`projectId` 與 `deletedCounts`；不會回傳名稱、路徑或被刪資料內容。
 - Web UI 的「管理 → 刪除紀錄」會列出時間、專案 id 與各類刪除筆數；專案清單的刪除動作仍要求輸入完整專案名稱。MCP 沒有刪除專案的工具。

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
+import { importedGitFacts } from "../../packages/storage/src/imported-git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { countedUp } from "../helpers/row-versions.js";
 

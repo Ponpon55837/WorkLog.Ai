@@ -492,6 +492,28 @@ describe("result and (fixture) say the same thing on every run", () => {
     expect(moved).not.toBe(hashOf(dirname(first.path)));
   });
 
+  it("seeds the author a database counts its changes under: alike in two builds, its own in every file of one", () => {
+    const authorsOf = (name: string): unknown[] => {
+      const directory = mkdtempSync(join(tmpdir(), "wi-fx-"));
+      directories.push(directory);
+      const store = new WorkIntelligenceStore(join(directory, name));
+      stores.push(store);
+      seedDatabaseId(join(directory, name), name);
+      store.updateProject(store.addProject("alpha", directory).id, { status: "tracked" });
+      finalizeMore(store, directory, "s");
+      const own = store.databaseHandle.prepare("SELECT author FROM change_revisions").get()!.author;
+      return [
+        own,
+        ...Object.keys(JSON.parse(String(store.databaseHandle.prepare("SELECT vv FROM sessions").get()!.vv))),
+      ];
+    };
+    const [own, ...counted] = authorsOf("one.sqlite");
+    expect(own).toMatch(/^[\w-]{11}$/);
+    expect(counted).toEqual([own]);
+    expect(authorsOf("one.sqlite")).toEqual([own, own]);
+    expect(authorsOf("other.sqlite")[0]).not.toBe(own);
+  });
+
   it("hashes the seeded data: the same seed in two directories alike, a project more or a value more not", () => {
     const directoryOf = (): string => {
       const directory = mkdtempSync(join(tmpdir(), "wi-fx-"));
