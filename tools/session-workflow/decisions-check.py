@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""decisions-check.py payload <wi payload> | merge <repo> <sha> | seed      (12-30, the user: 「有辦法透過hook來強化減少這種情況嗎」)
+"""decisions-check.py payload <wi payload> | merge <repo> <sha> [release] | seed      (12-30, the user: 「有辦法透過hook來強化減少這種情況嗎」)
 The user approved exact totals for people and Agents on 12-26; only the pages were handed out, and nothing asked about the rest.
 decisions.tsv, one line per decision of the user:  key <TAB> state <TAB> where <TAB> text
   key = sha256(text)[:12]
   state = product | process | later | replaced
   where  product:  surface=evidence;...  for EVERY surface (網頁 Agent REST 桌面 資料 文件); evidence is
-                     test:<path in the repo> | sha:<40 hex> | todo:<branch or #issue> | na:<reason of 4+ characters>
+                     test:<path in the repo> | sha:<40 hex> | todo:<branch or #issue> | release:<branch> (owed until the release, not a phase merge) | na:<reason of 4+ characters>
          process: what holds it; later: #issue; replaced: key of the decision that took its place
 payload: refuses to record a decision of the user that has no line (state todo is fine: it is then owed, not forgotten).
 merge:   refuses while a decision has no line, a surface is missing or owed, or an evidence does not exist at <sha>."""
@@ -25,13 +25,14 @@ def shape(f):
     have = dict(p.split("=", 1) for p in where.split(";") if "=" in p)
     out = [f"沒說 {s} 要不要做" for s in SURFACES if s not in have]
     for s, e in have.items():
-        if not re.fullmatch(r"test:\S+|sha:[0-9a-f]{40}|todo:(claude/\S+|#\d+)|na:.{4,}", e): out.append(f"{s} 的證據寫法不對：{e}")
+        if not re.fullmatch(r"test:\S+|sha:[0-9a-f]{40}|(todo|release):(claude/\S+|#\d+)|na:.{4,}", e): out.append(f"{s} 的證據寫法不對：{e}")
     return out
 def missing(f, repo, sha):
     if f[1] != "product": return []
     out = []
     for p in f[2].split(";"):
         s, e = p.split("=", 1); kind, v = e.split(":", 1)
+        if kind == "release" and sys.argv[4:] == ["release"]: out.append(f"{s} 發佈前還沒做（{v}）")
         if kind == "todo": out.append(f"{s} 還沒做（{v}）")
         if kind == "test" and subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{sha}:{v}"], capture_output=True).returncode: out.append(f"{s} 的測試不存在：{v}")
         if kind == "sha" and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", v, sha], capture_output=True).returncode: out.append(f"{s} 的提交不在這一版裡：{v[:9]}")
