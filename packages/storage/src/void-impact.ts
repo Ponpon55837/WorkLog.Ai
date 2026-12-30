@@ -87,7 +87,7 @@ function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
   const from = `FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`;
   const listed = db
     .prepare(`SELECT k.id, k.title ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`)
-    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as SourcedKnowledge["items"];
+    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as Array<{ id: string; title: string }>;
   const marks = forkMarks(
     db,
     listed.map(({ id }) => id),
