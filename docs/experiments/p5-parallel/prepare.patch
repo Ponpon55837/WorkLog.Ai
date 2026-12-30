@@ -91,7 +91,7 @@ index 000000000..2eedf2f52
 +  return import(pathToFileURL(builtFile(join(buildRoot, "packages", "storage", "dist"), name)).href);
 +}
 diff --git a/packages/storage/bench/lib/call-sites.mjs b/packages/storage/bench/lib/call-sites.mjs
-index 9977db587..7bf8878fc 100644
+index 9977db587..17e0cfb10 100644
 --- a/packages/storage/bench/lib/call-sites.mjs
 +++ b/packages/storage/bench/lib/call-sites.mjs
 @@ -1,7 +1,7 @@
@@ -103,7 +103,23 @@ index 9977db587..7bf8878fc 100644
  import { fileURLToPath, URL } from "node:url";
  import ts from "typescript";
  
-@@ -33,7 +33,7 @@ function sourcesUnder(directory) {
+@@ -12,6 +12,7 @@ import ts from "typescript";
+  * @property {number} line 1-based, of the called name
+  * @property {number} column 1-based
+  * @property {"prepare" | "exec"} method how the text reaches SQLite, through a wrapper or not
++ * @property {ts.CallExpression} call
+  * @property {string} shape
+  * @property {ts.Expression | undefined} sql the argument that holds the text; none where a wrapper builds it from its caller's rules
+  */
+@@ -21,6 +22,7 @@ import ts from "typescript";
+  * @property {string[]} wrappers `file#function` of every function that takes its text from its caller
+  * @property {Set<string>} passages `file:line:column` of the calls inside wrappers: the site is a frame further out
+  * @property {ts.TypeChecker} checker
++ * @property {ts.Program} program
+  */
+ 
+ const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
+@@ -33,7 +35,7 @@ function sourcesUnder(directory) {
  }
  
  /** The read probe is run by tests and benches alone; its statements are its own. */
@@ -112,7 +128,7 @@ index 9977db587..7bf8878fc 100644
  
  /** The TypeScript sources of every package and app that ships. @param {string} [root] @returns {string[]} */
  export function productSources(root = repositoryRoot) {
-@@ -85,6 +85,27 @@ function holeName(/** @type {ts.Expression} */ node) {
+@@ -85,6 +87,27 @@ function holeName(/** @type {ts.Expression} */ node) {
    return ts.isIdentifier(expression) ? expression.text : "…";
  }
  
@@ -140,7 +156,7 @@ index 9977db587..7bf8878fc 100644
  /**
   * The text as written, each hole as `${name}`. A name that is the whole text is replaced by what it was declared with;
   * a constant inside a longer text stays a hole, so widening a shared column list renames no site.
-@@ -98,7 +119,7 @@ function writtenText(checker, node) {
+@@ -98,7 +121,7 @@ function writtenText(checker, node) {
    if (ts.isTemplateExpression(expression))
      return (
        expression.head.text +
@@ -149,6 +165,21 @@ index 9977db587..7bf8878fc 100644
      );
    if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken)
      return writtenText(checker, expression.left) + writtenText(checker, expression.right);
+@@ -343,6 +366,7 @@ export function scanCallSites(files = productSources(), root = repositoryRoot) {
+       ...position(call, source),
+       method,
+       sql,
++      call,
+       shape: sentenceShape(sql ? writtenText(checker, sql) : `\${${holeName(call)}}`),
+       owner: named(call),
+     }))
+@@ -353,5 +377,5 @@ export function scanCallSites(files = productSources(), root = repositoryRoot) {
+       seen.set(key, place);
+       return { key: place === 1 ? key : `${key}~${place}`, ...site };
+     });
+-  return { sites, wrappers: [...wrappers].sort(), passages, checker };
++  return { sites, wrappers: [...wrappers].sort(), passages, checker, program };
+ }
 diff --git a/packages/storage/bench/lib/settle-projections.mjs b/packages/storage/bench/lib/settle-projections.mjs
 index cea5ef1ee..a4c7b6391 100644
 --- a/packages/storage/bench/lib/settle-projections.mjs

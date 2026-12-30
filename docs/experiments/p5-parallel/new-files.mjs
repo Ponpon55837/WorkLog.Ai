@@ -18,9 +18,11 @@ const missing = readdirSync(source, { recursive: true, encoding: "utf8" })
   .filter((file) => file.endsWith(".ts") && !folder.has(basename(file)) && !STAY.has(basename(file)))
   .sort();
 if (missing.length > 0) {
-  const { openSchema, scan } = await import(pathToFileURL(join(root, "scripts/storage-boundaries/scan.mjs")).href);
+  const { openSchema, scanRepository } = await import(
+    pathToFileURL(join(root, "scripts/storage-boundaries/scan.mjs")).href
+  );
   const schema = await openSchema();
-  const { statements, users, files } = scan(source, schema);
+  const { statements, users, files } = scanRepository(root, undefined, schema);
   schema.close();
   const place = (file) => `${folder.get(basename(file)) ?? "?"}/${basename(file)}`;
   for (const file of missing) {

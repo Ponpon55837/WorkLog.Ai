@@ -3,15 +3,16 @@
 // in one copy of the source, and scanned once. An entry the copy adds is `moved` (the provider's file holds the same
 // one now) or `new` (the symbol cannot live there as it is). Then the reads of a higher domain, which a column file
 // cannot publish: the lower file may not import it.
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [tree, cardsFile] = process.argv.slice(2).map((path) => resolve(path));
 const ts = createRequire(join(tree, "package.json"))("typescript");
-const { scan, openSchema } = await import(pathToFileURL(join(tree, "scripts/storage-boundaries/scan.mjs")).href);
+const load = (name) => import(pathToFileURL(join(tree, "scripts/storage-boundaries", name)).href);
+const [{ scan, openSchema }, { inTree }] = await Promise.all(["scan.mjs", "source-at.mjs"].map(load));
+const schema = await openSchema();
 
 const ORDER = ["base", "work-record", "knowledge", "follow-up", "reporting", "insight", "app", "platform", "assembly"];
 const PEERS = new Set(["app", "platform"]);
@@ -32,10 +33,8 @@ const readers = new Map(
   [...cards.matchAll(/^\| (R\d+) \| `([^`]+)` \|/gm)].map(([, id, file]) => [posix.basename(file), id]),
 );
 
-const root = mkdtempSync(join(tmpdir(), "first-wave-"));
-const source = join(root, "src");
-try {
-  cpSync(join(tree, "packages/storage/src"), source, { recursive: true });
+inTree(tree, undefined, (copy) => {
+  const source = join(copy, "packages/storage/src");
   const files = readdirSync(source, { recursive: true }).filter((file) => file.endsWith(".ts"));
   const parsed = new Map(
     files.map((file) => [file, ts.createSourceFile(file, readFileSync(join(source, file), "utf8"), 99, true)]),
@@ -52,7 +51,6 @@ try {
       }
     }
 
-  const schema = await openSchema();
   const now = scan(source, schema);
   const trials = [];
   const handedOn = [];
@@ -167,6 +165,5 @@ try {
       `| ${readers.get(file) ?? "無卡"} | \`${file}\` | ${list.length} | ${list.map(({ key }) => key.split(" ").at(-1)).join(" ")} |`,
     );
   console.log(lines.join("\n"));
-} finally {
-  rmSync(root, { recursive: true, force: true });
-}
+});
+schema.close();

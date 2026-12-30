@@ -86,6 +86,8 @@ function takeLock() {
   process.on("exit", () => rmSync(lock, { force: true }));
 }
 
+const PAGES = ["cards.md", "first-wave.md", "waves.md"];
+
 async function prepare() {
   for (const tree of Object.values(trees)) if (existsSync(tree)) git(repository, "worktree", "remove", "--force", tree);
   mkdirSync(logs, { recursive: true });
@@ -93,7 +95,7 @@ async function prepare() {
   // What an earlier run answered must not stand when this one stops halfway.
   for (const name of readdirSync(logs).filter((name) => /^tests[-.].*(json|txt|log)$/.test(name)))
     rmSync(join(logs, name));
-  for (const name of ["cards.md", "first-wave.md"]) rmSync(join(into, name), { force: true });
+  for (const name of PAGES) rmSync(join(into, name), { force: true });
   for (const tree of Object.values(trees)) git(repository, "worktree", "add", "-q", "--detach", tree, base);
   // The patches were made on an older base; its files are in the history, so git merges the three versions.
   if (!existsSync(join(trees.moved, "scripts/move-modules.mjs"))) git(trees.moved, "apply", join(kit, "tools.patch"));
@@ -164,6 +166,8 @@ async function check() {
         kitScript("first-wave.mjs", trees.moved, join(logs, "cards.md")),
         "first-wave.md",
       );
+      const pages = ["cards.md", "first-wave.md"].map((name) => join(logs, name));
+      await must("waves", trees.moved, kitScript("waves.mjs", trees.moved, ...pages), "waves.md");
       await run("unused exports", trees.moved, ["pnpm", "check:unused-exports"]);
       await run("format check", trees.moved, ["pnpm", "format:check"]);
     })(),
@@ -232,7 +236,7 @@ try {
   await move();
   await check();
   if (values.tests || values["all-tests"]) await compareTests();
-  for (const name of ["cards.md", "first-wave.md"]) cpSync(join(logs, name), join(into, name));
+  for (const name of PAGES) cpSync(join(logs, name), join(into, name));
   console.log(
     `done in ${Math.round((Date.now() - from) / 1000)} s: ${trees.moved} (not pushed), logs and cards in ${into}`,
   );

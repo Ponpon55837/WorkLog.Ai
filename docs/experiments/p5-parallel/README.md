@@ -17,11 +17,11 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | 準備 | 套 `tools.patch`、`prepare.patch`，裝套件，建兩棵樹 | 約 50 秒 |
 | 分類 | `new-files.mjs`：每個檔都要在 `table.tsv` 有資料夾 | 1 秒內 |
 | 搬移 | 搬檔與改寫、核對、修正剩下的、排版、重建 | 約 95 秒 |
-| 檢查 | 型別、lint、格式、未用匯出、邊界、`cards.md`、`first-wave.md`，同時跑 | 約 2 分 |
+| 檢查 | 型別、lint、格式、未用匯出、邊界、`cards.md`、`first-wave.md`、`waves.md`，同時跑 | 約 3 分 |
 | `--tests` | `layout-tests.txt` 的 19 檔，兩棵樹各跑一次，紅的集合要完全相同 | 約 4 分 |
 | `--all-tests` | 整套 storage、mcp、server 與 scripts，兩棵樹各跑一次 | 估約 2 小時（搬後那棵實測 62 分；兩棵都跑還沒實測） |
 
-連同 `--tests` 整趟 510 秒，不含測試約 4.5 分。時間在 4 核心、套件已在本機快取的容器量得。結果在 `<資料夾>/logs`，摘要是 `summary.txt`，分卡是 `<資料夾>/cards.md`。
+連同 `--tests` 整趟 605 秒。時間在 4 核心、套件已在本機快取的容器量得。結果在 `<資料夾>/logs`，摘要是 `summary.txt`，分卡是 `<資料夾>/cards.md`，哪些能同時做是 `<資料夾>/waves.md`。
 
 ## 要人看的地方
 
@@ -34,7 +34,7 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | `prepare` 紅 | 量測工具被改過，三方合併有衝突。在 `moved` 看衝突，更新 `prepare.patch` |
 | `verify` 紅 | 有參照指到別的檔，看 `verify.log` |
 | `same code` 紅 | 有產品檔的程式變了，不只是路徑，或被搬的檔用了 `import.meta`、`__dirname`。看 `same-code.txt`。程式檔真的存著路徑的，逐檔列進 `prove/same-code.mjs` 的 `EXCEPT` 並寫理由 |
-| `boundaries` 紅 | 搬移提交多出跨領域存取，或有檔沒有分類、有匯入跟不到。看 `boundaries.txt` |
+| `boundaries` 紅 | 搬移提交多出跨領域存取，或有檔沒有分類、有匯入跟不到。看 `boundaries.txt`。寫著 `SQL that neither the source nor ran.json shows` 的，照下面「看不到的 SQL」重錄 |
 | `repair` 有 `LOOK … 0` | 那個測試或文件的寫法變了，規則沒對到。改 `after-move.mjs` 的規則 |
 | `LOOK … which is now …` | 有腳本自己組路徑載入建置檔，還指著舊位置。改用 `built-storage.mjs` |
 | `LOOK after`（只在搬後紅） | 多半是新寫死的位置。改測試的位置，不改行為的期望值，並把規則加進 `after-move.mjs` |
@@ -52,18 +52,20 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | `tools.patch` | 新檔：搬移工具、邊界檢查與它們的測試 |
 | `prepare.patch` | 搬移前就能改的：量測工具依檔名找檔、兩個測試認得子資料夾、呼叫點的鍵 |
 | `after-move.mjs` | 搬移後才能改的測試與文件，位置由搬完的樹推出 |
-| `cards.mjs` | 產生分卡：20 張提供者卡、59 張讀取卡、波數與每條的長度 |
+| `cards.mjs` | 產生分卡：搬符號的卡（S）與改用法的卡（R） |
+| `waves.mjs <搬完的樹> <cards.md> <first-wave.md> [<甲.ts>+<乙.ts> …]` | 由寫入檔集合與先後算出哪些卡能同時做、幾波、要多久。後面給檔名對時，只答那幾對能不能同時與原因。`redo.mjs` 會跑它 |
 | `first-wave.mjs <搬完的樹> <cards.md>` | 逐個符號量：放進合規的新家會多出什麼違規；另列低層讀高層的欄位（約 10 秒）。`redo.mjs` 會跑它 |
 | `new-files.mjs` | 還沒分類的檔與線索 |
 | `split-core.mjs` | core 的 `index.ts` 拆成 7 個檔；分類輸入是檔頭的 `WORDS`。不在 `redo.mjs` 裡，另外跑：`node …/split-core.mjs <樹>` |
 | `cards/*.patch` | 四張示範卡，套在搬完的樹上：先 `1-*`，再 `2-*`，用 `git apply` |
 | `test-run.mjs` | 跑一次測試，只信這一輪寫出的完整報告；`redo.mjs` 用它 |
 | `trials/*.patch` | 三項試做與清單裡的檔名，在 `0ffbd3907cd6656b580cecd7159d0fe996822692` 搬完的樹上依編號套。結果在 `before-wave-1.md` |
-| `uncounted.txt` | 裁定不計的 53 筆，逐筆列名：17 筆 wiring、36 筆 platform 與 base 的動態表名 |
+| `uncounted.txt` | 不計入總數、但逐筆列名且只減不增的：17 筆 wiring、6 筆 `store.ts` 自己的 SQL、4 個跨領域的觸發器、70 句看不到的 SQL |
 | `prove/stale-report.mjs` | 上一輪留下綠燈報告、這一輪中斷時，會停下而不是讀到舊的（用替身程序，約 1 秒） |
 | `prove/same-code.mjs <搬前> <搬後>` | 搬移沒有改行為。兩棵樹進（資料夾或 `<repo>@<提交>`）、差異清單出。每個檔一對一，程式檔逐個 token 相同；匯入、`package.json`、打包設定、`.json`、`.sql` 指到的檔經對照後要相同，其餘位元組相同（約 9 秒）。不含 `docs`、`scripts`、`tests`、`tools` 與 bench。`redo.mjs` 會跑它 |
 | `review/proof-plants.mjs <建置過的樹>` | 23 種植入差異（獨立審查的 17 種，加上 `import.meta`、`package.json`、`.sql`），都要被上一支或測試報告的判讀抓到；其中 2 個只改路徑的對照要綠（約 20 秒） |
-| `review/boundary-plants.mjs <建置過的樹> [--checker=<模組>]` | 獨立審查的 54 種植入，問邊界檢查。還有答錯的，見下 |
+| `review/boundary-plants.mjs <建置過的樹> [--checker=<模組>]` | 58 種植入，問邊界檢查：獨立審查的 54 種，加上 4 種試做時才發現的。現在答錯 0（約 30 秒） |
+| `review/runtime-plants.mjs <建置過的樹> --checker=review/runtime-checker.mjs` | 獨立審查的執行期植入 20 列，問同一套判讀。答錯 0；其中 6 列的答案照設計與審查原稿不同，理由寫在檔裡的 `DESIGN` |
 
 ## 17 個紅測試的修法
 
@@ -71,28 +73,64 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 
 ## 邊界檢查怎麼判斷「新增」
 
-`check.mjs --against <提交> --table table.tsv`，約 8 秒，兩邊各掃一次。比較對象是 `HEAD` 與那個提交的共同祖先。
+`check.mjs --against <提交> --table table.tsv`，單獨跑約 42 秒，兩棵樹都在內。比較對象是 `HEAD` 與那個提交的共同祖先。
 
 - 一個元素＝（來源領域、目標表或目標領域、讀／寫／值匯入／型別匯入），數量＝原始碼裡的使用次數。
-- 綠 ⟺ 每個元素的數量都沒有比較多，而且（來源領域、目標表.欄位）的集合沒有新成員。換檔名、改寫句子不影響數量。
-- 匯入以名字計；`import *` 與 `export *` 展開成名字。`SELECT *` 展開成欄位；看不出欄位的洞仍記成 `.*`。
-- 不計的 53 筆（wiring、platform 與 base 的動態表名）在同一個比較裡，多一次就紅。
+- 綠 ⟺ 每個元素的數量都沒有比較多，（來源領域、目標表.欄位）的集合沒有新成員，而且沒有新的「看不到的 SQL」。換檔名、改寫句子不影響數量。
+- 匯入以名字計；`import *` 與 `export *` 展開成名字。
 - 分類由同一張表決定，搬前搬後都用它。檔案換領域要在表的第三欄寫理由；從 platform 或 assembly 移出（變嚴）會自動過，並印出來。
 - 沒給比較對象、兩邊都是空的：紅。沒有分類的檔、不是 `.ts` 的檔、跟不到的匯入：紅。
 
-`0ffbd3907cd6656b580cecd7159d0fe996822692` 的搬移提交：兩邊都是 315 筆、382 次使用、122 個欄位，新增 0。
+### SQL 讀寫什麼，由 SQLite 回答
 
-**346 變成 315 的差異：**
+1. `call-sites.mjs` 找出每個把 SQL 交給 SQLite 的呼叫（1,153 個，另有 67 個呼叫與 3 段文字看不到）。
+2. 由原始碼算出它可能收到的每一句；算不出的查 `ran.json`，也就是測試執行時實際收到的句子。893 個由原始碼算出，260 個由 `ran.json` 得到。
+3. 每一句交給 SQLite 編譯，用 `setAuthorizer` 讀出表與欄位。`SELECT *` 就是當時的每一欄。
+4. 每一欄歸給寫出那個欄位名（或整張表的 `*`）的檔；沒有人寫欄位名時，歸給寫出表名的檔。base 的共用函式收到表名或條件時，歸給傳入的那個檔。一個呼叫會收到幾個檔的句子時，逐句分開判斷。
+5. 觸發器做的事歸它所在的表，不歸觸發它的句子。
+
+### 看不到的 SQL
+
+原始碼算不出、`ran.json` 也沒有的，現在有 70 句，逐筆列在 `uncounted.txt`，不讓基準變紅；**新增一句就紅**。`ran.json` 的鍵是「組成這句 SQL 的所有原始碼」的雜湊，所以句子一改就查不到，不會拿到舊答案。這時有兩條路：把 SQL 寫成原始碼看得出來的樣子，或重錄：
+
+```
+mkdir <空資料夾>
+RAN_OUT=<空資料夾> node_modules/.bin/vitest run --config scripts/storage-boundaries/record.config.ts <跑到那句的測試檔>
+node scripts/storage-boundaries/ran.mjs <空資料夾> . <table.tsv>
+```
+
+沒有改到的句子會留著，所以只要跑相關的幾支。實測：三項試做套上後有 10 句要重錄，挑 26 支測試、3 分鐘，剩 2 句還要再挑別的測試。整套 storage 錄一次約 78 分鐘。
+
+`ran.json` 有 1.1 MB，其中約 470 KB 是 `stored-times.ts` 的 3 個呼叫：它逐一檢查每個時間欄位。沒有拿掉，因為拿掉之後，改到那支檔就會紅，而且重錄也不會變綠。
+
+### 現在的筆數
+
+`0ffbd3907cd6656b580cecd7159d0fe996822692` 的搬移提交：兩邊都是 234 筆、273 次使用、116 個欄位、70 句看不到，新增 0。
+
+**346 → 315（裁定 2 與展開 `*`）：** 少 31 筆是 `sessions.title`、`knowledge.title` 公開；多 1 筆是寫在 `WITH` 裡、原本漏掉的 `evidence.reference`；少 1 筆是 `raw_snapshots.*` 展開後與原有的重複。
+
+**315 → 234（換成現在的判讀）：** 相同的 161 筆，消失 154 筆，多出 73 筆。
 
 | 差異 | 筆數 | 原因 |
 | --- | ---: | --- |
-| 少 | 31 | 裁定 2：`sessions.title`、`knowledge.title` 是公開欄位 |
-| 多 | 1 | `outstanding-cleanup-service.ts` 讀 `evidence.reference`。讀取寫在 `WITH` 裡，原本被當成觸發器做的而漏掉 |
-| 少 | 1 | `report-synthesis-service.ts` 讀 `raw_snapshots.*`。`*` 展開成實際欄位，那幾欄原本就各有一筆 |
+| 少 | 64 | 動態表名。現在算得出實際的表，算不出的列進「看不到」 |
+| 少 | 42 | `sessions.*` 這類記法。舊判讀看不出欄位就記整張表；現在是實際的欄位 |
+| 少 | 34 | 舊判讀認錯：同名欄位屬於別的表，或讀的是主人公布的欄位 |
+| 少 | 8 | `session-parts.ts` 讀 Knowledge。欄位清單寫在 `session-record-codecs.ts`，改記在那裡（下面多的 6 筆；另 2 筆是認錯） |
+| 少 | 6 | **仍然存在**，但那幾句現在看不到：`graph-builder.ts` 3、`attention-streams.ts` 3（呼叫在 `attention-sources.ts`）。分卡也因此沒有它們，做到那兩個檔時要自己看 |
+| 多 | 43 | base 的共用檔讀寫領域的表，原本記成動態表名 |
+| 多 | 11 | `store.ts` 自己的 SQL，原本沒有掃 |
+| 多 | 6 | `session-record-codecs.ts`，見上 |
+| 多 | 13 | 原本漏掉的讀取：`void-impact.ts` 7，另外 6 個檔各 1 |
 
-**這個規則照設計不判的：** 同一領域少一次讀取、又多一次讀同一張表已讀過的欄位，數量相同就是綠。
+234 筆裡有 54 筆在 base：`request-lists.ts` 11，與七個共用檔 43（`stored-times`、`stored-value-limits`、`stalled-requests`、`project-data-fields`、`single-candidate`、`sqlite-fts`、`database-open`）。表名寫在 base 自己的檔裡，所以記在 base。這 43 筆要不要比照動態表名「列名、不計」，等裁定；算不算都不影響紅綠。
 
-**還沒換掉的：** SQL 讀寫哪些欄位，目前仍由文字判讀，所以 54 種植入還有 19 種答錯（16 漏、3 誤報）。兩種換法的量測在 `before-wave-1.md` 最後一節，等裁定。
+**照設計不判的：**
+
+- 同一領域少一次讀取、又多一次讀同一張表已讀過的欄位，數量相同就是綠。
+- platform 自己寫的 SQL。它搬移、升級、重建每一張表；`check.mjs --report` 會列出它碰的檔。
+- 新的跨領域觸發器。兩邊用同一個資料庫結構比，所以看不出差別；現有的 4 個列在 `uncounted.txt`，新增觸發器要靠審查。
+- storage 的公開方法若直接收外面傳入的 SQL 片段，不算看不到。
 
 ## 重跑紀錄
 
@@ -113,9 +151,11 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 
 基準本來就紅的 7 個：`call-sites` 1、`query-contract-inventory` 2、`report-agent-bytes` 4。失敗訊息在兩棵樹相同，只差檔案的資料夾；`call-sites` 的 1,293 個呼叫點鍵另外比過，拿掉資料夾後只差 1 個：`missing-parents.ts` 的逗號連接，是當時的 `prepare.patch` 刻意改寫的（現在已不改這句，產品檔 0 差異）。略過的都是測試自己的條件（Windows、root 身分、sqlite 編譯選項等），所以搬移對 Windows 專屬測試的影響沒有驗到。
 
-判定換成現在的做法之後，在同一個基準加 `--tests` 重跑：510 秒，以 0 結束。1,364 個檔（搬了 299 個）0 差異，跨領域存取新增 0；紅的測試兩邊相同，各 3 個（`call-sites` 1、`query-contract-inventory` 2）。整套沒有重跑，等正式基準。
+判定換成現在的做法之後，在同一個基準加 `--tests` 重跑：510 秒，以 0 結束。1,364 個檔（搬了 299 個）0 差異，跨領域存取新增 0；紅的測試兩邊相同，各 3 個（`call-sites` 1、`query-contract-inventory` 2）。
 
 `first-wave.mjs` 接進 `redo.mjs` 之後，在同一個基準不加測試再跑過整趟：263 秒，全過。
+
+SQL 改由 SQLite 判讀、加上 `waves.mjs` 之後，在同一個基準加 `--tests` 又跑一趟：605 秒，以 0 結束。跨領域存取新增 0，紅的測試同樣是那 3 個。整套仍等正式基準。
 
 **更早那趟整套的報告是該輪寫的嗎？** 是。當時的 `redo.mjs` 沒有先刪舊報告，所以事後逐項核對：結果資料夾是那趟開始時（05:10:21 UTC）才建立的，5 份報告都在它之後第一次寫出，報告裡的開始時間接在前一步的結束時間後；四個套件報告的測試檔（698、154、135、26）與測試程式列出的檔名逐一相同；兩份以失敗結束的 storage 報告各有 7 個失敗項目，其餘三份是 0 失敗、正常結束。更早的 `1afae5aa75cc45a6fc1453fc30b20414f407689e` 那趟用過同一個資料夾，但兩份報告裡的開始時間都屬於後一次。
 

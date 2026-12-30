@@ -1,3 +1,13 @@
+sql store.ts read evidence
+sql store.ts read raw_snapshots
+sql store.ts read sessions
+sql store.ts write evidence
+sql store.ts write raw_snapshots
+sql store.ts write sessions
+trigger attention_backfill_deleted write attention_preferences
+trigger attention_decision_deleted write attention_preferences
+trigger attention_page_deleted write attention_preferences
+trigger attention_synthesis_deleted write attention_preferences
 wiring agent-review-service.ts -> knowledge-service.ts
 wiring attention-service.ts -> knowledge-page-service.ts
 wiring context-recall-service.ts -> knowledge-candidates.ts
@@ -15,39 +25,73 @@ wiring session-deletion-service.ts -> agent-review-service.ts
 wiring session-deletion-service.ts -> outstanding-cleanup-service.ts
 wiring session-record-service.ts -> knowledge-service.ts
 wiring session-record-service.ts -> outstanding-item-service.ts
-dynamic backup.ts table
-dynamic database-initialization.ts metadata_backfill_requests_legacy
-dynamic database-redaction.ts read.table
-dynamic database-redaction.ts table
-dynamic deletion-record.ts target
-dynamic first-versions.ts table
-dynamic foreign-key-violations.ts quoted(parent)
-dynamic foreign-key-violations.ts quoted(table)
-dynamic missing-parents.ts quoteIdentifier(table)
-dynamic project-data-completeness.ts parentTableOf(parent,rule.through)
-dynamic project-data-completeness.ts reference.parent
-dynamic project-data-completeness.ts reference.table
-dynamic project-data-export-preview.ts throughIndex(index,"link")
-dynamic project-data-export-rows.ts table
-dynamic project-data-export.ts source.table
-dynamic project-data-import-parents.ts table
-dynamic project-data-transfer.ts table
-dynamic project-deletion-service.ts table
-dynamic projector.ts table
-dynamic request-merge.ts table
-dynamic row-versions.ts table
-dynamic schema-migrations.ts of
-dynamic schema-migrations.ts table
-dynamic search-documents.ts source.table
-dynamic search-documents.ts table
-dynamic search-documents.ts throughIndex(index,"r")
-dynamic single-candidate.ts throughIndex(index,alias)
-dynamic sqlite-fts.ts table
-dynamic stalled-requests.ts given?`${ofProject}WHEREr.project_id=?AND`:`${from}WHERE`
-dynamic stalled-requests.ts queue.table
-dynamic stalled-requests.ts table
-dynamic stored-times.ts quoteIdentifier(copy.table)
-dynamic stored-times.ts quoteIdentifier(entry.table)
-dynamic stored-times.ts quoteIdentifier(table)
-dynamic stored-times.ts rows?`${rows}ASrow_,`:""
-dynamic stored-times.ts target
+unread base/projector/projector.ts 0984e28fe965
+unread base/projector/projector.ts 545ab05ea094
+unread base/projector/projector.ts 8867b6ddda19
+unread base/projector/projector.ts f724f2228cec
+unread base/projector/projector.ts fc15c4ce5ac3
+unread base/projector/sqlite-fts.ts 19579fa7a20e
+unread base/projector/sqlite-fts.ts 8608f4214de4
+unread base/projector/sqlite-fts.ts b8ccab9e5ec3
+unread base/projector/sqlite-fts.ts e04fec13ca2e
+unread base/query/page-anchors.ts 24770a845627
+unread base/query/page-anchors.ts 665324ff647e
+unread base/row-versions.ts 27b2d1820ba9
+unread base/row-versions.ts a31754d40978
+unread base/stored-times.ts 3c769e1e898d
+unread base/stored-times.ts 8aea62138fac
+unread follow-up/attention-sources.ts 4198eb6ae09c
+unread follow-up/attention-sources.ts 58fce950c54e
+unread follow-up/attention-sources.ts 58fce950c54e
+unread follow-up/attention-sources.ts 678dbc804f8a
+unread follow-up/attention-sources.ts 7cc3f2bf415e
+unread follow-up/attention-sources.ts f38f8f1fc6c5
+unread follow-up/outstanding-cleanup-service.ts f91e22c22868
+unread insight/graph-builder.ts a6061e32033d
+unread insight/graph-builder.ts a6061e32033d
+unread insight/graph-builder.ts ac56d4024487
+unread insight/graph-builder.ts c2e37b3efe66
+unread knowledge/commands/knowledge-feedback.ts 4a7c68be7552
+unread knowledge/commands/knowledge-feedback.ts 7703f38bdc50
+unread knowledge/commands/knowledge-feedback.ts befe4b56d2be
+unread knowledge/knowledge-repository.ts 3876f15a2812
+unread knowledge/knowledge-repository.ts 643ea157c4de
+unread knowledge/knowledge-repository.ts b8dc3a2270d8
+unread knowledge/queries/knowledge-own-session.ts 73bfeab66678
+unread knowledge/queries/knowledge-own-session.ts 759c1bf1856b
+unread knowledge/queries/knowledge-own-session.ts a4bcb832cdca
+unread platform/database-initialization.ts 4f0435e983f5
+unread platform/database-initialization.ts ba16f88f5f46
+unread platform/database-redaction.ts 742ac9cf9293
+unread platform/database-redaction.ts c008eace06c8
+unread platform/first-versions.ts 7fa084be750e
+unread platform/missing-parents.ts 161c1c286c25
+unread platform/project-data-diagram-sets.ts 8c10d27711b0
+unread platform/project-data-export-rows.ts f5c657953b32
+unread platform/project-data-export.ts 100a8440feaf
+unread platform/project-data-export.ts f34274c15ee3
+unread platform/project-data-transfer.ts 1d69dc32b54e
+unread platform/project-data-transfer.ts 84f28ff931aa
+unread platform/schema-migrations.ts 003df9922e8d
+unread platform/schema-migrations.ts 2cff10c2daaa
+unread platform/schema-migrations.ts 7764eb1cec72
+unread platform/schema-migrations.ts 82e6bb2b1681
+unread platform/schema-migrations.ts 966d93968a11
+unread platform/schema-migrations.ts b65200982731
+unread platform/schema-migrations.ts bf556372c05a
+unread platform/schema-migrations.ts c6edc3506087
+unread reporting/queries/report-versions.ts 6c21bb2ef025
+unread reporting/queries/report-versions.ts bbd6772d8014
+unread reporting/report-synthesis-service.ts 2d17a1ac4e28
+unread reporting/report-synthesis-service.ts 5bead8aae246
+unread reporting/report-synthesis-service.ts bad76c1937c3
+unread work-record/commands/finalize-drawings.ts 16b6ecf91512
+unread work-record/commands/server-facts.ts 37137081ed90
+unread work-record/commands/server-facts.ts 6a5c82fbf6ec
+unread work-record/queries/link-candidates.ts 8b98939fb89b
+unread work-record/queries/session-paths.ts 524caac8e060
+unread work-record/queries/session-paths.ts eee08bcc2f98
+unread work-record/session-text-matches.ts 61ca867fd60f
+unread work-record/session-text-search.ts 3e9b492d50ec
+unread work-record/session-text-search.ts 84fc8dfb5e6c
+unread work-record/session-text-search.ts c09a594d9d27

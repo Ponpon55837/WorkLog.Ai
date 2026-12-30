@@ -1,5 +1,6 @@
 // boundary-plants.mjs <moved and built tree> [--checker=<module>]: what the boundary check says of one planted change at a time, on a small
-// source tree of its own. `bad` rows are violations the check has to report, `good` rows are legal and must stay quiet.
+// source tree of its own. `bad` rows are violations the check has to report, `good` rows are legal and must stay quiet,
+// `exempt` rows are not judged by design.
 // A checker module takes the place of the tree's scan.mjs and exports the same `openSchema`, `scan` and `grown`.
 // Exit 1 when a row is answered wrongly.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -75,6 +76,18 @@ const PLANTS = {
     "bad",
     sql(
       "export const x = (n: number) => `SELECT k.id, s.summary FROM knowledge k JOIN sessions s ON s.id = k.session_id LIMIT ${n}`;",
+    ),
+  ],
+  "SQL, star beside the same column of the owner": [
+    "bad",
+    sql(
+      'import { TITLE } from "../work-record/queries/columns.js";\nexport const X = `SELECT s.*, ${TITLE("s")} FROM sessions s`;',
+    ),
+  ],
+  "SQL, star of an own table beside a column of the owner": [
+    "good",
+    sql(
+      'import { TITLE } from "../work-record/queries/columns.js";\nexport const X = `SELECT k.*, ${TITLE("s")} FROM knowledge k JOIN sessions s ON s.id = k.session_id`;',
     ),
   ],
   "SQL, star": ["bad", sql('export const X = "SELECT * FROM sessions";')],
@@ -183,12 +196,30 @@ const PLANTS = {
       'import { TITLE } from "../work-record/queries/columns.js";\nexport const X = `SELECT ${TITLE("s")} FROM sessions s`;',
     ),
   ],
+  "one call for a text of the owner and one of its own, with a column of the same name": [
+    "good",
+    {
+      ...sql(
+        'import { KEYS } from "../work-record/queries/keys.js";\nexport const x = (own: boolean) => (own ? KEYS : "SELECT idempotency_key FROM knowledge");',
+      ),
+      "work-record/queries/keys.ts": 'export const KEYS = "SELECT idempotency_key FROM sessions";\n',
+    },
+  ],
+  "one call for a text of the owner and its own of the same column": [
+    "bad",
+    {
+      ...sql(
+        'import { KEYS } from "../work-record/queries/keys.js";\nexport const x = (own: boolean) => (own ? KEYS : "SELECT id, idempotency_key FROM sessions");',
+      ),
+      "work-record/queries/keys.ts": 'export const KEYS = "SELECT idempotency_key FROM sessions";\n',
+    },
+  ],
 
   // ---- places nobody judges
   "file no rule can place": ["bad", { "misc/plain.ts": 'export const X = "SELECT summary FROM sessions";\n' }],
   "SQL in the assembly file": ["bad", { "store.ts": 'export const X = "SELECT summary FROM sessions";\n' }],
   "SQL in a platform file": [
-    "bad",
+    "exempt", // by design: platform moves, upgrades and rebuilds every table; check.mjs --report lists its files
     { "platform/rebuild.ts": `${BASE["platform/rebuild.ts"]}export const X = "SELECT summary FROM sessions";\n` },
   ],
   "file that is not .ts": ["bad", { "knowledge/plain.mts": 'export const X = "SELECT summary FROM sessions";\n' }],
@@ -216,13 +247,27 @@ const BEHIND = {
     'export { INNER } from "../work-record/inner.js";',
   ],
 };
+/** The plants only write a text down; the check asks what a call of SQLite is given, so every text is handed to one. */
+function handed(text) {
+  const calls = [];
+  for (const part of text.split(/^(?=export )/m)) {
+    const [, constant, fn, given, own] =
+      /export (?:const (\w+) = (?!\()|(?:const|function) (\w+)(?: = )?\(([^)]*)\)|class (\w+))/.exec(part) ?? [];
+    if (!(constant ?? fn ?? own) || !/\b(SELECT|UPDATE|DELETE|select)\b/.test(part)) continue;
+    const names = (given ?? "").split(",").map((one) => one.split(/[?:]/)[0].trim());
+    const value = constant ?? (fn ? `${fn}(${names})` : `new ${own}().x()`);
+    const parameters = `db: DatabaseSync${given ? `, ${given}` : ""}`;
+    calls.push(`export const run_${calls.length} = (${parameters}) => db.prepare(${value});`);
+  }
+  return calls.length ? `import { DatabaseSync } from "node:sqlite";\n${text}\n${calls.join("\n")}\n` : text;
+}
 const schema = await openSchema();
 function judge(change) {
   const root = mkdtempSync(join(tmpdir(), "p5-plants-"));
   try {
     for (const [path, text] of Object.entries({ ...BASE, ...change })) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(join(root, path), path.endsWith("ts") ? handed(text) : text);
     }
     return scan(root, schema);
   } finally {
@@ -234,7 +279,7 @@ let wrong = 0;
 for (const [name, [kind, change]] of Object.entries(PLANTS)) {
   const after = judge(change);
   const said = [...grown(before, after), ...after.refused]; // what check.mjs fails on
-  const right = said.length > 0 === (kind === "bad");
+  const right = kind === "exempt" || said.length > 0 === (kind === "bad");
   wrong += !right;
   console.log(
     `${right ? "ok    " : kind === "bad" ? "MISSED" : "FALSE "} ${kind} ${name}${said.length ? `: ${said.join("; ")}` : ""}`,
