@@ -21,13 +21,12 @@ export interface DiagramSetPlan {
   removed: ReadonlySet<string>;
 }
 
-const noSets = () => ({
+export const noDiagramSets = () => ({
   keepIds: new Set<string>(),
   answered: new Set<string>(),
   taken: new Set<string>(),
   removed: new Set<string>(),
 });
-export const NO_DIAGRAM_SETS: DiagramSetPlan = noSets();
 
 type Drawings = ReadonlyMap<string, ProjectDataRow>;
 const NONE: Drawings = new Map();
@@ -142,7 +141,7 @@ export class DiagramSets {
     sessions: readonly PlannedSession[],
     issueOf: (row: ProjectDataRow) => string | undefined,
   ): DiagramSetPlan {
-    const plan = noSets();
+    const plan = noDiagramSets();
     for (const { row: session, disposition, taken } of sessions) {
       const sessionId = String(session.id);
       const [file, here] = [this.file.get(sessionId) ?? NONE, this.here.get(sessionId) ?? NONE];
