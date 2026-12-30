@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { storeToRefs } from "pinia";
 import type { ReportMetricComparison, ReportPage, WorkSessionRecord } from "@work-intelligence/core";
 import ReportPeriodBreakdown from "./ReportPeriodBreakdown.vue";
 import ReportSection from "./ReportSection.vue";
@@ -10,6 +11,7 @@ import UiStack from "../ui/UiStack.vue";
 import UiButton from "../ui/UiButton.vue";
 import { formatReadableSummary, formatTimeOfDay, formatWeekdayTime } from "../../utils/format";
 import { partiallyVerifiedSessions } from "../../utils/session-list-links";
+import { useReportsStore } from "../../stores/reports";
 import { t } from "../../i18n";
 
 const { report, reportComparisons } = defineProps<{
@@ -23,6 +25,7 @@ const emit = defineEmits<{
 }>();
 /** Held by the view, so changing chapters keeps the version the reader picked. */
 const version = defineModel<"agent" | "raw">("version", { required: true });
+const { reportSynthesisPending } = storeToRefs(useReportsStore());
 const happeningLimit = 8;
 const versionOptions = [
   { value: "agent" as const, label: t("reports.agentVersion") },
@@ -93,7 +96,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
         </ReportSection>
       </template>
     </SynthesisCard>
-    <ReportSection :title="t('reports.numbers')">
+    <ReportSection :data-held="reportSynthesisPending" :title="t('reports.numbers')">
       <dl class="reports__stats">
         <div
           v-for="item in statGroups.lead"
@@ -135,7 +138,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
         </dl>
       </UiDisclosure>
     </ReportSection>
-    <ReportSection :title="t('reports.verificationResults')">
+    <ReportSection :data-held="reportSynthesisPending" :title="t('reports.verificationResults')">
       <VerificationBreakdown
         legend
         combine-unchecked
@@ -144,6 +147,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
       />
     </ReportSection>
     <ReportPeriodBreakdown
+      :data-held="reportSynthesisPending"
       :report="report"
       @open="openSession"
       @show-all="emit('show-all')"

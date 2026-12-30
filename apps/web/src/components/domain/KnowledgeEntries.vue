@@ -446,6 +446,7 @@ onBeforeUnmount(() => {
         :total="ordered.length"
         :has-previous="hasPrevious"
         :has-next="hasNext"
+        :unread="Boolean(unread || refusal)"
         :backable="!wide"
         @action="onAction"
         @previous="step(-1)"

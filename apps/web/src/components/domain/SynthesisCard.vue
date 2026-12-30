@@ -43,6 +43,7 @@ const {
   reportSynthesisCalendarKey: calendarKey,
   reportSynthesisHistory: history,
   reportSynthesisLoaded,
+  reportSynthesisPending,
   reportSynthesisLoading,
   reportSynthesisCreating,
   reportSynthesisRetrying,
@@ -147,12 +148,7 @@ function versionMeta(version: ReportSummary): string {
     </p>
 
     <UiFlash v-if="reportSynthesisError" tone="danger">{{ reportSynthesisError }}</UiFlash>
-    <UiSkeleton
-      v-if="!reportSynthesisLoaded && !reportSynthesisError"
-      variant="text"
-      :count="3"
-      :label="t('reports.loadingSynthesis')"
-    />
+    <UiSkeleton v-if="reportSynthesisPending" variant="text" :count="3" :label="t('reports.loadingSynthesis')" />
     <AgentHandoffNotice
       v-if="reportSynthesisLoaded && !reportSynthesisError && (isActive || canRetry)"
       :status="request ? requestStatus[request.status] : undefined"
@@ -286,7 +282,7 @@ function versionMeta(version: ReportSummary): string {
         </template>
       </SynthesisPresentation>
     </template>
-    <slot v-if="showRaw" name="raw" />
+    <div v-if="showRaw" :data-held="reportSynthesisPending"><slot name="raw" /></div>
   </div>
 </template>
 

@@ -147,6 +147,8 @@ const lead = computed(() => {
     : t("manage.backupLeadNone");
 });
 const importFileLabel = computed(() => importFileName.value || t("projects.noFileChosen"));
+/** The list may still grow above everything after it. */
+const backupsPending = computed(() => !backupsLoaded.value && !backupsError.value);
 const importResultMessage = computed(() => {
   const result = importResult.value;
   if (!result) return "";
@@ -289,7 +291,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <ManagePage class="backup-section" :title="t('projects.dataBackup')" :lead="lead">
+  <ManagePage class="backup-section" :title="t('projects.dataBackup')" :lead="lead" :pending="backupsPending">
     <template #actions>
       <UiButton variant="primary" :loading="backupCreating" @click="createBackup">{{
         t("projects.backUpNow")
@@ -306,7 +308,7 @@ onBeforeUnmount(() => {
 
     <section class="manage-section">
       <h2>{{ t("manage.existingBackups") }} <UiCounter v-if="backupsLoaded" :count="backups.length" /></h2>
-      <UiSkeleton v-if="!backupsLoaded && !backupsError" :count="2" :label="t('projects.loadingBackups')" />
+      <UiSkeleton v-if="backupsPending" :count="2" :label="t('projects.loadingBackups')" />
       <UiEmptyState
         v-else-if="backups.length === 0 && !backupsLoading"
         compact
@@ -365,14 +367,14 @@ onBeforeUnmount(() => {
       </UiDisclosure>
     </section>
 
-    <section class="manage-section">
+    <section class="manage-section" :data-held="backupsPending">
       <ProjectExportSection />
       <UiButton class="backup-section__export" :loading="databaseExporting" @click="exportDatabase">{{
         t("projects.exportAllData")
       }}</UiButton>
     </section>
 
-    <section class="manage-section">
+    <section class="manage-section" :data-held="backupsPending">
       <h2>{{ t("manage.importHeading") }}</h2>
       <p class="manage-note">{{ t("projects.importMergesData") }}</p>
 
@@ -662,7 +664,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="manage-section">
+    <section class="manage-section" :data-held="backupsPending">
       <ImportHistoryDisclosure flat />
       <p v-if="desktopManaged" class="manage-note" data-testid="restore-in-desktop-app">
         {{ t("projects.restoreInDesktopApp") }}

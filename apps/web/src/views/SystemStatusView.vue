@@ -188,7 +188,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     <AgentReadsBox />
   </ManagePage>
 
-  <ManagePage v-else :title="section === 'status' ? conclusion : title" :lead="pageLead">
+  <ManagePage v-else :title="section === 'status' ? conclusion : title" :lead="pageLead" :pending="!status && !error">
     <template v-if="section === 'status' || section === 'agents'" #actions>
       <UiIconButton
         :icon="PhArrowsClockwise"

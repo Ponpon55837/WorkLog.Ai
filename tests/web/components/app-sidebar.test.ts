@@ -106,10 +106,10 @@ describe("AppSidebar", () => {
     );
   });
 
-  it("offers search and refresh", async () => {
+  it("offers refresh, and leaves search to the page's own box", async () => {
     const html = await render("/", {});
 
-    expect(html).toContain(`aria-label="${t("layout.searchSessionsKnowledgeOrJump")}"`);
+    expect(html).not.toContain(`aria-label="${t("layout.searchSessionsKnowledgeOrJump")}"`);
     expect(html).toContain(`aria-label="${t("common.refresh")}"`);
   });
 

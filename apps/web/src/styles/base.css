@@ -71,6 +71,14 @@ button {
   cursor: pointer;
 }
 
+/*
+ * What can be pressed never moves because something above it answered late. It is held until that has answered or
+ * failed: out of sight and out of reach, with its room kept.
+ */
+[data-held="true"] {
+  visibility: hidden;
+}
+
 h1,
 h2,
 h3,

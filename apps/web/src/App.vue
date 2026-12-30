@@ -138,7 +138,8 @@ onBeforeUnmount(() => {
       </Transition>
     </RouterView>
 
-    <template v-if="overlaysReady" #overlays>
+    <!-- After the page, whose column an opened Session takes its place in instead of standing over the loading screen. -->
+    <template v-if="overlaysReady && !loading" #overlays>
       <AppOverlays v-model:palette-open="paletteOpen" />
     </template>
   </AppShell>

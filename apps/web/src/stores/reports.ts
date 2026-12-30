@@ -356,6 +356,8 @@ export const useReportsStore = defineStore("reports", () => {
     const summaries = synthesisQuery.data.value?.summaries;
     return summaries?.outcome === "skipped" ? summaries.reason : "";
   });
+  /** Whether there is a synthesis is still being read. */
+  const reportSynthesisPending = computed(() => !reportSynthesisLoaded.value && !reportSynthesisError.value);
   /** The linked version was looked for in a finished reading and is not there; a failed reading says nothing. */
   const reportSynthesisLinkUnavailable = computed(
     () =>
@@ -675,6 +677,7 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisCalendarKey,
     reportSynthesisHistory,
     reportSynthesisLoaded,
+    reportSynthesisPending,
     reportSynthesisLoading,
     reportSynthesisCreating: computed(() => createSynthesisMutation.isLoading.value),
     reportSynthesisRetrying: computed(() => retrySynthesisMutation.isLoading.value),

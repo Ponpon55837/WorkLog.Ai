@@ -44,11 +44,17 @@ const source = useSessionBrief(() => props.decision.sessionId);
       </p>
       <UiFlash v-else-if="source.failed.value" tone="attention">{{ t("knowledge.workSummaryUnavailable") }}</UiFlash>
       <UiSkeleton v-else variant="text" :count="3" />
-      <UiButton class="reader-cite" variant="link" @click="emit('source')">{{
-        t("knowledge.readWholeWork", {
-          title: source.session.value?.title ?? decision.sessionTitle ?? t("common.sourceSession"),
-        })
-      }}</UiButton>
+      <UiButton
+        class="reader-cite"
+        variant="link"
+        :data-held="!source.session.value && !source.failed.value"
+        @click="emit('source')"
+        >{{
+          t("knowledge.readWholeWork", {
+            title: source.session.value?.title ?? decision.sessionTitle ?? t("common.sourceSession"),
+          })
+        }}</UiButton
+      >
     </section>
     <section v-if="source.session.value?.verification?.gaps?.length" class="reader-section">
       <h3>{{ t("knowledge.stillUnverified") }}</h3>
