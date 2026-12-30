@@ -28,6 +28,8 @@ fmtbad=$(for c in $(git rev-list --first-parent --reverse "$base..$sha"); do git
 bash "$S/gates/check-range.sh" "$base" "$sha" || exit 10
 # v14 (12-30, the user): nothing the user decided is left out of a merge without a word (decisions-check.py).
 python3 "$S/decisions-check.py" merge "$(git rev-parse --show-toplevel)" "$sha" || exit 13
+# v15 (12-30, the user): an open item of Work Intelligence is done, or says when it will be, before a merge.
+python3 "$S/open-items-check.py" merge || exit 14
 # v8 (12-22): a commit another session wrote may only touch what its task allows (cloud-intake.sh holds the rule).
 bash "$S/cloud-intake.sh" --range "$base" "$sha" || exit 12
 # v11 (12-24): a workflow run that was cancelled as a whole and has a newer successful run of the same workflow on this SHA
