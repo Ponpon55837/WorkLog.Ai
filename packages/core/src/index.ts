@@ -1903,12 +1903,20 @@ export interface ReportInsight {
   sourceSessionIds: string[];
 }
 
-export interface ReportDecision {
+/** A closing or note an Agent wrote with its work; what the server noted of itself is none. */
+export interface ReportNote {
   sessionId: string;
   sessionTitle: string;
   projectName?: string;
   summary: string;
   occurredAt: string;
+}
+
+/** The decisions of the period's finished work, the ones that wait for the user too, newest work first. */
+export interface ReportDecisions {
+  /** How many the period has; more than `items` when a report lists only the first of them. */
+  total: number;
+  items: SessionDecisionRecord[];
 }
 
 export const REPORT_EVIDENCE_KINDS = ["handoff", "verification", "changed-files", "event", "attached"] as const;
@@ -1990,7 +1998,9 @@ export interface WorkReport {
   comparison: ReportComparison;
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
   risks: ReportInsight[];
-  decisions: ReportDecision[];
+  decisions: ReportDecisions;
+  /** The newest eight of the period. */
+  notes: ReportNote[];
   agentAutonomousDecisions: {
     total: number;
     pending: number;
@@ -2044,7 +2054,7 @@ export interface ReportPageRisk extends Omit<ReportInsight, "sourceSessionIds"> 
  */
 export type ReportPage = Omit<
   WorkReport,
-  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning"
+  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning" | "decisions"
 > & {
   spanning: Omit<ReportSpanningSessions, "total">;
   projects: Array<Omit<ReportProjectSummary, "sourceSessionIds">>;

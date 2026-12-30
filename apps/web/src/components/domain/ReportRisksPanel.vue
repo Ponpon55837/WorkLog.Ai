@@ -135,20 +135,18 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
       </div>
       <ReportListFoot name="decidedDecisions" :list="lists.decidedDecisions" />
       <UiDisclosure
-        v-if="report.decisions.length > 0"
+        v-if="report.notes.length > 0"
         plain
         :title="t('reports.eventNotes')"
-        :count="report.decisions.length"
+        :count="report.notes.length"
         data-testid="report-event-notes"
       >
-        <div role="list" :aria-label="t('reports.reportDecisionsList')">
-          <div v-for="(decision, index) in report.decisions" :key="index" role="listitem">
-            <UiBoxRow clickable :title="decision.summary" @select="emit('open-report-session', decision.sessionId)">
+        <div role="list" :aria-label="t('reports.eventNotes')">
+          <div v-for="(note, index) in report.notes" :key="index" role="listitem">
+            <UiBoxRow clickable :title="note.summary" @select="emit('open-report-session', note.sessionId)">
               <template #meta
-                >{{ t("reports.fromWork", { title: decision.sessionTitle }) }} ·
-                <time :title="formatDate(decision.occurredAt)">{{
-                  formatRelative(decision.occurredAt)
-                }}</time></template
+                >{{ t("reports.fromWork", { title: note.sessionTitle }) }} ·
+                <time :title="formatDate(note.occurredAt)">{{ formatRelative(note.occurredAt) }}</time></template
               >
             </UiBoxRow>
           </div>

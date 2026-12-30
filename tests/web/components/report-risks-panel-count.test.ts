@@ -17,7 +17,7 @@ const listed = {
 function render(risk: Partial<ReportPageRisk>, unverified = reportList([listed])): Promise<string> {
   const report = {
     risks: [{ kind: "verification", label: "Risk label", detail: "Risk detail", newestSessionId: "s1", ...risk }],
-    decisions: [],
+    notes: [],
     agentAutonomousDecisions: { total: 0, pending: 0, pendingItems: [] },
   } as unknown as ReportPage;
   const lists = { unverified, pendingDecisions: reportList([]), decidedDecisions: reportList([]) };

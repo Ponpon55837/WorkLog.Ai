@@ -71,6 +71,13 @@ function isServerFact(event: object): event is ServerFact {
 export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN json_valid(e.details_json)
   THEN json_type(e.details_json, '$.previous') IS NOT NULL ELSE 0 END)`;
 
+/**
+ * Whether the event `e` is a note the server wrote. Every fact names its `field`, so an `unverified` one that does is
+ * read as a fact here: this only leaves it out of what Agents said and trusts nothing it holds.
+ */
+export const SERVER_NOTE_SQL = `(e.origin IS NOT NULL AND (e.origin = 'server' OR CASE WHEN json_valid(e.details_json)
+  THEN json_type(e.details_json, '$.field') IS NOT NULL ELSE 0 END))`;
+
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
 const EVENT_COLUMNS = ["id", "session_id", "type", "summary", "details_json", "occurred_at", "origin"] as const;

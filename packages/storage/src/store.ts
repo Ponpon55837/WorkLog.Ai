@@ -893,6 +893,7 @@ export class AgentStore {
   protected readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
   protected readonly sessions: SessionRepository;
+  protected readonly reportLists: ReportListReader;
   private readonly sessionRecords: SessionRecordService;
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
@@ -992,6 +993,7 @@ export class AgentStore {
     this.projectLocationService = new ProjectLocationService(this.db, this.projects);
     this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
+    this.reportLists = new ReportListReader(this.db, this.sessions);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at),
@@ -1035,6 +1037,7 @@ export class AgentStore {
       // Inside the report's read transaction.
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
       listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
+      listReportDecisions: (scope, limit) => this.reportLists.decisions(scope, limit),
     });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
@@ -4104,7 +4107,6 @@ export class AgentStore {
 /** The whole store, for the App and the CLI. */
 export class WorkIntelligenceStore extends AgentStore {
   private readonly projectDataTransfer = new ProjectDataTransferService(this.db, this.databasePath, this.backupOptions);
-  private readonly reportLists = new ReportListReader(this.db, this.sessions);
   private readonly reportPresentations = new ReportPresentationService(this.db, (id) =>
     this.reportSynthesis.getReportSummaryById(id),
   );

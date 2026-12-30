@@ -1518,7 +1518,6 @@
     "removeVersionConfirm": "Remove version",
     "removeCurrentVersionMessage": "{title} is the current version. Once it is removed, the newest version it did not replace becomes current, or no synthesis is left for these dates. This cannot be undone.",
     "timeZoneNotRecorded": "time zone not recorded",
-    "reportDecisionsList": "Report decisions list",
     "reportEvidenceList": "Report evidence list",
     "reportExportFailed": "Report export failed.",
     "reportPeriodDistributionList": "Report period distribution list",
