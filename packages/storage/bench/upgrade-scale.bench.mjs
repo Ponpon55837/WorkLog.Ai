@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -40,6 +41,8 @@ import {
  * plain run times the first search after it.
  * A digest run per variant checks the acceptance: the two index tables and the FTS vocabulary after the upgrade hash
  * the same as after a full rebuild, and no copy differs from its source.
+ * A retry run per variant fails the upgrade right after its backup and tries again: bytes read and written by both backup
+ * stages, and the one backup must stay as it was (#676).
  * Last, each variant runs once more the way the App runs it, on a fresh cold copy: the real desktop child is started
  * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
  * and that search's end give the upgrade cost, the rebuild the first read pays, and the user's whole wait; the search's
@@ -320,6 +323,74 @@ async function watchTemporaryFiles() {
 function walBytes() {
   const wal = `${databasePathForWal}-wal`;
   return existsSync(wal) ? statSync(wal).size : 0;
+}
+
+/** Bytes this process has asked the system to read and write so far (Linux; elsewhere null). */
+function processBytes() {
+  if (!existsSync("/proc/self/io")) return null;
+  const io = readFileSync("/proc/self/io", "utf8");
+  return { read: Number(/^rchar: (\d+)/m.exec(io)[1]), written: Number(/^wchar: (\d+)/m.exec(io)[1]) };
+}
+
+/**
+ * The same upgrade tried twice over a file nothing else writes, failing each time at the first statement after its
+ * backup (#676). The backup stage runs from the copy (`VACUUM INTO`) to that statement: the second attempt finds the
+ * first one's backup and must leave the folder as it is.
+ */
+async function runRetryChild() {
+  const databasePath = option("db");
+  const backupDirectory = option("backups");
+  const { WorkIntelligenceStore } = await storageModule();
+  const { exec, prepare } = DatabaseSync.prototype;
+  const failure = new Error("stopped by the bench after the backup");
+  let from;
+  let to;
+  const now = () => ({ at: performance.now(), bytes: processBytes() });
+  DatabaseSync.prototype.prepare = function prepareProbed(sql, ...rest) {
+    if (/^\s*VACUUM\s+INTO/i.test(sql)) from ??= now();
+    return prepare.call(this, sql, ...rest);
+  };
+  DatabaseSync.prototype.exec = function execProbed(sql) {
+    if (from && /CREATE TABLE IF NOT EXISTS schema_migrations/.test(sql)) {
+      to = now();
+      throw failure;
+    }
+    return exec.call(this, sql);
+  };
+  const backups = () =>
+    readdirSync(backupDirectory)
+      .filter((name) => name.endsWith(".sqlite"))
+      .map((name) => {
+        const { size, mtimeMs, ino } = statSync(join(backupDirectory, name));
+        return `${name} ${size} ${mtimeMs} ${ino}`;
+      })
+      .sort();
+  const attempts = [];
+  const folders = [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    from = to = undefined;
+    let error;
+    try {
+      new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } }).close();
+    } catch (caught) {
+      error = caught;
+    }
+    if (error?.cause !== failure || !to) throw new Error("The upgrade must stop after its backup.", { cause: error });
+    folders.push(backups());
+    attempts.push({
+      backupMs: round(to.at - from.at),
+      readBytes: to.bytes && to.bytes.read - from.bytes.read,
+      writtenBytes: to.bytes && to.bytes.written - from.bytes.written,
+      backupsAfter: folders.at(-1).length,
+    });
+  }
+  const result = {
+    mode: "retry",
+    databaseBytes: statSync(databasePath).size,
+    attempts,
+    folderUnchangedByRetry: folders[0].join("\n") === folders[1].join("\n"),
+  };
+  writeFileSync(option("out"), JSON.stringify(result));
 }
 
 async function runChild() {
@@ -933,6 +1004,13 @@ async function runParent() {
       );
       if (!digest.searchEqual || digest.mismatchesAfterUpgrade.some((count) => count !== 0))
         throw new Error(`variant ${variant}: the index after the upgrade differs from a full rebuild.`);
+      const { databaseBytes, attempts, folderUnchangedByRetry } = runUpgrade(file, workspace, "retry");
+      console.error(
+        `variant ${variant}: backup stage of a failed upgrade and of its retry, file of ${databaseBytes} bytes: ` +
+          attempts.map((each) => `read ${each.readBytes}, wrote ${each.writtenBytes}, ${each.backupMs} ms`).join("; "),
+      );
+      if (!folderUnchangedByRetry || attempts[1].backupsAfter !== 1)
+        throw new Error(`variant ${variant}: the retry over an unchanged file must leave its one backup as it is.`);
       const desktop = await runDesktop(file, workspace, searchTermOf(file));
       console.error(
         `variant ${variant}: desktop ready ${desktop.processStartToReadyMs} ms, first search ${desktop.firstSearchMs} ms, ` +
@@ -978,6 +1056,8 @@ async function runParent() {
           ...summarizeStaged(result.staged),
         })),
         migration57Report: plain.report,
+        // #676: the backup stage of an upgrade that failed after it, then of the retry over the unchanged file.
+        retry: { databaseBytes, attempts },
         desktop,
       };
     }
@@ -992,6 +1072,6 @@ async function runParent() {
   }
 }
 
-if (args.includes("--child")) await runChild();
+if (args.includes("--child")) await (option("mode") === "retry" ? runRetryChild() : runChild());
 else if (args.includes("--build")) await runBuild();
 else await runParent();

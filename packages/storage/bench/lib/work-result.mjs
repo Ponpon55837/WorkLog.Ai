@@ -151,6 +151,9 @@ export function databaseFiles(directory) {
  * `randomblob` when it is created, which no seed reaches, and the identity goes into what the store hands out (a
  * cursor's database hash, a Knowledge revision's prefix), so two runs of the same seed returned different cursors. The
  * identity is part of the fixture: `fixtureHash` includes it. Set it before anything is read that carries it.
+ *
+ * The author its rows count their changes under is drawn at creation too, and stays one of this file alone: two files
+ * of a fixture are two computers. An older build (WI_BACKUP_BENCH_BUILD_ROOT) has no such column.
  * @param {string} file
  * @param {string} name
  * @returns {void}
@@ -158,8 +161,12 @@ export function databaseFiles(directory) {
 export function seedDatabaseId(file, name) {
   const database = new DatabaseSync(file);
   try {
-    const id = createHash("sha256").update(name).digest("hex").slice(0, 32);
+    const digest = createHash("sha256").update(name).digest();
+    const id = digest.toString("hex").slice(0, 32);
     database.prepare("UPDATE change_revisions SET database_id = ? WHERE singleton = 1").run(id);
+    if (!database.prepare("SELECT 1 FROM pragma_table_info('change_revisions') WHERE name = 'author'").get()) return;
+    const author = digest.subarray(0, 8).toString("base64url");
+    database.prepare("UPDATE change_revisions SET author = ? WHERE singleton = 1").run(author);
   } finally {
     database.close();
   }

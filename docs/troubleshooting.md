@@ -42,9 +42,10 @@
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
 - **更新資料庫、匯入大量資料、專案改名或搬移專案位置後，資料庫旁的 `-wal` 檔很大**：這是那次寫入的暫存。之後的寫入（例如 Agent 存入一個 Session）會讓檔案縮回 16 MiB 以內，不需要結束 App 或 Agent。更新後的第一次寫入通常是重建搜尋索引，它本身可能比 16 MiB 大，這時檔案只縮到那次寫入的大小，要到再下一次寫入才回到 16 MiB 以內。備份、匯出或其他程式正在讀取資料庫時，檔案不會縮小，要等讀取結束後的第二次寫入。
 - **重試更新留下的備份**：同一個狀態重試更新不會多出備份，也不會刪掉舊的。兩次重試之間寫了新資料時會多一份，到 2 份為止：之後的失敗若確認資料庫沒有變更，會收回自己剛寫的那一份。更新前備份另外保留最近 2 份，只在更新成功後輪替，不會把手動備份、刪除前備份或整理前備份擠掉。
+- **整理資料庫前與還原前的備份**：各自保留，份數與手動備份相同（各預設 3 份），不會擠掉手動備份，也不會互相擠掉。
 - **刪除專案前的備份**：和手動備份分開保留，份數相同（預設 3 份）。手動備份不會把它擠掉；它仍含有被刪除專案的資料，只有之後再刪除專案時才會被較新的取代，要提早移除請在「備份與還原」刪除。
 
-- **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
+- **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。Agent、獨立伺服器與命令列不檢查位置，完整限制見[使用手冊](user-guide.md#升級前先確認資料庫在哪裡)。
 - **更新停下時的標題**：標題寫出資料庫現在的狀態，說明會寫出這次的備份是否保留，以及下一步要按哪個按鈕。只有確認資料庫仍是更新前的版本時，App 才會提供「先備份再更新資料庫」；無法確認或已經更新時，App 只提供「重試啟動」。
   - 「資料庫需要更新」：更新還沒有開始，資料沒有被改動。按「先備份再更新資料庫」。
   - 「更新前的備份沒有寫成」：App 沒有更新資料庫。在「資料」分頁按右上角的三個點，選「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠，或在「設定」分頁更換備份位置，再按「先備份再更新資料庫」。
@@ -60,7 +61,7 @@
 
 **English summary.** After upgrading the desktop App (for example 1.6.63 to 1.6.64, schema 34 to 35), the Status tab and the Data tab show "Needs update": "The database needs an update before this version can use it. It is backed up automatically before the update." Press "Back up and update database". The App checks the file again, saves a pre-migration backup in the backups folder, updates the database and starts. "Retry start" is secondary because retrying alone cannot update.
 
-- If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead, and the error text names that button. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened.
+- If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead, and the error text names that button. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened. Agents, the standalone server and the command line do not check the location; the full limitation is in the [user guide](user-guide.md#升級前先確認資料庫在哪裡) (Chinese).
 - When an update stops, the title says what state the database is in, and the text says whether this attempt's backup was kept and which button to press. The App offers "Back up and update database" only when it has confirmed the database is still at its earlier version; when that is not known, or the database was already updated, it offers "Retry start" only.
   - "The database needs an update", "The pre-update backup could not be written", "The database update failed and was cancelled whole", "Another program has the database locked; the update was cancelled whole", and "Not enough disk space; the database update was cancelled whole": your data was not changed. Fix the cause the text names, then press "Back up and update database". For the lock: the update waits up to 30 seconds for write access (and an older rollback-journal file up to 5 more seconds at its final save) and the App does not retry it on its own; wait for the other program, such as an Agent's MCP, to finish, or close it first. A database that is already at the new version and needs no update shows "Another program is using the database" in the same situation.
   - "This database update was withdrawn" and "It is not known whether this database update is still wanted": the text says what state the database is in. When it is still at its earlier version, press "Back up and update database".
@@ -82,6 +83,7 @@
   Work Intelligence builds a new database in a staging folder beside it (named like `.wi-<number>-<number>-<letters>.tmp`), already in WAL mode, and only then puts it at the database's location, so a creation cut off leaves nothing at that location; a staging folder left by one is removed by the next creation. So this usually comes from a file copied from a backup or an export (not yet in WAL mode) whose first open was cut off, a 1.7 database file whose update was cut off, or a file another program wrote. When there is no database file at its location, only a "-journal" or similar file, files a restore kept (names containing ".replaced-"), or a staging copy left by an older version's restore (a name containing ".restoring"), Agents and the command line stop the same way and do not create a new database there; to get your data back, restore from a backup as above. If you are sure you do not need those files and want to start from an empty database, you can move them to another folder yourself (an Agent does not move them for you); the next open then creates a new database. Meanwhile "Maintain the database…" and "Check integrity" on the Data tab are off, because maintenance opens the database for writing. "Restore from backup" does not back up a database it cannot read; it renames it, with its "-journal", unchanged, to a name containing ".replaced-" in the same folder. If a failed restore cannot rename those files back, they usually stay together under that name, and the App gives the name; if even moving them together fails (an antivirus scanner keeps holding a file, for example), the App gives the database file's name and the side files still under the old name separately; do not delete or move the files whose names start with the database's file name, and restore again once the program holding them is closed.
 - "Not enough disk space" can mean the disk that holds the database, the backups folder or SQLite's temporary folder (usually the system's temporary folder).
 - Retrying a failed update of the same data does not add backups or delete old ones. When data was written between two attempts, one more is kept, up to 2: after that, a failed update that is shown to have left the database unchanged takes back the one it just wrote. Pre-migration backups keep their own last 2 copies, rotated only after an update succeeds, so they never push out manual, pre-delete or pre-maintenance backups.
+- Backups made before maintenance and before a restore are each kept apart, the same number of each as manual backups (3 by default). They push out neither manual backups nor each other.
 - Backups made before a project deletion are kept apart from manual backups, the same number of them (3 by default). A manual backup does not push one out; it still holds the deleted project's data and is replaced only by a later project deletion's backup, so delete it under Backup and restore to remove it sooner.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
 - "Unsupported version" means the database was made by a newer App. Update the App.
@@ -119,11 +121,11 @@
 
 ### 還原說「比較之後有變動」，或確認視窗沒有筆數
 
-確認還原之前，App 會比較備份和目前的資料。比較之後有 Agent 寫入了資料、備份檔被換掉，或 App 改用了另一個資料庫時，確認過的內容已經不是實際會發生的事，App 因此停下，目前的資料庫與備份的資料都沒有變更（資料庫旁原有尚未併回的變更，可能會併進主檔）。比較時可能在資料庫或備份旁留下沒有資料的「-wal」「-shm」「.name-lock」檔。比較看不到一種情況：備份檔剛好在複製的那一刻被換成另一份、又立刻換回來；還原期間請不要讓其他程式改寫備份檔。請重新按「還原這份備份…」並確認新的數字；如果一直出現，先關閉會寫入的 Agent 對話再試。
+確認還原之前，App 會比較備份和目前的資料。比較之後有 Agent 寫入了資料、備份檔被換掉，或 App 改用了另一個資料庫時，確認過的內容已經不是實際會發生的事；App 發現時會停下，目前的資料庫與備份的資料都沒有變更（資料庫旁原有尚未併回的變更，可能會併進主檔）。比較時可能在資料庫或備份旁留下沒有資料的「-wal」「-shm」「.name-lock」檔。比較看不到一種情況：備份檔剛好在複製的那一刻被換成另一份、又立刻換回來；還原期間請不要讓其他程式改寫備份檔。請重新按「還原這份備份…」並確認新的數字；如果一直出現，先關閉會寫入的 Agent 對話再試。
 
-確認視窗寫「明細無法確認」時，後面是原因：沒有目前的資料庫、目前的資料庫讀不出來或正被其他程式使用、備份來自另一個資料庫、備份或目前的資料庫不是這一版的格式（較舊或較新），或比較沒有完成。這時仍可還原，安全備份與原有的檢查照常進行。
+還原會取代目前整份資料庫。「列得出哪些差異」和「確認後還查不查得到變動」是兩件事。App 能完成比較時列三項差異；三項都是 0，正文、知識與其他資料仍可能不同。確認視窗寫「明細無法確認」表示這次列不出差異，後面是原因：沒有目前的資料庫、目前的資料庫讀不出來或正被其他程式使用、備份來自另一個資料庫、備份或目前的資料庫不是這一版的格式（較舊或較新），或比較沒有完成。這時仍可還原，安全備份與原有的檢查照常進行。
 
-確認視窗寫「確認後的變動不會被檢查」時，代表比較沒有完成，或目前的資料庫格式太舊、沒有可以核對的變動編號。比較之後才寫入目前資料庫的資料，仍會被換掉（能讀取的資料庫在還原前有安全備份）。要避免，請先關閉會寫入的 Agent 對話再還原。
+確認視窗寫「確認後的變動不會被檢查」時，代表比較沒有完成，或目前的資料庫格式太舊、沒有可以核對的變動編號。先停下所有可能寫入目前資料庫的工作，再重新選備份；這種情況下，比較之後才寫入的資料仍可能被取代（能讀取的資料庫在還原前有安全備份）。沒有那句提示時，App 發現目前資料或備份檔變動就停止還原；請重新選備份、看新的結果再確認。
 
 ### 還原顯示目前資料庫的位置不能直接更新
 
@@ -327,7 +329,12 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 ### 匯入有衝突
 
-先在 Dashboard 的「管理 → 備份與還原」查看匯入預覽。匯入會新增缺少的資料、略過完全相同的項目，並依原因彙總衝突。預設「只新增」不覆寫既有資料；兩台電腦都在記錄同一專案時，請選「較新者優先」。兩邊內容不同、判斷不出先後的紀錄不算衝突，預覽上方會列出來讓你選要留哪一邊：「兩邊都改過」表示同一筆在兩台電腦上各自改過，「順序未知」表示這筆在升級到 1.8.0 之前就不同，或是兩台各自建立的。選了的一邊會成為新的內容，另一台下次匯入就不會再問；沒選的保留這台電腦的內容，下次匯入再列出。用「只新增」依序匯入幾個檔案時，同一對工作紀錄的關聯會留下先匯入的那一份，後來較新的列為衝突；要取較新的，請選「較新者優先」。衝突類別「匯入檔缺少上層資料」表示檔案被手動刪改過，請從來源電腦重新匯出完整檔案。
+先在 Dashboard 的「管理 → 備份與還原」查看匯入預覽。匯入會新增缺少的資料、略過完全相同的項目，並依原因彙總衝突。合併策略預設是「較新者優先」；「只新增」不覆寫既有資料。兩邊內容不同、判斷不出先後的紀錄不算衝突，預覽上方會列出來讓你選要留哪一邊：「兩邊都改過」表示同一筆在兩台電腦上各自改過，「順序未知」表示這筆在升級到 1.8.0 之前就不同，或是兩台各自建立的。選了的一邊會成為新的內容，另一台下次匯入就不會再問；沒選的保留這台電腦的內容，下次匯入再列出。用「只新增」依序匯入幾個檔案時，同一對工作紀錄的關聯會留下先匯入的那一份，後來較新的列為衝突；要取較新的，請選「較新者優先」。衝突類別「匯入檔缺少上層資料」表示檔案被手動刪改過，請從來源電腦重新匯出完整檔案。
+
+- **被問要留哪一邊：** 每個選項的後果與整批選擇見使用手冊的[兩台都改過同一筆資料](user-guide.md#兩台都改過同一筆資料)。
+- **看不到「確認並匯入」：** 一筆都沒選，檔案也沒有其他要寫入的資料。在清單裡選一邊後按鈕就會出現；不想改就按「完成」。
+- **「確認並匯入」按不下去：** 不同紀錄的清單還沒載入。顯示「無法載入清單。」時按「重試」。
+- **顯示「確認前資料已變動」，或選擇被清掉：** 預覽之後這台的資料變了，這次沒有寫入任何東西。畫面已重新預覽，檢查後重新選，再按一次「確認並匯入」。
 
 ### 匯入時顯示「無法建立並檢查安全備份」
 

@@ -1,0 +1,36 @@
+1238 call sites: ledger 244, measured 675, maintenance 245, unregistered 31, point read 43; 19 listed repeats.
+FAIL query without a scenario or an entry: apps/server/src/database-inspection.ts#countForeignKeyViolations:ef61e4dcf0
+FAIL query without a scenario or an entry: packages/storage/src/agent-decision-order.ts#readEffectiveDecision:53e9097d57
+FAIL query without a scenario or an entry: packages/storage/src/agent-review-service.ts#AgentReviewService.decisionOverlaps:3d98138333
+FAIL query without a scenario or an entry: packages/storage/src/agent-verdicts.ts#statusChanges:732dae904f
+FAIL query without a scenario or an entry: packages/storage/src/agent-verdicts.ts#takenOver:2b58c6249d
+FAIL query without a scenario or an entry: packages/storage/src/database-redaction.ts#exportedRowRead:ff75062cd0
+FAIL query without a scenario or an entry: packages/storage/src/foreign-key-violations.ts#primaryKey:ca8547a06a
+FAIL query without a scenario or an entry: packages/storage/src/foreign-key-violations.ts#brokenConstraint:22271c1e8b
+FAIL query without a scenario or an entry: packages/storage/src/foreign-key-violations.ts#brokenConstraint:7113a0b49c
+FAIL query without a scenario or an entry: packages/storage/src/foreign-key-violations.ts#foreignKeyViolations:f07f9e21da
+FAIL query without a scenario or an entry: packages/storage/src/foreign-key-violations.ts#foreignKeyViolations:2a49cb9316
+FAIL query without a scenario or an entry: packages/storage/src/knowledge-candidate-overlap.ts#overlapScanOf:146bb02456
+FAIL query without a scenario or an entry: packages/storage/src/knowledge-candidate-overlap.ts#recordsInScope:73aa2efafa
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#columnNames:0423b7e512
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#projectReferences:39725f2d6c
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#earliestTimes:f13eccede3
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#addMissingProjects:ea66023ac5
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#addMissingProjects:9b28e4aefa
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#addMissingProjects:d8f3a7ca85
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#describeMissingParents:f07f9e21da
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#describeMissingParents:63ae59ff1b
+FAIL query without a scenario or an entry: packages/storage/src/missing-parents.ts#describeMissingParents:70a5819f53
+FAIL query without a scenario or an entry: packages/storage/src/query/link-candidates.ts#readReportWorkEdges:3596dad5de
+FAIL query without a scenario or an entry: packages/storage/src/report-service.ts#ReportReadService.getReportPeriodMetrics:63c987db55
+FAIL query without a scenario or an entry: packages/storage/src/report-works-repository.ts#readReportWorkRows:c5f5f020a3
+FAIL query without a scenario or an entry: packages/storage/src/report-works-repository.ts#readReportWorkTitles:1792409ca4
+FAIL query without a scenario or an entry: packages/storage/src/report-works-repository.ts#readReportWorkDetails:d200623565
+FAIL query without a scenario or an entry: packages/storage/src/report-works-repository.ts#readReportProjectNames:d31cf10a53
+FAIL query without a scenario or an entry: packages/storage/src/report-works-repository.ts#readReportRunning:121f636b73
+FAIL query without a scenario or an entry: packages/storage/src/report-works-repository.ts#readReportWorkItems:fba2f8282e
+FAIL query without a scenario or an entry: packages/storage/src/stored-value-limits.ts#sessionRow:c448206ff8
+FAIL listed query that is not in the source: packages/storage/src/report-service.ts#ReportReadService.getReportPeriodMetrics:ba4ddee04c
+FAIL listed query that is not in the source: packages/storage/src/knowledge-candidate-overlap.ts#findKnowledgeCandidateOverlaps:46d27dc488
+FAIL listed query that is not in the source: packages/storage/src/knowledge-candidate-overlap.ts#findKnowledgeCandidateOverlaps:89c494129a
+FAIL listed query that is not in the source: packages/storage/src/knowledge-candidate-overlap.ts#overlapScanOf.beyond:15211a1a06

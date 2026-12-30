@@ -189,29 +189,29 @@ describe("a restore rotates by the settings it is given and keeps its source", (
     expect(present(directory)).toEqual([...made, safety].sort());
   });
 
-  it("with a full set of three, the source stays beside them until the next backup", () => {
+  it("with a full set of three, the source stays beside them until the next restore", () => {
     const folder = root();
     const directory = join(folder, "backups");
     const databasePath = createDatabase(folder);
-    const made = [1, 2, 3].map((second) => backUp(databasePath, directory, second));
-    const source = oldest(databasePath, directory);
+    const manual = backUp(databasePath, directory, 1);
+    const made = [1, 2, 3].map(() => restore(databasePath, join(directory, manual), directory, 3));
 
-    const safety = restore(databasePath, join(directory, source), directory, 3);
-    expect(present(directory)).toEqual([...made, safety].sort());
+    const safety = restore(databasePath, join(directory, made[0]!), directory, 3);
+    expect(present(directory)).toEqual([manual, ...made, safety].sort());
 
-    // The next backup ranks the set again: the two newest of the others stay, the source no longer spared.
-    const next = backUp(databasePath, directory, 30);
-    expect(present(directory)).toEqual([made[1], made[2], next].sort());
+    // The next restore ranks the set again: the two newest of the others stay, that source no longer spared.
+    const next = restore(databasePath, join(directory, manual), directory, 3);
+    expect(present(directory)).toEqual([manual, made[2], safety, next].sort());
   });
 
   it.skipIf(process.platform === "win32")("a source named through a link is spared like the file itself", () => {
     const folder = root();
     const directory = join(folder, "backups");
     const databasePath = createDatabase(folder);
-    for (const second of [1, 2, 3]) backUp(databasePath, directory, second);
-    const source = oldest(databasePath, directory);
+    const manual = backUp(databasePath, directory, 1);
+    const [source] = [1, 2, 3].map(() => restore(databasePath, join(directory, manual), directory, 3));
     const link = join(folder, "link.sqlite");
-    symlinkSync(join(directory, source), link);
+    symlinkSync(join(directory, source!), link);
 
     restore(databasePath, link, directory, 3);
     expect(present(directory)).toContain(source);

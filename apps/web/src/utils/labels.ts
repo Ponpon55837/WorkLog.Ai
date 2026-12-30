@@ -50,6 +50,7 @@ export const databaseBackupKindLabels: Record<DatabaseBackupKind, string> = tran
   deletion: "labels.beforeProjectDeletion",
   session_deletion: "labels.beforeSessionDeletion",
   maintenance: "labels.beforeDataMaintenance",
+  restore: "labels.beforeRestore",
   import: "labels.beforeProjectDataImport",
 });
 

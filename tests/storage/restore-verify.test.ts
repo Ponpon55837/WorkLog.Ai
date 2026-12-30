@@ -109,7 +109,7 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
       expect(stagingLeft(databasePath)).toEqual([]);
       // The safety backup is named and placed for the path as given, where the store opening the link lists backups.
       expect(readdirSync(join(linkDirectory, "backups"))).toEqual([result.safetyBackup]);
-      expect(result.safetyBackup).toMatch(/^work-intelligence-manual-/);
+      expect(result.safetyBackup).toMatch(/^work-intelligence-pre-restore-/);
     },
   );
 

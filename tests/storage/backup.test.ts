@@ -456,29 +456,21 @@ describe("database backups", () => {
   });
 
   it("keeps the backup just written when another of its group ties with it in the same second", () => {
-    // manual- and pre-maintenance- share the manual group and sort equal (same second, both the first of it). Writing
-    // them in both orders makes one of the two runs write the one the folder lists second, whatever order it lists them in.
-    for (const order of [
-      ["manual", "pre-maintenance"],
-      ["pre-maintenance", "manual"],
-    ] as const) {
-      const { databasePath, directory } = setup();
-      const db = new DatabaseSync(databasePath);
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
-      try {
-        const write = (kind: "manual" | "pre-maintenance") =>
-          kind === "manual"
-            ? backupDatabase(db, databasePath, { keep: 1 })
-            : backupDatabaseBeforeMaintenance(db, databasePath, { keep: 1 });
-        write(order[0]);
-        const last = write(order[1]);
-        expect(last.backups.map((backup) => backup.fileName)).toEqual([last.created.fileName]);
-        expect(statSync(join(directory, last.created.fileName)).isFile()).toBe(true);
-      } finally {
-        vi.useRealTimers();
-        db.close();
-      }
+    // A name with the stamp alone is a manual backup of an early version and sorts equal to one of the same second.
+    const { databasePath, directory } = setup();
+    const db = new DatabaseSync(databasePath);
+    const now = new Date("2030-01-01T00:00:00Z");
+    try {
+      const early = backupDatabase(db, databasePath, { now, keep: 1 }).created.fileName;
+      renameSync(join(directory, early), join(directory, early.replace("-manual-", "-")));
+      expect(listDatabaseBackups(databasePath, directory).map((backup) => backup.kind)).toEqual(["manual"]);
+
+      const last = backupDatabase(db, databasePath, { now, keep: 1 });
+      expect(last.created.fileName).toBe(early);
+      expect(last.backups.map((backup) => backup.fileName)).toEqual([early]);
+      expect(statSync(join(directory, early)).isFile()).toBe(true);
+    } finally {
+      db.close();
     }
   });
 

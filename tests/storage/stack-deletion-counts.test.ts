@@ -36,8 +36,8 @@ describe("the update request an older file holds in its page", () => {
     const { on, pageId } = twiceAsked();
     const file = on.olderFile(93);
     on.store.deleteKnowledgePage(pageId);
-    const { conflicts } = on.take(file, on.root);
-    expect(conflicts).toMatchObject({ knowledge_pages: 1, knowledge_page_update_requests: 1 });
+    const { deletedAlone } = on.take(file, on.root);
+    expect(deletedAlone).toMatchObject({ knowledge_pages: 1, knowledge_page_update_requests: 1 });
     expect(on.requests()).toEqual([]);
   });
 });

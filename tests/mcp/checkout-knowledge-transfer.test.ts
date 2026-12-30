@@ -1,6 +1,6 @@
 // #706 A4: one project followed into linked worktrees. Two real stdio MCP servers, one per Agent, on one database.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -288,6 +288,18 @@ describe("one project, followed into two linked worktrees", () => {
     db.prepare("UPDATE projects SET follow_worktrees = 1 WHERE id = ?").run(other);
     expect(project).not.toBe(other);
     expect(gate(store, wtA)).toMatchObject({ allowed: false, cause: "worktree_not_followed" });
+  });
+
+  // Git reads such a folder as a checkout of the repository, and the repository names no such checkout.
+  it.each(["the main checkout", "a worktree"])("a folder whose .git points into %s is no member", async (of) => {
+    const { directory, top, wtA, store } = await world();
+    const stranger = join(directory, "stranger");
+    mkdirSync(stranger);
+    if (of === "a worktree") writeFileSync(join(stranger, ".git"), readFileSync(join(wtA, ".git")));
+    else symlinkSync(join(top, ".git"), join(stranger, ".git"), "junction");
+    expect(head(stranger)).toBe(head(top));
+    expect(gate(store, wtA)).toMatchObject({ allowed: true });
+    expect(gate(store, stranger)).toMatchObject({ allowed: false, projectStatus: "unregistered" });
   });
 
   it("a repository with more worktrees than are looked at is not followed", async () => {

@@ -1,7 +1,7 @@
 import { posix, win32 } from "node:path";
 
 export type BackupNameKind =
-  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import";
+  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "restore" | "import";
 
 export interface ParsedBackupName {
   readonly kind: BackupNameKind;
@@ -18,43 +18,21 @@ export function backupPrefix(databasePath: string, platform: NodeJS.Platform = p
   return `${basename(databasePath, extname(databasePath))}-`;
 }
 
-export function parseBackupName(value: string): ParsedBackupName | null {
-  const standardName = /^(automatic|manual)-(.+)$/.exec(value);
-  const migrationName = /^pre-migration-v(\d+)-(.+)$/.exec(value);
-  const maintenanceName = /^pre-maintenance-(.+)$/.exec(value);
-  const deletionName = /^pre-delete-(.+)$/.exec(value);
-  const sessionDeletionName = /^pre-session-delete-(.+)$/.exec(value);
-  const importName = /^pre-import-(.+)$/.exec(value);
-  const migrationVersion = migrationName?.[1] ? Number(migrationName[1]) : undefined;
-  if (migrationName && (!Number.isSafeInteger(migrationVersion) || (migrationVersion ?? 0) < 1)) {
-    return null;
-  }
-  // A name with no kind prefix at all is the legacy form (stamp only), kept as a manual backup. Any other prefix that is
-  // not listed above leaves `stamp` unparsable below, so an unknown kind is refused rather than treated as manual.
-  const kind: BackupNameKind = standardName
-    ? standardName[1] === "automatic"
-      ? "automatic"
-      : "manual"
-    : migrationName
-      ? "migration"
-      : deletionName
-        ? "deletion"
-        : sessionDeletionName
-          ? "session_deletion"
-          : importName
-            ? "import"
-            : maintenanceName
-              ? "maintenance"
-              : "manual";
-  const stamp =
-    standardName?.[2] ??
-    migrationName?.[2] ??
-    maintenanceName?.[1] ??
-    deletionName?.[1] ??
-    sessionDeletionName?.[1] ??
-    importName?.[1] ??
-    value;
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-(\d+))?$/.exec(stamp ?? value);
+/** What the start of a backup's name says it was made for; the upgrade's also carries the schema version it left. */
+const NAME_PREFIXES: ReadonlyArray<readonly [RegExp, BackupNameKind]> = [
+  [/^automatic-/, "automatic"],
+  [/^manual-/, "manual"],
+  [/^pre-migration-v(\d+)-/, "migration"],
+  [/^pre-maintenance-/, "maintenance"],
+  [/^pre-restore-/, "restore"],
+  [/^pre-delete-/, "deletion"],
+  [/^pre-session-delete-/, "session_deletion"],
+  [/^pre-import-/, "import"],
+];
+
+/** The time a backup was made and its place among those of the same second, from the end of its name. */
+function parseStamp(stamp: string): Omit<ParsedBackupName, "kind"> | null {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-(\d+))?$/.exec(stamp);
   if (!match) {
     return null;
   }
@@ -69,7 +47,23 @@ export function parseBackupName(value: string): ParsedBackupName | null {
   ) {
     return null;
   }
-  return { kind, createdAt, sequence };
+  return { createdAt, sequence };
+}
+
+/**
+ * A name with no kind prefix at all is the legacy form (stamp only), kept as a manual backup. Any prefix that is not in
+ * the table is left on the stamp, which then does not parse, so an unknown kind is refused rather than treated as manual.
+ */
+export function parseBackupName(value: string): ParsedBackupName | null {
+  for (const [prefix, kind] of NAME_PREFIXES) {
+    const match = prefix.exec(value);
+    if (!match) continue;
+    const version = Number(match[1] ?? 1);
+    const parsed = Number.isSafeInteger(version) && version >= 1 ? parseStamp(value.slice(match[0].length)) : null;
+    return parsed && { kind, ...parsed };
+  }
+  const legacy = parseStamp(value);
+  return legacy && { kind: "manual", ...legacy };
 }
 
 export function isSafeDatabaseBackupFileName(databasePath: string, fileName: string): boolean {

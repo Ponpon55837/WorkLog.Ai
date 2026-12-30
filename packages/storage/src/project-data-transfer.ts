@@ -68,7 +68,7 @@ import {
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
 import { DecisionOrigins } from "./project-data-decision-origins.js";
-import { applyDiagramSets, NO_DIAGRAM_SETS, DiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
+import { applyDiagramSets, DiagramSets, noDiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
 import {
   countTaken,
   describeDifferences,
@@ -2079,7 +2079,7 @@ class ImportPlanner {
   private decisionSets = emptyDecisionSets();
   private readonly origins: DecisionOrigins;
   private readonly drawings: DiagramSets;
-  private diagramSets = NO_DIAGRAM_SETS;
+  private diagramSets: DiagramSetPlan = noDiagramSets();
   private itemSets = emptyItemSets();
   /** Local rows of the table being planned that give their place up. */
   private released = NO_IDS;

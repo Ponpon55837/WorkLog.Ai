@@ -21,6 +21,8 @@ function olderExport(file: ProjectDataExport): ProjectDataExport {
     );
     page.update_requested_at = waiting.sort().at(-1) ?? null;
   }
+  // No row had a version of its own then.
+  for (const rows of Object.values(tables)) for (const row of rows) delete row.vv;
   return { ...file, schemaVersion: CELL_SCHEMA, tables: tables as ProjectDataExport["tables"] };
 }
 
