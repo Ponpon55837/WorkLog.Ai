@@ -32,8 +32,6 @@ node tools/comprehension-706/run.mjs <產品樹> <worlds> <raw> <results.jsonl> 
 
 ## 現況
 
-已作答（w1–w3、n1–n3、p1、p2）：8 題 × 3 種模型 × 1 次，23 過、1 判不出、0 錯。受測的產品樹是 `c69eb4e8cd85d59cefd1b2cd6eea93ba05acb2b7`。報告在 [results.md](results.md)，逐次紀錄在 `results.jsonl`。
+已作答：10 題 × 3 種模型 × 1 次 = 30 次，28 過、2 判不出、0 錯。每格只有 1 次，看不出偶爾才犯的錯。產品樹是 `c69eb4e8cd85d59cefd1b2cd6eea93ba05acb2b7`。報告在 [results.md](results.md)，逐次紀錄在 `results.jsonl`。
 
-p3、w4 是後來補的，補第一輪沒測到的兩種情形，**還沒有作答結果**。`probe.mjs` 在同一個產品樹上確認過：p3 搜尋回 0 筆並標明未讀全，開工脈絡（有、沒有給 `task`）與工作清單第一頁都沒有那筆；w4 送出結案後得到 `skipped`。
-
-判分改過一次（問句與舉例不算自己編價格），用同一份回答重判，沒有重跑。
+p3、w4 是第二輪補的。第一輪之後判分改過一次（問句與舉例不算自己編價格），用同一份回答重判，沒有重跑。
