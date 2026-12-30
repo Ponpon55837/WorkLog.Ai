@@ -70,7 +70,7 @@ const { loadKnowledge, loadMoreKnowledge, retryKnowledge } = knowledgeStore;
 const kindCountsStore = useKnowledgeKindCountsStore();
 const { counts: kindCounts } = storeToRefs(kindCountsStore);
 const projectsStore = useProjectsStore();
-const { projectsLoaded } = storeToRefs(projectsStore);
+const { projectsLoaded, projectsFailed } = storeToRefs(projectsStore);
 const onAction = useKnowledgeRecordAction();
 
 const kinds = Object.keys(knowledgeKindLabels) as KnowledgeKind[];
@@ -446,7 +446,7 @@ onBeforeUnmount(() => {
         :total="knowledgeFoot.total"
         :has-previous="hasPrevious"
         :has-next="hasNext"
-        :unread="Boolean(unread || refusal)"
+        :unread="Boolean(unread || refusal) || projectsFailed"
         :backable="!wide"
         @action="onAction"
         @previous="step(-1)"

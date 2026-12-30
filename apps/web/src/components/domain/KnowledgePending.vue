@@ -121,7 +121,7 @@ const {
   rejectCandidate,
   openCandidateEditor,
 } = useKnowledgeCandidates();
-const { agentView, settled, placedSections, entries, keys, heading } = usePendingEntries();
+const { agentView, settled, usable, placedSections, entries, keys, heading } = usePendingEntries();
 const { overturn } = useAgentReviewActions();
 const attentionStore = useAttentionStore();
 const { isReviewing, review, reviewMany } = useDecisionReview();
@@ -677,7 +677,7 @@ onBeforeUnmount(() => {
       </template>
       <!-- Under what has its place, so nothing that can be pressed moves when a list answers late. -->
       <UiSkeleton v-if="!settled" :count="2" :label="t('common.loading')" />
-      <template v-else-if="!agentView">
+      <template v-if="usable && !agentView">
         <PendingNotice v-if="staleKnowledgePending" :reason="staleKnowledgePending" staleness />
         <button
           v-for="ask in asks"

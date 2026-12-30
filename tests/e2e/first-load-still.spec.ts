@@ -70,6 +70,16 @@ function moved(page: Page): Promise<string[]> {
 /** Loads the page with every answer held, and lets them go one at a time, looking after each. */
 async function loadAnswerByAnswer(page: Page, path: string, order: "oldest" | "newest"): Promise<string[]> {
   const held: Route[] = [];
+  // What is held is let go after some seconds (`held-controls`), which on a slow machine would pass while answers wait.
+  await page.addInitScript(() =>
+    document.addEventListener("DOMContentLoaded", () =>
+      document.head.append(
+        Object.assign(document.createElement("style"), {
+          textContent: '[data-held="true"] { animation: none !important; }',
+        }),
+      ),
+    ),
+  );
   await page.route(
     (url) => url.pathname.startsWith("/api/") && url.pathname !== "/api/events",
     (route) => void held.push(route),

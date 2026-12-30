@@ -218,6 +218,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Buttons kept back while a page first loads are let go after 5 seconds when an answer never comes. They stayed hidden for as long as the request hung, on Today (phone), To confirm, Reports, Backup, System status, Usage and an open Session or Knowledge entry; the groups under To confirm that had answered stayed hidden as well. The actions on an open Knowledge entry also come back when the project list cannot be read.
+  頁面第一次載入時先藏住的按鈕，若一直等不到回應，5 秒後就會出現。原本請求卡住多久就藏多久：今天（手機）、待確認、報告、備份、系統狀態、用量，以及打開的工作與知識條目都會；待確認裡已經讀到的其他群組也跟著不出現。專案清單讀不到時，打開的知識條目也會照樣出現操作按鈕。
 - "Load more" shows the whole of the first new row. In Knowledge entries only its title came into view, and the frame around it was cut off. The note under the longest Knowledge list no longer tells you to narrow it by date, for it has no dates.
   「載入更多」之後，第一筆新的會整筆露出來。知識條目原本只露出標題那一行，外框也被切掉。知識條目列到最長時的說明不再叫人用日期縮小範圍，因為那裡沒有日期可篩。
 - An opened work record lists all its decisions, results and next steps in the page. With more than four they were in a low box that scrolled inside the page and cut a line in half on a phone.
