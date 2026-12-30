@@ -196,9 +196,7 @@ export class World {
     this.tally.imports += 1;
     const was = this.seen();
     const join = (text: Row, plus: boolean): Row => {
-      // An answer that keeps hidden words brings no code of the others; a copy that says the same brings its codes.
-      const codes =
-        plus && text === here && here.hidden ? here.codes! : [...new Set([...here.codes!, ...codesOf(file)])].sort();
+      const codes = [...new Set([...here.codes!, ...codesOf(file)])].sort();
       const counts = here.counts.map((n, i) => Math.max(n, file.counts[i]!) + Number(plus && i === to));
       // The counts tell of what 1.8 wrote. What 1.7 wrote is only told by its code, or by the answer to a question.
       const told = codesOf(file).every((code) => codes.includes(code)) || plus;
@@ -232,6 +230,8 @@ export class World {
     }
     this.tally.asked += 1;
     if (!(newer && masked) && (!this.unseen(file, here) || !this.unseen(here, file))) this.note("needless");
+    // What the rules here would mask is listed as such and is no question: nobody can answer it.
+    if (newer && !older) return false;
     if (!how || how === "只新增") return false;
     // An answer is an edit, made knowing both.
     const answer = join(how === "留本機" ? here : file, true);

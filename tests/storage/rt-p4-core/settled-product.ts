@@ -3,15 +3,16 @@
  * recorded by, on three databases. After each letter both must have the same words, the same codes and the same
  * counts, and have asked at the same imports, so that what the model says of a million histories is said of the product.
  *
- * The product has no answer to a question yet; `answer` writes what the rule says one writes. A computer of 1.7 is a
- * database whose rows go out without counts and get their first ones, by the code of the upgrade, when it upgrades.
+ * A question is answered as a person does, by a pick on the preview. A computer of 1.7 is a database whose rows go out
+ * without counts and get their first ones, by the code of the upgrade, when it upgrades.
  */
-import { joinVersions, type ProjectDataExport, type ProjectDataRow } from "../../../packages/core/src/index.js";
-import { countedVersion, isFirstCode, withoutFirstCodes } from "../../../packages/core/src/version-vector.js";
+import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
+import { isFirstCode } from "../../../packages/core/src/version-vector.js";
 import { firstVersion } from "../../../packages/storage/src/first-versions.js";
 import { filePartsOf } from "../../../packages/storage/src/project-data-file-versions.js";
 import { redactText } from "../../../packages/storage/src/secret-redaction.js";
 import { dropFirstCodes } from "../../../packages/storage/src/row-versions.js";
+import { importChoosing, previewWithDifferences } from "../../helpers/import-choices.js";
 import { newTally, World, type Letter, type Row, type Rule, type Start } from "./settled.js";
 import { fileOf, first, row, twin, type Pc } from "./world.js";
 
@@ -92,7 +93,7 @@ export class Replay {
       const [asked, now] = [tally.asked, model.made.length];
       const moved = model.step(letter);
       const told = tally.asked > asked;
-      const product = this.step(letter, was, model.rows, now, moved, told, start.masks);
+      const product = this.step(letter, was, model.rows, now, moved, start.masks);
       if (product !== undefined) outcome.imports += 1;
       outcome.asked += Number(told);
       look?.(model);
@@ -106,15 +107,7 @@ export class Replay {
   }
 
   /** Whether the import asked; undefined for what is no import of this version. */
-  private step(
-    letter: Letter,
-    was: readonly Row[],
-    rows: readonly Row[],
-    now: number,
-    moved: boolean,
-    told: boolean,
-    masks: boolean,
-  ) {
+  private step(letter: Letter, was: readonly Row[], rows: readonly Row[], now: number, moved: boolean, masks: boolean) {
     if ("kind" in letter) {
       const { at, kind } = letter;
       if (!moved) return undefined;
@@ -139,35 +132,20 @@ export class Replay {
     const sent = (file.tables[this.table] as ProjectDataRow[]).find(({ id }) => id === this.id)!;
     const masked = masks && to === 2 && was[from]!.text.startsWith("!");
     if (masked) sent[column] = String(sent[column]).replace("UNMASKED", SECRET);
-    const result = this.pcs[to]!.store.importProjectData({
-      bundle: file,
-      strategy: how === "只新增" ? "merge" : "newer-wins",
-    });
-    const mine = result.conflictDetails.filter(({ table }) => table === this.table);
-    const asked = mine.some(({ category }) => category !== "newer_content");
-    if (asked && told && (how === "留本機" || how === "取檔案"))
-      this.answer(to, file, sent, how, was[to]!, now, masked);
-    return asked;
-  }
-
-  /** The words of one side, the counts of both and one more made here; hidden words leave no code behind. */
-  private answer(
-    to: number,
-    file: ProjectDataExport,
-    sent: ProjectDataRow,
-    how: string,
-    here: Row,
-    now: number,
-    masked: boolean,
-  ): void {
-    const { column } = PLACE[this.table];
-    if (masked) sent[column] = String(sent[column]).replace(SECRET, MARK);
-    const counted = typeof sent.vv === "string" ? sent.vv : undefined;
-    let theirs = (counted && masked ? withoutFirstCodes(counted) : counted) ?? this.firstOf(file);
-    const stored = this.read(to).vv;
-    if (how === "取檔案") this.write(to, String(sent[column]), timeOf(now));
-    else if (here.hidden) theirs = withoutFirstCodes(theirs) ?? "";
-    this.count(to, countedVersion(joinVersions(stored, theirs), this.authorOf(to)));
+    const { store } = this.pcs[to]!;
+    const input = { bundle: file, strategy: how === "只新增" ? ("merge" as const) : ("newer-wins" as const) };
+    const side = how === "留本機" ? "local" : how === "取檔案" ? "file" : undefined;
+    const { asked, conflictDetails } = importChoosing(
+      store,
+      input,
+      "undecided",
+      // A pick names a row the preview listed, and nothing else.
+      side && previewWithDifferences(store, input).rows.some(({ id }) => id === this.id)
+        ? [{ table: this.table, id: this.id, side }]
+        : [],
+    );
+    const blocked = conflictDetails.some(({ table, category }) => table === this.table && category === "blocked");
+    return blocked || asked.some(({ id }) => id === this.id);
   }
 
   /** What the two say differently of the three rows; a code of the one stands for one code of the other. */

@@ -1,0 +1,322 @@
+/**
+ * Random histories of whole projects with every step a person takes: preview, answer row by row, import, export again.
+ * Each copy of a row is followed with the set of edits it knows; an answer is an edit made knowing both copies.
+ */
+import type { ImportChoices, ImportDifferenceRow, ProjectDataExport } from "../../../packages/core/src/index.js";
+import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.js";
+import { OPS, random, read, type Found } from "./fuzz.js";
+import { union, within } from "./model.js";
+import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
+
+type Side = "file" | "local" | "undecided";
+type Strategy = "newer-wins" | "merge";
+type Answer = (row: ImportDifferenceRow, place: number) => Side;
+
+/** A decision nobody judged stands for its words, and goes with the list of its Session; so does what a user asked for. */
+const isUnjudged = (said: readonly unknown[]): boolean =>
+  said.includes("pending") || (said.includes("user_requested") && said.includes("confirmed") && said[3] === null);
+
+const keyed = (pc: Pc, from: Pc) => {
+  const pairs = new Map(
+    [from, pc].flatMap(({ db }) =>
+      (
+        db
+          .prepare(
+            "SELECT id, min(session_id, related_session_id) || max(session_id, related_session_id) AS key FROM session_links",
+          )
+          .all() as Array<{ id: string; key: string }>
+      ).map(({ id, key }) => [id, key] as const),
+    ),
+  );
+  return ({ table, id }: { table: string; id: string }) =>
+    `${table}|${table === "session_links" ? (pairs.get(id) ?? id) : id}`;
+};
+
+/** Every row as it says; of a Session also who made the decisions it lists, which are rows of their own as well. */
+function readWhole(pc: Pc) {
+  const makers = new Map<string, string>();
+  for (const { session_id: id, text, origin } of pc.db
+    .prepare("SELECT session_id, text, origin FROM session_decisions WHERE retired_at IS NULL ORDER BY position")
+    .all() as Array<Record<string, string>>)
+    makers.set(`sessions|${id}`, `${makers.get(`sessions|${id}`) ?? ""}${text}=${origin};`);
+  return new Map([...read(pc)].map(([key, each]) => [key, { ...each, whole: `${each.says}${makers.get(key) ?? ""}` }]));
+}
+const said = (pc: Pc) => JSON.stringify([...readWhole(pc)]);
+
+/** Preview, answer, import. A cell whose rows all take one side is answered by its rule at random, as a person may. */
+export function importAnswered(pc: Pc, bundle: ProjectDataExport, strategy: Strategy, answer: Answer) {
+  const held = said(pc);
+  const { preview, rows } = previewWithDifferences(pc.store, { bundle, strategy });
+  const touched = said(pc) !== held;
+  const sides = new Map(rows.map((row, place) => [`${row.table} ${row.id}`, answer(row, place)]));
+  const picks: ImportChoices["picks"] = rows.flatMap(({ table, id }) => {
+    const side = sides.get(`${table} ${id}`)!;
+    return side === "undecided" ? [] : [{ table, id, side }];
+  });
+  const choices = choicesOf(preview, "undecided", picks);
+  const result = pc.store.importProjectData({
+    bundle,
+    strategy,
+    expectedPlanDigest: preview.planDigest,
+    ...(choices ? { choices } : {}),
+  });
+  pc.store.updateProject(pc.projectId, { status: "tracked" });
+  return { preview, rows, sides, result, touched };
+}
+
+type Op = (typeof OPS)[string];
+const rowsOf = (pc: Pc, sql: string) => pc.db.prepare(sql).all() as Array<Record<string, string>>;
+const ORIGINS = ["agent_autonomous", "user_requested"] as const;
+const OPEN = "SELECT id FROM sessions WHERE title = 'Open' OR title GLOB 'Open *'";
+/** The Session whose finalize can be sent again: its drawings, who made its decisions, and its title. */
+export const CHOSEN_OPS: Record<string, Op> = {
+  ...OPS,
+  origins: (pc, r, k) => {
+    const [session] = rowsOf(pc, OPEN);
+    const listed = rowsOf(
+      pc,
+      `SELECT text, origin FROM session_decisions WHERE retired_at IS NULL AND session_id = '${session?.id}' ORDER BY position`,
+    );
+    if (!session || listed.length === 0) return;
+    pc.store.updateSessionWorkSummary({
+      sessionId: session.id!,
+      idempotencyKey: `o${pc.name}${k}`,
+      mode: "patch",
+      workSummary: {
+        decisions: listed.map(({ text, origin }) => ({ text: text!, origin: r(2) ? ORIGINS[r(2)]! : origin })),
+      },
+    } as never);
+  },
+  redraw: (pc, r) => {
+    const [session] = rowsOf(pc, OPEN);
+    if (!session) return;
+    const [stored] = rowsOf(pc, `SELECT title, work_summary_json AS said FROM sessions WHERE id = '${session.id}'`);
+    pc.store.finalizeSession({
+      projectRoot: pc.root,
+      idempotencyKey: `record:${session.id}`,
+      title: r(3) ? stored!.title : `Open ${r(3)}`,
+      summary: "S.",
+      startedAt: "2026-03-01T00:00:00.000Z",
+      completedAt: "2026-03-01T00:00:00.000Z",
+      workSummary: {
+        outcomes: ["O"],
+        scope: ["s"],
+        decisions: ["Keep it dry.", "Use steel."].map((text) => ({ text, origin: ORIGINS[r(2)]! })),
+        verification: ["V"],
+        nextSteps: ["Oil it.", "Paint it."].slice(r(2)),
+      },
+      diagrams: Array.from({ length: r(3) }, () => r(3)).map((n) => ({
+        kind: "architecture",
+        formatVersion: 1,
+        title: `F${n}`,
+        source: DIAGRAM(`F${r(2)}`),
+      })),
+      changedFiles: [],
+      verification: { status: "in_progress" },
+    } as never);
+  },
+  voidDrawing: (pc, r) => {
+    const all = rowsOf(pc, "SELECT id, voided_at FROM session_diagrams ORDER BY id");
+    const one = all[r(all.length || 1)];
+    if (one) pc.store.setDiagramVoid({ diagramId: one.id!, voided: !one.voided_at, reason: `R${r(2)}` });
+  },
+};
+
+const NOBODY: Answer = () => "undecided";
+
+function started(ops: readonly string[], r: (n: number) => number): Pc {
+  const a = first("A");
+  const one = (sql: string) => (a.db.prepare(sql).get() as { id: string }).id;
+  const session = one("SELECT session_id AS id FROM session_decisions LIMIT 1");
+  if (ops.includes("refinalize")) OPS.refinalize!(a, r, 0);
+  if (ops.includes("link"))
+    a.store.linkSessions(
+      {
+        sessionId: session,
+        relatedSessionId: one("SELECT id FROM sessions WHERE title = 'Other'"),
+        relation: "related",
+        linked: true,
+      },
+      "web",
+    );
+  if (ops.includes("candidate")) {
+    const asked = a.store.requestKnowledgeCandidates(a.root);
+    if (asked.outcome === "knowledge_candidate_request")
+      a.store.submitKnowledgeCandidates({
+        requestId: asked.request.id,
+        candidates: [
+          { sourceSessionId: session, kind: "gotcha", title: "C", body: "C", appliesTo: [], rationale: "r" },
+        ],
+      });
+  }
+  return a;
+}
+
+export interface Tally {
+  imports: number;
+  asked: number;
+  answered: number;
+  kept: number;
+  /** Per table and side, what was answered. */
+  sides: Record<string, number>;
+}
+export interface Options {
+  computers: number;
+  steps: number;
+  ops?: readonly string[];
+  merges?: boolean;
+}
+
+export function playChosen(
+  seed: number,
+  { computers, steps, ops = Object.keys(CHOSEN_OPS), merges = true }: Options,
+  tally: Tally,
+): Found[] {
+  const r = random(seed);
+  const a = started(ops, r);
+  const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
+  const knows = pcs.map((pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])])));
+  const found: Found[] = [];
+  const trail: string[] = [];
+  const say = (kind: string, text: string) =>
+    found.push({ kind, text: `seed ${seed}: ${trail.join(" · ")} ⇒ ${text}` });
+
+  const edit = (step: number, i: number) => {
+    const pc = pcs[i]!;
+    const before = readWhole(pc);
+    const name = ops[r(ops.length)]!;
+    trail.push(`${pc.name}.${name}`);
+    CHOSEN_OPS[name]!(pc, r, step);
+    for (const [key, now] of readWhole(pc)) {
+      const was = before.get(key);
+      if (was?.whole === now.whole) continue;
+      // An item closed or opened by the list of its Session goes with that list.
+      if (was && key.startsWith("outstanding_items") && name !== "item") continue;
+      const known = was ? knows[i]!.get(key) : undefined;
+      knows[i]!.set(key, new Set([...(known ?? []), `${pc.name}${step}`]));
+    }
+  };
+
+  const take = (label: string, i: number, j: number, { strategy, answer }: { strategy: Strategy; answer: Answer }) => {
+    const [pc, from] = [pcs[i]!, pcs[j]!];
+    const [before, file] = [readWhole(pc), readWhole(from)];
+    const nameOf = keyed(pc, from);
+    const bundle = fileOf(from);
+    const { rows, sides, result, touched } = importAnswered(pc, bundle, strategy, answer);
+    const after = readWhole(pc);
+    tally.imports += 1;
+    const chosen = new Map(rows.map((row) => [nameOf(row), sides.get(`${row.table} ${row.id}`)!]));
+    const told = [...chosen].map(([key, side]) => `${key.replace(/\|.{0,4}.*$/, "")}=${side}`).join(",");
+    trail.push(`${from.name}→${pc.name}${strategy === "merge" ? "(只新增)" : ""}${told ? `[${told}]` : ""}`);
+    if (touched) say("預覽寫入", "預覽改了資料");
+    const refused = new Set(result.conflictDetails.map(nameOf));
+    const session = (id: string) => `sessions|${id}`;
+    const decidedIn = (key: string) => session((before.get(key) ?? file.get(key))?.session ?? "");
+    for (const row of rows) {
+      tally.asked += 1;
+      const told = `${row.table} ${sides.get(`${row.table} ${row.id}`)}`;
+      tally.sides[told] = (tally.sides[told] ?? 0) + 1;
+      if (row.fields.length === 0) say("問題沒有可看的差別", `${nameOf(row)} ${row.origin}`);
+      if (row.fields.some(({ local, file: theirs }) => local === theirs))
+        say("問題兩邊顯示一樣", `${nameOf(row)} ${JSON.stringify(row.fields)}`);
+    }
+    for (const key of new Set([...before.keys(), ...file.keys(), ...after.keys()])) {
+      const [was, theirs, now] = [before.get(key), file.get(key), after.get(key)];
+      const [mine, others] = [knows[i]!.get(key) ?? new Set<string>(), knows[j]!.get(key) ?? new Set<string>()];
+      const side = chosen.get(key);
+      const about = `${key}（本機知道 ${[...mine]}，檔案知道 ${[...others]}）本機 ${was?.says} 檔案 ${theirs?.says} 之後 ${now?.says} 決定者 ${[was, theirs, now].map((each) => each?.whole.slice(each.says.length)).join(" / ")}`;
+      const ofSession = (theirs ?? was)?.session ?? "";
+      const withSession = chosen.get(session(ofSession));
+      const bare = (row: { says: string } | undefined) =>
+        key.startsWith("session_decisions") && row !== undefined && isUnjudged(JSON.parse(row.says) as unknown[]);
+      if (
+        side &&
+        was &&
+        theirs &&
+        !key.startsWith("outstanding_items") &&
+        within(others, mine) !== within(mine, others)
+      )
+        say("多問", about);
+      if (!now) {
+        if (was && !bare(was) && !within(mine, others)) say("刪掉本機", about);
+        if (!was && theirs && !bare(theirs) && !refused.has(key) && !refused.has(session(ofSession)) && !withSession)
+          say("沒收也沒列出", about);
+        knows[i]!.delete(key);
+        continue;
+      }
+      // One of the decisions of a Session may have been answered by itself.
+      const apart = [...chosen.keys()].some((each) => each.startsWith("session_decisions|") && decidedIn(each) === key);
+      if (!apart && key.startsWith("sessions|") && side && side !== "undecided") {
+        const taken = side === "file" ? theirs : was;
+        if (taken && now.whole !== taken.whole && !refused.has(key)) say("決定者不是選的那邊", about);
+      }
+      if (side === "undecided" && was?.says !== now.says) say("沒選卻改了", about);
+      if (side === "local" && was?.says !== now.says) say("選本機卻改了", about);
+      if (side === "file" && theirs?.says !== now.says && !refused.has(key)) say("選檔案卻沒收", about);
+      if (side === undefined && was && theirs && was.whole !== now.whole && now.whole === theirs.whole) {
+        if (!within(mine, others)) say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
+      }
+      if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
+        if (!refused.has(key) && !apart)
+          say(
+            withSession || refused.has(session(ofSession)) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
+            `${about} 所屬工作 ${withSession}`,
+          );
+      }
+      if (side === "file" || side === "local") {
+        tally.answered += 1;
+        knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
+      } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
+      else if (!was) knows[i]!.set(key, new Set(others));
+    }
+    if (found.length > 0) return chosen;
+
+    // The same file again: nothing that was answered is asked again, and nothing is written.
+    const once = said(pc);
+    const again = importAnswered(pc, bundle, strategy, NOBODY);
+    for (const row of again.rows) {
+      const side = chosen.get(nameOf(row));
+      if (side !== "undecided")
+        say(side ? "答過又問" : "重匯才問", `${nameOf(row)} ${row.origin} ${JSON.stringify(row.fields)}`);
+    }
+    if (said(pc) !== once) {
+      const then = readWhole(pc);
+      const moved = [...then].filter(
+        ([key, { says, vv }]) => after.get(key)?.says !== says || after.get(key)?.vv !== vv,
+      );
+      say(
+        "重匯仍寫入",
+        moved.map(([key, { says, vv }]) => `${key} ${JSON.stringify(after.get(key))} → ${says} ${vv}`).join("; "),
+      );
+    }
+    return chosen;
+  };
+
+  const anySide: Answer = () => (["file", "local", "file", "local", "undecided"] as const)[r(5)]!;
+  for (let step = 1; step <= steps && found.length === 0; step += 1) {
+    const i = r(computers);
+    if (r(5) < 3) edit(step, i);
+    else {
+      const strategy = merges && r(4) === 0 ? "merge" : "newer-wins";
+      take(`s${step}`, i, (i + 1 + r(computers - 1)) % computers, { strategy, answer: anySide });
+    }
+  }
+  // Everything answered on A, whose file then goes to B: B has nothing left to ask and says the same.
+  if (found.length === 0) {
+    const decide: Answer = () => (r(2) ? "file" : "local");
+    for (let time = 0; time < 2 && found.length === 0; time += 1)
+      take(`e${time}`, 0, 1, { strategy: "newer-wins", answer: decide });
+    if (found.length === 0) {
+      const left = take("back", 1, 0, { strategy: "newer-wins", answer: NOBODY });
+      const listed = [...left.keys()];
+      if (listed.length > 0) say("全部答完另一台還是問", listed.join(", "));
+      const [here, there] = [readWhole(a), readWhole(pcs[1]!)];
+      for (const key of new Set([...here.keys(), ...there.keys()]))
+        if (here.get(key)?.whole !== there.get(key)?.whole)
+          say("全部答完兩台仍不同", `${key} A ${here.get(key)?.whole} B ${there.get(key)?.whole}`);
+    }
+  }
+  if (found.length === 0) tally.kept += 1;
+  for (const pc of pcs) pc.store.close();
+  return found;
+}

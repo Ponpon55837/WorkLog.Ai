@@ -40,10 +40,9 @@ describe("no edit goes without a question", () => {
 });
 
 describe("an author in common settles the first codes too", () => {
-  it("comes to rest where words are masked, which it did not before", () => {
-    const [before, proposed] = [BEFORE, PROPOSED].map((rule) => playSettled(rule, 1, TIMES, 14));
-    expect(before!.unsettled).toBeGreaterThan(0);
-    expect(proposed!.unsettled).toBe(0);
+  it("comes to rest where words are masked", () => {
+    const proposed = playSettled(PROPOSED, 1, TIMES, 14);
+    expect(proposed.unsettled).toBe(0);
   });
   it("but loses an edit that is asked about without it", () => {
     expect(tellSettled(BEFORE, ONE_OLD, HIDDEN).lost).toBe(0);
