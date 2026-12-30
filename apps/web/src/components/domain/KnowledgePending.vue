@@ -133,8 +133,6 @@ const { showToast } = useToast();
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(() =>
   agentView.value ? [] : decisions.value.map((decision) => decision.id),
 );
-/** The batch button appears beside the filter with the first decisions, and only the first reading can move it. */
-const filterWaits = ref(!agentView.value && placedSections.value.length === 0);
 // A finished request leaves the open list, so a missing request means the Agent submitted its candidates, unless the user stopped it here.
 useActiveRequestWatch({
   requests: () => openCandidateRequests.value,
@@ -160,6 +158,9 @@ useActiveRequestWatch({
     }
   },
 });
+
+/** The batch button appears beside the filter with the first decisions, and only the first reading can move it. */
+const filterWaits = ref(!agentView.value && placedSections.value.length === 0);
 
 const chosen = ref("");
 const { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back } = useSelectedRecord({
