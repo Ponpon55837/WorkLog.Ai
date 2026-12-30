@@ -24,6 +24,7 @@ const table = (head, rows) =>
 
 /** How each statement stays within the limits, in the order the tables give them. */
 const CONCLUSIONS = {
+  unbounded: ["已知、之後處理", "**會超過**：值隨紀錄筆數變長，沒有上限。"],
   checked: [
     "寫入時檢查",
     "同一交易內量整列，超過就拒絕，什麼都不寫。這些是會接著舊內容變長，或由伺服器組成長清單的寫入。",
@@ -38,13 +39,10 @@ const CONCLUSIONS = {
 
 function writesText({ requestLimit, valueLimit, rows }) {
   const groups = Object.groupBy(rows, ({ conclusion }) => conclusion);
-  const open = rows.filter(
-    ({ why }) => typeof why === "object" && Object.values(why).some((text) => text.startsWith("沒有上限")),
-  );
   // One line for each statement: a table with cells this long is mostly padding.
   const line = ({ statement, verb, table: name, texts, checkedIn, entries, why, conclusion }) => {
     const written = `- ${code(statement)}：${verb === "insert" ? "新增" : "更新"} ${code(name)}`;
-    if (!["checked", "one request", "fixed"].includes(conclusion)) return written;
+    if (!["unbounded", "checked", "one request", "fixed"].includes(conclusion)) return written;
     const said =
       typeof why === "string"
         ? why
@@ -58,10 +56,9 @@ function writesText({ requestLimit, valueLimit, rows }) {
     "## #735 會寫入匯出資料的語句",
     `從 \`packages/storage/src\` 的每一句 SQL 找出寫入匯出資料表的 ${rows.length} 句。單一值的上限是 ${number(valueLimit)} 字元；REST 與 MCP 的一次請求整包最多 ${number(requestLimit)} 位元組，所以只存一次請求內容的寫入不會超過，會超過的只有「接著舊內容變長」和「伺服器自己組成」的值。`,
     table(
-      ["結論", "句數", "為什麼不會超過"],
+      ["結論", "句數", "會不會超過，為什麼"],
       Object.entries(CONCLUSIONS).map(([key, [name, why]]) => [name, groups[key]?.length ?? 0, why]),
     ),
-    `**還沒有上限的：${open.length} 句。** ${open.map(({ statement, table: name }) => `${code(statement)}（${code(name)}）`).join("、")}`,
     ...Object.entries(CONCLUSIONS).flatMap(([key, [name]]) => [
       `### ${name}`,
       (groups[key] ?? []).map(line).join("\n"),

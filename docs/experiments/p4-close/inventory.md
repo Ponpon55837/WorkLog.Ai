@@ -6,17 +6,20 @@
 
 從 `packages/storage/src` 的每一句 SQL 找出寫入匯出資料表的 180 句。單一值的上限是 2,000,000 字元；REST 與 MCP 的一次請求整包最多 1,500,000 位元組，所以只存一次請求內容的寫入不會超過，會超過的只有「接著舊內容變長」和「伺服器自己組成」的值。
 
-| 結論           | 句數 | 為什麼不會超過                                                                                 |
+| 結論           | 句數 | 會不會超過，為什麼                                                                             |
 | -------------- | ---- | ---------------------------------------------------------------------------------------------- |
+| 已知、之後處理 | 1    | **會超過**：值隨紀錄筆數變長，沒有上限。                                                       |
 | 寫入時檢查     | 15   | 同一交易內量整列，超過就拒絕，什麼都不寫。這些是會接著舊內容變長，或由伺服器組成長清單的寫入。 |
-| 一次請求的內容 | 56   | 存的是一次請求帶來的值，或下表寫明上限的伺服器內容。                                           |
+| 一次請求的內容 | 55   | 存的是一次請求帶來的值，或下表寫明上限的伺服器內容。                                           |
 | 固定內容       | 3    | 只寫固定句子或時間，或只把已存的值縮短。                                                       |
 | 匯入           | 6    | 值來自檔案，檔案的每一列在寫入前已用同一組上限檢查。                                           |
 | 升級與維護     | 12   | 只改寫已存的值，不接受新內容；升級前就過大的值，匯出時會列出。                                 |
 | 衍生資料       | 6    | 可重建，不匯出。                                                                               |
 | 沒有長文字     | 82   | 只寫編號、時間、數字、狀態或固定內容。                                                         |
 
-**還沒有上限的：1 句。** `knowledge-feedback.ts#insertPersonsReport:6fc32eb71f`（`knowledge_feedback`）
+### 已知、之後處理
+
+- `knowledge-feedback.ts#insertPersonsReport:6fc32eb71f`：新增 `knowledge_feedback` 的 `seen_json`；由 `updateKnowledge` 呼叫。`seen_json` — 沒有上限：使用者確認時，存下所有反駁這條 Knowledge 的 Session 編號；約 51,282 筆才會超過 2,000,000 字元，之後整個專案匯不出去。不擋 1.8.0，另有一張卡改成固定大小的存法
 
 ### 寫入時檢查
 
@@ -53,7 +56,6 @@
 - `diagram-service.ts#DiagramService.insertDiagram:537070504a`：新增 `session_diagrams` 的 `idempotency_key`、`title`、`source`；由 `attachDiagram`、`finalizeSession` 呼叫。`source` — 請求中的一張圖
 - `knowledge-candidates.ts#KnowledgeCandidateService.submit:f3ee996c34`：新增 `knowledge_candidates` 的 `title`、`body`、`tags_json`、`references_json`、`applies_to_json`、`rationale`、`overlaps_json`；由 `submitKnowledgeCandidates` 呼叫。`overlaps_json` — 編號與分數，筆數由 storedKnowledgeCandidateOverlapsSchema 限制
 - `knowledge-candidates.ts#KnowledgeCandidateService.createRequest:d4679e976f`：新增 `knowledge_candidate_requests` 的 `source_session_ids_json`；由 `requestKnowledgeCandidates`、`submitKnowledgeCandidates` 呼叫。`source_session_ids_json` — 最多 10 個編號（MAX_SOURCE_SESSIONS）
-- `knowledge-feedback.ts#insertPersonsReport:6fc32eb71f`：新增 `knowledge_feedback` 的 `seen_json`；由 `updateKnowledge` 呼叫。`seen_json` — 沒有上限：所有反駁這條 Knowledge 的 Session 編號，約 51,282 個以上就匯不出去
 - `knowledge-page-requests.ts#settleRequests:ec0bf09625`：更新 `knowledge_page_update_requests` 的 `answered_by`；由 `KnowledgePageService.writeVersion`、`answerKnowledgePageRequests`、`markKnowledgePageChecked` 呼叫。`answered_by` — 一個編號
 - `knowledge-page-service.ts#KnowledgePageService.requestUpdate.write:122440f60a`：更新 `knowledge_pages` 的 `title`、`question`；由 `requestKnowledgePageUpdate` 呼叫
 - `knowledge-page-service.ts#KnowledgePageService.requestUpdate.write:666460f850`：新增 `knowledge_pages` 的 `slug`、`title`、`question`；由 `requestKnowledgePageUpdate` 呼叫

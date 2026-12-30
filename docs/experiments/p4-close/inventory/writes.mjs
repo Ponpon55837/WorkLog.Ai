@@ -189,7 +189,8 @@ const COMPOSED = {
   "knowledge_candidates.review_reason": "一個判定的理由",
   "knowledge_candidates.overlaps_json": "編號與分數，筆數由 storedKnowledgeCandidateOverlapsSchema 限制",
   "knowledge_candidate_requests.source_session_ids_json": "最多 10 個編號（MAX_SOURCE_SESSIONS）",
-  "knowledge_feedback.seen_json": "沒有上限：所有反駁這條 Knowledge 的 Session 編號，約 51,282 個以上就匯不出去",
+  "knowledge_feedback.seen_json":
+    "沒有上限：使用者確認時，存下所有反駁這條 Knowledge 的 Session 編號；約 51,282 筆才會超過 2,000,000 字元，之後整個專案匯不出去。不擋 1.8.0，另有一張卡改成固定大小的存法",
   "knowledge_page_update_requests.answered_by": "一個編號",
   "knowledge_pages.sections_json": "保留的段落加上這次送來的段落，一起由 pageLimitExceeded 檢查：12 段、8,000 字元",
   "knowledge_page_versions.sections_json": "頁面段落的副本，同一個上限",
@@ -294,7 +295,8 @@ export function writeInventory() {
       if (COMPOSED[name]) why[text] = COMPOSED[name];
       else if (!fields.has(text) && !fields.has(text.replace(/_json$/, ""))) fail(key, name);
     }
-    return { ...reached, conclusion: "one request", ...(Object.keys(why).length ? { why } : {}) };
+    const conclusion = Object.values(why).some((text) => text.startsWith("沒有上限")) ? "unbounded" : "one request";
+    return { ...reached, conclusion, ...(Object.keys(why).length ? { why } : {}) };
   });
   if (unused.size) throw new Error(`Said of columns no such statement writes: ${[...unused].join(", ")}`);
   return { requestLimit: requestLimit(), valueLimit: MAX_PROJECT_DATA_VALUE_LENGTH, rows };
