@@ -7,6 +7,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -249,6 +250,47 @@ describe("project conventions when an import updates an existing row", () => {
     expect(destination.previewProjectDataImport({ bundle, remap: [] }).conventionsWithdrawn).toBeUndefined();
     destination.importProjectData({ bundle, remap: [] });
     expect(localRow(destination, ids[0]!).flag).toBeNull();
+  });
+});
+
+describe("overturning here what an Agent archived on another computer", () => {
+  it.each([
+    ["gives the mark of that computer back", false],
+    ["does not bring back a mark the person took away here", true],
+  ])("%s", (_name, takenAwayHere) => {
+    const { directory, store, project, ids } = createSource(1);
+    const id = ids[0]!;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const other = createStore("archiving.sqlite", directory);
+    const carry = (from: WorkIntelligenceStore, to: WorkIntelligenceStore) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      const bundle = from.exportProjectData({ projectIds: [project.id] });
+      to.importProjectData({ bundle, remap: [], strategy: "newer-wins" });
+      to.updateProject(project.id, { status: "tracked" });
+    };
+    carry(store, other);
+    const marks = takenAwayHere ? [true, false] : [];
+    for (const confirmed of marks) {
+      store.setKnowledgeConvention({ projectRoot: directory, knowledgeId: id, confirmed });
+    }
+    other.setKnowledgeConvention({ projectRoot: directory, knowledgeId: id, confirmed: true });
+    const read = other.getKnowledgeHistory({ projectRoot: directory, knowledgeId: id, view: "current" });
+    if (read.outcome !== "knowledge_current") throw new Error("Expected the Knowledge.");
+    const archived = other.updateKnowledge({
+      projectRoot: directory,
+      knowledgeId: id,
+      status: "archived",
+      review: { seen: read.seen, reason: "Fictional: outdated." },
+    });
+    expect(archived.outcome).toBe("knowledge_updated");
+    carry(other, store);
+
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const answer = overturnAsListed(store, db, { projectRoot: directory, itemKind: "knowledge", itemId: id });
+    if (answer.outcome !== "agent_review_overturned") throw new Error(`Got ${answer.outcome}.`);
+    expect(answer.reviewedKnowledge).toMatchObject({ action: "restored" });
+    expect(answer.reviewedKnowledge?.convention).toBe(takenAwayHere ? undefined : "restored");
+    expect(flagged(store).map((row) => row.id)).toEqual(takenAwayHere ? [] : [id]);
   });
 });
 

@@ -88,7 +88,7 @@ import { createPageInfo } from "./pagination.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
-import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
+import { markWithdrawnBy, standingArchive, takenOver, type VerdictId, type WithdrawnMark } from "./agent-verdicts.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, supersession, type WithdrawnConfirmation } from "./knowledge-service.js";
 import type { GaveUp } from "./read-upkeep.js";
@@ -169,6 +169,7 @@ interface Dependencies {
     confirmedSince: string,
     verdictId: VerdictId,
   ): WithdrawnConfirmation | undefined;
+  putBackConvention(projectId: string, knowledgeId: string, mark: WithdrawnMark): ConventionPutBack | undefined;
 }
 
 type RequestRow = {
@@ -257,6 +258,8 @@ type OverturnDetail = Pick<
   "decision" | "candidate" | "reviewedKnowledge" | "knowledge" | "duplicate"
 >;
 type CreatedKnowledge = NonNullable<OverturnDetail["knowledge"]>;
+type UndoneVerdict = Omit<NonNullable<OverturnDetail["reviewedKnowledge"]>, "knowledge" | "completeness">;
+type ConventionPutBack = NonNullable<UndoneVerdict["convention"]>;
 
 type CurrentRows = Omit<PendingRows, "items">;
 type SourceRows = Omit<CurrentRows, "overturned">;
@@ -909,6 +912,7 @@ export class AgentReviewService {
     extra: OverturnDetail,
   ): OverturnAgentReviewResult {
     const standing = this.standingDecision(projectId, itemKind, itemId);
+    const undone: UndoneVerdict = extra.reviewedKnowledge ?? { action: "unchanged" };
     const item: OverturnDetail =
       itemKind === "decision"
         ? { decision: toDecision(this.decisionRow(projectId, itemId)!) }
@@ -916,8 +920,8 @@ export class AgentReviewService {
           ? { candidate: toCandidate(this.candidateRow(projectId, itemId)!) }
           : {
               reviewedKnowledge: this.dependencies.trustedOnceCommitted({
+                ...undone,
                 knowledge: toKnowledge(this.knowledgeRows(projectId, [itemId])[0]!),
-                action: extra.reviewedKnowledge?.action ?? "unchanged",
               }),
             };
     return {
@@ -1880,40 +1884,48 @@ export class AgentReviewService {
     decision: ItemRow,
   ): OverturnDetail | AgentReviewFailure {
     const knowledgeId = decision.item_id;
-    let action: "confirmation_withdrawn" | "restored" | "unchanged" = "unchanged";
+    let undone: UndoneVerdict = { action: "unchanged" };
     let created: CreatedKnowledge | undefined;
     if (decision.verdict === "confirm") {
       const since = decision.decided_at ?? "";
       const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, since, decision.id);
-      if (withdrawn?.withdrawn) action = "confirmation_withdrawn";
+      if (withdrawn?.withdrawn) undone = { action: "confirmation_withdrawn" };
     } else {
       if (decision.verdict === "supersede") {
         const successor = this.archiveCreated(projectId, projectRoot, decision.knowledge_id ?? undefined);
         if ("outcome" in successor) return successor;
         created = successor;
       }
-      action = standsAsArchivedBy(this.db, knowledgeId, decision)
-        ? this.restoreArchived(projectId, projectRoot, knowledgeId)
-        : "unchanged";
+      const archive = standingArchive(this.db, knowledgeId, decision);
+      if (archive) undone = this.restoreArchived(projectId, projectRoot, knowledgeId, archive);
     }
     const knowledge = this.knowledgeRows(projectId, [knowledgeId])[0]!;
     return {
-      reviewedKnowledge: { knowledge: toKnowledge(knowledge), action },
+      reviewedKnowledge: { knowledge: toKnowledge(knowledge), ...undone },
       ...(created ? { knowledge: created } : {}),
     };
   }
 
   /**
-   * Not when an earlier version is active again: that can only have been chosen after the verdict, and restoring this one
-   * would archive it.
+   * With the convention mark the archive withdrew. Not when an earlier version is active again: that can only have been
+   * chosen after the verdict, and restoring this one would archive it.
    */
-  private restoreArchived(projectId: string, projectRoot: string, knowledgeId: string): "restored" | "unchanged" {
+  private restoreArchived(
+    projectId: string,
+    projectRoot: string,
+    knowledgeId: string,
+    archive: { id: string },
+  ): UndoneVerdict {
     const [row] = this.knowledgeRows(projectId, [knowledgeId]);
-    if (row?.status !== "archived") return "unchanged";
+    if (row?.status !== "archived") return { action: "unchanged" };
     const restoredRow = { id: row.id, projectId, status: "active", supersedesId: row.supersedes_id ?? null };
-    if (supersession(this.db, [row.id], new Map([[row.id, restoredRow]])).superseded.length > 0) return "unchanged";
+    if (supersession(this.db, [row.id], new Map([[row.id, restoredRow]])).superseded.length > 0)
+      return { action: "unchanged" };
     const restored = this.dependencies.updateKnowledge({ projectRoot, knowledgeId, status: "active" }, "user");
-    return restored.outcome === "knowledge_updated" ? "restored" : "unchanged";
+    if (restored.outcome !== "knowledge_updated") return { action: "unchanged" };
+    const mark = markWithdrawnBy(this.db, archive);
+    const convention = mark && this.dependencies.putBackConvention(projectId, knowledgeId, mark);
+    return { action: "restored", ...(convention ? { convention } : {}) };
   }
 
   private pendingRows(request: RequestRow, itemIds: readonly string[]): PendingRows {
