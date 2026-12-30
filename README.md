@@ -10,7 +10,7 @@ Developer Work Intelligence for Codex and Claude Code. WorkLog.Ai keeps a local 
 
 ## Download and install
 
-The Work Intelligence desktop App runs on Windows 11 (x64) and macOS. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest).
+We recommend the Work Intelligence desktop App. It runs on Windows 11 (x64) and macOS, and you set up Agents, update, back up and restore inside it. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest).
 
 | Your computer | File name ends with |
 | --- | --- |
@@ -184,7 +184,7 @@ Only projects you explicitly set to **Recording** are read and recorded. The das
 
 ![The dashboard, MCP server and SQLite records are local. The Agent host may send tool results to a remote model.](docs/images/en-US/local-privacy.svg)
 
-Your Agent host may send tool results to a remote model under its own policy. Backups and exports are **unencrypted**, so choose where you store and share them. [Security and vulnerability reporting](SECURITY.md) · [Backup and restore (Traditional Chinese)](docs/user-guide.md#換電腦與還原)
+Your Agent host may send tool results to a remote model under its own policy. Backups and exports are **unencrypted**, so choose where you store and share them. [Security and vulnerability reporting](SECURITY.md) · [Backup and restore (Traditional Chinese)](docs/user-guide.md#備份與還原)
 
 | When you want to… | Do this |
 | --- | --- |
@@ -236,6 +236,8 @@ No. Releases include installers for Windows and macOS only. Command-line users c
 Something not working? See [Troubleshooting (Traditional Chinese)](docs/troubleshooting.md).
 
 ## For developers and CLI users
+
+For everyday use, take the [desktop App](#download-and-install). The routes below are for developers, and for systems with no installer (Linux, for example; see the [standalone package (Traditional Chinese)](docs/standalone.md)).
 
 Working from a checkout: run `pnpm bootstrap`, then `pnpm start` to open the local dashboard. Prerequisites and test commands are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
