@@ -200,7 +200,9 @@ test.describe("Knowledge design", () => {
     page.on("request", (asked) => {
       const { pathname, searchParams } = new URL(asked.url());
       if (pathname === "/api/knowledge-pages") read.push("pages");
-      const ownList = searchParams.has("page") && !searchParams.has("possiblyStale");
+      // The list of stale Knowledge and the conventions are read in pages too, for the numbers on the screen.
+      const ownList =
+        searchParams.has("page") && !["possiblyStale", "convention"].some((other) => searchParams.has(other));
       if (pathname === "/api/knowledge" && ownList) read.push("entries");
     });
     await page.goto(`/knowledge/decisions?project=${fixture.id}`);
