@@ -923,7 +923,10 @@ export interface PendingBackup {
    * there before this write (an upgrade's backup used again) is not this write's to remove and is only let go.
    */
   discard(): void;
-  /** Lets go of what it ranked out without removing it; `keep` and `discard` end with it, and a second call does nothing. */
+  /**
+   * Lets go of the snapshot and of what it ranked out without removing any; `keep` and `discard` end with it, and nothing
+   * after it does anything, a `discard` included.
+   */
   close(): void;
 }
 
