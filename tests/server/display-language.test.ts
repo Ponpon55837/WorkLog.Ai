@@ -156,7 +156,7 @@ describe("the language of an answer", () => {
       path: "/api/backfill/metadata-requests",
       body: { idempotencyKey: "synthetic-backfill" },
       field: "reason",
-      zh: "目前沒有需要回補的 metadata。",
+      zh: "目前沒有缺資料的工作需要補上。",
       en: "No metadata needs to be backfilled now.",
     },
     {

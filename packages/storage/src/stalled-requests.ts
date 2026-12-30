@@ -44,7 +44,7 @@ export const BACKFILL_REQUESTS: RequestQueue = {
   table: "metadata_backfill_requests",
   from: throughIndex("idx_metadata_backfill_requests_status", "r"),
   ofProject: throughIndex("idx_metadata_backfill_requests_scope", "r"),
-  failureReason: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
+  failureReason: "補資料請求超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
   only: `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
 };
 export const SYNTHESIS_REQUESTS: RequestQueue = {

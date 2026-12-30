@@ -24,10 +24,10 @@ export const REASON_ZH = {
   knowledgeSourceVoided:
     "來源 Session 已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。",
   backfillKeyTaken: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
-  backfillNotNeeded: "目前沒有需要回補的 metadata。",
-  backfillNotCancellable: "只有等待 Agent 處理或 Agent 處理中的 metadata 回補可以取消。",
-  backfillCancelledBeforeRead: "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。",
-  backfillCancelledBeforeWrite: "這筆 metadata 回補請求已取消；不允許再寫入 Session。",
+  backfillNotNeeded: "目前沒有缺資料的工作需要補上。",
+  backfillNotCancellable: "只有等待 Agent 處理或 Agent 處理中的補資料請求可以取消。",
+  backfillCancelledBeforeRead: "這筆補資料請求已取消；請由使用者重新建立請求後再處理。",
+  backfillCancelledBeforeWrite: "這筆補資料請求已取消；不允許再寫入 Session。",
   summaryVersionGone: "這次報告提煉已經發布過，但發布的版本已不存在（已被移除）；請建立新的提煉請求。",
   synthesisKeyTaken:
     "這個 idempotencyKey 已被其他範圍、期間或日曆的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",

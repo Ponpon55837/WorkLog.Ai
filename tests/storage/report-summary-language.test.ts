@@ -70,7 +70,7 @@ describe("periodSummary in each language", () => {
       summary(store, "en-US", "2031-03-09"),
     ];
     expect(all).toEqual([
-      "From 2031-03-10 to 2031-03-10, 2 tracked projects completed 2 Sessions, leaving 4 events and 2 file changes (1 more Session lists over 20 files and is not counted). 1 more work record is in progress and not counted as completed.",
+      "From 2031-03-10 to 2031-03-10, 2 projects being recorded completed 2 Sessions, leaving 4 events and 2 file changes (1 more Session lists over 20 files and is not counted). 1 more work record is in progress and not counted as completed.",
       'From 2031-03-10 to 2031-03-10, project "Fictional orchard" completed 1 Session, leaving 2 events and 2 file changes. 1 more work record is in progress and not counted as completed.',
       "There is no completed work to summarize from 2031-03-09 to 2031-03-09.",
     ]);

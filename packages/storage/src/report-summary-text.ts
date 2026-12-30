@@ -101,7 +101,7 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
   },
   trackedScope: {
     "zh-TW": ({ projects }) => `${projects} 個記錄中專案`,
-    "en-US": ({ projects }) => counted(projects, "tracked project", "tracked projects"),
+    "en-US": ({ projects }) => counted(projects, "project being recorded", "projects being recorded"),
   },
   oversizedNote: {
     "zh-TW": ({ sessions, limit }) => `（另有 ${sessions} 個 Session 列出超過 ${limit} 個檔案，未計入）`,
@@ -217,7 +217,7 @@ export const REPORT_RISK_TEXT: Record<ReportRiskCode, { kind: ReportInsightKind;
 /** A hotspot among the report page's risks: a file that several of the period's Sessions changed. */
 export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; failed: number; notRun: number }> = {
   "zh-TW": ({ path, sessions, failed, notRun }) => ({
-    label: `熱點：${path}`,
+    label: `常改的檔案：${path}`,
     detail:
       `本期 ${sessions} 筆 Session 修改` +
       (failed > 0 ? `，其中 ${failed} 筆驗證失敗` : "") +
@@ -225,7 +225,7 @@ export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; faile
       "。",
   }),
   "en-US": ({ path, sessions, failed, notRun }) => ({
-    label: `Hotspot: ${path}`,
+    label: `Often changed file: ${path}`,
     detail:
       `Changed by ${counted(sessions, "Session", "Sessions")} in this period` +
       (failed > 0 ? `, ${failed} with failed verification` : "") +
@@ -311,7 +311,7 @@ export const REPORT_MARKDOWN_TEXT: {
   },
   allProjects: {
     "zh-TW": () => "所有 tracked projects",
-    "en-US": () => "All tracked projects",
+    "en-US": () => "All projects being recorded",
   },
   timeZone: {
     "zh-TW": ({ value }) => `時區：${value}`,
@@ -482,7 +482,7 @@ export const REPORT_MARKDOWN_TEXT: {
   },
   noProjects: {
     "zh-TW": () => "目前期間沒有 tracked project 資料。",
-    "en-US": () => "No tracked project data in this period.",
+    "en-US": () => "No data from projects being recorded in this period.",
   },
   project: {
     "zh-TW": () => "專案",
@@ -557,7 +557,7 @@ export const REPORT_PRESENTATION_TEXT = {
       changed: "changed after the report was started",
       voided: "voided",
       missing: "not on this computer",
-      untracked: "project not tracked",
+      untracked: "project not recording",
       unknown: "cannot tell whether it changed",
     },
     sections: {
