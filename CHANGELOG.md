@@ -212,6 +212,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Buttons in the "To confirm" list of Work Knowledge no longer move away under the pointer while the page loads. Each group used to appear on its own as it answered, above the two requests to the Agent; now a group appears once those above it have, and the requests come last.
+  載入工作知識的「待確認」清單時，按鈕不再從游標下移開。原本各組各自出現，把下面兩個請 Agent 幫忙的按鈕往下推；現在上面的組都有結果了，下一組才出現，那兩個按鈕最後出現。
 - The Chinese basic report no longer says 「metadata」 for changed files: it says 「變更的檔案」 and 「沒有記錄變更的檔案」. The user guide says that with 「只新增」 the link kept between two pieces of work depends on which file is imported first.
   中文的基本報告提到變更檔案時不再夾「metadata」，改寫成「變更的檔案」與「沒有記錄變更的檔案」。使用說明補上：用「只新增」匯入時，兩筆工作之間留下哪一個關聯，看先匯入哪一個檔案。
 - A web address with a date that is not one, such as `from=abc` or `from=2026-02-31`, no longer breaks the date menu in Work history, Open items and Reports: it reads as no date.
