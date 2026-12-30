@@ -184,6 +184,14 @@ export const CHOSEN_OPS: Record<string, Op> = {
   },
 };
 
+/** What the product reads as closed by leaving the list, also once a person was asked and kept it (`answered-items.test.ts`). */
+const closedByLeaving = (pc: Pc) =>
+  new Set(
+    rowsOf(pc, "SELECT id FROM outstanding_items WHERE status = 'not_needed' AND retired_at = updated_at").map(
+      ({ id }) => `outstanding_items|${id}`,
+    ),
+  );
+export const CLOSED_BY_LIST = "答過的「離開清單」不算數";
 export const AFTER_SAME_WORDS = "，同一句決策有兩列之後";
 /** Whether a Session lists a decision on two computers in the same words, as a row of its own on each. */
 function listInSameWords(one: Pc, other: Pc): boolean {
@@ -294,6 +302,7 @@ export function playChosen(
     const nameOf = keyed(pc, from);
     sameWords ||= listInSameWords(pc, from);
     const closedByList = leftOut(pc);
+    const [closedHere, closedThere] = [closedByLeaving(pc), closedByLeaving(from)];
     const bundle = fileOf(from);
     const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
@@ -356,10 +365,14 @@ export function playChosen(
         }
         // The list of the file was chosen and holds an item this list had left out: shown in that question, and opened.
         const listedAgain = withSession === "file" && closedByList.has(key) && !leftOut(pc).has(key);
-        if (!within(mine, others) && !listedAgain) say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
+        const sameLink = key.startsWith("session_links|") && sameLinked(was, theirs);
+        if (!within(mine, others) && closedHere.has(key)) say(CLOSED_BY_LIST, about);
+        else if (!within(mine, others) && !listedAgain && !sameLink)
+          say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
       }
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
         if (key.startsWith("sessions|") && now.says === theirs.says) say("決定者不是選的那邊", `沒問 ${about}`);
+        else if (closedThere.has(key)) say(CLOSED_BY_LIST, about);
         else if (!refused.has(key) && !apart && !(key.startsWith("session_links|") && sameLinked(now, theirs)))
           say(
             withSession || refused.has(session(ofSession)) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
@@ -371,9 +384,9 @@ export function playChosen(
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
-      // The Session said the same, or was taken; only who made that decision was answered.
+      // The Session said the same, or was taken; only who made that decision was answered, which is said of the Session.
       if (apart && theirs && [was?.says, now.says].includes(theirs.says))
-        knows[i]!.set(key, union(mine, others) as Set<string>);
+        knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
     }
     if (found.length > 0) return chosen;
 

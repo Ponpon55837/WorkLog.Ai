@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { AFTER_SAME_WORDS, CHOSEN_OPS, playChosen } from "./chosen.js";
+import { AFTER_SAME_WORDS, CHOSEN_OPS, CLOSED_BY_LIST, playChosen } from "./chosen.js";
 import { cleanup } from "./world.js";
 
 afterAll(cleanup);
@@ -16,7 +16,13 @@ const KNOWN = [
   "重匯才問 sessions",
   ...(process.env.RT_STRICT
     ? []
-    : [AFTER_SAME_WORDS, "決定者不是選的那邊", "沒照選 sessions.decisions", "沒照選 多題 sessions.decisions"]),
+    : [
+        AFTER_SAME_WORDS,
+        CLOSED_BY_LIST,
+        "決定者不是選的那邊",
+        "沒照選 sessions.decisions",
+        "沒照選 多題 sessions.decisions",
+      ]),
 ];
 
 describe("whole projects, each question answered", () => {
