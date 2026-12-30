@@ -1663,13 +1663,15 @@ const sameContent = (
 
 /**
  * For a row that stays, unasked, beside an alike copy: vv' = vv(here) ∨ vv(file) if D(file) ⊆ D(here), else vv(here),
- * where D is what a copy says beyond the compared content: that somebody decided a link, and its choices.
+ * where D is what a copy says beyond the compared content: that somebody decided a link or closed an item that the
+ * other copy's list closed, and its choices.
  * Only the file has something: not joined, or the row here would pass for a copy made knowing it.
  * Only the row here has something: joined, as nothing of the file is lost.
  * Each has something the other lacks: not joined, as D(file) ⊄ D(here).
  */
 function holdsAll(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
   if (table === "session_links") return holdsLink(linkRowOf(here), linkRowOf(row));
+  if (table === "outstanding_items" && closedOnlyByList(closedCopy(here), closedCopy(row))) return false;
   return !isVersionedTable(table) || holdsChoices(table, here, row);
 }
 
