@@ -168,9 +168,11 @@ export class SameWords {
     this.file = { session_decisions: there("session_decisions"), outstanding_items: there("outstanding_items") };
     const here = (table: ListedTable, ids: Iterable<string>) =>
       rowsBy(db.prepare(KINDS[table].read).all(JSON.stringify([...ids])) as ProjectDataRow[], KINDS[table].owner);
+    // A Session can list steps the file holds no item for, and an item can come without its Session.
+    const ofItems = new Set([...this.fileSessions.keys(), ...this.file.outstanding_items.keys()]);
     this.here = {
       session_decisions: here("session_decisions", this.fileSessions.keys()),
-      outstanding_items: here("outstanding_items", this.file.outstanding_items.keys()),
+      outstanding_items: here("outstanding_items", ofItems),
     };
   }
 
@@ -343,13 +345,18 @@ export class SameWords {
     return { origin: row.origin as Said["origin"], left: doubted ? withUnsaidPart(left) : left };
   }
 
-  /** Whether the list of the file has more open work than the one here, once each item's own copies are merged. */
+  /**
+   * Whether the list of the file has more open work than the one here, once each item's own copies are merged. A step
+   * the file holds no item for is open work too: the import adds its item (`planItemSets`).
+   */
   private bringsOpenWork(sessionId: string): boolean {
     const [here, file] = (["local", "file"] as const).map((side) => this.listed(side, "outstanding_items", sessionId));
-    const texts = (rows: readonly ProjectDataRow[]) => rows.map(({ text }) => String(text));
+    const closed = file!.filter((row) => !this.statesOf("outstanding_items", row, "file").includes("pending"));
+    const closedPlaces = new Set(closed.map(({ position }) => Number(position)));
+    const list = this.textsOf("outstanding_items", this.fileSessions.get(sessionId)!);
     return gainsOpenWork(
-      texts(here!.filter(({ status }) => status === "pending")),
-      texts(file!.filter((row) => this.statesOf("outstanding_items", row, "file").includes("pending"))),
+      here!.filter(({ status }) => status === "pending").map(({ text }) => String(text)),
+      list.filter((_, position) => !closedPlaces.has(position)),
     );
   }
 
