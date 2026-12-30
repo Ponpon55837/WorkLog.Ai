@@ -58,8 +58,8 @@ function resultScope(chosen: SessionResultFilter | ""): Pick<SessionListFilter, 
   return chosen === OPEN_NEXT_STEP ? { openItems: "only" } : { verification: chosen || undefined };
 }
 
-function chosenResult({ openItems, verification = "" }: SessionListFilter): SessionResultFilter | "" {
-  return openItems ? OPEN_NEXT_STEP : verification;
+function chosenResult({ openItems, verification }: SessionListFilter): SessionResultFilter | "" {
+  return openItems ? OPEN_NEXT_STEP : (verification ?? "");
 }
 
 function updateFailureMessage(result: { outcome: string; reason?: string }): string {
