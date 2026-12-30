@@ -32,8 +32,8 @@ export const READ_BUDGETS = {
   // at 600 matches, then 590, 580, ...; a walk sums Σ N_i ≈ M²/(2k); the name statement adds d rows a page (d the
   // projects of the page) and the one identity read of a walk 1: 600 + d + 1 rows in all for that first page, 602 for
   // one project), so this budget does not hold for it and the
-  // fixture, with no match, cannot show that (card G-commit). The page-number lists (this one, outstanding.list,
-  // agentReads.list) name their exact total's statement.
+  // fixture, with no match, cannot show that (card G-commit). The lists whose page shows an exact total
+  // (this one, outstanding.list, agentReads.list, knowledge.search.compact) name its statement.
   "sessions.list": {
     rowsPerItem: 1,
     rowsPerPartition: 1,
@@ -50,7 +50,13 @@ export const READ_BUDGETS = {
   // Measured at 40 and 400 Sessions of history on the read-budget fixture: 14 rows and 2,169 / 2,186 bytes for ten items,
   // the same at both sizes. Per item its compact row and the look-ahead row (about 156 bytes); fixed: the two project-row
   // reads of the scope check and the 32-byte database id (about 470 bytes). Times 1.5.
-  "knowledge.search.compact": { rowsPerItem: 1, rowsFixed: 6, bytesPerItem: 240, bytesFixed: 760 },
+  "knowledge.search.compact": {
+    rowsPerItem: 1,
+    rowsFixed: 6,
+    bytesPerItem: 240,
+    bytesFixed: 760,
+    exactTotal: /^SELECT COUNT\(\*\) AS count FROM projects tracked_project\b/,
+  },
   // Per item one 36-byte id. Fixed: the two project-row reads of the scope check (about 121 bytes plus the root path
   // each; the test fixture pins the root at 96 characters), the 32-byte database id and the look-ahead id. Times 1.5.
   "outstanding.ids": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 54, bytesFixed: 760 },
