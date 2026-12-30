@@ -271,17 +271,17 @@ for (const [when, told] of [
     expect(asked).toBeGreaterThan(1);
   });
 
-/** How much of the focused row is seen, from 0 to 1, clipped by everything it scrolls in; -1 with something over it. */
-function focusedRowSeen(page: Page): Promise<number> {
+/** How many pixels of the focused row are clipped by what it scrolls in; all of them with something over it. */
+function focusedRowHidden(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const row = document.activeElement?.closest(".ui-box-row");
-    if (!row) return 0;
+    if (!row) return Infinity;
     const [entry] = await new Promise<IntersectionObserverEntry[]>((resolve) =>
       new IntersectionObserver(resolve).observe(row),
     );
-    const { top, bottom, left, width } = row.getBoundingClientRect();
+    const { top, bottom, left, width, height } = row.getBoundingClientRect();
     const covered = [top + 2, bottom - 2].some((y) => !row.contains(document.elementFromPoint(left + width / 2, y)));
-    return covered ? -1 : entry!.intersectionRatio;
+    return covered ? height : height * (1 - entry!.intersectionRatio);
   });
 }
 
@@ -307,7 +307,8 @@ for (const [width, height] of [
         if (rows > 100 && (await more.count()) === 0) break;
         await more.click();
         await expect(page.getByTestId(`${name}-shown`)).toContainText(new RegExp(`${rows}|${KNOWLEDGE}|${OPEN_ITEMS}`));
-        await expect.poll(() => focusedRowSeen(page)).toBeGreaterThan(0.99);
+        // The list leaves a scroll within a pixel of its place alone, and the days of the rows move with the clock.
+        await expect.poll(() => focusedRowHidden(page)).toBeLessThanOrEqual(1);
       }
     });
 
