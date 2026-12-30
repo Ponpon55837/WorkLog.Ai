@@ -20,7 +20,7 @@ function list(pc: Pc, kind: Kind, k: number, listed: boolean): void {
   const decisions = listed ? [{ text: "Oil it.", origin: "agent_autonomous" }] : [];
   const workSummary = kind === "item" ? { nextSteps: listed ? ["Oil it."] : [] } : { decisions };
   const input = { sessionId: session(pc), idempotencyKey: `${pc.name}${k}`, mode: "patch", workSummary };
-  const result = listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never));
+  const result = listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never, "web"));
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
 const listedRow = (pc: Pc, kind: Kind) =>
@@ -30,7 +30,7 @@ const judged =
   (pc, kind) => {
     const id = listedRow(pc, kind);
     if (!id) return;
-    if (kind === "item") pc.store.updateOutstandingItemStatus(id, status);
+    if (kind === "item") pc.store.updateOutstandingItemStatus(id, status, "web");
     else pc.store.reviewSessionDecision({ decisionId: id, projectRoot: pc.root, reviewStatus } as never);
   };
 const CHANGES: Record<string, Change> = {

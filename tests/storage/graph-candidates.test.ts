@@ -62,14 +62,17 @@ function seed() {
       });
     }
     if (index % 7 === 0) {
-      store.recordKnowledge({
-        projectRoot: roots[projectIndex]!,
-        idempotencyKey: `graph-candidates-knowledge-${index}`,
-        kind: "pattern",
-        title: `Knowledge ${index}`,
-        body: `Body ${index}.`,
-        ...(index % 14 === 0 ? { sessionId: result.session.id } : {}),
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: roots[projectIndex]!,
+          idempotencyKey: `graph-candidates-knowledge-${index}`,
+          kind: "pattern",
+          title: `Knowledge ${index}`,
+          body: `Body ${index}.`,
+          ...(index % 14 === 0 ? { sessionId: result.session.id } : {}),
+        },
+        "agent",
+      );
     }
   }
   store.updateProject(projects[2]!.id, { status: "paused" });

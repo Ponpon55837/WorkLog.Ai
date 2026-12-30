@@ -49,14 +49,17 @@ function exportedBundle(): ProjectDataExport {
     completedAt: "2026-04-01T00:00:00.000Z",
   });
   if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-  source.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "entry-path-knowledge",
-    kind: "gotcha",
-    title: "Synthetic rule",
-    body: "Synthetic.",
-    appliesTo: ["src/entry.ts"],
-  });
+  source.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "entry-path-knowledge",
+      kind: "gotcha",
+      title: "Synthetic rule",
+      body: "Synthetic.",
+      appliesTo: ["src/entry.ts"],
+    },
+    "agent",
+  );
   return source.exportProjectData(everyProject(source));
 }
 

@@ -20,14 +20,17 @@ function setup() {
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
   const record = (key: string, title: string, appliesTo: string[]) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "pattern",
-      title,
-      body: `${title} body about nothing the task will mention.`,
-      appliesTo,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "pattern",
+        title,
+        body: `${title} body about nothing the task will mention.`,
+        appliesTo,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge;
   };

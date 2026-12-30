@@ -65,18 +65,21 @@ function record(
   title: string,
   extra: { body?: string; appliesTo?: string[]; archived?: boolean } = {},
 ): string {
-  const result = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title,
-    body: extra.body ?? "A fictional saffron note.",
-    tags: [],
-    appliesTo: extra.appliesTo ?? [],
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title,
+      body: extra.body ?? "A fictional saffron note.",
+      tags: [],
+      appliesTo: extra.appliesTo ?? [],
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Expected ${key} to record, got ${result.outcome}`);
   if (extra.archived) {
-    store.updateKnowledge({ projectRoot: root, knowledgeId: result.knowledge.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: result.knowledge.id, status: "archived" }, "agent");
   }
   return result.knowledge.id;
 }

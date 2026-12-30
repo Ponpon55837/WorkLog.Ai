@@ -1796,13 +1796,16 @@ test.describe("Work Intelligence browser regression", () => {
     const title = `E2E evidence Knowledge ${process.pid}`;
     const confirmingTitle = `E2E confirming Session ${process.pid}`;
     withAgentStore((store) => {
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `e2e-evidence-knowledge-${process.pid}`,
-        kind: "pattern",
-        title,
-        body: "Evidence counts come from Sessions that applied or contradicted this item.",
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `e2e-evidence-knowledge-${process.pid}`,
+          kind: "pattern",
+          title,
+          body: "Evidence counts come from Sessions that applied or contradicted this item.",
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the evidence fixture Knowledge.");
       const finalized = store.finalizeSession({
         projectRoot,
@@ -1843,16 +1846,19 @@ test.describe("Work Intelligence browser regression", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const title = `E2E withdrawn confirmation Knowledge ${process.pid}`;
     withAgentStore((store) => {
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `e2e-withdrawn-knowledge-${process.pid}`,
-        kind: "pattern",
-        title,
-        body: "A withdrawn confirmation stays in the history but counts for nothing.",
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `e2e-withdrawn-knowledge-${process.pid}`,
+          kind: "pattern",
+          title,
+          body: "A withdrawn confirmation stays in the history but counts for nothing.",
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the withdrawn fixture Knowledge.");
       const knowledgeId = recorded.knowledge.id;
-      store.updateKnowledge({ projectRoot, knowledgeId, confirm: true });
+      store.updateKnowledge({ projectRoot, knowledgeId, confirm: true }, "agent");
       const confirmedAt = store.getKnowledgeHistory({ projectRoot, knowledgeId });
       if (confirmedAt.outcome !== "knowledge_history" || !confirmedAt.knowledge.lastConfirmedAt) {
         throw new Error("Expected the manual confirmation.");
@@ -4225,13 +4231,16 @@ test.describe("Work Intelligence browser regression", () => {
   test("shows the stored overlap advisory on a candidate and opens the matched Knowledge", async ({ page }) => {
     const knowledgeTitle = `Greenhouse vent latch sticks ${process.pid}`;
     const knowledgeId = withAgentStore((store) => {
-      const result = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `e2e-overlap-${process.pid}`,
-        kind: "gotcha",
-        title: knowledgeTitle,
-        body: "The greenhouse vent latch sticks when the frame is cold.",
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `e2e-overlap-${process.pid}`,
+          kind: "gotcha",
+          title: knowledgeTitle,
+          body: "The greenhouse vent latch sticks when the frame is cold.",
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge, got ${result.outcome}`);
       return result.knowledge.id;
     });

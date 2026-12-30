@@ -116,14 +116,17 @@ function seed(store: WorkIntelligenceStore, root: string): Seeded {
     return saved.session.id;
   };
   const record = (title: string, supersedesId?: string): string => {
-    const saved = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: title,
-      kind: "pattern",
-      title: `${PROJECT_TEXT} ${title}`,
-      body: `${title} ${PROJECT_TEXT}.`,
-      ...(supersedesId ? { supersedesId } : {}),
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: title,
+        kind: "pattern",
+        title: `${PROJECT_TEXT} ${title}`,
+        body: `${title} ${PROJECT_TEXT}.`,
+        ...(supersedesId ? { supersedesId } : {}),
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
     return saved.knowledge.id;
   };

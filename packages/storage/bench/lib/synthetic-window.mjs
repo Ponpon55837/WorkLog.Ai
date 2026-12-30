@@ -96,14 +96,17 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
       files: [`src/knowledge/file-${index}.ts`],
     }),
   );
-  const seeded = store.recordKnowledge({
-    projectRoot: knowledgeProject.root,
-    idempotencyKey: "window-template-knowledge",
-    kind: "gotcha",
-    title: "Window template knowledge",
-    body: "Window template knowledge body.",
-    appliesTo: ["src/template/seed.ts"],
-  });
+  const seeded = store.recordKnowledge(
+    {
+      projectRoot: knowledgeProject.root,
+      idempotencyKey: "window-template-knowledge",
+      kind: "gotcha",
+      title: "Window template knowledge",
+      body: "Window template knowledge body.",
+      appliesTo: ["src/template/seed.ts"],
+    },
+    "agent",
+  );
   if (seeded.outcome !== "knowledge_recorded") throw new Error("Could not seed Knowledge.");
 
   const graphProject = project("graph");
@@ -115,12 +118,15 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
       files: graphFiles,
     }),
   );
-  const link = store.linkSessions({
-    sessionId: graphSessions[1],
-    relatedSessionId: graphSessions[0],
-    relation: "related",
-    linked: true,
-  });
+  const link = store.linkSessions(
+    {
+      sessionId: graphSessions[1],
+      relatedSessionId: graphSessions[0],
+      relation: "related",
+      linked: true,
+    },
+    "agent",
+  );
   if (link.outcome !== "session_link_updated") throw new Error("Could not save the Session link.");
 
   const pathProject = project("path");
@@ -225,14 +231,17 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
 
   // #662: a Knowledge item that an Agent review confirmed, for the feedback.withdrawThenImport case.
   const trustProject = project("trust");
-  const trusted = store.recordKnowledge({
-    projectRoot: trustProject.root,
-    idempotencyKey: "window-trusted-knowledge",
-    kind: "gotcha",
-    title: "Window confirmed rule",
-    body: "Window confirmed rule body.",
-    appliesTo: ["src/trust/rule.ts"],
-  });
+  const trusted = store.recordKnowledge(
+    {
+      projectRoot: trustProject.root,
+      idempotencyKey: "window-trusted-knowledge",
+      kind: "gotcha",
+      title: "Window confirmed rule",
+      body: "Window confirmed rule body.",
+      appliesTo: ["src/trust/rule.ts"],
+    },
+    "agent",
+  );
   if (trusted.outcome !== "knowledge_recorded") throw new Error("Could not record the confirmed rule.");
   const contradicting = store.finalizeSession({
     projectRoot: trustProject.root,
@@ -267,13 +276,16 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
   });
   if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Could not confirm the window rule.");
   const historyProject = project("history");
-  const historyKnowledge = store.recordKnowledge({
-    projectRoot: historyProject.root,
-    idempotencyKey: "window-history-knowledge",
-    kind: "gotcha",
-    title: "Window history knowledge",
-    body: "Window history knowledge body.",
-  });
+  const historyKnowledge = store.recordKnowledge(
+    {
+      projectRoot: historyProject.root,
+      idempotencyKey: "window-history-knowledge",
+      kind: "gotcha",
+      title: "Window history knowledge",
+      body: "Window history knowledge body.",
+    },
+    "agent",
+  );
   if (historyKnowledge.outcome !== "knowledge_recorded") throw new Error("Could not seed the history Knowledge.");
   const candidateProject = project("candidates");
   // The three ways a Session is left incomplete, one each, through the public API and with no file path (so no search,

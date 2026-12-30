@@ -89,12 +89,15 @@ function machines(nextSteps: string[], count = 2) {
 
 let keys = 0;
 function rewrite(on: Machine, sessionId: string, nextSteps: string[]): void {
-  const result = on.store.updateSessionWorkSummary({
-    sessionId,
-    idempotencyKey: `rewrite-${(keys += 1)}`,
-    mode: "patch",
-    workSummary: { nextSteps },
-  });
+  const result = on.store.updateSessionWorkSummary(
+    {
+      sessionId,
+      idempotencyKey: `rewrite-${(keys += 1)}`,
+      mode: "patch",
+      workSummary: { nextSteps },
+    },
+    "web",
+  );
   if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
 }
 
@@ -160,7 +163,7 @@ describe.each(IMPORT_PATHS)("item rows on import (%s)", (path) => {
         rewrite(on, sessionId, list);
       } else if (kind === "status") {
         const rows = itemsOf(on, sessionId);
-        if (rows.length > 0) on.store.updateOutstandingItemStatus(pick(rows).id, pick(STATUSES));
+        if (rows.length > 0) on.store.updateOutstandingItemStatus(pick(rows).id, pick(STATUSES), "web");
       } else {
         const from = pick(all.filter((other) => other !== on));
         let bundle = fileOf(from);
@@ -211,7 +214,7 @@ describe.each(IMPORT_PATHS)("item rows on import (%s)", (path) => {
       a.db
         .prepare("UPDATE sessions SET work_summary_json = replace(work_summary_json, ?, ?) WHERE id = ?")
         .run(item.text, `Rotate ${token}`, sessionId);
-      if (status !== "pending") a.store.updateOutstandingItemStatus(item.id, status);
+      if (status !== "pending") a.store.updateOutstandingItemStatus(item.id, status, "web");
       rewrite(b, sessionId, [`Rotate ${token}`, "Water the figs"]);
       const bundle = fileOf(b);
       bundle.tables.outstanding_items = bundle.tables.outstanding_items.filter((row) => row.id !== item.id);
@@ -669,7 +672,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
     itemsOf(on, sessionId).find((row) => row.text.startsWith(start))!;
   const statusOf = (on: Machine, sessionId: string, start = "Prune") => found(on, sessionId, start).status;
   const mark = (on: Machine, sessionId: string, status: OutstandingItemStatus, start = "Prune") =>
-    on.store.updateOutstandingItemStatus(found(on, sessionId, start).id, status);
+    on.store.updateOutstandingItemStatus(found(on, sessionId, start).id, status, "web");
 
   /** Every machine takes every other's file, twice over; answers the statuses each then shows for the item. */
   function exchange(all: Machine[], sessionId: string): OutstandingItemStatus[] {
@@ -724,12 +727,15 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
     rewrite(b, sessionId, []);
     pull(b, a);
     await tick();
-    b.store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "outcome",
-      mode: "patch",
-      workSummary: { outcomes: ["Measured the fence."] },
-    });
+    b.store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "outcome",
+        mode: "patch",
+        workSummary: { outcomes: ["Measured the fence."] },
+      },
+      "web",
+    );
     expect(pull(a, b)).toEqual({ updates: 0, kept: 0, changed: 0 });
     expect(pull(b, a)).toEqual({ updates: 0, kept: 0, changed: 0 });
     expect([statusOf(a, sessionId), statusOf(b, sessionId)]).toEqual(["not_needed", "not_needed"]);

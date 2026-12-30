@@ -69,14 +69,17 @@ function setup(database = ":memory:") {
   };
   const record = (key: string, appliesTo: string[] = [], body = `${key} body.`) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Orchard ${key}`,
-      body,
-      appliesTo,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Orchard ${key}`,
+        body,
+        appliesTo,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     return result.knowledge.id;
   };
@@ -191,7 +194,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       "src/broad/file.ts",
       ...Array.from({ length: 24 }, (_, index) => `vendor/file-${index}.ts`),
     ]);
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: archived, status: "archived" });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: archived, status: "archived" }, "agent");
     expect(openedKnowledge(fixture.store, fixture.root, broad)).toMatchObject({ broadChangesSince: 1 });
     expect(fixture.read(broad).possiblyStale).toBeUndefined();
 
@@ -556,9 +559,12 @@ describe("Agent review verdicts on Knowledge", () => {
     const archived = staleKnowledge(fixture, "archived");
     const request = fixture.open();
     fixture.tick();
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: confirmed, confirm: true });
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: edited, body: "A person reworded this." });
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: archived, status: "archived" });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: confirmed, confirm: true }, "agent");
+    fixture.store.updateKnowledge(
+      { projectRoot: fixture.root, knowledgeId: edited, body: "A person reworded this." },
+      "agent",
+    );
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: archived, status: "archived" }, "agent");
 
     const states = fixture.context(request.id).items.map((item) => item.state);
     expect(states).toEqual(["stale", "stale", "reviewed"]);

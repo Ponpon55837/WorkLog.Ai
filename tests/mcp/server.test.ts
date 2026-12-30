@@ -324,13 +324,16 @@ describe("Work Intelligence MCP server", () => {
     const project = store.addProject("Unreported Knowledge", root);
     store.updateProject(project.id, { status: "tracked" });
     const ids = ["alpha", "beta", "gamma", "delta"].map((name) => {
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `unreported-${name}`,
-        kind: "gotcha",
-        title: `Synthetic ${name} rule`,
-        body: `The synthetic ${name} rule holds for ledger rounding.`,
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `unreported-${name}`,
+          kind: "gotcha",
+          title: `Synthetic ${name} rule`,
+          body: `The synthetic ${name} rule holds for ledger rounding.`,
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return result.knowledge.id;
     });
@@ -1533,8 +1536,8 @@ describe("Work Intelligence MCP server", () => {
     const notNeeded = itemByText.get(notNeededText);
     const voidedPending = itemByText.get(voidedPendingText);
     if (!completed || !notNeeded || !voidedPending) throw new Error("Expected all synthetic source items.");
-    store.updateOutstandingItemStatus(completed.id, "completed");
-    store.updateOutstandingItemStatus(notNeeded.id, "not_needed");
+    store.updateOutstandingItemStatus(completed.id, "completed", "web");
+    store.updateOutstandingItemStatus(notNeeded.id, "not_needed", "web");
     store.setSessionVoid({ sessionId: voidedSource.session.id, voided: true, reason: "Synthetic source correction." });
 
     const pendingBatch = vi.spyOn(store, "pendingOutstandingItemsForSessions");
@@ -2066,8 +2069,8 @@ describe("Work Intelligence MCP server", () => {
     expect(replaced.sourceSessionId).toBe(source.session.id);
     expect(remaining.sourceSessionId).toBe(source.session.id);
     expect(pausedItem.projectId).toBe(pausedProject.id);
-    store.updateOutstandingItemStatus(completed.id, "completed");
-    store.updateOutstandingItemStatus(notNeeded.id, "not_needed");
+    store.updateOutstandingItemStatus(completed.id, "completed", "web");
+    store.updateOutstandingItemStatus(notNeeded.id, "not_needed", "web");
     store.setSessionVoid({
       sessionId: voidedSource.session.id,
       voided: true,
@@ -2281,7 +2284,7 @@ describe("Work Intelligence MCP server", () => {
     });
     const knowledgeId = recorded.knowledge.id;
     for (const body of ["Version two.", "Version three."])
-      store.updateKnowledge({ projectRoot: root, knowledgeId, body });
+      store.updateKnowledge({ projectRoot: root, knowledgeId, body }, "agent");
 
     type Page = {
       items: Array<{ id: string; action?: string }>;
@@ -2790,14 +2793,17 @@ describe("Work Intelligence MCP server", () => {
       const ids = new Map<string, string>();
       for (const name of names) {
         tick();
-        const recorded = store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: `mcp-knowledge-${name}`,
-          kind: "gotcha",
-          title: `Orchard ${name}`,
-          body: `Orchard ${name} body.`,
-          appliesTo: [`src/${name}/**`],
-        });
+        const recorded = store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: `mcp-knowledge-${name}`,
+            kind: "gotcha",
+            title: `Orchard ${name}`,
+            body: `Orchard ${name} body.`,
+            appliesTo: [`src/${name}/**`],
+          },
+          "agent",
+        );
         if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
         ids.set(name, recorded.knowledge.id);
       }
@@ -3694,13 +3700,16 @@ describe("list search warnings over MCP", () => {
     const project = store.addProject("Warnings fixture", root);
     store.updateProject(project.id, { status: "tracked" });
     const long = `${"w".repeat(200)}tail`;
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "warnings-knowledge",
-      kind: "gotcha",
-      title: "Synthetic warning rule",
-      body: `Synthetic ${long}.`,
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "warnings-knowledge",
+        kind: "gotcha",
+        title: "Synthetic warning rule",
+        body: `Synthetic ${long}.`,
+      },
+      "agent",
+    );
     const knowledge = await callJson(client, "work_search_knowledge", { projectRoot: root, q: long });
     expect(knowledge).toMatchObject({ match: "strict", warnings: [expect.stringContaining("200 characters")] });
     const sessions = await callJson(client, "work_list_sessions", { projectRoot: root, q: long });
@@ -3716,15 +3725,18 @@ describe("compact Knowledge search over MCP", () => {
     const project = store.addProject("Compact fixture", root);
     store.updateProject(project.id, { status: "tracked" });
     for (const topic of ["alpha", "beta", "gamma"]) {
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `compact-${topic}`,
-        kind: "procedure",
-        title: `Synthetic ${topic} procedure`,
-        body: `Synthetic ${topic} body that the compact view leaves out.`,
-        tags: [topic],
-        appliesTo: [`src/${topic}.ts`],
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `compact-${topic}`,
+          kind: "procedure",
+          title: `Synthetic ${topic} procedure`,
+          body: `Synthetic ${topic} body that the compact view leaves out.`,
+          tags: [topic],
+          appliesTo: [`src/${topic}.ts`],
+        },
+        "agent",
+      );
     }
 
     const byDefault = await callJson(client, "work_search_knowledge", { projectRoot: root, limit: 2 });

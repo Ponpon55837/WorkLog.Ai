@@ -59,7 +59,7 @@ describe.each(BROKEN)("a stored verification that is not JSON: %j", (text) => {
     const { root, store, project, finalize } = setup();
     const first = finalize("first", "2026-03-02T00:00:00.000Z");
     const second = finalize("second", "2026-03-03T00:00:00.000Z");
-    store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true });
+    store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true }, "agent");
     store.databaseHandle.prepare("UPDATE sessions SET verification_json = ?").run(text);
 
     const timeline = store.getTimeline({ from: "2026-03-01", to: "2026-03-31" });

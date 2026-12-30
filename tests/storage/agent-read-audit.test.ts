@@ -48,14 +48,17 @@ function rows(store: WorkIntelligenceStore, sql: string): Array<Record<string, u
 describe("agent read audit", () => {
   it("extracts ids from a context result, recall hits, and a session detail", () => {
     const { store, root, sessionId } = createFixture();
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "audit-knowledge-1",
-      kind: "gotcha",
-      title: "Synthetic lantern gotcha",
-      body: "Synthetic lantern body text.",
-      sessionId,
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "audit-knowledge-1",
+        kind: "gotcha",
+        title: "Synthetic lantern gotcha",
+        body: "Synthetic lantern body text.",
+        sessionId,
+      },
+      "agent",
+    );
     const context = extractAgentReadRecords(store.getContext(root, { task: "lantern" }));
     expect(context.sessionIds).toContain(sessionId);
     expect(context.projectId).toBeDefined();

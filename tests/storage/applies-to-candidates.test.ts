@@ -35,14 +35,17 @@ function seeded(options?: { onDisk: boolean }): Seeded {
   const f = fixture(options);
   buildProjections(f.store);
   const owner = f.project("applies");
-  const recorded = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template rule",
-    body: "Synthetic.",
-    appliesTo: ["other/template.md"],
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template rule",
+      body: "Synthetic.",
+      appliesTo: ["other/template.md"],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not seed Knowledge.");
   const template = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
     string,

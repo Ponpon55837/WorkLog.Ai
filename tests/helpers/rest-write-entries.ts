@@ -42,7 +42,10 @@ interface RestEntry extends WriteEntry {
 const cancelled: WriteEntry["given"] = (w) => cancelOpen(w.user, w.ids);
 const voided = { voided: true, reason: "Wrong." };
 const linked: WriteEntry["given"] = ({ user, ids }) =>
-  void user.linkSessions({ sessionId: ids.first!, relatedSessionId: ids.second!, relation: "related", linked: true });
+  void user.linkSessions(
+    { sessionId: ids.first!, relatedSessionId: ids.second!, relation: "related", linked: true },
+    "agent",
+  );
 
 /** Projects, Sessions and what hangs on them. */
 export const SESSION_WRITES: Readonly<Record<string, RestEntry>> = {

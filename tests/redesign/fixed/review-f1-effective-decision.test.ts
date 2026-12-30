@@ -55,7 +55,7 @@ describe("review F1: one effective Agent decision", () => {
     verdict("rq1", "z-first-written", "confirm", time);
     verdict("rq2", "a-second-written", "archive", time);
     // The archive leaves its audit row, as every write of one does: without it no verdict can be said to have made it.
-    f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId: "rk-0", status: "archived" });
+    f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId: "rk-0", status: "archived" }, "agent");
     const list = f.store.listAgentReviewedKnowledge({ projectRoot: owner.root }) as unknown as Listed;
     expect(list.items.map((item) => item.verdict)).toEqual(["archive"]);
     overturnListed(list.items[0]!);

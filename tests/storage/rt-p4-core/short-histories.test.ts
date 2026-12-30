@@ -58,19 +58,22 @@ describe("the shortest histories in which the model says a change went", () => {
     const [b, c] = [twin(a, "B"), twin(a, "C")].map(upgraded) as [Pc, Pc];
     const id = String(row(a, "knowledge").id);
     await later();
-    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: id, status: "archived" });
+    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: id, status: "archived" }, "agent");
     await later();
-    a.store.recordKnowledge({
-      projectRoot: a.root,
-      idempotencyKey: "successor",
-      kind: "gotcha",
-      title: "Successor",
-      body: "Oiled.",
-      supersedesId: id,
-    });
+    a.store.recordKnowledge(
+      {
+        projectRoot: a.root,
+        idempotencyKey: "successor",
+        kind: "gotcha",
+        title: "Successor",
+        body: "Oiled.",
+        supersedesId: id,
+      },
+      "agent",
+    );
     expect([take(c, b), take(c, uncounted(a), "merge")]).toEqual([[], []]);
     await later();
-    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: id, status: "active" });
+    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: id, status: "active" }, "agent");
     expect([take(c, b), take(c, uncounted(a))]).toEqual([[], []]);
     expect(["K 0", "Successor"].map((title) => row(c, "knowledge", `title = '${title}'`).status)).toEqual([
       "archived",
@@ -83,12 +86,15 @@ describe("the shortest histories in which the model says a change went", () => {
     const c = upgraded(twin(a, "C"));
     const old = uncounted(a);
     const write = (decisions: Array<{ text: string; origin: "user_requested" }>, key: string) =>
-      c.store.updateSessionWorkSummary({
-        sessionId: String(decision(c).session_id),
-        idempotencyKey: key,
-        mode: "patch",
-        workSummary: { decisions },
-      });
+      c.store.updateSessionWorkSummary(
+        {
+          sessionId: String(decision(c).session_id),
+          idempotencyKey: key,
+          mode: "patch",
+          workSummary: { decisions },
+        },
+        "web",
+      );
     await later();
     review(c, { reviewStatus: "confirmed" });
     write([{ text: "Keep it dry.", origin: "user_requested" }], "origin");
@@ -134,14 +140,17 @@ describe("the shortest histories in which the model says a change went", () => {
   it("asks before a choice made in 1.7 goes for an answer that never saw it (23722)", async () => {
     const start = first("A");
     for (const title of ["N1", "N2"])
-      start.store.recordKnowledge({
-        projectRoot: start.root,
-        idempotencyKey: title,
-        kind: "gotcha",
-        title,
-        body: "N",
-        sessionId: String(decision(start).session_id),
-      });
+      start.store.recordKnowledge(
+        {
+          projectRoot: start.root,
+          idempotencyKey: title,
+          kind: "gotcha",
+          title,
+          body: "N",
+          sessionId: String(decision(start).session_id),
+        },
+        "agent",
+      );
     const target = (title: string) => String(row(start, "knowledge", `title = '${title}'`).id);
     const point = async (pc: Pc, title: string) => {
       await later();
@@ -175,12 +184,15 @@ describe("an import of only what is new, of a Session where only the maker of a 
     const a = first("A");
     const [b, c] = [twin(a, "B"), twin(a, "C")];
     await later();
-    const saved = a.store.updateSessionWorkSummary({
-      sessionId: String(decision(a).session_id),
-      idempotencyKey: "maker",
-      mode: "patch",
-      workSummary: { decisions: [{ text: "Keep it dry.", origin: "user_requested" }] },
-    });
+    const saved = a.store.updateSessionWorkSummary(
+      {
+        sessionId: String(decision(a).session_id),
+        idempotencyKey: "maker",
+        mode: "patch",
+        workSummary: { decisions: [{ text: "Keep it dry.", origin: "user_requested" }] },
+      },
+      "web",
+    );
     expect([saved.outcome, decision(a).origin]).toEqual(["work_summary_updated", "user_requested"]);
     await later();
     return { a, b, c, file: fileOf(a) };

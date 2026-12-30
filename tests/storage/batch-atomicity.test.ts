@@ -394,7 +394,7 @@ describe("a record that cannot be read back after its write", () => {
     ],
     [
       "verification",
-      (f: Fixture, id: string) => f.store.updateSessionVerification(id, { status: "failed" }),
+      (f: Fixture, id: string) => f.store.updateSessionVerification(id, { status: "failed" }, "agent"),
       /verification was updated but could not be loaded/,
     ],
   ])("leaves the %s as it was", (_name, write, message) => {

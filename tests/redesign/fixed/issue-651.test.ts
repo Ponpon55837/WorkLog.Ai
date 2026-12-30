@@ -10,7 +10,7 @@ describe("#651", () => {
     const ids = Array.from({ length: 50 }, (_, index) =>
       f.finalize(owner, `g-${index}`, { completedAt: at(1, index), files }),
     );
-    f.store.linkSessions({ sessionId: ids[1]!, relatedSessionId: ids[0]!, relation: "related", linked: true });
+    f.store.linkSessions({ sessionId: ids[1]!, relatedSessionId: ids[0]!, relation: "related", linked: true }, "agent");
     const edges = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < 400; page += 1) {

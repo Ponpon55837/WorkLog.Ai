@@ -131,20 +131,26 @@ describe("project deletion", () => {
       mode: "append",
       summary: "Synthetic summary update.",
     });
-    store.updateSessionWorkSummary({
-      sessionId: targetSessionId,
-      idempotencyKey: "project-delete-work-summary-update",
-      mode: "patch",
-      workSummary: { outcomes: ["Synthetic work summary update."] },
-    });
-    const knowledge = store.recordKnowledge({
-      projectRoot: targetRoot,
-      idempotencyKey: "project-delete-knowledge",
-      kind: "gotcha",
-      title: "Synthetic target knowledge",
-      body: "Synthetic target knowledge body for deletion coverage.",
-      sessionId: targetSessionId,
-    });
+    store.updateSessionWorkSummary(
+      {
+        sessionId: targetSessionId,
+        idempotencyKey: "project-delete-work-summary-update",
+        mode: "patch",
+        workSummary: { outcomes: ["Synthetic work summary update."] },
+      },
+      "web",
+    );
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: targetRoot,
+        idempotencyKey: "project-delete-knowledge",
+        kind: "gotcha",
+        title: "Synthetic target knowledge",
+        body: "Synthetic target knowledge body for deletion coverage.",
+        sessionId: targetSessionId,
+      },
+      "agent",
+    );
     expect(knowledge.outcome).toBe("knowledge_recorded");
     if (knowledge.outcome !== "knowledge_recorded") {
       throw new Error("Expected synthetic Knowledge to be recorded");

@@ -34,14 +34,17 @@ export function omissionWorld() {
   };
   const knowledge = (root: string, title: string, fields: Record<string, unknown> = {}) => {
     sequence += 1;
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `k-${sequence}`,
-      kind: "gotcha",
-      title,
-      body: `Body ${sequence}.`,
-      ...fields,
-    } as never);
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `k-${sequence}`,
+        kind: "gotcha",
+        title,
+        body: `Body ${sequence}.`,
+        ...fields,
+      } as never,
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
     return result.knowledge.id;
   };

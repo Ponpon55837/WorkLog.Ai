@@ -34,13 +34,16 @@ async function setup() {
   );
   const knowledgeIds = new Map<string, string>();
   for (const word of ["alpha1", "alpha2", "beta1", "beta2"]) {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `knowledge-${word}`,
-      kind: "gotcha",
-      title: `Orchard ${word} rule`,
-      body: `Prune the ${word} rows before the frost.`,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `knowledge-${word}`,
+        kind: "gotcha",
+        title: `Orchard ${word} rule`,
+        body: `Prune the ${word} rows before the frost.`,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     knowledgeIds.set(word, result.knowledge.id);
   }

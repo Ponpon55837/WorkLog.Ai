@@ -74,14 +74,17 @@ async function seedDecisions(request: APIRequestContext, label: string, count: n
 async function seedWaiting(request: APIRequestContext): Promise<Fixture> {
   const fixture = await seedDecisions(request, "Waiting", 2);
   withAgentStore((store) => {
-    const recorded = store.recordKnowledge({
-      projectRoot: fixture.root,
-      idempotencyKey: `knowledge-design-stale-${fixture.id}`,
-      kind: "pattern",
-      title: "Fictional stale habit",
-      body: "Fictional habit about the pier.",
-      appliesTo: ["docks/stale-*.md"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: fixture.root,
+        idempotencyKey: `knowledge-design-stale-${fixture.id}`,
+        kind: "pattern",
+        title: "Fictional stale habit",
+        body: "Fictional habit about the pier.",
+        appliesTo: ["docks/stale-*.md"],
+      },
+      "agent",
+    );
     expect(recorded.outcome).toBe("knowledge_recorded");
     const requested = store.requestKnowledgeCandidates(fixture.root);
     if (requested.outcome !== "knowledge_candidate_request") throw new Error("Expected a candidate request.");
@@ -340,14 +343,17 @@ test.describe("Knowledge design", () => {
     const { id, root } = await project(request, "Search");
     const sessionId = await finalize(request, root, "search-source");
     withAgentStore((store) => {
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `knowledge-design-search-${id}`,
-        sessionId,
-        kind: "pattern",
-        title: "Fictional mooring habit",
-        body: "Fictional.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `knowledge-design-search-${id}`,
+          sessionId,
+          kind: "pattern",
+          title: "Fictional mooring habit",
+          body: "Fictional.",
+        },
+        "agent",
+      );
     });
     await page.goto(`/knowledge/list?project=${id}`);
     const box = page.getByRole("searchbox", { name: tt("knowledge.searchKnowledge") });
@@ -378,13 +384,16 @@ test.describe("Knowledge design", () => {
     test(`places the record facts for a ${width}px window`, async ({ page, request }) => {
       const { id, root } = await project(request, `Facts ${width}`);
       withAgentStore((store) => {
-        store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: `knowledge-design-facts-${id}`,
-          kind: "pattern",
-          title: "Fictional long habit",
-          body: Array.from({ length: 80 }, (_, index) => `Fictional line ${index}.`).join("\n\n"),
-        });
+        store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: `knowledge-design-facts-${id}`,
+            kind: "pattern",
+            title: "Fictional long habit",
+            body: Array.from({ length: 80 }, (_, index) => `Fictional line ${index}.`).join("\n\n"),
+          },
+          "agent",
+        );
       });
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`/knowledge/list?project=${id}`);

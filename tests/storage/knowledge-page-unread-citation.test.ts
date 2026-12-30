@@ -144,7 +144,7 @@ function machines() {
       },
       link(sessionId: string, relatedSessionId: string) {
         next();
-        store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true });
+        store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true }, "agent");
       },
       delete: (sessionId: string) => store.deleteSession(sessionId),
       forgetBasis: () => db.exec("UPDATE knowledge_pages SET review_basis_json = NULL"),

@@ -38,15 +38,18 @@ function setup() {
   store.updateProject(project.id, { status: "tracked" });
   let counter = 0;
   const record = (title: string, appliesTo: string[], references: string[] = [], projectRoot = root) => {
-    const result = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `weighted-${counter++}`,
-      kind: "pattern",
-      title,
-      body: "Follow the posted loom tension.",
-      appliesTo,
-      references,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `weighted-${counter++}`,
+        kind: "pattern",
+        title,
+        body: "Follow the posted loom tension.",
+        appliesTo,
+        references,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge;
   };
@@ -167,7 +170,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     const { store, record, rank, project, root } = setup();
     const active = record("Active rule", ["src/loom/**"]);
     const archived = record("Archived rule", ["src/loom/**"]);
-    store.updateKnowledge({ projectRoot: root, knowledgeId: archived.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: archived.id, status: "archived" }, "agent");
     const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-weighted-other-"));
     tempDirs.push(otherRoot);
     const other = store.addProject("Fictional Other Works", otherRoot);

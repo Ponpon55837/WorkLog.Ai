@@ -34,13 +34,16 @@ beforeAll(() => {
       });
       if (result.outcome !== "finalized") throw new Error(result.outcome);
     }
-    store.recordKnowledge({
-      idempotencyKey: `${name}-rule`,
-      projectRoot: root,
-      kind: "decision",
-      title: `Wombat rule ${name}`,
-      body: "A synthetic rule.",
-    });
+    store.recordKnowledge(
+      {
+        idempotencyKey: `${name}-rule`,
+        projectRoot: root,
+        kind: "decision",
+        title: `Wombat rule ${name}`,
+        body: "A synthetic rule.",
+      },
+      "agent",
+    );
   }
   indexSearch(store.databaseHandle);
 });

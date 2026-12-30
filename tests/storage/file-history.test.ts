@@ -257,14 +257,17 @@ describe("file history", () => {
   it("lists active Knowledge whose appliesTo covers the path, best match first", () => {
     const { store, root } = setup();
     const record = (key: string, appliesTo: string[]) => {
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: `Knowledge ${key}`,
-        body: "Fictional lighthouse note.",
-        appliesTo,
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: `Knowledge ${key}`,
+          body: "Fictional lighthouse note.",
+          appliesTo,
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
       return result.knowledge.id;
     };
@@ -273,7 +276,7 @@ describe("file history", () => {
     const directory = record("directory", ["src/lamp"]);
     record("other", ["src/keeper/log.ts"]);
     const archived = record("archived", ["src/lamp/beam.ts"]);
-    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" }, "agent");
 
     const result = history(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/beam.ts"] }));
     expect(result.knowledge.map((item) => item.id)).toEqual([exact, glob, directory]);

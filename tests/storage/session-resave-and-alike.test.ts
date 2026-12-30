@@ -110,26 +110,32 @@ const key = () => `resave-${(keys += 1)}`;
 const title = (store: WorkIntelligenceStore, sessionId: string, text: string) =>
   store.updateSessionTitle({ sessionId, title: text });
 const link = (store: WorkIntelligenceStore, sessionId: string, relatedSessionId: string) =>
-  store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true });
+  store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true }, "agent");
 const decide = (store: WorkIntelligenceStore, sessionId: string, origin?: WorkSummaryDecisionOrigin) =>
-  store.updateSessionWorkSummary({
-    sessionId,
-    idempotencyKey: key(),
-    mode: "patch",
-    workSummary: { decisions: [origin ? { text: "Plant in rows", origin } : "Plant in rows"] },
-  });
+  store.updateSessionWorkSummary(
+    {
+      sessionId,
+      idempotencyKey: key(),
+      mode: "patch",
+      workSummary: { decisions: [origin ? { text: "Plant in rows", origin } : "Plant in rows"] },
+    },
+    "web",
+  );
 const summarize = (store: WorkIntelligenceStore, sessionId: string, summary: string) =>
   store.updateSessionSummary({ sessionId, idempotencyKey: key(), mode: "replace", summary });
 
 const resaves = {
   "the same summary": (store: WorkIntelligenceStore, id: string) => summarize(store, id, "Fictional."),
   "the same outcomes": (store: WorkIntelligenceStore, id: string) =>
-    store.updateSessionWorkSummary({
-      sessionId: id,
-      idempotencyKey: key(),
-      mode: "patch",
-      workSummary: { outcomes: ["Pruned"] },
-    }),
+    store.updateSessionWorkSummary(
+      {
+        sessionId: id,
+        idempotencyKey: key(),
+        mode: "patch",
+        workSummary: { outcomes: ["Pruned"] },
+      },
+      "web",
+    ),
   "the same decisions": (store: WorkIntelligenceStore, id: string) => decide(store, id, "agent_autonomous"),
   "a decision with no origin": (store: WorkIntelligenceStore, id: string) => decide(store, id),
 };
@@ -166,13 +172,16 @@ describe("a write that leaves the content as it was", () => {
     const before = version(a, id);
     clock(2);
 
-    const saved = a.saveSessionEdits({
-      sessionId: id,
-      idempotencyKey: key(),
-      baseVersion: a.getSessionById(id)!.writeRevision!,
-      title: "Title one",
-      summary: "Fictional.",
-    });
+    const saved = a.saveSessionEdits(
+      {
+        sessionId: id,
+        idempotencyKey: key(),
+        baseVersion: a.getSessionById(id)!.writeRevision!,
+        title: "Title one",
+        summary: "Fictional.",
+      },
+      "web",
+    );
 
     expect(saved.outcome).toBe("session_edits_saved");
     expect(version(a, id)).toBe(before);
@@ -354,17 +363,20 @@ describe("an import of equal content that stands later", () => {
   it.each(IMPORT_PATHS)("joins the counts where a person is asked about a review alone (%s)", (path) => {
     const { a, b, id } = computers();
     const list = (store: WorkIntelligenceStore, origin: WorkSummaryDecisionOrigin) =>
-      store.updateSessionWorkSummary({
-        sessionId: id,
-        idempotencyKey: key(),
-        mode: "patch",
-        workSummary: {
-          decisions: [
-            { text: "Plant in rows", origin: "agent_autonomous" },
-            { text: "Water at dawn", origin },
-          ],
+      store.updateSessionWorkSummary(
+        {
+          sessionId: id,
+          idempotencyKey: key(),
+          mode: "patch",
+          workSummary: {
+            decisions: [
+              { text: "Plant in rows", origin: "agent_autonomous" },
+              { text: "Water at dawn", origin },
+            ],
+          },
         },
-      });
+        "web",
+      );
     const review = (store: WorkIntelligenceStore, status: string) =>
       database(store)
         .prepare(
@@ -545,12 +557,15 @@ describe("the rows that follow a Session", () => {
     const decisionId = a.getSessionDetail(id)!.decisions![0]!.id;
     a.reviewSessionDecision({ decisionId, projectRoot, reviewStatus: "rejected" });
     clock(2);
-    b.updateSessionWorkSummary({
-      sessionId: id,
-      idempotencyKey: key(),
-      mode: "patch",
-      workSummary: { decisions: ["Water at dawn"] },
-    });
+    b.updateSessionWorkSummary(
+      {
+        sessionId: id,
+        idempotencyKey: key(),
+        mode: "patch",
+        workSummary: { decisions: ["Water at dawn"] },
+      },
+      "web",
+    );
     for (const store of [a, b])
       database(store).prepare("UPDATE sessions SET content_updated_at = NULL WHERE id = ?").run(id);
     clock(3);

@@ -45,21 +45,24 @@ type Machine = ReturnType<typeof machine>;
 
 function record(m: Machine, title: string, supersedesId?: string): string {
   tick();
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `plan-${(keys += 1)}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-    ...(supersedesId ? { supersedesId } : {}),
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `plan-${(keys += 1)}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+      ...(supersedesId ? { supersedesId } : {}),
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Got ${result.outcome}.`);
   return result.knowledge.id;
 }
 
 function edit(m: Machine, knowledgeId: string, input: { status?: "active" | "archived"; body?: string }) {
   tick();
-  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input });
+  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input }, "agent");
 }
 
 function convention(m: Machine, knowledgeId: string) {
@@ -352,7 +355,7 @@ describe.each(IMPORT_PATHS)("the preview of an import that withdraws a confirmat
       });
     }
     tick();
-    a.store.updateKnowledge({ projectRoot: a.root, knowledgeId: id, confirm: true });
+    a.store.updateKnowledge({ projectRoot: a.root, knowledgeId: id, confirm: true }, "agent");
     sync(b, a, path);
     tick();
     const service = a.store as unknown as {

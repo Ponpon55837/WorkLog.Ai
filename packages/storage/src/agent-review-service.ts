@@ -145,7 +145,7 @@ interface PendingCountRow {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput, origin?: RecordOrigin): RecordKnowledgeResult;
+  recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult;
   updateKnowledge(input: UpdateKnowledgeInput, actor: "user" | "agent", verdictId?: VerdictId): UpdateKnowledgeResult;
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(
@@ -1643,7 +1643,7 @@ export class AgentReviewService {
       if (verdict.verdict === "promote") {
         const draft = verdict.knowledge;
         if (!draft) return { outcome: "skipped_stale" };
-        const recorded = this.dependencies.recordKnowledge({
+        const promoted = {
           projectRoot: rootPath,
           idempotencyKey: `agent-review-${request.id}-${item.item_id}`,
           sessionId: row.session_id,
@@ -1653,7 +1653,8 @@ export class AgentReviewService {
           ...(draft.tags ? { tags: draft.tags } : {}),
           ...(draft.references ? { references: draft.references } : {}),
           ...(draft.appliesTo ? { appliesTo: draft.appliesTo } : {}),
-        });
+        };
+        const recorded = this.dependencies.recordKnowledge(promoted, { actor: "agent" });
         if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
         status = "promoted";
         knowledgeId = recorded.knowledge.id;
@@ -1688,7 +1689,7 @@ export class AgentReviewService {
         references: edits.references ?? parseList(row.references_json),
         appliesTo: edits.appliesTo ?? parseList(row.applies_to_json),
       };
-      const recorded = this.dependencies.recordKnowledge(accepted, { sourceIsLive: true });
+      const recorded = this.dependencies.recordKnowledge(accepted, { actor: "agent", sourceIsLive: true });
       if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
       knowledgeId = recorded.knowledge.id;
       redactions = recorded.redactions;
@@ -1754,7 +1755,7 @@ export class AgentReviewService {
         appliesTo: draft.appliesTo ?? old.appliesTo,
         supersedesId: old.id,
       },
-      { verdictId: item.id },
+      { actor: "agent", verdictId: item.id },
     );
     if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
     return {

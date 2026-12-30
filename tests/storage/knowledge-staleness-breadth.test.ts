@@ -65,14 +65,17 @@ function setup() {
   ];
   const record = (key: string, appliesTo: string[]) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Clover ${key}`,
-      body: "Mow before the seed heads open.",
-      appliesTo,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Clover ${key}`,
+        body: "Mow before the seed heads open.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     return result;
   };
@@ -156,15 +159,18 @@ describe("broad Sessions in the staleness check", () => {
     const { store, root, finalize, wide, tick, read } = setup();
     const source = finalize("source", ["src/field/source.ts"]);
     tick();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "from-session",
-      kind: "gotcha",
-      title: "From a Session",
-      body: "Mow early.",
-      sessionId: source.session.id,
-      appliesTo: ["src/field/**"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "from-session",
+        kind: "gotcha",
+        title: "From a Session",
+        body: "Mow early.",
+        sessionId: source.session.id,
+        appliesTo: ["src/field/**"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     const confirming = finalize("confirming", wide("confirming", "src/field/c.ts"), {
       appliedKnowledgeIds: [recorded.knowledge.id],
@@ -261,7 +267,7 @@ describe("broad Sessions in the staleness check", () => {
     expect(read(knowledge.id)).toMatchObject({ broadChangesSince: 2, possiblyStale: { sessionCount: 1 } });
 
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true }, "agent");
     const confirmed = read(knowledge.id);
     expect(confirmed.possiblyStale).toBeUndefined();
     expect(confirmed.broadChangesSince).toBeUndefined();
@@ -445,14 +451,17 @@ describe("appliesTo breadth when Knowledge is written", () => {
     for (let index = 0; index < 12; index += 1) finalize(`s${index}`, [`src/${index}.ts`]);
     const first = record("retry", ["src/**"]);
     expect(first.warnings).toBeDefined();
-    const duplicate = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "retry",
-      kind: "gotcha",
-      title: "Clover retry",
-      body: "Mow before the seed heads open.",
-      appliesTo: ["src/**"],
-    });
+    const duplicate = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "retry",
+        kind: "gotcha",
+        title: "Clover retry",
+        body: "Mow before the seed heads open.",
+        appliesTo: ["src/**"],
+      },
+      "agent",
+    );
     expect(duplicate).toMatchObject({ outcome: "knowledge_recorded", duplicate: true });
     expect(duplicate).not.toHaveProperty("appliesToBreadth");
   });
@@ -511,32 +520,44 @@ describe("appliesTo breadth when Knowledge is written", () => {
     const knowledge = record("update", ["docs/readme.md"]).knowledge;
 
     tick();
-    const titled = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, title: "Clover rule" });
+    const titled = store.updateKnowledge(
+      { projectRoot: root, knowledgeId: knowledge.id, title: "Clover rule" },
+      "agent",
+    );
     expect(titled).toMatchObject({ outcome: "knowledge_updated" });
     expect(titled).not.toHaveProperty("appliesToBreadth");
     tick();
-    const confirmed = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true });
+    const confirmed = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true }, "agent");
     expect(confirmed).not.toHaveProperty("appliesToBreadth");
     tick();
-    const same = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: knowledge.id,
-      appliesTo: ["docs/readme.md"],
-    });
+    const same = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: knowledge.id,
+        appliesTo: ["docs/readme.md"],
+      },
+      "agent",
+    );
     expect(same).not.toHaveProperty("appliesToBreadth");
 
     tick();
-    const widened = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, appliesTo: ["src/**"] });
+    const widened = store.updateKnowledge(
+      { projectRoot: root, knowledgeId: knowledge.id, appliesTo: ["src/**"] },
+      "agent",
+    );
     if (widened.outcome !== "knowledge_updated") throw new Error("Expected an update");
     expect(widened.appliesToBreadth).toEqual({ share: 1, sessions: 12, windowLimit: BREADTH_SCAN_LIMIT, broad: true });
     expect(widened.warnings).toEqual([expect.stringContaining("touches 100% of this project's newest Sessions")]);
 
     tick();
-    const narrowed = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: knowledge.id,
-      appliesTo: ["src/field/3.ts"],
-    });
+    const narrowed = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: knowledge.id,
+        appliesTo: ["src/field/3.ts"],
+      },
+      "agent",
+    );
     if (narrowed.outcome !== "knowledge_updated") throw new Error("Expected an update");
     expect(narrowed.appliesToBreadth).toMatchObject({ sessions: 12, windowLimit: BREADTH_SCAN_LIMIT });
     expect(narrowed.warnings).toBeUndefined();

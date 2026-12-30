@@ -153,14 +153,17 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
         root_path: string;
       }
     ).root_path;
-    const recorded = here.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "rule",
-      kind: "gotcha",
-      title: "Fictional rule",
-      body: "Fictional rule body.",
-      appliesTo: ["src/fictional.ts"],
-    });
+    const recorded = here.store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "rule",
+        kind: "gotcha",
+        title: "Fictional rule",
+        body: "Fictional rule body.",
+        appliesTo: ["src/fictional.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const contradicting = here.store.finalizeSession({
       projectRoot: root,
@@ -214,14 +217,17 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
         root_path: string;
       }
     ).root_path;
-    const recorded = here.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "every-rule",
-      kind: "gotcha",
-      title: "Fictional doubted rule",
-      body: "Fictional rule body.",
-      appliesTo: ["src/fictional.ts"],
-    });
+    const recorded = here.store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "every-rule",
+        kind: "gotcha",
+        title: "Fictional doubted rule",
+        body: "Fictional rule body.",
+        appliesTo: ["src/fictional.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const contradicting = here.store.finalizeSession({
       projectRoot: root,

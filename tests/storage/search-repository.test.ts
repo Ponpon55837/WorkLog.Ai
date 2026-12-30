@@ -247,14 +247,17 @@ describe("recall", () => {
       title: "Read-only inventory",
       changedFiles: ["src/fruit/pear.ts", ...Array.from({ length: 79 }, (_, index) => `src/noise/file-${index}.ts`)],
     });
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "pear-gotcha",
-      kind: "gotcha",
-      title: "Pear ripeness uses local dates",
-      body: "Compare dates in the orchard time zone.",
-      references: [`${root}/src/fruit/pear.ts`, "Orchard/src/fruit/pear.ts@abc1234", "abc1234"],
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "pear-gotcha",
+        kind: "gotcha",
+        title: "Pear ripeness uses local dates",
+        body: "Compare dates in the orchard time zone.",
+        references: [`${root}/src/fruit/pear.ts`, "Orchard/src/fruit/pear.ts@abc1234", "abc1234"],
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") {
       throw new Error("Expected Knowledge");
     }
@@ -285,18 +288,21 @@ describe("recall", () => {
     });
     expect(recall(store, { q: "grafting" }).hits.map((hit) => hit.id)).toEqual([sessionId]);
 
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "graft-pattern",
-      kind: "pattern",
-      title: "Grafting checklist",
-      body: "Seal the cut.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "graft-pattern",
+        kind: "pattern",
+        title: "Grafting checklist",
+        body: "Seal the cut.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") {
       throw new Error("Expected Knowledge");
     }
     expect(recall(store, { q: "grafting" }).hits).toHaveLength(2);
-    store.updateKnowledge({ projectRoot: root, knowledgeId: recorded.knowledge.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: recorded.knowledge.id, status: "archived" }, "agent");
     expect(recall(store, { q: "grafting" }).hits.map((hit) => hit.type)).toEqual(["session"]);
 
     store.updateProject(projectId, { status: "paused" });
@@ -360,22 +366,28 @@ describe("recall", () => {
     const earlier = finalize(store, root, "signal-earlier", {
       title: "Orchard cache timeout guideline",
     });
-    const contradictedKnowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "signal-contradicted-knowledge",
-      kind: "pattern",
-      title: "Synthetic fixed timeout rule",
-      body: "Keep the synthetic orchard cache timeout fixed.",
-      sessionId: earlier,
-    });
-    const supersededKnowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "signal-superseded-knowledge",
-      kind: "pattern",
-      title: "Synthetic expiry rule",
-      body: "Keep the synthetic orchard cache timeout fixed.",
-      sessionId: earlier,
-    });
+    const contradictedKnowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "signal-contradicted-knowledge",
+        kind: "pattern",
+        title: "Synthetic fixed timeout rule",
+        body: "Keep the synthetic orchard cache timeout fixed.",
+        sessionId: earlier,
+      },
+      "agent",
+    );
+    const supersededKnowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "signal-superseded-knowledge",
+        kind: "pattern",
+        title: "Synthetic expiry rule",
+        body: "Keep the synthetic orchard cache timeout fixed.",
+        sessionId: earlier,
+      },
+      "agent",
+    );
     if (contradictedKnowledge.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge");
     if (supersededKnowledge.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge");
 
@@ -389,15 +401,18 @@ describe("recall", () => {
       parentSessionId: middle,
       contradictedKnowledgeIds: [contradictedKnowledge.knowledge.id],
     });
-    const replacement = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "signal-replacement-knowledge",
-      kind: "pattern",
-      title: "Synthetic event expiry rule",
-      body: "Expire the synthetic orchard cache when invalidation arrives.",
-      sessionId: later,
-      supersedesId: supersededKnowledge.knowledge.id,
-    });
+    const replacement = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "signal-replacement-knowledge",
+        kind: "pattern",
+        title: "Synthetic event expiry rule",
+        body: "Expire the synthetic orchard cache when invalidation arrives.",
+        sessionId: later,
+        supersedesId: supersededKnowledge.knowledge.id,
+      },
+      "agent",
+    );
     if (replacement.outcome !== "knowledge_recorded") throw new Error("Expected replacement Knowledge");
 
     const contradictionHistory = store.getKnowledgeHistory({
@@ -503,22 +518,28 @@ describe("recall", () => {
       title: "Trellis wire tension check",
       summary: "Checked the trellis wire tension once.",
     });
-    const fromSource = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "trellis-knowledge",
-      kind: "pattern",
-      title: "Retune trellis wire tension",
-      body: "Retune the trellis wire tension every spring.",
-      sessionId: source,
-    });
-    const fromOther = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "trellis-other-knowledge",
-      kind: "pattern",
-      title: "Trellis wire",
-      body: "A trellis wire.",
-      sessionId: other,
-    });
+    const fromSource = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "trellis-knowledge",
+        kind: "pattern",
+        title: "Retune trellis wire tension",
+        body: "Retune the trellis wire tension every spring.",
+        sessionId: source,
+      },
+      "agent",
+    );
+    const fromOther = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "trellis-other-knowledge",
+        kind: "pattern",
+        title: "Trellis wire",
+        body: "A trellis wire.",
+        sessionId: other,
+      },
+      "agent",
+    );
     if (fromSource.outcome !== "knowledge_recorded" || fromOther.outcome !== "knowledge_recorded") {
       throw new Error("Expected synthetic Knowledge");
     }
@@ -617,13 +638,16 @@ describe("recall by date range", () => {
       title: "Irrigation valve repair follow-up",
       completedAt: `${year}-07-02T10:00:00.000Z`,
     });
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "valve-knowledge",
-      kind: "gotcha",
-      title: "Irrigation valve washers",
-      body: "Replace the washer before tightening the valve.",
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "valve-knowledge",
+        kind: "gotcha",
+        title: "Irrigation valve washers",
+        body: "Replace the washer before tightening the valve.",
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected knowledge");
 
     const ids = (range: { from?: string; to?: string }) => {
@@ -656,13 +680,16 @@ describe("context focus and search", () => {
       },
       changedFiles: ["src/irrigation/scheduler.ts"],
     });
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "valve-gotcha",
-      kind: "gotcha",
-      title: "Irrigation valves report late",
-      body: "Valve status arrives up to a minute late.",
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "valve-gotcha",
+        kind: "gotcha",
+        title: "Irrigation valves report late",
+        body: "Valve status arrives up to a minute late.",
+      },
+      "agent",
+    );
 
     const context = store.getContext(root, { task: "irrigation retry", paths: ["src/irrigation/scheduler.ts"] });
     if (context.outcome !== "context") {
@@ -686,13 +713,16 @@ describe("context focus and search", () => {
       title: "Cedar graft field notes",
       summary: "Recorded the initial cedar graft observations.",
     });
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "cedar-graft-guidance",
-      kind: "pattern",
-      title: "Cedar graft recovery guidance",
-      body: "Keep the graft wrap dry during recovery.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "cedar-graft-guidance",
+        kind: "pattern",
+        title: "Cedar graft recovery guidance",
+        body: "Keep the graft wrap dry during recovery.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") {
       throw new Error("Expected Knowledge to be recorded");
     }
@@ -732,13 +762,16 @@ describe("context focus and search", () => {
       summary: "Exported the orchard map as SVG.",
       changedFiles: ["src/map/export.ts"],
     });
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "map-knowledge",
-      kind: "pattern",
-      title: "Orchard map export pattern",
-      body: "Knowledge is not part of Session search.",
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "map-knowledge",
+        kind: "pattern",
+        title: "Orchard map export pattern",
+        body: "Knowledge is not part of Session search.",
+      },
+      "agent",
+    );
 
     const results = store.search("map svg", root);
     if (!Array.isArray(results)) {
@@ -800,13 +833,16 @@ describe("symbol language names", () => {
     const { store, root } = trackedStore();
     const ids = new Map<string, string>();
     for (const title of ["C++ compiler flags", "C# compiler flags", "Rust compiler flags"]) {
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: title,
-        kind: "gotcha",
-        title,
-        body: "Fictional compiler flag note.",
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: title,
+          kind: "gotcha",
+          title,
+          body: "Fictional compiler flag note.",
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
       ids.set(title, result.knowledge.id);
     }
@@ -821,15 +857,18 @@ describe("symbol language names", () => {
     const context = store.getContext(root, { task: "C++ compiler" });
     if (context.outcome !== "context" || !context.relevant) throw new Error("Expected a focused context.");
     expect(context.relevant.knowledge[0]).toMatchObject({ id: ids.get("C++ compiler flags") });
-    const wrong = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "void-check",
-      kind: "gotcha",
-      title: "C++ void check",
-      body: "Fictional note.",
-    });
+    const wrong = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "void-check",
+        kind: "gotcha",
+        title: "C++ void check",
+        body: "Fictional note.",
+      },
+      "agent",
+    );
     if (wrong.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
-    store.updateKnowledge({ projectRoot: root, knowledgeId: wrong.knowledge.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: wrong.knowledge.id, status: "archived" }, "agent");
     expect(
       recall(store, { projectRoot: root, q: "C++" })
         .hits.filter((hit) => hit.type === "knowledge")

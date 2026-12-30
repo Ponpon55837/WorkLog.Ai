@@ -52,14 +52,17 @@ function setup() {
   };
   const record = (key: string, extra: { appliesTo?: string[]; supersedesId?: string } = {}): KnowledgeRecord => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Hive ${key}`,
-      body: "Queen excluder must be checked first.",
-      ...extra,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Hive ${key}`,
+        body: "Queen excluder must be checked first.",
+        ...extra,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") {
       throw new Error("Expected Knowledge");
     }
@@ -94,25 +97,31 @@ describe("Knowledge trust", () => {
   it("redacts Knowledge writes and returns counts without storing token text", () => {
     const { store, root } = setup();
     const token = `gho_${"T".repeat(36)}`;
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "redacted-knowledge-create",
-      kind: "gotcha",
-      title: `Credential ${token}`,
-      body: `Never store ${token}.`,
-      references: [token],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "redacted-knowledge-create",
+        kind: "gotcha",
+        title: `Credential ${token}`,
+        body: `Never store ${token}.`,
+        references: [token],
+      },
+      "agent",
+    );
     expect(recorded).toMatchObject({ outcome: "knowledge_recorded", redactions: { total: 3 } });
     expect(JSON.stringify(recorded)).not.toContain(token);
     if (recorded.outcome !== "knowledge_recorded") {
       throw new Error("Expected Knowledge to be recorded.");
     }
 
-    const updated = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: recorded.knowledge.id,
-      body: `Rotated credential ${token}.`,
-    });
+    const updated = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: recorded.knowledge.id,
+        body: `Rotated credential ${token}.`,
+      },
+      "agent",
+    );
     expect(updated).toMatchObject({ outcome: "knowledge_updated", redactions: { total: 1 } });
     expect(JSON.stringify(updated)).not.toContain(token);
     expect(
@@ -139,7 +148,7 @@ describe("Knowledge trust", () => {
     expect(context.outcome === "context" && context.recentKnowledge[0]).toMatchObject({ possiblyStale: true });
 
     tick();
-    const confirmed = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true });
+    const confirmed = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true }, "agent");
     expect(confirmed).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: { lastConfirmedAt: expect.any(String) },
@@ -229,14 +238,17 @@ describe("Knowledge trust", () => {
       expect.objectContaining({ action: "archived", changedFields: ["status"] }),
     );
 
-    const orphan = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "orphan",
-      kind: "pattern",
-      title: "Orphan",
-      body: "Body.",
-      supersedesId: "missing",
-    });
+    const orphan = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "orphan",
+        kind: "pattern",
+        title: "Orphan",
+        body: "Body.",
+        supersedesId: "missing",
+      },
+      "agent",
+    );
     expect(orphan).toMatchObject({ warnings: ["supersedesId missing was not found in this project."] });
   });
 });

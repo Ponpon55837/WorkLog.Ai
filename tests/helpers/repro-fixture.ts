@@ -87,14 +87,17 @@ export function partialOf(result: unknown): boolean {
 export function seedKnowledge(f: Fixture, total: number, widgetIsOldest: boolean) {
   const owner = f.project("knowledge");
   const session = f.finalize(owner, "k-0", { completedAt: at(10), files: ["src/seed.ts"] });
-  const seeded = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template rule",
-    body: "Template rule body.",
-    appliesTo: ["src/template.ts"],
-  });
+  const seeded = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template rule",
+      body: "Template rule body.",
+      appliesTo: ["src/template.ts"],
+    },
+    "agent",
+  );
   if (seeded.outcome !== "knowledge_recorded") throw new Error("Could not seed Knowledge.");
   const template = f.db.prepare("SELECT * FROM knowledge WHERE project_id = ?").get(owner.id) as Record<
     string,

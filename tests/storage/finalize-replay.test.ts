@@ -160,7 +160,7 @@ describe("a finalize sent again", () => {
 
   it("answers a completion sent again to a record set back to in progress, and leaves it there", () => {
     const f = recorded();
-    f.store.updateSessionVerification(f.id, { status: "in_progress" });
+    f.store.updateSessionVerification(f.id, { status: "in_progress" }, "agent");
 
     expect(f.store.finalizeSession(f.base)).toMatchObject({ outcome: "finalized", duplicate: true });
     expect(f.store.getSessionById(f.id)!.verification!.status).toBe("in_progress");

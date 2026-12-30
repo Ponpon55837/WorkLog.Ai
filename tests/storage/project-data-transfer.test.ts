@@ -111,12 +111,15 @@ function createSource(): {
     throw new Error("Test projects must accept Sessions.");
   }
   const sessionIds: [string, string] = [first.session.id, second.session.id];
-  store.updateSessionWorkSummary({
-    sessionId: sessionIds[1],
-    idempotencyKey: "portable-legacy-decision",
-    mode: "patch",
-    workSummary: { decisions: ["舊格式決策相容。"] },
-  });
+  store.updateSessionWorkSummary(
+    {
+      sessionId: sessionIds[1],
+      idempotencyKey: "portable-legacy-decision",
+      mode: "patch",
+      workSummary: { decisions: ["舊格式決策相容。"] },
+    },
+    "web",
+  );
   const db = new DatabaseSync(store.databasePath);
   try {
     db.exec("PRAGMA foreign_keys = ON");

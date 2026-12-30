@@ -211,13 +211,16 @@ describe("one project, followed into two linked worktrees", () => {
       [
         "knowledge",
         () =>
-          store.recordKnowledge({
-            projectRoot: wtA,
-            idempotencyKey: "raced",
-            kind: "gotcha",
-            title: "Raced",
-            body: "Raced.",
-          }),
+          store.recordKnowledge(
+            {
+              projectRoot: wtA,
+              idempotencyKey: "raced",
+              kind: "gotcha",
+              title: "Raced",
+              body: "Raced.",
+            },
+            "agent",
+          ),
       ],
       ["cleanup", () => store.requestOutstandingCleanup({ projectRoot: wtA })],
       ["agent review", () => store.requestAgentReview({ projectRoot: wtA })],

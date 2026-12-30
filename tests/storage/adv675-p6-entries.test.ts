@@ -80,13 +80,16 @@ describe("1. the operation decides what a write may hide", () => {
     expect(result.outcome).toBe("summary_updated");
     expect(s.row().summary).toBe(text);
     expect(result.redactions.total).toBe(0);
-    const work = s.f.store.updateSessionWorkSummary({
-      sessionId: s.sessionId,
-      idempotencyKey: "r1-w",
-      mode: "patch",
-      workSummary: { outcomes: [`A ${NOTE}`] } as never,
-      privateSelection: { baseVersion: s.version(), blocks: [] },
-    }) as Any;
+    const work = s.f.store.updateSessionWorkSummary(
+      {
+        sessionId: s.sessionId,
+        idempotencyKey: "r1-w",
+        mode: "patch",
+        workSummary: { outcomes: [`A ${NOTE}`] } as never,
+        privateSelection: { baseVersion: s.version(), blocks: [] },
+      },
+      "web",
+    ) as Any;
     expect(work.outcome).toBe("work_summary_updated");
     expect(s.row().work_summary_json).toContain(NOTE);
   });
@@ -253,12 +256,15 @@ describe("1. the operation decides what a write may hide", () => {
 describe("2. one save, one outcome", () => {
   // Part 7: every save names the version its editor read; the blocks it chose ride beside it.
   const save = (s: ReturnType<typeof seeded>, { privateSelection, ...input }: Any) =>
-    (s.f.store as Any).saveSessionEdits({
-      sessionId: s.sessionId,
-      baseVersion: privateSelection?.baseVersion ?? s.version(),
-      ...(privateSelection ? { privateBlocks: privateSelection.blocks } : {}),
-      ...input,
-    }) as Any;
+    (s.f.store as Any).saveSessionEdits(
+      {
+        sessionId: s.sessionId,
+        baseVersion: privateSelection?.baseVersion ?? s.version(),
+        ...(privateSelection ? { privateBlocks: privateSelection.blocks } : {}),
+        ...input,
+      },
+      "web",
+    ) as Any;
 
   it("a refused field leaves the Session, its items, decisions, events, revision and keys as they were", () => {
     const s = seeded("atomic");

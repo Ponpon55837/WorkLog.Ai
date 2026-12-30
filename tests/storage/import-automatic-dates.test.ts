@@ -59,14 +59,17 @@ function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from),
 
 function record(m: Machine, title: string, supersedesId?: string): string {
   tick();
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `automatic-${(keys += 1)}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-    ...(supersedesId ? { supersedesId } : {}),
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `automatic-${(keys += 1)}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+      ...(supersedesId ? { supersedesId } : {}),
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }
@@ -77,7 +80,7 @@ function update(
   input: { body?: string; status?: "active" | "archived"; confirm?: boolean },
 ) {
   tick();
-  const result = m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input });
+  const result = m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input }, "agent");
   if (result.outcome !== "knowledge_updated") throw new Error(JSON.stringify(result));
 }
 

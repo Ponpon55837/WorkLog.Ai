@@ -236,14 +236,17 @@ beforeAll(() => {
     relatedSessionId = finalize(store, alpha, "seed-alpha-1", stamp(-9), ["src/shared.ts", "src/area-2.ts"]);
     finalize(store, beta, "seed-beta-0", stamp(-8), ["src/shared.ts"]);
     finalize(store, paused, "seed-paused-0", stamp(-7), ["src/shared.ts"]);
-    const recorded = store.recordKnowledge({
-      projectRoot: alpha.root,
-      idempotencyKey: "seed-knowledge",
-      kind: "gotcha",
-      title: "Seed rule",
-      body: "Seed rule body.",
-      appliesTo: ["src/area-1.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: alpha.root,
+        idempotencyKey: "seed-knowledge",
+        kind: "gotcha",
+        title: "Seed rule",
+        body: "Seed rule body.",
+        appliesTo: ["src/area-1.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not record the seed Knowledge.");
     seedKnowledgeId = recorded.knowledge.id;
     store.requestKnowledgePageUpdate({ projectRoot: alpha.root, slug: "pitfalls" });

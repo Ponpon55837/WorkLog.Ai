@@ -342,15 +342,18 @@ export class WaitingHistory {
   private record(): void {
     const project = this.pick(this.projects);
     const own = this.next(2) ? this.some("sessions", "project_id = ? AND voided_at IS NULL", project.id) : undefined;
-    const saved = this.store.recordKnowledge({
-      projectRoot: project.root,
-      idempotencyKey: `r${(this.serial += 1)}`,
-      kind: "gotcha",
-      title: `Rule ${this.serial}`,
-      body: "Synthetic.",
-      appliesTo: this.patterns(project),
-      ...(own ? { sessionId: own } : {}),
-    });
+    const saved = this.store.recordKnowledge(
+      {
+        projectRoot: project.root,
+        idempotencyKey: `r${(this.serial += 1)}`,
+        kind: "gotcha",
+        title: `Rule ${this.serial}`,
+        body: "Synthetic.",
+        appliesTo: this.patterns(project),
+        ...(own ? { sessionId: own } : {}),
+      },
+      "agent",
+    );
     assert.equal(saved.outcome, "knowledge_recorded");
   }
 
@@ -380,7 +383,7 @@ export class WaitingHistory {
     if (id === undefined) return false;
     const [row] = all<{ project_id: string }>(this.db, "SELECT project_id FROM knowledge WHERE id = ?", id);
     const project = this.projects.find(({ id }) => id === row!.project_id)!;
-    return this.store.updateKnowledge({ projectRoot: project.root, knowledgeId: id, ...fields(project) });
+    return this.store.updateKnowledge({ projectRoot: project.root, knowledgeId: id, ...fields(project) }, "agent");
   }
 
   private writePatterns(id: string, appliesTo: string[]): unknown {
@@ -406,15 +409,18 @@ export class WaitingHistory {
           completedAt: this.instant(),
         }) as { session: { id: string } };
       const { session } = save();
-      const made = other.store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `q${(this.serial += 1)}`,
-        kind: "gotcha",
-        title: "R",
-        body: "R.",
-        appliesTo: this.patterns(elsewhere),
-        sessionId: session.id,
-      }) as { knowledge: { id: string } };
+      const made = other.store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `q${(this.serial += 1)}`,
+          kind: "gotcha",
+          title: "R",
+          body: "R.",
+          appliesTo: this.patterns(elsewhere),
+          sessionId: session.id,
+        },
+        "agent",
+      ) as { knowledge: { id: string } };
       save();
       const send = () =>
         importChoosing(this.store, {
@@ -424,11 +430,14 @@ export class WaitingHistory {
         });
       send();
       // The same rows again, changed: a merge.
-      other.store.updateKnowledge({
-        projectRoot: root,
-        knowledgeId: made.knowledge.id,
-        appliesTo: this.patterns(elsewhere),
-      });
+      other.store.updateKnowledge(
+        {
+          projectRoot: root,
+          knowledgeId: made.knowledge.id,
+          appliesTo: this.patterns(elsewhere),
+        },
+        "agent",
+      );
       other.store.updateSessionMetadata({ sessionId: session.id, completedAt: this.instant() });
       send();
     } finally {

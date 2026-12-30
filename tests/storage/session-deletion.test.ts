@@ -120,14 +120,17 @@ describe("Session permanent deletion", () => {
       summary: "Synthetic summary update.",
     });
     store.linkSessions({ sessionId: keptId, relatedSessionId: sessionId, relation: "related", linked: true }, "web");
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "session-delete-knowledge",
-      kind: "gotcha",
-      title: "Synthetic Knowledge from the deleted Session",
-      body: "Synthetic body that must outlive its source Session.",
-      sessionId,
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "session-delete-knowledge",
+        kind: "gotcha",
+        title: "Synthetic Knowledge from the deleted Session",
+        body: "Synthetic body that must outlive its source Session.",
+        sessionId,
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") {
       throw new Error("Expected synthetic Knowledge to be recorded");
     }
@@ -318,13 +321,16 @@ describe("Session deletion and Agent review snapshots", () => {
     // upgrade and import (migration 61); a manual confirmation never names a Session and stays.
     const { store, root } = createTrackedDiskStore();
     const knowledgeId = (title: string): string => {
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `confirmation-${title}`,
-        kind: "gotcha",
-        title,
-        body: `Synthetic ${title}.`,
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `confirmation-${title}`,
+          kind: "gotcha",
+          title,
+          body: `Synthetic ${title}.`,
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge to be recorded");
       return recorded.knowledge.id;
     };
@@ -341,9 +347,9 @@ describe("Session deletion and Agent review snapshots", () => {
     });
     if (session.outcome !== "finalized") throw new Error("Expected the synthetic Session to be finalized");
     const sessionId = session.session.id;
-    store.updateKnowledge({ projectRoot: root, knowledgeId: byPerson, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: byPerson, confirm: true }, "agent");
     const confirmedSince = new Date().toISOString();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: withdrawn, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: withdrawn, confirm: true }, "agent");
     const state = (id: string) => {
       const read = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: id, view: "current" });
       if (read.outcome !== "knowledge_current") throw new Error("Expected the record.");

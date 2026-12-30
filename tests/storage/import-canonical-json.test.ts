@@ -171,7 +171,7 @@ it("leaves every JSON value the product writes, through SQL too, in that spellin
     .prepare(`SELECT ${KNOWLEDGE_ANSWERS_SQL("k")} FROM knowledge AS k WHERE k.id = ?`)
     .get(id) as { review_json: string };
   expect(canon(review_json)).toBe(review_json);
-  store.updateKnowledge({ projectRoot: root, knowledgeId: id, confirm: true });
+  store.updateKnowledge({ projectRoot: root, knowledgeId: id, confirm: true }, "agent");
   expect(otherSpellings(store)).toEqual([]);
   expect(
     database(store).prepare("SELECT COUNT(*) AS n FROM knowledge_feedback WHERE seen_json IS NOT NULL").get(),

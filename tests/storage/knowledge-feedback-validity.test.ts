@@ -30,13 +30,16 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "wi-validity-"));
   store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fictional", root).id, { status: "tracked" });
-  const recorded = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: "k",
-    kind: "decision",
-    title: "A fictional rule",
-    body: "Fictional.",
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: "k",
+      kind: "decision",
+      title: "A fictional rule",
+      body: "Fictional.",
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded.");
   knowledgeId = recorded.knowledge.id;
 });

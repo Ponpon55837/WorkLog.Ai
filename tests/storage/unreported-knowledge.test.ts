@@ -25,14 +25,17 @@ function setup() {
   const now = () => new Date(Date.now()).toISOString();
   const record = (key: string, title = `Orchard rule ${key}`, appliesTo?: string[]) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `knowledge-${key}`,
-      kind: "gotcha",
-      title,
-      body: `Prune the ${key} rows before the frost.`,
-      ...(appliesTo ? { appliesTo } : {}),
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `knowledge-${key}`,
+        kind: "gotcha",
+        title,
+        body: `Prune the ${key} rows before the frost.`,
+        ...(appliesTo ? { appliesTo } : {}),
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge.id;
   };
@@ -161,7 +164,7 @@ describe("unreported Knowledge on finalize", () => {
     read([ids.history!], { tool: "work_get_knowledge_history" });
     read([ids.archived!]);
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: ids.archived!, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: ids.archived!, status: "archived" }, "agent");
     read([ids.otherProject!], { projectId: other.id });
     read([ids.counted!]);
 

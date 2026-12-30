@@ -72,7 +72,10 @@ function first(): Machine {
   });
   if (result.outcome !== "finalized") throw new Error(result.outcome);
   m.store.attachEvidence({ sessionId: result.session.id, kind: "test", reference: "run", summary: "Passed." });
-  m.store.recordKnowledge({ projectRoot: m.root, idempotencyKey: "k", kind: "gotcha", title: "Title 0", body: "Dry." });
+  m.store.recordKnowledge(
+    { projectRoot: m.root, idempotencyKey: "k", kind: "gotcha", title: "Title 0", body: "Dry." },
+    "agent",
+  );
   for (const table of TABLES) expect(m.db.prepare(`SELECT count(*) AS n FROM ${table}`).get(), table).toEqual({ n: 1 });
   return m;
 }
@@ -124,7 +127,10 @@ const CHANGES: Record<(typeof TABLES)[number], (m: Machine, pick: number) => unk
   evidence: (m, pick) =>
     m.store.setEvidenceVoid({ evidenceId: idOf(m, "evidence"), voided: pick > 0, reason: `Reason ${pick}.` }),
   knowledge: (m, pick) =>
-    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: idOf(m, "knowledge"), title: `Title ${pick}` }),
+    m.store.updateKnowledge(
+      { projectRoot: m.root, knowledgeId: idOf(m, "knowledge"), title: `Title ${pick}` },
+      "agent",
+    ),
   session_decisions: (m, pick) =>
     m.store.reviewSessionDecision({
       decisionId: idOf(m, "session_decisions"),
@@ -137,6 +143,7 @@ const CHANGES: Record<(typeof TABLES)[number], (m: Machine, pick: number) => unk
     m.store.updateOutstandingItemStatus(
       idOf(m, "outstanding_items"),
       (["pending", "completed", "not_needed"] as const)[pick]!,
+      "web",
     ),
 };
 
@@ -250,12 +257,15 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
       bring(o, c, path);
       const decision = (m: Machine) => m.db.prepare("SELECT origin, review_status FROM session_decisions").get();
       CHANGES.session_decisions(c, 1);
-      o.store.updateSessionWorkSummary({
-        sessionId: idOf(o, "sessions"),
-        idempotencyKey: "source",
-        mode: "patch",
-        workSummary: { decisions: [{ text: "Keep it dry.", origin: "user_requested" }] },
-      });
+      o.store.updateSessionWorkSummary(
+        {
+          sessionId: idOf(o, "sessions"),
+          idempotencyKey: "source",
+          mode: "patch",
+          workSummary: { decisions: [{ text: "Keep it dry.", origin: "user_requested" }] },
+        },
+        "web",
+      );
       const [rejected, corrected] = [decision(c), decision(o)];
       expect(rejected).toMatchObject({ origin: "agent_autonomous", review_status: "rejected" });
       expect(corrected).toMatchObject({ origin: "user_requested" });
@@ -279,7 +289,10 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
       const a = first();
       const keys = Array.from({ length: items }, (_, n) => `more-${n}`);
       for (const idempotencyKey of keys) {
-        a.store.recordKnowledge({ projectRoot: a.root, idempotencyKey, kind: "gotcha", title: "More", body: "Dry." });
+        a.store.recordKnowledge(
+          { projectRoot: a.root, idempotencyKey, kind: "gotcha", title: "More", body: "Dry." },
+          "agent",
+        );
       }
       const b = machine(a.projectId);
       bring(b, a, path);
@@ -288,7 +301,10 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
         // A third changed on both computers, a third on one, the rest alike.
         rows.forEach(({ id }, n) => {
           if (n % 3 === 0 || (n % 3 === 1 && m === a)) {
-            m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: String(id), body: `Changed on ${m.root}.` });
+            m.store.updateKnowledge(
+              { projectRoot: m.root, knowledgeId: String(id), body: `Changed on ${m.root}.` },
+              "agent",
+            );
           }
         });
       }

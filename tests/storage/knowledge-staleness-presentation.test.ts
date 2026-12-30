@@ -32,14 +32,17 @@ function setup() {
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
   const record = (key: string, appliesTo: string[], body = `${key} note.`) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Meadow ${key}`,
-      body,
-      appliesTo,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Meadow ${key}`,
+        body,
+        appliesTo,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     return result.knowledge.id;
   };

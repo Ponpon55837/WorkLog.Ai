@@ -40,7 +40,7 @@ async function startApi() {
     return result.session.id;
   });
   const [first, second] = ids as [string, string];
-  store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true });
+  store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true }, "agent");
   const server = createServer(createApiHandler(store));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   resources.push({ server, store, directory });

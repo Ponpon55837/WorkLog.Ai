@@ -81,12 +81,15 @@ function play(seed: number, computers: number): string[] {
     const [decisions, nextSteps] = [some().map((text) => ({ text, origin: MAKERS[r(2)]! })), some()];
     const lower = r(2) ? "A" : "none";
     const result = listing(lower, () =>
-      pc.store.updateSessionWorkSummary({
-        sessionId: String(row(pc, "sessions", "title GLOB 'Title*'").id),
-        idempotencyKey: `s${step}`,
-        mode: "patch",
-        workSummary: { decisions, nextSteps },
-      } as never),
+      pc.store.updateSessionWorkSummary(
+        {
+          sessionId: String(row(pc, "sessions", "title GLOB 'Title*'").id),
+          idempotencyKey: `s${step}`,
+          mode: "patch",
+          workSummary: { decisions, nextSteps },
+        } as never,
+        "web",
+      ),
     );
     if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
     trail.push(
@@ -101,7 +104,7 @@ function play(seed: number, computers: number): string[] {
     if (!before.has(key)) return;
     if (item) {
       const id = String(row(pc, "outstanding_items", `text = '${text}' AND retired_at IS NULL`).id);
-      pc.store.updateOutstandingItemStatus(id, (["completed", "not_needed", "pending"] as const)[r(3)]!);
+      pc.store.updateOutstandingItemStatus(id, (["completed", "not_needed", "pending"] as const)[r(3)]!, "web");
     } else {
       const id = String(row(pc, "session_decisions", `text = '${text}' AND retired_at IS NULL`).id);
       const reviewStatus = (["confirmed", "rejected"] as const)[r(2)]!;

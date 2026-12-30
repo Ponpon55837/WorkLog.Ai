@@ -214,12 +214,15 @@ describe("report works over random records", () => {
       const tracked = [true, true];
       let clock = 0;
       const link = (from: Fact, to: Fact) => {
-        const result = store.linkSessions({
-          sessionId: from.id,
-          relatedSessionId: to.id,
-          relation: "continues",
-          linked: true,
-        });
+        const result = store.linkSessions(
+          {
+            sessionId: from.id,
+            relatedSessionId: to.id,
+            relation: "continues",
+            linked: true,
+          },
+          "agent",
+        );
         if (result.outcome !== "session_link_updated") return;
         from.links = [...from.links.filter((id) => id !== to.id), to.id];
         to.links = to.links.filter((id) => id !== from.id);
@@ -258,7 +261,10 @@ describe("report works over random records", () => {
       for (let count = Math.floor(next() * 3); count > 0; count -= 1) {
         const [from, to] = [pick([...facts.values()]), pick([...facts.values()])];
         if (from !== to && !from.links.includes(to.id) && !to.links.includes(from.id))
-          store.linkSessions({ sessionId: from.id, relatedSessionId: to.id, relation: "related", linked: true });
+          store.linkSessions(
+            { sessionId: from.id, relatedSessionId: to.id, relation: "related", linked: true },
+            "agent",
+          );
       }
       for (let count = Math.floor(next() * 3); count > 0; count -= 1) record(15, [...finished, "in_progress"]);
       const scope = next() < 0.6 ? 0 : undefined;
@@ -284,7 +290,7 @@ describe("report works over random records", () => {
           const verification: VerificationSummary = status === "partial" ? { status: "passed", gaps } : { status };
           if (
             fact.status !== status &&
-            store.updateSessionVerification(fact.id, verification).outcome.includes("updated")
+            store.updateSessionVerification(fact.id, verification, "agent").outcome.includes("updated")
           ) {
             fact.status = status;
             fact.gaps = gaps;
@@ -304,15 +310,17 @@ describe("report works over random records", () => {
               "SELECT id, text FROM outstanding_items WHERE source_session_id = ? AND status = 'pending' LIMIT 1",
             )
             .get(fact.id) as { id: string; text: string } | undefined;
-          if (row && store.updateOutstandingItemStatus(row.id, "completed").outcome.includes("updated"))
+          if (row && store.updateOutstandingItemStatus(row.id, "completed", "web").outcome.includes("updated"))
             fact.items = fact.items.filter((text) => text !== row.text);
         } else if (act < 0.94) {
           const to = fact.links[0];
           // A Session of a paused project keeps its links.
           if (
             to &&
-            store.linkSessions({ sessionId: fact.id, relatedSessionId: to, relation: "continues", linked: false })
-              .outcome === "session_link_updated"
+            store.linkSessions(
+              { sessionId: fact.id, relatedSessionId: to, relation: "continues", linked: false },
+              "agent",
+            ).outcome === "session_link_updated"
           )
             fact.links = fact.links.slice(1);
         } else {

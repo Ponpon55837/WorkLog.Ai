@@ -261,7 +261,7 @@ describe("what a completion does not do", () => {
     expect(stored(f.db, id)).toEqual(untouched);
     expect(revision(f.db)).toBe(data);
 
-    f.store.updateSessionVerification(id, { status: "failed" });
+    f.store.updateSessionVerification(id, { status: "failed" }, "agent");
     f.store.updateSessionMetadata({ sessionId: id, verification: { status: "passed" } });
     const after = stored(f.db, id);
     expect([after.commit_sha, after.git_branch]).toEqual([OID, "main"]);
@@ -312,13 +312,13 @@ describe("what a completion does not do", () => {
       );
     f.db.prepare("UPDATE sessions SET commit_sha = ?, checkout = 'main' WHERE id = ?").run(LATER_OID, s.id);
 
-    f.store.updateSessionVerification(s.id, { status: "passed" });
+    f.store.updateSessionVerification(s.id, { status: "passed" }, "agent");
 
     expect(stored(f.db, s.id).git).toEqual([
       { field: "git", previous: { commitSha: LATER_OID, branch: "main", checkout: "main" } },
     ]);
     // Opened again and completed in place: the event of the earlier completion stays.
-    f.store.updateSessionVerification(s.id, { status: "in_progress" });
+    f.store.updateSessionVerification(s.id, { status: "in_progress" }, "agent");
     f.store.finalizeSession({
       projectRoot: s.owner.root,
       idempotencyKey: s.key,
@@ -345,7 +345,7 @@ describe("what a completion does not do", () => {
       );
     f.db.prepare("UPDATE sessions SET checkout = 'main' WHERE id = ?").run(s.id);
 
-    f.store.updateSessionVerification(s.id, { status: "passed" });
+    f.store.updateSessionVerification(s.id, { status: "passed" }, "agent");
 
     expect(stored(f.db, s.id).git).toEqual([]);
   });

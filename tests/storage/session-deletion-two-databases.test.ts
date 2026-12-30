@@ -84,14 +84,17 @@ function sessionIds(on: Machine): string[] {
 const AT = "2026-09-26T00:00:00.000Z";
 
 function seedChildren(a: Machine, projectId: string, sessionId: string, keptId: string) {
-  const knowledge = a.store.recordKnowledge({
-    projectRoot: a.projectRoot,
-    idempotencyKey: "hive-knowledge",
-    kind: "gotcha",
-    title: "Smoke the hive first",
-    body: "Smoke calms the bees before inspection.",
-    sessionId,
-  });
+  const knowledge = a.store.recordKnowledge(
+    {
+      projectRoot: a.projectRoot,
+      idempotencyKey: "hive-knowledge",
+      kind: "gotcha",
+      title: "Smoke the hive first",
+      body: "Smoke calms the bees before inspection.",
+      sessionId,
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
   const requested = a.store.requestKnowledgePageUpdate({ projectRoot: a.projectRoot, ...PAGE });
   if (requested.outcome !== "knowledge_page_update_requested") throw new Error("Expected page request");

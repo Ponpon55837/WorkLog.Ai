@@ -114,7 +114,7 @@ function addFewSessions(store, projectRoot) {
   store.attachEvidence({ sessionId: withdrawn.id, kind: "test", reference: "answer-control" });
   store.setSessionVoid({ sessionId: withdrawn.id, voided: true, reason: "A withdrawn control." });
   const archived = recordControl(store, projectRoot, { title: "Answer control" });
-  store.updateKnowledge({ projectRoot, knowledgeId: archived, status: "archived" });
+  store.updateKnowledge({ projectRoot, knowledgeId: archived, status: "archived" }, "agent");
   return { sharing, alone };
 }
 
@@ -131,7 +131,7 @@ function addJudgedKnowledge(store, projectRoot) {
     { word: WITHDRAWN_WORD, appliesTo: ["elsewhere/judged.ts"] },
     { word: UNJUDGED_WORD },
   ].map(({ word, appliesTo }) => recordControl(store, projectRoot, { title: `Judged control ${word}`, appliesTo }));
-  store.updateKnowledge({ projectRoot, knowledgeId: ids[1], confirm: true });
+  store.updateKnowledge({ projectRoot, knowledgeId: ids[1], confirm: true }, "agent");
   // A person withdraws a confirmation by undoing the review that made it; the row it leaves is this one.
   store.databaseHandle
     .prepare("UPDATE knowledge_feedback SET reversed_at = occurred_at WHERE knowledge_id = ?")
@@ -319,13 +319,16 @@ function finalizeControl(store, projectRoot, input) {
  * @returns {string}
  */
 function recordControl(store, projectRoot, input) {
-  const recorded = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: input.title,
-    kind: "pattern",
-    body: "A Knowledge of a control project.",
-    ...input,
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: input.title,
+      kind: "pattern",
+      body: "A Knowledge of a control project.",
+      ...input,
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not add the Knowledge "${input.title}".`);
   return recorded.knowledge.id;
 }

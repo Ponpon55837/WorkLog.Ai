@@ -219,13 +219,16 @@ describe("work_update_session_metadata", () => {
   it("names each Knowledge id not recorded by its first place in its list, against the store's own warnings", async () => {
     const world = await opened();
     const known = times(2, (index) => {
-      const result = world.store.recordKnowledge({
-        projectRoot: world.root,
-        idempotencyKey: `known-${index}`,
-        kind: "gotcha",
-        title: `Known ${index}`,
-        body: `Synthetic body ${index}.`,
-      });
+      const result = world.store.recordKnowledge(
+        {
+          projectRoot: world.root,
+          idempotencyKey: `known-${index}`,
+          kind: "gotcha",
+          title: `Known ${index}`,
+          body: `Synthetic body ${index}.`,
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
       return result.knowledge.id;
     });
@@ -726,7 +729,7 @@ describe("work_link_sessions", () => {
       string,
       string,
     ];
-    world.store.linkSessions({ sessionId: a, relatedSessionId: c, relation: "related", linked: true });
+    world.store.linkSessions({ sessionId: a, relatedSessionId: c, relation: "related", linked: true }, "agent");
     const first = await call(world, "work_link_sessions", { sessionId: a, relatedSessionId: b });
     expect(first).toMatchObject({ outcome: "session_link_updated", duplicate: false, links: 2 });
     expect(first).not.toHaveProperty("session");
@@ -771,7 +774,10 @@ describe("work_link_sessions", () => {
     const world = await opened();
     const ids = Array.from({ length: 103 }, (_, index) => world.seedSession(`many-${index}`).id);
     for (const id of ids.slice(2)) {
-      world.store.linkSessions({ sessionId: ids[0]!, relatedSessionId: id, relation: "related", linked: true });
+      world.store.linkSessions(
+        { sessionId: ids[0]!, relatedSessionId: id, relation: "related", linked: true },
+        "agent",
+      );
     }
     const receipt = await call(world, "work_link_sessions", { sessionId: ids[0], relatedSessionId: ids[1] });
     expect(receipt.linksPartial).toBe(true);

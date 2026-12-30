@@ -56,22 +56,28 @@ function createSession(
 }
 
 function createArchivedKnowledge(store: WorkIntelligenceStore, projectRoot: string): string {
-  const result = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "answerability-archived-knowledge",
-    kind: "gotcha",
-    title: "Copper queue retry limit",
-    body: "The temporary retry limit is five attempts.",
-    tags: ["copper", "queue", "retry", "limit"],
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "answerability-archived-knowledge",
+      kind: "gotcha",
+      title: "Copper queue retry limit",
+      body: "The temporary retry limit is five attempts.",
+      tags: ["copper", "queue", "retry", "limit"],
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded")
     throw new Error(`Expected synthetic Knowledge; received ${result.outcome}.`);
 
-  const archived = store.updateKnowledge({
-    projectRoot,
-    knowledgeId: result.knowledge.id,
-    status: "archived",
-  });
+  const archived = store.updateKnowledge(
+    {
+      projectRoot,
+      knowledgeId: result.knowledge.id,
+      status: "archived",
+    },
+    "agent",
+  );
   if (archived.outcome !== "knowledge_updated")
     throw new Error(`Expected archived Knowledge; received ${archived.outcome}.`);
   return result.knowledge.id;

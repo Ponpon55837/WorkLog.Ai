@@ -66,14 +66,17 @@ function seeded(): { path: string; root: string; open: () => WorkIntelligenceSto
   const project = store.addProject("cold", root);
   store.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < 30; index += 1)
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `k${index}`,
-      kind: "gotcha",
-      title: `Area ${index} rule`,
-      body: `Area ${index} keeps a map.`,
-      appliesTo: [`src/a${index % 10}/**`],
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `k${index}`,
+        kind: "gotcha",
+        title: `Area ${index} rule`,
+        body: `Area ${index} keeps a map.`,
+        appliesTo: [`src/a${index % 10}/**`],
+      },
+      "agent",
+    );
   for (let index = 0; index < 60; index += 1)
     store.finalizeSession({
       projectRoot: root,
@@ -153,14 +156,17 @@ const CACHES = [
     read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
     write: (store: WorkIntelligenceStore, root: string) => {
       const rule = (key: string, supersedesId?: string): string => {
-        const result = store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: key,
-          kind: "decision",
-          title: `Rule ${key}`,
-          body: `Rule ${key} keeps a map.`,
-          ...(supersedesId ? { supersedesId } : {}),
-        });
+        const result = store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: key,
+            kind: "decision",
+            title: `Rule ${key}`,
+            body: `Rule ${key} keeps a map.`,
+            ...(supersedesId ? { supersedesId } : {}),
+          },
+          "agent",
+        );
         if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
         return result.knowledge.id;
       };

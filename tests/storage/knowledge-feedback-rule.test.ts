@@ -416,7 +416,7 @@ describe("two rules at a time", () => {
       "updated",
     );
     const seen = [m.review(rule)];
-    expect(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, confirm: true }).outcome).toBe(
+    expect(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, confirm: true }, "agent").outcome).toBe(
       "knowledge_updated",
     );
     expect([...seen, m.review(rule), m.liveReports(rule)]).toEqual(["in doubt", "settled", 3]);

@@ -70,14 +70,17 @@ async function seed(request: APIRequestContext): Promise<Seeded> {
     },
   });
   withAgentStore((store) => {
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `agreed-k-${tag}`,
-      kind: "decision",
-      title: `登入只用信箱驗證碼 ${tag}`,
-      body: body.knowledge,
-      sessionId: first,
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `agreed-k-${tag}`,
+        kind: "decision",
+        title: `登入只用信箱驗證碼 ${tag}`,
+        body: body.knowledge,
+        sessionId: first,
+      },
+      "agent",
+    );
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
     saveKnowledgePageAfterReading(store, {
       projectRoot: root,

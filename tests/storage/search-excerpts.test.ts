@@ -275,14 +275,17 @@ describe("the work of an excerpt", () => {
     const source = finalize();
     for (const key of ["b", "c", "d"]) {
       store.finalizeSession({ projectRoot: root, idempotencyKey: key, title: key, summary: "A siphon." });
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `k-${key}`,
-        kind: "gotcha",
-        title: `Siphon ${key}`,
-        body: "Prime it.",
-        sessionId: source,
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `k-${key}`,
+          kind: "gotcha",
+          title: `Siphon ${key}`,
+          body: "Prime it.",
+          sessionId: source,
+        },
+        "agent",
+      );
     }
     indexSearch(store.databaseHandle);
     const search = new SearchRepository(store.databaseHandle, { readOnly: true });

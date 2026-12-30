@@ -115,7 +115,10 @@ describe("the verification buckets of every surface", () => {
         const value = written();
         run(db, "UPDATE sessions SET verification_json = ? WHERE id = ?", value.json, id);
         if (previous)
-          store.linkSessions({ sessionId: id, relatedSessionId: previous, relation: "continues", linked: true });
+          store.linkSessions(
+            { sessionId: id, relatedSessionId: previous, relation: "continues", linked: true },
+            "agent",
+          );
         previous = id;
         sessions.push({ ...value, id });
       }

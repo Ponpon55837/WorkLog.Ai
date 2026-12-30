@@ -32,7 +32,7 @@ function setup() {
       body: `Stack crates ${key} by weight.`,
       ...(extra.supersedesId ? { supersedesId: extra.supersedesId } : {}),
     } as const;
-    const result = store.recordKnowledge(input, extra.actor);
+    const result = store.recordKnowledge(input, extra.actor ?? "agent");
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge;
   };
@@ -96,13 +96,16 @@ describe("project conventions: marking", () => {
     tempDirs.push(otherRoot);
     const other = store.addProject("Dock", otherRoot);
     store.updateProject(other.id, { status: "tracked" });
-    const otherItem = store.recordKnowledge({
-      projectRoot: otherRoot,
-      idempotencyKey: "dock-a",
-      kind: "pattern",
-      title: "Dock rule",
-      body: "Dock rule body.",
-    });
+    const otherItem = store.recordKnowledge(
+      {
+        projectRoot: otherRoot,
+        idempotencyKey: "dock-a",
+        kind: "pattern",
+        title: "Dock rule",
+        body: "Dock rule body.",
+      },
+      "agent",
+    );
     if (otherItem.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     expect(
       store.setKnowledgeConvention({ projectRoot: otherRoot, knowledgeId: otherItem.knowledge.id, confirmed: true }),
@@ -189,12 +192,12 @@ describe("project conventions: withdrawal", () => {
     for (const item of [edited, userEdited, tagged]) mark(item);
 
     store.updateKnowledge({ projectRoot: root, knowledgeId: userEdited.id, title: "User retitled rule" }, "user");
-    store.updateKnowledge({ projectRoot: root, knowledgeId: tagged.id, tags: ["harbor"] });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: tagged.id, tags: ["harbor"] }, "agent");
     expect(read(userEdited.id).conventionConfirmedAt).toBeDefined();
     expect(read(tagged.id).conventionConfirmedAt).toBeDefined();
 
     const rewrite = { projectRoot: root, knowledgeId: edited.id, body: "Agent rewrote this rule." };
-    expect(store.updateKnowledge(rewrite)).toMatchObject({ outcome: "rejected", reason: "person_only" });
+    expect(store.updateKnowledge(rewrite, "agent")).toMatchObject({ outcome: "rejected", reason: "person_only" });
     expect(read(edited.id)).toMatchObject({ body: edited.body, conventionConfirmedAt: expect.any(String) });
   });
 
@@ -207,11 +210,11 @@ describe("project conventions: withdrawal", () => {
     );
     mark(item);
 
-    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, tags: ["harbor"] });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, tags: ["harbor"] }, "agent");
     expect(read(item.id).conventionConfirmedAt).toBeDefined();
     store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, confirm: true }, "user");
     expect(read(item.id).conventionConfirmedAt).toBeDefined();
-    const rewrite = store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, body: "A new body." });
+    const rewrite = store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, body: "A new body." }, "agent");
     expect(rewrite).toMatchObject({ outcome: "rejected", reason: "person_only" });
     expect(read(item.id).conventionConfirmedAt).toBeDefined();
   });
@@ -226,12 +229,15 @@ describe("project conventions: withdrawal", () => {
 
     const read = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: archived.id, view: "current" });
     if (read.outcome !== "knowledge_current") throw new Error(read.outcome);
-    const warned = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: archived.id,
-      status: "archived",
-      review: { seen: read.seen, reason: "No longer holds." },
-    });
+    const warned = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: archived.id,
+        status: "archived",
+        review: { seen: read.seen, reason: "No longer holds." },
+      },
+      "agent",
+    );
     expect(warned).toMatchObject({ outcome: "knowledge_updated", warnings: [expect.stringContaining("convention")] });
     const user = store.updateKnowledge(
       { projectRoot: root, knowledgeId: archivedByUser.id, status: "archived" },
@@ -239,7 +245,7 @@ describe("project conventions: withdrawal", () => {
     );
     expect(user).not.toHaveProperty("warnings");
     expect(
-      store.updateKnowledge({ projectRoot: root, knowledgeId: plain.id, title: "Plain retitle" }),
+      store.updateKnowledge({ projectRoot: root, knowledgeId: plain.id, title: "Plain retitle" }, "agent"),
     ).not.toHaveProperty("warnings");
   });
 
@@ -275,7 +281,7 @@ describe("project conventions: withdrawal", () => {
     });
     expect(read(item.id).conventionConfirmedAt).toBeUndefined();
 
-    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, confirm: true }, "agent");
     expect(read(item.id).conventionConfirmedAt).toBeUndefined();
   });
 });
@@ -343,13 +349,16 @@ describe("project conventions: context pointers", () => {
   it("stays within the budget with five longest conventions, with and without a task", () => {
     const { store, root, record, mark } = setup();
     for (let index = 0; index < 14; index += 1) {
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `filler-${index}`,
-        kind: "pattern",
-        title: `Dock filler ${index}`,
-        body: "A fictional dock procedure that is repeated to fill the context. ".repeat(20),
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `filler-${index}`,
+          kind: "pattern",
+          title: `Dock filler ${index}`,
+          body: "A fictional dock procedure that is repeated to fill the context. ".repeat(20),
+        },
+        "agent",
+      );
     }
     for (let index = 0; index < KNOWLEDGE_CONVENTION_LIMIT; index += 1) {
       mark(record(`long-${index}`, { title: `${longTitle} ${"x".repeat(40)}${index}` }));
@@ -387,14 +396,17 @@ describe("project conventions: context pointers", () => {
   it("does not list a convention again among omitted path Knowledge", () => {
     const { store, root, record, mark } = setup();
     const ids = Array.from({ length: 16 }, (_, index) => {
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `path-rule-${index}`,
-        kind: "pattern",
-        title: `Crate path rule ${index}`,
-        body: `Crates live under src/crates ${index}.`,
-        appliesTo: ["src/crates/**"],
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `path-rule-${index}`,
+          kind: "pattern",
+          title: `Crate path rule ${index}`,
+          body: `Crates live under src/crates ${index}.`,
+          appliesTo: ["src/crates/**"],
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return result.knowledge;
     });

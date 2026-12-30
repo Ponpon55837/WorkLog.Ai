@@ -111,15 +111,18 @@ function record(on: Computer, key: string): string {
 }
 
 function rule(on: Computer, key: string): string {
-  const result = on.store.recordKnowledge({
-    projectRoot: on.root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: `Rule ${key}`,
-    body: `Body ${key}.`,
-    tags: ["first"],
-    appliesTo: ["src/first.ts"],
-  });
+  const result = on.store.recordKnowledge(
+    {
+      projectRoot: on.root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: `Rule ${key}`,
+      body: `Body ${key}.`,
+      tags: ["first"],
+      appliesTo: ["src/first.ts"],
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(JSON.stringify(result));
   return result.knowledge.id;
 }
@@ -193,16 +196,19 @@ function correct(on: Computer, name: "here" | "there", ids: { session: string; k
     summary: `Evidence from ${name}.`,
     correctsVoidedAt: voided.voided!.at,
   });
-  on.store.updateKnowledge({
-    projectRoot: on.root,
-    knowledgeId: knowledge,
-    kind: name === "here" ? "pattern" : "procedure",
-    title: `Rule from ${name}`,
-    body: `Body from ${name}.`,
-    tags: [name],
-    references: [`ref-${name}`],
-    appliesTo: [`src/${name}.ts`],
-  });
+  on.store.updateKnowledge(
+    {
+      projectRoot: on.root,
+      knowledgeId: knowledge,
+      kind: name === "here" ? "pattern" : "procedure",
+      title: `Rule from ${name}`,
+      body: `Body from ${name}.`,
+      tags: [name],
+      references: [`ref-${name}`],
+      appliesTo: [`src/${name}.ts`],
+    },
+    "agent",
+  );
 }
 
 /** What the record's own reads say an import replaced, by field. */
@@ -301,7 +307,7 @@ describe("a value an import replaced", () => {
     const confirmedAt = knowledgeHistory(here, knowledge)[0]!.after.conventionConfirmedAt;
     expect(confirmedAt).toBeTruthy();
     at(20);
-    there.store.updateKnowledge({ projectRoot: there.root, knowledgeId: knowledge, status: "archived" });
+    there.store.updateKnowledge({ projectRoot: there.root, knowledgeId: knowledge, status: "archived" }, "agent");
     take(here, there);
     const history = knowledgeHistory(here, knowledge);
     expect(history[0]).toMatchObject({ action: "archived" });
@@ -544,13 +550,16 @@ describe("a value an import replaced", () => {
     take(here, there);
     expect(JSON.stringify(replaced(here, started))).toContain(secret);
     const read = here.store.getSessionById(started)!;
-    const saved = here.store.saveSessionEdits({
-      sessionId: started,
-      idempotencyKey: "hide",
-      baseVersion: read.writeRevision!,
-      title: read.title,
-      privateBlocks: privateBlocksOf(read.title).map((block) => ({ field: "title", ...block })),
-    });
+    const saved = here.store.saveSessionEdits(
+      {
+        sessionId: started,
+        idempotencyKey: "hide",
+        baseVersion: read.writeRevision!,
+        title: read.title,
+        privateBlocks: privateBlocksOf(read.title).map((block) => ({ field: "title", ...block })),
+      },
+      "web",
+    );
     expect(saved.outcome).toBe("session_edits_saved");
     expect(holds(here, secret)).toEqual([]);
     expect(replaced(here, started).title).toBe("Title here [REDACTED:private_block]");
@@ -581,7 +590,7 @@ describe("a choice made on a preview that is out of date", () => {
     const edit = (on: Computer, name: string) => {
       for (const id of sessions) on.store.updateSessionTitle({ sessionId: id, title: `${name} ${id}` });
       for (const id of rules)
-        on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: id, title: `${name} ${id}` });
+        on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: id, title: `${name} ${id}` }, "agent");
     };
     at(10);
     edit(here, "here");
@@ -603,7 +612,11 @@ describe("a choice made on a preview that is out of date", () => {
     "a title": ({ here, sessions }) =>
       here.store.updateSessionTitle({ sessionId: sessions[1]!, title: "Changed after the preview" }),
     "a verification": ({ here, sessions }) =>
-      here.store.updateSessionVerification(sessions[1]!, { status: "failed", summary: "Failed after the preview" }),
+      here.store.updateSessionVerification(
+        sessions[1]!,
+        { status: "failed", summary: "Failed after the preview" },
+        "agent",
+      ),
     "changed files": ({ here, sessions }) =>
       here.store.updateSessionMetadata({ sessionId: sessions[1]!, changedFiles: ["src/late.ts"] }),
     "a commit": ({ here, sessions }) =>
@@ -615,7 +628,10 @@ describe("a choice made on a preview that is out of date", () => {
     "a convention": ({ here, rules }) =>
       here.store.setKnowledgeConvention({ projectRoot: here.root, knowledgeId: rules[1]!, confirmed: true }),
     "a rule": ({ here, rules }) =>
-      here.store.updateKnowledge({ projectRoot: here.root, knowledgeId: rules[1]!, body: "Changed after the preview" }),
+      here.store.updateKnowledge(
+        { projectRoot: here.root, knowledgeId: rules[1]!, body: "Changed after the preview" },
+        "agent",
+      ),
   };
 
   describe.each(IMPORT_PATHS)("%s", (path) => {

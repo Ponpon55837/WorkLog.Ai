@@ -90,14 +90,17 @@ function hive() {
 
   function rule(): string {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `rule-${(keys += 1)}`,
-      kind: "gotcha",
-      appliesTo: [FRAME],
-      title: "Fictional rule",
-      body: "Fictional rule body.",
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `rule-${(keys += 1)}`,
+        kind: "gotcha",
+        appliesTo: [FRAME],
+        title: "Fictional rule",
+        body: "Fictional rule body.",
+      },
+      "agent",
+    );
     return must(result, "knowledge_recorded").knowledge.id;
   }
 
@@ -262,7 +265,7 @@ describe("a record about a hidden reminder brings it back", () => {
       if (confirm) {
         h.tick(60);
         h.must(
-          h.store.updateKnowledge({ projectRoot: h.projectRoot, knowledgeId, confirm: true }),
+          h.store.updateKnowledge({ projectRoot: h.projectRoot, knowledgeId, confirm: true }, "agent"),
           "knowledge_updated",
         );
       }
@@ -290,7 +293,7 @@ describe("a record about a hidden reminder brings it back", () => {
     h.put("knowledge", knowledgeId);
     h.tick();
     h.must(
-      h.store.updateKnowledge({ projectRoot: h.projectRoot, knowledgeId, appliesTo: ["src/other/**"] }),
+      h.store.updateKnowledge({ projectRoot: h.projectRoot, knowledgeId, appliesTo: ["src/other/**"] }, "agent"),
       "knowledge_updated",
     );
     expect(h.hidden("knowledge", knowledgeId)).toBe(false);
@@ -416,9 +419,9 @@ describe("the same occurrence anew is a new record", () => {
     h.put("outstanding", h.projectId);
     const { id } = database(h.store).prepare("SELECT id FROM outstanding_items").get() as { id: string };
     h.tick();
-    h.store.updateOutstandingItemStatus(id, "completed");
+    h.store.updateOutstandingItemStatus(id, "completed", "web");
     h.tick();
-    h.store.updateOutstandingItemStatus(id, "pending");
+    h.store.updateOutstandingItemStatus(id, "pending", "web");
     expect(h.hidden("outstanding", h.projectId)).toBe(false);
   });
 
@@ -428,7 +431,7 @@ describe("the same occurrence anew is a new record", () => {
     const other = h.session();
     expect(h.hidden("knowledge_page", page)).toBe(true);
     h.tick();
-    h.store.linkSessions({ sessionId: other, relatedSessionId: source, relation: "continues", linked: true });
+    h.store.linkSessions({ sessionId: other, relatedSessionId: source, relation: "continues", linked: true }, "agent");
     expect(h.hidden("knowledge_page", page)).toBe(false);
   });
 
@@ -489,7 +492,10 @@ describe("choices made one after another from one read of the list", () => {
       (h: Hive, source: string) => {
         const other = h.session({ completedAt: "2029-12-01T00:00:00.000Z" });
         h.tick();
-        h.store.linkSessions({ sessionId: other, relatedSessionId: source, relation: "continues", linked: true });
+        h.store.linkSessions(
+          { sessionId: other, relatedSessionId: source, relation: "continues", linked: true },
+          "agent",
+        );
       },
     ],
   ])("is refused after %s", (_label, change) => {
@@ -527,7 +533,7 @@ describe("choices made one after another from one read of the list", () => {
       id: string;
     };
     h.tick();
-    h.store.updateOutstandingItemStatus(id, "completed");
+    h.store.updateOutstandingItemStatus(id, "completed", "web");
     expect(() => h.click(seenItems)).toThrow("conflict");
   });
 });

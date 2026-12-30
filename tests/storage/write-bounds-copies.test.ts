@@ -87,20 +87,26 @@ const WRITES: Record<string, (w: World, text: string, hide: boolean) => unknown>
       ...(hide ? { privateSelection: selection(revision(), "summary") } : {}),
     } as never),
   "the work summary": ({ f, id, revision }, text, hide) =>
-    f.store.updateSessionWorkSummary({
-      sessionId: id,
-      idempotencyKey: "w",
-      workSummary: { ...sections, outcomes: [text] },
-      ...(hide ? { privateSelection: selection(revision(), "workSummary.outcomes") } : {}),
-    } as never),
+    f.store.updateSessionWorkSummary(
+      {
+        sessionId: id,
+        idempotencyKey: "w",
+        workSummary: { ...sections, outcomes: [text] },
+        ...(hide ? { privateSelection: selection(revision(), "workSummary.outcomes") } : {}),
+      } as never,
+      "web",
+    ),
   "a Web save": ({ f, id, revision }, summary, hide) =>
-    f.store.saveSessionEdits({
-      sessionId: id,
-      idempotencyKey: "w",
-      baseVersion: revision(),
-      summary,
-      ...(hide ? { privateBlocks: selection("", "summary").blocks } : {}),
-    } as never),
+    f.store.saveSessionEdits(
+      {
+        sessionId: id,
+        idempotencyKey: "w",
+        baseVersion: revision(),
+        summary,
+        ...(hide ? { privateBlocks: selection("", "summary").blocks } : {}),
+      } as never,
+      "web",
+    ),
   "a finalize that completes a start record": ({ f, root, revision }, summary, hide) =>
     finalize(f, root, { summary, ...(hide ? { privateSelection: selection(revision(), "summary") } : {}) }),
 };

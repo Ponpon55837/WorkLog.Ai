@@ -38,14 +38,17 @@ function addProject(target: WorkIntelligenceStore, folder: string, name: string)
     events: [{ type: "execution", summary: `Planted event ${name}` }],
   });
   if (work.outcome !== "finalized") throw new Error("Expected a Session.");
-  const known = target.recordKnowledge({
-    projectRoot,
-    sessionId: work.session.id,
-    idempotencyKey: `planted-knowledge-${name}`,
-    kind: "pattern",
-    title: `Planted knowledge ${name}`,
-    body: `Planted body ${name}`,
-  });
+  const known = target.recordKnowledge(
+    {
+      projectRoot,
+      sessionId: work.session.id,
+      idempotencyKey: `planted-knowledge-${name}`,
+      kind: "pattern",
+      title: `Planted knowledge ${name}`,
+      body: `Planted body ${name}`,
+    },
+    "agent",
+  );
   expect(known.outcome).toBe("knowledge_recorded");
   return { id, session: work.session.id };
 }
@@ -60,7 +63,7 @@ const sizes = (tables: ProjectDataExport["tables"]) =>
   Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, tables[table].length]));
 
 function link(sessionId: string, relatedSessionId: string, linked = true): void {
-  const { outcome } = store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked });
+  const { outcome } = store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked }, "agent");
   expect(outcome).toBe("session_link_updated");
 }
 
@@ -259,7 +262,7 @@ describe("the counts of every project", () => {
     const target = empty();
     const { id, session } = addProject(target, folder, "chosen");
     const { session: other } = addProject(target, folder, "linked");
-    target.linkSessions({ sessionId: session, relatedSessionId: other, relation: "related", linked: true });
+    target.linkSessions({ sessionId: session, relatedSessionId: other, relation: "related", linked: true }, "agent");
     const grow = (from: number, to: number) => {
       for (let index = from; index < to; index += 1) addProject(target, folder, `other-${index}`);
     };

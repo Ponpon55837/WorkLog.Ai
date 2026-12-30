@@ -50,7 +50,7 @@ describe("codes beside the sentences of a write's answer", () => {
     const elsewhere = finalize("elsewhere", { projectRoot: other.root });
     store.updateProject(other.id, { status: "paused" });
     const link = (relatedSessionId: string) =>
-      store.linkSessions({ sessionId: id, relatedSessionId, relation: "related", linked: true });
+      store.linkSessions({ sessionId: id, relatedSessionId, relation: "related", linked: true }, "agent");
     const refused = { outcome: "invalid_link", sessionId: id };
     expect(link(id)).toEqual({ ...refused, code: "same_session", reason: "A Session cannot be linked to itself." });
     expect(link("missing")).toEqual({
@@ -83,9 +83,12 @@ describe("codes beside the sentences of a write's answer", () => {
     const key = { sessionId, idempotencyKey: "key" };
     const summary = (text: string) => store.updateSessionSummary({ ...key, summary: text });
     const work = (text: string) =>
-      store.updateSessionWorkSummary({ ...key, mode: "patch", workSummary: { scope: [text] } });
+      store.updateSessionWorkSummary({ ...key, mode: "patch", workSummary: { scope: [text] } }, "web");
     const edits = () =>
-      store.saveSessionEdits({ ...key, title: "Other", baseVersion: store.getSessionById(sessionId)!.writeRevision! });
+      store.saveSessionEdits(
+        { ...key, title: "Other", baseVersion: store.getSessionById(sessionId)!.writeRevision! },
+        "web",
+      );
     summary("One.");
     work("One.");
     const differs = { cause: "content_differs", reason: expect.stringContaining("已經用於不同的 Session") };
@@ -160,8 +163,8 @@ describe("codes beside the sentences of a write's answer", () => {
     const baseVersion = store.getSessionById(sessionId)!.writeRevision!;
     const texts = [
       () => store.updateSessionTitle({ sessionId, title: "New" }),
-      () => store.updateSessionWorkSummary({ ...key, mode: "patch", workSummary: { scope: ["New"] } }),
-      () => store.saveSessionEdits({ ...key, title: "New", baseVersion }),
+      () => store.updateSessionWorkSummary({ ...key, mode: "patch", workSummary: { scope: ["New"] } }, "web"),
+      () => store.saveSessionEdits({ ...key, title: "New", baseVersion }, "web"),
     ];
     store.setSessionVoid({ sessionId, voided: true, reason: "Test" });
     for (const write of texts) {

@@ -149,11 +149,14 @@ function review(w: World, on: "a" | "b", text: string): void {
 
 function rewrite(w: World, on: "a" | "b", decisions: string[]): void {
   later();
-  const result = w[on].store.updateSessionWorkSummary({
-    sessionId: w.sessionId,
-    idempotencyKey: `rewrite-${minutes}`,
-    workSummary: summary(decisions),
-  });
+  const result = w[on].store.updateSessionWorkSummary(
+    {
+      sessionId: w.sessionId,
+      idempotencyKey: `rewrite-${minutes}`,
+      workSummary: summary(decisions),
+    },
+    "web",
+  );
   expect(result.outcome).toBe("work_summary_updated");
 }
 

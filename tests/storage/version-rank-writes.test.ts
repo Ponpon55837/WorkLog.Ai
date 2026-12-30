@@ -72,14 +72,17 @@ function setup() {
   };
   const record = (title: string, appliesTo: string[] = []) =>
     expectOutcome(
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key(),
-        kind: "gotcha",
-        title,
-        body: `${title} body.`,
-        appliesTo,
-      }),
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key(),
+          kind: "gotcha",
+          title,
+          body: `${title} body.`,
+          appliesTo,
+        },
+        "agent",
+      ),
       "knowledge_recorded",
     ).knowledge.id;
   return { store, db, root, projectId: project.id, key, finalize, record };
@@ -227,11 +230,13 @@ describe("every public write ranks the rows it changes above what they replace",
     const same = { sameInstant: true };
     const unkeyed = { ...same, writesAgain: UNKEYED };
     const id = fixture.record("Orchard rule", ["src/orchard/**"]);
-    const update = (input: object, actor?: "user") => () =>
-      expectOutcome(
-        store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...input }, actor),
-        "knowledge_updated",
-      );
+    const update =
+      (input: object, actor: "agent" | "user" = "agent") =>
+      () =>
+        expectOutcome(
+          store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...input }, actor),
+          "knowledge_updated",
+        );
     step(fixture, "edit", ["knowledge"], update({ body: "Edited." }), unkeyed);
     step(fixture, "archive for replay", ["knowledge"], update({ status: "archived" }), unkeyed);
     step(fixture, "restore for replay", ["knowledge"], update({ status: "active" }), unkeyed);
@@ -254,14 +259,17 @@ describe("every public write ranks the rows it changes above what they replace",
       "supersede",
       ["knowledge"],
       () =>
-        store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: fixture.key(),
-          kind: "gotcha",
-          title: "Orchard rule two",
-          body: "Replaces the first.",
-          supersedesId: id,
-        }),
+        store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: fixture.key(),
+            kind: "gotcha",
+            title: "Orchard rule two",
+            body: "Replaces the first.",
+            supersedesId: id,
+          },
+          "agent",
+        ),
       same,
     );
   });
@@ -276,7 +284,13 @@ describe("every public write ranks the rows it changes above what they replace",
       return expectOutcome(result, "outstanding_items").items;
     };
     const [first, second, third] = items().map((item) => item.id) as [string, string, string];
-    step(fixture, "status", ["outstanding_items"], () => store.updateOutstandingItemStatus(first, "completed"), same);
+    step(
+      fixture,
+      "status",
+      ["outstanding_items"],
+      () => store.updateOutstandingItemStatus(first, "completed", "web"),
+      same,
+    );
     step(
       fixture,
       "batch",
@@ -294,20 +308,26 @@ describe("every public write ranks the rows it changes above what they replace",
       same,
     );
     step(fixture, "reword", ["outstanding_items", "sessions"], () =>
-      store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: "reword",
-        mode: "patch",
-        workSummary: { nextSteps: ["Prune the pears", "Water the figs", "Mend the fence", "Order two nets"] },
-      }),
+      store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: "reword",
+          mode: "patch",
+          workSummary: { nextSteps: ["Prune the pears", "Water the figs", "Mend the fence", "Order two nets"] },
+        },
+        "web",
+      ),
     );
     step(fixture, "reorder", ["outstanding_items", "sessions"], () =>
-      store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: "reorder",
-        mode: "patch",
-        workSummary: { nextSteps: ["Water the figs", "Prune the pears", "Mend the fence", "Order two nets"] },
-      }),
+      store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: "reorder",
+          mode: "patch",
+          workSummary: { nextSteps: ["Water the figs", "Prune the pears", "Mend the fence", "Order two nets"] },
+        },
+        "web",
+      ),
     );
     step(fixture, "void Session", ["sessions"], () =>
       store.setSessionVoid({ sessionId, voided: true, reason: "Fictional." }),
@@ -335,7 +355,7 @@ describe("every public write ranks the rows it changes above what they replace",
       store.updateSessionMetadata({ sessionId: unlisted, changedFiles: [], changedFilesMode: "replace" }),
     );
     step(fixture, "verification", ["sessions"], () =>
-      store.updateSessionVerification(sessionId, { status: "failed", summary: "Fictional." }),
+      store.updateSessionVerification(sessionId, { status: "failed", summary: "Fictional." }, "agent"),
     );
     step(fixture, "summary", ["sessions"], () =>
       store.updateSessionSummary({ sessionId, idempotencyKey: "summary", summary: "Another summary." }),
@@ -343,7 +363,7 @@ describe("every public write ranks the rows it changes above what they replace",
     step(fixture, "title", ["sessions"], () => store.updateSessionTitle({ sessionId, title: "Another title" }));
     // A link moves only the Session's `updated_at`, which is no version of it.
     step(fixture, "link", [], () =>
-      store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked: true }),
+      store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked: true }, "agent"),
     );
     step(fixture, "review decision", ["session_decisions"], () =>
       store.reviewSessionDecision({
@@ -361,7 +381,7 @@ describe("every public write ranks the rows it changes above what they replace",
       }),
     );
     const link = (linked: boolean) => () =>
-      store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked });
+      store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked }, "agent");
     step(fixture, "unlink", [], link(false));
     step(fixture, "relink", [], link(true));
     const job = (status: "in_progress" | "passed", nextSteps: string[], decisions: string[]) => () =>
@@ -397,17 +417,20 @@ describe("every public write ranks the rows it changes above what they replace",
     sketch("in_progress", "Fictional shed")();
     step(fixture, "replace diagrams", ["sessions"], sketch("passed", "Fictional barn"));
     step(fixture, "rewrite decisions", ["sessions"], () =>
-      store.updateSessionWorkSummary({
-        sessionId: jobId,
-        idempotencyKey: "decisions",
-        mode: "patch",
-        workSummary: {
-          decisions: [
-            { text: "Water at noon", origin: "agent_autonomous" },
-            { text: "Water at dusk", origin: "agent_autonomous" },
-          ],
+      store.updateSessionWorkSummary(
+        {
+          sessionId: jobId,
+          idempotencyKey: "decisions",
+          mode: "patch",
+          workSummary: {
+            decisions: [
+              { text: "Water at noon", origin: "agent_autonomous" },
+              { text: "Water at dusk", origin: "agent_autonomous" },
+            ],
+          },
         },
-      }),
+        "web",
+      ),
     );
     const evidence = expectOutcome(
       store.attachEvidence({ sessionId, kind: "test", reference: "pnpm test", summary: "Fictional." }),
@@ -598,7 +621,7 @@ describe("a write beside a Session", () => {
     const diagramId = () =>
       (db.prepare("SELECT id FROM session_diagrams WHERE session_id = ?").get(sessionId) as { id: string }).id;
     const link = (linked: boolean) =>
-      store.linkSessions({ sessionId: other, relatedSessionId: sessionId, relation: "related", linked });
+      store.linkSessions({ sessionId: other, relatedSessionId: sessionId, relation: "related", linked }, "agent");
     const writes: Array<[string, () => { outcome: string }]> = [
       ["link", () => link(true)],
       ["unlink", () => link(false)],
@@ -649,14 +672,17 @@ describe("a Session edited by a clock behind the copy it holds", () => {
     [
       "work summary",
       (store, sessionId) =>
-        store.updateSessionWorkSummary({
-          sessionId,
-          idempotencyKey: "work",
-          mode: "patch",
-          workSummary: { outcomes: ["Another outcome"] },
-        }),
+        store.updateSessionWorkSummary(
+          {
+            sessionId,
+            idempotencyKey: "work",
+            mode: "patch",
+            workSummary: { outcomes: ["Another outcome"] },
+          },
+          "web",
+        ),
     ],
-    ["verification", (store, sessionId) => store.updateSessionVerification(sessionId, { status: "failed" })],
+    ["verification", (store, sessionId) => store.updateSessionVerification(sessionId, { status: "failed" }, "agent")],
     ["metadata", (store, sessionId) => store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] })],
     [
       "metadata with verification",
@@ -730,14 +756,17 @@ describe("a decision that leaves the list on both computers", () => {
       "session_decision_reviewed",
     );
     tick();
-    store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "new-list",
-      mode: "patch",
-      workSummary: { decisions: [{ text: "Fold the nets", origin: "agent_autonomous" }] },
-    });
+    store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "new-list",
+        mode: "patch",
+        workSummary: { decisions: [{ text: "Fold the nets", origin: "agent_autonomous" }] },
+      },
+      "web",
+    );
     tick();
-    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
+    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true }, "agent");
     const [here, there] = [store, second].map((side) => side.exportProjectData(everyProject(side)));
     importThrough(path, store, there!, options);
     importThrough(path, second, here!, options);

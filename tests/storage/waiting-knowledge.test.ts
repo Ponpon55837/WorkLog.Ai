@@ -67,14 +67,17 @@ function finalize(project: Project, key: string, work: { decisions?: number; fil
 }
 
 function record(project: Project, key: string, more: { appliesTo?: string[]; supersedesId?: string } = {}): string {
-  const saved = store.recordKnowledge({
-    projectRoot: project.root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: `Rule ${key}`,
-    body: `Fictional rule ${key}.`,
-    ...more,
-  });
+  const saved = store.recordKnowledge(
+    {
+      projectRoot: project.root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: `Rule ${key}`,
+      body: `Fictional rule ${key}.`,
+      ...more,
+    },
+    "agent",
+  );
   if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
   return saved.knowledge.id;
 }

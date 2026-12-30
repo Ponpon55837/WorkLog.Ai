@@ -65,7 +65,7 @@ function seeded(count: number, keyPrefix = "") {
 }
 
 function link(store: WorkIntelligenceStore, from: string, to: string, linked = true) {
-  const result = store.linkSessions({ sessionId: from, relatedSessionId: to, relation: "related", linked });
+  const result = store.linkSessions({ sessionId: from, relatedSessionId: to, relation: "related", linked }, "agent");
   if (result.outcome !== "session_link_updated") throw new Error(`Got ${result.outcome}.`);
 }
 

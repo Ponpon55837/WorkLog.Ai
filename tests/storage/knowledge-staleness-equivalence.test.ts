@@ -148,14 +148,17 @@ describe("Knowledge staleness index equivalence", () => {
     const record = (root: string, appliesTo: string[], advance = true) => {
       if (advance) tick();
       counter += 1;
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `eq-k-${counter}`,
-        kind: "gotcha",
-        title: `Hive ${counter}`,
-        body: "Queen excluder must be checked first.",
-        appliesTo,
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `eq-k-${counter}`,
+          kind: "gotcha",
+          title: `Hive ${counter}`,
+          body: "Queen excluder must be checked first.",
+          appliesTo,
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
       return result.knowledge;
     };
@@ -208,15 +211,18 @@ describe("Knowledge staleness index equivalence", () => {
 
     const late = record(rootA, ["src/hive/**", "src/**/queen.ts"]);
     const own = finalize(rootA, ["src/hive/own.ts"], {});
-    const owning = store.recordKnowledge({
-      projectRoot: rootA,
-      idempotencyKey: "eq-owning",
-      kind: "gotcha",
-      title: "Owning",
-      body: "Created from a Session.",
-      sessionId: own.session.id,
-      appliesTo: ["src/hive/**"],
-    });
+    const owning = store.recordKnowledge(
+      {
+        projectRoot: rootA,
+        idempotencyKey: "eq-owning",
+        kind: "gotcha",
+        title: "Owning",
+        body: "Created from a Session.",
+        sessionId: own.session.id,
+        appliesTo: ["src/hive/**"],
+      },
+      "agent",
+    );
     if (owning.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     const confirmed = early[0]!;
     finalize(rootA, ["src/hive/confirming.ts"], { appliedKnowledgeIds: [confirmed.id] });

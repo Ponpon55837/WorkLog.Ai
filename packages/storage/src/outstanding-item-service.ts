@@ -783,7 +783,7 @@ export class OutstandingItemService {
   public updateStatus(
     itemId: string,
     status: OutstandingItemStatus,
-    source: OutstandingItemEventSource = "web",
+    source: OutstandingItemEventSource,
   ): UpdateOutstandingItemStatusResult {
     const projectRow = this.db.prepare("SELECT project_id FROM outstanding_items WHERE id = ?").get(itemId) as
       { project_id: string } | undefined;

@@ -51,14 +51,17 @@ function finalized(m: Machine): string {
 }
 
 function recorded(m: Machine, sessionId: string, key: string): string {
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: key,
-    sessionId,
-    kind: "decision",
-    title: `Title ${key}`,
-    body: `Body ${key}.`,
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: key,
+      sessionId,
+      kind: "decision",
+      title: `Title ${key}`,
+      body: `Body ${key}.`,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }

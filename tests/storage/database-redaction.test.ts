@@ -150,14 +150,17 @@ describe("database redaction", () => {
       throw new Error("The test Session must be finalized.");
     }
     store.attachEvidence({ sessionId: finalized.session.id, kind: "test", reference: "fixture", summary: "safe" });
-    store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "redaction-legacy-knowledge",
-      kind: "procedure",
-      title: "測試知識",
-      body: "安全的初始內容。",
-      sessionId: finalized.session.id,
-    });
+    store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "redaction-legacy-knowledge",
+        kind: "procedure",
+        title: "測試知識",
+        body: "安全的初始內容。",
+        sessionId: finalized.session.id,
+      },
+      "agent",
+    );
 
     const seed = new DatabaseSync(databasePath);
     try {

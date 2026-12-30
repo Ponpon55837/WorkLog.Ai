@@ -29,7 +29,7 @@ function tick(): void {
 function send(store: WorkIntelligenceStore, sessionId: string, relatedSessionId: string, relation?: Relation) {
   tick();
   const input = linkSessionsInputSchema.parse({ sessionId, relatedSessionId, ...(relation ? { relation } : {}) });
-  const result = store.linkSessions(input);
+  const result = store.linkSessions(input, "agent");
   if (result.outcome !== "session_link_updated") throw new Error(`Expected a link, got ${result.outcome}.`);
   return result;
 }
@@ -89,7 +89,7 @@ describe("linking a pair without saying the relation", () => {
 
   it("makes a removed link related, whatever it was", () => {
     const { f, a, b, live } = pairWith("a continues b");
-    f.store.linkSessions({ sessionId: a, relatedSessionId: b, linked: false });
+    f.store.linkSessions({ sessionId: a, relatedSessionId: b, linked: false }, "agent");
 
     expect(send(f.store, a, b)).toMatchObject({ duplicate: false, relation: "related" });
     expect(live()).toEqual(["related"]);
@@ -106,7 +106,7 @@ describe("linking a pair without saying the relation", () => {
 
   it("removes the link whichever way it is asked, and then names none", () => {
     const { f, a, b, live } = pairWith("a continues b");
-    const removed = f.store.linkSessions({ sessionId: b, relatedSessionId: a, linked: false });
+    const removed = f.store.linkSessions({ sessionId: b, relatedSessionId: a, linked: false }, "agent");
     expect(removed).toMatchObject({ outcome: "session_link_updated", duplicate: false });
     expect(removed).not.toHaveProperty("relation");
     expect(live()).toEqual([]);

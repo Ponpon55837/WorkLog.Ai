@@ -102,14 +102,17 @@ function seeded(times: readonly string[]) {
     return result.session.id;
   });
   const knowledge = times.map((_, index) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `knowledge-${index}`,
-      kind: "gotcha",
-      title: `Rule ${index}`,
-      body: `Fictional rule body ${index}.`,
-      appliesTo: [`src/file-${index}.ts`],
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `knowledge-${index}`,
+        kind: "gotcha",
+        title: `Rule ${index}`,
+        body: `Fictional rule body ${index}.`,
+        appliesTo: [`src/file-${index}.ts`],
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     return result.knowledge.id;
   });
@@ -1443,15 +1446,18 @@ function indexedAt56(
     return result.session.id;
   }) as [string, string, string];
   const knowledge = ["one", "two"].map((key) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `knowledge-${key}`,
-      kind: "gotcha",
-      title: `Rule ${key}`,
-      body: `Fictional rule body ${key}.`,
-      appliesTo: ["src/shared.ts"],
-      references: ["src/shared.ts"],
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `knowledge-${key}`,
+        kind: "gotcha",
+        title: `Rule ${key}`,
+        body: `Fictional rule body ${key}.`,
+        appliesTo: ["src/shared.ts"],
+        references: ["src/shared.ts"],
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     return result.knowledge.id;
   }) as [string, string];

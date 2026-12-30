@@ -45,13 +45,16 @@ const submission =
 
 const WRITES: Partial<Record<ProjectDataTable, Write>> = {
   knowledge: (on, text) => {
-    const made = on.f.store.recordKnowledge({
-      projectRoot: on.root,
-      idempotencyKey: KEY,
-      kind: "gotcha",
-      title: `Rule ${text}`,
-      body: `Body ${text}.`,
-    });
+    const made = on.f.store.recordKnowledge(
+      {
+        projectRoot: on.root,
+        idempotencyKey: KEY,
+        kind: "gotcha",
+        title: `Rule ${text}`,
+        body: `Body ${text}.`,
+      },
+      "agent",
+    );
     expect(made.outcome).toBe("knowledge_recorded");
   },
   session_summary_updates: (on, text) => {
@@ -60,12 +63,15 @@ const WRITES: Partial<Record<ProjectDataTable, Write>> = {
   },
   session_work_summary_updates: (on, text) => {
     const workSummary = { outcomes: [text] };
-    const made = on.f.store.updateSessionWorkSummary({
-      sessionId: on.shared,
-      idempotencyKey: KEY,
-      mode: "patch",
-      workSummary,
-    });
+    const made = on.f.store.updateSessionWorkSummary(
+      {
+        sessionId: on.shared,
+        idempotencyKey: KEY,
+        mode: "patch",
+        workSummary,
+      },
+      "web",
+    );
     expect(made.outcome).toBe("work_summary_updated");
   },
   knowledge_page_versions: pageVersion,
@@ -138,13 +144,16 @@ describe("two rows under one key", () => {
     const { a, b } = twoRows("knowledge");
     bringIn(a, exportOf(b));
     const send = (text: string) =>
-      a.f.store.recordKnowledge({
-        projectRoot: a.root,
-        idempotencyKey: KEY,
-        kind: "gotcha",
-        title: `Rule ${text}`,
-        body: `Body ${text}.`,
-      });
+      a.f.store.recordKnowledge(
+        {
+          projectRoot: a.root,
+          idempotencyKey: KEY,
+          kind: "gotcha",
+          title: `Rule ${text}`,
+          body: `Body ${text}.`,
+        },
+        "agent",
+      );
     expect(send("one")).toMatchObject({ outcome: "knowledge_recorded", duplicate: true });
     expect(send("two")).toMatchObject({ outcome: "idempotency_conflict" });
   });

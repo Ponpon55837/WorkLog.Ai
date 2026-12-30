@@ -247,7 +247,7 @@ export class World {
           relation: "related" as const,
           linked: true,
         };
-        expectOutcome(store.linkSessions(input), "session_link_updated");
+        expectOutcome(store.linkSessions(input, "agent"), "session_link_updated");
         return;
       }
       case "evidence":
@@ -355,15 +355,18 @@ export class World {
       expectOutcome(store.updateSessionSummary({ ...key, summary: value, mode: "replace" }), "summary_updated");
     else if (field === "outcomes")
       expectOutcome(
-        store.updateSessionWorkSummary({
-          ...key,
-          mode: "replace",
-          workSummary: { outcomes: value, scope: [], decisions: [], verification: [], nextSteps: [] },
-        }),
+        store.updateSessionWorkSummary(
+          {
+            ...key,
+            mode: "replace",
+            workSummary: { outcomes: value, scope: [], decisions: [], verification: [], nextSteps: [] },
+          },
+          "web",
+        ),
         "work_summary_updated",
       );
     else if (field === "verification")
-      expectOutcome(store.updateSessionVerification(sessionId, { status: value }), "updated");
+      expectOutcome(store.updateSessionVerification(sessionId, { status: value }, "agent"), "updated");
     else if (field === "files")
       expectOutcome(
         store.updateSessionMetadata({ sessionId, changedFiles: value, changedFilesMode: "replace" }),

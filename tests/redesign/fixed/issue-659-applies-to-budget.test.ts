@@ -14,14 +14,17 @@ function seeded(): { f: Fixture; root: string; normal: string } {
   buildProjectionsIfAny(f.store);
   const { root } = f.project("m1");
   const record = (key: string, appliesTo: string[]) => {
-    const recorded = f.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Synthetic rule ${key}`,
-      body: "Synthetic.",
-      appliesTo,
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Synthetic rule ${key}`,
+        body: "Synthetic.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not record ${key}.`);
     return recorded.knowledge.id;
   };

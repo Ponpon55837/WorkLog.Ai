@@ -154,7 +154,7 @@ describe("a report written by work, as Markdown", () => {
     expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2", "Work 3"]);
     expect(markdown).toContain("當時：驗證失敗 → 之後「Follow up」：完成");
     expect(markdown).toContain("**報告之後才發生的**\n\n- Follow up（通過）");
-    created.store.updateSessionVerification(after, { status: "failed" });
+    created.store.updateSessionVerification(after, { status: "failed" }, "agent");
     const changed = presentationOf({ works: created.read(request, ids) });
     expect(reportPresentationMarkdown(summary, changed, "zh-TW", "count")).toContain("- Follow up（驗證失敗）");
   });
@@ -178,7 +178,7 @@ describe("a report written by work, as Markdown", () => {
     const a = created.add("A", 8, "passed"),
       b = created.add("B", 14, "passed", { continues: a });
     const request = created.ask();
-    created.store.updateSessionVerification(b, { status: "failed" });
+    created.store.updateSessionVerification(b, { status: "failed" }, "agent");
     const summary = summaryOf(created.blocks([a]), [a]);
     const presentation = presentationOf({ works: created.read(request, [[a]]) });
     expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain(
@@ -473,8 +473,8 @@ describe("what came after the report, counted once over all the works", () => {
     f.link(before, b);
     const request = f.ask();
     const added = chain(f, before, 22, 15, "F");
-    f.store.updateSessionVerification(before, { status: "failed" });
-    f.store.updateSessionVerification(added[0]!, { status: "failed" });
+    f.store.updateSessionVerification(before, { status: "failed" }, "agent");
+    f.store.updateSessionVerification(added[0]!, { status: "failed" }, "agent");
     f.store.setSessionVoid({ sessionId: added[1]!, voided: true, reason: "Fictional" });
     expect(laterListed(exportedOf(f, request, [[a], [b]]))).toBe(22);
   });

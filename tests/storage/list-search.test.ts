@@ -94,14 +94,17 @@ describe("Knowledge list search", () => {
   it("requires every word across title, body, tags and references", () => {
     const { store, root } = setup();
     const record = (key: string, title: string, tags: string[]) =>
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "pattern",
-        title,
-        body: "Smoke calms bees.",
-        tags,
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "pattern",
+          title,
+          body: "Smoke calms bees.",
+          tags,
+        },
+        "agent",
+      );
     record("k1", "Smoker technique", ["inspection"]);
     record("k2", "Smoker fuel", ["supplies"]);
     const found = store.searchKnowledge({ query: "smoker inspection" });
@@ -111,14 +114,17 @@ describe("Knowledge list search", () => {
   it("also finds a file path in appliesTo without changing word matches", () => {
     const { store, root } = setup();
     const record = (key: string, title: string, appliesTo: string[]) =>
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title,
-        body: "Wax melts near the frame.",
-        appliesTo,
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title,
+          body: "Wax melts near the frame.",
+          appliesTo,
+        },
+        "agent",
+      );
     record("k1", "Frame spacing", ["src/hive/frames.ts"]);
     record("k2", "Wax storage", []);
     const byPath = store.searchKnowledge({ query: "src/hive/frames.ts" });

@@ -13,12 +13,15 @@ const knowledgeFields = (index = 0) => ({
 });
 
 const record = (world: World) => {
-  const result = world.store.recordKnowledge({
-    projectRoot: world.root,
-    idempotencyKey: "seed-knowledge",
-    ...knowledgeFields(),
-    kind: "decision",
-  });
+  const result = world.store.recordKnowledge(
+    {
+      projectRoot: world.root,
+      idempotencyKey: "seed-knowledge",
+      ...knowledgeFields(),
+      kind: "decision",
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 };

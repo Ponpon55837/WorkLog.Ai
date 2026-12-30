@@ -175,13 +175,16 @@ test("keeps the design's gutter in the reading area at each width @cross-browser
     decisions: [{ text: `Fictional decision ${key}`, origin: "agent_autonomous" }],
   });
   withAgentStore((store) =>
-    store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `session-reader-knowledge-${key}-${process.pid}`,
-      kind: "pattern",
-      title: `Fictional habit ${key}`,
-      body: "Fictional habit about the reading area.",
-    }),
+    store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `session-reader-knowledge-${key}-${process.pid}`,
+        kind: "pattern",
+        title: `Fictional habit ${key}`,
+        body: "Fictional habit about the reading area.",
+      },
+      "agent",
+    ),
   );
   const panel = page.locator(".ui-side-panel");
   const reader = page.locator(".workbench__reader");

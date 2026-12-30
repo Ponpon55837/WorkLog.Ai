@@ -11,14 +11,17 @@ type Owner = ReturnType<Fixture["project"]>;
 
 /** Every kind of upkeep a read does: a stalled request, and Sessions the projections are behind. */
 function leaveUpkeep(f: Fixture, owner: Owner): void {
-  f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: "rule",
-    kind: "gotcha",
-    title: "Rule",
-    body: "Fictional rule.",
-    appliesTo: ["src/**"],
-  });
+  f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: "rule",
+      kind: "gotcha",
+      title: "Rule",
+      body: "Fictional rule.",
+      appliesTo: ["src/**"],
+    },
+    "agent",
+  );
   f.finalize(owner, "s", { completedAt: at(1), files: ["src/a.ts"] });
   const requested = f.store.requestKnowledgeCandidates(owner.root);
   if (requested.outcome !== "knowledge_candidate_request") throw new Error(requested.outcome);

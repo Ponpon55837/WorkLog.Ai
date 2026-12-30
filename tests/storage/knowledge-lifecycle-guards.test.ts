@@ -41,14 +41,17 @@ function setup() {
   };
   const record = (key: string, supersedesId?: string) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "pattern",
-      title: `Pear ${key}`,
-      body: "Thin the fruit in June.",
-      ...(supersedesId ? { supersedesId } : {}),
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "pattern",
+        title: `Pear ${key}`,
+        body: "Thin the fruit in June.",
+        ...(supersedesId ? { supersedesId } : {}),
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     return result.knowledge;
   };
@@ -100,7 +103,7 @@ describe("backfilled confirmation", () => {
     const { store, root, finalize, record, historyOf, tick } = setup();
     const knowledge = record("manual");
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, confirm: true }, "agent");
     const confirmedAt = historyOf(knowledge.id).knowledge.lastConfirmedAt;
     finalize("backfill", { appliedKnowledgeIds: [knowledge.id], completedAt: "2029-12-31T00:00:00.000Z" });
     expect(historyOf(knowledge.id).knowledge.lastConfirmedAt).toBe(confirmedAt);
@@ -190,7 +193,7 @@ describe("restoring replaced Knowledge", () => {
     expect(historyOf(older.id).knowledge.status).toBe("archived");
 
     tick();
-    const result = store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" });
+    const result = store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" }, "agent");
     expect(result).toEqual({
       outcome: "rejected",
       reason: "superseded_by_active",
@@ -203,7 +206,7 @@ describe("restoring replaced Knowledge", () => {
 
     tick();
     expect(
-      store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, title: "Pear older (kept)" }),
+      store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, title: "Pear older (kept)" }, "agent"),
     ).toMatchObject({ outcome: "knowledge_updated", knowledge: { status: "archived" } });
   });
 
@@ -212,16 +215,20 @@ describe("restoring replaced Knowledge", () => {
     const older = record("older");
     const newer = record("newer", older.id);
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: newer.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: newer.id, status: "archived" }, "agent");
     tick();
-    expect(store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" })).toMatchObject({
+    expect(
+      store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" }, "agent"),
+    ).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: { status: "active" },
     });
     expect(historyOf(older.id).history.items[0]).toMatchObject({ action: "restored" });
 
     tick();
-    expect(store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" })).toMatchObject({
+    expect(
+      store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" }, "agent"),
+    ).toMatchObject({
       outcome: "knowledge_updated",
     });
   });
@@ -230,9 +237,11 @@ describe("restoring replaced Knowledge", () => {
     const { store, root, record, tick } = setup();
     const standalone = record("standalone");
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: standalone.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: standalone.id, status: "archived" }, "agent");
     tick();
-    expect(store.updateKnowledge({ projectRoot: root, knowledgeId: standalone.id, status: "active" })).toMatchObject({
+    expect(
+      store.updateKnowledge({ projectRoot: root, knowledgeId: standalone.id, status: "active" }, "agent"),
+    ).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: { status: "active" },
     });
@@ -242,20 +251,25 @@ describe("restoring replaced Knowledge", () => {
     const { store, root, record, tick } = setup();
     const older = record("older");
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "archived" }, "agent");
     // A second connection's write after the caller looked: the check reads the database again under the lock.
     tick();
-    const successor = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "late-successor",
-      kind: "pattern",
-      title: "Pear successor",
-      body: "Replaces the archived rule.",
-      supersedesId: older.id,
-    });
+    const successor = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "late-successor",
+        kind: "pattern",
+        title: "Pear successor",
+        body: "Replaces the archived rule.",
+        supersedesId: older.id,
+      },
+      "agent",
+    );
     if (successor.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     tick();
-    expect(store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" })).toMatchObject({
+    expect(
+      store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" }, "agent"),
+    ).toMatchObject({
       outcome: "rejected",
       successorId: successor.knowledge.id,
     });

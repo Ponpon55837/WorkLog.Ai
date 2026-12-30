@@ -83,7 +83,10 @@ export function first(name = "A", over: Record<string, unknown> = {}): Pc {
   finalize(pc, { idempotencyKey: "other", title: "Other", diagrams: [], workSummary: undefined });
   const id = finalize(pc, over);
   pc.store.attachEvidence({ sessionId: id, kind: "test", reference: "run", summary: "Passed." });
-  pc.store.recordKnowledge({ projectRoot: pc.root, idempotencyKey: "k", kind: "gotcha", title: "K 0", body: "Dry." });
+  pc.store.recordKnowledge(
+    { projectRoot: pc.root, idempotencyKey: "k", kind: "gotcha", title: "K 0", body: "Dry." },
+    "agent",
+  );
   pc.store.requestKnowledgePageUpdate({ projectRoot: pc.root, slug: "valves", title: "Page 0", question: "How?" });
   return pc;
 }

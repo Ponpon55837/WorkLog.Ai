@@ -408,13 +408,16 @@ describe("Knowledge", () => {
 
   it("the codes name the sentences the REST API reads, in the same order", async () => {
     const world = await opened();
-    const rule = world.store.recordKnowledge({
-      projectRoot: world.root,
-      idempotencyKey: "rule",
-      kind: "pattern",
-      title: "Rule",
-      body: "Synthetic.",
-    });
+    const rule = world.store.recordKnowledge(
+      {
+        projectRoot: world.root,
+        idempotencyKey: "rule",
+        kind: "pattern",
+        title: "Rule",
+        body: "Synthetic.",
+      },
+      "agent",
+    );
     if (rule.outcome !== "knowledge_recorded") throw new Error(rule.outcome);
     const { id } = rule.knowledge;
     world.store.setKnowledgeConvention({ knowledgeId: id, projectRoot: world.root, confirmed: true });
@@ -426,11 +429,14 @@ describe("Knowledge", () => {
     const args = knowledgeArgs(world, "next", { supersedesId: id, appliesTo: ["src/**"], review });
     const receipt = await call(world, "work_record_knowledge", args);
     expect(receipt.warnings).toEqual(["convention_withdrawn", "applies_to_broad"]);
-    const direct = world.store.updateKnowledge({
-      projectRoot: world.root,
-      knowledgeId: receipt.knowledge.id,
-      appliesTo: ["src/**", "src/a.ts"],
-    });
+    const direct = world.store.updateKnowledge(
+      {
+        projectRoot: world.root,
+        knowledgeId: receipt.knowledge.id,
+        appliesTo: ["src/**", "src/a.ts"],
+      },
+      "agent",
+    );
     expect(direct).toMatchObject({
       warnings: [expect.stringContaining("Narrow it")],
       warningCodes: ["applies_to_broad"],

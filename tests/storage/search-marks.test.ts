@@ -34,13 +34,16 @@ describe("words with a long vowel mark or combining marks", () => {
     const project = store.addProject("Synthetic Marks", root);
     store.updateProject(project.id, { status: "tracked" });
     for (const [index, [word]] of WORDS.entries()) {
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `marks-${index}`,
-        kind: "gotcha",
-        title: `Fictional ${word} note`,
-        body: "Synthetic body.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `marks-${index}`,
+          kind: "gotcha",
+          title: `Fictional ${word} note`,
+          body: "Synthetic body.",
+        },
+        "agent",
+      );
     }
     for (const [word] of WORDS) {
       const found = store.searchKnowledgeForAgent({ projectRoot: root, q: word });
@@ -57,13 +60,16 @@ describe("words with a long vowel mark or combining marks", () => {
       () => store.close(),
     );
     store.updateProject(store.addProject("Synthetic Marks", root).id, { status: "tracked" });
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "one-pair",
-      kind: "gotcha",
-      title: "サーカス",
-      body: "Synthetic body.",
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "one-pair",
+        kind: "gotcha",
+        title: "サーカス",
+        body: "Synthetic body.",
+      },
+      "agent",
+    );
 
     const found = store.recall({ projectRoot: root, q: "サーバー" });
     if (found.outcome !== "recall") throw new Error(found.outcome);

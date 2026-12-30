@@ -9,14 +9,17 @@ describe("#659 V2", () => {
   it("#659 V2: a 999-character credential-like appliesTo a write stores exports and imports again", () => {
     const f = fixture();
     const { root, id } = f.project("v2");
-    const recorded = f.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "v2",
-      kind: "gotcha",
-      title: "Synthetic rule",
-      body: "Synthetic.",
-      appliesTo: ['cookie:="'.repeat(111)],
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "v2",
+        kind: "gotcha",
+        title: "Synthetic rule",
+        body: "Synthetic.",
+        appliesTo: ['cookie:="'.repeat(111)],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") return;
     const bundle = f.store.exportProjectData({ projectIds: [id] });
     const destination = fixture();

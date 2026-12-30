@@ -34,13 +34,16 @@ async function inDoubt(bodies: string[]) {
   );
   store.updateProject(store.addProject("Orchard", root).id, { status: "tracked" });
   const ids = bodies.map((body, index) => {
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `knowledge-${index}`,
-      kind: "gotcha",
-      title: `Orchard rule ${index}`,
-      body,
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `knowledge-${index}`,
+        kind: "gotcha",
+        title: `Orchard rule ${index}`,
+        body,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
     return recorded.knowledge.id;
   });

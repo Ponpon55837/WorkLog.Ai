@@ -86,14 +86,17 @@ function world() {
     changedFilesMode: "merge",
     changedFileChanges: [{ path: "src/d.ts", previousPath: "src/a.ts", status: "renamed" }],
   });
-  const recorded = store.recordKnowledge({
-    projectRoot: one.root,
-    idempotencyKey: `k${(serial += 1)}`,
-    kind: "decision",
-    title: "heron decision",
-    body: "heron body.",
-    sessionId: session,
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: one.root,
+      idempotencyKey: `k${(serial += 1)}`,
+      kind: "decision",
+      title: "heron decision",
+      body: "heron body.",
+      sessionId: session,
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   store.requestKnowledgePageUpdate({ projectRoot: one.root, slug: "heron-topic", title: "Heron", question: "How?" });
   const read = store.getKnowledgePageContext({ projectRoot: one.root, slug: "heron-topic" });

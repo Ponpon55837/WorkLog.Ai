@@ -243,14 +243,17 @@ function check(c: Computer): void {
 function record(c: Computer, replaces?: string): void {
   sequence += 1;
   const result = changing(c, () =>
-    c.store.recordKnowledge({
-      projectRoot: c.root,
-      idempotencyKey: `rule-${sequence}`,
-      kind: "decision",
-      title: `Rule ${sequence}`,
-      body: `Rule ${sequence}: prune in winter`,
-      ...(replaces ? { supersedesId: replaces } : {}),
-    }),
+    c.store.recordKnowledge(
+      {
+        projectRoot: c.root,
+        idempotencyKey: `rule-${sequence}`,
+        kind: "decision",
+        title: `Rule ${sequence}`,
+        body: `Rule ${sequence}: prune in winter`,
+        ...(replaces ? { supersedesId: replaces } : {}),
+      },
+      "agent",
+    ),
   );
   expect(result.outcome).toBe("knowledge_recorded");
 }
@@ -343,7 +346,7 @@ function answer(from: Computer, to: Computer, left: ReadonlySet<string>): void {
       const other = there.get(id);
       if (!left.has(id) || !other || other.own === item.own || other.own !== (status === "active")) continue;
       // A restore that is refused has an active replacement, which keeps the group all the same.
-      changing(to, () => to.store.updateKnowledge({ projectRoot: to.root, knowledgeId: id, status }));
+      changing(to, () => to.store.updateKnowledge({ projectRoot: to.root, knowledgeId: id, status }, "agent"));
     }
   }
 }
@@ -381,7 +384,9 @@ function step(all: readonly Computer[], pick: (below: number) => number, path: I
   if (act < 4) record(c, item.id);
   else if (act < 7) {
     const status = item.active ? "archived" : "active";
-    const result = changing(c, () => c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: item.id, status }));
+    const result = changing(c, () =>
+      c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: item.id, status }, "agent"),
+    );
     const replaced = family(itemsOf(c), item.id)
       .slice(1)
       .some(({ active }) => active);

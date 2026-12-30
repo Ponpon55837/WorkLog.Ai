@@ -178,15 +178,18 @@ test.describe("Knowledge reading", () => {
   test("keeps tags and applies-to paths inside the row until it is expanded", async ({ page }) => {
     const title = `Fictional mooring habit ${harbor.id.slice(0, 6)}`;
     withAgentStore((store) => {
-      const recorded = store.recordKnowledge({
-        projectRoot: harbor.root,
-        idempotencyKey: `knowledge-reading-item-${harbor.id}`,
-        kind: "pattern",
-        title,
-        body: "Coil the spare rope on the port side before leaving the pier and lock the hatch.",
-        tags: ["mooring"],
-        appliesTo: ["docks/pier-*.md"],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: harbor.root,
+          idempotencyKey: `knowledge-reading-item-${harbor.id}`,
+          kind: "pattern",
+          title,
+          body: "Coil the spare rope on the port side before leaving the pier and lock the hatch.",
+          tags: ["mooring"],
+          appliesTo: ["docks/pier-*.md"],
+        },
+        "agent",
+      );
       expect(recorded.outcome).toBe("knowledge_recorded");
     });
 
@@ -398,15 +401,18 @@ test("lists the reports behind the trust line once they arrive @cross-browser", 
   const fixture = await seedProject(request, "early press");
   const title = `Fictional early press ${fixture.id}`;
   withAgentStore((store) => {
-    const recorded = store.recordKnowledge({
-      projectRoot: fixture.root,
-      idempotencyKey: `early-press-${fixture.id}`,
-      kind: "pattern",
-      title,
-      body: "Fictional knowledge with one manual confirmation.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: fixture.root,
+        idempotencyKey: `early-press-${fixture.id}`,
+        kind: "pattern",
+        title,
+        body: "Fictional knowledge with one manual confirmation.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the fixture Knowledge.");
-    store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: recorded.knowledge.id, confirm: true });
+    store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: recorded.knowledge.id, confirm: true }, "agent");
   });
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));

@@ -24,12 +24,15 @@ describe("#662 link", () => {
     const earlier = a.finalize(shared, "link-earlier", { completedAt: at(1), files: ["src/a.ts"] });
     const later = a.finalize(shared, "link-later", { completedAt: at(2), files: ["src/b.ts"] });
     tick();
-    const linked = a.store.linkSessions({
-      sessionId: later,
-      relatedSessionId: earlier,
-      relation: "continues",
-      linked: true,
-    });
+    const linked = a.store.linkSessions(
+      {
+        sessionId: later,
+        relatedSessionId: earlier,
+        relation: "continues",
+        linked: true,
+      },
+      "agent",
+    );
     expect(linked).toMatchObject({ outcome: "session_link_updated" });
     expect(linkItems((linked as { links?: unknown }).links)).toMatchObject([{ sessionId: earlier }]);
 
@@ -42,7 +45,10 @@ describe("#662 link", () => {
     b.store.updateProject(shared.id, { status: "tracked" });
 
     tick();
-    a.store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation: "continues", linked: false });
+    a.store.linkSessions(
+      { sessionId: later, relatedSessionId: earlier, relation: "continues", linked: false },
+      "agent",
+    );
 
     tick();
     a.store.importProjectData({

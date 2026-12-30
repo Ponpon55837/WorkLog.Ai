@@ -113,7 +113,7 @@ describe("outstanding items' walk (keyset, pages cut by the answer budget)", () 
     walk(f.store, { projectId: owner.id, budget: ANSWER }, (page) => {
       for (const item of page.items) {
         seen.push(item.id);
-        f.store.updateOutstandingItemStatus(item.id, "completed");
+        f.store.updateOutstandingItemStatus(item.id, "completed", "web");
       }
     });
     expect(seen).toHaveLength(121);
@@ -151,14 +151,14 @@ describe("outstanding items' walk (keyset, pages cut by the answer budget)", () 
               f.db.prepare("DELETE FROM outstanding_items WHERE id = ?").run(pick);
             } else if (action === 2 && pick) {
               touched.add(pick);
-              f.store.updateOutstandingItemStatus(pick, "completed");
+              f.store.updateOutstandingItemStatus(pick, "completed", "web");
             } else if (action === 3) {
               const closed = f.db
                 .prepare("SELECT id FROM outstanding_items WHERE project_id = ? AND status <> 'pending' LIMIT 1")
                 .get(owner.id) as { id: string } | undefined;
               if (closed) {
                 touched.add(closed.id);
-                f.store.updateOutstandingItemStatus(closed.id, "pending");
+                f.store.updateOutstandingItemStatus(closed.id, "pending", "web");
               }
             } else {
               // A Session finalized again moves its completion time; a walk key must not depend on it.

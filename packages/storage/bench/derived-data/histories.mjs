@@ -264,7 +264,7 @@ const STEPS = [
         references: some(3, () => pick(FILES)),
         ...(next(2) ? { appliesTo: [pick(["src/a.ts", "src", "a.ts", "lib/new.ts"])] } : {}),
       };
-      history.write("record Knowledge", ({ store }) => store.recordKnowledge(input));
+      history.write("record Knowledge", ({ store }) => store.recordKnowledge(input, "agent"));
     },
   ],
   [
@@ -285,7 +285,7 @@ const STEPS = [
               "SELECT root_path AS root FROM projects WHERE id = (SELECT project_id FROM knowledge WHERE id = ?)",
             )
             .get(knowledgeId);
-          return store.updateKnowledge({ projectRoot: root, ...input });
+          return store.updateKnowledge({ projectRoot: root, ...input }, "agent");
         });
       }),
   ],

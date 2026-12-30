@@ -178,7 +178,7 @@ describe("a voided neighbour across the five readers of links", () => {
     const beyond = f.finalize(f.project("annex"), "cabinet", { completedAt: minute(3 * 1_440), files: [] });
     const hub = done("quartz-relay-alignment", 4);
     const link = (from: string, to: string) =>
-      f.store.linkSessions({ sessionId: from, relatedSessionId: to, relation: "continues", linked: true });
+      f.store.linkSessions({ sessionId: from, relatedSessionId: to, relation: "continues", linked: true }, "agent");
     link(hub, voided);
     link(hub, live);
     link(beyond, voided);

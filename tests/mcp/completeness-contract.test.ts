@@ -84,15 +84,18 @@ describe("MCP completeness contract", () => {
       verification: { status: "passed" },
     });
     if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "rule",
-      kind: "gotcha",
-      title: "Synthetic heater rule",
-      body: "Fictional body.",
-      references: ["src/heater.ts"],
-      appliesTo: ["src/heater.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "rule",
+        kind: "gotcha",
+        title: "Synthetic heater rule",
+        body: "Fictional body.",
+        references: ["src/heater.ts"],
+        appliesTo: ["src/heater.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const sessionId = saved.session.id;
     const knowledgeId = recorded.knowledge.id;
@@ -213,14 +216,17 @@ describe("MCP completeness contract", () => {
     const { client, store, root } = await connect();
     const db = (store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db;
     const record = (key: string) => {
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: `Synthetic ${key} rule`,
-        body: "Fictional body.",
-        appliesTo: ["docs/legacy/**"],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: `Synthetic ${key} rule`,
+          body: "Fictional body.",
+          appliesTo: ["docs/legacy/**"],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return recorded.knowledge.id;
     };
@@ -340,13 +346,16 @@ describe("MCP completeness contract", () => {
       JSON.stringify([path("session")]),
       saved.session.id,
     );
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "long-reference",
-      kind: "gotcha",
-      title: "Synthetic rule",
-      body: "Fictional body.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "long-reference",
+        kind: "gotcha",
+        title: "Synthetic rule",
+        body: "Fictional body.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     db.prepare("UPDATE knowledge SET references_json = ? WHERE id = ?").run(
       JSON.stringify([path("knowledge")]),

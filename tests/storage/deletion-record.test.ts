@@ -63,14 +63,17 @@ function session(on: Machine, root: string, key: string): string {
 }
 
 function knowledge(on: Machine, root: string, sessionId: string): string {
-  const result = on.store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: `knowledge-${sessionId}`,
-    kind: "gotcha",
-    title: "Smoke the hive first",
-    body: "Smoke calms the bees before inspection.",
-    sessionId,
-  });
+  const result = on.store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: `knowledge-${sessionId}`,
+      kind: "gotcha",
+      title: "Smoke the hive first",
+      body: "Smoke calms the bees before inspection.",
+      sessionId,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
   return result.knowledge.id;
 }
@@ -284,14 +287,17 @@ describe("deletion record", () => {
     const hive = project(a, "hive");
     const oldId = knowledge(a, hive.root, session(a, hive.root, "one"));
     take(b, all(a));
-    const next = a.store.recordKnowledge({
-      projectRoot: hive.root,
-      idempotencyKey: "next",
-      kind: "gotcha",
-      title: "Smoke the hive twice",
-      body: "Smoke again before closing it.",
-      supersedesId: oldId,
-    });
+    const next = a.store.recordKnowledge(
+      {
+        projectRoot: hive.root,
+        idempotencyKey: "next",
+        kind: "gotcha",
+        title: "Smoke the hive twice",
+        body: "Smoke again before closing it.",
+        supersedesId: oldId,
+      },
+      "agent",
+    );
     if (next.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     const nextId = next.knowledge.id;
     const without = all(a);

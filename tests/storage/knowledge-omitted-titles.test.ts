@@ -15,13 +15,16 @@ function contextWith(active: number, archivedTitles: string[]) {
   const f = fixture();
   const owner = f.project("greenhouse");
   const record = (key: string, title: string, body: string) => {
-    const result = f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title,
-      body,
-    });
+    const result = f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title,
+        body,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(`Not recorded: ${result.outcome}`);
     return result.knowledge.id;
   };
@@ -32,7 +35,7 @@ function contextWith(active: number, archivedTitles: string[]) {
   }
   archivedTitles.forEach((title, index) => {
     const id = record(`archived-${index}`, title, `Retired rule ${index}.`);
-    f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId: id, status: "archived" });
+    f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId: id, status: "archived" }, "agent");
   });
   f.db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ? WHERE id = ?").run(at(0), at(0), oldest);
   const sessionId = f.finalize(owner, "source", { completedAt: at(10), files: ["src/pump.ts"] });

@@ -193,9 +193,12 @@ function filled(): Machine & { sessionId: string } {
     return result.session.id;
   };
   const [sessionId, other] = [finalize("one"), finalize("two")];
-  m.store.recordKnowledge({ projectRoot: m.root, idempotencyKey: "k", kind: "gotcha", title: "Valve", body: "Dry." });
+  m.store.recordKnowledge(
+    { projectRoot: m.root, idempotencyKey: "k", kind: "gotcha", title: "Valve", body: "Dry." },
+    "agent",
+  );
   m.store.attachEvidence({ sessionId, kind: "test", reference: "run one", summary: "Passed." });
-  m.store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
+  m.store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true }, "agent");
   for (const table of ["evidence", "session_links", "knowledge", "session_decisions", "outstanding_items"])
     expect(m.db.prepare(`SELECT count(*) AS n FROM ${table}`).get(), table).not.toEqual({ n: 0 });
   return { ...m, sessionId };
@@ -214,9 +217,9 @@ it("counts a link turned around, which changes nothing but its two ends", () => 
   const { store, db, sessionId } = filled();
   const link = () => db.prepare("SELECT id, session_id, vv FROM session_links").get() as Record<string, string>;
   const { id: other } = db.prepare("SELECT id FROM sessions WHERE id <> ?").get(sessionId) as { id: string };
-  store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked: true });
+  store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked: true }, "agent");
   const before = link();
-  store.linkSessions({ sessionId: other, relatedSessionId: sessionId, relation: "continues", linked: true });
+  store.linkSessions({ sessionId: other, relatedSessionId: sessionId, relation: "continues", linked: true }, "agent");
   const after = link();
   expect([after.id, after.session_id === before.session_id]).toEqual([before.id, false]);
   expect(JSON.parse(after.vv!)).toEqual({ [authorOf(db)]: JSON.parse(before.vv!)[authorOf(db)] + 1 });
@@ -288,7 +291,7 @@ describe.each(IMPORT_PATHS)("the counts through a file (%s)", (path) => {
       ({ id }) => id,
     );
     for (const m of [a, b])
-      m.store.linkSessions({ sessionId: one!, relatedSessionId: other!, relation: "related", linked: true });
+      m.store.linkSessions({ sessionId: one!, relatedSessionId: other!, relation: "related", linked: true }, "agent");
     const link = (m: Machine) =>
       m.db.prepare("SELECT id, vv FROM session_links").all() as Array<{ id: string; vv: string }>;
     expect(link(a)[0]!.id).not.toBe(link(b)[0]!.id);

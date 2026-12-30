@@ -71,15 +71,18 @@ describe("what a Knowledge waits for", () => {
         return (saved as { session: { id: string } }).session.id;
       },
       rule(appliesTo: string[], sessionId?: string): string {
-        const saved = o.store.recordKnowledge({
-          projectRoot: w.root,
-          idempotencyKey: `r${(n += 1)}`,
-          kind: "gotcha",
-          title: `R${n}`,
-          body: "R.",
-          appliesTo,
-          ...(sessionId ? { sessionId } : {}),
-        });
+        const saved = o.store.recordKnowledge(
+          {
+            projectRoot: w.root,
+            idempotencyKey: `r${(n += 1)}`,
+            kind: "gotcha",
+            title: `R${n}`,
+            body: "R.",
+            appliesTo,
+            ...(sessionId ? { sessionId } : {}),
+          },
+          "agent",
+        );
         return (saved as { knowledge: { id: string } }).knowledge.id;
       },
       metadata: (sessionId: string, fields: Record<string, unknown>) =>
@@ -246,9 +249,9 @@ describe("what a Knowledge waits for", () => {
     expect(w.reason(rule)).toBe(2);
     w.voided(against, false);
     expect(w.reason(rule)).toBe(1);
-    w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, status: "archived" });
+    w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, status: "archived" }, "agent");
     expect(w.reason(rule)).toBeNull();
-    w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, status: "active" });
+    w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, status: "active" }, "agent");
     expect(w.reason(rule)).toBe(1);
   });
 

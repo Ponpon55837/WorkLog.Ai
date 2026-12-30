@@ -34,18 +34,24 @@ function setup() {
 }
 
 function record(store: WorkIntelligenceStore, root: string, key: string, fixture: KnowledgeFixture): string {
-  const result = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: key,
-    kind: fixture.kind ?? "gotcha",
-    title: fixture.title,
-    body: fixture.body ?? "A fictional orchard note.",
-    tags: fixture.tags ?? [],
-    appliesTo: fixture.appliesTo ?? [],
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: key,
+      kind: fixture.kind ?? "gotcha",
+      title: fixture.title,
+      body: fixture.body ?? "A fictional orchard note.",
+      tags: fixture.tags ?? [],
+      appliesTo: fixture.appliesTo ?? [],
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Expected ${key} to record; got ${result.outcome}.`);
   if (fixture.archived) {
-    const archived = store.updateKnowledge({ projectRoot: root, knowledgeId: result.knowledge.id, status: "archived" });
+    const archived = store.updateKnowledge(
+      { projectRoot: root, knowledgeId: result.knowledge.id, status: "archived" },
+      "agent",
+    );
     if (archived.outcome !== "knowledge_updated")
       throw new Error(`Expected ${key} to archive; got ${archived.outcome}.`);
   }

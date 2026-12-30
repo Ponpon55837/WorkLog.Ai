@@ -32,14 +32,17 @@ const pointsAt = (pc: Pc) =>
   ["n1", "n2"].find((key) => knowledge(pc, key).id === decision(pc).knowledge_id) ?? "nothing";
 function withTargets(pc: Pc): void {
   for (const idempotencyKey of ["n1", "n2"])
-    pc.store.recordKnowledge({
-      projectRoot: pc.root,
-      idempotencyKey,
-      kind: "gotcha",
-      title: idempotencyKey,
-      body: "Synthetic.",
-      sessionId: String(decision(pc).session_id),
-    });
+    pc.store.recordKnowledge(
+      {
+        projectRoot: pc.root,
+        idempotencyKey,
+        kind: "gotcha",
+        title: idempotencyKey,
+        body: "Synthetic.",
+        sessionId: String(decision(pc).session_id),
+      },
+      "agent",
+    );
 }
 
 describe("what a computer of 1.7 changed after another one took its earlier text", () => {
@@ -107,18 +110,21 @@ describe("the histories of which nothing is lost", () => {
     const old = String(knowledge(b, "k").id);
     const setStatus = (status: "archived" | "active") => {
       later();
-      b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: old, status });
+      b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: old, status }, "agent");
       later();
     };
     setStatus("archived");
-    a.store.recordKnowledge({
-      projectRoot: a.root,
-      idempotencyKey: "next",
-      kind: "gotcha",
-      title: "Next",
-      body: "Synthetic.",
-      supersedesId: old,
-    });
+    a.store.recordKnowledge(
+      {
+        projectRoot: a.root,
+        idempotencyKey: "next",
+        kind: "gotcha",
+        title: "Next",
+        body: "Synthetic.",
+        supersedesId: old,
+      },
+      "agent",
+    );
     expect(listed(bring(c, fileOf(b)))).toEqual([]);
     expect(listed(bring(c, oldFile(a), "merge"))).toEqual([]);
     setStatus("active");
@@ -131,12 +137,15 @@ describe("the histories of which nothing is lost", () => {
     const [a, , c] = alike("ABC", withTargets) as Three;
     const before = oldFile(a);
     const save = (decisions: unknown[], idempotencyKey: string) =>
-      c.store.updateSessionWorkSummary({
-        sessionId: String(decision(c).session_id),
-        idempotencyKey,
-        mode: "replace",
-        workSummary: { outcomes: ["O"], scope: ["src"], decisions, verification: ["V"], nextSteps: [] },
-      } as never);
+      c.store.updateSessionWorkSummary(
+        {
+          sessionId: String(decision(c).session_id),
+          idempotencyKey,
+          mode: "replace",
+          workSummary: { outcomes: ["O"], scope: ["src"], decisions, verification: ["V"], nextSteps: [] },
+        } as never,
+        "web",
+      );
     expect(point(c, "n2")).toBe("session_decision_reviewed");
     save([{ text: "Keep it dry.", origin: "user_requested" }], "one");
     save([], "two");

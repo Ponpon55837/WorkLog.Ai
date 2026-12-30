@@ -39,14 +39,17 @@ function setup() {
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
   const record = (key: string, title: string, body: string, appliesTo: string[]) => {
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "pattern",
-      title,
-      body,
-      appliesTo,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "pattern",
+        title,
+        body,
+        appliesTo,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge;
   };
@@ -321,7 +324,7 @@ describe("work_get_context inferred-path budget yield", () => {
       burnerTitle: "Burner rule",
       matchedRecentTitle: "Valve seat rule",
     });
-    store.updateKnowledge({ projectRoot: root, knowledgeId: scoped.id, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: scoped.id, status: "archived" }, "agent");
     const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
     const on = contextOf(store, root, { task: TASK });
 

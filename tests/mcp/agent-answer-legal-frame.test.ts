@@ -106,13 +106,16 @@ async function firstPages(filler: string, nextSteps: number) {
       completedAt: hours(index),
     });
     expect(saved.outcome).toBe("finalized");
-    const recorded = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `knowledge-${index}`,
-      kind: "decision",
-      title: "Synthetic",
-      body: words.join(" "),
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `knowledge-${index}`,
+        kind: "decision",
+        title: "Synthetic",
+        body: words.join(" "),
+      },
+      "agent",
+    );
     expect(recorded.outcome).toBe("knowledge_recorded");
   }
   store.requestOutstandingCleanup({ projectRoot });
@@ -213,15 +216,18 @@ describe("relaxedMatches at the write limits", () => {
     const folders = times(3, (index) => `s${index}/a`);
     const paths = folders.map((folder) => `${folder}/${"x".repeat(1_000 - folder.length - 1)}`);
     for (const index of times(3, (value) => value)) {
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `knowledge-${index}`,
-        kind: "decision",
-        title: `${index}${"x".repeat(299)}`,
-        body: `alpha ${"x".repeat(2_000)}`,
-        appliesTo: paths,
-        references: paths,
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `knowledge-${index}`,
+          kind: "decision",
+          title: `${index}${"x".repeat(299)}`,
+          body: `alpha ${"x".repeat(2_000)}`,
+          appliesTo: paths,
+          references: paths,
+        },
+        "agent",
+      );
       expect(recorded.outcome).toBe("knowledge_recorded");
     }
     // As long as a query may be, and more words than a list search reads.
@@ -266,13 +272,16 @@ describe("relaxedMatches at the write limits", () => {
 it("counts the titles of a review's first page beside its frame, so neither is cut for the other", async () => {
   const { store, projectRoot, read } = await widestWorld("x");
   for (const index of times(120, (value) => value)) {
-    const recorded = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `title-${index}`,
-      kind: "decision",
-      title: `${index} ${"t".repeat(290)}`,
-      body: "Synthetic.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `title-${index}`,
+        kind: "decision",
+        title: `${index} ${"t".repeat(290)}`,
+        body: "Synthetic.",
+      },
+      "agent",
+    );
     expect(recorded.outcome).toBe("knowledge_recorded");
   }
   for (const session of times(5, (value) => value)) {

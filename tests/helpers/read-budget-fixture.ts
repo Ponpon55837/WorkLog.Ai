@@ -339,14 +339,17 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
     newestSessionId = result.session.id;
   }
   for (let index = 0; index < Math.max(1, Math.floor(history / 3)); index += 1) {
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `budget-knowledge-${index}`,
-      kind: "gotcha",
-      title: `Hive knowledge ${index}`,
-      body: "Synthetic hive knowledge body.",
-      appliesTo: [`src/hive-${index % 20}.ts`],
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `budget-knowledge-${index}`,
+        kind: "gotcha",
+        title: `Hive knowledge ${index}`,
+        body: "Synthetic hive knowledge body.",
+        appliesTo: [`src/hive-${index % 20}.ts`],
+      },
+      "agent",
+    );
     store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
   }
   // One report citing the newest Session, with one saved presentation revision per Session of history.
@@ -384,13 +387,16 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
       revision,
       new Date(Date.UTC(2026, 2, 1, 0, 0, revision)).toISOString(),
     );
-  const historyKnowledge = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: "budget-history-knowledge",
-    kind: "gotcha",
-    title: "Hive history knowledge",
-    body: "Synthetic hive history body.",
-  });
+  const historyKnowledge = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: "budget-history-knowledge",
+      kind: "gotcha",
+      title: "Hive history knowledge",
+      body: "Synthetic hive history body.",
+    },
+    "agent",
+  );
   if (historyKnowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
   const historyKnowledgeId = historyKnowledge.knowledge.id;
   const addAudit = store.databaseHandle.prepare(
@@ -450,13 +456,16 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   // Knowledge in proportion to the history, each with one applied Agent confirmation in its own completed request. It
   // has no appliesTo, so its trust read does not scan later Sessions (that window is measured on its own).
   for (let index = 0; index < Math.max(21, Math.floor(history / 3)); index += 1) {
-    const reviewed = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `budget-reviewed-knowledge-${index}`,
-      kind: "gotcha",
-      title: `Hive reviewed knowledge ${index}`,
-      body: "Synthetic hive knowledge the Agent confirmed.",
-    });
+    const reviewed = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `budget-reviewed-knowledge-${index}`,
+        kind: "gotcha",
+        title: `Hive reviewed knowledge ${index}`,
+        body: "Synthetic hive knowledge the Agent confirmed.",
+      },
+      "agent",
+    );
     if (reviewed.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
   }
   // Older than the rest, so the Knowledge list's newest page still holds the Knowledge with appliesTo.
@@ -504,13 +513,16 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
         verification: { status: "passed", summary: "synthetic" },
       });
       if (result.outcome !== "finalized") throw new Error("Expected finalize");
-      const reviewed = store.recordKnowledge({
-        projectRoot: siblingRoot,
-        idempotencyKey: `budget-sibling-${sibling}-knowledge-${index}`,
-        kind: "gotcha",
-        title: `Sibling ${sibling} reviewed knowledge ${index}`,
-        body: "Synthetic sibling knowledge the Agent confirmed.",
-      });
+      const reviewed = store.recordKnowledge(
+        {
+          projectRoot: siblingRoot,
+          idempotencyKey: `budget-sibling-${sibling}-knowledge-${index}`,
+          kind: "gotcha",
+          title: `Sibling ${sibling} reviewed knowledge ${index}`,
+          body: "Synthetic sibling knowledge the Agent confirmed.",
+        },
+        "agent",
+      );
       if (reviewed.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
       const key = `budget-sibling-${sibling}-review-${index}`;
       const at = new Date(Date.UTC(2026, 3, 1, 0, 0, Math.max(0, reviewedCount - 1 - index)) + sibling).toISOString();

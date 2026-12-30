@@ -89,14 +89,17 @@ export const start = (on: Computer, text: string) => finalizedId(finalizeUnderKe
 export function record(on: Computer, text: string): string {
   const id = finalizedId(finalizeUnderKey(on, text));
   on.f.store.attachEvidence({ sessionId: id, kind: "test", reference: "suite", summary: `Evidence ${text}` });
-  const knowledge = on.f.store.recordKnowledge({
-    projectRoot: on.root,
-    idempotencyKey: `rule-${id}`,
-    kind: "gotcha",
-    title: `Rule ${text}`,
-    body: `Body ${text}.`,
-    sessionId: id,
-  });
+  const knowledge = on.f.store.recordKnowledge(
+    {
+      projectRoot: on.root,
+      idempotencyKey: `rule-${id}`,
+      kind: "gotcha",
+      title: `Rule ${text}`,
+      body: `Body ${text}.`,
+      sessionId: id,
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error(knowledge.outcome);
   return id;
 }

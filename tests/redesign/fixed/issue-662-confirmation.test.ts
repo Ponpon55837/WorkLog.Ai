@@ -23,14 +23,17 @@ describe("#662 confirmation", () => {
     mkdirSync(rootOnB);
 
     tick();
-    const recorded = a.store.recordKnowledge({
-      projectRoot: shared.root,
-      idempotencyKey: "rule",
-      kind: "gotcha",
-      title: "Shared rule",
-      body: "Shared rule body.",
-      appliesTo: ["src/rule/**"],
-    });
+    const recorded = a.store.recordKnowledge(
+      {
+        projectRoot: shared.root,
+        idempotencyKey: "rule",
+        kind: "gotcha",
+        title: "Shared rule",
+        body: "Shared rule body.",
+        appliesTo: ["src/rule/**"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not record Knowledge.");
     const knowledgeId = recorded.knowledge.id;
     tick();

@@ -195,33 +195,39 @@ function randomWorld(seed: number) {
   for (let index = Math.floor(random() * count * 1.5); index > 0; index -= 1) {
     const [a, b] = [pick(sessions), pick(sessions)];
     if (a.id === b.id) continue;
-    f.store.linkSessions({ sessionId: a.id, relatedSessionId: b.id, relation: "related", linked: true });
+    f.store.linkSessions({ sessionId: a.id, relatedSessionId: b.id, relation: "related", linked: true }, "agent");
     if (random() < 0.25) {
-      f.store.linkSessions({ sessionId: a.id, relatedSessionId: b.id, relation: "related", linked: false });
+      f.store.linkSessions({ sessionId: a.id, relatedSessionId: b.id, relation: "related", linked: false }, "agent");
     }
   }
   for (const [index, session] of sessions.entries()) {
     if (random() < 0.3) {
-      f.store.recordKnowledge({
-        projectRoot: session.owner.root,
-        idempotencyKey: `w${seed}-k-${index}`,
-        kind: "pattern",
-        title: `Pattern ${index}`,
-        body: "Body.",
-        sessionId: session.id,
-      });
+      f.store.recordKnowledge(
+        {
+          projectRoot: session.owner.root,
+          idempotencyKey: `w${seed}-k-${index}`,
+          kind: "pattern",
+          title: `Pattern ${index}`,
+          body: "Body.",
+          sessionId: session.id,
+        },
+        "agent",
+      );
     }
     if (random() < 0.3) f.store.attachEvidence({ sessionId: session.id, kind: "test", reference: "pnpm test" });
   }
   if (random() < 0.5) {
     const owner = pick(projects);
-    f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: `w${seed}-k-project`,
-      kind: "gotcha",
-      title: "Project rule",
-      body: "Body.",
-    });
+    f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: `w${seed}-k-project`,
+        kind: "gotcha",
+        title: "Project rule",
+        body: "Body.",
+      },
+      "agent",
+    );
   }
   for (const session of sessions) {
     if (random() < 0.2) f.store.setSessionVoid({ sessionId: session.id, voided: true, reason: "test" });
@@ -250,16 +256,20 @@ function sparseWorld(seed: number) {
   );
   const order = [...sessions].sort(() => random() - 0.5);
   for (let index = 1; index < order.length; index += 1) {
-    f.store.linkSessions({
-      sessionId: order[index - 1]!,
-      relatedSessionId: order[index]!,
-      relation: "related",
-      linked: true,
-    });
+    f.store.linkSessions(
+      {
+        sessionId: order[index - 1]!,
+        relatedSessionId: order[index]!,
+        relation: "related",
+        linked: true,
+      },
+      "agent",
+    );
   }
   for (let chords = Math.floor(random() * 3); chords > 0; chords -= 1) {
     const [a, b] = [order[Math.floor(random() * count)]!, order[Math.floor(random() * count)]!];
-    if (a !== b) f.store.linkSessions({ sessionId: a, relatedSessionId: b, relation: "related", linked: true });
+    if (a !== b)
+      f.store.linkSessions({ sessionId: a, relatedSessionId: b, relation: "related", linked: true }, "agent");
   }
   for (const session of sessions) {
     if (random() < 0.1) f.store.setSessionVoid({ sessionId: session, voided: true, reason: "test" });
@@ -285,8 +295,8 @@ function relayFixture(sessionsInFirstProject: number) {
     f.finalize(first, `filler-${index}`, { completedAt: at(3, index), files: [`src/filler-${index % 7}.ts`] });
   }
   const to = f.finalize(second, "end-b", { completedAt: at(2), files: ["src/b.ts"] });
-  f.store.linkSessions({ sessionId: from, relatedSessionId: relay, relation: "related", linked: true });
-  f.store.linkSessions({ sessionId: to, relatedSessionId: relay, relation: "related", linked: true });
+  f.store.linkSessions({ sessionId: from, relatedSessionId: relay, relation: "related", linked: true }, "agent");
+  f.store.linkSessions({ sessionId: to, relatedSessionId: relay, relation: "related", linked: true }, "agent");
   const search = (includeDerived?: boolean): PathResult =>
     ask(f, { from: `session:${from}`, to: `session:${to}`, includeDerived }) as unknown as PathResult;
   return { f, relay, search };
@@ -370,14 +380,17 @@ describe("graph path search", () => {
       reference: "pnpm test",
       summary: "ok",
     });
-    const knowledge = f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: "n-k",
-      kind: "pattern",
-      title: "Pattern",
-      body: "Body.",
-      sessionId: session,
-    });
+    const knowledge = f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: "n-k",
+        kind: "pattern",
+        title: "Pattern",
+        body: "Body.",
+        sessionId: session,
+      },
+      "agent",
+    );
     const evidenceNode = (evidence as unknown as { evidence: { id: string } }).evidence.id;
     const knowledgeNode = (knowledge as unknown as { knowledge: { id: string } }).knowledge.id;
     const result = ask(f, {
@@ -889,7 +902,8 @@ describe("graph path search", () => {
       const owner = f.project("huge");
       const a = f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts"] });
       const b = f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
-      if (linked) f.store.linkSessions({ sessionId: b, relatedSessionId: a, relation: "related", linked: true });
+      if (linked)
+        f.store.linkSessions({ sessionId: b, relatedSessionId: a, relation: "related", linked: true }, "agent");
       const template = f.db.prepare("SELECT * FROM sessions WHERE project_id = ?").get(owner.id) as Record<
         string,
         unknown
@@ -944,7 +958,10 @@ describe("graph path search", () => {
       f.db
         .prepare("SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY completed_at, walk_seq")
         .get(JSON.stringify(ids))!.id as string;
-    f.store.linkSessions({ sessionId: oldest(a), relatedSessionId: oldest(b), relation: "related", linked: true });
+    f.store.linkSessions(
+      { sessionId: oldest(a), relatedSessionId: oldest(b), relation: "related", linked: true },
+      "agent",
+    );
     const answer = ask(f, { from: `file:${owner.id}:src/a.ts`, to: `file:${owner.id}:src/b.ts` });
     // Through the project it would be four.
     expect(answer).toMatchObject({ found: true, completeness: { state: "complete" } });
@@ -960,9 +977,9 @@ describe("graph path search", () => {
     const near = f.finalize(one, "near", { completedAt: at(2), files: ["src/shared.ts"] });
     const quick = f.finalize(two, "quick", { completedAt: at(2), files: ["src/quick.ts"] });
     // Long: start - shared.ts - near - end (three steps). Short: start - quick - end (two steps).
-    f.store.linkSessions({ sessionId: near, relatedSessionId: end, relation: "related", linked: true });
-    f.store.linkSessions({ sessionId: start, relatedSessionId: quick, relation: "related", linked: true });
-    f.store.linkSessions({ sessionId: quick, relatedSessionId: end, relation: "related", linked: true });
+    f.store.linkSessions({ sessionId: near, relatedSessionId: end, relation: "related", linked: true }, "agent");
+    f.store.linkSessions({ sessionId: start, relatedSessionId: quick, relation: "related", linked: true }, "agent");
+    f.store.linkSessions({ sessionId: quick, relatedSessionId: end, relation: "related", linked: true }, "agent");
     const result = ask(f, { from: `session:${start}`, to: `session:${end}` }) as unknown as PathResult;
     expect(result.found).toBe(true);
     expect(result.steps).toHaveLength(2);
@@ -1054,10 +1071,10 @@ describe("graph path search", () => {
       const w = f.finalize(pz, "w", { completedAt: at(2), files: [] });
       for (let index = 0; index < 8; index += 1)
         f.finalize(pz, `pz-${index}`, { completedAt: at(3, index), files: [] });
-      f.store.linkSessions({ sessionId: x0, relatedSessionId: b, relation: "related", linked: true });
-      f.store.linkSessions({ sessionId: z0, relatedSessionId: w, relation: "related", linked: true });
-      f.store.linkSessions({ sessionId: w, relatedSessionId: a, relation: "related", linked: true });
-      f.store.linkSessions({ sessionId: w, relatedSessionId: b, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: x0, relatedSessionId: b, relation: "related", linked: true }, "agent");
+      f.store.linkSessions({ sessionId: z0, relatedSessionId: w, relation: "related", linked: true }, "agent");
+      f.store.linkSessions({ sessionId: w, relatedSessionId: a, relation: "related", linked: true }, "agent");
+      f.store.linkSessions({ sessionId: w, relatedSessionId: b, relation: "related", linked: true }, "agent");
       return { f, ids: { a, b, w, z0 }, query: { from: `session:${x0}`, to: `session:${z0}` } };
     }
 
@@ -1090,8 +1107,8 @@ describe("graph path search", () => {
       const target = f.finalize(p2, "T", { completedAt: at(3), files: [] });
       const middle = f.finalize(p3, "M", { completedAt: at(4), files: [] });
       deadLinks(f, start, 600, "dead");
-      f.store.linkSessions({ sessionId: middle, relatedSessionId: start, relation: "related", linked: true });
-      f.store.linkSessions({ sessionId: middle, relatedSessionId: target, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: middle, relatedSessionId: start, relation: "related", linked: true }, "agent");
+      f.store.linkSessions({ sessionId: middle, relatedSessionId: target, relation: "related", linked: true }, "agent");
       const query = { from: `session:${start}`, to: `session:${target}` };
       const result = ask(f, query) as unknown as PathResult;
       expect(result.found).toBe(true);
@@ -1107,8 +1124,8 @@ describe("graph path search", () => {
       const a = f.finalize(home, "a", { completedAt: at(1), files: ["src/shared.ts"] });
       const b = f.finalize(home, "b", { completedAt: at(2), files: ["src/shared.ts"] });
       const bridge = f.finalize(away, "bridge", { completedAt: at(1), files: [] });
-      f.store.linkSessions({ sessionId: a, relatedSessionId: bridge, relation: "related", linked: true });
-      f.store.linkSessions({ sessionId: bridge, relatedSessionId: b, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: a, relatedSessionId: bridge, relation: "related", linked: true }, "agent");
+      f.store.linkSessions({ sessionId: bridge, relatedSessionId: b, relation: "related", linked: true }, "agent");
       const lone = f.finalize(away, "lone", { completedAt: at(3), files: [] });
       const scoped = ask(f, {
         projectId: home.id,
@@ -1270,13 +1287,16 @@ describe("graph path search", () => {
       const [noted, other] = [f.project("noted"), f.project("other")];
       manySessions(f, noted, "noted", 2, []);
       manySessions(f, other, "other", 20, []);
-      f.store.recordKnowledge({
-        projectRoot: noted.root,
-        idempotencyKey: "note",
-        kind: "pattern",
-        title: "Note",
-        body: "Body",
-      });
+      f.store.recordKnowledge(
+        {
+          projectRoot: noted.root,
+          idempotencyKey: "note",
+          kind: "pattern",
+          title: "Note",
+          body: "Body",
+        },
+        "agent",
+      );
       const add = copyRows(f.db, "knowledge", f.db.prepare("SELECT * FROM knowledge").get() as never);
       for (let index = 0; index < 1_100; index += 1) add({ id: `note-${index}`, idempotency_key: `note-${index}` });
       const [from, to] = [`project:${noted.id}`, `project:${other.id}`];
@@ -1295,9 +1315,9 @@ describe("graph path search", () => {
         const b = f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
         for (let index = 0; index < neighbours; index += 1) {
           const other = f.finalize(owner, `n-${index}`, { completedAt: at(3, index), files: [`src/n-${index}.ts`] });
-          f.store.linkSessions({ sessionId: a, relatedSessionId: other, relation: "related", linked: true });
+          f.store.linkSessions({ sessionId: a, relatedSessionId: other, relation: "related", linked: true }, "agent");
         }
-        f.store.linkSessions({ sessionId: a, relatedSessionId: b, relation: "related", linked: true });
+        f.store.linkSessions({ sessionId: a, relatedSessionId: b, relation: "related", linked: true }, "agent");
         settle(f.db, SESSION_PATHS);
         const read = withReadProbe(f.db, () => ask(f, { from: `session:${a}`, to: `session:${b}` }));
         expect(read.value).toMatchObject({ found: true, completeness: { state: "complete" } });

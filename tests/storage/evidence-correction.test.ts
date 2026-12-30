@@ -265,7 +265,7 @@ describe("correcting voided evidence", () => {
     send(a, c, "bundle");
     vi.setSystemTime(noon + 300_000);
     if (change === "title") a.store.updateSessionTitle({ sessionId, title: "Renamed later" });
-    else a.store.updateSessionVerification(sessionId, { status: "failed" });
+    else a.store.updateSessionVerification(sessionId, { status: "failed" }, "agent");
     send(a, c, "bundle");
     expect(workOf(c)).toEqual(workOf(a));
   });

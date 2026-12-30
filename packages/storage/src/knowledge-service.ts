@@ -139,7 +139,7 @@ export interface LaterSessions {
 
 /** Where a record comes from, when that is not an Agent's own call. */
 export interface RecordOrigin {
-  actor?: KnowledgeConventionActor;
+  actor: KnowledgeConventionActor;
   /** The Agent review verdict this replaces `supersedesId` for, already judged. */
   verdictId?: VerdictId;
   /** That of the input's folder, from a caller whose transaction has asked for it. */
@@ -902,9 +902,8 @@ export class KnowledgeService {
     return evidence;
   }
 
-  /** Without `origin` an Agent's own write. */
-  public recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin = {}): RecordKnowledgeResult {
-    const { actor = "agent", verdictId, sourceIsLive } = origin;
+  public recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult {
+    const { actor, verdictId, sourceIsLive } = origin;
     const { decision = this.dependencies.checkProjectRoot(input.projectRoot) } = origin;
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
@@ -1240,7 +1239,7 @@ export class KnowledgeService {
 
   public updateKnowledge(
     input: UpdateKnowledgeInput,
-    actor: KnowledgeConventionActor = "agent",
+    actor: KnowledgeConventionActor,
     /** The Agent review verdict behind the update, already judged. */
     verdictId?: VerdictId,
   ): UpdateKnowledgeResult {

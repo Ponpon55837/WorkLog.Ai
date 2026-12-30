@@ -15,19 +15,22 @@ const STEEL = { text: "Use steel.", origin: "agent_autonomous" };
 let sent = 0;
 function list(pc: Pc, workSummary: { decisions?: object[]; nextSteps?: string[] }): void {
   const result = listing(pc.name, () =>
-    pc.store.updateSessionWorkSummary({
-      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-      idempotencyKey: `rows-${(sent += 1)}`,
-      mode: "patch",
-      workSummary,
-    } as never),
+    pc.store.updateSessionWorkSummary(
+      {
+        sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+        idempotencyKey: `rows-${(sent += 1)}`,
+        mode: "patch",
+        workSummary,
+      } as never,
+      "web",
+    ),
   );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
 const take = (to: Pc, file: Bundle, side: Side) => importAnswered(to, file, "newer-wins", () => side).rows.length;
 const item = (pc: Pc) => row(pc, "outstanding_items", "text = 'Oil it.' AND retired_at IS NULL");
 const mark = (pc: Pc, status: "completed" | "pending" | "not_needed") =>
-  void pc.store.updateOutstandingItemStatus(item(pc).id!, status);
+  void pc.store.updateOutstandingItemStatus(item(pc).id!, status, "web");
 const decision = (pc: Pc) => row(pc, "session_decisions", "text = 'Use steel.' AND retired_at IS NULL");
 function review(pc: Pc, reviewStatus: "confirmed" | "rejected"): void {
   const id = String(decision(pc).id);
@@ -171,8 +174,8 @@ describe.each([2, 3])("answers on %i computers", (count) => {
       // The last one's list drops the item; the others say something of it, and all list the same words apart.
       pcs.forEach((pc, i) => {
         if (i < count - 1) {
-          pc.store.updateOutstandingItemStatus(id, "completed");
-          if (other === "pending") pc.store.updateOutstandingItemStatus(id, "pending");
+          pc.store.updateOutstandingItemStatus(id, "completed", "web");
+          if (other === "pending") pc.store.updateOutstandingItemStatus(id, "pending", "web");
           list(pc, { nextSteps: ["Measure the valve.", "Oil it."], decisions: [STEEL] });
         } else list(pc, { nextSteps: ["Oil it."], decisions: [STEEL] });
         review(pc, i % 2 ? "rejected" : "confirmed");

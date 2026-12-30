@@ -204,14 +204,17 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
   // is read once per page and weighs in.
   it("reads Knowledge in budget-cut answers with each record's trust, each the longest prefix that fits", async () => {
     const { client, projectRoot, store, project, db } = await connect();
-    const recorded = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "template",
-      kind: "gotcha",
-      title: "Template rule",
-      body: "Template rule body.",
-      appliesTo: ["src/watched.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "template",
+        kind: "gotcha",
+        title: "Template rule",
+        body: "Template rule body.",
+        appliesTo: ["src/watched.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
     const template = db.prepare("SELECT * FROM knowledge WHERE project_id = ?").get(project.id) as Record<
       string,
@@ -266,13 +269,16 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
   // The compact view has no exact pass (its weight is exact already), so its pages show the cut by weight alone.
   it("reads compact Knowledge in budget-cut answers, each the longest prefix that fits", async () => {
     const { client, projectRoot, store, project, db } = await connect();
-    const recorded = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "template",
-      kind: "gotcha",
-      title: "Template rule",
-      body: "Template rule body.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "template",
+        kind: "gotcha",
+        title: "Template rule",
+        body: "Template rule body.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
     const template = db.prepare("SELECT * FROM knowledge WHERE project_id = ?").get(project.id) as Record<
       string,
@@ -312,13 +318,16 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
   it("caps a page at limit when the reader asks for fewer items", async () => {
     const { client, projectRoot, store } = await connect();
     for (let index = 0; index < 4; index += 1) {
-      store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `k-${index}`,
-        kind: "gotcha",
-        title: `R${index}`,
-        body: "B.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `k-${index}`,
+          kind: "gotcha",
+          title: `R${index}`,
+          body: "B.",
+        },
+        "agent",
+      );
     }
     const answer = await read(client, "work_search_knowledge", { projectRoot, limit: 3, view: "compact" });
     expect(answer.value.items).toHaveLength(3);

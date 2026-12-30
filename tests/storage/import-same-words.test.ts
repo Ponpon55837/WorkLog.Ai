@@ -13,12 +13,15 @@ const session = (pc: Pc) => row(pc, "sessions", "title IN ('Title 0', 'Title of 
 const sessionOf = (pc: Pc) => String(session(pc).id);
 
 function write(pc: Pc, workSummary: { decisions?: object[]; nextSteps?: string[] }): void {
-  const result = pc.store.updateSessionWorkSummary({
-    sessionId: sessionOf(pc),
-    idempotencyKey: `write-${(sent += 1)}`,
-    mode: "patch",
-    workSummary,
-  } as never);
+  const result = pc.store.updateSessionWorkSummary(
+    {
+      sessionId: sessionOf(pc),
+      idempotencyKey: `write-${(sent += 1)}`,
+      mode: "patch",
+      workSummary,
+    } as never,
+    "web",
+  );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
 const rename = (pc: Pc, title: string) => pc.store.updateSessionTitle({ sessionId: sessionOf(pc), title });
@@ -93,7 +96,7 @@ describe("the same words on two computers, saying another state", () => {
 
   it("asks once about an item completed on one of them, and keeps it completed", () => {
     const [a, b] = both((pc) => write(pc, { nextSteps: ["Oil it."] }));
-    a.store.updateOutstandingItemStatus(String(item(a).id), "completed");
+    a.store.updateOutstandingItemStatus(String(item(a).id), "completed", "web");
     const { asked, rows } = take(b, fileOf(a), "file");
     expect(asked).toEqual(["sessions"]);
     expect(rows[0]!.fields).toEqual([{ field: "open_items", local: "Oil it.\tpending", file: "Oil it.\tcompleted" }]);
@@ -119,7 +122,7 @@ describe("the same words on two computers, saying one state", () => {
     for (let time = 0; time < TIMES; time += 1) {
       const [a, b] = both((pc) => write(pc, { nextSteps: ["Oil it."] }));
       const c = twin(b, "C");
-      c.store.updateOutstandingItemStatus(String(item(c).id), "completed");
+      c.store.updateOutstandingItemStatus(String(item(c).id), "completed", "web");
       write(c, { nextSteps: [] });
       take(a, fileOf(c), "local");
       const mine = item(a).id;

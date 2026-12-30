@@ -143,12 +143,15 @@ describe("Knowledge page maintenance", () => {
       "a work summary patch": ({ store, finalize, cited, tick }: ReturnType<typeof writtenPage>) => {
         const latest = finalize("k03-latest");
         tick();
-        const updated = store.updateSessionWorkSummary({
-          sessionId: cited,
-          idempotencyKey: "k03-patch",
-          mode: "patch",
-          workSummary: { outcomes: ["Corrected outcome."] },
-        });
+        const updated = store.updateSessionWorkSummary(
+          {
+            sessionId: cited,
+            idempotencyKey: "k03-patch",
+            mode: "patch",
+            workSummary: { outcomes: ["Corrected outcome."] },
+          },
+          "web",
+        );
         expect(updated.outcome).toBe("work_summary_updated");
         return latest;
       },

@@ -152,21 +152,24 @@ async function seedMain({ data, extra, history }) {
       const x = extra.know[k.id] ?? {};
       const root = projects[k.project].root;
       globalThis.setAgreedClock(at(`${k.updated}T${x.old ? "09:00" : "13:00"}`));
-      const saved = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `agreed-${k.id}`,
-        kind: kinds[k.kind],
-        title: k.title,
-        body: x.old ?? k.body,
-        sessionId: sessions[k.sources[0]],
-        appliesTo: k.applies,
-        ...(x.tags ? { tags: x.tags } : {}),
-      });
+      const saved = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `agreed-${k.id}`,
+          kind: kinds[k.kind],
+          title: k.title,
+          body: x.old ?? k.body,
+          sessionId: sessions[k.sources[0]],
+          appliesTo: k.applies,
+          ...(x.tags ? { tags: x.tags } : {}),
+        },
+        "agent",
+      );
       const id = saved.knowledge?.id ?? saved.id;
       if (x.old) {
         // The earlier wording, then the present one, so the entry has a history.
         globalThis.setAgreedClock(at(`${k.updated}T13:00`));
-        store.updateKnowledge({ projectRoot: root, knowledgeId: id, body: k.body });
+        store.updateKnowledge({ projectRoot: root, knowledgeId: id, body: k.body }, "agent");
       }
       if (x.convention) store.setKnowledgeConvention({ projectRoot: root, knowledgeId: id, confirmed: true });
       globalThis.setAgreedClock();
@@ -253,12 +256,15 @@ async function seedMain({ data, extra, history }) {
         const later = [s, data.sessions.find((item) => item.id === other)].map((item) => item.at).sort()[1];
         globalThis.setAgreedClock(at(later));
         withStore((store) =>
-          store.linkSessions({
-            sessionId: sessions[s.id],
-            relatedSessionId: sessions[other],
-            relation: "related",
-            linked: true,
-          }),
+          store.linkSessions(
+            {
+              sessionId: sessions[s.id],
+              relatedSessionId: sessions[other],
+              relation: "related",
+              linked: true,
+            },
+            "agent",
+          ),
         );
         globalThis.setAgreedClock();
       }
@@ -461,14 +467,17 @@ async function seedGraph({ threads, projects: list, singles }) {
         if (recorded.has(title)) continue;
         recorded.add(title);
         withStore((store) =>
-          store.recordKnowledge({
-            projectRoot: root,
-            idempotencyKey: `agreed-graph-${recorded.size}`,
-            kind: "pattern",
-            title,
-            body: title,
-            sessionId: ids[work.no],
-          }),
+          store.recordKnowledge(
+            {
+              projectRoot: root,
+              idempotencyKey: `agreed-graph-${recorded.size}`,
+              kind: "pattern",
+              title,
+              body: title,
+              sessionId: ids[work.no],
+            },
+            "agent",
+          ),
         );
       }
     }

@@ -226,13 +226,16 @@ describe("the candidate context in one answer", () => {
   it("keeps an id and a title for every Session beside a full title list, escapes and a wide server status", () => {
     const { store, root, db, finalize, request, read } = setup();
     for (let index = 0; index < 40; index += 1) {
-      const saved = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `k-${index}`,
-        kind: "gotcha",
-        title: `${index} ${wide(116)}`,
-        body: "Fictional gotcha.",
-      });
+      const saved = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `k-${index}`,
+          kind: "gotcha",
+          title: `${index} ${wide(116)}`,
+          body: "Fictional gotcha.",
+        },
+        "agent",
+      );
       if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
     }
     db.prepare("UPDATE projects SET name = ?").run(wide(5_000));

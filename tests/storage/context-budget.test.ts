@@ -49,13 +49,16 @@ function setup(rootLength = 0) {
     sessionIds.push(result.session.id);
   }
   for (let index = 0; index < 12; index += 1) {
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `heron-knowledge-${index}`,
-      kind: "pattern",
-      title: `Heron gate pattern ${index}`,
-      body: filler.repeat(6),
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `heron-knowledge-${index}`,
+        kind: "pattern",
+        title: `Heron gate pattern ${index}`,
+        body: filler.repeat(6),
+      },
+      "agent",
+    );
   }
   for (const slug of ["architecture", "pitfalls", "in-progress"]) {
     store.requestKnowledgePageUpdate({ projectRoot: root, slug });
@@ -101,13 +104,16 @@ describe("context budget", () => {
   it.each([200, 240])("holds both budgets with a %i-character project root and a conventions block", (rootLength) => {
     const { store, root } = setup(rootLength);
     expect(root.length).toBeGreaterThanOrEqual(rootLength);
-    const convention = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "heron-convention",
-      kind: "decision",
-      title: "Heron gate calibration windows are kept per gate",
-      body: filler,
-    });
+    const convention = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "heron-convention",
+        kind: "decision",
+        title: "Heron gate calibration windows are kept per gate",
+        body: filler,
+      },
+      "agent",
+    );
     if (convention.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     const set = store.setKnowledgeConvention({
       projectRoot: root,

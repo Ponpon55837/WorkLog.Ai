@@ -51,14 +51,17 @@ function addProject(store: WorkIntelligenceStore, folder: string, name: string, 
     if (work.outcome !== "finalized") throw new Error("Expected a Session.");
     return work.session.id;
   });
-  const known = store.recordKnowledge({
-    projectRoot,
-    sessionId: ids[0]!,
-    idempotencyKey: `${name}-knowledge`,
-    kind: "pattern",
-    title: `${name} knowledge`,
-    body: "Synthetic.",
-  });
+  const known = store.recordKnowledge(
+    {
+      projectRoot,
+      sessionId: ids[0]!,
+      idempotencyKey: `${name}-knowledge`,
+      kind: "pattern",
+      title: `${name} knowledge`,
+      body: "Synthetic.",
+    },
+    "agent",
+  );
   if (known.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   return { id, name, session: ids[0]! };
 }
@@ -142,12 +145,15 @@ test.beforeAll(async () => {
   const { database } = source;
   made = withStore(source, (store) => {
     const projects = names.map((name, index) => addProject(store, dirname(database), name, index + 1));
-    store.linkSessions({
-      sessionId: projects[0]!.session,
-      relatedSessionId: projects[1]!.session,
-      relation: "related",
-      linked: true,
-    });
+    store.linkSessions(
+      {
+        sessionId: projects[0]!.session,
+        relatedSessionId: projects[1]!.session,
+        relation: "related",
+        linked: true,
+      },
+      "agent",
+    );
     store.updateProject(projects[3]!.id, { status: "paused" });
     return projects;
   });

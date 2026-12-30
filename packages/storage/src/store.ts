@@ -2065,7 +2065,7 @@ export class AgentStore {
   public updateSessionVerification(
     sessionId: string,
     verification: VerificationSummary,
-    source: VerificationUpdateSource = "agent",
+    source: VerificationUpdateSource,
   ): UpdateSessionVerificationResult {
     return this.sessionRecords.updateSessionVerification(sessionId, verification, source);
   }
@@ -2142,7 +2142,7 @@ export class AgentStore {
     return this.knowledgeCandidates.decide(input);
   }
 
-  public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource = "agent"): LinkSessionsResult {
+  public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource): LinkSessionsResult {
     return this.sessionRecords.linkSessions(input, source);
   }
 
@@ -2205,14 +2205,14 @@ export class AgentStore {
   /** One save of a Session's text from an editor: every part given is stored, or none is. */
   public saveSessionEdits(
     input: SaveSessionEditsInput,
-    source: Exclude<OutstandingItemEventSource, "migration"> = "web",
+    source: Exclude<OutstandingItemEventSource, "migration">,
   ): SaveSessionEditsResult {
     return this.sessionRecords.saveSessionEdits(input, source);
   }
 
   public updateSessionWorkSummary(
     input: UpdateSessionWorkSummaryInput,
-    source: Exclude<OutstandingItemEventSource, "migration"> = "web",
+    source: Exclude<OutstandingItemEventSource, "migration">,
   ): UpdateSessionWorkSummaryResult {
     return this.sessionRecords.updateSessionWorkSummary(input, source);
   }
@@ -2309,7 +2309,7 @@ export class AgentStore {
   public updateOutstandingItemStatus(
     itemId: string,
     status: OutstandingItemStatus,
-    source: Exclude<OutstandingItemEventSource, "migration"> = "web",
+    source: Exclude<OutstandingItemEventSource, "migration">,
   ): UpdateOutstandingItemStatusResult {
     return this.outstandingItems.updateStatus(itemId, status, source);
   }
@@ -2398,7 +2398,7 @@ export class AgentStore {
 
   public recordKnowledge(
     input: RecordKnowledgeInput,
-    actor: KnowledgeConventionActor = "agent",
+    actor: KnowledgeConventionActor,
     verdictId?: VerdictId,
   ): RecordKnowledgeResult {
     return this.knowledgeService.recordKnowledge(input, { actor, verdictId });
@@ -2406,7 +2406,7 @@ export class AgentStore {
 
   public updateKnowledge(
     input: UpdateKnowledgeInput,
-    actor: KnowledgeConventionActor = "agent",
+    actor: KnowledgeConventionActor,
     verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
     return this.knowledgeService.updateKnowledge(input, actor, verdictId);

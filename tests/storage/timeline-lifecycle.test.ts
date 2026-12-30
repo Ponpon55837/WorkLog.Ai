@@ -156,13 +156,16 @@ beforeAll(() => {
     verification: { status: "passed" },
   });
   if (template.outcome !== "finalized") throw new Error("Could not finalize the template.");
-  const knowledge = store.recordKnowledge({
-    projectRoot: roots[0]!.root,
-    idempotencyKey: "k-template",
-    kind: "gotcha",
-    title: "Template",
-    body: "Template body.",
-  });
+  const knowledge = store.recordKnowledge(
+    {
+      projectRoot: roots[0]!.root,
+      idempotencyKey: "k-template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Could not record the template.");
   const addSession = copyRows(
     reader,

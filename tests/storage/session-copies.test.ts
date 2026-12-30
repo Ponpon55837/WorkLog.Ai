@@ -110,20 +110,23 @@ describe("hiding a block later (#675 M-1): no cell of the Session keeps a copy",
     // Measured, not assumed: every secret is in the database before the save.
     for (const f of FIELDS) expect(scan(w.dbPath, S(f)), `before ${f}`).not.toEqual([]);
     const itemsBefore = (w.store.listOutstandingItems({} as never) as Any).items;
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w1",
-      baseVersion: s.writeRevision,
-      title: s.title,
-      summary: s.summary,
-      workSummary: {
-        outcomes: s.workSummary.outcomes,
-        decisions: s.workSummary.decisions,
-        nextSteps: s.workSummary.nextSteps,
-      },
-      verification: s.verification,
-      privateBlocks: blocks,
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w1",
+        baseVersion: s.writeRevision,
+        title: s.title,
+        summary: s.summary,
+        workSummary: {
+          outcomes: s.workSummary.outcomes,
+          decisions: s.workSummary.decisions,
+          nextSteps: s.workSummary.nextSteps,
+        },
+        verification: s.verification,
+        privateBlocks: blocks,
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     // I1, read off every column of every table.
     expect(Object.fromEntries(FIELDS.map((f) => [f, scan(w.dbPath, S(f))]))).toEqual(
@@ -151,13 +154,16 @@ describe("hiding a block later (#675 M-1): no cell of the Session keeps a copy",
     w.store.updateSessionTitle({ sessionId: s.id, title: `T2 ${P("TITLE")} and ${P("KEEP")}` } as never);
     const now = w.store.getSessionById(s.id) as Any;
     const [first] = privateBlocksOf(now.title);
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w2",
-      baseVersion: now.writeRevision,
-      title: now.title,
-      privateBlocks: [{ field: "title", ...first }],
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w2",
+        baseVersion: now.writeRevision,
+        title: now.title,
+        privateBlocks: [{ field: "title", ...first }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     expect(scan(w.dbPath, S("TITLE"))).toEqual([]);
     // The title notes keep the earlier titles: the unselected block is still there, as text (A is the selection).
@@ -169,13 +175,16 @@ describe("hiding a block later (#675 M-1): no cell of the Session keeps a copy",
     const w = world();
     const s = w.complete("k3", { title: `T ${P("SAME")}`, workSummary: { nextSteps: [`step ${P("SAME")}`] } });
     const [block] = privateBlocksOf(s.title);
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w3",
-      baseVersion: s.writeRevision,
-      title: s.title,
-      privateBlocks: [{ field: "title", ...block }],
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w3",
+        baseVersion: s.writeRevision,
+        title: s.title,
+        privateBlocks: [{ field: "title", ...block }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const after = w.store.getSessionById(s.id) as Any;
     expect(after.title).toBe(`T ${MARK}`);
@@ -192,16 +201,19 @@ describe("hiding is not rewording (#675 M-2): a derived row keeps its id and its
     const w = world();
     const s = w.complete("k", { workSummary: { nextSteps: ["deploy <private>RTX</private>"] } });
     const [item] = (w.store.listOutstandingItems({ status: "pending" } as never) as Any).items;
-    expect(w.store.updateOutstandingItemStatus(item.id, "completed").outcome).toBe("outstanding_item_updated");
+    expect(w.store.updateOutstandingItemStatus(item.id, "completed", "web").outcome).toBe("outstanding_item_updated");
     const now = w.store.getSessionById(s.id) as Any;
     const [b] = privateBlocksOf(now.workSummary.nextSteps[0]);
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w",
-      baseVersion: now.writeRevision,
-      workSummary: { nextSteps: now.workSummary.nextSteps },
-      privateBlocks: [{ field: "workSummary.nextSteps", ...b }],
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w",
+        baseVersion: now.writeRevision,
+        workSummary: { nextSteps: now.workSummary.nextSteps },
+        privateBlocks: [{ field: "workSummary.nextSteps", ...b }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const list = (status: string) =>
       (w.store.listOutstandingItems({ status } as never) as Any).items.map((i: Any) => [i.id, i.text]);
@@ -218,20 +230,23 @@ describe("hiding is not rewording (#675 M-2): a derived row keeps its id and its
     });
     const before = (w.store.listOutstandingItems({ status: "pending" } as never) as Any).items;
     expect(before.map((i: Any) => i.text)).toEqual(["x <private>A</private>", "x <private>B</private>", `x ${MARK}`]);
-    w.store.updateOutstandingItemStatus(before[1].id, "completed");
+    w.store.updateOutstandingItemStatus(before[1].id, "completed", "web");
     const now = w.store.getSessionById(s.id) as Any;
     const blocks = privateBlocksOf(listTextOf(now.workSummary.nextSteps));
     expect(blocks).toHaveLength(2);
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "ww",
-      baseVersion: now.writeRevision,
-      // The order changes in the same save: an item is told by its text as sent, not by its place.
-      workSummary: { nextSteps: [now.workSummary.nextSteps[1], now.workSummary.nextSteps[0], `x ${MARK}`] },
-      privateBlocks: privateBlocksOf(listTextOf([now.workSummary.nextSteps[1], now.workSummary.nextSteps[0]])).map(
-        (block) => ({ field: "workSummary.nextSteps", ...block }),
-      ),
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "ww",
+        baseVersion: now.writeRevision,
+        // The order changes in the same save: an item is told by its text as sent, not by its place.
+        workSummary: { nextSteps: [now.workSummary.nextSteps[1], now.workSummary.nextSteps[0], `x ${MARK}`] },
+        privateBlocks: privateBlocksOf(listTextOf([now.workSummary.nextSteps[1], now.workSummary.nextSteps[0]])).map(
+          (block) => ({ field: "workSummary.nextSteps", ...block }),
+        ),
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const db = new DatabaseSync(w.dbPath, { readOnly: true });
     const rows = db
@@ -261,13 +276,16 @@ describe("hiding is not rewording (#675 M-2): a derived row keeps its id and its
     expect(reviewed.outcome).toBe("session_decision_reviewed");
     const now = w.store.getSessionById(s.id) as Any;
     const [b] = privateBlocksOf(listTextOf(now.workSummary.decisions));
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "wd",
-      baseVersion: now.writeRevision,
-      workSummary: { decisions: [{ text: now.workSummary.decisions[0], origin: "agent_autonomous" }] },
-      privateBlocks: [{ field: "workSummary.decisions", ...b }],
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "wd",
+        baseVersion: now.writeRevision,
+        workSummary: { decisions: [{ text: now.workSummary.decisions[0], origin: "agent_autonomous" }] },
+        privateBlocks: [{ field: "workSummary.decisions", ...b }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const db = new DatabaseSync(w.dbPath, { readOnly: true });
     const rows = db.prepare("SELECT id, text, review_status, retired_at FROM session_decisions").all() as Any[];
@@ -295,25 +313,31 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
   const hideSummaryBlock = (w: ReturnType<typeof world>, sessionId: string) => {
     const s = w.store.getSessionById(sessionId) as Any;
     const [b] = privateBlocksOf(s.summary);
-    const saved = w.store.saveSessionEdits({
-      sessionId,
-      idempotencyKey: `hide-${s.writeRevision}`,
-      baseVersion: s.writeRevision,
-      summary: s.summary,
-      privateBlocks: [{ field: "summary", ...b }],
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId,
+        idempotencyKey: `hide-${s.writeRevision}`,
+        baseVersion: s.writeRevision,
+        summary: s.summary,
+        privateBlocks: [{ field: "summary", ...b }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     return w.store.getSessionById(sessionId) as Any;
   };
   /** What an Agent does: reads the Session and sends the work summary back as it read it (rule b: no block, the version read). */
   const resend = (w: ReturnType<typeof world>, s: Any, key: string, mode: "replace" | "patch", sections: Any) =>
-    w.store.updateSessionWorkSummary({
-      sessionId: s.id,
-      idempotencyKey: key,
-      mode,
-      workSummary: sections,
-      privateSelection: { baseVersion: s.writeRevision, blocks: [] },
-    } as never) as Any;
+    w.store.updateSessionWorkSummary(
+      {
+        sessionId: s.id,
+        idempotencyKey: key,
+        mode,
+        workSummary: sections,
+        privateSelection: { baseVersion: s.writeRevision, blocks: [] },
+      } as never,
+      "web",
+    ) as Any;
 
   it("A1: a completed item whose table also holds a closed row stays the one row, completed, after the field is re-sent", () => {
     const w = world();
@@ -326,7 +350,7 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     });
     expect(dropped.outcome).toBe("work_summary_updated");
     const deploy = items(w).find((row) => row.text.startsWith("deploy"))!;
-    expect(w.store.updateOutstandingItemStatus(deploy.id, "completed").outcome).toBe("outstanding_item_updated");
+    expect(w.store.updateOutstandingItemStatus(deploy.id, "completed", "web").outcome).toBe("outstanding_item_updated");
     expect(items(w).map((row) => row.status)).toEqual(["completed", "not_needed"]);
     s = hideSummaryBlock(w, s.id);
     // The field's own item was not selected: it and the row that is it keep their text. The closed row is history, "b".
@@ -500,7 +524,7 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     const X = `rotate ${P("CP")}`;
     const s = w.complete("cp", { summary: `Sum ${P("CP")}.`, workSummary: { nextSteps: [X, "zeta", X] } });
     const [first, , third] = items(w);
-    expect(w.store.updateOutstandingItemStatus(third!.id, "completed").outcome).toBe("outstanding_item_updated");
+    expect(w.store.updateOutstandingItemStatus(third!.id, "completed", "web").outcome).toBe("outstanding_item_updated");
     const moved = resend(w, s, "cp-u1", "replace", {
       ...s.workSummary,
       decisions: [],
@@ -531,7 +555,7 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     const w = world();
     const X = `rotate ${P("WN")}`;
     const { s, open, closed } = closedBeforeOpen(w, "wn", X, `Sum ${P("WN")}.`);
-    expect(w.store.updateOutstandingItemStatus(open.id, "not_needed").outcome).toBe("outstanding_item_updated");
+    expect(w.store.updateOutstandingItemStatus(open.id, "not_needed", "web").outcome).toBe("outstanding_item_updated");
     hideSummaryBlock(w, s.id);
     expect(
       items(w)
@@ -689,13 +713,16 @@ describe("every entry that takes a selection hides the copies and asks for the v
     const s = withTitleCopy(w, "wr", { summary: "S.", workSummary: { outcomes: [`o ${P("COPY")}`] } });
     expect(scan(w.dbPath, S("COPY")).length).toBeGreaterThan(1);
     const [b] = privateBlocksOf(listTextOf(s.workSummary.outcomes));
-    const done = w.store.updateSessionWorkSummary({
-      sessionId: s.id,
-      idempotencyKey: "wr-w",
-      mode: "replace",
-      workSummary: { ...s.workSummary, decisions: [] },
-      privateSelection: { baseVersion: s.writeRevision, blocks: [{ field: "workSummary.outcomes", ...b }] },
-    } as never) as Any;
+    const done = w.store.updateSessionWorkSummary(
+      {
+        sessionId: s.id,
+        idempotencyKey: "wr-w",
+        mode: "replace",
+        workSummary: { ...s.workSummary, decisions: [] },
+        privateSelection: { baseVersion: s.writeRevision, blocks: [{ field: "workSummary.outcomes", ...b }] },
+      } as never,
+      "web",
+    ) as Any;
     expect(done.outcome).toBe("work_summary_updated");
     expect(scan(w.dbPath, S("COPY"))).toEqual([]);
     w.store.close();
@@ -716,10 +743,14 @@ describe("every entry that takes a selection hides the copies and asks for the v
     expect((w.store.updateSessionTitle(first as never) as Any).outcome).toBe("title_updated");
     const next = { sessionId: start.session.id, idempotencyKey: "fi-t1", title: "Start 2" };
     expect((w.store.updateSessionTitle(next as never) as Any).outcome).toBe("title_updated");
-    const checked = w.store.updateSessionVerification(start.session.id, {
-      status: "in_progress",
-      summary: `v ${P("COPY")}`,
-    } as never) as Any;
+    const checked = w.store.updateSessionVerification(
+      start.session.id,
+      {
+        status: "in_progress",
+        summary: `v ${P("COPY")}`,
+      } as never,
+      "agent",
+    ) as Any;
     expect(checked.outcome).toBe("updated");
     const before = scan(w.dbPath, S("COPY"));
     expect(before).toContain("work_events.details_json");
@@ -746,20 +777,26 @@ describe("every entry that takes a selection hides the copies and asks for the v
   it("workSummary replace and patch that keep a tag as text without a selection are refused with version_required", () => {
     const w = world();
     const s = w.complete("wv", {});
-    const replaced = w.store.updateSessionWorkSummary({
-      sessionId: s.id,
-      idempotencyKey: "wv-r",
-      mode: "replace",
-      workSummary: { ...s.workSummary, decisions: [], outcomes: [`o ${P("W")}`] },
-    } as never) as Any;
+    const replaced = w.store.updateSessionWorkSummary(
+      {
+        sessionId: s.id,
+        idempotencyKey: "wv-r",
+        mode: "replace",
+        workSummary: { ...s.workSummary, decisions: [], outcomes: [`o ${P("W")}`] },
+      } as never,
+      "web",
+    ) as Any;
     expect(replaced).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
     expect(replaced).not.toHaveProperty("currentVersion");
-    const patched = w.store.updateSessionWorkSummary({
-      sessionId: s.id,
-      idempotencyKey: "wv-p",
-      mode: "patch",
-      workSummary: { nextSteps: [`n ${P("W")}`] },
-    } as never) as Any;
+    const patched = w.store.updateSessionWorkSummary(
+      {
+        sessionId: s.id,
+        idempotencyKey: "wv-p",
+        mode: "patch",
+        workSummary: { nextSteps: [`n ${P("W")}`] },
+      } as never,
+      "web",
+    ) as Any;
     expect(patched).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
     expect(patched).not.toHaveProperty("currentVersion");
     expect(scan(w.dbPath, S("W"))).toEqual([]);
@@ -798,14 +835,17 @@ describe("a hidden block leaves no copy whatever rule covers its edges", () => {
       ["workSummary.nextSteps", listTextOf(now.workSummary.nextSteps)],
     ].flatMap(([field, value]) => privateBlocksOf(value!).map((block) => ({ field, ...block })));
     expect(blocks).toHaveLength(2);
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      baseVersion: now.writeRevision,
-      title: now.title,
-      workSummary: { nextSteps: now.workSummary.nextSteps },
-      privateBlocks: blocks,
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        baseVersion: now.writeRevision,
+        title: now.title,
+        workSummary: { nextSteps: now.workSummary.nextSteps },
+        privateBlocks: blocks,
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     expect(scan(w.dbPath, "tango")).toEqual([]);
     w.store.close();
@@ -820,13 +860,16 @@ describe("a copy inside a JSON document is found however the tags are spelled", 
     w.store.updateSessionTitle({ sessionId: s.id, idempotencyKey: "back", title: s.title } as never);
     expect(scan(w.dbPath, "tango")).toContain("work_events.details_json");
     const now = w.store.getSessionById(s.id) as Any;
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      baseVersion: now.writeRevision,
-      title: now.title,
-      privateBlocks: privateBlocksOf(now.title).map((block) => ({ field: "title", ...block })),
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        baseVersion: now.writeRevision,
+        title: now.title,
+        privateBlocks: privateBlocksOf(now.title).map((block) => ({ field: "title", ...block })),
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     expect(scan(w.dbPath, "tango")).toEqual([]);
     w.store.close();

@@ -251,18 +251,21 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     expect(b.store.requestAgentReview({ projectRoot: b.root }).outcome).toBe("agent_review_request");
     tick();
     const [session] = rows(a, "SELECT id FROM sessions");
-    a.store.updateSessionWorkSummary({
-      sessionId: session!.id as string,
-      idempotencyKey: "merge-later-summary",
-      mode: "replace",
-      workSummary: {
-        outcomes: ["Later outcome."],
-        scope: [],
-        verification: [],
-        decisions: [{ text: "First choice.", origin: "agent_autonomous" }],
-        nextSteps: [],
+    a.store.updateSessionWorkSummary(
+      {
+        sessionId: session!.id as string,
+        idempotencyKey: "merge-later-summary",
+        mode: "replace",
+        workSummary: {
+          outcomes: ["Later outcome."],
+          scope: [],
+          verification: [],
+          decisions: [{ text: "First choice.", origin: "agent_autonomous" }],
+          nextSteps: [],
+        },
       },
-    });
+      "web",
+    );
     // Only an edited file holds this verdict: the product always stores its time.
     const edited = file(a);
     for (const row of edited.tables.session_decisions!) {

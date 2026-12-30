@@ -102,12 +102,15 @@ class Computer {
   /** Names who made each decision, which changes nothing else of the Session. */
   public correctOrigins(origin: WorkSummaryDecisionOrigin): void {
     tick();
-    const result = this.store.updateSessionWorkSummary({
-      sessionId: String(this.sessions()[0]!.id),
-      idempotencyKey: `origin-${Date.now()}`,
-      mode: "patch",
-      workSummary: { decisions: DECISIONS.map((text) => ({ text, origin })) },
-    });
+    const result = this.store.updateSessionWorkSummary(
+      {
+        sessionId: String(this.sessions()[0]!.id),
+        idempotencyKey: `origin-${Date.now()}`,
+        mode: "patch",
+        workSummary: { decisions: DECISIONS.map((text) => ({ text, origin })) },
+      },
+      "web",
+    );
     expect(result.outcome).toBe("work_summary_updated");
   }
 

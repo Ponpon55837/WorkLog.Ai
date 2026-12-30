@@ -194,15 +194,18 @@ function count(db: DatabaseSync, sql: string, ids: Ids): number {
 }
 
 function knowledgeId(store: WorkIntelligenceStore, root: string, title: string, sessionId?: string): string {
-  const recorded = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: `scope-${title}`,
-    kind: "gotcha",
-    title,
-    body: `Synthetic body: ${title}.`,
-    appliesTo: ["src/fixture.ts"],
-    ...(sessionId ? { sessionId } : {}),
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: `scope-${title}`,
+      kind: "gotcha",
+      title,
+      body: `Synthetic body: ${title}.`,
+      appliesTo: ["src/fixture.ts"],
+      ...(sessionId ? { sessionId } : {}),
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge to be recorded");
   return recorded.knowledge.id;
 }
@@ -251,7 +254,7 @@ function seedDeletableSession(): { store: WorkIntelligenceStore; databasePath: s
   if (finalized.outcome !== "finalized") throw new Error("Expected the synthetic Session to be finalized");
   const s = finalized.session.id;
 
-  store.updateKnowledge({ projectRoot: root, knowledgeId: manualKnowledge, confirm: true });
+  store.updateKnowledge({ projectRoot: root, knowledgeId: manualKnowledge, confirm: true }, "agent");
   const createdKnowledge = knowledgeId(store, root, "created by the deleted Session", s);
   store.attachEvidence({ sessionId: s, kind: "test", reference: "synthetic-evidence", summary: "Synthetic." });
   const diagram = store.attachDiagram({
@@ -264,13 +267,16 @@ function seedDeletableSession(): { store: WorkIntelligenceStore; databasePath: s
   });
   if (diagram.outcome !== "diagram_attached") throw new Error("Expected a diagram");
   store.updateSessionSummary({ sessionId: s, idempotencyKey: "scope-summary", mode: "append", summary: "More." });
-  store.updateSessionWorkSummary({
-    sessionId: s,
-    idempotencyKey: "scope-work-summary",
-    mode: "patch",
-    workSummary: { outcomes: ["Synthetic outcome."] },
-  });
-  store.updateSessionVerification(s, { status: "failed" });
+  store.updateSessionWorkSummary(
+    {
+      sessionId: s,
+      idempotencyKey: "scope-work-summary",
+      mode: "patch",
+      workSummary: { outcomes: ["Synthetic outcome."] },
+    },
+    "web",
+  );
+  store.updateSessionVerification(s, { status: "failed" }, "agent");
   store.linkSessions({ sessionId: other.session.id, relatedSessionId: s, relation: "related", linked: true }, "web");
   const third = store.finalizeSession({
     projectRoot: root,

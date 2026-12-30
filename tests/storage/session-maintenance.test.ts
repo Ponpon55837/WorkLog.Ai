@@ -248,7 +248,7 @@ describe("linking Sessions", () => {
     const { store, finalize } = setup();
     const keys = Array.from({ length: 8 }, (_, index) => finalize(`paged-${index}`));
     const [first, last] = [keys[0]!, keys[keys.length - 1]!];
-    store.linkSessions({ sessionId: last, relatedSessionId: first, relation: "related", linked: true });
+    store.linkSessions({ sessionId: last, relatedSessionId: first, relation: "related", linked: true }, "agent");
 
     const pages: Array<{ nodes: Set<string>; links: string[] }> = [];
     let cursor: string | undefined;
@@ -280,14 +280,14 @@ describe("linking Sessions", () => {
     const second = finalize("second");
 
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       outcome: "session_link_updated",
       duplicate: false,
       links: { items: [expect.objectContaining({ sessionId: second, relation: "related" })] },
     });
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       duplicate: true,
     });
@@ -300,25 +300,25 @@ describe("linking Sessions", () => {
     expect(store.getSessionDetail(first)?.links.items).toEqual([expect.objectContaining({ relation: "continued_by" })]);
 
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false }, "agent"),
     ).toMatchObject({
       duplicate: false,
       links: { items: [], completeness: { state: "complete" } },
     });
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: first, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: first, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       outcome: "invalid_link",
     });
     expect(
-      store.linkSessions({ sessionId: "missing", relatedSessionId: first, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: "missing", relatedSessionId: first, relation: "related", linked: true }, "agent"),
     ).toEqual({
       outcome: "not_found",
       sessionId: "missing",
     });
     store.updateProject(projectId, { status: "paused" });
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       outcome: "skipped",
     });
@@ -538,7 +538,7 @@ describe("Session start and update times", () => {
     store.attachEvidence({ sessionId, kind: "command", reference: "pnpm test" });
     const afterEvidence = expectMoved();
     wait();
-    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
+    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true }, "agent");
     expect(expectMoved() > afterEvidence).toBe(true);
     expect(store.getSessionById(other)!.updatedAt).toBe(last);
     wait();

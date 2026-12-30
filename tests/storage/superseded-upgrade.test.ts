@@ -44,13 +44,16 @@ function world() {
   const { store, db } = open(path);
   const projectId = store.addProject("Chains", root).id;
   store.updateProject(projectId, { status: "tracked" });
-  const recorded = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template",
-    body: "Template body.",
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   const template = db.prepare("SELECT * FROM knowledge").get() as Record<string, unknown>;
   db.exec("DELETE FROM knowledge");
@@ -220,7 +223,7 @@ describe.each(IMPORT_PATHS)("two machines around migration 75 (%s)", (path) => {
       ["first", "active"],
     ] as const) {
       vi.setSystemTime(Date.now() + 60_000);
-      const edited = b.store.updateKnowledge({ projectRoot: root, knowledgeId, status });
+      const edited = b.store.updateKnowledge({ projectRoot: root, knowledgeId, status }, "agent");
       expect(edited.outcome).toBe("knowledge_updated");
     }
     expect(activeIds(b.db)).toEqual(["first"]);

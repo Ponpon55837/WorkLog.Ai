@@ -471,7 +471,7 @@ export class SessionRecordService {
   public updateSessionVerification(
     sessionId: string,
     verification: VerificationSummary,
-    source: VerificationUpdateSource = "agent",
+    source: VerificationUpdateSource,
   ): UpdateSessionVerificationResult {
     const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string } | undefined;
@@ -520,7 +520,7 @@ export class SessionRecordService {
       ...(privateTagWarnings ? { privateTagWarnings } : {}),
     };
   }
-  public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource = "agent"): LinkSessionsResult {
+  public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource): LinkSessionsResult {
     const admit = () => this.writeAdmission(input.sessionId);
     return writeAdmitted(this.db, admit, UNDER_LOCK, ({ project }): LinkSessionsResult => {
       const problem = this.linkProblem(input.sessionId, input.relatedSessionId, project.id);
@@ -1439,7 +1439,7 @@ export class SessionRecordService {
 
   public updateSessionWorkSummary(
     input: UpdateSessionWorkSummaryInput,
-    source: TextWriteSource = "web",
+    source: TextWriteSource,
   ): UpdateSessionWorkSummaryResult {
     const admit = () => this.admitWorkSummaryUpdate(input);
     const replay = (asked: AskedWorkSummaryUpdate) => this.repeatedWorkSummaryUpdate(input, asked.mode, asked);
@@ -1560,7 +1560,7 @@ export class SessionRecordService {
    * write. A refusal leaves the Session, its outstanding items, decision rows, events, revision and the key as they
    * were. The key is kept with the summary updates, which is the ledger of text update requests.
    */
-  public saveSessionEdits(input: SaveSessionEditsInput, source: TextWriteSource = "web"): SaveSessionEditsResult {
+  public saveSessionEdits(input: SaveSessionEditsInput, source: TextWriteSource): SaveSessionEditsResult {
     const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
       { project_id: string } | undefined;
     if (!row) {

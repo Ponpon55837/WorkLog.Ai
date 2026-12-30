@@ -38,7 +38,7 @@ export function reportWorksWorld() {
   let count = 0;
 
   const link = (sessionId: string, relatedSessionId: string, linked = true) =>
-    expect(store.linkSessions({ sessionId, relatedSessionId, relation: "continues", linked }).outcome).toBe(
+    expect(store.linkSessions({ sessionId, relatedSessionId, relation: "continues", linked }, "agent").outcome).toBe(
       "session_link_updated",
     );
 

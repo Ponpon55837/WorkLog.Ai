@@ -74,13 +74,16 @@ describe("M-1: the warning counts the tags the write stored as text", () => {
   it("a list sent whole again warns for every tag stored as text; a selected block is not one of them", () => {
     const s = seeded("m1-list");
     const patch = (key: string, outcomes: string[], blocks: Block[] = []) =>
-      s.f.store.updateSessionWorkSummary({
-        sessionId: s.sessionId,
-        idempotencyKey: key,
-        mode: "patch",
-        workSummary: { outcomes },
-        privateSelection: { baseVersion: s.version(), blocks },
-      } as never) as Any;
+      s.f.store.updateSessionWorkSummary(
+        {
+          sessionId: s.sessionId,
+          idempotencyKey: key,
+          mode: "patch",
+          workSummary: { outcomes },
+          privateSelection: { baseVersion: s.version(), blocks },
+        } as never,
+        "web",
+      ) as Any;
     patch("l-a", ["A <private>one</private>"]);
     const again = patch("l-b", ["B <private>two</private>"]);
     expect(again.privateTagWarnings).toMatchObject({ fields: ["workSummary.outcomes"], unclosed: 1, stray: 1 });
@@ -89,12 +92,15 @@ describe("M-1: the warning counts the tags the write stored as text", () => {
     expect(JSON.parse(s.row().work_summary_json).outcomes).toEqual([`C ${PB}`, "D <private>four</private>"]);
     expect(picked.privateTagWarnings).toMatchObject({ unclosed: 1, stray: 1 });
     // A section the write did not send holds what earlier writes stored: this write is not warned about it.
-    const other = s.f.store.updateSessionWorkSummary({
-      sessionId: s.sessionId,
-      idempotencyKey: "l-d",
-      mode: "patch",
-      workSummary: { scope: ["src"] },
-    } as never) as Any;
+    const other = s.f.store.updateSessionWorkSummary(
+      {
+        sessionId: s.sessionId,
+        idempotencyKey: "l-d",
+        mode: "patch",
+        workSummary: { scope: ["src"] },
+      } as never,
+      "web",
+    ) as Any;
     expect(other.privateTagWarnings).toBeUndefined();
   });
 
@@ -168,10 +174,14 @@ describe("M-7: what a write may hide, one case per edge", () => {
 
   it("a string of a document sent whole hides no block without a selection [A1b]", () => {
     const s = seeded("a1b");
-    const result = s.f.store.updateSessionVerification(s.sessionId, {
-      status: "passed",
-      summary: `Ran. ${NOTE}`,
-    } as never) as Any;
+    const result = s.f.store.updateSessionVerification(
+      s.sessionId,
+      {
+        status: "passed",
+        summary: `Ran. ${NOTE}`,
+      } as never,
+      "agent",
+    ) as Any;
     expect(JSON.parse(s.row().verification_json).summary).toBe(`Ran. ${NOTE}`);
     expect(result.privateTagWarnings).toMatchObject({ fields: ["verification.summary"], unclosed: 1, stray: 1 });
   });
@@ -215,13 +225,16 @@ describe("M-7: what a write may hide, one case per edge", () => {
   it("decision rows hold what the stored document holds after a patch [H4]", () => {
     const s = seeded("h4");
     const text = "Use plan B <private>because of X</private>";
-    s.f.store.updateSessionWorkSummary({
-      sessionId: s.sessionId,
-      idempotencyKey: "h4-a",
-      mode: "patch",
-      workSummary: { decisions: [text] },
-      privateSelection: { baseVersion: s.version(), blocks: [blockAt(text, 0, "workSummary.decisions")] },
-    } as never);
+    s.f.store.updateSessionWorkSummary(
+      {
+        sessionId: s.sessionId,
+        idempotencyKey: "h4-a",
+        mode: "patch",
+        workSummary: { decisions: [text] },
+        privateSelection: { baseVersion: s.version(), blocks: [blockAt(text, 0, "workSummary.decisions")] },
+      } as never,
+      "web",
+    );
     const rows = s.f.db
       .prepare("SELECT text FROM session_decisions WHERE session_id = ? AND retired_at IS NULL ORDER BY position")
       .all(s.sessionId) as Any[];
@@ -235,12 +248,15 @@ describe("M-7: what a write may hide, one case per edge", () => {
     s.f.db
       .prepare("UPDATE session_decisions SET text = 'password=hunter2hunter2' WHERE session_id = ?")
       .run(s.sessionId);
-    s.f.store.updateSessionWorkSummary({
-      sessionId: s.sessionId,
-      idempotencyKey: "h4-b",
-      mode: "patch",
-      workSummary: { outcomes: ["Other"] },
-    } as never);
+    s.f.store.updateSessionWorkSummary(
+      {
+        sessionId: s.sessionId,
+        idempotencyKey: "h4-b",
+        mode: "patch",
+        workSummary: { outcomes: ["Other"] },
+      } as never,
+      "web",
+    );
     const after = s.f.db
       .prepare("SELECT text FROM session_decisions WHERE session_id = ? AND retired_at IS NULL ORDER BY position")
       .all(s.sessionId) as Any[];
@@ -301,7 +317,7 @@ describe("M-7: what makes two requests the same request", () => {
 
 describe("H-2: every save is made against the version its editor read", () => {
   const save = (s: ReturnType<typeof seeded>, input: Any) =>
-    (s.f.store as Any).saveSessionEdits({ sessionId: s.sessionId, ...input }) as Any;
+    (s.f.store as Any).saveSessionEdits({ sessionId: s.sessionId, ...input }, "web") as Any;
 
   it("a tab that read before another save is refused whole, selection or none, and hidden text is not written back [H-2]", () => {
     const s = seeded("tabs");
@@ -399,13 +415,16 @@ describe("L-level", () => {
   it("a block names its field by the field's one name: `verification` is no field [L-2]", () => {
     const s = seeded("l2");
     const text = `Outcome ${NOTE}`;
-    const result = s.f.store.updateSessionWorkSummary({
-      sessionId: s.sessionId,
-      idempotencyKey: "l2-a",
-      mode: "patch",
-      workSummary: { verification: [text] },
-      privateSelection: { baseVersion: s.version(), blocks: [{ ...blockAt(text), field: "verification" }] },
-    } as never) as Any;
+    const result = s.f.store.updateSessionWorkSummary(
+      {
+        sessionId: s.sessionId,
+        idempotencyKey: "l2-a",
+        mode: "patch",
+        workSummary: { verification: [text] },
+        privateSelection: { baseVersion: s.version(), blocks: [{ ...blockAt(text), field: "verification" }] },
+      } as never,
+      "web",
+    ) as Any;
     expect(result.outcome).toBe("private_selection_rejected");
     expect(JSON.stringify(s.row())).not.toContain("tango-7741");
   });

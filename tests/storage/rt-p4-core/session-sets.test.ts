@@ -37,6 +37,7 @@ const SETS = {
       void pc.store.updateOutstandingItemStatus(
         String(row(pc, "outstanding_items").id),
         first ? "completed" : "not_needed",
+        "web",
       ),
     said: (pc: Pc) => row(pc, "outstanding_items")?.status,
   },
