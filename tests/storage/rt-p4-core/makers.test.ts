@@ -193,6 +193,37 @@ describe("a decision that both let go, of which one says that a person made it",
   });
 });
 
+/** B says that a person made it and lets it go; A looks at that file without choosing, and then lets it go as well. */
+function lookedAt(strategy: "newer-wins" | "merge"): [Pc, Pc] {
+  const a = first("A");
+  list(a, "agent_autonomous");
+  const b = twin(a, "B");
+  for (const pc of [a, b]) review(pc, "rejected");
+  list(b, "user_requested");
+  list(b);
+  const titled = (title: string) => a.store.updateSessionTitle({ sessionId: session(a), title });
+  if (strategy === "newer-wins") titled("Title 1");
+  importAnswered(a, fileOf(b), strategy, () => "undecided");
+  if (strategy === "newer-wins") titled("Title 0");
+  list(a);
+  return [a, b];
+}
+
+describe("a decision that both let go, after a file was looked at and no side was chosen", () => {
+  // No side was chosen, but the copy here counts what the file says, and then passes for the newer one.
+  it.fails.each([
+    ["only what is new was taken", "merge"],
+    ["the question was left open", "newer-wins"],
+  ] as const)("does not lose unasked that a person made it, where %s", (_, strategy) => {
+    const seen = inBothOrders(() => {
+      const [a, b] = lookedAt(strategy);
+      const { asked } = take(b, a, "local");
+      return [asked, makerOf(b)];
+    });
+    expect(seen).toEqual(both([["session_decisions"], "user_requested"]));
+  });
+});
+
 const CHANGES: ReadonlyArray<readonly [string, (pc: Pc) => void]> = [
   ["drop", (pc) => list(pc)],
   ["drop", (pc) => list(pc)],
