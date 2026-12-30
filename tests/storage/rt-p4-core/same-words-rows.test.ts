@@ -129,6 +129,39 @@ describe("the same words in two rows, over several imports", () => {
   });
 });
 
+/**
+ * B's row came here, left the list, and the words were listed again as the row A had first. An import of B's file then
+ * reads B's row as closed when it says which row stays, and as open when it writes that row.
+ */
+describe("a row of the file that had left the list here", () => {
+  it.fails("M: is of the same words as the listed one, and the same file again writes nothing", () => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      for (const pc of [a, b]) list(pc, { nextSteps: ["Oil it."] });
+      const own = item(a).id;
+      take(a, fileOf(b), "file");
+      list(a, { nextSteps: [] });
+      list(a, { nextSteps: ["Oil it."] });
+      const relisted = item(a).id === own;
+      b.store.updateSessionTitle({ sessionId: String(row(b, "sessions", "title = 'Title 0'").id), title: "Title 1" });
+      const file = fileOf(b);
+      const asked = take(a, file, "file");
+      const held = rowsOf(a);
+      const again = take(a, file, "file");
+      return {
+        relisted,
+        asked,
+        again,
+        status: item(a).status,
+        same: JSON.stringify(rowsOf(a)) === JSON.stringify(held),
+      };
+    });
+    for (const each of Object.values(seen))
+      expect(each).toMatchObject({ asked: 1, again: 0, status: "pending", same: true });
+  });
+});
+
 describe.each([2, 3])("answers on %i computers", (count) => {
   it.each(["local", "file"] as const)("end in the same rows everywhere, times included: %s first", (side) => {
     for (const other of ["completed", "pending"] as const) {
