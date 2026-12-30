@@ -194,6 +194,16 @@ function listInSameWords(one: Pc, other: Pc): boolean {
   );
 }
 
+/** The items a computer holds that the list of their Session leaves out: they are closed by that list. */
+const leftOut = (pc: Pc) =>
+  new Set(
+    rowsOf(
+      pc,
+      `SELECT i.id FROM outstanding_items i JOIN sessions s ON s.id = i.source_session_id
+       WHERE i.text NOT IN (SELECT value FROM json_each(s.work_summary_json, '$.nextSteps'))`,
+    ).map(({ id }) => `outstanding_items|${id}`),
+  );
+
 const NOBODY: Answer = () => "undecided";
 
 function started(ops: readonly string[], r: (n: number) => number): Pc {
@@ -279,6 +289,7 @@ export function playChosen(
     const [before, file] = [readWhole(pc), readWhole(from)];
     const nameOf = keyed(pc, from);
     sameWords ||= listInSameWords(pc, from);
+    const closedByList = leftOut(pc);
     const bundle = fileOf(from);
     const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
@@ -339,7 +350,9 @@ export function playChosen(
           knows[i]!.set(key, union(mine, others) as Set<string>);
           continue;
         }
-        if (!within(mine, others)) say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
+        // The list of the file was chosen and holds an item this list had left out: shown in that question, and opened.
+        const listedAgain = withSession === "file" && closedByList.has(key) && !leftOut(pc).has(key);
+        if (!within(mine, others) && !listedAgain) say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
       }
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
         if (!refused.has(key) && !apart)
