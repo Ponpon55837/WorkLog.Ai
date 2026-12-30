@@ -1102,7 +1102,10 @@
     "leftOn": "{date}留下",
     "notNeededShort": "不再需要",
     "notDone": "還沒做",
-    "selectItems": "批次選取"
+    "selectItems": "批次選取",
+    "searchItems": "搜尋未結項",
+    "searchItemsPlaceholder": "搜尋未結項或工作標題",
+    "noItemsMatchSearch": "沒有符合搜尋的未結項"
   },
   "palette": {
     "language": "介面語言：{language}",
@@ -1930,6 +1933,7 @@
   "sessions": {
     "moreFilters": "更多篩選",
     "allResults": "全部結果",
+    "result": "結果",
     "daySummaryAllPassed": "{total} 筆，全部通過",
     "daySummaryFailed": "{total} 筆，通過 {passed}，失敗 {failed}",
     "daySummaryPassed": "{total} 筆，通過 {passed}",
@@ -1944,7 +1948,8 @@
     "workHistoryList": "工作歷程清單",
     "workHistoryTabs": "工作歷程分頁",
     "viewPartiallyVerified": "查看 {count} 筆部分驗證的工作記錄",
-    "work": "工作"
+    "work": "工作",
+    "openNextStep": "還有下一步"
   },
   "showcase": {
     "all": "全部",
@@ -2513,7 +2518,8 @@
       "leftDaysAgo": "結案時留下，已經 {count} 天",
       "latest": "最近留下：{day}"
     },
-    "putAway": "已收起 {count}"
+    "putAway": "已收起 {count}",
+    "relatedUndeterminedCount": "有 {count} 筆紀錄無法判定是否相關，不會讓這則提醒再次出現"
   },
   "related": {
     "title": "可能相關",

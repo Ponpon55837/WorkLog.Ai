@@ -271,17 +271,17 @@ for (const [when, told] of [
     expect(asked).toBeGreaterThan(1);
   });
 
-/** How much of the focused row is seen, from 0 to 1, clipped by everything it scrolls in; -1 with something over it. */
-function focusedRowSeen(page: Page): Promise<number> {
+/** How many pixels of the focused row are clipped by what it scrolls in; all of them with something over it. */
+function focusedRowHidden(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const row = document.activeElement?.closest(".ui-box-row");
-    if (!row) return 0;
+    if (!row) return Infinity;
     const [entry] = await new Promise<IntersectionObserverEntry[]>((resolve) =>
       new IntersectionObserver(resolve).observe(row),
     );
-    const { top, bottom, left, width } = row.getBoundingClientRect();
+    const { top, bottom, left, width, height } = row.getBoundingClientRect();
     const covered = [top + 2, bottom - 2].some((y) => !row.contains(document.elementFromPoint(left + width / 2, y)));
-    return covered ? -1 : entry!.intersectionRatio;
+    return covered ? height : height * (1 - entry!.intersectionRatio);
   });
 }
 
@@ -307,6 +307,67 @@ for (const [width, height] of [
         if (rows > 100 && (await more.count()) === 0) break;
         await more.click();
         await expect(page.getByTestId(`${name}-shown`)).toContainText(new RegExp(`${rows}|${KNOWLEDGE}|${OPEN_ITEMS}`));
-        await expect.poll(() => focusedRowSeen(page)).toBeGreaterThan(0.99);
+        // The list leaves a scroll within a pixel of its place alone, and the days of the rows move with the clock.
+        await expect.poll(() => focusedRowHidden(page)).toBeLessThanOrEqual(1);
       }
     });
+
+test("open items are searched by their words, grow by 50 and are selected across batches @cross-browser", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const total = await totalOf(page, "outstanding-items?q=coil%20rope");
+  expect(total).toBeGreaterThan(100);
+  await page.goto(`${server.url}/sessions/outstanding`);
+  await page.getByRole("searchbox", { name: tt("outstanding.searchItems") }).fill("coil rope");
+  const shown = page.getByTestId("outstanding-shown");
+  await expect(page.locator(".workbench__head")).toContainText(tt("ui.listMatched", { count: count(total) }));
+  await expect(shown).toHaveText(shownOf(50, total));
+  await expect(page).toHaveURL(/[?&]itemQ=coil/);
+  await page.getByTestId("outstanding-more").click();
+  await expect(shown).toHaveText(shownOf(100, total));
+
+  await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();
+  await page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") }).click();
+  const summary = page.getByTestId("outstanding-selection-summary");
+  await expect(summary).toHaveText(tt("outstanding.selectedPage", { count: 100 }));
+  await page.getByRole("button", { name: tt("outstanding.selectAllMatching", { count: count(total) }) }).click();
+  await expect(summary).toHaveText(tt("outstanding.selectedAll", { count: count(total) }));
+
+  await page.reload();
+  await expect(page.getByRole("searchbox", { name: tt("outstanding.searchItems") })).toHaveValue("coil rope");
+  await expect(shown).toHaveText(shownOf(100, total));
+  await page.getByRole("searchbox", { name: tt("outstanding.searchItems") }).fill("no such rope");
+  await expect(page.getByTestId("outstanding-items-empty")).toContainText(tt("outstanding.noItemsMatchSearch"));
+});
+
+test("words found only in the title of the work list its open items @cross-browser", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const answer = await page.request.get(`${server.url}/api/outstanding-items?q=check%2012&page=1&pageSize=50`);
+  const { items } = (await answer.json()) as { items: { text: string; sourceSessionTitle: string }[] };
+  expect(items).toHaveLength(10);
+  for (const item of items) {
+    expect(item.text).not.toContain("check");
+    expect(item.sourceSessionTitle).toBe("Rope check 12");
+  }
+  await page.goto(`${server.url}/sessions/outstanding`);
+  await expect(page.locator(".workbench__head")).toContainText(tt("ui.listTotal", { count: OPEN_ITEMS }));
+  await page.getByRole("searchbox", { name: tt("outstanding.searchItems") }).fill("check 12");
+  await expect(page.locator(".workbench__head")).toContainText(tt("ui.listMatched", { count: 10 }));
+  await expect(page.getByTestId("outstanding-item")).toHaveCount(10);
+  await expect(page.getByTestId("outstanding-item").first()).toContainText("Coil rope 12-");
+});
+
+test("the result menu lists the work with a next step still open @cross-browser", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const total = await totalOf(page, "sessions?openItems=only");
+  const all = await totalOf(page, "sessions?");
+  expect(total).toBeGreaterThan(0);
+  expect(total).toBeLessThan(all);
+  await page.goto(`${server.url}/sessions?verification=open_next_step`);
+  await expect(page.locator(".workbench__head")).toContainText(tt("ui.listTotal", { count: count(total) }));
+  // Beside "the next step" the word "verification" would call it an outcome of the checks, which it is not.
+  await expect(page.locator(".ui-filter-chips")).toContainText(
+    tt("ui.filterValue", { label: tt("sessions.result"), value: tt("sessions.openNextStep") }),
+  );
+});

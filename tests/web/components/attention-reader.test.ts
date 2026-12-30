@@ -104,7 +104,11 @@ describe("AttentionReader", () => {
   it("says that some records could not be told to be about a hidden reminder", async () => {
     const hidden = { ...decision, preference: { revision: 1, state: "hidden" as const } };
     const suppressed = (item: AttentionItem) => render({ view: "suppressed", item });
-    expect(await suppressed({ ...hidden, undetermined: 2 })).toContain(t("attention.relatedUndetermined"));
+    expect(await suppressed({ ...hidden, undetermined: 1284 })).toContain(
+      t("attention.relatedUndeterminedCount", { count: "1,284" }),
+    );
+    // Not counted yet: the sentence without a number.
+    expect(await suppressed({ ...hidden, undetermined: "pending" })).toContain(t("attention.relatedUndetermined"));
     expect(await suppressed(hidden)).not.toContain(t("attention.relatedLabel"));
   });
 

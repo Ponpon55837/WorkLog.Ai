@@ -148,6 +148,18 @@ export function remindersIn(entries: readonly AttentionEntry[]): number {
   return entries.reduce((sum, entry) => sum + (isAttentionItemGroup(entry) ? entry.count : 1), 0);
 }
 
+/** The place of each listed reminder among all of them, from 1: a group takes as many places as it has members. */
+export function reminderPlaces(entries: readonly AttentionEntry[]): Map<string, number> {
+  const places = new Map<string, number>();
+  let before = 0;
+  for (const entry of entries) {
+    const listed = isAttentionItemGroup(entry) ? entry.preview : [entry];
+    listed.forEach((item, index) => places.set(item.id, before + index + 1));
+    before += remindersIn([entry]);
+  }
+  return places;
+}
+
 /** A decision is waiting for the Agent when its project has an open review request made after the Session finished. */
 export function isWaitingForAgent(
   item: Pick<AttentionItem, "kind" | "projectId" | "updatedAt">,

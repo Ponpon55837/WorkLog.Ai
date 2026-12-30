@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 import { withAgentStore } from "./helpers/agent-store.js";
-import { tt } from "./helpers/i18n.js";
+import { tt, ttPattern } from "./helpers/i18n.js";
 import { expectReaderEdges } from "./helpers/reader-edges.js";
 
 const projectRoot = fileURLToPath(new URL("../../e2e-session-reader-fixture", import.meta.url));
@@ -194,6 +194,25 @@ test("keeps the title, the project menu and search on one line on a phone @cross
   expect(Math.abs(menu - title)).toBeLessThan(8);
   expect(Math.abs(search - title)).toBeLessThan(8);
   await expect(page.getByRole("tab", { name: tt("sessions.work") })).toHaveText(tt("sessions.work"));
+});
+
+test("the count beside a list's title stands at its middle, whatever the fonts @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  await seed(request, `count-${info.project.name}`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/sessions");
+  const count = page.locator(".page-header__description");
+  await expect(count).toHaveText(ttPattern("ui.listTotal"));
+  const middles = await page.locator(".page-header__copy > *").evaluateAll((all) =>
+    all.map((one) => {
+      const { top, bottom } = one.getBoundingClientRect();
+      return (top + bottom) / 2;
+    }),
+  );
+  expect(middles).toHaveLength(2);
+  expect(Math.abs(middles[0]! - middles[1]!)).toBeLessThanOrEqual(0.5);
 });
 
 test("keeps the design's gutter in the reading area at each width @cross-browser", async ({ page, request }, info) => {

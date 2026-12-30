@@ -87,8 +87,10 @@ const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.
   flex-wrap: nowrap;
 }
 
+/* Centered, as agreed: a shared baseline moves the smaller text by the fonts of each computer. */
 .page-header--one-line .page-header__copy {
   flex: 1 1 0;
+  align-items: center;
 }
 
 .page-header--one-line .page-header__actions {

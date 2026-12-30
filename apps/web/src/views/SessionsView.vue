@@ -7,7 +7,6 @@ import { storeToRefs } from "pinia";
 import {
   SESSION_VERIFICATION_FILTERS,
   type OutstandingItemStatus,
-  type SessionVerificationFilter,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
@@ -41,7 +40,7 @@ import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../stores/outstanding-items";
 import { useSessionDayInsightsStore } from "../stores/session-day-insights";
-import { useSessionsStore } from "../stores/sessions";
+import { OPEN_NEXT_STEP, useSessionsStore, type SessionResultFilter } from "../stores/sessions";
 import { useTodayStore } from "../stores/today";
 import { formatDateRangeText, formatDayGroup, localDate } from "../utils/format";
 import { outstandingItemStatusLabels, voidedFilterOptions } from "../utils/labels";
@@ -97,6 +96,8 @@ const {
   from: outstandingFrom,
   to: outstandingTo,
   closedFilter: outstandingClosedFilter,
+  searchTerm: outstandingSearch,
+  appliedSearchTerm: outstandingSearched,
   listId: outstandingListId,
   foot: outstandingFoot,
   pendingTotal: pendingOutstandingTotal,
@@ -108,6 +109,7 @@ const {
   reload: reloadOutstandingItems,
   loadMore: loadMoreOutstandingItems,
   setListActive: setOutstandingItemsListActive,
+  applySearch: applyOutstandingSearch,
 } = outstandingItemsStore;
 
 useRouteQuery("q", searchTerm, stringQuery());
@@ -126,7 +128,7 @@ useRouteQuery(
 useRouteQuery(
   "verification",
   verificationFilter,
-  enumQuery<SessionVerificationFilter | "">(["", ...SESSION_VERIFICATION_FILTERS], ""),
+  enumQuery<SessionResultFilter | "">(["", ...SESSION_VERIFICATION_FILTERS, OPEN_NEXT_STEP], ""),
 );
 useRouteQuery("rows", sessionRows, rowsQuery());
 useRouteQuery("itemProject", outstandingProjectId, stringQuery());
@@ -142,8 +144,15 @@ useRouteQuery(
   outstandingClosedFilter,
   enumQuery<OutstandingClosedFilter>(["all", "hide_source_session"], "all"),
 );
+useRouteQuery("itemQ", outstandingSearch, stringQuery());
 useRouteQuery("itemRows", outstandingRows, rowsQuery());
 
+const { reloadNow: searchOutstandingNow } = useListReload({
+  load: applyOutstandingSearch,
+  rows: outstandingRows,
+  filters: [outstandingProjectId, outstandingStatus, outstandingFrom, outstandingTo, outstandingClosedFilter],
+  search: outstandingSearch,
+});
 const { reloadNow } = useListReload({
   load: loadSessions,
   rows: sessionRows,
@@ -185,6 +194,7 @@ const verificationItems = computed(() => [
         ? sessionVerificationVisual({ verification: { status: "passed", gaps: [value] } }).label
         : verificationStatus[value].label,
   })),
+  { value: OPEN_NEXT_STEP, label: t("sessions.openNextStep") },
 ]);
 const moreShown = computed(
   () =>
@@ -207,7 +217,7 @@ const sessionFilterChips = computed(() => {
   if (projectChip.value) chips.push(projectChip.value);
   if (verificationFilter.value) {
     const result = verificationItems.value.find((item) => item.value === verificationFilter.value);
-    chips.push(filterChip("verification", t("common.verification"), result?.label ?? verificationFilter.value));
+    chips.push(filterChip("verification", t("sessions.result"), result?.label ?? verificationFilter.value));
   }
   if (selectedAgent.value) chips.push(filterChip("agent", t("common.agent"), agentClientName(selectedAgent.value)));
   if (dateFrom.value || dateTo.value) {
@@ -374,7 +384,7 @@ onBeforeUnmount(() => {
       <div class="sessions__filters">
         <UiSelect
           v-model="verificationFilter"
-          :label="t('common.verification')"
+          :label="t('sessions.result')"
           default-value=""
           :options="verificationItems"
         />
@@ -469,6 +479,8 @@ onBeforeUnmount(() => {
     v-model:from="outstandingFrom"
     v-model:to="outstandingTo"
     v-model:closed-filter="outstandingClosedFilter"
+    v-model:search="outstandingSearch"
+    :searched="outstandingSearched"
     :items="outstandingItems"
     :list-id="outstandingListId"
     :foot="outstandingFoot"
@@ -476,6 +488,7 @@ onBeforeUnmount(() => {
     :loaded="outstandingLoaded"
     :error="outstandingError"
     @retry="reloadOutstandingItems"
+    @search-now="searchOutstandingNow"
     @more="loadMoreOutstandingItems"
     @open-session="openSessionDetail"
     @show-sessions="tab = 'sessions'"

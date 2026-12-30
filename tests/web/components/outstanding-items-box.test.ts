@@ -45,6 +45,7 @@ async function render(
   status: OutstandingItemStatus = "pending",
   loaded = true,
   loading = false,
+  searched = "",
 ): Promise<string> {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -65,6 +66,8 @@ async function render(
         from: "",
         to: "",
         closedFilter: "all",
+        search: searched,
+        searched,
       }),
   });
   app.use(router).use(createPinia());
@@ -117,6 +120,16 @@ describe("OutstandingItemsBox", () => {
     expect(html).toContain(t("ui.listTotal", { count: "1,284" }));
     expect(html).toContain(t("attention.shownOf", { shown: "50", count: "1,284" }));
     expect(html).toContain('data-testid="outstanding-more"');
+  });
+
+  it("counts what a search found, and says so when it found nothing", async () => {
+    const found = await render([item("a", "pending")], "pending", true, false, "migration");
+    expect(found).toContain(t("ui.listMatched", { count: "1,284" }));
+    expect(found).toContain(`aria-label="${t("outstanding.searchItems")}"`);
+    const none = await render([], "pending", true, false, "migration");
+    expect(none).toContain(t("outstanding.noItemsMatchSearch"));
+    expect(none).toContain(t("common.clearFilters"));
+    expect(none).not.toContain(t("outstanding.noPendingOpenItems"));
   });
 
   it("gives truncated text a title", async () => {

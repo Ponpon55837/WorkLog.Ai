@@ -46,11 +46,15 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
   const from = ref("");
   const to = ref("");
   const closedFilter = ref<OutstandingClosedFilter>("all");
+  const searchTerm = ref("");
+  /** What the list is searched for now; the box may already hold more, still being typed. */
+  const appliedSearchTerm = ref("");
 
   function listScope(): Omit<ListOutstandingItemsInput, "page" | "pageSize"> {
     return {
       projectId: projectId.value || undefined,
       status: status.value,
+      q: appliedSearchTerm.value || undefined,
       // Pending items have no closer, and the API rejects the filter for them.
       closedBy:
         closedFilter.value === "hide_source_session" && status.value !== "pending" ? NON_SOURCE_CLOSERS : undefined,
@@ -86,7 +90,13 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     return result?.outcome === "skipped" ? (result.reason ?? t("common.trackingIsNotEnabledFor")) : "";
   });
 
+  function applySearch(): void {
+    appliedSearchTerm.value = searchTerm.value.trim();
+  }
+
   function setListActive(active: boolean): void {
+    // Before the list is shown, so that a length the address gave with a search is kept.
+    if (active) applySearch();
     listEnabled.value = active;
   }
 
@@ -169,6 +179,8 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     from,
     to,
     closedFilter,
+    searchTerm,
+    appliedSearchTerm,
     items,
     listId: list.listId,
     foot: list.foot,
@@ -177,6 +189,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     loaded,
     error,
     setListActive,
+    applySearch,
     reload,
     loadMore: list.loadMore,
     batchUpdateStatusInChunks,

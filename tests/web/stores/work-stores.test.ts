@@ -5,7 +5,7 @@ import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
-import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { OPEN_NEXT_STEP, useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 
 const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }));
@@ -104,6 +104,11 @@ describe("work data stores", () => {
 
     sessions.verificationFilter = "not_run";
     await vi.waitFor(() => expect(lastQuery("/api/sessions")?.get("verification")).toBe("not_run"));
+    expect(sessions.hasSessionFilters).toBe(true);
+    // The work with an open next step stands in the same menu, but is another question to the server.
+    sessions.verificationFilter = OPEN_NEXT_STEP;
+    await vi.waitFor(() => expect(lastQuery("/api/sessions")?.get("openItems")).toBe("only"));
+    expect(lastQuery("/api/sessions")?.has("verification")).toBe(false);
     expect(sessions.hasSessionFilters).toBe(true);
     sessions.clearSessionFilters();
     expect(sessions.verificationFilter).toBe("");

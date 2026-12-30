@@ -20,7 +20,9 @@ const totals = computed(() =>
   props.labels.map((_, index) => props.series.reduce((sum, item) => sum + (item.values[index] ?? 0), 0)),
 );
 const scaleMax = computed(() => niceCeiling(Math.max(0, ...totals.value)));
-const every = computed(() => props.labelEvery ?? Math.max(1, Math.ceil(props.labels.length / 8)));
+// A phone has room for five labels, a wide screen for eight.
+const every = computed(() => props.labelEvery ?? Math.max(1, Math.ceil(props.labels.length / (props.compact ? 5 : 8))));
+const lastGap = computed(() => (props.compact ? every.value : Math.ceil(every.value / 2)));
 const ticks = computed(() => [scaleMax.value, scaleMax.value / 2, 0]);
 const columns = computed(() =>
   props.labels.map((point, index) => {
@@ -52,7 +54,7 @@ function niceCeiling(value: number): number {
 /** Every n-th label plus the last one, skipping an n-th label that would crowd the last. */
 function showLabel(index: number): boolean {
   const last = props.labels.length - 1;
-  return index === last || (index % every.value === 0 && last - index >= Math.ceil(every.value / 2));
+  return index === last || (index % every.value === 0 && last - index >= lastGap.value);
 }
 
 function exact(value: number): string {

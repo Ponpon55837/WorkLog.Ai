@@ -36,7 +36,7 @@ import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
 import { useTodayStore } from "../stores/today";
-import { isWaitingForAgent } from "../utils/attention";
+import { isWaitingForAgent, reminderPlaces } from "../utils/attention";
 import { errorMessage, formatCalendar, formatClock, firstSentence, localDate } from "../utils/format";
 import { sessionVerificationVisual } from "../utils/status";
 import { completedToday } from "../utils/today";
@@ -50,7 +50,8 @@ const { dashboard, projects, recentSessions, initialDataReady } = storeToRefs(pr
 const activityStore = useActivityStore();
 const { days: activityDays, activityLoaded, activityError, weekSessions, weekAnswered } = storeToRefs(activityStore);
 const attentionStore = useAttentionStore();
-const { projectId, kind, view, entries, loaded, saving, openDecisionRequestAt } = storeToRefs(attentionStore);
+const { projectId, kind, view, entries, shownCount, listTotal, hasMore, loaded, saving, openDecisionRequestAt } =
+  storeToRefs(attentionStore);
 const sessionsStore = useSessionsStore();
 const { selectedDetail, refusal } = storeToRefs(sessionsStore);
 const systemStatusStore = useSystemStatusStore();
@@ -91,9 +92,17 @@ const done = computed(() => completedToday(recentSessions.value, today.value, pr
 const items = computed(() => entries.value.flatMap((entry) => (isAttentionItemGroup(entry) ? entry.preview : [entry])));
 const weekLink = computed(() => ({ name: "reports", query: { period: "week" } }));
 const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value) ?? lastSelected.value);
-const position = computed(() => rows.value.findIndex((item) => item.id === selectedId.value) + 1);
+const rowIndex = computed(() => rows.value.findIndex((item) => item.id === selectedId.value));
+const places = computed(() => reminderPlaces(entries.value));
+const position = computed(() => (rowIndex.value < 0 ? 0 : (places.value.get(rows.value[rowIndex.value]!.id) ?? 0)));
+// As many as the foot of the list says there are, whether or not they are loaded.
+const reminders = computed(() => Math.max(listTotal.value, shownCount.value));
 // The list reads on into today's finished work, and so do the position and the two arrows.
-const total = computed(() => rows.value.length + done.value.sessions.length);
+const total = computed(() => reminders.value + done.value.sessions.length);
+const hasNext = computed(
+  () =>
+    rowIndex.value >= 0 && (rowIndex.value < rows.value.length - 1 || hasMore.value || done.value.sessions.length > 0),
+);
 const openSessionId = computed(() => selectedDetail.value?.session.id);
 const readerItem = computed(() =>
   !overview.value && !refusal.value && selectedId.value ? selectedItem.value : undefined,
@@ -120,7 +129,7 @@ function openSession(session: WorkSessionRecord): void {
     origin: {
       kind: "list",
       ids: done.value.sessions.map((item) => item.id),
-      lead: { count: () => rows.value.length, back: backToPointers },
+      lead: { count: () => (rows.value.length ? reminders.value : 0), back: backToPointers },
     },
   });
 }
@@ -159,18 +168,32 @@ async function revealAttention(): Promise<void> {
   attentionBox.value?.reveal();
 }
 
-function step(delta: number): void {
-  if (!position.value) return;
-  const index = position.value - 1 + delta;
-  const next = rows.value[index];
+async function step(delta: number): Promise<void> {
+  if (rowIndex.value < 0) return;
+  const next = rows.value[rowIndex.value + delta];
   if (next) return select(next);
-  const session = done.value.sessions[index - rows.value.length];
+  if (delta > 0) await stepPastRows();
+}
+
+/** After the last row come the reminders not loaded yet, then the work finished today. */
+async function stepPastRows(): Promise<void> {
+  const from = selectedId.value;
+  while (hasMore.value) {
+    const loadedRows = entries.value.length;
+    await attentionStore.loadMore();
+    await nextTick();
+    const moved = selectedId.value !== from || rowIndex.value < 0 || openSessionId.value;
+    if (moved || entries.value.length <= loadedRows) return;
+    const next = rows.value[rowIndex.value + 1];
+    if (next) return select(next);
+  }
+  const [session] = done.value.sessions;
   if (session) openSession(session);
 }
 
 /** The row that takes over from the one about to leave the list. */
 function neighbor(): AttentionItem | undefined {
-  return position.value ? (rows.value[position.value] ?? rows.value[position.value - 2]) : undefined;
+  return rowIndex.value < 0 ? undefined : (rows.value[rowIndex.value + 1] ?? rows.value[rowIndex.value - 1]);
 }
 
 function moveTo(next: AttentionItem | undefined): void {
@@ -258,8 +281,8 @@ function onKeydown(event: KeyboardEvent): void {
   )
     return;
   if (event.key === "j" || event.key === "k") {
-    step(event.key === "j" ? 1 : -1);
-    void focusRow(selectedId.value);
+    event.preventDefault();
+    void step(event.key === "j" ? 1 : -1).then(() => focusRow(selectedId.value));
   } else if (event.key === "Escape" && overview.value) {
     void backToList();
   } else if (event.key === "Escape" && selectedId.value) {
@@ -270,7 +293,11 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-watchKeyHints(() => (wide.value && total.value > 0 && !openSessionId.value ? ["step", "read", "back"] : []));
+watchKeyHints(() =>
+  wide.value && rows.value.length + done.value.sessions.length > 0 && !openSessionId.value
+    ? ["step", "read", "back"]
+    : [],
+);
 
 // A wide screen opens the first pointer without putting it in the address. A first run keeps the reader for its steps.
 // A merged row at the head is unfolded first, so that the first pointer is the first one listed.
@@ -418,6 +445,8 @@ onBeforeUnmount(() => {
         :reviewing="isReviewing(readerItem.sourceId) || settling === readerItem.id"
         :position="position"
         :total="total"
+        :has-previous="rowIndex > 0"
+        :has-next="hasNext"
         :back="!wide"
         :error="actionError"
         @retry="retryPreference"

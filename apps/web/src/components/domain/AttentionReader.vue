@@ -42,9 +42,11 @@ const props = defineProps<{
   waiting: boolean;
   saving: boolean;
   reviewing: boolean;
-  /** Place among everything the list shows, from 1; 0 when the pointer is no longer listed. */
+  /** Place among everything the list holds, loaded or not, from 1; 0 when the pointer is no longer listed. */
   position: number;
   total: number;
+  hasPrevious?: boolean;
+  hasNext?: boolean;
   /** Offers the way back to the list, where the list is not beside the reader. */
   back?: boolean;
   /** What went wrong saving the display of this reminder; said here because the list may not be on screen. */
@@ -186,8 +188,8 @@ function choose(value: "open" | "hide" | "overview"): void {
         <UiStepButtons
           :previous-label="t('attention.previous')"
           :next-label="t('attention.next')"
-          :has-previous="position > 1"
-          :has-next="position > 0 && position < total"
+          :has-previous="hasPrevious"
+          :has-next="hasNext"
           @previous="emit('step', -1)"
           @next="emit('step', 1)"
         />

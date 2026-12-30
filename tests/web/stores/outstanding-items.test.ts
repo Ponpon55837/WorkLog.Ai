@@ -120,6 +120,31 @@ describe("outstanding items store", () => {
     expect(undo?.body).toEqual({ itemIds: ["item-1"], status: "pending", expectedStatus: "completed" });
   });
 
+  it("searches the list and the ids of select-all by the same words, once the search is applied", async () => {
+    harness.cleanup();
+    harness = createStoreHarness((request) =>
+      request.url.pathname === "/api/outstanding-items/ids"
+        ? { outcome: "outstanding_item_ids", itemIds: ["item-1"], completeness: { state: "complete" } }
+        : responder(request),
+    );
+    const store = useOutstandingItemsStore();
+    store.setListActive(true);
+    const last = (path: string) => [...harness.calls].reverse().find((request) => request.url.pathname === path);
+    await vi.waitFor(() => expect(last("/api/outstanding-items")).toBeDefined());
+    store.rows = 100;
+    await vi.waitFor(() => expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("100"));
+
+    store.searchTerm = "  mig ration ";
+    await store.listAllPendingIds();
+    expect(last("/api/outstanding-items/ids")?.url.searchParams.has("q")).toBe(false);
+
+    store.applySearch();
+    await vi.waitFor(() => expect(last("/api/outstanding-items")?.url.searchParams.get("q")).toBe("mig ration"));
+    expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("50");
+    await store.listAllPendingIds();
+    expect(last("/api/outstanding-items/ids")?.url.searchParams.get("q")).toBe("mig ration");
+  });
+
   it("sends the non-source closers only while source-Session removals are hidden for a closed status", async () => {
     const store = useOutstandingItemsStore();
     store.setListActive(true);

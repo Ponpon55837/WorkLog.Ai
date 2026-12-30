@@ -5,7 +5,7 @@ import type { AttentionItem } from "@work-intelligence/core";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { useProjectsStore } from "../../stores/projects";
 import RecordFacts from "./RecordFacts.vue";
-import { formatDate } from "../../utils/format";
+import { formatCount, formatDate } from "../../utils/format";
 import { datedFact, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
@@ -52,9 +52,16 @@ const facts = computed<RecordFact[]>(() => {
     ...(preference?.snoozedUntil
       ? [{ label: t("attention.snoozedLabel"), text: formatDate(preference.snoozedUntil) }]
       : []),
-    ...(undetermined ? [{ label: t("attention.relatedLabel"), text: t("attention.relatedUndetermined") }] : []),
+    ...(undetermined ? [{ label: t("attention.relatedLabel"), text: undeterminedText(undetermined) }] : []),
   ];
 });
+
+/** `pending`: the server cannot count them yet, so no number is made up. */
+function undeterminedText(count: NonNullable<AttentionItem["undetermined"]>): string {
+  return count === "pending"
+    ? t("attention.relatedUndetermined")
+    : t("attention.relatedUndeterminedCount", { count: formatCount(count) });
+}
 </script>
 
 <template>
