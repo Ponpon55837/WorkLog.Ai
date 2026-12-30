@@ -924,7 +924,7 @@ describe("Work Intelligence MCP server", () => {
     // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
     // so they are undone first, as are 91, which names a column of 85, 92, which indexes `updated_at`, and 94, whose
     // trigger fills a table of 85.
-    for (const version of [96, 95, 94, 93, 92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
+    for (const version of [96, 95, 94, 93, 92, 91, 86, 85, 84, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
     undoSchemaMigration(old, 76);
     undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);
