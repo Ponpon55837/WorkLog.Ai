@@ -3,7 +3,7 @@
 對應 [README.zh-TW.md](../../../README.zh-TW.md) 與 [README.md](../../../README.md)。兩份逐節相同，這裡依中文版的順序列出。
 
 - 產品的事實以提交 `860c9fffeb4f3015a28db101cee5656c7396edb3` 為準，查證日期 2026-12-30。
-- 「新版手冊」指 `docs/user-guide.md` 在 `845e11043ecba89ff84c028cd2ef7f30e3aed7dc` 的內容，還沒併入這個分支。
+- 「新版手冊」指 `docs/user-guide.md` 在 `e448891d647174034c52a452873e0b7f8ce86977` 的內容，還沒併入這個分支。
 - 「#51」這種編號指 [claims.md](claims.md) 的列；「peers」指 [peers.md](peers.md)。
 - 依據分四種。**實測**：執行後看到的結果。**讀碼**：在原始碼或文件讀到。**前例**：沿用先前查證過的紀錄。**判斷**：從事實整理的建議。
 - `zh-TW.json` 指 `apps/web/src/i18n/locales/zh-TW.json`；`shell/` 指 `packages/desktop-core/src/shell/`。
@@ -98,6 +98,7 @@ README 的順序和走的時候相同：先加專案，再連接 Agent。
 | 「從備份還原」取代整份資料；先備份，讀不出來或有沒完成的變更時改名保留 | `shell/restore-i18n.ts:115`、`:117`；新版手冊「換電腦與還原」第 4 步 | 讀碼 |
 | 新電腦沒有要保留的紀錄才整份還原；「匯出整個資料庫」；問專案資料夾的位置 | 新版手冊「備份與還原」；`zh-TW.json:1183`；`docs/user-guide.md:423` | 讀碼 |
 | 匯入前先預覽；匯出檔不含工作報告 | #55；`docs/user-guide.md:351` | 讀碼 |
+| 分不出先後時逐筆或整批選要留哪一邊 | 新版手冊「兩台都改過同一筆資料」；沒有實跑 | 讀碼 |
 
 ## 升級到 1.8
 
