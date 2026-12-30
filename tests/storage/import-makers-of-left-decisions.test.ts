@@ -129,6 +129,27 @@ describe("the maker of a decision that left the list of its Session", () => {
     },
   );
 
+  it.each(["here", "there"] as const)(
+    "comes with the newer copy of the decision, unasked, where the Sessions are alike and have no order: written %s",
+    (where) => {
+      const a = first("A");
+      review(a, DRY, "rejected");
+      const b = twin(a, "B");
+      list(b, { text: DRY, origin: USER });
+      for (const pc of [a, b]) list(pc);
+      const versions = (table: string, text = "") =>
+        [a, b].map((pc) =>
+          String(pc.db.prepare(`SELECT vv FROM ${table} WHERE id = ?`).get(text || sessionOf(pc))!.vv),
+        ) as [string, string];
+      expect(standingOf(...versions("sessions"))).toBe("diverged");
+      expect(standingOf(...versions("session_decisions", rowsOf(a, DRY)[0]!.id))).toBe("older");
+      const [to, from] = where === "here" ? [b, a] : [a, b];
+      for (const side of ["file", "local"] as const) expect(twice(to, from, side)).toEqual(settled([]));
+      expect(twice(from, to, "file")).toEqual(settled([]));
+      for (const pc of [a, b]) expect(said(pc, DRY)).toEqual([`${USER} rejected left`]);
+    },
+  );
+
   it.each(["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"])(
     "ends as the user's on three computers, importing as %s",
     (order) => {
