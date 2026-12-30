@@ -124,7 +124,7 @@ describe("an Agent's report answers", () => {
     const seed = seedPeriod(f, 200);
     noteOnTheOldest(f);
     expect(digest([agentPages(f), synthesisContext(f)], seed)).toBe(
-      "c081f73ef8bb297a8343fbd5a46a7da7d940be5fb4e54f6d49a77f71bb954f18",
+      "cfec5b57c96ea47c41074af1daf123e403bad0c6a937c671bc1657eebf99cdd0",
     );
   });
 
