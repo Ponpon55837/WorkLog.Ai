@@ -132,7 +132,7 @@ This comes from each project’s official repository, checked on 2026-12-30; we 
 | What you want | How |
 | --- | --- |
 | Back up | While the local service is running, it makes at most one automatic backup per day and keeps the latest three by default. To create one now, select **Back up now**. The button is under **Manage → Backup and restore** in the Dashboard. |
-| Restore | On the App’s **Data** tab, choose **Restore from backup**. **It replaces the whole current database.** The App backs up the current data first; if the database cannot be read, or an unfinished change is beside it, the App renames the original files and keeps them. Details: [moving and restoring (Traditional Chinese)](docs/user-guide.md#換電腦與還原). |
+| Restore | On the App’s **Data** tab, choose **Restore from backup**. **It replaces the whole current database.** The App backs up the current data first; if the database cannot be read, or an unfinished change is beside it, the App renames the original files and keeps them. Details: [interrupted restores and unreadable databases (Traditional Chinese)](docs/user-guide.md#4-中斷或原資料庫讀不出來). |
 | Move to a new computer that has no records to keep yet | On the old computer, open **Backup and restore** and select **Export the whole database**. In the App on the new one, restore from that file. If the project folders are somewhere else, the App asks where they are now. |
 | Both computers have records to keep | On one, select projects under **Backup and restore** and export them; import the file on the same page of the other. You see a preview before anything is written. Work reports stay on the original computer. |
 
