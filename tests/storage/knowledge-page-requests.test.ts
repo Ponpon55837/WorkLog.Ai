@@ -9,7 +9,7 @@ import {
 } from "../../packages/storage/src/projector/projector.js";
 import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { IMPORT_PATHS } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { exchange, holdClock, PageComputer, SLUG, tick } from "../helpers/page-request-world.js";
 
 const STRATEGIES = ["merge", "newer-wins"] as const;
@@ -289,6 +289,30 @@ describe.each(IMPORT_PATHS)("update requests of two computers, %s", (path) => {
     expect([again.changed, ...written.filter((count) => count !== 0)]).toEqual([false]);
     expect(held()).toEqual(state);
   });
+
+  it.each(STRATEGIES.flatMap((strategy) => [0, 1].map((later) => ({ strategy, later }))))(
+    "previews what it then does, sent once and again: $strategy, a request $later ms after the save",
+    ({ strategy, later }) => {
+      a.writePage();
+      const old = a.twin();
+      a.save(a.read().reviewToken);
+      tick(later);
+      const id = a.request();
+      const file = a.file();
+      // One computer that holds the page as it was, and one that holds nothing.
+      for (const computer of [old, PageComputer.withProject()]) {
+        for (const writes of [true, false]) {
+          const preview = computer.store.previewProjectDataImport(importInputThrough(path, file, { strategy }));
+          const result = computer.take(file, strategy, path);
+          const { additions, updates, conflicts, changed } = result;
+          expect(preview).toMatchObject({ additions, updates, conflicts, writesData: changed });
+          expect(changed).toBe(writes);
+          expect((additions.knowledge_page_update_requests ?? 0) > 0).toBe(writes);
+          expect(computer.pending()).toEqual([id]);
+        }
+      }
+    },
+  );
 
   it("leaves out the request of a page that is not here, and refuses another request under a held id", () => {
     a.writePage();

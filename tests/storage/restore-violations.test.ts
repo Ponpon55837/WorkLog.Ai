@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +13,7 @@ import {
 } from "../../packages/storage/src/foreign-key-violations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
+import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
 
 const directories: string[] = [];
 
@@ -20,11 +21,16 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function oldDatabase() {
+/** The schema 1.7.9 wrote, which the report was made on: a real file of it. */
+const REPORTED_SCHEMA = 45;
+
+function oldDatabase(schema = INTERRUPTED_UPGRADE_FROM) {
   const root = mkdtempSync(join(tmpdir(), "restore-violations-"));
   directories.push(root);
   const databasePath = join(root, "live.sqlite");
-  createOldSchemaDatabase(databasePath, join(root, "orchard"));
+  if (schema === REPORTED_SCHEMA)
+    copyFileSync(join(import.meta.dirname, `../fixtures/upgrade/schema-${schema}.sqlite`), databasePath);
+  else createOldSchemaDatabase(databasePath, join(root, "orchard"), schema);
   return { root, databasePath, backups: join(root, "backups") };
 }
 
@@ -63,44 +69,47 @@ function restore(old: Old, source: string, change?: (db: DatabaseSync) => void) 
 
 const refused = expect.objectContaining({ code: "RESTORE_VERIFY_FAILED" });
 
-describe("a backup that already breaks a foreign key can be restored (#665)", () => {
-  it("restores a backup made before the upgrade and says how many rows break one", () => {
-    const old = oldDatabase();
-    expect(restore(old, copyOf(old, orphan)).foreignKeyViolations).toBe(1);
-  });
+describe.each([INTERRUPTED_UPGRADE_FROM, REPORTED_SCHEMA])(
+  "a backup of schema %i that already breaks a foreign key can be restored (#665)",
+  (schema) => {
+    it("restores a backup made before the upgrade and says how many rows break one", () => {
+      const old = oldDatabase(schema);
+      expect(restore(old, copyOf(old, orphan)).foreignKeyViolations).toBe(1);
+    });
 
-  it("restores a backup made after the upgrade", () => {
-    const old = oldDatabase();
-    copyOf(old, orphan);
-    const store = new WorkIntelligenceStore(old.databasePath, { backup: { directory: old.backups } });
-    const db = (store as unknown as { db: DatabaseSync }).db;
-    const { created } = backupDatabase(db, old.databasePath, { directory: old.backups });
-    store.close();
-    expect(restore(old, join(old.backups, created.fileName)).foreignKeyViolations).toBe(1);
-  });
+    it("restores a backup made after the upgrade", () => {
+      const old = oldDatabase(schema);
+      copyOf(old, orphan);
+      const store = new WorkIntelligenceStore(old.databasePath, { backup: { directory: old.backups } });
+      const db = (store as unknown as { db: DatabaseSync }).db;
+      const { created } = backupDatabase(db, old.databasePath, { directory: old.backups });
+      store.close();
+      expect(restore(old, join(old.backups, created.fileName)).foreignKeyViolations).toBe(1);
+    });
 
-  it("reports none for a whole backup", () => {
-    const old = oldDatabase();
-    expect(restore(old, copyOf(old)).foreignKeyViolations).toBe(0);
-  });
+    it("reports none for a whole backup", () => {
+      const old = oldDatabase(schema);
+      expect(restore(old, copyOf(old)).foreignKeyViolations).toBe(0);
+    });
 
-  it("still refuses a violation the restore itself added", () => {
-    const old = oldDatabase();
-    const backup = copyOf(old);
-    expect(() => restore(old, backup, orphan)).toThrow(refused);
-  });
+    it("still refuses a violation the restore itself added", () => {
+      const old = oldDatabase(schema);
+      const backup = copyOf(old);
+      expect(() => restore(old, backup, orphan)).toThrow(refused);
+    });
 
-  it("refuses when one violation is gone and another is new", () => {
-    const old = oldDatabase();
-    const backup = copyOf(old, orphan);
-    expect(() =>
-      restore(old, backup, (db) => {
-        db.exec("PRAGMA foreign_keys = OFF");
-        db.exec("UPDATE work_events SET session_id = 'other ghost' WHERE session_id = 'ghost'");
-      }),
-    ).toThrow(refused);
-  });
-});
+    it("refuses when one violation is gone and another is new", () => {
+      const old = oldDatabase(schema);
+      const backup = copyOf(old, orphan);
+      expect(() =>
+        restore(old, backup, (db) => {
+          db.exec("PRAGMA foreign_keys = OFF");
+          db.exec("UPDATE work_events SET session_id = 'other ghost' WHERE session_id = 'ghost'");
+        }),
+      ).toThrow(refused);
+    });
+  },
+);
 
 describe("violations are named by what they say, not by where they are (#665)", () => {
   const violationsOf = (sql: string) => {
