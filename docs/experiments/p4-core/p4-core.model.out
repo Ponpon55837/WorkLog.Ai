@@ -1,25 +1,25 @@
 == the rules, two computers, every history
-joined (depth 4, 30 steps to choose from, 3 starts): steps 846360, imports 156729, questions 123438, counterexamples 0
-versions (depth 5, 14 steps to choose from, 3 starts): steps 135016, imports 76328, questions 49602, counterexamples 0
+joined (depth 4, 30 steps to choose from, 3 starts): steps 846360, imports 156729, questions 95316, counterexamples 0
+versions (depth 5, 14 steps to choose from, 3 starts): steps 135016, imports 76328, questions 40086, counterexamples 0
 chains (depth 5, 16 steps to choose from, 2 starts): steps 131968, imports 49488, questions 12144, counterexamples 0
 seen (depth 5, 18 steps to choose from, 1 starts): steps 642636, imports 71404, questions 0, counterexamples 0
 cut (depth 5, 12 steps to choose from, 1 starts): steps 103992, imports 17332, questions 0, counterexamples 0
-links (depth 5, 16 steps to choose from, 3 starts): steps 462016, imports 173256, questions 102456, counterexamples 0
-picks (depth 5, 16 steps to choose from, 3 starts): steps 557776, imports 209166, questions 133230, counterexamples 0
-drawings (depth 5, 16 steps to choose from, 4 starts): steps 845504, imports 317064, questions 210582, counterexamples 0
+links (depth 5, 16 steps to choose from, 3 starts): steps 462016, imports 173256, questions 83388, counterexamples 0
+picks (depth 5, 16 steps to choose from, 3 starts): steps 790624, imports 296484, questions 159498, counterexamples 0
+drawings (depth 5, 16 steps to choose from, 4 starts): steps 846816, imports 317556, questions 211278, counterexamples 0
 more drawings (depth 5, 14 steps to choose from, 2 starts): steps 116760, imports 49564, questions 23664, counterexamples 0
-old rows (depth 6, 12 steps to choose from, 2 starts): steps 106248, imports 45144, questions 10578, counterexamples 0
-old Sessions (depth 6, 12 steps to choose from, 2 starts): steps 82968, imports 34158, questions 6942, counterexamples 0
-old drawings (depth 6, 10 steps to choose from, 2 starts): steps 30080, imports 8912, questions 3012, counterexamples 0
-old links (depth 5, 14 steps to choose from, 2 starts): steps 77756, imports 25878, questions 10824, counterexamples 0
-who decided (depth 5, 14 steps to choose from, 4 starts): steps 139076, imports 31392, questions 24312, counterexamples 0
+old rows (depth 6, 12 steps to choose from, 2 starts): steps 106248, imports 45144, questions 8910, counterexamples 0
+old Sessions (depth 6, 12 steps to choose from, 2 starts): steps 82968, imports 34158, questions 6774, counterexamples 0
+old drawings (depth 6, 10 steps to choose from, 2 starts): steps 31840, imports 9616, questions 4036, counterexamples 0
+old links (depth 5, 14 steps to choose from, 2 starts): steps 77756, imports 25878, questions 8520, counterexamples 0
+who decided (depth 5, 16 steps to choose from, 4 starts): steps 485120, imports 91976, questions 89768, counterexamples 0
 restores (depth 7, 6 steps to choose from, 1 starts): steps 19752, imports 6584, questions 2020, counterexamples 0
-deletion (depth 5, 16 steps to choose from, 3 starts): steps 274672, imports 115284, questions 21592, counterexamples 0
+deletion (depth 5, 16 steps to choose from, 3 starts): steps 274672, imports 115284, questions 19328, counterexamples 0
 taking back (depth 7, 8 steps to choose from, 1 starts): steps 24032, imports 9094, questions 1612, counterexamples 0
 == the rules, three computers, random histories
-2000 histories of 30 steps, seeds 1 to 2000: steps 60000, imports 14171, questions 8937, counterexamples 0
-rows listed because a file has no vector: 5233, of which both sides look alike on the screen: 11
-== what the first codes cost, the old computers and the random histories: listed though the order is known 3860, of 26457 questions
+2000 histories of 30 steps, seeds 1 to 2000: steps 60000, imports 14171, questions 8459, counterexamples 0
+rows listed because a file has no vector: 5351, of which both sides look alike on the screen: 11
+== what the first codes cost, the old computers and the random histories: listed though the order is known 11513, of 24143 questions
 == what the credential costs: uses reported while a contradiction stands (1,000 histories of 60 turns, three computers)
 100% carry one: {"uses":12349,"byTime":12349,"byTimeUnseen":5102,"settled":7131,"neededAgain":5102,"extraNoCredential":0,"extraChanged":116}
 90% carry one: {"uses":12349,"byTime":12349,"byTimeUnseen":5102,"settled":6374,"neededAgain":5102,"extraNoCredential":766,"extraChanged":107}
@@ -65,7 +65,11 @@ ok  keeping the row whose text was hidden brings back no code of an old file
 ok  a new masked row counts what its file counts, and the computer it came from is asked
 ok  a masked row of a file without counts is known when the file comes again
 ok  who decided is told where the other computer leaves the decision out
-ok  a decision kept beside a Session taken in is a change of the Session
+ok  a decision asked about counts nothing on the Session taken in, and its answer counts once
+ok  a change that never met the same change made elsewhere is asked about
+ok  a Session has not seen who decided while the decision stays out
+ok  who decided does not go with a Session of which it is still asked
+ok  a decision taken in beside a drawing changed here is still known when it is left out
 ok  a person's supersede of a held row archives it for good
 ok  a contradiction that came by import after the reading stays open
 ok  a contradiction that took another's place was not seen
@@ -74,9 +78,9 @@ ok  two computers that each kept another version are asked, and nothing moves
 ok  three contradictions give no credential
 ok  a rewritten row is not applied
 == wrong versions: counterexamples in the same histories
-RED  divergence takes the later: 1095 (silent loss 1055, the set is not that of the Session that won 17, the computers differ after every answer 10, a later change stayed out 2); scenes 11
+RED  divergence takes the later: 1104 (silent loss 1064, the set is not that of the Session that won 17, the computers differ after every answer 10); scenes 13
        A: edit K1 / B: edit K1 / A<-B: import => silent loss: K1: both changed and nobody was told
-RED  an answer takes one side's vector: 813 (answers do not settle 722, an answered question came back 87, asked though the order is known 2); scenes 2
+RED  an answer takes one side's vector: 822 (answers do not settle 726, an answered question came back 91, asked though the order is known 2); scenes 3
        B<-C: import, answer local => an answered question came back: B
 RED  a restore keeps the author: 17 (silent loss 16); scenes 1
        A: edit K1 / B<-A: import / A: restore / A: edit K1 / A: edit K1 / A<-B: import => silent loss: K1: both changed and nobody was told
@@ -84,53 +88,61 @@ RED  taking back keeps the author: 32 (silent loss 32); scenes 0
        A: edit K1 / A: edit K1 / A: delete project / B<-A: import old copy, take back / A<-B: import old copy, take back / A: edit K1 / A<-B: import => silent loss: K1: both changed and nobody was told
 RED  the derived archive is a version: 3 (asked though the order is known 2); scenes 1
        B: supersede K1 / C: clean up I / A<-B: import / C<-B: import only new / A: unvoid E / B: Y applies / C: edit S / B<-C: import only new => asked though the order is known: K1
-RED  the shown status is the content: 46 (the computers differ after every answer 30, the same file again changed something 14, silent loss 1, a later change stayed out 1); scenes 0
+RED  the shown status is the content: 46 (the computers differ after every answer 30, the same file again changed something 14, silent loss 2); scenes 0
        A: archive newest / A: activate newest / B: supersede K1 => the computers differ after every answer: local
 RED  opposite verdicts are not looked for: 57 (no version is left in force 56); scenes 1
        A: archive newest / B: archive oldest fork / A<-B: import => no version is left in force: K1
 RED  only one row of the group is held: 114 (the two import paths differ 73, changed before an answer 40); scenes 1
        A: archive newest / B: archive oldest fork / A<-B: import => changed before an answer: K2
-RED  the same content keeps its own vector: 872 (the computers differ after every answer 866, silent loss 2, asked though the order is known 2); scenes 2
+RED  the same content keeps its own vector: 875 (the computers differ after every answer 867, silent loss 3, asked though the order is known 2); scenes 3
        A: edit K1 => the computers differ after every answer: local
 RED  a cleared reference is a version: 322 (asked though the order is known 322); scenes 0
        A: edit K1 / B: delete S / A<-B: import => asked though the order is known: K1
-RED  an unproved copy is older: 383 (silent loss 152, the computers differ after every answer 123, a later change stayed out 85, the set is not that of the Session that won 8, answers do not settle 3); scenes 12
-       C<-B: import, answer file => silent loss: K1: both changed and nobody was told
-RED  no common author says both changed: 953 (says what nobody knows 947); scenes 6
-       C<-B: import, answer file => says what nobody knows: K1
-RED  an upgrade counts under this computer: 615 (asked though the order is known 511, silent loss 61, a later change stayed out 23, the set is not that of the Session that won 14, the same file again changed something 1); scenes 5
+RED  an unproved copy is older: 381 (a later change stayed out 139, the computers differ after every answer 119, silent loss 81, the set is not that of the Session that won 27, exchanges do not come to rest 2); scenes 13
+       C<-B: import, answer file => a later change stayed out: K1
+RED  no common author says both changed: 18 (says what nobody knows 14); scenes 4
+       B: title S anew / A: void D / B: void E / A<-C: import old copy, take back / A<-C: import, answer file / A: link related / C: reject J / C<-B: import, answer file / A: save file / C: link continues / C<-A: import, answer local => says what nobody knows: L
+RED  an upgrade counts under this computer: 619 (asked though the order is known 512, silent loss 63, the set is not that of the Session that won 24, a later change stayed out 14, the same file again changed something 1); scenes 5
        A: edit K1 / B<-A: import old copy / A<-B: import => asked though the order is known: K1
-RED  the first code leaves out the time: 85 (silent loss 81, the set is not that of the Session that won 2); scenes 2
-       A: void E / A: unvoid E / B: upgrade / B: void E / B<-A: import => silent loss: E: both changed and nobody was told
-RED  what a decision points to is no content: 1418 (the computers differ after every answer 1158, silent loss 245, a later change stayed out 9, asked though the order is known 4); scenes 2
+RED  the first code leaves out the time: 46 (silent loss 43); scenes 3
+       A: void E / A: upgrade / A: unvoid E / B: void E / A<-B: import => silent loss: E: both changed and nobody was told
+RED  what a decision points to is no content: 1861 (the computers differ after every answer 1576, silent loss 270, a later change stayed out 9, asked though the order is known 4); scenes 2
        A: point J at N1 / B: point J at N2 => the computers differ after every answer: local
 RED  a pick deleted here is compared as empty: 81 (silent loss 81); scenes 0
        A: point J at N1 / B: point J at N2 / B: delete N1 / B<-A: import => silent loss: J: both changed and nobody was told
-RED  a drawing changed is no change of its Session: 3481 (silent loss 2984, the set is not that of the Session that won 486); scenes 11
+RED  a drawing changed is no change of its Session: 3485 (silent loss 2987, the set is not that of the Session that won 486); scenes 12
        B: mask D / A: leave J out / B<-C: import => silent loss: D: a change of the drawing went with it
-RED  Sessions alike in text are alike: 2190 (the computers differ after every answer 2020, counted as seen while a drawing is not 132, the set is not that of the Session that won 24, silent loss 1); scenes 13
+RED  Sessions alike in text are alike: 1855 (the computers differ after every answer 1658, counted as seen while a drawing is not 114, the set is not that of the Session that won 56, the same file again changed something 14); scenes 13
        A: redraw D => the computers differ after every answer: local
-RED  a void is no part of the drawings: 1519 (the computers differ after every answer 1375, silent loss 138); scenes 6
+RED  a void is no part of the drawings: 1523 (the computers differ after every answer 1379, silent loss 138); scenes 6
        A: void D => the computers differ after every answer: local
-RED  a void is no change of the Session: 351 (silent loss 344); scenes 7
+RED  a void is no change of the Session: 352 (silent loss 344); scenes 8
        A: redraw D / B: void D / B<-A: import => silent loss: D: a change of the drawing went with it
-RED  the drawings here stay beside the file's: 5720 (answers do not settle 5646, counted as seen while a drawing is not 48, an answered question came back 21); scenes 5
+RED  the drawings here stay beside the file's: 5738 (answers do not settle 5664, counted as seen while a drawing is not 48, an answered question came back 21); scenes 5
        A: redraw D => answers do not settle: local
 RED  the first code leaves out the drawings: 1 (); scenes 1
 RED  what masks a row keeps its first code: 2 (); scenes 2
-RED  the first code of a Session leaves out the time: 82 (silent loss 79, the set is not that of the Session that won 2); scenes 1
-       A: title S anew / A: title S back / B: upgrade / B: title S anew / B<-A: import => silent loss: S: both changed and nobody was told
+RED  the first code of a Session leaves out the time: 43 (silent loss 42); scenes 1
+       A: title S anew / A: upgrade / A: title S back / B: title S anew / A<-B: import => silent loss: S: both changed and nobody was told
 RED  the first code leaves out who decided: 1 (); scenes 1
-RED  who decided is no content of the Session: 3 (silent loss 1); scenes 2
-       B: reopen J / C: leave J out / C<-A: import old copy / A: title S anew / B<-C: import old copy, take back / B<-C: import, take back => silent loss: J: who decided went
-RED  who decided is no change of the Session: 299 (silent loss 293, the set is not that of the Session that won 4); scenes 2
+RED  who decided is no change of the Session: 860 (silent loss 853, the set is not that of the Session that won 5); scenes 2
        A: J by a person / B: leave J out / A<-B: import => silent loss: S: both changed and nobody was told
-RED  a decision that stays counts nothing on its Session: 2 (an answered question came back 1); scenes 1
-       A<-C: import, answer local / B: point J at N2 / A: J by a person / A: save file / A: save file / A: edit K1 / C: draw one less / B: activate K1 / A: reject J / B<-C: import old copy / C: finalize link / B<-A: import, answer local => an answered question came back: B
-RED  an answered decision counts nothing on its Session: 4 (the same file again changed something 4); scenes 0
-       A: J by a person / B<-A: import / A: J by the Agent / A<-B: import, answer file => the same file again changed something: A
+RED  a decision taken in counts nothing on its Session: 1 (); scenes 1
+RED  a decision asked about counts on its Session: 1 (); scenes 1
+RED  a decision asked about is compared with its Session: 2 (); scenes 2
+RED  an answer that keeps who decided counts nothing on its Session: 19 (an answered question came back 17, the same file again changed something 1); scenes 1
+       B<-C: import, answer local => an answered question came back: B
+RED  a Session of which a decision is asked about joins the counts: 2 (silent loss 1); scenes 1
+       B<-A: import, answer file / A: J by a person / B<-A: import / B: leave J out / A<-B: import => silent loss: J: who decided went
+RED  a difference from before the upgrade is asked about twice: 1 (); scenes 1
+RED  an answered decision counts nothing on its Session: 249 (the same file again changed something 231, an answered question came back 16); scenes 2
+       C<-B: import, answer file => the same file again changed something: C
 RED  every first code is compared: 19 (answers do not settle 18); scenes 1
        A<-B: import only new / C: save page / A: activate newest / B: save file / C: finalize continues / B<-A: import only new / A<-C: import, take back / C<-A: import only new / C: activate newest / C<-A: import / A: title S anew / A: restore / B<-A: import old copy / A: same edit K1 / C: title S back / A: archive oldest fork / B: link continues / A: restore / A<-0: import only new / A: restore / A: secret edit K1 / B<-C: import only new / A: upgrade / B: draw one less / C: restore / B: upgrade / C: delete N1 / B<-A: import only new / A: same edit K1 / A: unvoid D => answers do not settle: local
+RED  a first code in common settles all the others: 1 (); scenes 1
+RED  an author in common settles the first codes: 1 (); scenes 1
+RED  the side that says again what both knew gives way: 261 (silent loss 248, the computers differ after every answer 5, the same file again changed something 2); scenes 6
+       A<-B: import, answer file / B: edit K1 / A<-B: import => silent loss: K1: both changed and nobody was told
 RED  an answer brings the code of hidden words back: 1 (); scenes 1
 RED  a masked row keeps the file's first code: 1 (); scenes 1
 RED  a new masked row counts a change here: 1 (); scenes 1
@@ -143,6 +155,7 @@ RED  a Session is compared before its decisions: 1 (the same file again changed 
        C<-A: import, answer local / B<-C: import only new / A<-B: import / C<-B: import only new / C: mask D / A: secret edit K1 / C<-A: import only new / C: finalize link / A: unvoid D / C: reopen J / C<-A: import, answer local / C: save file / B: void E / A: restore / A<-B: import only new / C<-B: import, answer file / C: upgrade / A: archive oldest fork / A: S contradicts / C<-B: import old copy / C: unvoid E / A<-C: import old copy => the same file again changed something: A
 RED  a rewritten row is applied: 3 (asked though the order is known 2); scenes 1
        B: same edit K1 / A: X contradicts / C: point J at N1 / B: archive newest / B<-A: import old copy / C: save file / A: Z contradicts / A<-0: import, answer file / B<-C: import, take back / C<-B: import old copy / B<-C: import => asked though the order is known: K1
+RED  a Session counts who decided as seen while the decision stays out: 1 (); scenes 1
 RED  links compare times before vectors: 1746 (silent loss 1743); scenes 3
        A: link continues / B: link related / A<-B: import => silent loss: L: both changed and nobody was told
 RED  an answered link keeps its time: 1 (); scenes 1
@@ -161,9 +174,10 @@ RED  a use without a credential has seen all: 3140 (settled unseen 3137); scenes
        A: S contradicts / A: Y applies => settled unseen: S was never delivered
 RED  a later use settles unseen (rule as written): 3321 (settled unseen 3318); scenes 3
        A: S contradicts / A: Y applies => settled unseen: S was never delivered
-RED  the streamed rows drop the vector: 2664 (the two import paths differ 2631); scenes 33
+RED  the streamed rows drop the vector: 2671 (the two import paths differ 2634); scenes 37
        C<-A: import, take back => the two import paths differ: C
 RED  the streamed rows drop an event's source: 111 (the two import paths differ 109); scenes 2
        C: save page / A: redraw D / B<-C: import => the two import paths differ: B
 (not required) an answer skips the rows that are alike: 1
-== counterexamples 0, steps 4656612, wrong versions 51, not seen 0
+(not required) who decided is no content of the Session: 0
+== counterexamples 0, steps 5238576, wrong versions 59, not seen 0

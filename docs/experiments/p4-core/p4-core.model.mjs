@@ -1,6 +1,7 @@
 // 第四階段主幹的合起來的模型：旗標、版本向量、「看過」的憑證、關聯、刪除與放回同時存在。
-// node docs/experiments/p4-core/p4-core.model.mjs          全部（四個工作執行緒，約一分鐘）
+// node docs/experiments/p4-core/p4-core.model.mjs          全部（四個工作執行緒，約十二分鐘）
 // node docs/experiments/p4-core/p4-core.model.mjs --quick   只跑直接情境與較短的歷史
+// 選項 --histories=N：隨機歷史的段數，搭配 --only=right。
 //
 // 不讀產品、不讀時鐘；同樣的程式與種子每次印出同樣的結果。
 // 真值是每一列的編輯歷史 h（做過的修改的集合，一次修改一個位元）。規則看不到 h，檢查看不到 vv、作者、旗標。
@@ -36,13 +37,19 @@ function firstVersion(m, row, rows) {
   return { [`#${row.id} ${JSON.stringify([said, ...set])} ${at}`]: 1 };
 }
 
+const hasOwnFirst = (vv, other) => Object.keys(vv).some((code) => isFirstCode(code) && !(code in other));
 /**
- * 兩邊有同一個第一碼：其餘的第一碼不比。前提是內容不同的合併一定再加一次（`answer`、`linkVerdict`）：兩個第一碼站在同一列上，
- * 不是同一份內容，就是有人在之後計過一次，那一次會比出來。
+ * 兩邊有同一個第一碼，而且不是兩邊各有一個對方沒有的：其餘的第一碼不比。只有一邊多出來時，那一碼站在和共同碼相同的內容上，
+ * 或之後計過一次，那一次會比出來。兩邊各多一個，就是兩份各自改過的內容，全部都比。
  */
 function compared(vv, other) {
-  const settled = Object.keys(vv).some((code) => isFirstCode(code) && code in other);
-  return settled && !wrong("every first code is compared") ? without(vv, isFirstCode) : vv;
+  if (wrong("every first code is compared")) return vv;
+  const shared = Object.keys(vv).filter((code) => code in other);
+  const apart = hasOwnFirst(vv, other) && hasOwnFirst(other, vv);
+  const settled =
+    (shared.some(isFirstCode) && (!apart || wrong("a first code in common settles all the others"))) ||
+    (shared.length > 0 && wrong("an author in common settles the first codes"));
+  return settled ? without(vv, isFirstCode) : vv;
 }
 
 /** 兩個版本的先後："unknown"（沒有共同的作者：計次以來沒有交換過）、"equal"、"file"、"local"、"diverged"。 */
@@ -229,6 +236,10 @@ function verdict(w, m, file, local) {
   if (file.t === "link") return linkVerdict(w, m, file, local, order);
   if (order === "file") return { kind: "apply", row: file };
   if (order === "local") return { kind: "keep" };
+  if (order === "diverged" && wrong("the side that says again what both knew gives way")) {
+    if (saidBefore(w, m, file, local)) return { kind: "keep" };
+    if (saidBefore(w, m, local, file)) return { kind: "apply", row: file };
+  }
   if (order === "diverged" && wrong("divergence takes the later"))
     return file.at > local.at ? { kind: "apply", row: file } : { kind: "keep" };
   return { kind: "list", reason: order };
@@ -281,20 +292,22 @@ function decisionAsked(m, fileRows) {
  * 決策照自己的次數先判：工作拿合併後會有的出處去比，不然這次列出來、同一檔再匯卻變成相同。等人回答的那條不比：
  * 題目在決策上，工作只比其他的。
  */
-function withDecision(m, fileRows) {
+function withDecision(m, fileRows, onlyNew) {
   const [file, local] = [fileRows.get("J"), m.rows.get("J")];
   if (!file || !local || sameContent(file, local)) return m.rows;
   const order = orderOf(file.vv, local.vv);
   const open = decisionAsked(m, fileRows);
+  // 只加新的：較新的決策這次不取用，工作也就還沒看過，次數不能先合併。
+  if (order === "file" && onlyNew && !wrong("a Session counts who decided as seen while the decision stays out")) return m.rows;
   if (order === "local" || (order === "file" && wrong("a Session is compared before its decisions"))) return m.rows;
   if (open && (wrong("a decision asked about is compared with its Session") || (order === "unknown" && wrong("a difference from before the upgrade is asked about twice")))) return m.rows;
   return new Map(m.rows).set("J", file);
 }
 
 /** 工作列的判定：文字相同而且圖表組相同才是同一份內容。 */
-function sessionVerdict(w, m, file, local, fileRows) {
+function sessionVerdict(w, m, file, local, fileRows, onlyNew) {
   const alike = sameContent(file, local);
-  const setAlike = sameBeside(fileRows, withDecision(m, fileRows)) || wrong("Sessions alike in text are alike");
+  const setAlike = sameBeside(fileRows, withDecision(m, fileRows, onlyNew)) || wrong("Sessions alike in text are alike");
   // 次數聯集就是說看過了；還有一條決策等人回答，就還沒有。
   if (alike && setAlike && decisionAsked(m, fileRows) && !wrong("a Session of which a decision is asked about joins the counts")) return { kind: "same", row: local };
   if (!alike || setAlike) return verdict(w, m, file, local);
@@ -323,8 +336,8 @@ function planRow(w, m, file, local, said, out) {
   else if (changes && out.onlyNew) out.newer.push(file.id);
   else if (changes && said.row === file && maskedHere.has(file) && !wrong("a rewritten row is applied"))
     out.questions.push({ reason: "rewritten", ids: [file.id] });
-  // 取檔案的也合併：這裡的碼留著，只有那一份的電腦之後才不會被問。
-  else if (changes) out.writes.set(file.id, said.kind === "apply" ? { ...said.row, vv: joined(said.row.vv, local.vv) } : said.row);
+  // 取檔案的也合併：這裡的碼留著，只有那一份的電腦之後才不會被問。歷史也一起：取之前 `checkRow` 已經判過這裡的有沒有被看過。
+  else if (changes) out.writes.set(file.id, said.kind === "apply" ? { ...said.row, vv: joined(said.row.vv, local.vv), h: said.row.h | local.h } : said.row);
 }
 
 /** 工作列的結果，給圖表組用。 */
@@ -342,7 +355,7 @@ function plan(w, m, fileRows, { onlyNew = false }) {
     // 工作留本機的，沒列著、也沒人看過的決策不從檔案帶進來。
     if (file.id === "J" && !local && !(out.writes.get("S") ?? m.rows.get("S")).c.lists && file.c.status === "open") continue;
     const session = file.t === "session";
-    const said = local && (session ? sessionVerdict(w, m, file, local, fileRows) : verdict(w, m, file, local));
+    const said = local && (session ? sessionVerdict(w, m, file, local, fileRows, onlyNew) : verdict(w, m, file, local));
     if (local) planRow(w, m, file, local, said, out);
     else out.writes.set(file.id, added(m, file));
     if (session) planSet(w, m, fileRows, out, outcomeOf(said, out));
@@ -547,7 +560,10 @@ export class World {
     this.seq = 0;
     this.machines = machines;
     this.saved = [];
-    this.alike = [];
+    // 檢查才看的：1.8 計過次的修改、改了誰決定的那些修改、每次修改之後那一列說什麼。
+    this.counted = 0n;
+    this.origins = 0n;
+    this.said = new Map();
   }
   static start(count, { old = "", upgraded = false, apart = false, redrawn = false, forked = false, redacts = false, skew = [] } = {}) {
     const w = new World([]);
@@ -580,18 +596,19 @@ export class World {
     if (apart)
       for (const [id, change] of [["K1", { title: "old" }], ["E", { voided: true }], ["J", { status: "promoted", k: "N2", origin: "person" }]]) {
         const row = w.machines[1].rows.get(id);
-        w.machines[1].rows.set(id, { ...row, c: { ...row.c, ...change }, at: w.seq, h: w.event(), ...(id === "J" ? { oh: 1n << BigInt(w.seq - 1) } : {}) });
+        w.machines[1].rows.set(id, { ...row, c: { ...row.c, ...change }, at: w.seq, h: row.h | w.event(), ...(id === "J" ? { oh: 1n << BigInt(w.seq - 1) } : {}) });
       }
     // 升級前各自改過：工作的時間跟著動。
     if (redrawn) {
       const { rows } = w.machines[1];
-      rows.set("D", { ...rows.get("D"), c: { drawn: "old", voided: false }, at: w.seq, h: w.event() });
+      rows.set("D", { ...rows.get("D"), c: { drawn: "old", voided: false }, at: w.seq, h: rows.get("D").h | w.event() });
     }
     if (apart || redrawn) {
       const { rows } = w.machines[1];
       const parts = ["D", "J"].reduce((h, id) => h | (id === "D" ? rows.get(id).h : rows.get(id).oh), 0n);
       rows.set("S", { ...rows.get("S"), at: w.seq, h: rows.get("S").h | parts | w.event() });
     }
+    w.note();
     for (const m of w.machines) if (!old.includes(m.name)) upgrade(w, m);
     return w;
   }
@@ -601,8 +618,19 @@ export class World {
     );
     w.seq = this.seq;
     w.saved = [...this.saved];
-    w.alike = this.alike;
+    w.counted = this.counted;
+    w.origins = this.origins;
+    w.said = new Map(this.said);
     return w;
+  }
+  /** 每一列最後一次修改之後的內容；工作的還有整組圖。 */
+  note() {
+    for (const { rows } of this.machines)
+      for (const row of rows.values()) {
+        this.origins |= row.oh ?? 0n;
+        const key = `${row.id} ${lastOf(row.h)}`;
+        if (!this.said.has(key)) this.said.set(key, { row, set: row.t === "session" ? drawn(rows) : [] });
+      }
   }
   event() {
     return 1n << BigInt(this.seq++);
@@ -773,6 +801,8 @@ const voidDrawing = (voided) => (w, m) => {
 /** 遮蔽：改了字的列不留由舊內容算出的碼；圖改了，工作的碼也是由它算的。 */
 const isGuessed = (row) => row.guessed || Object.keys(row.vv ?? {}).some(isFirstCode);
 const forget = (m, id) => {
+  // 1.7 沒有碼可留：升級時的碼由遮蔽後的字算。
+  if (m.old) return;
   const row = m.rows.get(id);
   if (!wrong("what masks a row keeps its first code")) m.rows.set(id, { ...row, hidden: true, guessed: isGuessed(row), vv: without(row.vv, isFirstCode) });
 };
@@ -857,7 +887,8 @@ const ACTIONS = {
   "save page": savePage,
   "point J at N1": point("N1"),
   "point J at N2": point("N2"),
-  "reopen J": reviewDecision("open"),
+  // 推翻審核：狀態回到待審，審核時間留著，所以不是沒人看過的。
+  "reopen J": reviewDecision("reopened"),
   "reject J": reviewDecision("rejected"),
   "J by a person": decide("person"),
   "J by the Agent": decide("agent"),
@@ -901,16 +932,19 @@ const sameTruth = (x, y) => {
   return JSON.stringify(x.c) === JSON.stringify(y.c) && (x.t !== "link" || (x.src === "set") === (y.src === "set"));
 };
 
-/**
- * 1.7 那邊各自寫出同樣的內容，合併時算同一份（規則 3），之後不再各問一次（規則 4）：`row` 已經把兩份合併過，另一邊看過
- * 其中一份就算看過 `row`。沒有合併過的那台（寫下那一份的電腦自己）不算，它匯入時一定要問。
- */
-function seenAlike(row, other, alike) {
-  let all = other.h;
-  for (const [x, y] of alike) if (within(x | y, row.h) && (within(x, all) || within(y, all))) all |= x | y;
-  return within(row.h, all);
+const lastOf = (h) => h.toString(2).length;
+/** 兩邊都看過的最後一次修改之後，那一列說什麼。 */
+const lastCommon = (w, x, y) => w.said.get(`${x.id} ${lastOf(x.h & y.h)}`);
+function saidBefore(w, m, row, other) {
+  const start = lastCommon(w, row, other);
+  return start !== undefined && sameTruth({ ...start.row, c: rewritten(m, start.row.c) }, row);
 }
-const onlyFirst = (row) => Object.keys(row.vv ?? {}).every(isFirstCode);
+
+/**
+ * `other` 沒看過的修改可以不提：全是 1.7 的，而且和共同的起點比沒有淨改動（`unmoved`）。有一次是 1.8 計過次的（含回答），就要問。
+ */
+const nothingUnseen = (w, row, other, unmoved) =>
+  within(row.h, other.h) || (((row.h & ~other.h) & w.counted) === 0n && unmoved);
 
 const tally = () => ({ steps: 0, imports: 0, questions: 0, unknown: 0, blankQuestions: 0, needless: 0, faults: new Map(), first: undefined });
 
@@ -931,16 +965,12 @@ function checkAsked(before, file, after, asked, how, count) {
 }
 
 /** 沒有列出來的列：只能是能證明的後者；證明不了的只有關聯可以取 max（兩邊都是人的決定的除外）。 */
-function checkUntold(before, file, after, count, alike) {
-  const here = within(file.h, before.h);
-  const there = within(before.h, file.h);
-  const said = !here && !there;
-  if (here || (said && seenAlike(file, before, alike))) {
-    if (!sameTruth(before, after)) fault("silent loss", `${file.id}: a later local change went`);
-    return;
-  }
-  if (there || (said && seenAlike(before, file, alike))) {
-    if (!sameTruth(file, after)) fault("a later change stayed out", file.id);
+function checkUntold(w, m, before, file, after) {
+  const here = nothingUnseen(w, file, before, saidBefore(w, m, file, before));
+  const there = nothingUnseen(w, before, file, saidBefore(w, m, before, file));
+  if (here || there) {
+    if (!(here && sameTruth(before, after)) && !(there && sameTruth(file, after)))
+      fault(here ? "silent loss" : "a later change stayed out", here ? `${file.id}: a later local change went` : file.id);
     return;
   }
   const explicit = file.src === "set" && before.src === "set";
@@ -949,18 +979,21 @@ function checkUntold(before, file, after, count, alike) {
 }
 
 /** 每一列：兩邊的修改都還在，或者列出來了。 */
-function checkRow(before, file, after, asked, how, count, alike) {
+function checkRow(w, m, before, file, after, asked, how, count) {
   if (!sameTruth(before, file)) {
     if (asked) checkAsked(before, file, after, asked, how, count);
-    else checkUntold(before, file, after, count, alike);
+    else checkUntold(w, m, before, file, after);
   } else if (!asked && !sameTruth(before, after)) {
     fault("silent loss", `${file.id} changed though both were alike`);
   }
 }
 
+/** 工作自己的歷史：誰決定的由 `checkDecision` 判，不在這裡再算一次。 */
+const withoutOrigins = (w, session) => session && { ...session, h: session.h & ~w.origins };
+
 /** 收尾圖表組：拿掉的、沒進來的，都要是另一邊看過的，或工作列出來了；列出來時整組不動。 */
-function checkSet(before, file, m, asked, how, alike) {
-  const [here, theirs, after] = [before.rows.get("S"), file.rows.get("S"), m.rows.get("S")];
+function checkSet(w, before, file, m, asked, how) {
+  const [here, theirs, after] = [withoutOrigins(w, before.rows.get("S")), withoutOrigins(w, file.rows.get("S")), m.rows.get("S")];
   if (!here || !theirs || !after || how.answers) return;
   const stays = sameSet(before.rows, m.rows);
   if (asked.has("S")) {
@@ -970,7 +1003,8 @@ function checkSet(before, file, m, asked, how, alike) {
   // 工作的次數含檔案的，就是說看過了：檔案多出來的修改不能還有一張圖沒進來。
   if (covers(after.vv, theirs.vv ?? {}) && !covers(here.vv, theirs.vv ?? {}) && !sameSet(m.rows, file.rows))
     fault("counted as seen while a drawing is not", "S");
-  if (!sameSet(m.rows, file.rows) && !within(theirs.h, here.h) && !seenAlike(theirs, here, alike)) fault("the set is not that of the Session that won", "S");
+  const unmoved = same(lastCommon(w, theirs, here)?.set, drawn(file.rows));
+  if (!sameSet(m.rows, file.rows) && !nothingUnseen(w, theirs, here, unmoved)) fault("the set is not that of the Session that won", "S");
   const drawnNow = drawn(m.rows);
   for (const [i, row] of setOf(before.rows).entries())
     if (!drawnNow.some((now) => same(now, drawn(before.rows)[i])) && !within(row.h, theirs.h)) fault("silent loss", `${row.id}: a change of the drawing went with it`);
@@ -981,6 +1015,13 @@ function checkDecision(before, file, m, asked, how) {
   const [here, theirs] = [before.rows.get("J"), file.rows.get("S")];
   if (!here || !theirs || !m.rows.has("S") || how.answers || within(here.oh, theirs.h | (file.rows.get("J")?.h ?? 0n)) || asked.has("S") || asked.has("J")) return;
   if (m.rows.get("J")?.c.origin !== here.c.origin) fault("silent loss", "J: who decided went");
+}
+
+/** 還沒回答的，不算看過：工作的歷史合併了，也不含檔案那邊是誰決定的。 */
+function unlearnDecision(before, file, m) {
+  const [here, session] = [before.rows.get("S"), m.rows.get("S")];
+  const theirs = file.rows.get("J").oh & ~before.rows.get("J").oh;
+  if (here && session) m.rows.set("S", { ...session, h: here.h | (session.h & ~theirs) });
 }
 
 /** 每一台都有人留著一個版本，匯入之後卻一個也不剩：要列出來。 */
@@ -1023,16 +1064,17 @@ function checkImport(w, index, file, how, count) {
   for (const row of file.rows.values()) {
     // 圖是工作的一部分：由 `checkSet` 照工作的歷史判。
     if (blocked(m, row) || row.t === "diagram") continue;
-    const local = before.rows.get(row.id);
+    const session = row.id === "S";
+    const local = session ? withoutOrigins(w, before.rows.get("S")) : before.rows.get(row.id);
     const told = asked.get(row.id);
     // 這台的規則會改掉的字，這台看不到差別。
-    const read = { ...row, c: rewritten(m, row.c) };
-    if (local && m.rows.has(row.id)) checkRow(local, read, m.rows.get(row.id), told, how, count, w.alike);
-    if (local && sameTruth(local, read) && [local, row].some(onlyFirst)) w.alike = [...w.alike, [local.h, row.h]];
+    const read = { ...(session ? withoutOrigins(w, row) : row), c: rewritten(m, row.c) };
+    if (local && m.rows.has(row.id)) checkRow(w, m, local, read, m.rows.get(row.id), told, how, count);
     if (!m.rows.has(row.id) && row.id !== "J") fault("silent loss", `${row.id} was not added`);
   }
-  checkSet(before, file, m, asked, how, w.alike);
+  checkSet(w, before, file, m, asked, how);
   checkDecision(before, file, m, asked, how);
+  if (asked.has("J") && !how.answers) unlearnDecision(before, file, m);
   checkOneLeft(before, file, m, made, how);
   for (const event of file.events.values())
     if (m.rows.has(event.owner) && !m.events.has(event.id)) fault("silent loss", `${event.id} was refused`);
@@ -1111,6 +1153,7 @@ function step(w, name, count) {
   const [to, from] = place.split("<-");
   const index = "ABC".indexOf(to);
   const m = w.machines[index];
+  const [first, counts] = [BigInt(w.seq), !m.old];
   count.steps += 1;
   if (action === "save file") {
     const file = exported(m);
@@ -1132,6 +1175,8 @@ function step(w, name, count) {
     if (m.old) importInOld(m, file);
     else checkImport(w, index, file, how, count);
   }
+  if (counts) w.counted |= (1n << BigInt(w.seq)) - (1n << first);
+  w.note();
   checkHeld(m);
   checkSettled(m);
 }
@@ -1388,7 +1433,6 @@ const WRONG = {
   "what masks a row keeps its first code": undefined,
   "the first code of a Session leaves out the time": ["old Sessions", 5],
   "the first code leaves out who decided": ["who decided", 4],
-  "who decided is no content of the Session": ["who decided", 4],
   "who decided is no change of the Session": ["who decided", 4],
   "a decision taken in counts nothing on its Session": ["who decided", 5],
   "a decision asked about counts on its Session": ["who decided", 4],
@@ -1398,6 +1442,9 @@ const WRONG = {
   "a difference from before the upgrade is asked about twice": ["who decided", 5],
   "an answered decision counts nothing on its Session": ["who decided", 4],
   "every first code is compared": ["old rows", 5],
+  "a first code in common settles all the others": undefined,
+  "an author in common settles the first codes": undefined,
+  "the side that says again what both knew gives way": ["versions", 4],
   "an answer brings the code of hidden words back": undefined,
   "a masked row keeps the file's first code": undefined,
   "a new masked row counts a change here": undefined,
@@ -1407,6 +1454,7 @@ const WRONG = {
   "a link taken by its rule counts nothing": ["links", 5],
   "a Session is compared before its decisions": undefined,
   "a rewritten row is applied": undefined,
+  "a Session counts who decided as seen while the decision stays out": undefined,
   "links compare times before vectors": ["links", 4],
   "an answered link keeps its time": undefined,
   "links of an old file compare times": ["links", 4],
@@ -1690,7 +1738,29 @@ const SCENES = {
       expect(choice, after, plusOne(ONE(w).rows.get("S").vv, TWO(w).author));
     }
   },
-    "a person's supersede of a held row archives it for good": () => {
+  "a change that never met the same change made elsewhere is asked about": () => {
+    const w = World.start(3, { old: "A" });
+    for (const name of ["A: void E", "B: void E", "B<-A: import", "A: unvoid E", "C<-A: import", "C<-B: import"]) step(w, name, tally());
+    expect("C has", w.machines[2].rows.get("E").c.voided, false);
+  },
+  "a Session has not seen who decided while the decision stays out": () => {
+    const w = World.start(3);
+    const before = ONE(w).rows.get("S").vv;
+    for (const name of ["C: J by a person", "A<-C: import only new"]) step(w, name, tally());
+    expect("A counts", ONE(w).rows.get("S").vv, before);
+  },
+  "who decided does not go with a Session of which it is still asked": () => {
+    const names = ["B: J by a person", "A<-B: import", "C: leave J out", "A<-C: import", "B: upgrade", "B<-A: import"];
+    const w = World.start(3, { old: "B" });
+    for (const name of names) step(w, name, tally());
+    expect("B has", TWO(w).rows.get("J")?.c.origin, "person");
+  },
+  "a decision taken in beside a drawing changed here is still known when it is left out": () => {
+    const w = World.start(3);
+    const names = ["C: void D", "B: J by a person", "A<-C: import, answer file", "C<-B: import, take back", "A: leave J out", "A: point J at N1", "C<-A: import old copy, take back"];
+    for (const name of names) step(w, name, tally());
+  },
+  "a person's supersede of a held row archives it for good": () => {
     const w = walked(["A: supersede K1", "B: edit K1", "B<-A: import"]);
     expect("held", [TWO(w).rows.get("K1").held, TWO(w).rows.get("K1").c.own], [true, "active"]);
     step(w, "B: archive newest", tally());
@@ -1744,11 +1814,15 @@ function scenes() {
 
 // ---------------------------------------------------------------- 執行
 const QUICK = process.argv.includes("--quick");
-const HISTORIES = QUICK ? 400 : 2000;
+const ASKED = Number(process.argv.slice(2).find((word) => word.startsWith("--histories="))?.slice(12));
+const HISTORIES = ASKED || (QUICK ? 400 : 2000);
 const PARTS = 8;
 
-/** 裁定說「回答寫題目的每一列」；只寫內容不同的列在這個模型裡沒有反例，另外列，不算通過標準。 */
-const NOT_SEEN = "an answer skips the rows that are alike";
+/**
+ * 在這個模型裡和正確版沒有差別的，另外列，不算通過標準。裁定說「回答寫題目的每一列」，這裡只寫內容不同的列。改出處時工作
+ * 已經加過一次（"who decided is no change of the Session"），所以比工作時不看出處也比得出來。
+ */
+const NOT_SEEN = ["an answer skips the rows that are alike", "who decided is no content of the Session"];
 
 function runJob(job) {
   wrongNow = new Set(job.wrong ? [job.wrong] : []);
@@ -1772,7 +1846,8 @@ function jobs() {
     { kind: "random", wrong: name, from: 1, histories: 500 },
     ...(where ? [{ kind: "exhaust", wrong: name, alphabet: where[0], depth: where[1] }] : []),
   ]);
-  broken.push({ kind: "exhaust", wrong: NOT_SEEN, alphabet: "chains", depth: 5 }, { kind: "random", wrong: NOT_SEEN, from: 1, histories: 500 });
+  for (const [i, alphabet] of ["chains", "who decided"].entries())
+    broken.push({ kind: "exhaust", wrong: NOT_SEEN[i], alphabet, depth: 5 }, { kind: "random", wrong: NOT_SEEN[i], from: 1, histories: 500 });
   if (ONLY === "right") return [...right, ...histories];
   if (ONLY === "wrong") return [...histories.slice(0, 1), ...broken];
   return [...right, ...histories, ...broken];
@@ -1836,8 +1911,7 @@ function report(results) {
     console.log(`${red > 0 ? "RED " : "MISS"} ${name}: ${red} (${kindsOf(mine)}); scenes ${mine[0].failed.length}`);
     if (first) console.log(`       ${first.path.join(" / ")} => ${first.message.split("\n")[0]}`);
   }
-  const extra = results.filter(({ job }) => job.wrong === NOT_SEEN);
-  console.log(`(not required) ${NOT_SEEN}: ${faultsOf(extra)}`);
+  for (const name of NOT_SEEN) console.log(`(not required) ${name}: ${faultsOf(results.filter(({ job }) => job.wrong === name))}`);
   const n = faultsOf(right) + played.filter(({ passed }) => !passed).length;
   const first = shortest(right);
   if (first) console.log(`FIRST: ${first.path.join(" / ")} => ${first.message}`);

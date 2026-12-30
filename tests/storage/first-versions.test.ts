@@ -333,7 +333,7 @@ describe("a masked row", () => {
 });
 
 describe("two copies with a first code in common", () => {
-  const [ONE, OTHER, OWN] = ["~AAAAAAAAAAA", "~BBBBBBBBBBB", "CCCCCCCCCCC"];
+  const [ONE, OTHER, THIRD, OWN] = ["~AAAAAAAAAAA", "~BBBBBBBBBBB", "~DDDDDDDDDDD", "CCCCCCCCCCC"];
   const row = (codes: readonly string[], title: string): ProjectDataRow => ({
     id: "1",
     title,
@@ -344,6 +344,8 @@ describe("two copies with a first code in common", () => {
     ["another first code tells nothing of the order", [ONE], [ONE, OTHER], "both_changed"],
     ["a change counted here is the later one", [ONE, OTHER], [ONE, OWN], undefined],
     ["a change counted there is the later one", [ONE, OWN], [ONE, OTHER], "take"],
+    ["where each has one more, both were changed", [ONE, OTHER], [ONE, THIRD], "both_changed"],
+    ["also where one was changed again after it", [ONE, OTHER, OWN], [ONE, THIRD], "both_changed"],
     ["with none in common the order is not known", [ONE, OWN], [OTHER], "order_unknown"],
   ] as const)("%s", (_what, file, here, expected) => {
     const verdict = verdictOf(row(file, "There"), row(here, "Here"), { masked: false, strategy: "newer-wins" });
