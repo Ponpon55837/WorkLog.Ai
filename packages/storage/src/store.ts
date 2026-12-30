@@ -1096,7 +1096,7 @@ export class AgentStore {
       searchKnowledgeCompactByCursor: (query) => {
         // The compact items say nothing of later work; only this choice of them is read from it.
         if (query.possiblyStale) catchUpStaleness(this.db, this.readOnly);
-        return runReadTransaction(this.db, () => this.knowledge.searchCompactByCursor(query));
+        return this.knowledge.searchCompactByCursor(query);
       },
       countKnowledge: (query) => this.knowledge.count(query),
       rankKnowledge: (options) => this.searchIndex.rankKnowledge(options),

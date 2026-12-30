@@ -24,6 +24,7 @@ import {
 } from "./list-search-scan.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
@@ -236,12 +237,14 @@ export class KnowledgeRepository {
     const { budget } = options;
     const exact = (items: readonly CompactKnowledgeItem[]) =>
       budget!.exact ? budget!.exact(marked(items)) : marked(items).map(budget!.weigh);
-    const result = this.cursorRows(
-      { ...options, ...(budget ? { budget: { ...budget, exact } } : {}) },
-      `${COMPACT_COLUMNS}, k.walk_seq`,
-      map,
-    );
-    return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
+    return runReadTransaction(this.db, () => {
+      const result = this.cursorRows(
+        { ...options, ...(budget ? { budget: { ...budget, exact } } : {}) },
+        `${COMPACT_COLUMNS}, k.walk_seq`,
+        map,
+      );
+      return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
+    });
   }
 
   /** The compact items of one read, and their fork marks: one read for the items of a page, none asked for twice. */
