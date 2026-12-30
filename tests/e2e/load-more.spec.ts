@@ -365,5 +365,8 @@ test("the result menu lists the work with a next step still open @cross-browser"
   expect(total).toBeLessThan(all);
   await page.goto(`${server.url}/sessions?verification=open_next_step`);
   await expect(page.locator(".workbench__head")).toContainText(tt("ui.listTotal", { count: count(total) }));
-  await expect(page.locator(".ui-filter-chips")).toContainText(tt("sessions.openNextStep"));
+  // Beside "the next step" the word "verification" would call it an outcome of the checks, which it is not.
+  await expect(page.locator(".ui-filter-chips")).toContainText(
+    tt("ui.filterValue", { label: tt("sessions.result"), value: tt("sessions.openNextStep") }),
+  );
 });

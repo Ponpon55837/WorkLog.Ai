@@ -1933,6 +1933,7 @@
   "sessions": {
     "moreFilters": "More filters",
     "allResults": "All results",
+    "result": "Result",
     "viewPartiallyVerified": "View the {count} partially verified Session|View the {count} partially verified Sessions",
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
     "daySummaryFailed": "{total} Session · {passed} passed, {failed} failed verification|{total} Sessions · {passed} passed, {failed} failed verification",
@@ -2518,7 +2519,7 @@
       "latest": "Latest left: {day}"
     },
     "putAway": "{count} put away",
-    "relatedUndeterminedCount": "{count} more record may or may not be related; it does not bring this reminder back|{count} more records may or may not be related; they do not bring this reminder back"
+    "relatedUndeterminedCount": "{count} record may or may not be related; it does not bring this reminder back|{count} records may or may not be related; they do not bring this reminder back"
   },
   "related": {
     "title": "Possibly related",

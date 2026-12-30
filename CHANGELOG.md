@@ -234,6 +234,12 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- On Today, the place in the reader counts reminders the list has not loaded yet and every one of a merged row, from the same total as the foot of the list; it used to count only the loaded rows (56 of 70 and 6 finished). "Next" loads the rest before it goes on to the work finished today.
+  「今天」閱讀區的「第幾筆，共幾筆」改用清單底部的同一個總數，還沒載入的提醒與合併列裡的每一筆都算進去；以前只算已載入的。「下一筆」會先載入其餘的提醒，再接到今天完成的工作。
+- The dates under the usage chart no longer overlap on a phone.
+  手機上，用量圖底下的日期不再疊在一起。
+- The chosen result in Work history is labelled "Result", not "Verification", which "Next step still open" is not.
+  工作歷程選了結果後，篩選標籤寫「結果：…」，不再寫「驗證：…」。
 - Buttons kept back while a page first loads are let go after 5 seconds when an answer never comes. They stayed hidden for as long as the request hung, on Today (phone), To confirm, Reports, Backup, System status, Usage and an open Session or Knowledge entry; the groups under To confirm that had answered stayed hidden as well. The actions on an open Knowledge entry also come back when the project list cannot be read.
   頁面第一次載入時先藏住的按鈕，若一直等不到回應，5 秒後就會出現。原本請求卡住多久就藏多久：今天（手機）、待確認、報告、備份、系統狀態、用量，以及打開的工作與知識條目都會；待確認裡已經讀到的其他群組也跟著不出現。專案清單讀不到時，打開的知識條目也會照樣出現操作按鈕。
 - "Load more" shows the whole of the first new row. In Knowledge entries only its title came into view, and the frame around it was cut off. The note under the longest Knowledge list no longer tells you to narrow it by date, for it has no dates.

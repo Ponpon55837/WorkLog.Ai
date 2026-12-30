@@ -1933,6 +1933,7 @@
   "sessions": {
     "moreFilters": "更多篩選",
     "allResults": "全部結果",
+    "result": "結果",
     "daySummaryAllPassed": "{total} 筆，全部通過",
     "daySummaryFailed": "{total} 筆，通過 {passed}，失敗 {failed}",
     "daySummaryPassed": "{total} 筆，通過 {passed}",
@@ -2518,7 +2519,7 @@
       "latest": "最近留下：{day}"
     },
     "putAway": "已收起 {count}",
-    "relatedUndeterminedCount": "另有 {count} 筆紀錄無法判定是否相關，不會讓這則提醒再次出現"
+    "relatedUndeterminedCount": "有 {count} 筆紀錄無法判定是否相關，不會讓這則提醒再次出現"
   },
   "related": {
     "title": "可能相關",
