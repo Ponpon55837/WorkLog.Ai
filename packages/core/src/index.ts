@@ -590,23 +590,81 @@ export type ResolveOutstandingItemsResult =
       code?: "session_voided" | "session_not_finalized";
     });
 
+/** What a decision list can be narrowed to: a review status as it reads, or the decisions an Agent review judged. */
+export const SESSION_DECISION_LIST_STATUSES = [...SESSION_DECISION_REVIEW_STATUSES, "agent_reviewed", "all"] as const;
+export type SessionDecisionListStatus = (typeof SESSION_DECISION_LIST_STATUSES)[number];
+
 export interface ListSessionDecisionsInput {
   projectRoot?: string;
-  status?: "pending" | "all" | "agent_reviewed";
+  projectId?: string;
+  origin?: SessionDecisionOrigin;
+  status?: SessionDecisionListStatus;
   /** Decisions no longer in their Session summary: left out by default. */
   retired?: "exclude" | "include" | "only";
+  /** Calendar dates of the Session's completion, both inclusive. */
+  from?: string;
+  to?: string;
+  timeZone?: string;
+  /** Words the decision's own text must all hold (`parseListSearchTerms`). */
+  q?: string;
+  cursor?: string;
   limit?: number;
 }
 
-export interface SessionDecisionListResult {
+/** A listed decision, with the project and the open items of the Session it came from. */
+export interface ListedSessionDecision extends SessionDecisionRecord {
+  projectName: string;
+  /** The Session's nextSteps items that are pending now. None says nothing of whether the decision was carried out. */
+  sessionOpenItemCount: number;
+}
+
+/** A decision as the Agent's list gives it; its project is named only when the read did not name one. */
+export interface AgentSessionDecision {
+  id: string;
+  text: string;
+  textTruncated?: true;
+  origin: SessionDecisionOrigin;
+  reviewStatus: SessionDecisionReviewStatus;
+  sessionId: string;
+  sessionTitle: string;
+  completedAt: string;
+  sessionOpenItemCount: number;
+  projectId?: string;
+  projectName?: string;
+}
+
+/** What frames a decision list beside its items; the two counts come with the first page only. */
+export interface SessionDecisionListFrame extends ListFrame {
+  /** Decisions whose origin nobody recorded, among those every other filter of the list matches. */
+  unspecifiedOriginCount?: number;
+  warnings?: string[];
+}
+
+export interface SessionDecisionPage extends SessionDecisionListFrame {
   outcome: "session_decisions";
-  items: SessionDecisionRecord[];
+  items: ListedSessionDecision[];
+  completeness: Completeness;
+  timeZone?: string;
+}
+
+/** The page of a list, and the waiting decisions of its project (or of every tracked one) whatever its filters. */
+export interface SessionDecisionListResult extends SessionDecisionPage {
   pendingCount: number;
 }
 
-export type SessionDecisionListQueryResult =
-  | SessionDecisionListResult
-  | (Refused & { outcome: "skipped"; projectRoot?: string; projectStatus: PolicyStatus; reason?: string });
+type SessionDecisionListRefusal =
+  | { outcome: "invalid_cursor"; reason: string }
+  | CalendarRangeIssue
+  | (Refused & {
+      outcome: "skipped";
+      projectRoot?: string;
+      projectId?: string;
+      projectStatus: PolicyStatus;
+      reason?: string;
+    });
+
+export type SessionDecisionPageResult = SessionDecisionPage | SessionDecisionListRefusal;
+export type SessionDecisionListQueryResult = SessionDecisionListResult | SessionDecisionListRefusal;
 
 export type ReviewSessionDecisionInput =
   | { decisionId: string; projectRoot: string; reviewStatus: "confirmed" | "rejected" }

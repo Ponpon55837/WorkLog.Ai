@@ -2027,6 +2027,8 @@ try {
       return result;
     },
     "listSessionDecisions (pending)": () => benchStore.listSessionDecisions({ status: "pending", limit: 50 }),
+    "listSessionDecisions (user decisions, one word)": () =>
+      benchStore.listSessionDecisions({ status: "all", origin: "user_requested", q: "synthetic", limit: 50 }),
     "listOutstandingItems (pending)": () =>
       benchStore.listOutstandingItems({ projectId: alpha.id, status: "pending", page: 1, pageSize: 20 }),
     "listOutstandingItems (source date range)": () =>

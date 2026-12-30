@@ -62,6 +62,8 @@ import {
   mcpCreateReportSynthesisRequestInputSchema,
   mcpCreateReportSynthesisRequestInputObjectSchema,
   mcpFinalizeSessionInputSchema,
+  mcpListDecisionsInputSchema,
+  mcpListDecisionsInputSchemaBase,
   mcpListSessionsInputSchema,
   CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
@@ -227,6 +229,7 @@ import {
   toReviewRequestReceipt,
   type ReportRequestResult,
 } from "./request-receipt.js";
+import { listDecisions } from "./decision-list.js";
 import { PROCESS_TEXT } from "./process-text.js";
 import { PROMPT_TEXT } from "./prompt-text.js";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
@@ -1319,10 +1322,22 @@ export function createWorkIntelligenceMcpServer(
     },
   });
 
+  registerStoreTool("work_list_decisions", {
+    title: "List recorded decisions",
+    description:
+      "List the decisions tracked Sessions recorded, newest Session first, each with its own words (text), origin (user_requested: the user decided it; agent_autonomous: an Agent did; unspecified: not recorded), reviewStatus, and the id, title and completedAt of its Session. Use it for what the user decided (origin user_requested) instead of reading Sessions one by one. The first page gives total, and unspecifiedOriginCount: decisions the other filters match whose origin nobody recorded. Some of those may be the user's, so when it is above 0 say so, or read them with origin unspecified. sessionOpenItemCount counts the whole Session's pending nextSteps items, which are not linked to any one decision: 0 does not mean the decision was carried out, and more than 0 does not mean it was not. No field says whether a decision was carried out; check later Sessions or the code, else say it is unknown. q: every word must be in the decision's text. from/to: inclusive dates of the Session's completion, server time zone. projectRoot or projectId scopes the list to one project, named once at the top. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. A cursor continues only the same filters. Decisions rewritten out of their Session and voided Sessions are left out.",
+    inputShape: mcpListDecisionsInputSchemaBase.shape,
+    schema: mcpListDecisionsInputSchema,
+    validationNotes: ["When both from and to are supplied, to must be on or after from."],
+    annotations: READ_ONLY,
+    invalidMessage: "Invalid decision list query.",
+    run: (input) => listDecisions(store, input),
+  });
+
   registerStoreTool("work_list_outstanding_items", {
     title: "List outstanding work items",
     description:
-      "List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer's size (about 24,000 characters), so its item count varies; limit caps it lower. Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
+      "List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. They are follow-ups a Session left, not decisions: for what the user decided, carried out or not, read work_list_decisions, since a decision often has no item here. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer's size (about 24,000 characters), so its item count varies; limit caps it lower. Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
     inputShape: mcpOutstandingItemListQuerySchema.shape,
     schema: mcpOutstandingItemListQuerySchema,
     annotations: READ_ONLY,

@@ -25,6 +25,7 @@ const READS: Readonly<Record<string, (w: WriteWorld) => object>> = {
   work_list_outstanding_cleanup_requests: inProject,
   work_get_outstanding_cleanup_context: ({ ids }) => ({ requestId: ids.cleanup }),
   work_list_sessions: inProject,
+  work_list_decisions: inProject,
   work_list_outstanding_items: inProject,
   work_recall: ({ root }) => ({ projectRoot: root, query: "gate" }),
   work_search: ({ root }) => ({ projectRoot: root, q: "gate" }),

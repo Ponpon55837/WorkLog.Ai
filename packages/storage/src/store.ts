@@ -202,7 +202,10 @@ import type {
   SessionListResult,
   SessionDetail,
   ListSessionDecisionsInput,
+  ListedSessionDecision,
+  SessionDecisionListFrame,
   SessionDecisionListQueryResult,
+  SessionDecisionPageResult,
   ReviewSessionDecisionInput,
   ReviewSessionDecisionResult,
   OutstandingItem,
@@ -422,6 +425,7 @@ import {
   type MetadataObservation,
   type RecordFolder,
 } from "./session-record-service.js";
+import { SessionDecisionList } from "./session-decision-list.js";
 import { SessionDecisionService } from "./session-decision-service.js";
 import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
@@ -896,6 +900,7 @@ export class AgentStore {
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
   private readonly sessionDecisions: SessionDecisionService;
+  private readonly sessionDecisionList: SessionDecisionList;
   private readonly outstandingItems: OutstandingItemService;
   private readonly outstandingCleanup: OutstandingCleanupService;
   private readonly knowledgePages: KnowledgePageService;
@@ -1055,6 +1060,11 @@ export class AgentStore {
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+    });
+    this.sessionDecisionList = new SessionDecisionList(this.db, {
+      checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+      checkProjectById: (projectId) => this.checkProjectById(projectId),
+      countPending: (projectId) => this.sessionDecisions.countPending(projectId),
     });
     this.knowledgePages = new KnowledgePageService(
       this.db,
@@ -2227,7 +2237,17 @@ export class AgentStore {
   }
 
   public listSessionDecisions(input: ListSessionDecisionsInput = {}): SessionDecisionListQueryResult {
-    return this.sessionDecisions.list(input);
+    return this.sessionDecisionList.list(input);
+  }
+
+  /** The same list with each page cut by `budget`, without the waiting count. */
+  public listSessionDecisionsForAgent({
+    budget,
+    ...input
+  }: ListSessionDecisionsInput & {
+    budget?: AnswerBudget<ListedSessionDecision, SessionDecisionListFrame>;
+  }): SessionDecisionPageResult {
+    return this.sessionDecisionList.page(input, budget);
   }
 
   public reviewSessionDecision(input: ReviewSessionDecisionInput): ReviewSessionDecisionResult {

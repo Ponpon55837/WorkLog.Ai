@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
-  ListSessionDecisionsInput,
   PolicyDecision,
   ReviewSessionDecisionInput,
   ReviewActor,
   ReviewSessionDecisionResult,
-  SessionDecisionListQueryResult,
   SessionDecisionRecord,
   SessionDecisionReviewStatus,
   WorkSummaryDecisionOrigin,
@@ -16,8 +14,6 @@ import { throughIndex } from "./database-schema.js";
 import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
 import { prepared } from "./prepared-statements.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
-import { perTrackedProject } from "./query/single-candidate.js";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { refusal } from "./policy-helper.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
@@ -300,70 +296,11 @@ export function alignSessionDecisionTexts(db: DatabaseSync, sessionId: string, d
   decisions.forEach((text, position) => align.run(text, sessionId, position, text));
 }
 
-/**
- * The decisions a list of one status reads (alias `d`, its Session `s`), the tracked project ids driving
- * (`perTrackedProject`; `given` binds one project's id first): pending and Agent-reviewed ones through their
- * partial indexes on (project, status), each one's Session by its key; every decision through each project's live
- * Sessions, then each Session's decisions by position. Cost: the listed decisions (for `all`, the live Sessions as
- * well) and a sort. Joined to `projects` and `sessions` without named indexes, the statistics chose the walk: the
- * pending list cost 2,000 VM steps more in one statistics state than the other.
- */
-const DECISION_LIST_FROM: Record<"pending" | "agent_reviewed" | "all", (given: boolean) => string> = {
-  pending: (given) => `${perTrackedProject("idx_session_decisions_pending_project", "d", given)}
-    AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
-    CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`,
-  agent_reviewed: (given) => `${perTrackedProject("idx_session_decisions_agent_reviewed", "d", given)}
-    AND d.origin = 'agent_autonomous' AND d.reviewed_by = 'agent'
-    CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`,
-  all: (given) => `${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
-    CROSS JOIN ${throughIndex("idx_session_decisions_session_position", "d")} ON d.session_id = s.id`,
-};
-
 export class SessionDecisionService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: SessionDecisionDependencies,
   ) {}
-
-  public list(input: ListSessionDecisionsInput = {}): SessionDecisionListQueryResult {
-    let projectId: string | undefined;
-    if (input.projectRoot) {
-      const decision = this.dependencies.checkProjectRoot(input.projectRoot);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { projectRoot: decision.canonicalRoot });
-      }
-      projectId = decision.project.id;
-    }
-    const scopeParams = projectId ? [projectId] : [];
-    const retired = input.retired ?? "exclude";
-    const retiredFilter =
-      retired === "exclude"
-        ? `AND ${LIVE_DECISION_SQL("d")}`
-        : retired === "only"
-          ? `AND NOT ${LIVE_DECISION_SQL("d")}`
-          : "";
-    const pendingCount = (
-      prepared(this.db, `SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`).get(
-        ...scopeParams,
-      ) as { count: number }
-    ).count;
-    const status = input.status ?? "pending";
-    const rows = this.db
-      .prepare(
-        `SELECT ${decisionColumns("d")}, s.title AS session_title, s.completed_at AS session_completed_at
-         FROM ${DECISION_LIST_FROM[status](projectId !== undefined)}
-         WHERE s.voided_at IS NULL
-           ${retiredFilter}
-         ORDER BY ${
-           status === "agent_reviewed"
-             ? "d.reviewed_at DESC, d.id ASC"
-             : "s.completed_at DESC, d.session_id DESC, d.position ASC"
-         }
-         LIMIT ?`,
-      )
-      .all(...scopeParams, Math.min(Math.max(input.limit ?? 50, 1), 200)) as SessionDecisionRow[];
-    return { outcome: "session_decisions", items: rows.map(toDecision), pendingCount };
-  }
 
   public countPending(projectId?: string): number {
     return (

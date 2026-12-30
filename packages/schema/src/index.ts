@@ -45,6 +45,7 @@ import {
   KNOWLEDGE_PAGE_MAX_SECTIONS,
   REPORT_BLOCK_SOURCE_SESSION_LIMIT,
   REPORT_SOURCE_SESSION_LIMIT,
+  SESSION_DECISION_LIST_STATUSES,
   SESSION_DECISION_ORIGINS,
   SESSION_DECISION_REVIEW_STATUSES,
   OUTSTANDING_ITEM_STATUSES,
@@ -121,6 +122,7 @@ import {
 export { projectDataValueTooDeep, projectDataValueTooLong, type ProjectDataIssueWords };
 import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
+  AGENT_DECISIONS_PAGE_LIMIT,
   BACKFILL_CONTEXT_PAGE_LIMIT,
   BACKFILL_PREVIEW_PAGE_LIMIT,
   BACKFILL_REQUESTS_PAGE_LIMIT,
@@ -133,6 +135,7 @@ import {
 } from "./agent-page-limits.js";
 export { cursorSchema } from "./cursor.js";
 export {
+  AGENT_DECISIONS_PAGE_LIMIT,
   CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT,
   CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT,
   CLEANUP_REQUESTS_PAGE_LIMIT,
@@ -149,6 +152,7 @@ export {
   REVIEW_CONTEXT_PAGE_LIMIT,
   LIGHTEST_KNOWLEDGE_ITEM,
   LIGHTEST_REPORT_SOURCE,
+  LIGHTEST_SESSION_DECISION,
   LIGHTEST_SESSION_DIGEST,
   LIGHTEST_SYNTHESIS_REQUEST,
   REPORT_ANSWER_MAX_CHARACTERS,
@@ -612,13 +616,6 @@ export const contextQuerySchema = z.object({
     .optional(),
 });
 
-export const sessionDecisionListQuerySchema = z.object({
-  projectRoot: z.string().trim().min(1).max(1_000).optional(),
-  status: z.enum(["pending", "all", "agent_reviewed"]).default("pending"),
-  retired: z.enum(["exclude", "include", "only"]).default("exclude"),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-});
-
 const sessionDecisionReviewFields = {
   decisionId: z.string().trim().min(1).max(200),
   projectRoot: z.string().trim().min(1).max(1_000),
@@ -685,6 +682,45 @@ function checkCalendarRange(rule: CalendarRangeRule) {
     if (isCalendarRangeIssue(range)) context.addIssue({ code: "custom", path: [range.field], message: range.reason });
   };
 }
+
+/** The most decisions one page of the list holds, for any reader. */
+export const SESSION_DECISIONS_PAGE_LIMIT = 200;
+
+/** The filters of the decision list that every reader has. */
+const sessionDecisionFilterFields = {
+  origin: z.enum(SESSION_DECISION_ORIGINS).optional(),
+  from: calendarDateSchema.optional(),
+  to: calendarDateSchema.optional(),
+  q: z.string().trim().max(500).optional(),
+  cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+};
+
+export const sessionDecisionListQuerySchema = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    projectId: z.string().trim().min(1).max(200).optional(),
+    ...sessionDecisionFilterFields,
+    status: z.enum(SESSION_DECISION_LIST_STATUSES).default("pending"),
+    retired: z.enum(["exclude", "include", "only"]).default("exclude"),
+    timeZone: timeZoneSchema.optional(),
+    limit: z.coerce.number().int().min(1).max(SESSION_DECISIONS_PAGE_LIMIT).default(50),
+  })
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
+
+/** The Agent's decision list: every status by default, and never a decision its Session no longer holds. */
+export const mcpListDecisionsInputSchemaBase = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    projectId: z.string().trim().min(1).max(200).optional(),
+    ...sessionDecisionFilterFields,
+    status: z.enum([...SESSION_DECISION_REVIEW_STATUSES, "all"]).default("all"),
+    limit: z.number().int().min(1).max(AGENT_DECISIONS_PAGE_LIMIT).optional(),
+  })
+  .strict();
+
+export const mcpListDecisionsInputSchema = mcpListDecisionsInputSchemaBase.superRefine(
+  checkCalendarRange(CALENDAR_RANGE_RULES.open),
+);
 
 const outstandingClosedByFilterSchema = z.preprocess(
   (value) => (typeof value === "string" ? value.split(",") : value),
