@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -14,10 +16,11 @@ import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
+import { newDatabase } from "../helpers/new-database.js";
 
 // #659 mcp-a round 5 (red team a4 L1, advice-p1-closeout 1.1): an import stores each appliesTo and changed-files list in
 // one spelling, JSON.stringify of its parsed array, after redaction. Round 6 (red team a5): an import refuses a stored
@@ -31,9 +34,11 @@ const ROOT = resolve("/wi-fixture/stored-lists");
 const APPLIES_TO_BOUND = MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2;
 const CHANGED_FILES_BOUND = 200 * (6 * 1_000 + 3) + 2;
 const stores: WorkIntelligenceStore[] = [];
+const folders: string[] = [];
 
 afterEach(() => {
   for (const store of stores.splice(0)) store.close();
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
 interface Source {
@@ -44,7 +49,9 @@ interface Source {
 }
 
 function open(): { store: WorkIntelligenceStore; db: DatabaseSync } {
-  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  const folder = mkdtempSync(join(tmpdir(), "wi-stored-lists-"));
+  folders.push(folder);
+  const store = builtBeforeReads(newDatabase(join(folder, "db.sqlite")));
   stores.push(store);
   return { store, db: (store as unknown as { db: DatabaseSync }).db };
 }
