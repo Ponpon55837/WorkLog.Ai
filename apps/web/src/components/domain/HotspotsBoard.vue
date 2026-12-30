@@ -120,6 +120,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Workbench
+    side-column
     :reading="reading"
     :reader-label="t('graph.hotspotReader')"
     :fullable="Boolean(selected)"

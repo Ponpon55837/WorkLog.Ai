@@ -111,6 +111,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 <template>
   <UiSidePanel
+    side-column
     :open="Boolean(selectedDetail)"
     :label="t('session.sessionDetails')"
     :width="760"
