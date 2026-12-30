@@ -102,7 +102,6 @@
   "apps/web/src/api/types.ts#UpdateSessionWorkSummaryResult",
   "apps/web/src/api/types.ts#VerificationSummary",
   "apps/web/src/api/types.ts#WorkReportPeriod",
-  "apps/web/src/composables/useAppRefresh.ts#invalidateAgentReadQueries",
   "apps/web/src/utils/activity-calendar.ts#ActivityCell",
   "apps/web/src/utils/activity-calendar.ts#ActivityLevel",
   "apps/web/src/utils/activity-calendar.ts#ActivityMonthLabel",

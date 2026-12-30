@@ -2,7 +2,12 @@ import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EVENT_STREAM_RETRY_SECONDS } from "../../packages/core/src/index.js";
+import {
+  CHANGE_POSITION_HEADER,
+  changedSince,
+  EVENT_STREAM_RETRY_SECONDS,
+  type ChangePosition,
+} from "../../packages/core/src/index.js";
 import { PROJECTIONS, WorkIntelligenceStore, type ProjectionDefinition } from "../../packages/storage/src/index.js";
 import { projectionReadState } from "../../packages/storage/src/projector/read-gate.js";
 import { runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
@@ -223,4 +228,53 @@ describe("an answer that was behind is told of once its projection has caught up
 it("asks a refused stream to wait as long as the web app does", async () => {
   await Promise.all([connect(), connect(), connect()]);
   expect((await connect()).headers.get("Retry-After")).toBe(String(EVENT_STREAM_RETRY_SECONDS));
+});
+
+describe("the position a stream opens at", () => {
+  /** What an answer of the API says it holds, and what a stream opened now announces changes after. */
+  async function positions(url: string): Promise<string[]> {
+    const told: string[] = [];
+    const response = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      writableEnded: false,
+      writeHead: () => undefined,
+      setHeader: (name: string, value: string) => void (name === CHANGE_POSITION_HEADER && told.push(value)),
+      write: (chunk: string) => void told.push(...(/^event: position\ndata: (.+)\n\n$/.exec(chunk)?.slice(1) ?? [])),
+      end: () => undefined,
+    });
+    const request = { url, method: "GET", headers: { host: "127.0.0.1" } };
+    await handler(request as unknown as IncomingMessage, response as unknown as ServerResponse);
+    return told;
+  }
+  const answered = async () => (await positions("/api/projects")).at(-1) as ChangePosition;
+  const opened = async () => (await positions("/api/events")).at(-1) as ChangePosition;
+
+  it("is the one of the answers while nothing changes, and later after any change", async () => {
+    const before = await answered();
+    expect(changedSince(before, await opened())).toBe(false);
+    handler.closeEventStreams();
+    for (const column of ["data_revision", "audit_revision"] as const) {
+      const read = await answered();
+      bump(column);
+      expect(changedSince(read, await opened())).toBe(true);
+      handler.closeEventStreams();
+    }
+  });
+
+  it("holds across a restart of the server, which remembers nothing of the change", async () => {
+    const read = await answered();
+    bump("data_revision");
+    handler = createApiHandler(store, { eventPollIntervalMs: POLL_MS });
+    expect(changedSince(read, await opened())).toBe(true);
+  });
+
+  it("leaves to the next poll what another process wrote since the last one, so it is told once", async () => {
+    await connect();
+    const read = await answered();
+    bump("data_revision");
+    const second = await connect();
+    expect(changedSince(read, await opened())).toBe(false);
+    poll(3);
+    expect(second.take()).toEqual(["changed"]);
+  });
 });

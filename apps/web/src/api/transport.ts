@@ -1,4 +1,9 @@
-import { DISPLAY_LANGUAGE_HEADER, type ApiErrorCode } from "@work-intelligence/core";
+import {
+  CHANGE_POSITION_HEADER,
+  DISPLAY_LANGUAGE_HEADER,
+  type ApiErrorCode,
+  type ChangePosition,
+} from "@work-intelligence/core";
 import { chosenLocale, t } from "../i18n";
 
 type ApiErrorPayload = { error?: string; code?: string; details?: unknown };
@@ -72,9 +77,15 @@ export class ApiTransport {
   constructor(
     private readonly baseUrl = "",
     private readonly onConnectionChange?: (isOnline: boolean) => void,
+    private readonly onPosition?: (position: ChangePosition) => void,
   ) {}
 
-  openChangeStream(onChanged: () => void, onReconnected?: () => void, onAgentReadsChanged?: () => void): EventSource {
+  openChangeStream(
+    onChanged: () => void,
+    onReconnected?: () => void,
+    onAgentReadsChanged?: () => void,
+    onPosition?: (position: ChangePosition) => void,
+  ): EventSource {
     const source = new EventSource(`${this.baseUrl.replace(/\/$/, "")}/api/events`);
     source.addEventListener("changed", onChanged);
     if (onAgentReadsChanged) {
@@ -82,6 +93,9 @@ export class ApiTransport {
     }
     if (onReconnected) {
       source.addEventListener("open", onReconnected);
+    }
+    if (onPosition) {
+      source.addEventListener("position", ({ data }: MessageEvent<ChangePosition>) => onPosition(data));
     }
     return source;
   }
@@ -94,6 +108,8 @@ export class ApiTransport {
         language ? { ...init, headers: { ...init?.headers, [DISPLAY_LANGUAGE_HEADER]: language } } : init,
       );
       this.onConnectionChange?.(!isGatewayFailure(response));
+      const position = response.headers.get(CHANGE_POSITION_HEADER);
+      if (position) this.onPosition?.(position as ChangePosition);
       return response;
     } catch (error) {
       if (init?.signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, watch } from "vue";
-import { startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { refresh, startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
@@ -344,6 +344,46 @@ describe("attention view state", () => {
       await Promise.all([reading, readingAgain]);
 
       await vi.waitFor(() => expect(ids(store)).toEqual(["a", "d", "e"]));
+    });
+
+    it("keeps loading, and says nothing, while something is written during every read, and ends with the newest", async () => {
+      const server = listServer(["a", "b", "c", "d", "e"]);
+      const store = await shownInFull();
+      const seen: string[][] = [];
+      const errors: string[] = [];
+      const stops = [
+        watch(
+          () => ids(store),
+          (shown) => seen.push(shown),
+          { flush: "sync" },
+        ),
+        watch(
+          () => store.moreError + store.error,
+          (error) => errors.push(error),
+          { flush: "sync" },
+        ),
+      ];
+      let writes = 0;
+      const list = harness.fetchMock.getMockImplementation()!;
+      harness.fetchMock.mockImplementation(async (input, init) => {
+        const answer = await list(input, init);
+        if (writes < 20 && String(input).includes("/api/attention")) {
+          writes += 1;
+          server.ids = ["a", "b", "c", "d", "e", `f${writes}`];
+          void refresh();
+        }
+        return answer;
+      });
+
+      await refresh();
+
+      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f20"]));
+      stops.forEach((stop) => stop());
+      expect(writes).toBe(20);
+      // The answer from before the writes and one after each: all were shown, though the next write was announced by then.
+      expect(seen.length).toBe(21);
+      expect(errors).toEqual([]);
+      expect([store.loadingMore, store.hasMore]).toEqual([false, false]);
     });
 
     it("keeps what was shown when more cannot be read, and asks for the same rows again when asked", async () => {

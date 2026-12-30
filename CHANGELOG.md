@@ -244,6 +244,8 @@ All notable changes to Work Intelligence are documented here. The project follow
   「需要處理」的「載入更多」改成從頭重讀、多一頁，開著頁面時有變動也用同樣長度重讀。中途有項目處理掉時，不再漏一筆或重複一筆；重讀失敗時，已經列出的仍留著。
 - Buttons, links and folds on every main page keep their place while the page first loads: the navigation no longer moves up when the page appears, and what stands under an unread sentence, list or summary is drawn once that has answered or failed. A Session opened by its address takes its place in the page at once instead of standing over the loading screen first.
   各主要頁首次載入時，按鈕、連結與折疊列的位置不再移動：主導覽不會在頁面出現時上移；上方的句子、清單或摘要還沒讀到時，下方的按鈕等讀到或失敗後才出現。用網址直接打開的工作會直接出現在頁面裡，不再先浮在載入畫面上。
+- Pages keep loading and updating while work is being recorded quickly: a change no longer cancels what is being read, it is read once more afterwards. A change made while a page was still opening shows too (#659).
+  工作記錄連續寫入時，畫面照常載入與更新：有變更不再取消讀到一半的內容，而是讀完再補讀一次；頁面還在開啟時發生的變更也不會漏掉（#659）。
 - Buttons in the "To confirm" list of Work Knowledge no longer move away under the pointer while the page loads. Each group used to appear on its own as it answered, above the two requests to the Agent; now a group appears once those above it have, and the requests come last.
   載入工作知識的「待確認」清單時，按鈕不再從游標下移開。原本各組各自出現，把下面兩個請 Agent 幫忙的按鈕往下推；現在上面的組都有結果了，下一組才出現，那兩個按鈕最後出現。
 - The Chinese basic report no longer says 「metadata」 for changed files: it says 「變更的檔案」 and 「沒有記錄變更的檔案」. The user guide says that with 「只新增」 the link kept between two pieces of work depends on which file is imported first.

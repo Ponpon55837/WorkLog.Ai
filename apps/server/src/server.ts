@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import {
+  CHANGE_POSITION_HEADER,
+  changePosition,
   DISPLAY_LANGUAGE_HEADER,
   EVENT_STREAM_RETRY_SECONDS,
   type ApiErrorCode,
@@ -142,6 +144,7 @@ function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): v
   response.setHeader("Access-Control-Allow-Headers", `Content-Type,${DISPLAY_LANGUAGE_HEADER}`);
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   response.setHeader("Access-Control-Allow-Origin", origin);
+  response.setHeader("Access-Control-Expose-Headers", CHANGE_POSITION_HEADER);
   response.setHeader("Vary", "Origin");
 }
 
@@ -470,6 +473,14 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       eventPollTimer = setInterval(pollDatabaseChanges, eventPollIntervalMs);
       eventPollTimer.unref();
     }
+    // What changed after this is announced; a page that read something older has to read it again.
+    response.write(`event: position\ndata: ${changePosition(lastChangeToken)}\n\n`);
+  }
+
+  /** Called before anything is read for the answer, so it can hold more than this says, never less. */
+  function tellPosition(response: ServerResponse): void {
+    const token = readChangeToken();
+    if (token) response.setHeader(CHANGE_POSITION_HEADER, changePosition(token));
   }
 
   /** A write is announced as soon as it is answered, so the page that made it does not wait for the next poll. */
@@ -558,6 +569,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       if (matched) {
         const { route, params } = matched;
         const language = requestLanguage(request, requestUrl);
+        tellPosition(response);
         await enterRequest(request, () =>
           route.handler({ store, request, response, url: requestUrl, params, language, services }),
         );

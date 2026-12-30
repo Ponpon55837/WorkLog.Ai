@@ -6,8 +6,23 @@ export function withRewriteNote(message: string, fileRewritten: boolean): string
   return fileRewritten ? message : `${message} ${t("common.databaseFileNotRewritten")}`;
 }
 
+/** One per language and shape: building one costs far more than using it, and a list formats a time or two on each row. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** The local date and time in the language of the interface. */
+function formatLocal(date: Date, options: Intl.DateTimeFormatOptions): string {
+  const key = intlLocale() + JSON.stringify(options);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(intlLocale(), { ...options, timeZone: "UTC" });
+    formatters.set(key, formatter);
+  }
+  // Read as if it were UTC, so a kept formatter holds no time zone that the computer may have left since.
+  return formatter.format(date.getTime() - date.getTimezoneOffset() * 60_000);
+}
+
 export function formatTimeOfDay(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  return formatLocal(new Date(value), { hour: "numeric", minute: "2-digit" });
 }
 
 /**
@@ -15,7 +30,7 @@ export function formatTimeOfDay(value: string): string {
  * set the numbers off from the words (「12 月 25 日」) as `Intl` does not; every such date goes through here.
  */
 export function formatCalendar(value: Date, options: Intl.DateTimeFormatOptions): string {
-  if (intlLocale() !== "zh-TW") return new Intl.DateTimeFormat(intlLocale(), options).format(value);
+  if (intlLocale() !== "zh-TW") return formatLocal(value, options);
   const parts = { year: value.getFullYear(), month: value.getMonth() + 1, day: value.getDate() };
   if (!options.dateStyle && !options.day) return t(options.year ? "common.yearMonth" : "common.monthName", parts);
   const withYear = Boolean(options.dateStyle || options.year);
@@ -34,23 +49,21 @@ export function formatDate(value: string): string {
 
 /** The date in digits alone, for the end of a narrow row. */
 export function formatShortDate(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(new Date(value));
+  return formatLocal(new Date(value), { month: "numeric", day: "numeric" });
 }
 
 export function formatWeekdayTime(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), {
+  return formatLocal(new Date(value), {
     month: "numeric",
     day: "numeric",
     weekday: "short",
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(value));
+  });
 }
 
 export function formatClock(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
-    new Date(value),
-  );
+  return formatLocal(new Date(value), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 /**
@@ -62,12 +75,12 @@ export function formatPointerTime(value: string, named = false, now = new Date()
   const days = dayIndex(now) - dayIndex(date);
   if (days === 0) return named ? `${t("common.today")} ${formatClock(value)}` : formatClock(value);
   if (days === 1) return t("common.yesterday");
-  return new Intl.DateTimeFormat(
-    intlLocale(),
+  return formatLocal(
+    date,
     date.getFullYear() === now.getFullYear()
       ? { month: "numeric", day: "numeric" }
       : { year: "numeric", month: "numeric", day: "numeric" },
-  ).format(date);
+  );
 }
 
 /** The day alone, to start a sentence with: today, yesterday, or the date. */
@@ -259,9 +272,7 @@ export function formatRelative(value: string, now = new Date()): string {
   if (diffMinutes < 60) {
     return t("format.minutesAgo", { diffMinutes });
   }
-  const time = new Intl.DateTimeFormat(intlLocale(), { hour: "2-digit", minute: "2-digit", hour12: false }).format(
-    date,
-  );
+  const time = formatLocal(date, { hour: "2-digit", minute: "2-digit", hour12: false });
   const dayDiff = dayIndex(now) - dayIndex(date);
   if (dayDiff === 0) {
     return t("format.hoursAgo", { value: Math.round(diffMinutes / 60) });

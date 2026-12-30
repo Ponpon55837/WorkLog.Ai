@@ -1,4 +1,5 @@
 // The lists of a report page: read on by cursor, with the total of the whole period (#659).
+import { watch } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
@@ -145,6 +146,37 @@ describe("a list read on its own", () => {
     revision += 1;
     await unverified.loadMore();
     await vi.waitFor(() => expect(unverified.total).toBe(6));
+    expect(store.report?.totals.sessions).toBe(6);
+  });
+
+  it("says nothing when two lists are refused at once and both read the report again", async () => {
+    const { store } = await loaded();
+    const { sessions, unverified } = store.reportLists;
+    store.setReportRisksActive(true);
+    await vi.waitFor(() => expect(unverified.loaded).toBe(true));
+    const errors: string[] = [];
+    const stop = watch(
+      () => sessions.error || unverified.error,
+      (error) => error && errors.push(error),
+      { flush: "sync" },
+    );
+    held.unshift("f");
+    revision += 1;
+    harness.setResponder(async (request) => {
+      const answer = respond(request);
+      const ms = { "/api/reports": 20, "/api/reports/lists/unverified": 10 }[request.url.pathname] ?? 0;
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, ms);
+        request.signal?.addEventListener("abort", () => reject(request.signal?.reason));
+      });
+      return answer;
+    });
+
+    await Promise.all([sessions.loadMore(), unverified.loadMore()]);
+
+    await vi.waitFor(() => expect([sessions.items.length, unverified.items.length]).toEqual([4, 4]));
+    stop();
+    expect(errors).toEqual([]);
     expect(store.report?.totals.sessions).toBe(6);
   });
 

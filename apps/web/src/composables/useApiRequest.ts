@@ -1,5 +1,5 @@
 import { createApiClient, type ApiClient } from "../api/client";
-import { updateApiConnection } from "./useApiConnection";
+import { tellPosition, updateApiConnection } from "./useApiConnection";
 
 /** In-flight queries are cancelled through Pinia Colada (`useQueryCache().cancelQueries()`), which owns every query's AbortSignal. */
 export function useApiRequest(baseUrl = ""): {
@@ -7,7 +7,7 @@ export function useApiRequest(baseUrl = ""): {
   request: ApiClient["request"];
   isAbortError: (error: unknown) => boolean;
 } {
-  const client = createApiClient(baseUrl, updateApiConnection);
+  const client = createApiClient(baseUrl, updateApiConnection, tellPosition);
 
   function isAbortError(error: unknown): boolean {
     return error instanceof DOMException && error.name === "AbortError";

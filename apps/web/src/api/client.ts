@@ -48,8 +48,8 @@ export interface ApiClient
 // TypeScript declaration merging exposes the domain methods assigned in the constructor.
 // eslint-disable-next-line no-redeclare -- the interface describes this class's dynamic API surface.
 export class ApiClient extends ApiTransport {
-  public constructor(baseUrl = "", onConnectionChange?: (isOnline: boolean) => void) {
-    super(baseUrl, onConnectionChange);
+  public constructor(...args: ConstructorParameters<typeof ApiTransport>) {
+    super(...args);
     Object.assign(
       this,
       createSystemApi(this),
@@ -94,6 +94,6 @@ export class ApiClient extends ApiTransport {
   }
 }
 
-export function createApiClient(baseUrl = "", onConnectionChange?: (isOnline: boolean) => void): ApiClient {
-  return new ApiClient(baseUrl, onConnectionChange);
+export function createApiClient(...args: ConstructorParameters<typeof ApiTransport>): ApiClient {
+  return new ApiClient(...args);
 }

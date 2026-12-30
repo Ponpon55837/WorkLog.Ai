@@ -1,5 +1,5 @@
-// #659: a save is made against the version the page last read. The re-read after a save can be replaced or late (the
-// server's notice of that same save does it), so a second save made at once must go on from the first one's answer.
+// #659: a save is made against the version the page last read. The re-read after a save can be late, or replaced by
+// the refresh button (a change notice leaves it on its way), so a second save made at once must go on from the first one's answer.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ test.afterEach(async ({ request }) => {
 });
 
 /**
- * Makes the first save, replaces its re-read as the server's notice does, and makes the second while no reading of
+ * Makes the first save, replaces its re-read as the refresh button does, and makes the second while no reading of
  * `readPath` has been answered yet. Returns whether the second was stored.
  */
 async function saveTwice(
@@ -71,7 +71,11 @@ async function saveTwice(
   await first();
   await expect.poll(() => held).toBeGreaterThan(0);
   const before = held;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Not a pointer's click: a dialog still open covers the button.
+  await page
+    .getByRole("button", { name: tt("common.refresh"), exact: true })
+    .first()
+    .dispatchEvent("click");
   await expect.poll(() => held).toBeGreaterThan(before);
   const answer = page.waitForResponse((response) => ["PATCH", "PUT"].includes(response.request().method()));
   await second();
@@ -87,7 +91,7 @@ const field = (scope: Locator, label: string): Locator =>
     .locator("textarea");
 
 test.beforeEach(async ({ page }) => {
-  // The notice is given by the test, at the one moment it matters.
+  // No notice of a save: the test alone says when it is read again.
   await page.route("**/api/events", () => undefined);
 });
 

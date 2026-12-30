@@ -64,6 +64,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** Starts the refresh; the spy holds which queries each of its rounds chose. */
 function startRefreshEventsHarness() {
   EventSourceMock.opened = 0;
   const harness = createStoreHarness();
@@ -76,9 +77,9 @@ function startRefreshEventsHarness() {
   });
   const pinia = getActivePinia();
   if (!pinia) throw new Error("The test did not activate its Pinia instance.");
-  const invalidateQueries = vi.spyOn(useQueryCache(pinia), "invalidateQueries");
+  const selected = vi.spyOn(useQueryCache(pinia), "getEntries");
   stopRefreshEvents = startAppRefreshEvents();
-  return invalidateQueries;
+  return selected;
 }
 
 function setVisibility(visibilityState: "visible" | "hidden"): void {
@@ -90,26 +91,26 @@ function setVisibility(visibilityState: "visible" | "hidden"): void {
 
 describe("App refresh SSE events", () => {
   it("invalidates only Agent read queries for the audit event and all active queries for changed", () => {
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
 
     EventSourceMock.instance?.emit("agent-reads-changed");
-    expect(invalidateQueries).toHaveBeenCalledOnce();
-    expect(invalidateQueries).toHaveBeenNthCalledWith(1, { key: queryKeys.agentReads.all });
+    expect(selected).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenNthCalledWith(1, { key: queryKeys.agentReads.all });
 
     EventSourceMock.instance?.emit("changed");
-    expect(invalidateQueries).toHaveBeenNthCalledWith(2);
+    expect(selected).toHaveBeenNthCalledWith(2, {});
   });
 
   it("invalidates active queries after the API reconnects", async () => {
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
 
     EventSourceMock.instance?.emit("error");
     await nextTick();
     EventSourceMock.instance?.emit("open");
     await nextTick();
 
-    expect(invalidateQueries).toHaveBeenCalledOnce();
-    expect(invalidateQueries).toHaveBeenCalledWith();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledWith({});
   });
 });
 
@@ -233,56 +234,56 @@ describe("an outage of the whole API during which the data changed", () => {
 describe("an event stream the browser has given up", () => {
   it("is opened again after the wait the server asks for, and every active query is asked once", async () => {
     vi.useFakeTimers();
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
     EventSourceMock.instance!.open();
     EventSourceMock.instance!.refuse();
     await vi.advanceTimersByTimeAsync(RETRY_MS - 1);
     expect(EventSourceMock.opened).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(EventSourceMock.opened).toBe(2);
-    expect(invalidateQueries).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
     EventSourceMock.instance!.open();
     await nextTick();
-    expect(invalidateQueries).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
 
     EventSourceMock.instance!.emit("changed");
-    expect(invalidateQueries).toHaveBeenCalledTimes(2);
+    expect(selected).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
     expect(EventSourceMock.opened).toBe(2);
   });
 
   it("asks once on the reconnect too when an API answer had ended the offline notice before it", async () => {
     vi.useFakeTimers();
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
     EventSourceMock.instance!.refuse();
     await nextTick();
     updateApiConnection(true);
     await nextTick();
-    expect(invalidateQueries).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(RETRY_MS);
     EventSourceMock.instance!.open();
     await nextTick();
-    expect(invalidateQueries).toHaveBeenCalledTimes(2);
+    expect(selected).toHaveBeenCalledTimes(2);
   });
 
   it("asks everything on a reconnect that ends a second offline notice of the same outage", async () => {
     vi.useFakeTimers();
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
     EventSourceMock.instance!.refuse();
     for (const online of [true, false]) {
       await nextTick();
       updateApiConnection(online);
     }
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    invalidateQueries.mockClear();
+    selected.mockClear();
     EventSourceMock.instance!.open();
     await nextTick();
-    expect(invalidateQueries.mock.calls).toEqual([[]]);
+    expect(selected.mock.calls).toEqual([[{}]]);
   });
 
   it("says the API is offline at the first failure and not again at the retries", async () => {
     vi.useFakeTimers();
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
     const { isApiOffline } = useApiConnection();
     EventSourceMock.instance!.refuse();
     expect(isApiOffline.value).toBe(true);
@@ -295,7 +296,7 @@ describe("an event stream the browser has given up", () => {
       expect(isApiOffline.value).toBe(false);
     }
     expect(EventSourceMock.opened).toBe(4);
-    expect(invalidateQueries).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
   });
 
   it("leaves a stream the browser itself is reconnecting alone", async () => {
@@ -308,13 +309,13 @@ describe("an event stream the browser has given up", () => {
 
   it("is not opened while the page is hidden, and once when it is shown again", async () => {
     vi.useFakeTimers();
-    const invalidateQueries = startRefreshEventsHarness();
+    const selected = startRefreshEventsHarness();
     EventSourceMock.instance!.refuse();
     setVisibility("hidden");
     await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
     expect(EventSourceMock.opened).toBe(1);
     setVisibility("visible");
-    expect(invalidateQueries).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
     expect(EventSourceMock.opened).toBe(2);
   });

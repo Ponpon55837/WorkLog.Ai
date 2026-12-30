@@ -138,15 +138,16 @@ test("a link to an archived Knowledge says it is archived and opens only that re
 
 // The view asks the server for the project list once when a link names a project its cached list does not have yet.
 // Every project-list request is held here until the test releases it, so the order of events is fixed.
-async function holdProjectList(page: Page): Promise<{ held: () => number; release: () => Promise<void> }> {
+async function holdProjectList(page: Page): Promise<{ asked: () => number; release: () => Promise<void> }> {
   const waiting: Array<() => Promise<void>> = [];
   let holding = true;
   let count = 0;
   await page.route(
     (url) => url.pathname === "/api/projects",
     async (route) => {
-      if (route.request().method() !== "GET" || !holding) return route.continue();
+      if (route.request().method() !== "GET") return route.continue();
       count += 1;
+      if (!holding) return route.continue();
       // A request the page has aborted meanwhile can no longer be continued.
       await new Promise<void>((resolve) =>
         waiting.push(async () => resolve(await route.continue().catch(() => undefined))),
@@ -154,7 +155,7 @@ async function holdProjectList(page: Page): Promise<{ held: () => number; releas
     },
   );
   return {
-    held: () => count,
+    asked: () => count,
     release: async () => {
       holding = false;
       await Promise.all(waiting.splice(0).map((resume) => resume()));
@@ -173,20 +174,26 @@ test("a write event while the project list reloads does not turn a palette link 
   const projects = await holdProjectList(page);
   // The new project's change events ask for the project list too; that answer is held, so the cache stays without it.
   const alpha = await seedSameTitle(request, `Reload Alpha ${tag}`, title);
-  await expect.poll(projects.held).toBeGreaterThan(0);
-  const beforeChoice = projects.held();
+  await expect.poll(projects.asked).toBeGreaterThan(0);
+  const beforeChoice = projects.asked();
   await choosePaletteOption(page, title, `Reload Alpha ${tag}`, 0);
   // The view's own reload of the list is now in flight.
-  await expect.poll(projects.held).toBeGreaterThan(beforeChoice);
-  const beforeWrite = projects.held();
-  // Another tab or an Agent writes something: its change event refetches the list and aborts the view's reload.
+  await expect.poll(projects.asked).toBeGreaterThan(beforeChoice);
+  const beforeWrite = projects.asked();
+  await page.evaluate(() => {
+    new EventSource("/api/events").addEventListener("changed", () => (document.body.dataset.changeTold = "yes"));
+  });
+  // Another tab or an Agent writes something: its change event leaves the view's reload on its way, and the list is
+  // asked for once more when that has answered.
   const other = mkdtempSync(join(tmpdir(), "palette-fictional-other-"));
   roots.push(other);
   expect((await request.post("/api/projects", { data: { name: `Reload Other ${tag}`, rootPath: other } })).ok()).toBe(
     true,
   );
-  await expect.poll(projects.held).toBeGreaterThan(beforeWrite);
+  await expect(page.locator("body")).toHaveAttribute("data-change-told", "yes");
+  expect(projects.asked()).toBe(beforeWrite);
   await projects.release();
+  await expect.poll(projects.asked).toBeGreaterThan(beforeWrite);
 
   // The link stays whole and opens; an aborted reload read as "no such project" would clear both and say so.
   const history = page.getByTestId("knowledge-reader");
@@ -207,7 +214,7 @@ test("a project list that fails to load says so and keeps the Knowledge link @cr
   await expect(page.getByTestId("page-view")).toBeVisible();
   const projects = await holdProjectList(page);
   const alpha = await seedSameTitle(request, `Offline Alpha ${tag}`, title);
-  await expect.poll(projects.held).toBeGreaterThan(0);
+  await expect.poll(projects.asked).toBeGreaterThan(0);
   // From now on the project list cannot be reached at all.
   await page.route(
     (url) => url.pathname === "/api/projects",
