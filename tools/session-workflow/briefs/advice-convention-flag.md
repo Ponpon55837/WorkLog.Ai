@@ -236,3 +236,6 @@ ruling-p3-derived-gaps 第 8 點說「慣例不由系統替人恢復」。B 不�
 - 其他 local 欄位的同類檢查。
 
 設計結論：H 0 M 3
+
+規則模型：models/convention-flag.mjs
+例外：無
