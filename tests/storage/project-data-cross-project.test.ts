@@ -161,7 +161,10 @@ describe("importing project data with cross-project references", () => {
     const preview = openStore(":memory:").previewProjectDataImport({ bundle });
     expect(preview.conflicts.knowledge).toBeGreaterThan(0);
     expect(preview.conflicts.session_decisions).toBe(1);
-    expect(preview.conflictDetails.map((detail) => detail.reason)).toContain("上層資料屬於另一個專案。");
+    expect(preview.conflictDetails.map((detail) => detail.reason)).toContainEqual(
+      // The decision stays out with the rest of its Session, which says why.
+      expect.stringMatching(/整筆不匯入：上層資料屬於另一個專案。$/),
+    );
   });
 
   /**
@@ -510,11 +513,13 @@ describe("importing project data with cross-project references", () => {
     db.exec("DELETE FROM deletion_record");
     const preview = destination.previewProjectDataImport({ bundle: file });
     expect(preview.knowledgeSessionCleared).toBeUndefined();
-    expect(
-      preview.conflictDetails.some(
-        (detail) => detail.table === "knowledge" && detail.reason === "上層資料屬於另一個專案。",
-      ),
-    ).toBe(true);
+    // The Session is refused as another project's own, and the Knowledge with it.
+    expect(new Set(preview.conflictDetails.map(({ table, reason }) => [table, reason].join(": ")))).toEqual(
+      new Set([
+        "sessions: 相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。",
+        "knowledge: 關聯的 Session 發生衝突或不存在。",
+      ]),
+    );
   });
 
   it("does not let a same-ID link move to another owning Session", () => {
@@ -564,7 +569,7 @@ describe("the data revision counter", () => {
       const column = projectDataExportTableColumns[table][0]!;
       // Stamps are the database's to assign; every other stored column goes back as it was.
       const columns = Object.keys(row).filter(
-        (name) => !["row_key", "walk_seq", "change_seq", "content_seq"].includes(name),
+        (name) => !["row_key", "walk_seq", "change_seq", "content_seq", "vv"].includes(name),
       );
       const insert = (values: Record<string, unknown>) =>
         db

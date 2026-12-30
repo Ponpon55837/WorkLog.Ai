@@ -290,8 +290,10 @@ export function previewProjectDataImportUpload(
   upload: ProjectDataImportUpload,
 ): ProjectDataImportPreviewWithFolderStatus {
   const validated = validateProjectDataImportUpload(upload);
+  // Only a staged file has pages of differences: the other upload is gone when this answers.
+  const differencesDirectory = upload.envelope === "bundle" ? upload.directory : undefined;
   try {
-    return withFolderStatus(store.previewProjectDataImport(validated));
+    return withFolderStatus(store.previewProjectDataImport(validated, differencesDirectory));
   } finally {
     validated.dispose();
   }
@@ -314,7 +316,7 @@ export function inspectStagedProjectDataImport(
           return { id: String(project.id), name: String(project.name) };
         }),
       },
-      preview: withFolderStatus(store.previewProjectDataImport(validated)),
+      preview: withFolderStatus(store.previewProjectDataImport(validated, upload.directory)),
     };
   } finally {
     validated.dispose();
@@ -388,6 +390,7 @@ export function sendProjectDataTransferError(
       );
       return true;
     case "import_plan_changed":
+    case "import_choices_required":
       sendError(response, 409, error.message, undefined, error.code);
       return true;
     case "project_backup_failed":

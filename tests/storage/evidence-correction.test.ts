@@ -194,21 +194,43 @@ describe("correcting voided evidence", () => {
     expect(reported(b).includes(RIGHT)).toBe(kept);
   });
 
-  it.each(IMPORT_PATHS)("travels whole, and the later correction wins on both computers (%s)", (path) => {
+  it.each(IMPORT_PATHS)("travels whole, and two corrections made apart are told on both computers (%s)", (path) => {
     const { m: a, request, voidedAt } = voidedWorld();
     const b = machine(a.projectId);
     send(a, b, path);
     a.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt });
     tick();
     b.store.attachEvidence({ ...request, summary: "3 FAILED", correctsVoidedAt: voidedAt });
-    send(a, b, path);
-    send(b, a, path);
-    send(a, b, path);
-    for (const m of [a, b]) {
-      expect(shown(m, request.sessionId)).toEqual([["3 FAILED", false]]);
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+      [a, b],
+    ] as const)
+      expect(send(from, to, path).asked.filter(({ table }) => table === "evidence")).toMatchObject([
+        { origin: "both_changed" },
+      ]);
+    for (const [m, text] of [
+      [a, RIGHT],
+      [b, "3 FAILED"],
+    ] as const) {
+      expect(shown(m, request.sessionId)).toEqual([[text, false]]);
       expect(notes(m, request.sessionId)).toHaveLength(2);
       expect(m.store.attachEvidence({ ...request, summary: WRONG }).outcome).toBe("idempotency_conflict");
     }
+  });
+
+  it.each(IMPORT_PATHS)("takes a correction made after the other computer's, whatever the clock says (%s)", (path) => {
+    const { m: a, request, id, voidedAt } = voidedWorld();
+    a.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt });
+    const b = machine(a.projectId);
+    send(a, b, path);
+    vi.setSystemTime(Date.now() - 24 * 3_600_000);
+    const voided = b.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Still wrong." });
+    if (voided.outcome !== "evidence_void_updated") throw new Error(voided.outcome);
+    b.store.attachEvidence({ ...request, summary: "3 FAILED", correctsVoidedAt: voided.evidence.voided!.at });
+    send(b, a, path);
+    send(a, b, path);
+    for (const m of [a, b]) expect(shown(m, request.sessionId)).toEqual([["3 FAILED", false]]);
   });
 
   // The corrected row takes the moved-forward time; the work takes this computer's, so a later change still travels.

@@ -15,6 +15,7 @@ import {
   type Step,
   type World,
 } from "../helpers/session-link-model.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /** 20 seeds of 100 pairs: 2,000 histories. */
 const SEEDS = Array.from({ length: 20 }, (_, index) => index + 1);
@@ -104,7 +105,7 @@ function transfer(
   const source = machines[on === 0 ? 1 : 0].store;
   const bundle = source.exportProjectData(everyProject(source));
   const { store } = machines[on];
-  if (partial) store.importProjectData({ bundle, strategy: "newer-wins", projectId: projects[0].id });
+  if (partial) importChoosing(store, { bundle, strategy: "newer-wins", projectId: projects[0].id });
   else importThrough(path, store, bundle, { strategy: "newer-wins" });
 }
 
@@ -131,8 +132,8 @@ function act(f: Fixture, { P, S }: Pair, step: Exclude<Step, { kind: "import" }>
 }
 
 /** The stored links as the model writes them, by pair; without who asked, which decides nothing. */
-function storedLinks(db: DatabaseSync, pairs: readonly Pair[]) {
-  const rows = db.prepare("SELECT * FROM session_links ORDER BY id").all() as LinkRow[];
+function storedLinks(db: DatabaseSync, pairs: readonly Pair[], authors: readonly string[]) {
+  const rows = db.prepare("SELECT * FROM session_links ORDER BY id").all() as Array<LinkRow & { vv: string }>;
   const indexOf = new Map(pairs.flatMap(({ P, S }, index) => [[P.id, index] as const, [S.id, index] as const]));
   const found = pairs.map((): Array<Omit<ModelLink, "source">> => []);
   for (const row of rows) {
@@ -143,6 +144,7 @@ function storedLinks(db: DatabaseSync, pairs: readonly Pair[]) {
       decided: row.changed_at !== null,
       removed: row.removed_at !== null,
       at: Date.parse(row.changed_at ?? row.created_at) - START,
+      counts: authors.map((author) => (JSON.parse(row.vv) as Record<string, number>)[author] ?? 0) as [number, number],
     });
   }
   return found;
@@ -150,7 +152,7 @@ function storedLinks(db: DatabaseSync, pairs: readonly Pair[]) {
 
 function expected(state: PairState) {
   if (state === "gone") return [];
-  return state.map(({ direction, relation, decided, removed, at }) => ({ direction, relation, decided, removed, at }));
+  return state.map(({ source: _source, ...link }) => link);
 }
 
 describe("the links of two computers against the model", () => {
@@ -163,6 +165,9 @@ describe("the links of two computers against the model", () => {
     for (const root of new Set(pairs.flatMap(({ P, S }) => [P.root, S.root]))) mkdirSync(root, { recursive: true });
     transfer(computers, 1, false, path);
     for (const project of computers.projects) machines[1].store.updateProject(project.id, { status: "tracked" });
+    const authors = machines.map(
+      ({ db }) => (db.prepare("SELECT author FROM change_revisions").get() as { author: string }).author,
+    );
     const worlds = pairs.map((): World => [[], []]);
     const run = (index: number, step: Step, now: number) => {
       worlds[index] = runStep(RULES["in force"], worlds[index]!, step, now);
@@ -186,7 +191,9 @@ describe("the links of two computers against the model", () => {
       }
       for (const machine of [0, 1] as const) {
         const told = `round ${round} on ${on}, seed ${seed}, computer ${machine}`;
-        expect(storedLinks(machines[machine].db, pairs), told).toEqual(worlds.map((world) => expected(world[machine])));
+        expect(storedLinks(machines[machine].db, pairs, authors), told).toEqual(
+          worlds.map((world) => expected(world[machine])),
+        );
       }
     }
   });

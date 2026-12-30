@@ -1,8 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow, ProjectDataTable } from "../../packages/core/src/index.js";
+import {
+  isVersionedTable,
+  standingOf,
+  VERSION_COLUMN,
+  type ProjectDataRow,
+  type ProjectDataTable,
+} from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { LOCAL_DERIVED_FIELDS } from "../../packages/storage/src/project-data-transfer.js";
-import { compareVersions, VERSION_TIME_FIELDS } from "../../packages/storage/src/version-rank.js";
+import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
+import { ownStatusSql } from "../../packages/storage/src/knowledge-own-status.js";
+import { VERSION_TIME_FIELDS, versionRank } from "../../packages/storage/src/version-rank.js";
 
 export const RANKED_TABLES = Object.keys(VERSION_TIME_FIELDS) as ProjectDataTable[];
 
@@ -21,15 +29,30 @@ export type RankedSnapshot = Map<ProjectDataTable, Map<string, ProjectDataRow>>;
 
 /** What an export carries and another machine's copy is compared by: the columns of the export list, not this machine's own. */
 function portableColumns(table: ProjectDataTable): string[] {
-  const skipped = [...(LOCAL_DERIVED_FIELDS[table] ?? []), ...(ORDERED_ELSEWHERE[table] ?? []), "id"];
+  const skipped = [...(LOCAL_DERIVED_FIELDS[table] ?? []), ...(ORDERED_ELSEWHERE[table] ?? []), "id", VERSION_COLUMN];
   return projectDataExportTableColumns[table].filter((column) => !skipped.includes(column));
+}
+
+/** Whether another computer finds `next` after `previous`: by its counts, or by its times in a table without them. */
+function advanced(table: ProjectDataTable, next: ProjectDataRow, previous: ProjectDataRow): boolean {
+  return isVersionedTable(table)
+    ? standingOf(String(next.vv), String(previous.vv)) === "newer"
+    : versionRank(table, next)! > versionRank(table, previous)!;
+}
+
+/** Whether a change of these columns is another content. A time or a place that moves alone is not counted. */
+function saysMore(table: ProjectDataTable, columns: readonly string[]): boolean {
+  const fields = PROJECT_DATA_FIELDS as Partial<Record<ProjectDataTable, Record<string, unknown>>>;
+  return !isVersionedTable(table) || columns.some((column) => fields[table]![column] === "content");
 }
 
 export function snapshotRanked(db: DatabaseSync): RankedSnapshot {
   return new Map(
     RANKED_TABLES.map((table) => {
       const rows = db
-        .prepare(`SELECT ${projectDataExportTableColumns[table].join(", ")} FROM ${table}`)
+        .prepare(
+          `SELECT ${projectDataExportTableColumns[table].join(", ")}${table === "knowledge" ? `, ${ownStatusSql()} AS status` : ""} FROM ${table}`,
+        )
         .all() as ProjectDataRow[];
       return [table, new Map(rows.map((row) => [String(row.id), row]))];
     }),
@@ -49,7 +72,7 @@ export function compareRanks(before: RankedSnapshot, after: RankedSnapshot) {
         ORDERED_ELSEWHERE[table]!.some((column) => previous[column] !== next[column])
       ) {
         const session = (snapshot: RankedSnapshot) => snapshot.get("sessions")!.get(String(next.source_session_id))!;
-        if (!(compareVersions("sessions", session(after), session(before))! > 0)) {
+        if (!advanced("sessions", session(after), session(before))) {
           violations.push("outstanding_items moved without its Session");
         }
       }
@@ -60,7 +83,7 @@ export function compareRanks(before: RankedSnapshot, after: RankedSnapshot) {
         continue;
       }
       changed.push(table);
-      if (!(compareVersions(table, next, previous)! > 0)) {
+      if (saysMore(table, columns) && !advanced(table, next, previous)) {
         violations.push(`${table} ${columns.join(",")}`);
       }
     }

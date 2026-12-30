@@ -1,4 +1,4 @@
-// The diagrams of one record completed on two computers follow the text that wins, as a whole set (#659).
+// The diagrams of one record written on two computers follow the text that is kept, as a whole set (#659).
 import { describe, expect, it } from "vitest";
 import {
   bringIn,
@@ -58,18 +58,19 @@ function started(names: readonly string[]): [Computer, Computer, string] {
   return [a, b, id];
 }
 
-describe("the diagrams of one record completed on two computers", () => {
+describe("the diagrams of one record written on two computers", () => {
   const CASES: ReadonlyArray<[string, string[], string[], string[]]> = [
     ["the winning text has none", ["s"], ["a"], []],
     ["the winning text has fewer", ["s"], ["a1", "a2", "a3"], ["b1"]],
     ["the winning text has more", ["s"], ["a1"], ["b1", "b2", "b3"]],
-    ["the start record had none, so each made rows of its own", [], ["a1", "a2"], ["b1"]],
+    ["the start record had none", [], ["a1", "a2"], ["b1"]],
     ["the losing text has none", ["s"], [], ["b1", "b2"]],
   ];
 
   it.each(CASES)("are those of the later text everywhere, whichever file comes first: %s", (_, first, ofA, ofB) => {
     const [a, b, id] = started(first);
-    finalizeWith(a, "on A", ofA);
+    finalizeWith(a, "on A", ofA, "in_progress");
+    bringIn(b, exportOf(a));
     // Named by its address: its diagrams stay under the key the record was made under.
     finalizeWith(b, "on B", ofB, "passed", `record:${id}`);
     const files = [exportOf(a), exportOf(b)] as const;
@@ -88,15 +89,72 @@ describe("the diagrams of one record completed on two computers", () => {
     expect(kept.conflictGroups).toEqual([]);
     const taken = bringIn(a, files[1]);
     expect([held(a, id), held(b, id)]).toEqual([expected, expected]);
-    expect(taken.replacedLocal.session_diagrams ?? 0).toBe(
-      first.length === 0 ? ofA.length : Math.max(0, ofA.length - 1) + (ofA.length > 0 && ofB.length === 0 ? 1 : 0),
-    );
+    // B drew every place again, so none of A's rows is left.
+    expect(taken.replacedLocal.session_diagrams ?? 0).toBe(ofA.length);
     expect(bringIn(a, exportOf(b)).writesData).toBe(false);
+  });
+
+  it("are the ones drawn later where the record says the same", () => {
+    const a = firstComputer();
+    const b = nextComputer(a);
+    const drawn = (name: string) => {
+      const drawing = { ...diagram("Drawing"), source: source(name) };
+      const result = a.f.store.finalizeSession({
+        projectRoot: a.root,
+        idempotencyKey: KEY,
+        title: "Title",
+        summary: "Summary.",
+        completedAt: "2026-03-02T09:00:00.000Z",
+        verification: { status: "in_progress" },
+        diagrams: [drawing],
+      });
+      return finalizedId(result);
+    };
+    const sourceOn = (on: Computer) => String(on.f.db.prepare("SELECT source FROM session_diagrams").get()!.source);
+    drawn("first");
+    bringIn(b, exportOf(a));
+    drawn("second");
+    expect(sourceOn(a)).toContain(`"second"`);
+    expect(bringIn(b, exportOf(a)).conflictGroups).toEqual([]);
+    expect(sourceOn(b)).toBe(sourceOn(a));
+    expect(bringIn(b, exportOf(a)).writesData).toBe(false);
+  });
+
+  it("are asked about where both computers drew another one for a record that says the same", () => {
+    const a = firstComputer();
+    const b = nextComputer(a);
+    const id = finalizeWith(a, "alike", ["s"]);
+    bringIn(b, exportOf(a));
+    for (const [on, name] of [[a, "on A"] as const, [b, "on B"] as const]) {
+      on.f.db.prepare("UPDATE session_diagrams SET source = ? WHERE session_id = ?").run(source(name), id);
+    }
+    const sourceOn = (on: Computer) => on.f.db.prepare("SELECT source FROM session_diagrams").all();
+    for (const [to, from, here] of [[b, a, "on B"] as const, [a, b, "on A"] as const]) {
+      const { differences } = bringIn(to, exportOf(from));
+      expect(differences!.groups).toMatchObject([{ table: "sessions", origin: "both_changed", count: 1 }]);
+      expect(sourceOn(to)).toEqual([{ source: source(here) }]);
+    }
+  });
+
+  it("stay with each computer's text where both completed the record without knowing it", () => {
+    const [a, b, id] = started(["s"]);
+    finalizeWith(a, "on A", ["a1", "a2"]);
+    finalizeWith(b, "on B", ["b1"], "passed", `record:${id}`);
+    const files = [exportOf(a), exportOf(b)] as const;
+    for (const [on, file] of [[a, files[1]] as const, [b, files[0]] as const]) {
+      const { differences } = bringIn(on, file);
+      expect(differences!.groups).toMatchObject([{ table: "sessions", origin: "both_changed", count: 1 }]);
+      // The history of the other one came along the first time.
+      expect(bringIn(on, file).writesData).toBe(false);
+    }
+    expect(held(a, id)).toEqual({ summary: "Summary on A.", diagrams: ["a1", "a2"] });
+    expect(held(b, id)).toEqual({ summary: "Summary on B.", diagrams: ["b1"] });
   });
 
   it("stay as they are where the text that wins is not taken, as `merge` reports it", () => {
     const [a, b, id] = started(["s"]);
-    finalizeWith(a, "on A", ["a1", "a2"]);
+    finalizeWith(a, "on A", ["a1", "a2"], "in_progress");
+    bringIn(b, exportOf(a));
     finalizeWith(b, "on B", ["b1"], "passed", `record:${id}`);
     const { conflictGroups } = bringIn(a, exportOf(b), "merge");
     expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([["sessions", "newer_content"]]);
@@ -105,7 +163,8 @@ describe("the diagrams of one record completed on two computers", () => {
 
   it("leave a diagram attached by itself alone, on either side", () => {
     const [a, b, id] = started(["s"]);
-    finalizeWith(a, "on A", ["a1"]);
+    finalizeWith(a, "on A", ["a1"], "in_progress");
+    bringIn(b, exportOf(a));
     finalizeWith(b, "on B", [], "passed", `record:${id}`);
     a.f.store.attachDiagram({ sessionId: id, idempotencyKey: "later", ...diagram("attached on A") });
     b.f.store.attachDiagram({ sessionId: id, idempotencyKey: "later", ...diagram("attached on B") });

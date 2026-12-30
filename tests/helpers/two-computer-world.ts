@@ -8,6 +8,7 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { importChoosing } from "./import-choices.js";
 
 /** T of every story: the minute a report starts to be read. */
 const START = Date.UTC(2026, 8, 16, 12);
@@ -281,7 +282,7 @@ export class World {
         return;
       case "import": {
         const bundle = JSON.parse(this.bundles.get(first)!);
-        expectOutcome(store.importProjectData({ bundle, remap: [], strategy: "newer-wins" }), "project_data_imported");
+        expectOutcome(importChoosing(store, { bundle, remap: [], strategy: "newer-wins" }), "project_data_imported");
         if (store.getProjectById(this.projectId)?.status !== "tracked")
           store.updateProject(this.projectId, { status: "tracked" });
         landReports(store.databaseHandle, this.reports.get(first)!);

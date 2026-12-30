@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import type { ProjectDataCounts, ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
+import { emptiesWithTarget, FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
+import { renewVersionAuthor } from "./row-versions.js";
 
 /**
  * What a permanent deletion leaves behind, for the files of other computers that still hold the rows:
@@ -11,15 +12,18 @@ import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
  *   blocked(x) <=> (table, id) in deletion_record or blocked(a parent of x, as the file names it)
  *   value(x.c) = the column ?? cleared_refs(x, c)
  *
+ *   alone(x)   <=> blocked(x) even if every project of the file is put back
+ *   blocked = alone + the sum of with(P) over the file's projects P
+ *
  * Triggers write the record (`trg_deleted_*`), so every way of deleting a row is covered. Only rows no other row takes
  * along need one: the parent rule answers for the rest.
  */
 
 /** A reference as `cleared_refs` keeps it. */
-export type Reference = FieldTarget & { kind: "ref" };
+export type Reference = FieldTarget & { kind: "ref" | "choice" };
 
 /** @internal test-only */
-export const REFERENCES = FIELD_TARGETS.filter((field): field is Reference => field.kind === "ref");
+export const REFERENCES = FIELD_TARGETS.filter((field): field is Reference => emptiesWithTarget(field.kind));
 const PARENTS = groupedBy<FieldTarget, ProjectDataTable>(
   FIELD_TARGETS.filter(({ kind }) => kind === "parent"),
   ({ table }) => table,
@@ -30,6 +34,8 @@ const WRITE_ONCE: ReadonlySet<string> = new Set([
   "knowledge.supersedes_id",
   "knowledge_candidates.session_id",
 ]);
+/** The rows a project's deletion takes only when they are its own; others go for citing it. */
+const RESIDENT_TABLES = ["sessions", "knowledge", "knowledge_pages"] as const satisfies readonly ProjectDataTable[];
 const PAGE_CURSOR = "knowledge_pages.checked_through_session_id";
 
 function groupedBy<Item, Key>(items: Iterable<Item>, keyOf: (item: Item) => Key): Map<Key, Item[]> {
@@ -76,42 +82,67 @@ interface RecordedDeletion {
 export interface BlockedRow {
   table: ProjectDataTable;
   row: ProjectDataRow;
-  /** The recorded row this one is blocked by: itself, or a parent. */
-  by: RecordedDeletion;
+}
+
+/** What an import puts back, for `takeBackProjects`. */
+export interface TakenBack {
+  /** The deleted projects, by the id they had here. */
+  projects: ReadonlySet<string>;
+  /** `recordKey` of the file's rows that stay out all the same: of a file project that was one with these here. */
+  stillOut: readonly string[];
 }
 
 export interface FileDeletions {
   blocked: readonly BlockedRow[];
-  /** The deleted projects the import puts back, for `takeBackProject`. */
-  takenBack: ReadonlySet<string>;
+  takenBack: TakenBack;
+  /** Per project of the file, by the file's id: the rows that stay out because they went with it. */
+  withProject: ReadonlyMap<string, ProjectDataCounts>;
+  /** The rows that stay out whichever project of the file is put back. */
+  alone: ProjectDataCounts;
 }
 
+const recordKey = (table: ProjectDataTable, id: unknown) => `${table} ${String(id)}`;
+
+/** Per table, the rows that stay out, each with the deleted project it went with; null for none. */
+type Gone = ReadonlyMap<ProjectDataTable, Map<unknown, string | null>>;
+
 /**
- * The deleted projects that the chosen projects of a file are: each itself, and the one its rows went with where this
- * computer had the same project under an id of its own.
+ * Per deleted project, the projects of the file it was: the one with its id, and one whose own rows went with it, which
+ * this computer had under another id.
  */
-function deletedProjectsOf(
-  recorded: ReadonlyMap<ProjectDataTable, ReadonlyMap<unknown, RecordedDeletion>>,
+function fileProjectsOf(
+  recorded: readonly RecordedDeletion[],
   tables: Record<ProjectDataTable, ProjectDataRow[]>,
-  chosen: ReadonlySet<unknown>,
-): Set<string> {
-  const projects = new Set(tables.projects.flatMap(({ id }) => (chosen.has(id) ? [String(id)] : [])));
-  if (projects.size === 0) return projects;
-  for (const [table, records] of recorded) {
-    for (const row of tables[table]) {
-      const project = chosen.has(row.project_id) ? records.get(row.id)?.with_project : undefined;
-      if (project) projects.add(project);
+): Map<string, Set<string>> {
+  const projects = new Map(tables.projects.map(({ id }) => [String(id), new Set([String(id)])]));
+  const inFile = new Set(projects.keys());
+  for (const table of RESIDENT_TABLES) {
+    const homes = new Map(
+      recorded.flatMap(({ tbl, id, with_project }) => (tbl === table && with_project ? [[id, with_project]] : [])),
+    );
+    for (const row of homes.size > 0 ? tables[table] : []) {
+      const home = homes.get(String(row.id));
+      const project = String(row.project_id);
+      if (!home || !inFile.has(project)) continue;
+      projects.set(home, (projects.get(home) ?? new Set()).add(project));
     }
   }
   return projects;
 }
 
+/**
+ * The projects of the file that this computer had under an id of their own, now deleted, and has not got since. Each is
+ * as deleted as one with the recorded id: imported again, it would be an empty project.
+ */
+function deletedUnderAnotherId(db: DatabaseSync, projects: ReadonlyMap<string, ReadonlySet<string>>): Set<string> {
+  const here = new Set((db.prepare("SELECT id FROM projects").all() as Array<{ id: string }>).map(({ id }) => id));
+  return new Set(
+    [...projects].flatMap(([deleted, inFile]) => [...inFile].filter((id) => id !== deleted && !here.has(id))),
+  );
+}
+
 /** Adds to `gone` every row of `table` whose parent is there; says whether it added one. */
-function spreadToChildren(
-  gone: ReadonlyMap<ProjectDataTable, Map<unknown, RecordedDeletion>>,
-  table: ProjectDataTable,
-  rows: readonly ProjectDataRow[],
-): boolean {
+function spreadToChildren(gone: Gone, table: ProjectDataTable, rows: readonly ProjectDataRow[]): boolean {
   const mine = gone.get(table)!;
   const before = mine.size;
   const parents = parentsOf(table);
@@ -125,51 +156,86 @@ function spreadToChildren(
   return mine.size > before;
 }
 
+/** Adds the records to `gone`, then every row of the file below them. A row that is there keeps what it went with. */
+function spread(
+  gone: Gone,
+  records: readonly RecordedDeletion[],
+  tables: Record<ProjectDataTable, ProjectDataRow[]>,
+  goneWith: (record: RecordedDeletion) => string | null,
+): void {
+  for (const record of records) {
+    const mine = gone.get(record.tbl);
+    if (mine && !mine.has(record.id)) mine.set(record.id, goneWith(record));
+  }
+  const names = [...gone.keys()];
+  while (names.filter((table) => spreadToChildren(gone, table, tables[table])).length > 0);
+}
+
+/** Takes the rows in `gone` out of `tables`. */
+function takeOut(gone: Gone, tables: Record<ProjectDataTable, ProjectDataRow[]>): BlockedRow[] {
+  const blocked: BlockedRow[] = [];
+  for (const [table, mine] of gone) {
+    if (mine.size === 0) continue;
+    const kept = tables[table].filter((row) => {
+      if (mine.has(row.id)) blocked.push({ table, row });
+      return !mine.has(row.id);
+    });
+    if (kept.length < tables[table].length) tables[table] = kept;
+  }
+  return blocked;
+}
+
 /**
  * Takes the blocked rows out of the file's `tables` and returns them. Ids are the file's own, so it runs before a
- * project is mapped to a local one. The projects in `takeBack` are judged as after `takeBackProject`.
+ * project is mapped to a local one. The projects in `takeBack` are judged as after `takeBackProjects`.
  *
- * The record is read once and spreads down the parent columns until no row is added, so nothing is built per row.
+ * The record is read once and spreads down the parent columns until no row is added, so nothing is built per row. What
+ * no choice puts back spreads first: its count is then the same whatever is chosen.
  */
 export function takeBlockedRows(
   db: DatabaseSync,
   tables: Record<ProjectDataTable, ProjectDataRow[]>,
   takeBack: readonly string[] = [],
 ): FileDeletions {
-  const names = Object.keys(tables) as ProjectDataTable[];
-  const gone = new Map(names.map((table) => [table, new Map<unknown, RecordedDeletion>()]));
   const recorded = db
     .prepare("SELECT tbl, id, with_project FROM deletion_record")
     .all() as unknown as RecordedDeletion[];
-  for (const record of recorded) gone.get(record.tbl)?.set(record.id, record);
-  const takenBack = deletedProjectsOf(gone, tables, new Set(takeBack));
-  if (recorded.length === 0) return { blocked: [], takenBack };
-  for (const { tbl, id, with_project } of recorded) {
-    if (takenBack.has(tbl === "projects" ? id : (with_project ?? ""))) gone.get(tbl)?.delete(id);
+  if (recorded.length === 0) {
+    return { blocked: [], takenBack: { projects: new Set(), stillOut: [] }, withProject: new Map(), alone: {} };
   }
-  while (names.filter((table) => spreadToChildren(gone, table, tables[table])).length > 0);
-  const blocked: BlockedRow[] = [];
-  for (const table of names) {
-    const mine = gone.get(table)!;
-    if (mine.size === 0) continue;
-    const kept = tables[table].filter((row) => {
-      const by = mine.get(row.id);
-      if (by) blocked.push({ table, row, by });
-      return !by;
-    });
-    if (kept.length < tables[table].length) tables[table] = kept;
+  const chosen = new Set(takeBack);
+  const projects = fileProjectsOf(recorded, tables);
+  const back = new Set([...projects].flatMap(([id, inFile]) => ([...inFile].some((p) => chosen.has(p)) ? [id] : [])));
+  for (const id of deletedUnderAnotherId(db, projects)) {
+    if (!chosen.has(id)) recorded.push({ tbl: "projects", id, with_project: null });
   }
-  return { blocked, takenBack };
+  const deletedProject = ({ tbl, id, with_project }: RecordedDeletion) => (tbl === "projects" ? id : with_project);
+  const returnable = groupedBy(recorded, (record) => projects.has(deletedProject(record) ?? ""));
+
+  const gone: Gone = new Map((Object.keys(tables) as ProjectDataTable[]).map((table) => [table, new Map()]));
+  spread(gone, returnable.get(false) ?? [], tables, () => null);
+  // Of several file projects that were one here, each comes back by its own choice.
+  const staysOut = (returnable.get(true) ?? []).filter(({ tbl, id, with_project }) =>
+    tbl === "projects" ? !chosen.has(id) : !back.has(with_project!),
+  );
+  spread(gone, staysOut, tables, deletedProject);
+
+  const blocked = takeOut(gone, tables);
+  const byProject = groupedBy(blocked, ({ table, row }) => {
+    const inFile = projects.get(gone.get(table)!.get(row.id) ?? "");
+    return inFile?.has(String(row.project_id)) ? String(row.project_id) : inFile?.values().next().value;
+  });
+  const alone = countRows(byProject.get(undefined) ?? []);
+  byProject.delete(undefined);
+  const withProject = new Map([...byProject].map(([id, rows]) => [id!, countRows(rows)]));
+  const stillOut = back.size > 0 ? blocked.map(({ table, row }) => recordKey(table, row.id)) : [];
+  return { blocked, takenBack: { projects: back, stillOut }, withProject, alone };
 }
 
-/** The projects of the file that were deleted here, or whose rows went with a project deleted here. */
-export function projectsDeletedHere(blocked: readonly BlockedRow[]): Set<string> {
-  return new Set(
-    blocked.flatMap(({ table, row, by }) => {
-      if (table === "projects") return [String(row.id)];
-      return by.with_project !== null && row.project_id ? [String(row.project_id)] : [];
-    }),
-  );
+function countRows(rows: readonly BlockedRow[]): ProjectDataCounts {
+  const counts: ProjectDataCounts = {};
+  for (const { table } of rows) counts[table] = (counts[table] ?? 0) + 1;
+  return counts;
 }
 
 /** While a project is deleted, the rows that go are recorded as gone with it; outside, as deleted by themselves. */
@@ -178,12 +244,20 @@ export function recordDeletionsWith(db: DatabaseSync, projectId: string | null):
 }
 
 /**
- * Lets a permanently deleted project be imported again, with every row that went with it; what was deleted by itself
- * stays out. The rows' records go too: left behind, they would count again at the project's next deletion, and keep out
- * rows that were not here then.
+ * Lets permanently deleted projects be imported again, with every row that went with them; what was deleted by itself
+ * stays out, and so does what the file has in a project that was not chosen. The rows' records go too: left behind,
+ * they would count again at the project's next deletion, and keep out rows that were not here then. The rows come back
+ * as the file has them, so what is written here from now on counts under a new author.
  */
-export function takeBackProject(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM deletion_record WHERE (tbl = 'projects' AND id = ?1) OR with_project = ?1").run(projectId);
+export function takeBackProjects(db: DatabaseSync, { projects, stillOut }: TakenBack): void {
+  if (projects.size === 0) return;
+  db.prepare(
+    `DELETE FROM deletion_record
+     WHERE ((tbl = 'projects' AND id IN (SELECT value FROM json_each(?1)))
+         OR with_project IN (SELECT value FROM json_each(?1)))
+       AND tbl || ' ' || id NOT IN (SELECT value FROM json_each(?2))`,
+  ).run(JSON.stringify([...projects]), JSON.stringify(stillOut));
+  renewVersionAuthor(db);
 }
 
 const keyHash = (projectId: string, key: string) => createHash("sha256").update(`${projectId}\n${key}`).digest("hex");

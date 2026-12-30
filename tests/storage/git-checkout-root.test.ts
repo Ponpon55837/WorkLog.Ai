@@ -67,7 +67,9 @@ function world69(): DatabaseSync {
     -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
     (93, 'first-idempotency-key', 'fixture'),
     -- Migration 94 makes a table of the update requests an older schema keeps in knowledge_pages.
-    (94, 'knowledge-page-update-requests', 'fixture')`);
+    (94, 'knowledge-page-update-requests', 'fixture'),
+    -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
+    (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

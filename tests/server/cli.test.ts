@@ -17,6 +17,7 @@ import {
 import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times.js";
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -465,7 +466,10 @@ describe("database maintenance CLI", () => {
     const messages = { log: [] as string[], error: [] as string[] };
     const deps = dependencies(destination, root, messages, async () => true);
     expect(await runDatabaseCli(["import", "portable.json", "--dry-run"], deps)).toBe(0);
-    expect(messages.log.join("\n")).toContain(`--take-back ${project.id}`);
+    const left = destination.previewProjectDataImport({ bundle }).selectedProjects[0]?.deletedHere ?? {};
+    const count = Object.values(left).reduce((total, rows) => total + rows, 0);
+    expect(messages.log.join("\n")).toContain(`${count} 筆不會匯入。要放回來，請加上 --take-back ${project.id}`);
+    expect(messages.log.join("\n")).toContain("衝突 0 筆");
     expect(await runDatabaseCli(["import", "portable.json", "--take-back", "no such project"], deps)).toBe(1);
     expect(destination.listProjects()).toEqual([]);
     expect(await runDatabaseCli(["import", "portable.json", "--take-back", project.name], deps)).toBe(0);
@@ -491,6 +495,7 @@ describe("database maintenance CLI", () => {
     const session = bundle.tables.sessions.find((item) => item.id === finalized.session.id);
     if (!session) throw new Error("Expected the finalized Session in the export.");
     session.summary = "另一台電腦較新的摘要。";
+    session.vv = countedUp(session);
     session.updated_at = new Date(Date.now() + 60_000).toISOString();
     session.content_updated_at = session.updated_at;
     writeFileSync(bundleFile, JSON.stringify(bundle));
@@ -508,6 +513,41 @@ describe("database maintenance CLI", () => {
 
     expect(await runDatabaseCli(["import", "portable.json", "--strategy=overwrite", "--dry-run"], deps)).toBe(1);
     expect(messages.error.join("\n")).toContain("--strategy 只接受 merge 或 newer-wins");
+  });
+
+  it.each([
+    [undefined, "這裡改的標題", "換成檔案的 0 筆、保留本機 0 筆、沒選的 1 筆"],
+    ["file", "檔案的標題", "換成檔案的 1 筆、保留本機 0 筆、沒選的 0 筆"],
+    ["local", "這裡改的標題", "換成檔案的 0 筆、保留本機 1 筆、沒選的 0 筆"],
+    ["newer", "檔案的標題", "換成檔案的 1 筆、保留本機 0 筆、沒選的 0 筆"],
+  ])("says how many Sessions both sides changed and takes the side given: %s", async (take, title, taken) => {
+    const root = createRoot();
+    const source = createStore();
+    const { project, finalized } = createPortableProject(source, root);
+    const sessionId = finalized.session.id;
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
+    const destination = createStore();
+    destination.importProjectData({ bundle });
+    destination.updateProject(project.id, { status: "tracked" });
+    destination.updateSessionTitle({ sessionId, title: "這裡改的標題" });
+    const session = bundle.tables.sessions.find((item) => item.id === sessionId)!;
+    session.title = "檔案的標題";
+    session.vv = countedUp(session);
+    session.content_updated_at = session.updated_at = new Date(Date.now() + 60_000).toISOString();
+    writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
+
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps = dependencies(destination, root, messages, async () => true);
+    const args = ["import", "portable.json", "--strategy", "newer-wins", ...(take ? ["--differences", take] : [])];
+    expect(await runDatabaseCli(args, deps)).toBe(0);
+    const output = messages.log.join("\n");
+    expect(output).toContain("兩邊內容不同、無法判斷先後：1 筆");
+    expect(output.includes("沒有指定用哪一邊")).toBe(take === undefined);
+    expect(output).toContain(taken);
+    expect(destination.getSessionById(sessionId)?.title).toBe(title);
+
+    expect(await runDatabaseCli(["import", "portable.json", "--differences", "both"], deps)).toBe(1);
+    expect(messages.error.join("\n")).toContain("--differences 只能指定一次");
   });
 
   it("reports the outdated local decisions an import replaces, in the preview and the result", async () => {
@@ -1116,7 +1156,7 @@ describe("database in-use diagnosis", () => {
       getMcpStatus: () => ({ activeProcesses: 0, monitoringAvailable: true }),
     });
     expect(result.error).toContain("可能是其他程式開著這個資料庫檔");
-    expect(result.error).not.toContain("無法判斷");
+    expect(result.error).not.toContain("無法判斷 MCP 連線數");
   });
 
   it("says the MCP count is unknown when monitoring is unavailable", async () => {

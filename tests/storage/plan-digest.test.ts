@@ -8,6 +8,7 @@ import { computePlanDigest, type PlanDigestEntry } from "../../packages/storage/
 import { ProjectDataTransferError } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -28,11 +29,13 @@ function track(store: WorkIntelligenceStore): WorkIntelligenceStore {
   return store;
 }
 
-function shiftedUpdate(bundle: ProjectDataExport, summary: string, minutes: number): ProjectDataExport {
+/** The file after `changes` more edits of its Session, the last of which wrote `summary`. */
+function edited(bundle: ProjectDataExport, summary: string, changes: number): ProjectDataExport {
   const copy = structuredClone(bundle);
   const session = copy.tables.sessions[0]!;
   session.summary = summary;
-  session.updated_at = new Date(Date.parse(String(session.updated_at)) + minutes * 60_000).toISOString();
+  session.updated_at = new Date(Date.parse(String(session.updated_at)) + changes * 60_000).toISOString();
+  session.vv = countedUp(session, changes);
   session.content_updated_at = session.updated_at;
   return copy;
 }
@@ -98,7 +101,7 @@ describe("import plan digest", () => {
 
   it("changes when the action changes because another import wrote the same row", () => {
     const { projectOnly, v1 } = fixture();
-    const v2 = shiftedUpdate(v1, "v2", 60);
+    const v2 = edited(v1, "v2", 1);
     const target = targetWith(projectOnly);
     const before = target.previewProjectDataImport({ bundle: v2, strategy: "newer-wins" });
     expect(before.additions.sessions).toBe(1);
@@ -111,10 +114,10 @@ describe("import plan digest", () => {
   it("changes when the action stays an update but the local row changed meanwhile", () => {
     const { v1 } = fixture();
     const target = targetWith(v1);
-    const v3 = shiftedUpdate(v1, "v3", 120);
+    const v3 = edited(v1, "v3", 2);
     const before = target.previewProjectDataImport({ bundle: v3, strategy: "newer-wins" });
     expect(before.updates.sessions).toBe(1);
-    target.importProjectData({ bundle: shiftedUpdate(v1, "v2", 60), strategy: "newer-wins" });
+    target.importProjectData({ bundle: edited(v1, "v2", 1), strategy: "newer-wins" });
     const after = target.previewProjectDataImport({ bundle: v3, strategy: "newer-wins" });
     expect(after.updates.sessions).toBe(1);
     expect(after.planDigest).not.toBe(before.planDigest);
@@ -155,7 +158,7 @@ describe("import plan digest", () => {
       new WorkIntelligenceStore(databasePath, { backup: { directory: join(directory, "backups") } }),
     );
     target.importProjectData({ bundle: projectOnly });
-    const v2 = shiftedUpdate(v1, "v2", 60);
+    const v2 = edited(v1, "v2", 1);
     const stale = target.previewProjectDataImport({ bundle: v2, strategy: "newer-wins" }).planDigest;
     target.importProjectData({ bundle: v1 });
     const backupsBefore = listDatabaseBackups(databasePath, join(directory, "backups"));

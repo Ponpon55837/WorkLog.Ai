@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContext, KnowledgePageSection, ProjectDataExport } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -115,7 +116,7 @@ function setup() {
     };
     const load = (bundle: ProjectDataExport, strategy: "merge" | "newer-wins" = "newer-wins") => {
       tick();
-      const result = store.importProjectData({ bundle, strategy });
+      const result = importChoosing(store, { bundle, strategy });
       if (result.outcome !== "project_data_imported") throw new Error(result.outcome);
       return result;
     };
@@ -143,8 +144,30 @@ function setup() {
       tick();
       store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked });
     };
+    const remove = (sessionId: string) => {
+      tick();
+      store.setSessionVoid({ sessionId, voided: true, reason: "Fixture." });
+      store.deleteSession(sessionId);
+    };
     const revision = () => (db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
-    return { store, db, finalize, read, mark, drain, save, create, state, dump, load, row, setFiles, link, revision };
+    return {
+      store,
+      db,
+      finalize,
+      read,
+      mark,
+      drain,
+      save,
+      create,
+      state,
+      dump,
+      load,
+      row,
+      setFiles,
+      link,
+      remove,
+      revision,
+    };
   }
 
   /** A machine with a page of two sections, A citing a Session of src/a.ts and B one of src/b.ts. */
@@ -284,6 +307,27 @@ describe("a Knowledge page's progress through a file", () => {
     expect(left.drain()).toContain(x);
   });
 
+  it("takes the progress of the version that stays current where both sides saved one text at one moment", () => {
+    const env = setup();
+    const { left, a, b } = env.written();
+    const right = env.machine(left.dump());
+    const reviewed = right.finalize(["src/a.ts"], at(13));
+    right.drain();
+    for (const side of [left, right]) {
+      vi.setSystemTime(Date.parse(at(14)));
+      side.save({ reviewToken: side.read().reviewToken, sections: [section("A", [a]), section("B", [b])] });
+    }
+    expect(left.row()).toMatchObject({ version: right.row().version, s: right.row().s });
+    expect([left.row().i, right.row().i]).toEqual([b, reviewed]);
+    // Of two versions made at one moment the larger ID is the later.
+    const file = right.dump();
+    const theirs = file.tables.knowledge_page_versions!.find(({ version }) => version === right.row().version)!;
+    theirs.id = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
+    left.load(file);
+    expect(left.row()).toMatchObject({ s: right.row().s, i: reviewed });
+  });
+
   it("the export stops before the first pending Session, returned ones included", () => {
     const env = setup();
     const { left, a, b } = env.written();
@@ -366,6 +410,44 @@ describe("a Knowledge page's progress through a file", () => {
 
     expect(left.row().i).toBe(y);
     expect(left.state()).toBe("fresh/0");
+    again(left, file);
+  });
+
+  // The other computer passed the Session as unrelated under a citation this one has lost, so it listed it to nobody.
+  it.each(["the project's own ID", "an ID of its own for the project"])(
+    "a cited Session deleted here still says what the other machine listed, with %s",
+    (id) => {
+      const env = setup();
+      const { left: right, a } = env.written();
+      const left = id === "the project's own ID" ? env.machine(right.dump()) : env.machine();
+      left.load(right.dump());
+      left.remove(a);
+      const y = right.finalize(["src/z.ts"], at(13));
+      right.drain();
+      const before = left.row();
+
+      const file = right.dump();
+      left.load(file);
+
+      expect(left.row().i).toBe(before.i);
+      expect(left.drain()).toContain(y);
+      again(left, file);
+    },
+  );
+
+  it("takes what the other machine listed for a link to a Session deleted here", () => {
+    const env = setup();
+    const { left: right, a } = env.written();
+    const left = env.machine(right.dump());
+    left.remove(a);
+    const y = right.finalize(["src/z.ts"], at(13));
+    right.link(y, a);
+    expect(right.drain()).toContain(y);
+
+    const file = right.dump();
+    left.load(file);
+
+    expect(left.row().i).toBe(y);
     again(left, file);
   });
 
@@ -509,9 +591,10 @@ describe("a Knowledge page's progress through a file", () => {
     again(left, file);
   });
 
+  // A removal made without knowing the link here leaves that link, whichever came later.
   it.each([
     ["removed from the other Session, before the link here", "removed first", true],
-    ["removed from the other Session, after the link here", "linked first", false],
+    ["removed from the other Session, after the link here", "linked first", true],
     ["the link both have was removed", "same", false],
   ])("judges a pending Session by the links left after the import: %s", (_, order, pending) => {
     const env = setup();

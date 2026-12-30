@@ -28,19 +28,19 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     path: "路徑",
     newer_content: "匯入資料較新",
     content: "內容不同",
+    blocked: "含有會遮蔽的文字",
     unique: "唯一識別值",
     dependency: "依賴連帶",
     missing_parent: "匯入檔缺少上層資料",
-    deleted: "已在本機刪除",
   },
   "en-US": {
     path: "Path",
     newer_content: "Imported data is newer",
     content: "Different content",
+    blocked: "Contains text that is masked here",
     unique: "Unique identifier",
     dependency: "Dependent data",
     missing_parent: "Parent data missing from the import file",
-    deleted: "Deleted on this machine",
   },
 };
 
@@ -114,14 +114,18 @@ export const CLI_TEXT = {
     "zh-TW": () => `import 選項：
   --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
-  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時，用看過另一邊的內容之後才改的那一份
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料`,
     "en-US": () => `import options:
   --project <name or id>             import only this project from the file; all by default
   --remap-root <old path>=<new path> replace a path prefix when changing computers (repeatable); the same project ID keeps the local path automatically
-  --strategy <merge|newer-wins>     merge only adds (default); newer-wins overwrites with the newer one when the same ID differs, and keeps the local one if it is newer
+  --strategy <merge|newer-wins>     merge only adds (default); newer-wins takes, where the same ID differs, the copy that was changed after taking in the other one
   --take-back <name or id>          put back a project permanently deleted here (repeatable); records deleted by themselves stay out
+  --differences <newer|local|file>   which side every record takes that differs on both sides with nothing to say which came later: newer takes the one changed later and leaves records without a time;
+                                    without it they are left: the local content stays and the next import lists them again. To choose one by one, use the App
   --dry-run                         only show the preview; write nothing`,
   },
   restoreOptions: {
@@ -160,6 +164,41 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   backupKind: {
     "zh-TW": (kind: DatabaseBackupKind) => BACKUP_KINDS["zh-TW"][kind],
     "en-US": (kind: DatabaseBackupKind) => BACKUP_KINDS["en-US"][kind],
+  },
+  differenceValues: {
+    "zh-TW": () => "--differences 只能指定一次，值是 newer、local 或 file。",
+    "en-US": () => "--differences can be given once, as newer, local or file.",
+  },
+  differencesFound: {
+    "zh-TW": (count: number) => `兩邊內容不同、無法判斷先後：${count} 筆（不算在上面的筆數裡）。`,
+    "en-US": (count: number) =>
+      `Records that differ on both sides with nothing to say which came later: ${count} (not in the counts above).`,
+  },
+  differencesTake: {
+    "zh-TW": (take: "newer" | "local" | "file") =>
+      ({
+        newer: "全部用修改時間較新的一邊；時間未知的不處理。",
+        local: "全部保留本機內容。",
+        file: "全部換成檔案的內容。",
+      })[take],
+    "en-US": (take: "newer" | "local" | "file") =>
+      ({
+        newer: "All take the side changed later; those without a time are left.",
+        local: "All keep the local content.",
+        file: "All take the file's content.",
+      })[take],
+  },
+  differencesLeft: {
+    "zh-TW": () =>
+      "沒有指定用哪一邊，所以都保留本機內容，下次匯入會再列出。加 --differences newer、local 或 file 全部選同一邊，或在 App 的匯入預覽逐筆選。",
+    "en-US": () =>
+      "No side was given, so the local content stays and the next import lists them again. Add --differences newer, local or file to choose one side for all, or choose one by one in the App's import preview.",
+  },
+  differencesTaken: {
+    "zh-TW": (file: number, local: number, undecided: number) =>
+      `內容不同的紀錄：換成檔案的 ${file} 筆、保留本機 ${local} 筆、沒選的 ${undecided} 筆（保留本機，下次匯入再列出）。`,
+    "en-US": (file: number, local: number, undecided: number) =>
+      `Records that differed: ${file} taken from the file, ${local} kept as here, ${undecided} not chosen (kept as here; the next import lists them again).`,
   },
   conflictCategory: {
     "zh-TW": (category: ProjectDataImportConflictCategory) => CONFLICT_CATEGORIES["zh-TW"][category],
@@ -249,10 +288,16 @@ The repair also updates the database, and this is not a place to update one: it 
       `Location: ${name} | exported path ${source} | applied path ${target} | ${status}`,
   },
   projectDeletedHere: {
-    "zh-TW": (name: string, id: string) =>
-      `「${name}」已在這台永久刪除，不會匯入。要放回來，請加上 --take-back ${id}；單獨刪除的紀錄不會一起回來。`,
-    "en-US": (name: string, id: string) =>
-      `“${name}” was permanently deleted here and is not imported. To put it back, add --take-back ${id}; records deleted by themselves stay out.`,
+    "zh-TW": (name: string, id: string, count: number) =>
+      `「${name}」已在這台永久刪除，${count} 筆不會匯入。要放回來，請加上 --take-back ${id}；單獨刪除的紀錄不會一起回來。`,
+    "en-US": (name: string, id: string, count: number) =>
+      `“${name}” was permanently deleted here; ${count} record(s) are not imported. To put it back, add --take-back ${id}; records deleted by themselves stay out.`,
+  },
+  deletedAlone: {
+    "zh-TW": (count: number, kinds: readonly string[]) =>
+      `單獨永久刪除的 ${count} 筆不會匯入，也不能放回：${kinds.join("、")}。`,
+    "en-US": (count: number, kinds: readonly string[]) =>
+      `${count} record(s) permanently deleted by themselves are not imported and cannot be put back: ${kinds.join(", ")}.`,
   },
   importCounts: {
     "zh-TW": (added: number, skipped: number, conflicts: number) =>
@@ -272,9 +317,9 @@ The repair also updates the database, and this is not a place to update one: it 
   },
   importChanges: {
     "zh-TW": (updates: number, kept: number, renumbered: number) =>
-      `將以匯入資料更新 ${updates} 筆、保留本機較新 ${kept} 筆、知識頁版本重新編號 ${renumbered} 筆。`,
+      `將以匯入資料更新 ${updates} 筆、保留本機 ${kept} 筆、知識頁版本重新編號 ${renumbered} 筆。`,
     "en-US": (updates: number, kept: number, renumbered: number) =>
-      `${updates} will be updated from the imported data, ${kept} newer local ones kept, ${renumbered} knowledge page version(s) renumbered.`,
+      `${updates} will be updated from the imported data, ${kept} local ones kept, ${renumbered} knowledge page version(s) renumbered.`,
   },
   notCarried: {
     "zh-TW": (count: number, kinds: readonly string[]) =>
@@ -578,9 +623,9 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": () =>
       "Newly imported projects are paused; after checking the project path, you can turn tracking on from the Projects page.",
   },
-  importNothingNew: {
-    "zh-TW": () => "檔案中的資料這裡都已經有了，資料沒有變更，也沒有建立備份。",
-    "en-US": () => "Everything in the file is already here; no data was changed and no backup was made.",
+  importChangedNothing: {
+    "zh-TW": () => "資料沒有變更，也沒有建立備份。",
+    "en-US": () => "No data was changed and no backup was made.",
   },
   importCancelled: {
     "zh-TW": () => "已取消匯入，資料沒有變更。",

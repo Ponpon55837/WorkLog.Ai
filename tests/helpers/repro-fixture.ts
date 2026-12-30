@@ -67,7 +67,7 @@ export function fixture({ onDisk = false } = {}): Fixture {
 export function copyRows(db: DatabaseSync, table: string, template: Record<string, unknown>) {
   // Inline (no import): the reproductions also run on the base ref, where this file is copied alone.
   const columns = Object.keys(template).filter(
-    (column) => column !== "walk_seq" && column !== "change_seq" && column !== "content_seq",
+    (column) => !["walk_seq", "change_seq", "content_seq", "vv"].includes(column),
   );
   const insert = db.prepare(
     `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,

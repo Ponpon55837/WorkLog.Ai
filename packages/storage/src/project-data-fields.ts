@@ -6,6 +6,7 @@ import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataCarriedTable } from "@work
  * - `id`, `project`: the row's identity and the project it belongs to (the file's own id; an import may map it).
  * - `parent`: the row goes when the target goes.
  * - `ref`: the target's permanent deletion empties the column and the row stays.
+ * - `choice`: a `ref` that a person or an Agent chooses: another target is another content, an emptied column is not.
  * - `names`: says the id of another row; the row neither belongs to it nor loses the column with it.
  * - `content`: another value is another content.
  * - `state`: a state kept as a time; content only by whether there is one.
@@ -13,9 +14,22 @@ import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataCarriedTable } from "@work
  * - `time`: when something was written; not content.
  * - `local`: this computer's own; a file's value is not taken.
  * - `derived`: computed from other rows.
+ * - `version`: how often each computer changed the row (`version-vector.ts`).
  */
 type FieldKind =
-  "id" | "project" | "parent" | "ref" | "names" | "content" | "state" | "place" | "time" | "local" | "derived";
+  | "id"
+  | "project"
+  | "parent"
+  | "ref"
+  | "choice"
+  | "names"
+  | "content"
+  | "state"
+  | "place"
+  | "time"
+  | "local"
+  | "derived"
+  | "version";
 type Field = FieldKind | { kind: FieldKind; target: ProjectDataCarriedTable };
 type FieldTable = {
   [Table in ProjectDataCarriedTable]: Record<(typeof PROJECT_DATA_EXPORT_COLUMNS)[Table][number], Field>;
@@ -27,8 +41,6 @@ type FieldTable = {
  *
  * This is about one row on two computers. `SESSION_COLUMN_CLASSES` answers another question (which writes the
  * readers of `sessions.content_seq` must see) and is frozen with its migration, so the two are not one list.
- *
- * @internal test-only
  */
 export const PROJECT_DATA_FIELDS = {
   projects: {
@@ -68,6 +80,7 @@ export const PROJECT_DATA_FIELDS = {
     updated_at: "time",
     content_updated_at: "time",
     redaction_count: "derived",
+    vv: "version",
   },
   work_events: {
     id: "id",
@@ -97,6 +110,7 @@ export const PROJECT_DATA_FIELDS = {
     voided_at: "state",
     captured_at: "time",
     state_changed_at: "time",
+    vv: "version",
   },
   void_audit: {
     id: "id",
@@ -124,7 +138,9 @@ export const PROJECT_DATA_FIELDS = {
     source: "content",
     removed_at: "state",
     created_at: "time",
-    changed_at: "time",
+    // A decision makes an automatic link a decided one, and changes nothing else where it says the same.
+    changed_at: "state",
+    vv: "version",
   },
   knowledge: {
     id: "id",
@@ -146,12 +162,13 @@ export const PROJECT_DATA_FIELDS = {
     convention_withdrawal_json: "local",
     created_at: "time",
     updated_at: "time",
+    vv: "version",
   },
   session_decisions: {
     id: "id",
     session_id: { kind: "parent", target: "sessions" },
     project_id: "project",
-    knowledge_id: { kind: "ref", target: "knowledge" },
+    knowledge_id: { kind: "choice", target: "knowledge" },
     review_request_id: { kind: "ref", target: "agent_review_requests" },
     origin: "content",
     review_status: "content",
@@ -161,6 +178,7 @@ export const PROJECT_DATA_FIELDS = {
     position: "place",
     text: "place",
     retired_at: "place",
+    vv: "version",
   },
   knowledge_pages: {
     id: "id",
@@ -177,6 +195,7 @@ export const PROJECT_DATA_FIELDS = {
     slug: "local",
     created_at: "time",
     updated_at: "time",
+    vv: "version",
   },
   knowledge_page_versions: {
     id: "id",
@@ -212,6 +231,7 @@ export const PROJECT_DATA_FIELDS = {
     voided_at: "state",
     created_at: "time",
     state_changed_at: "time",
+    vv: "version",
   },
   knowledge_audit: {
     id: "id",
@@ -250,7 +270,7 @@ export const PROJECT_DATA_FIELDS = {
     request_id: { kind: "parent", target: "knowledge_candidate_requests" },
     project_id: "project",
     session_id: { kind: "ref", target: "sessions" },
-    knowledge_id: { kind: "ref", target: "knowledge" },
+    knowledge_id: { kind: "choice", target: "knowledge" },
     review_request_id: { kind: "ref", target: "agent_review_requests" },
     kind: "content",
     title: "content",
@@ -265,6 +285,7 @@ export const PROJECT_DATA_FIELDS = {
     overlaps_json: "local",
     created_at: "time",
     decided_at: "time",
+    vv: "version",
   },
   session_summary_updates: {
     id: "id",
@@ -296,6 +317,7 @@ export const PROJECT_DATA_FIELDS = {
     retired_at: "place",
     created_at: "time",
     updated_at: "time",
+    vv: "version",
   },
   outstanding_item_events: {
     id: "id",
@@ -410,6 +432,9 @@ export interface FieldTarget {
   kind: FieldKind;
   target: ProjectDataCarriedTable;
 }
+
+/** Whether the permanent deletion of the target empties the column, and the row stays. */
+export const emptiesWithTarget = (kind: FieldKind): kind is "ref" | "choice" => kind === "ref" || kind === "choice";
 
 /** Every column that holds the id of a row of a known table, in table and column order. */
 export const FIELD_TARGETS: readonly FieldTarget[] = Object.entries(PROJECT_DATA_FIELDS).flatMap(([table, fields]) =>

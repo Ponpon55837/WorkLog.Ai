@@ -27,6 +27,7 @@ import {
   type ExportRowSource,
 } from "./project-data-export-rows.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
+import { ownStatusSql } from "./knowledge-own-status.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { rowsAsMarked } from "./stalled-requests.js";
 import {
@@ -48,6 +49,7 @@ export type ProjectDataTransferErrorCode =
   | "project_not_found"
   | "project_backup_failed"
   | "import_plan_changed"
+  | "import_choices_required"
   | "export_too_large"
   | "export_incomplete";
 
@@ -356,17 +358,21 @@ export function assertEveryRow(db: DatabaseSync, source: ExportRowSource, read: 
   if (read !== expected) throw new Error(`The export read ${read} of the ${expected} rows of ${source.table}.`);
 }
 
-/** The columns a file has from another expression: a Session goes out under the key it was made under. */
-const FILE_COLUMN_SQL: Partial<Record<ProjectDataTable, Readonly<Record<string, string>>>> = {
+/** Columns read from another expression: what is over an item's own status is this database's, and no file carries it. */
+const STORED_COLUMN_SQL: Partial<Record<ProjectDataTable, Readonly<Record<string, string>>>> = {
+  knowledge: { status: `${ownStatusSql()} AS status` },
+};
+/** The same for a file, where a Session goes out under the key it was made under. */
+const FILE_COLUMN_SQL: typeof STORED_COLUMN_SQL = {
+  ...STORED_COLUMN_SQL,
   sessions: { idempotency_key: "COALESCE(first_idempotency_key, idempotency_key) AS idempotency_key" },
 };
 
-const storedColumnsSql = (table: ProjectDataTable): string => PROJECT_DATA_EXPORT_COLUMNS[table].join(", ");
-const fileColumnsSql = (table: ProjectDataTable): string =>
-  PROJECT_DATA_EXPORT_COLUMNS[table].map((column) => FILE_COLUMN_SQL[table]?.[column] ?? column).join(", ");
+const columnsSql = (table: ProjectDataTable, expressions: typeof STORED_COLUMN_SQL): string =>
+  PROJECT_DATA_EXPORT_COLUMNS[table].map((column) => expressions[table]?.[column] ?? column).join(", ");
 
-function* exportRows(db: DatabaseSync, source: ExportRowSource, columnsSql: string): Generator<ProjectDataRow> {
-  const rows = db.prepare(sourceSql(source, columnsSql));
+function* exportRows(db: DatabaseSync, source: ExportRowSource, columns: string): Generator<ProjectDataRow> {
+  const rows = db.prepare(sourceSql(source, columns));
   if (inCollatorOrder(db, source)) {
     yield* rows.iterate(...source.values) as IterableIterator<ProjectDataRow>;
   } else {
@@ -386,7 +392,7 @@ function inCollatorOrder(db: DatabaseSync, source: ExportRowSource): boolean {
   return true;
 }
 
-/** Rows as they are stored. */
+/** Rows as they are stored, a Knowledge item with its own status. */
 export function rowsByIds(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -394,7 +400,7 @@ export function rowsByIds(
   ids: readonly string[],
 ): ProjectDataRow[] {
   const source = { table, where: `${column} IN ${JSON_IDS}`, values: [JSON.stringify(ids)] };
-  return [...exportRows(db, source, storedColumnsSql(table))];
+  return [...exportRows(db, source, columnsSql(table, STORED_COLUMN_SQL))];
 }
 
 /**
@@ -403,7 +409,11 @@ export function rowsByIds(
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
   const asMarked = rowsAsMarked(db, source.table);
-  for (const row of withClearedReferences(db, source.table, exportRows(db, source, fileColumnsSql(source.table))))
+  for (const row of withClearedReferences(
+    db,
+    source.table,
+    exportRows(db, source, columnsSql(source.table, FILE_COLUMN_SQL)),
+  ))
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
     else yield asMarked(row);
 }

@@ -310,6 +310,14 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (94, 'knowledge-page-update-requests', 'fixture')",
   ).run();
+  // Migration 95 adds a column to `knowledge`, whose triggers these stubs lack; knowledge-own-status.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (95, 'knowledge-own-status', 'fixture')",
+  ).run();
+  // Migration 96 does the same to nine tables; row-versions.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (96, 'row-versions', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1143,7 +1151,7 @@ describe("database change revision migration", () => {
         .get() as { sql: string } | undefined;
       // Migration 88 adds the last column.
       expect(normalizeSql(changeRevisionsSql?.sql)).toBe(
-        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) , rewrite_owed_revision INTEGER)",
+        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) , rewrite_owed_revision INTEGER, author TEXT NOT NULL DEFAULT '')",
       );
       const laterSql = Array.from(
         { length: LATEST_SCHEMA_VERSION - 31 },
@@ -1166,12 +1174,17 @@ describe("database change revision migration", () => {
         ({ tbl_name }) =>
           !addedLater.has(tbl_name) || (migration31ProjectDataTables as readonly string[]).includes(tbl_name),
       );
-      // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update).
-      const replacedLater = new Set(
-        laterSql.flatMap((sql) =>
+      // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update). What 96
+      // replaced is not in its text here, which is made for tables that have the stamp.
+      const replacedLater = new Set([
+        ...["session_decisions", "session_diagrams"].flatMap((table) => [
+          `trg_data_revision_${table}_insert`,
+          `trg_data_revision_${table}_update`,
+        ]),
+        ...laterSql.flatMap((sql) =>
           [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name),
         ),
-      );
+      ]);
       const expectedRevisionTriggers = expectedMigration31RevisionTriggers().filter(
         ({ name }) => !replacedLater.has(name),
       );
@@ -1743,8 +1756,11 @@ describe("agent review knowledge items migration", () => {
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
       // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it;
-      // with it 94, which drops a column 81 indexes.
-      db.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (81, 'held', ''), (94, 'held', '')");
+      // with it 94, which drops a column 81 indexes, and 96, which reads the table 94 leaves.
+      const held = [81, 94, 96];
+      for (const version of held) {
+        db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held', '')").run(version);
+      }
       applyRuntimeMigrations(db, { timeHashes: null });
 
       const read = () =>
@@ -1771,7 +1787,7 @@ describe("agent review knowledge items migration", () => {
         updated_at: "2030-01-01T05:00:00.000Z",
       });
 
-      db.exec("DELETE FROM schema_migrations WHERE version IN (81, 94)");
+      db.exec(`DELETE FROM schema_migrations WHERE version IN (${held.join(", ")})`);
       applyRuntimeMigrations(db, { timeHashes: null });
       // No release before it can vouch for a content time, whatever the last touch was.
       expect(Object.values(read())).toEqual(Array(9).fill(null));

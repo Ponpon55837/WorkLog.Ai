@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeForkMark, ProjectDataRow } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { ChainRow } from "./knowledge-service.js";
+import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
 import { prepared } from "./prepared-statements.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -121,7 +122,8 @@ const FAMILIES_OF_SQL = `WITH RECURSIVE above(id, project_id) AS (
     FROM above CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = above.id
     WHERE p.project_id = above.project_id AND (p.id IN (SELECT value FROM json_each(?)) OR ${REPLACED_MORE_THAN_ONCE})`)}`;
 
-const FAMILIES_IN_SQL = `SELECT k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId
+const FAMILIES_IN_SQL = `SELECT k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId,
+    k.status_overridden AS overridden
   FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value`;
 
 /** Every item of a tracked project that more than one item replaced: a walk of the index of replacements only. */
@@ -160,6 +162,28 @@ export function onCircle(ids: Iterable<string>, previous: (id: string) => string
     }
   }
   return circles;
+}
+
+/**
+ * The items still active in a database or a file from before 1.8 though an active one of their project, not on a
+ * circle, replaces them, directly or through earlier versions. The upgrade archives them, each `rankSuccessor` its own
+ * row; an import reads a file of that time alike.
+ */
+export function leftActive(rows: Iterable<ProjectDataRow>): ProjectDataRow[] {
+  const byId = new Map([...rows].map((row) => [String(row.id), row]));
+  const previous = (id: string) => {
+    const row = byId.get(id)!;
+    const earlier = byId.get(String(row.supersedes_id));
+    return earlier && earlier.project_id === row.project_id ? String(earlier.id) : undefined;
+  };
+  const isActive = (id: string) => byId.get(id)!.status === "active";
+  const circular = onCircle(byId.keys(), previous);
+  const behind = new Set<string>();
+  for (const head of byId.keys()) {
+    if (!isActive(head) || circular.has(head)) continue;
+    for (let id = previous(head); id !== undefined && !behind.has(id); id = previous(id)) behind.add(id);
+  }
+  return [...behind].filter(isActive).map((id) => byId.get(id)!);
 }
 
 function keptBranches(json: string | null): string[] {
@@ -416,8 +440,9 @@ export function openForks(db: DatabaseSync, projectId?: string): UndecidedFork[]
 export interface ImportedKnowledge {
   /** The Knowledge rows the import writes. */
   planned: ReadonlyMap<string, ChainRow>;
-  /** The ids its tail archives. */
+  /** The ids its tail shows as archived, and as active again. */
   archived: readonly string[];
+  released: readonly string[];
   /** The file's Knowledge rows the import could write, written or not. */
   file: readonly ChainRow[];
   /** The status of the stored row of an id of the file. */
@@ -442,6 +467,8 @@ function fileDecision(row: ProjectDataRow): Decision | undefined {
   return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after[KEPT_BRANCHES_FIELD] ?? null)) };
 }
 
+type StoredChain = ChainRow & StoredStatus;
+
 interface Side {
   tree: boolean;
   below: boolean;
@@ -455,7 +482,7 @@ interface Judged extends Linked<Judged> {
   root?: Judged;
 }
 
-/** The rows of the projects concerned here (L), in the file (F) and after the row rules (M). */
+/** The rows of the projects concerned here (L), in the file (F) and after the row rules (M), each with its own status. */
 interface Sides {
   here: ReadonlyMap<string, ChainRow>;
   there: ReadonlyMap<string, ChainRow>;
@@ -540,19 +567,57 @@ function projectsConcerned({ planned, file, storedStatus }: ImportedKnowledge): 
   return projects;
 }
 
-/** The rows of the projects as the plan leaves them. */
-function rowsAfter(
+/** The rows of the projects with the planned ones in their place. */
+function withPlanned(
   stored: readonly ChainRow[],
-  { planned, archived }: ImportedKnowledge,
+  { planned }: ImportedKnowledge,
   projects: ReadonlySet<string>,
 ): Map<string, ChainRow> {
   const after = new Map(stored.map((row) => [row.id, row]));
   for (const row of planned.values()) if (projects.has(row.projectId)) after.set(row.id, row);
-  for (const id of archived) {
-    const row = after.get(id);
-    if (row) after.set(id, { ...row, status: "archived" });
+  return after;
+}
+
+/** The rows of the projects as the plan leaves them shown. */
+function rowsAfter(
+  stored: readonly ChainRow[],
+  imported: ImportedKnowledge,
+  projects: ReadonlySet<string>,
+): Map<string, ChainRow> {
+  const { archived, released } = imported;
+  const after = withPlanned(stored, imported, projects);
+  for (const [ids, status] of [
+    [archived, "archived"],
+    [released, "active"],
+  ] as const) {
+    for (const id of ids) {
+      const row = after.get(id);
+      if (row) after.set(id, { ...row, status });
+    }
   }
   return after;
+}
+
+/**
+ * The items an import leaves alone (`opposedGroups`). All three sides are read by the own status of each item: that a
+ * newer version hides one is nobody's decision, and says nothing against the other computer's.
+ */
+function opposedTo(
+  db: DatabaseSync,
+  imported: ImportedKnowledge,
+  stored: readonly StoredChain[],
+  projects: ReadonlySet<string>,
+): Set<string> {
+  const owned = stored.map((row) => ({ ...row, status: ownStatus(row) }));
+  const offered = imported.file.filter((row) => projects.has(row.projectId));
+  const merged = withPlanned(owned, imported, projects);
+  // A unit that dies has an item that was active on a side, and only replacements are units.
+  const dying = [...owned, ...offered].flatMap((row) =>
+    row.supersedesId !== null && row.status === "active" && merged.get(row.id)?.status !== "active" ? [row.id] : [],
+  );
+  if (dying.length === 0) return new Set();
+  const byId = (rows: readonly ChainRow[]) => new Map(rows.map((row) => [row.id, row]));
+  return opposedGroups(db, imported.history, { here: byId(owned), there: byId(offered), merged }, dying);
 }
 
 /**
@@ -564,23 +629,13 @@ export function importForks(db: DatabaseSync, imported: ImportedKnowledge, judge
   const none = { held: new Set<string>(), opened: new Set<string>() };
   const projects = projectsConcerned(imported);
   if (projects.size === 0) return none;
-  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as ChainRow[];
-  const after = rowsAfter(stored, imported, projects);
-
+  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as StoredChain[];
   if (judge) {
-    const here = new Map(stored.map((row) => [row.id, row]));
-    const offered = imported.file.filter((row) => projects.has(row.projectId));
-    // A unit that dies has an item that was active on a side, and only replacements are units.
-    const dying = [...here.values(), ...offered].flatMap((row) =>
-      row.supersedesId !== null && row.status === "active" && after.get(row.id)?.status !== "active" ? [row.id] : [],
-    );
-    if (dying.length > 0) {
-      const there = new Map(offered.map((row) => [row.id, row]));
-      const held = opposedGroups(db, imported.history, { here, there, merged: after }, dying);
-      if (held.size > 0) return { ...none, held };
-    }
+    const held = opposedTo(db, imported, stored, projects);
+    if (held.size > 0) return { ...none, held };
   }
 
+  const after = rowsAfter(stored, imported, projects);
   const forks = new KnowledgeFamilies(after.values(), (ids) => {
     const decisions = keptDecisions(db, ids);
     const listed = new Set(ids);

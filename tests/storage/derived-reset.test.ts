@@ -195,9 +195,10 @@ describe("lifecycle entries and what is derived", () => {
     // 90 changes the text of three CHECKs; 91 makes empty tables, fills one from the deletion audits, and adds triggers that write only to them;
     // 92 only adds indexes; 93 changes the keys of imported Sessions without the triggers, which no derived row reads; 94
     // moves each update request from its page to a row before the new table has triggers, and the page's derived state
-    // reads the same time from it.
+    // reads the same time from it; 95 adds a column and changes no fact; 96 counts every row once (`vv`), which no
+    // derived row reads.
     expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([
-      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94,
+      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96,
     ]);
   });
 

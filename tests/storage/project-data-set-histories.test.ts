@@ -8,6 +8,8 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countByTime } from "../helpers/row-versions.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 // Every Session of a world is one history of its own: an import plans each Session's lists apart, so one file carries
 // the next step of all of them. Fictional data only; the string a masking rule hides is put together at run time.
@@ -125,7 +127,7 @@ function world(seed: number) {
 function importInto(into: Machine, bundle: ProjectDataExport, strategy: ProjectDataImportStrategy, from: Machine) {
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(into.root) }];
   const preview = into.store.previewProjectDataImport({ bundle: structuredClone(bundle), strategy, remap });
-  const result = into.store.importProjectData({ bundle: structuredClone(bundle), strategy, remap });
+  const result = importChoosing(into.store, { bundle: structuredClone(bundle), strategy, remap });
   return { preview, result };
 }
 
@@ -190,8 +192,8 @@ function byWords(rows: readonly Placed[]): Map<string, number> {
   return counts;
 }
 
-/** Imports and checks what the change did to every history; answers whether it changed anything. */
-function checkedImport(into: Machine, from: Machine, strategy: ProjectDataImportStrategy, label: string): boolean {
+/** Imports and checks what the change did to every history. */
+function checkedImport(into: Machine, from: Machine, strategy: ProjectDataImportStrategy, label: string) {
   const before = { decisions: rowsOf(into, "session_decisions"), items: rowsOf(into, "outstanding_items") };
   const versions = versionsOf(into);
   const bundle = fileOf(from);
@@ -226,10 +228,8 @@ function checkedImport(into: Machine, from: Machine, strategy: ProjectDataImport
   }
   const replaced = Object.fromEntries(Object.entries(gone).filter(([, count]) => count > 0));
   expect(result.replacedLocal, `${label}: what the database lost`).toEqual(replaced);
-  // A merge that leaves two copies alike but for their version takes the later version from the same file next time.
-  if (strategy === "merge") importInto(into, bundle, strategy, from);
   expect(importInto(into, bundle, strategy, from).result.changed, `${label}: again`).toBe(false);
-  return result.changed;
+  return result;
 }
 
 /** The listed rows of the Sessions whose rows are the ones their summary lists. */
@@ -253,12 +253,19 @@ function listed(on: Machine, table: Table, section: "decisions" | "nextSteps") {
 }
 
 describe("the lists of two computers over random histories", () => {
-  // Four worlds of 250 Sessions: 1,000 histories.
-  it.each(Array.from({ length: 4 }, (_unused, seed) => seed + 1))(
-    "world %i: loses no row, counts what it writes and comes to rest",
+  // Four worlds of 250 Sessions: 1,000 histories. Counted by time, every later copy was made knowing the earlier one, so
+  // most lists travel; by the changes as they were made, what both computers changed apart stays apart.
+  it.each([
+    [1, "time"],
+    [2, "time"],
+    [3, "change"],
+    [4, "change"],
+  ])(
+    "world %i, counted by %s: loses no row, counts what it writes and comes to rest",
     { timeout: 120_000 },
-    (seed) => {
+    (seed, counted) => {
       const { a, b, random, projectId } = world(seed);
+      const recount = () => (counted === "time" ? countByTime(a.store, b.store) : undefined);
       const ids = [...versionsOf(a).keys()].sort();
       for (let step = 0; step < STEPS; step += 1) {
         for (const id of ids) {
@@ -266,19 +273,30 @@ describe("the lists of two computers over random histories", () => {
         }
         const [into, from] = random() < 0.5 ? [a, b] : [b, a];
         const strategy = pick<ProjectDataImportStrategy>(random, ["merge", "newer-wins"]);
+        recount();
         checkedImport(into, from, strategy, `world ${seed} step ${step} ${strategy}`);
       }
       let rounds = 0;
+      recount();
       const exchange = (into: Machine, from: Machine) =>
         checkedImport(into, from, "newer-wins", `world ${seed} round ${rounds}`);
-      while ([exchange(a, b), exchange(b, a)].includes(true)) expect((rounds += 1)).toBeLessThan(4);
+      let last = [exchange(a, b), exchange(b, a)];
+      while (last.some(({ changed }) => changed)) {
+        expect((rounds += 1)).toBeLessThan(4);
+        last = [exchange(a, b), exchange(b, a)];
+      }
 
       const [here, there] = [versionsOf(a), versionsOf(b)];
       const raw = new Set(ids.filter((id) => (here.get(id)!.json + there.get(id)!.json).includes(TOKEN)));
-      // Two lists written in one millisecond are a conflict no side wins; every other Session has one list.
       const settled = ids.filter((id) => words(here.get(id)!.json) === words(there.get(id)!.json));
-      for (const id of ids) if (!settled.includes(id)) expect(here.get(id)!.version).toBe(there.get(id)!.version);
-      expect(settled.length).toBeGreaterThan(ids.length * 0.95);
+      // Every Session that is not one list on both computers is told of on both.
+      for (const { conflictGroups, asked } of last) {
+        const kept = conflictGroups!.filter(({ table, category }) => table === "sessions" && category !== "content");
+        const told = asked.filter(({ table }) => table === "sessions").length;
+        expect(kept.reduce((sum, { count }) => sum + count, told)).toBeGreaterThanOrEqual(ids.length - settled.length);
+      }
+      if (counted === "time") expect(settled.length).toBeGreaterThan(ids.length * 0.95);
+      else expect(ids.length - settled.length).toBeGreaterThan(ids.length * 0.25);
       for (const [table, section] of [
         ["outstanding_items", "nextSteps"],
         ["session_decisions", "decisions"],

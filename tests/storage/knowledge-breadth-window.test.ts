@@ -109,7 +109,7 @@ function world() {
   });
   expect(first.outcome).toBe("finalized");
   const source = db.prepare("SELECT * FROM sessions").get() as Record<string, string | number | null>;
-  const columns = Object.keys(source).filter((column) => !/_seq$/.test(column));
+  const columns = Object.keys(source).filter((column) => !/_seq$|^vv$/.test(column));
   const insert = db.prepare(
     `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );

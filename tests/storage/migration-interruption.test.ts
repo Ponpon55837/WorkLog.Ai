@@ -29,11 +29,17 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 // plan shapes, not the exact wall-clock moments at which a kill lands.
 const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
 const OLD_VERSION = INTERRUPTED_UPGRADE_FROM;
-const UPGRADE_COMPARISON: FingerprintOptions = { excludeTables: ["schema_migrations"] };
-/** Columns a restore replaces on purpose: a fresh database id and both revision counters bumped. */
+const UPGRADE_COMPARISON: FingerprintOptions = { excludeTables: ["schema_migrations"], ownAuthorAsOne: true };
+/**
+ * Columns a restore replaces on purpose: a fresh database id, both revision counters bumped, and a new code to count
+ * under, so the rows keep a code that is no longer the database's own.
+ */
 const RESTORE_COMPARISON: FingerprintOptions = {
   excludeTables: ["schema_migrations"],
-  ignoreColumns: { change_revisions: ["database_id", "data_revision", "audit_revision"] },
+  ignoreColumns: {
+    change_revisions: ["database_id", "data_revision", "audit_revision", "author"],
+    sessions: ["vv"],
+  },
 };
 const KILL_ITERATIONS = parseKillIterations(process.env.WI_MIGRATION_KILL_ITERATIONS);
 const KILL_BATCH_SIZE = 5;

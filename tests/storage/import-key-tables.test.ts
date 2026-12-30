@@ -103,6 +103,10 @@ const keysOf = (on: Computer, table: ProjectDataTable) =>
     ).map(({ id, key }) => [id, key]),
   );
 
+/** A Session whose summary both changed is listed itself; the receipts under it are what is asked here. */
+const conflictsOf = (table: ProjectDataTable, { conflictGroups }: ReturnType<typeof bringIn>) =>
+  conflictGroups.filter((group) => group.table === table);
+
 describe("two rows under one key", () => {
   it.each<ProjectDataTable>([
     "knowledge",
@@ -116,17 +120,17 @@ describe("two rows under one key", () => {
     const { a, b } = twoRows(table);
     const [mine] = Object.keys(keysOf(a, table));
     const [theirs] = Object.keys(keysOf(b, table));
-    expect(bringIn(a, exportOf(b)).conflictGroups).toEqual([]);
-    expect(bringIn(b, exportOf(a)).conflictGroups).toEqual([]);
+    expect(conflictsOf(table, bringIn(a, exportOf(b)))).toEqual([]);
+    expect(conflictsOf(table, bringIn(b, exportOf(a)))).toEqual([]);
     expect(keysOf(a, table)).toEqual({ [mine!]: KEY, [theirs!]: `record:${theirs}` });
     expect(keysOf(b, table)).toEqual({ [theirs!]: KEY, [mine!]: `record:${mine}` });
     // Again, and to a third computer: nothing changes, and nothing is left out.
     const before = [exportOf(a), exportOf(b)].map(({ tables }) => tables[table]);
-    expect(bringIn(a, exportOf(b)).conflictGroups).toEqual([]);
-    expect(bringIn(b, exportOf(a)).conflictGroups).toEqual([]);
+    expect(conflictsOf(table, bringIn(a, exportOf(b)))).toEqual([]);
+    expect(conflictsOf(table, bringIn(b, exportOf(a)))).toEqual([]);
     expect([exportOf(a), exportOf(b)].map(({ tables }) => tables[table])).toEqual(before);
     const c = nextComputer(b);
-    expect(bringIn(c, exportOf(a)).conflictGroups).toEqual([]);
+    expect(conflictsOf(table, bringIn(c, exportOf(a)))).toEqual([]);
     expect(Object.keys(keysOf(c, table)).sort()).toEqual([mine, theirs].sort());
   });
 

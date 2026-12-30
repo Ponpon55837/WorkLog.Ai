@@ -15,6 +15,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
+import { countByTime } from "../helpers/row-versions.js";
 import { listViolations } from "../helpers/list-invariant.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
@@ -53,7 +54,11 @@ function machine(parent: string, name: string): Machine {
   return { store, root, db: store.databaseHandle };
 }
 
-const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectData(everyProject(from.store));
+/** The lists here are ordered by their times: every machine's rows count as one line of changes. */
+const fileOf = (from: Machine): ProjectDataExport => {
+  countByTime(...stores);
+  return from.store.exportProjectData(everyProject(from.store));
+};
 
 /** `count` machines that hold one tracked project and one Session with the list `nextSteps`. */
 function machines(nextSteps: string[], count = 2) {

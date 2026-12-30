@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
+import { PROJECT_DATA_TABLES, type ProjectDataRow } from "../../packages/core/src/index.js";
 import { CHANGE_MAP, type ChangeEntry } from "../../packages/storage/src/change-map.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
+import { firstVersion } from "../../packages/storage/src/first-versions.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { changeSeqs, counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
@@ -40,8 +41,10 @@ function rowFor(db: DatabaseSync, table: string, id: string): Row {
   const row: Row = {};
   for (const column of infoOf(db, table)) {
     const { name, type } = column;
-    // Stamps are the database's, `checkout` takes only a full id or nothing, and a first key comes with an address.
-    if (["walk_seq", "change_seq", "checkout", "first_idempotency_key"].includes(name)) continue;
+    // Stamps are the database's, `checkout` takes only a full id or nothing, and a first key comes with an address;
+    // a status is overridden only where it is archived.
+    if (["walk_seq", "change_seq", "vv", "checkout", "first_idempotency_key", "status_overridden"].includes(name))
+      continue;
     const allowed = new RegExp(`\\b${name}\\s+(?:IN\\s*\\(|=\\s*)'([^']*)'`).exec(sql)?.[1];
     if (allowed) row[name] = allowed;
     else if (name === "id") row[name] = id;
@@ -354,7 +357,13 @@ describe("the upgrade to the change queue", () => {
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
     // Migration 77 gives the rows that exist `content_seq` 0 (and 92 an empty first key), and the one project the counter's next value.
-    const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0, first_idempotency_key: null }));
+    // Migration 96 gives each row its first count.
+    const added = { content_seq: 0, first_idempotency_key: null };
+    const sessions = before.sessions.map((row) => ({
+      ...row,
+      ...added,
+      vv: firstVersion("sessions", row as ProjectDataRow),
+    }));
     const counter = before.counter + 1;
     expect(read()).toEqual({ ...before, sessions, counter });
     expect(queueOf(db)).toEqual([]);

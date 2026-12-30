@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const OID = "d".repeat(40);
 const OID64 = "e".repeat(64);
@@ -137,7 +138,8 @@ describe("importing a file", () => {
       target.store.importProjectData({ bundle, remap, strategy: "newer-wins" } as never);
       handle(target.store).prepare("UPDATE sessions SET checkout = 'main' WHERE id = ?").run(id);
       expect(storedOf(target.store, id)).toMatchObject({ commit_sha: OID, git_branch: "main", checkout: "main" });
-      const row = { ...bundle.tables.sessions[0]!, updated_at: LATER, content_updated_at: LATER, ...change };
+      const sent = bundle.tables.sessions[0]!;
+      const row = { ...sent, vv: countedUp(sent), updated_at: LATER, content_updated_at: LATER, ...change };
       target.store.importProjectData({
         bundle: { ...bundle, tables: { ...bundle.tables, sessions: [row] } },
         remap,

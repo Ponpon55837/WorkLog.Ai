@@ -20,7 +20,7 @@ export const SESSION_PART_SQL = {
   verificationHistory: `SELECT v.* FROM ${throughIndex("idx_session_verification_updates_session", "v")}
     WHERE v.session_id = ? ORDER BY v.created_at DESC, v.rowid DESC`,
   diagrams: `SELECT g.* FROM ${throughIndex("idx_session_diagrams_session", "g")}
-    WHERE g.session_id = ? ORDER BY g.created_at ASC, g.rowid ASC`,
+    WHERE g.session_id = ? ORDER BY g.created_at ASC, g.idempotency_key ASC`,
   voidHistory: `SELECT v.* FROM ${throughIndex("idx_void_audit_session", "v")}
     WHERE v.session_id = ? ORDER BY v.occurred_at DESC, v.rowid DESC`,
 } as const;

@@ -31,6 +31,8 @@ const MASKING = exempt("redaction and stored-time repair rewrite values in place
 const DELETION = exempt("permanent deletion clearing references to what was deleted");
 const STALE = exempt("stale timeout: recovered alike on every machine, so it must not carry this machine's time");
 const LOCAL = exempt("only this machine's own columns, which no export compares");
+const SHOWN = exempt("what is shown over an item's own status follows from the rows of the chain and is no version");
+const COUNTED = exempt("the triggers' own count of the changes made here (`row-versions.ts`)");
 const ITEM_PLACE = exempt("a listed item's place and words follow its Session's version (ORDERED_ELSEWHERE)");
 const DECISION_PLACE = exempt("a decision's words and place follow its Session's version (ORDERED_ELSEWHERE)");
 const CURSOR = exempt("review cursor: an import keeps the further Session, whatever the versions say");
@@ -49,11 +51,8 @@ const LEDGER: Record<string, Classification[]> = {
   "agent-review-service.ts knowledge_candidates status": [advances("overturn candidate"), now("submit verdicts")],
   "database-redaction.ts ${read.table} $": [MASKING],
   "database-redaction.ts ${table} $": [MASKING],
-  "database-redaction.ts ${table} text": [MASKING],
   "database-redaction.ts sessions redaction_count": [LOCAL],
-  "database-redaction.ts sessions work_summary_json": [MASKING],
   "deletion-record.ts ${table} $": [exempt("the citation the row had before its target was deleted: the same value")],
-  "diagram-service.ts session_diagrams title": [advances("replace diagrams")],
   "diagram-service.ts session_diagrams voided_at": [advances("void diagram", "restore diagram")],
   "knowledge-candidates.ts knowledge_candidate_requests status": [
     now("read candidate context"),
@@ -73,7 +72,8 @@ const LEDGER: Record<string, Classification[]> = {
   "knowledge-page-source-landing.ts knowledge_pages source_marks_json": [LOCAL],
   "knowledge-page-source-marks.ts knowledge_pages source_marks_json": [DELETION],
   "knowledge-page-service.ts knowledge_pages covered_through_completed_at": [CURSOR],
-  "knowledge-service.ts knowledge status": [advances("supersede")],
+  "knowledge-service.ts knowledge status": [advances("supersede"), SHOWN, SHOWN],
+  "knowledge-service.ts knowledge status_overridden": [SHOWN],
   "knowledge-service.ts knowledge kind": [advances("edit", "archive", "restore", "confirm")],
   "knowledge-service.ts knowledge convention_confirmed_at": [LOCAL, LOCAL],
   "metadata-backfill-service.ts metadata_backfill_requests status": [
@@ -108,8 +108,13 @@ const LEDGER: Record<string, Classification[]> = {
   "stalled-requests.ts ${table} status": [STALE],
   "schema-migrations.ts ${table} walk_seq": [UPGRADE],
   "schema-migrations.ts session_links changed_at": [UPGRADE],
-  "schema-migrations.ts ${table} $": [UPGRADE],
-  "schema-migrations.ts ${table} change_seq": [UPGRADE],
+  // The second is the insert trigger's: every stamp of a new row, its first count included.
+  "schema-migrations.ts ${table} $": [UPGRADE, COUNTED],
+  "schema-migrations.ts ${table} vv": [COUNTED],
+  "row-versions.ts ${table} vv": [MASKING],
+  "finalize-drawings.ts sessions vv": [advances("replace diagrams")],
+  "first-versions.ts ${table} vv": [UPGRADE],
+  "project-data-transfer.ts ${table} vv": [IMPORT],
   "schema-migrations.ts sessions change_seq": [UPGRADE],
   "schema-migrations.ts sessions first_idempotency_key": [LOCAL],
   "schema-migrations.ts sessions started_at": [UPGRADE],

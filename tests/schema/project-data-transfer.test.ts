@@ -188,6 +188,7 @@ function validRow(table: ProjectDataCarriedTable, id: string): Record<string, st
   }
   Object.assign(row, enumDefaults[table]);
   if (table === "session_diagrams") row.format_version = 1;
+  if ("vv" in row) row.vv = '{"AbCdEfGhIjk":1}';
   if (table === "projects") {
     row.root_path = "/original/project";
   }

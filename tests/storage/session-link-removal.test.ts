@@ -290,6 +290,7 @@ describe("a removed Session link across computers", () => {
   it.each(IMPORT_PATHS)("takes the later relink from B on both computers (%s path)", (path) => {
     const { a, b, earlier, later, toA, toB } = pair(path);
     unlink(a.store, later, earlier);
+    toB();
     link(b.store, later, earlier, "related");
     tick();
 
@@ -301,6 +302,20 @@ describe("a removed Session link across computers", () => {
         { sessionId: earlier, relation: "related" },
       ]);
     }
+  });
+
+  it.each(IMPORT_PATHS)("lists a removal on A and a relink on B made without knowing each other (%s path)", (path) => {
+    const { a, b, earlier, later, toA, toB } = pair(path);
+    unlink(a.store, later, earlier);
+    link(b.store, later, earlier, "related");
+    tick();
+
+    for (const { asked, conflicts } of [toA(), toB()]) {
+      expect(asked).toMatchObject([{ table: "session_links", origin: "both_changed" }]);
+      expect(conflicts).toMatchObject({ session_links: 0 });
+    }
+    expect(a.store.getSessionDetail(later)?.links.items ?? []).toEqual([]);
+    expect(b.store.getSessionDetail(later)?.links.items).toMatchObject([{ sessionId: earlier, relation: "related" }]);
   });
 
   it.each(IMPORT_PATHS)("lets a removal win a tie with a live copy, in either direction (%s path)", (path) => {

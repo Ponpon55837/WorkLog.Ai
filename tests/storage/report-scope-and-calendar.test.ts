@@ -186,7 +186,9 @@ describe("the upgrade is a function of the file (B25)", () => {
       const db = handle(store);
       const text = Object.entries(dump(db, allTables(db)))
         .flat(2)
-        .join("\n");
+        .join("\n")
+        // Each upgraded copy is a computer of its own and counts its changes under its own code.
+        .replaceAll(String(db.prepare("SELECT author FROM change_revisions").get()!.author), "<author>");
       close(store);
       vi.useRealTimers();
       // The copies differ only in their temporary folders, spelled in a row's JSON as `JSON.stringify` spells them.

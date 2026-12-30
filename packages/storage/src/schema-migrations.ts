@@ -1,10 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   canonicalTimeZone,
+  isVersionedTable,
   RETIRED_TIME_COLUMN_LIST,
   TIME_COLUMN_COPIES,
   TIME_COLUMN_LIST,
   TIME_JSON_FIELDS,
+  VERSIONED_TABLES,
+  type ProjectDataRow,
+  type VersionedTable,
 } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
 import type { ChangeEntry } from "./change-map.js";
@@ -33,12 +37,16 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { leftActive } from "./knowledge-forks.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
+import { writeFirstVersions } from "./first-versions.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
 import { allowElsewhereStatus } from "./request-status-migration.js";
+import { FIRST_VERSION_SQL, NEXT_VERSION_SQL, renewVersionAuthor, versionChangedSql } from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
+import { rankSuccessor } from "./version-rank.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -56,7 +64,7 @@ export interface SchemaMigrationContext {
    * in the import graph of the export worker, which loads no schema package. `initializeWorkIntelligenceDatabase`
    * always passes it; a database with an item to archive and no archiver fails the upgrade.
    */
-  archiveKnowledge?: (db: DatabaseSync, ids: readonly string[]) => unknown;
+  archiveKnowledge?: (db: DatabaseSync, ids: readonly string[], now: string) => unknown;
 }
 
 export interface StoredTimeHashCarrier {
@@ -348,6 +356,7 @@ export const SESSION_COLUMN_CLASSES = {
   walk_seq: "local",
   change_seq: "local",
   content_seq: "local",
+  vv: "local",
   // Migration 93; a table without the column gives the condition it had.
   first_idempotency_key: "local",
 } as const satisfies ColumnClasses;
@@ -422,11 +431,14 @@ const MIGRATION_77_SEARCH_SQL = `
  *   on `knowledge`, compared with the value a person read on the database it was read from.
  * - `content_seq`: the counter's value at the row's last write here that changed what it says (`StampedTable.content`).
  *   Compared with the counter a report read at (`read_revision`) and a page knew its sources at.
+ * - `vv`: how often each computer changed the row (`version-vector.ts`). The one stamp a file carries, so an import sets
+ *   it too, in a statement of its own.
  */
 const STAMP_COLUMNS = {
   walk_seq: { definition: "INTEGER", unset: "NULL" },
   change_seq: { definition: "INTEGER NOT NULL DEFAULT 0", unset: "0" },
   content_seq: { definition: "INTEGER NOT NULL DEFAULT 0", unset: "0" },
+  vv: { definition: "TEXT NOT NULL DEFAULT '{}'", unset: "'{}'" },
 } as const;
 
 type StampColumn = keyof typeof STAMP_COLUMNS;
@@ -628,6 +640,76 @@ interface StampedTable {
   readonly content?: ColumnClasses;
 }
 
+/** The triggers that keep a business write from seeing or changing a stamp (`stampedTableSql`, step 3). */
+function stampGuardsSql(table: string, stamps: readonly StampColumn[], columns: readonly string[]): string {
+  const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
+  return `CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
+    WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
+    SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
+  END;
+  CREATE TRIGGER trg_stamp_${table}_alone BEFORE UPDATE OF ${stamps.join(", ")} ON ${table}
+    WHEN (${changed}) AND (${stamps.includes("walk_seq") ? "(OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq) OR " : ""}NOT (${columns.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ")})) BEGIN
+    SELECT RAISE(ABORT, 'a stamp is written alone, and walk_seq is assigned once');
+  END;${WRITE_STAMPS.filter((column) => stamps.includes(column))
+    .map(
+      (column) => `
+  CREATE TRIGGER trg_${column}_${table}_fixed BEFORE UPDATE OF ${column} ON ${table}
+    WHEN NEW.${column} IS NOT OLD.${column} AND NEW.${column} IS NOT ${CURRENT_REVISION_SQL} BEGIN
+    SELECT RAISE(ABORT, '${column} is assigned by the database');
+  END;`,
+    )
+    .join("")}`;
+}
+
+/** What a business update writes into the row's stamps, in one statement or none. */
+function updateStampsSql(
+  table: string,
+  stamps: readonly StampColumn[],
+  contentWrite: string,
+  versioned: string | undefined,
+): string[] {
+  const stamp = stamps.includes("change_seq") ? `change_seq = ${CURRENT_REVISION_SQL}${contentWrite}` : undefined;
+  if (!stamp) {
+    return versioned
+      ? [`UPDATE ${table} SET vv = ${NEXT_VERSION_SQL} WHERE rowid = NEW.rowid AND (${versioned});`]
+      : [];
+  }
+  const version = versioned ? `, vv = CASE WHEN ${versioned} THEN ${NEXT_VERSION_SQL} ELSE vv END` : "";
+  return [`UPDATE ${table} SET ${stamp}${version} WHERE rowid = NEW.rowid;`];
+}
+
+/** The guards and the counting triggers a stamped table had, which the generated ones replace. */
+function replacedTriggers({ table, previous, changes }: StampedTable): string[] {
+  const guards = previous.length
+    ? [
+        `trg_stamp_${table}_given`,
+        `trg_stamp_${table}_alone`,
+        ...WRITE_STAMPS.filter((column) => previous.includes(column)).map((column) => `trg_${column}_${table}_fixed`),
+      ]
+    : [];
+  const counting = previous.length ? "stamp" : "data_revision";
+  // With `changes`, the counting triggers go by whichever of their names the table has them under, so the text is the
+  // same before and after it runs.
+  const counters = changes
+    ? ["insert", "update", "delete"].flatMap((operation) =>
+        ["data_revision", "stamp", "queue"].map((kind) => `IF EXISTS trg_${kind}_${table}_${operation}`),
+      )
+    : [`trg_${counting}_${table}_insert`, `trg_${counting}_${table}_update`];
+  return [...guards.map((name) => `IF EXISTS ${name}`), ...counters];
+}
+
+/** The AFTER UPDATE triggers of a table that move no counter: they answer a business write. */
+function businessUpdateTriggers(db: DatabaseSync, table: string): Array<{ name: string; sql: string }> {
+  const triggers = db
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
+    .all(table) as Array<{ name: string; sql: string }>;
+  return triggers.filter(
+    ({ name, sql }) =>
+      !["stamp", "data_revision", "queue"].some((kind) => name.startsWith(`trg_${kind}_${table}_`)) &&
+      /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
+  );
+}
+
 /**
  * Makes a table stamped, generated from the table as it is (`db`), its stamp columns and its other columns:
  *
@@ -656,34 +738,11 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
   const { table, stamps, previous, order, changes, content = {} } = stamped;
   const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string; pk: number }>;
   const columns = info.map(({ name }) => name).filter((name) => !(name in STAMP_COLUMNS));
-  const counting = previous.length ? "stamp" : "data_revision";
-  const guardNames = previous.length
-    ? [
-        `trg_stamp_${table}_given`,
-        `trg_stamp_${table}_alone`,
-        ...WRITE_STAMPS.filter((column) => previous.includes(column)).map((column) => `trg_${column}_${table}_fixed`),
-      ]
-    : [];
-  // With `changes`, the counting triggers go by whichever of their names the table has them under, so the text is the
-  // same before and after it runs.
-  const counters = changes
-    ? ["insert", "update", "delete"].flatMap((operation) =>
-        ["data_revision", "stamp", "queue"].map((kind) => `IF EXISTS trg_${kind}_${table}_${operation}`),
-      )
-    : [`trg_${counting}_${table}_insert`, `trg_${counting}_${table}_update`];
-  const businessTriggers = stamps.length
-    ? (
-        db
-          .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
-          .all(table) as Array<{ name: string; sql: string }>
-      ).filter(
-        ({ name, sql }) =>
-          !["stamp", "data_revision", "queue"].some((kind) => name.startsWith(`trg_${kind}_${table}_`)) &&
-          /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
-      )
-    : [];
-  const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
-  const written = stamps.map((column) => `${column} = ${CURRENT_REVISION_SQL}`).join(", ");
+  const businessTriggers = stamps.length ? businessUpdateTriggers(db, table) : [];
+  const versioned = stamps.includes("vv") && isVersionedTable(table) ? versionChangedSql(table, columns) : undefined;
+  const written = stamps
+    .map((column) => `${column} = ${column === "vv" ? FIRST_VERSION_SQL : CURRENT_REVISION_SQL}`)
+    .join(", ");
   const contentWrite = stamps.includes("content_seq")
     ? `, content_seq = CASE WHEN ${contentChangedSql(columns, content)} THEN ${CURRENT_REVISION_SQL} ELSE content_seq END`
     : "";
@@ -701,41 +760,19 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
     ${body.join("\n    ")}
   END;`;
   };
-  const guards = stamps.length
-    ? `CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
-    WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
-    SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
-  END;
-  CREATE TRIGGER trg_stamp_${table}_alone BEFORE UPDATE OF ${stamps.join(", ")} ON ${table}
-    WHEN (${changed}) AND (${stamps.includes("walk_seq") ? "(OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq) OR " : ""}NOT (${columns.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ")})) BEGIN
-    SELECT RAISE(ABORT, 'a stamp is written alone, and walk_seq is assigned once');
-  END;${WRITE_STAMPS.filter((column) => stamps.includes(column))
-    .map(
-      (column) => `
-  CREATE TRIGGER trg_${column}_${table}_fixed BEFORE UPDATE OF ${column} ON ${table}
-    WHEN NEW.${column} IS NOT OLD.${column} AND NEW.${column} IS NOT ${CURRENT_REVISION_SQL} BEGIN
-    SELECT RAISE(ABORT, '${column} is assigned by the database');
-  END;`,
-    )
-    .join("")}`
-    : "";
+  const guards = stamps.length ? stampGuardsSql(table, stamps, columns) : "";
   return `
   ${stamps
     .filter((column) => !previous.includes(column))
     .map((column) => `ALTER TABLE ${table} ADD COLUMN ${column} ${STAMP_COLUMNS[column].definition};`)
     .join("\n  ")}
-  ${[...guardNames.map((name) => `IF EXISTS ${name}`), ...counters, ...businessTriggers.map(({ name }) => name)]
+  ${[...replacedTriggers(stamped), ...businessTriggers.map(({ name }) => name)]
     .map((name) => `DROP TRIGGER ${name};`)
     .join("\n  ")}
   ${backfill ? walkSeqBackfillSql(table, backfill) : ""}
   ${guards}
   ${counted("INSERT", stamps.length ? [`UPDATE ${table} SET ${written} WHERE rowid = NEW.rowid;`] : [])}
-  ${counted(
-    "UPDATE",
-    stamps.includes("change_seq")
-      ? [`UPDATE ${table} SET change_seq = ${CURRENT_REVISION_SQL}${contentWrite} WHERE rowid = NEW.rowid;`]
-      : [],
-  )}
+  ${counted("UPDATE", updateStampsSql(table, stamps, contentWrite, versioned))}
   ${changes ? counted("DELETE", []) : ""}
   ${businessTriggers.map(({ sql }) => businessTriggerSql(sql, stamps)).join("\n  ")}
   ${backfill ? `CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);` : ""}`;
@@ -1048,38 +1085,15 @@ function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   };
 }
 
-/**
- * Archives every active item of a project that an active item not on a cycle replaces, directly or through earlier
- * versions: what `supersededKnowledge` answers for all of them at once, as one recursive query. `ends` are the items
- * whose chain stops, so only those behind them (`looping`) are walked to tell a cycle from what leads into one. Each is
- * dated by its own row (`archiveKnowledge` without a time): two machines that upgrade the same rows date them alike.
- */
+/** Two machines that upgrade the same rows archive the same items and date them alike (`leftActive`). */
 function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationContext): void {
-  const rows = db
-    .prepare(
-      `WITH RECURSIVE
-        link(id, prev) AS MATERIALIZED (
-          SELECT k.id, p.id FROM knowledge k JOIN knowledge p ON p.id = k.supersedes_id AND p.project_id = k.project_id),
-        ends(id) AS (
-          SELECT k.id FROM knowledge k WHERE NOT EXISTS (SELECT 1 FROM link l WHERE l.id = k.id)
-          UNION SELECT l.id FROM ends e JOIN link l ON l.prev = e.id),
-        looping(id, prev) AS MATERIALIZED (SELECT id, prev FROM link WHERE id NOT IN (SELECT id FROM ends)),
-        walk(start, id) AS (
-          SELECT id, prev FROM looping
-          UNION SELECT w.start, l.prev FROM walk w JOIN looping l ON l.id = w.id),
-        behind(id) AS (
-          SELECT l.prev FROM link l JOIN knowledge k ON k.id = l.id
-          WHERE k.status = 'active' AND NOT EXISTS (SELECT 1 FROM walk w WHERE w.start = l.id AND w.id = l.id)
-          UNION SELECT l.prev FROM behind b JOIN link l ON l.id = b.id)
-      SELECT id FROM knowledge WHERE status = 'active' AND id IN (SELECT id FROM behind) ORDER BY id`,
-    )
-    .all() as Array<{ id: string }>;
+  const read = db.prepare("SELECT id, project_id, supersedes_id, status, created_at, updated_at FROM knowledge");
+  const rows = leftActive(read.all() as ProjectDataRow[]);
   if (rows.length === 0) return;
   if (!context.archiveKnowledge) throw new Error("Superseded Knowledge is left active and nothing can archive it.");
-  context.archiveKnowledge(
-    db,
-    rows.map((row) => row.id),
-  );
+  for (const row of rows.sort((left, right) => (String(left.id) < String(right.id) ? -1 : 1))) {
+    context.archiveKnowledge(db, [String(row.id)], rankSuccessor("knowledge", row));
+  }
 }
 
 /** The migration from which Knowledge answers are computed from the reports. */
@@ -3472,7 +3486,52 @@ const MIGRATIONS: SchemaMigration[] = [
       db.exec(tableInstantTriggersSql(db, "knowledge_page_update_requests"));
     },
   },
+  {
+    version: 95,
+    name: "knowledge-own-status",
+    // Whether an item is shown as archived only while a newer version is active (`knowledge-own-status.ts`). What
+    // archived the items here is not recorded, so each stays archived.
+    before: (db) =>
+      db.exec(`ALTER TABLE knowledge ADD COLUMN status_overridden INTEGER NOT NULL DEFAULT 0
+        CHECK (status_overridden = 0 OR (status_overridden = 1 AND status = 'archived'))`),
+    sql: (db) =>
+      stampedTableSql(db, {
+        table: "knowledge",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+        changes: MIGRATION_85_CHANGES.knowledge,
+      }),
+  },
+  {
+    version: 96,
+    name: "row-versions",
+    // Which of two computers changed a row before is not recorded: every row starts with a count made from what it says.
+    before: (db) => {
+      db.exec("ALTER TABLE change_revisions ADD COLUMN author TEXT NOT NULL DEFAULT ''");
+      renewVersionAuthor(db);
+    },
+    sql: (db) => VERSIONED_TABLES.map((table) => versionedTableSql(db, table)).join("\n"),
+    after: (db) => {
+      for (const table of VERSIONED_TABLES) withoutTableTriggers(db, table, () => writeFirstVersions(db, table));
+    },
+  },
 ];
+
+/** A versioned table's triggers with `vv` beside the stamps it has. */
+function versionedTableSql(db: DatabaseSync, table: VersionedTable): string {
+  const present = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name);
+  const previous = (Object.keys(STAMP_COLUMNS) as StampColumn[]).filter(
+    (stamp) => stamp !== "vv" && present.includes(stamp),
+  );
+  const changes: readonly ChangeEntry[] = MIGRATION_94_CHANGES[table];
+  return stampedTableSql(db, {
+    table,
+    stamps: [...previous, "vv"],
+    previous,
+    ...(changes.length > 0 ? { changes } : {}),
+    ...(table === "sessions" ? { content: SESSION_COLUMN_CLASSES } : {}),
+  });
+}
 
 /**
  * A database that imported Sessions does not say which: a row without the print of its call is one of them, or was made

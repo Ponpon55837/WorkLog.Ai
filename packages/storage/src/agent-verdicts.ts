@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeVerdictRefusal } from "@work-intelligence/core";
 import { nextDecisionSequence, readKnowledgeRevision } from "./agent-decision-order.js";
 import { throughIndex } from "./database-schema.js";
+import { ownStatusSql } from "./knowledge-own-status.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { recordKeyOf } from "./record-key.js";
 
@@ -41,8 +42,9 @@ function statusChanges(db: DatabaseSync, knowledgeId: string, verdictId: Verdict
        WHERE a.knowledge_id = ? ORDER BY to_version DESC, a.id = ?, a.sequence DESC`,
     )
     .all(knowledgeId, verdictId) as unknown as Change[];
-  const row = db.prepare("SELECT updated_at, status FROM knowledge WHERE id = ?").get(knowledgeId) as
-    { updated_at: string; status: string } | undefined;
+  const row = db
+    .prepare(`SELECT updated_at, ${ownStatusSql()} AS status FROM knowledge WHERE id = ?`)
+    .get(knowledgeId) as { updated_at: string; status: string } | undefined;
   const behind: Change[] = [];
   let version = row?.updated_at ?? null;
   let status = row?.status ?? null;

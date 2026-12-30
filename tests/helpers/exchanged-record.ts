@@ -13,6 +13,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections, builtBeforeReads } from "./build-projections.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
 import { everyProject } from "./every-project.js";
+import { countByTime } from "./row-versions.js";
 
 const START = Date.UTC(2031, 0, 1);
 const KEY = "Work that every computer finishes";
@@ -133,8 +134,10 @@ export class ExchangedRecord {
     });
   }
 
+  /** Takes the later copy of the record: what is kept of the one it replaces is asked, not which one that is. */
   take(to: Computer, from: Computer, path: ImportPath = "bundle", strategy: ProjectDataImportStrategy = "newer-wins") {
     this.tick();
+    countByTime(to.store, from.store);
     return importThrough(path, to.store, from.store.exportProjectData(everyProject(from.store)), { strategy });
   }
 

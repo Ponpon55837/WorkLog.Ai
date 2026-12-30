@@ -147,6 +147,11 @@ function closeKnowledgeEditor(): void {
   useKnowledgeEditorStore().knowledgeEditorError = "";
 }
 
+/** The status shown can be one nobody chose (a newer version hides the item), so only a changed one is sent. */
+function statusChange(item: KnowledgeRecord, status: KnowledgeStatus): Pick<KnowledgeChanges, "status"> {
+  return status === item.status ? {} : { status };
+}
+
 async function saveKnowledge(): Promise<void> {
   const item = useKnowledgeEditorStore().knowledgeEditor;
   const creating = useKnowledgeEditorStore().knowledgeEditorCreating;
@@ -201,6 +206,7 @@ async function saveKnowledge(): Promise<void> {
     }
 
     if (!item) return;
+    const change = statusChange(item, form.status);
     const saved = await patchKnowledge(item, {
       kind: form.kind,
       title: form.title.trim(),
@@ -208,11 +214,11 @@ async function saveKnowledge(): Promise<void> {
       tags: splitKnowledgeValues(form.tags),
       references: splitKnowledgeValues(form.references),
       appliesTo: splitKnowledgeValues(form.appliesTo),
-      status: form.status,
+      ...change,
     });
     if (saved) {
       useToast().showToast(
-        form.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
+        change.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
       );
       const notice = appliesToBreadthNotice(saved);
       if (notice) useToast().showToast(notice);

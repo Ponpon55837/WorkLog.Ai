@@ -34,11 +34,11 @@ export const queryKeys = {
     deletionAudits: ["project-deletion-audits"] as const,
     backups: ["projects", "backups"] as const,
     handoffImportPreview: ["projects", "handoff-import-preview"] as const,
-    projectDataImportPreview: ["projects", "data-import-preview"] as const,
     /** What an export would hold: the prefix of the two below, so an import refreshes both. */
     dataExport: ["projects", "data-export"] as const,
     exportCounts: ["projects", "data-export", "counts"] as const,
     exportPreview: ["projects", "data-export", "preview"] as const,
+    importDifferences: ["projects", "import-differences"] as const,
     importHistory: ["import-history"] as const,
     metadataBackfillView: ["projects", "metadata-backfill-view"] as const,
     metadataBackfillPreview: ["projects", "metadata-backfill-preview"] as const,

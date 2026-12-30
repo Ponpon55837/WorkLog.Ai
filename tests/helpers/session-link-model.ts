@@ -14,7 +14,10 @@ export interface ModelLink {
   readonly removed: boolean;
   /** The version time: of the decision, else of the creation. */
   readonly at: number;
+  /** How often each computer changed what the row says (`runStep`). */
+  readonly counts: Counts;
 }
+type Counts = readonly [number, number];
 
 export type Write =
   | {
@@ -37,8 +40,26 @@ export type PairState = readonly ModelLink[] | "gone";
 
 export interface Rule {
   readonly write: (rows: readonly ModelLink[], write: Write, now: number) => readonly ModelLink[];
-  readonly import: (rows: readonly ModelLink[], file: readonly ModelLink[]) => readonly ModelLink[];
+  /** What computer `on` keeps of its rows and those of a file. */
+  readonly import: (rows: readonly ModelLink[], file: readonly ModelLink[], on: Machine) => readonly ModelLink[];
+  /** Whether an import tells of the pair instead of settling it. */
+  readonly lists?: (rows: readonly ModelLink[], file: readonly ModelLink[]) => boolean;
 }
+
+const countedOn = ([first, second]: Counts, on: Machine): Counts =>
+  on === 0 ? [first + 1, second] : [first, second + 1];
+const facts = (rows: PairState) => JSON.stringify(rows);
+const NONE: Counts = [0, 0];
+const joinedCounts = (left: Counts, right: Counts): Counts => [
+  Math.max(left[0], right[0]),
+  Math.max(left[1], right[1]),
+];
+/** `row` was made knowing all of `other`, and something more. */
+const follows = (row: ModelLink, other: ModelLink) =>
+  row.counts.every((count, on) => count >= other.counts[on]!) &&
+  row.counts.some((count, on) => count > other.counts[on]!);
+const sameLink = (left: ModelLink, right: ModelLink) =>
+  left.direction === right.direction && left.relation === right.relation && left.removed === right.removed;
 
 const byText = (left: ModelLink, right: ModelLink): number => {
   const text = (link: ModelLink) => `${link.direction} ${link.relation} ${link.source}`;
@@ -49,14 +70,20 @@ type Order = (left: ModelLink, right: ModelLink) => number;
 const removedFirst: Order = (left, right) => Number(left.removed) - Number(right.removed) || byText(left, right);
 const later: Order = (left, right) => left.at - right.at || removedFirst(left, right);
 
+const moreSpecific: Order = (left, right) =>
+  Number(left.relation === "continues") - Number(right.relation === "continues");
+const decidedFirst: Order = (left, right) => Number(left.decided) - Number(right.decided);
 /** decided > automatic; decided: the later; automatic: the earlier; then removed. */
+const byTime: Order = (left, right) =>
+  decidedFirst(left, right) || (left.decided ? left.at - right.at : right.at - left.at) || removedFirst(left, right);
+/** As `byTime`, and of two automatic links the one that continues comes before the earlier. */
 const inForce: Order = (left, right) =>
-  Number(left.decided) - Number(right.decided) ||
-  (left.decided ? left.at - right.at : right.at - left.at) ||
-  removedFirst(left, right);
+  decidedFirst(left, right) || (left.decided ? 0 : moreSpecific(left, right)) || byTime(left, right);
+const specificFirst: Order = (left, right) => moreSpecific(left, right) || byTime(left, right);
 const webOverAgent: Order = (left, right) =>
   Number(left.source === "web") - Number(right.source === "web") || later(left, right);
-const laterAutomatic: Order = (left, right) => Number(left.decided) - Number(right.decided) || later(left, right);
+const laterAutomatic: Order = (left, right) =>
+  decidedFirst(left, right) || (left.decided ? 0 : moreSpecific(left, right)) || later(left, right);
 
 /** One row per pair, kept as the maximum of `order`. `advance`: a decision is dated after the row it replaces. */
 function keyedByPair(order: Order, { advance = true, automaticAdvances = true } = {}): Rule {
@@ -73,19 +100,59 @@ function keyedByPair(order: Order, { advance = true, automaticAdvances = true } 
       const { direction, relation } = write;
       if (write.kind === "finalize") {
         const source = "agent";
-        const time = automaticAdvances ? next : now;
-        return max(rows, { direction, relation, source, decided: false, removed: false, at: time });
+        // Saying more of an automatic link makes no new one: the row keeps its time.
+        const upgrades = stored && !stored.decided && stored.relation === "related" && relation === "continues";
+        const time = upgrades ? stored.at : automaticAdvances ? next : now;
+        const counts = stored?.counts ?? NONE;
+        return max(rows, { direction, relation, source, decided: false, removed: false, at: time, counts });
       }
       // The same decision sent again is no new one.
       const same = stored && !stored.removed && stored.decided;
       if (same && stored.direction === direction && stored.relation === relation) return rows;
-      return max(rows, { direction, relation, source: write.source, decided: true, removed: false, at });
+      const counts = stored?.counts ?? NONE;
+      return max(rows, { direction, relation, source: write.source, decided: true, removed: false, at, counts });
     },
     import: (rows, file) => file.reduce(max, rows),
   };
 }
 
-/** The rule before this one: a row per direction, written over by a finalize; an import takes the later row. */
+/** Also who decided: an automatic link that says what a person's does is another link. */
+const alike = (left: ModelLink, right: ModelLink) => sameLink(left, right) && left.decided === right.decided;
+
+/**
+ * By the counts first: the copy made knowing the other stands, and two decisions of which neither knew the other are
+ * told, each computer keeping its own. Only what is left is settled by `order`: both copies then count as seen, and
+ * choosing between two that differ is a change made here.
+ */
+function countedFirst(order: Order): Rule {
+  const byOrder = keyedByPair(order);
+  const lists = ([stored]: readonly ModelLink[], [row]: readonly ModelLink[]) =>
+    Boolean(stored?.decided && row?.decided) &&
+    !sameLink(stored!, row!) &&
+    !follows(stored!, row!) &&
+    !follows(row!, stored!);
+  return {
+    write: byOrder.write,
+    lists,
+    import: (rows, file, on) => {
+      const [stored, row] = [rows[0], file[0]];
+      if (!stored || !row) return stored ? rows : file;
+      if (lists(rows, file)) return rows;
+      const joined = joinedCounts(stored.counts, row.counts);
+      if (!alike(stored, row)) {
+        if (follows(stored, row)) return rows;
+        if (follows(row, stored)) return file;
+        return [{ ...byOrder.import(rows, file, on)[0]!, counts: countedOn(joined, on) }];
+      }
+      const [taken] = byOrder.import(rows, file, on);
+      return taken === stored && facts([{ ...stored, counts: joined }]) === facts(rows)
+        ? rows
+        : [{ ...taken!, counts: joined }];
+    },
+  };
+}
+
+/** The rule before that: a row per direction, written over by a finalize; an import takes the later row. */
 const PER_DIRECTION: Rule = {
   write: (rows, write, now) => {
     const live = rows.filter((row) => !row.removed);
@@ -100,10 +167,12 @@ const PER_DIRECTION: Rule = {
       if (own?.removed) return rows;
       const same = own?.relation === relation && own.source === source;
       const at = same ? own.at : now;
-      return [...others, { direction, relation, source, decided: own?.decided ?? false, removed: false, at }];
+      const counts = own?.counts ?? NONE;
+      return [...others, { direction, relation, source, decided: own?.decided ?? false, removed: false, at, counts }];
     }
     if (live.length === 1 && live[0] === own && own?.relation === relation) return rows;
-    return [...others.map(removed), { direction, relation, source, decided: true, removed: false, at: now }];
+    const counts = own?.counts ?? NONE;
+    return [...others.map(removed), { direction, relation, source, decided: true, removed: false, at: now, counts }];
   },
   import: (rows, file) =>
     file.reduce<readonly ModelLink[]>((kept, row) => {
@@ -114,12 +183,15 @@ const PER_DIRECTION: Rule = {
 };
 
 export const RULES = {
-  "in force": keyedByPair(inForce),
+  "in force": countedFirst(inForce),
   "R0 before": PER_DIRECTION,
   "R1 time only": keyedByPair(later, { automaticAdvances: false }),
   "R2 web over Agent": keyedByPair(webOverAgent),
   "R3 later automatic wins": keyedByPair(laterAutomatic),
   "R5 no advanced time": keyedByPair(inForce, { advance: false }),
+  "R6 no counts": keyedByPair(inForce),
+  "R7 specific over decided": countedFirst(specificFirst),
+  "R8 first automatic stays": countedFirst(byTime),
 } satisfies Record<string, Rule>;
 
 const DIRECTIONS: readonly Direction[] = ["PS", "SP"];
@@ -140,21 +212,30 @@ export const STEPS: readonly Step[] = ([0, 1] as const).flatMap((on): Step[] => 
 
 export type World = readonly [PairState, PairState];
 
+/** The rows after a local write, each counted once more here when it says something else. */
+function counted(had: readonly ModelLink[], rows: readonly ModelLink[], on: Machine): readonly ModelLink[] {
+  if (rows === had) return rows;
+  const says = (row: ModelLink | undefined) => row && JSON.stringify({ ...row, at: 0, counts: NONE });
+  return rows.map((row, index) => {
+    if (had.includes(row) || says(row) === says(had[index])) return row;
+    return { ...row, counts: countedOn(row.counts, on) };
+  });
+}
+
 export function runStep(rule: Rule, world: World, step: Step, now: number): World {
   const own = world[step.on];
   const other = world[step.on === 0 ? 1 : 0];
   if (own === "gone") return world;
   const next = ((): PairState => {
     if (step.kind === "delete") return "gone";
-    if (step.kind !== "import") return rule.write(own, step, now);
-    return step.partial || other === "gone" ? own : rule.import(own, other);
+    if (step.kind !== "import") return counted(own, rule.write(own, step, now), step.on);
+    return step.partial || other === "gone" ? own : rule.import(own, other, step.on);
   })();
   if (next === own) return world;
   return step.on === 0 ? [next, other] : [other, next];
 }
 
 const live = (rows: readonly ModelLink[]) => rows.filter((row) => !row.removed);
-const facts = (rows: PairState) => JSON.stringify(rows);
 /** What a reader sees of the rows, and whether a person decided it: not when. */
 const meaning = (rows: readonly ModelLink[]) =>
   JSON.stringify(rows.map(({ direction, relation, removed, decided }) => [direction, relation, removed, decided]));
@@ -169,23 +250,41 @@ function violation(rule: Rule, before: World, step: Step, after: World): string 
     if (link?.direction !== step.direction || link.relation !== step.relation) return "a decision did not take effect";
   }
   if (step.kind === "remove" && live(own).length > 0) return "a decision did not take effect";
+  const [stored] = had;
+  if (step.kind === "finalize" && step.relation === "continues" && stored && !stored.decided) {
+    if (own[0]!.relation !== "continues") return "a finalize did not say more of an automatic link";
+    if (stored.relation === "related") return undefined;
+  }
   if (step.kind === "finalize" && had.length > 0 && meaning(own) !== meaning(had)) {
     return had[0]!.decided ? "a finalize changed a decision" : "a finalize sent again changed the link";
   }
-  if (step.kind === "import" && had.some((row) => row.decided) && !own[0]!.decided) return "an import undid a decision";
+  if (step.kind === "import" && had[0]?.decided) {
+    if (!own[0]!.decided) return "an import undid a decision";
+    const file = before[step.on === 0 ? 1 : 0] as readonly ModelLink[];
+    if (!sameLink(own[0]!, had[0]) && !follows(file[0]!, had[0])) return "an import dropped a decision it did not know";
+  }
   return undefined;
 }
 
-/** Both orders of exchanging files leave both computers with one and the same state. */
+/**
+ * Exchanging files leaves one state on both computers unless the pair is told of. Either order leaves the same link;
+ * the counts tell which computer chose it.
+ */
 function exchangeViolation(rule: Rule, world: World): string | undefined {
   const [a, b] = world;
   if (a === "gone" || b === "gone") return undefined;
-  const aFirst = rule.import(a, b);
-  const bSecond = rule.import(b, aFirst);
-  const bFirst = rule.import(b, a);
-  const aSecond = rule.import(a, bFirst);
-  const states = new Set([aFirst, bSecond, bFirst, aSecond].map(facts));
-  return states.size > 1 ? "the order of imports matters" : undefined;
+  const aFirst = rule.import(a, b, 0);
+  const bSecond = rule.import(b, aFirst, 1);
+  const bFirst = rule.import(b, a, 1);
+  const aSecond = rule.import(a, bFirst, 0);
+  if (rule.lists?.(a, b)) {
+    return [aFirst, aSecond].every((row) => row === a) && [bFirst, bSecond].every((row) => row === b)
+      ? undefined
+      : "a pair told of was changed";
+  }
+  if (facts(aFirst) !== facts(bSecond) || facts(bFirst) !== facts(aSecond)) return "the two computers differ";
+  const uncounted = (rows: readonly ModelLink[]) => facts(rows.map((row) => ({ ...row, counts: NONE })));
+  return uncounted(aFirst) === uncounted(bFirst) ? undefined : "the order of imports matters";
 }
 
 export interface Walk {

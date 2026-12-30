@@ -8,6 +8,7 @@ import type { VoidTarget } from "../../composables/useRecordVoid";
 import { commitUrl } from "../../utils/code-links";
 import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
+import { attachedKindLabel, decisionOriginLabel } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
@@ -68,21 +69,6 @@ async function showFocusedEvidence(): Promise<void> {
   );
   element?.scrollIntoView?.({ block: "nearest" });
   element?.focus({ preventScroll: true });
-}
-
-function decisionOriginLabel(origin: string): string {
-  if (origin === "user_requested") return t("session.requestedByYou");
-  if (origin === "agent_autonomous") return t("session.agentSOwnChoice");
-  return t("session.sourceNotMarked");
-}
-
-function evidenceKindLabel(kind: string): string {
-  const labels: Record<string, string> = {
-    test: t("session.kindTest"),
-    screenshot: t("session.kindScreenshot"),
-    command: t("session.kindCommand"),
-  };
-  return labels[kind] ?? kind;
 }
 
 watch(() => [evidenceFocus.value?.request, props.detail.session.id], showFocusedEvidence);
@@ -198,7 +184,7 @@ onMounted(showFocusedEvidence);
               <div>
                 <p v-if="item.summary">{{ item.summary }}</p>
                 <p class="session-panel__reference" :title="formatDate(item.capturedAt)">
-                  {{ evidenceKindLabel(item.kind) }} · <code>{{ item.reference }}</code>
+                  {{ attachedKindLabel(item.kind) }} · <code>{{ item.reference }}</code>
                 </p>
               </div>
               <UiLabel v-if="item.voided" tone="danger" :icon="PhProhibit">{{

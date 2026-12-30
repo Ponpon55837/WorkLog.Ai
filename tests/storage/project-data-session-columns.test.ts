@@ -107,9 +107,11 @@ describe.each(IMPORT_PATHS)("an import (%s) of a void record", (path) => {
     record.id = "void-new";
     record.session_id = sessionIds[0][1];
     const preview = destination.previewProjectDataImport({ bundle });
-    expect(preview.conflictDetails.map((detail) => detail.reason)).toContain(
-      "作廢紀錄的 Session 與它的目標所屬的 Session 不一致。",
-    );
+    // The Evidence is another Session's here, so it is refused, and the record with it.
+    expect(preview.conflictDetails.map(({ table, id, category }) => ({ table, id, category }))).toEqual([
+      { table: "evidence", id: evidence.id, category: "dependency" },
+      { table: "void_audit", id: "void-new", category: "dependency" },
+    ]);
   });
 });
 

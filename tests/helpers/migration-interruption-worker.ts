@@ -33,6 +33,15 @@ const hold: Hold = (inTransaction) => {
   process.exit(3);
 };
 
+/** Nothing before the columns the text is generated from are there. */
+function latestMigrationSql(db: DatabaseSync): string | undefined {
+  try {
+    return schemaMigrationSql(LATEST_SCHEMA_VERSION, db);
+  } catch {
+    return undefined;
+  }
+}
+
 function wrappedForMigration(db: DatabaseSync): DatabaseSync {
   return new Proxy(db, {
     get(target, property) {
@@ -41,7 +50,7 @@ function wrappedForMigration(db: DatabaseSync): DatabaseSync {
         return (sql: string) => {
           const result = target.exec(sql);
           // The migration's text is generated from the tables and is the same after it ran.
-          if (target.isTransaction && sql === schemaMigrationSql(LATEST_SCHEMA_VERSION, target)) hold(true);
+          if (target.isTransaction && sql === latestMigrationSql(target)) hold(true);
           return result;
         };
       }

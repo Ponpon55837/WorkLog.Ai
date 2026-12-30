@@ -71,6 +71,7 @@ import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
+  VERSIONED_TABLES,
   boundedText,
   readInstant,
   readStoredJsonTimes,
@@ -86,6 +87,9 @@ import {
   AGENT_REVIEW_ITEM_KINDS,
   isTimeZone,
   isCarriedProjectDataTable,
+  isVersionedTable,
+  parseVersionVector,
+  VERSION_COLUMN,
   listedIds,
   type ProjectDataCarriedTable,
   type ProjectDataFileScope,
@@ -2673,11 +2677,15 @@ function omittedColumns(table: ProjectDataCarriedTable): Record<string, null> {
   return Object.fromEntries(projectDataExportTableColumns[table].map((column) => [column, null]));
 }
 
+/** A file from before rows counted their changes (`version-vector.ts`) says nothing about their order. */
+const NOT_COUNTED = { [VERSION_COLUMN]: "{}" } as const;
+
 /** Columns added after the portable format shipped, with the value to assume when an older export omits them. */
 export const projectDataColumnDefaults: Partial<
   Record<ProjectDataTable, Readonly<Record<string, string | number | null>>>
 > = {
   sessions: {
+    ...NOT_COUNTED,
     changed_files_confirmed: 0,
     redaction_count: 0,
     agent_client: null,
@@ -2685,16 +2693,22 @@ export const projectDataColumnDefaults: Partial<
     content_updated_at: null,
   },
   // A file from before items recorded leaving their list says nothing about it.
-  outstanding_items: { retired_at: null },
+  outstanding_items: { ...NOT_COUNTED, retired_at: null },
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
-  session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
-  session_links: { removed_at: null, changed_at: null },
+  session_decisions: {
+    ...NOT_COUNTED,
+    reviewed_by: null,
+    review_reason: null,
+    review_request_id: null,
+    retired_at: null,
+  },
+  session_links: { ...NOT_COUNTED, removed_at: null, changed_at: null },
   knowledge_feedback: { reversed_at: null, seen_json: null },
   // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
   knowledge_audit: { sequence: 0 },
   projects: { repository_url: null },
-  evidence: { state_changed_at: null },
-  session_diagrams: { format_version: 1, state_changed_at: null },
+  evidence: { ...NOT_COUNTED, state_changed_at: null },
+  session_diagrams: { ...NOT_COUNTED, format_version: 1, state_changed_at: null },
   outstanding_item_events: { cleanup_request_id: null, cleanup_proposal_id: null },
   outstanding_cleanup_proposals: { kind: "resolution" },
   // Required and numeric columns still fail the row check when null, so only absent rows pass.
@@ -2705,12 +2719,19 @@ export const projectDataColumnDefaults: Partial<
   knowledge_page_update_requests: omittedColumns("knowledge_page_update_requests"),
   knowledge_page_versions: { read_from_completed_at: null, read_from_session_id: null },
   knowledge_pages: {
+    ...NOT_COUNTED,
     checked_through_session_id: null,
     covered_through_completed_at: null,
     covered_through_session_id: null,
   },
-  knowledge_candidates: { overlaps_json: null, reviewed_by: null, review_reason: null, review_request_id: null },
-  knowledge: { convention_confirmed_at: null, convention_withdrawal_json: null },
+  knowledge_candidates: {
+    ...NOT_COUNTED,
+    overlaps_json: null,
+    reviewed_by: null,
+    review_reason: null,
+    review_request_id: null,
+  },
+  knowledge: { ...NOT_COUNTED, convention_confirmed_at: null, convention_withdrawal_json: null },
 };
 
 export function projectDataColumnValue(
@@ -2741,6 +2762,17 @@ function validStoredOverlaps(value: string | number | null | undefined): boolean
     return false;
   }
 }
+
+const validVersionVector = (value: string | number | null | undefined): boolean =>
+  value === undefined || parseVersionVector(value) !== undefined;
+
+/** Columns whose text must hold more than JSON. */
+const STORED_VALUE_CHECKS: Partial<
+  Record<ProjectDataTable, ReadonlyArray<{ column: string; valid: typeof validStoredSeen; message: string }>>
+> = {
+  knowledge_feedback: [{ column: "seen_json", valid: validStoredSeen, message: "必須是 Session ID 的 JSON 陣列。" }],
+  knowledge_candidates: [{ column: "overlaps_json", valid: validStoredOverlaps, message: "不是有效的重複提示。" }],
+};
 
 export interface ProjectDataBundleIssue {
   path: (string | number)[];
@@ -2861,6 +2893,12 @@ export function createProjectDataRowChecker(
     retired.length === 0
       ? projectDataExportTableColumns[table]
       : [...projectDataExportTableColumns[table], ...retired.filter((column) => Object.hasOwn(row, column))];
+  const valueChecks = [
+    ...(STORED_VALUE_CHECKS[table] ?? []),
+    ...(isVersionedTable(table)
+      ? [{ column: VERSION_COLUMN, valid: validVersionVector, message: "不是有效的版本。" }]
+      : []),
+  ];
   const ids = new Set<string>();
   return (row, index, addIssue) => {
     // Before any JSON.parse below: a hostile deeply nested value must be rejected by a linear scan, not parsed.
@@ -2884,16 +2922,10 @@ export function createProjectDataRowChecker(
         message: "Invalid diagram version or architecture source.",
       });
     }
-    if (table === "knowledge_feedback" && !validStoredSeen(row.seen_json))
-      addIssue({
-        path: ["tables", table, index, "seen_json"],
-        message: `tables.${table}[${index}].seen_json 必須是 Session ID 的 JSON 陣列。`,
-      });
-    if (table === "knowledge_candidates" && !validStoredOverlaps(row.overlaps_json))
-      addIssue({
-        path: ["tables", table, index, "overlaps_json"],
-        message: `tables.${table}[${index}].overlaps_json 不是有效的重複提示。`,
-      });
+    for (const { column, valid, message } of valueChecks) {
+      if (valid(row[column])) continue;
+      addIssue({ path: ["tables", table, index, column], message: `tables.${table}[${index}].${column} ${message}` });
+    }
     const keys = Object.keys(row);
     const missingRequired = projectDataExportTableColumns[table].some(
       (column) => !Object.hasOwn(row, column) && !(column in defaults),
@@ -3041,6 +3073,47 @@ export const projectPathRemapSchema = z
     "The source and destination path prefixes must be absolute paths.",
   );
 
+const importedTableSchema = z.enum(VERSIONED_TABLES);
+
+/** Two answers for one row would leave the order they were sent in to decide. */
+function refineOneAnswerEach<Entry>(field: "rules" | "picks", keyOf: (entry: Entry) => string[]) {
+  return (entries: readonly Entry[], context: z.RefinementCtx) => {
+    const seen = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const key = JSON.stringify(keyOf(entry));
+      if (seen.has(key))
+        context.addIssue({ code: "custom", path: [index], message: `Each entry of ${field} can be given only once.` });
+      seen.add(key);
+    }
+  };
+}
+
+const importChoicesSchema = z
+  .object({
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    rules: z
+      .array(
+        z
+          .object({
+            projectId: z.string().min(1).max(200),
+            table: importedTableSchema,
+            take: z.enum(["newer", "undecided", "local", "file"]),
+          })
+          .strict(),
+      )
+      .max(MAX_PROJECT_DATA_ROWS)
+      .superRefine(refineOneAnswerEach("rules", ({ projectId, table }) => [projectId, table])),
+    picks: z
+      .array(
+        z
+          .object({ table: importedTableSchema, id: z.string().min(1).max(200), side: z.enum(["local", "file"]) })
+          .strict(),
+      )
+      .max(MAX_PROJECT_DATA_ROWS)
+      .superRefine(refineOneAnswerEach("picks", ({ table, id }) => [table, id])),
+  })
+  .strict();
+
 const projectDataImportOptionsShape = {
   projectId: z.string().trim().min(1).max(200).optional(),
   remap: z.array(projectPathRemapSchema).max(20).optional(),
@@ -3050,6 +3123,7 @@ const projectDataImportOptionsShape = {
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
+  choices: importChoicesSchema.optional(),
 };
 
 function refineUniqueRemapSources(input: { remap?: Array<{ from: string }> }, context: z.RefinementCtx): void {
@@ -3071,6 +3145,19 @@ export const projectDataImportOptionsSchema = z
   .object(projectDataImportOptionsShape)
   .strict()
   .superRefine(refineUniqueRemapSources);
+
+/** A page of the rows of a staged preview; the options are the ones it was made with, and its digest. */
+export const importDifferencesQuerySchema = z
+  .object({
+    options: projectDataImportOptionsSchema,
+    projectId: z.string().min(1).max(200).optional(),
+    table: importedTableSchema.optional(),
+    cursor: z
+      .string()
+      .regex(/^\d{1,9}$/)
+      .optional(),
+  })
+  .strict();
 
 export const projectDataImportInputSchema = z
   .object({ bundle: projectDataExportSchema, ...projectDataImportOptionsShape })

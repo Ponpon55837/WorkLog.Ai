@@ -288,7 +288,7 @@ describe("what a hotspot read costs", () => {
         run(
           db,
           `UPDATE copy SET id = ?, idempotency_key = ?, project_id = ?, completed_at = ?, changed_files_json = ?,
-             walk_seq = NULL, change_seq = 0, content_seq = 0`,
+             walk_seq = NULL, change_seq = 0, content_seq = 0, vv = '{}'`,
           `s${i}`,
           `s${i}`,
           projects[i % 2]!.id,

@@ -10,11 +10,12 @@ import { SessionContentTimeError } from "../../packages/storage/src/session-cont
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /*
  * A Session has a content time <=> this schema or a later one wrote its content (#659): 1.7.x did not move the column for
- * every edit, so the upgrade clears it and a file older than the upgrade is read without it. A copy with the time is
- * newer than one without; otherwise max(created_at, content_updated_at ?? updated_at, voided_at) orders them.
+ * every edit, so the upgrade clears it and a file older than the upgrade is read without it. It tells a person which of
+ * two copies is dated later; the counts of changes decide which one follows the other.
  */
 
 const HOUR = 3_600_000;
@@ -135,32 +136,31 @@ const cases = (Object.keys(corrections) as Array<keyof typeof corrections>).flat
 );
 
 describe("a content time written before the upgrade", () => {
-  it.each(cases)(
-    "never lets an earlier edit beat a later correction: %s (other computer edited: %s)",
-    (name, edited) => {
-      const fixture = computers();
-      const { id, other, open } = fixture;
-      let { a, b } = fixture;
-      if (edited) {
-        clock(1);
-        b.updateSessionTitle({ sessionId: id, title: "Edited at h1 on the other computer" });
-      }
-      corrections[name](a, id, other);
-      times(a, id, String(row(a, id).updated_at), at(0));
-      clock(5);
-      a = upgrade(a, () => open("a"));
-      b = upgrade(b, () => open("b"));
-      const expected = said(a, id);
-      const fromA = exportOf(a);
-      const fromB = exportOf(b);
+  it.each(cases)("never lets either copy be taken unasked: %s (other computer edited: %s)", (name, edited) => {
+    const fixture = computers();
+    const { id, other, open } = fixture;
+    let { a, b } = fixture;
+    if (edited) {
+      clock(1);
+      b.updateSessionTitle({ sessionId: id, title: "Edited at h1 on the other computer" });
+    }
+    corrections[name](a, id, other);
+    times(a, id, String(row(a, id).updated_at), at(0));
+    clock(5);
+    a = upgrade(a, () => open("a"));
+    b = upgrade(b, () => open("b"));
+    const kept = [said(a, id), said(b, id)];
+    const [fromA, fromB] = [exportOf(a), exportOf(b)];
 
-      a.importProjectData({ bundle: fromB, strategy: "newer-wins" });
-      b.importProjectData({ bundle: fromA, strategy: "newer-wins" });
+    const results = [
+      importChoosing(a, { bundle: fromB, strategy: "newer-wins" }),
+      importChoosing(b, { bundle: fromA, strategy: "newer-wins" }),
+    ];
 
-      expect(said(a, id)).toEqual(expected);
-      expect(said(b, id)).toEqual(expected);
-    },
-  );
+    const expected = ["local", "file"].map((newer) => [{ table: "sessions", id, origin: "order_unknown", newer }]);
+    expect(results.map(({ asked }) => asked)).toMatchObject(expected);
+    expect([said(a, id), said(b, id)]).toEqual(kept);
+  });
 
   it.each(imports)("is not read from a file older than the upgrade: %s", (_, read) => {
     const fixture = computers();
@@ -173,9 +173,11 @@ describe("a content time written before the upgrade", () => {
     times(a, id, at(3), at(0));
     const file = { ...exportOf(a), schemaVersion: 77 };
 
-    b.importProjectData(read(file, directory));
+    const { asked } = importChoosing(b, read(file, directory));
 
-    expect(row(b, id)).toMatchObject({ changed_files_json: '["src/a.ts"]', content_updated_at: null });
+    // Its own column says h0, before the edit here; without it the last touch, h3, is what dates the copy.
+    expect(asked).toMatchObject([{ table: "sessions", id, newer: "file" }]);
+    expect(row(b, id)).toMatchObject({ title: "Edited at h1", content_updated_at: null });
   });
 
   it("is kept from a file of this version", () => {

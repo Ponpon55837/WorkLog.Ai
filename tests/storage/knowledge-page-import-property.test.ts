@@ -13,6 +13,7 @@ import {
   sessionFiles,
 } from "../../packages/storage/src/knowledge-page-progress.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const SLUG = "architecture";
 const FILES = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"];
@@ -259,7 +260,7 @@ function run(seed: number, machineCount: number, steps: number) {
     (machine.db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
   const take = (machine: Machine, file: Carried, strategy: "merge" | "newer-wins") => {
     tick();
-    machine.store.importProjectData({ bundle: file.bundle, strategy });
+    importChoosing(machine.store, { bundle: file.bundle, strategy });
     for (const id of file.known) machine.known.add(id);
     for (const id of file.requests.asked) machine.requests.asked.add(id);
     for (const id of file.requests.answered) machine.requests.answered.add(id);
@@ -268,7 +269,7 @@ function run(seed: number, machineCount: number, steps: number) {
     take(machine, file, strategy);
     const before = [rows(machine), revision(machine)];
     tick();
-    machine.store.importProjectData({ bundle: file.bundle, strategy });
+    importChoosing(machine.store, { bundle: file.bundle, strategy });
     expect([rows(machine), revision(machine)], `${label}: the second import writes`).toEqual(before);
   };
   const first = open();

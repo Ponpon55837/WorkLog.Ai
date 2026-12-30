@@ -117,7 +117,7 @@ const sum = (counts) => Object.values(counts).reduce((total, count) => total + c
 function printed(said) {
   const read = (pattern) => (pattern.exec(said) ?? []).slice(1).map(Number);
   const [additions, skipped, conflicts] = read(/新增 (\d+) 筆、略過 (\d+) 筆、衝突 (\d+) 筆/);
-  const [updates, keptLocal] = read(/更新 (\d+) 筆、保留本機較新 (\d+) 筆/);
+  const [updates, keptLocal] = read(/更新 (\d+) 筆、保留本機(?:較新)? (\d+) 筆/);
   const done = read(/匯入完成：新增 (\d+) 筆，更新 (\d+) 筆，保留本機 (\d+) 筆，略過 (\d+) 筆，衝突 (\d+) 筆/);
   return { preview: [additions, updates, keptLocal, skipped, conflicts], done };
 }

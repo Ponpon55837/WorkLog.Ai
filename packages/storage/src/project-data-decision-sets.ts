@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import type { ImportSide, ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
 import {
   applyMembership,
   listItems,
@@ -9,7 +9,7 @@ import {
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
-import { NON_BLOCKING } from "./project-data-item-sets.js";
+import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
@@ -31,8 +31,7 @@ export interface DecisionSetPlan {
   released: Set<string>;
   /** Rows of the file that must not be written: neither listed nor reviewed. */
   keepIds: Set<string>;
-  /** Imported rows with a local copy: a content difference with no newer review follows the Session. */
-  followKeepIds: Set<string>;
+  /** Rows both sides hold of a Session that is the file's: where the list gives them no place, the file's stands. */
   followUpdateIds: Set<string>;
   removeIds: string[];
   /** Local rows that leave their Session's list and stay: reviewed, or more than a local list that stays has places for. */
@@ -60,7 +59,9 @@ interface LocalDecision extends PlacedRow {
 export interface PlannedSession {
   row: ProjectDataRow;
   disposition: string;
-  category?: string;
+  category?: ProjectDataImportConflictCategory;
+  /** The copy a person took, of a Session both sides have with another content. */
+  taken?: ImportSide;
 }
 
 export function emptyDecisionSets(): DecisionSetPlan {
@@ -69,7 +70,6 @@ export function emptyDecisionSets(): DecisionSetPlan {
     local: [],
     released: new Set(),
     keepIds: new Set(),
-    followKeepIds: new Set(),
     followUpdateIds: new Set(),
     removeIds: [],
     retiredIds: [],
@@ -206,12 +206,13 @@ function placedSessions(
   fileRows: ReadonlyMap<string, readonly ProjectDataRow[]>,
 ): Map<string, PlacedSession> {
   const placed = new Map<string, PlacedSession>();
-  for (const { row, disposition, category } of sessions) {
+  for (const session of sessions) {
+    const { row, disposition } = session;
     const id = String(row.id);
     const fileWins = disposition === "update";
-    // A conflicting Session stays local but no version of it lost: the file's rows off its list are not taken in.
+    // A conflicting or undecided Session stays local but no version of it lost: the file's rows off its list are not taken in.
     const decided = fileWins || disposition === "skip" || disposition === "keep";
-    if ((decided || NON_BLOCKING.has(category ?? "")) && (fileWins || fileRows.has(id))) {
+    if ((decided || staysReadable(session)) && (fileWins || fileRows.has(id))) {
       placed.set(id, { row, fileWins, decided });
     }
   }
@@ -284,7 +285,7 @@ export function planDecisionSets(
     const readLocal = readAsStored(local, (entry) => entry.retiredAt === null);
     const localById = new Map(readLocal.map((decision) => [decision.id, decision]));
     for (const { id } of file) {
-      if (localById.has(id)) (fileWins ? plan.followUpdateIds : plan.followKeepIds).add(id);
+      if (fileWins && localById.has(id)) plan.followUpdateIds.add(id);
     }
     if (!fileWins && file.every((entry) => standsAlike(entry, localById.get(entry.id)))) continue;
     const winner = fileWins ? fromFile : here;

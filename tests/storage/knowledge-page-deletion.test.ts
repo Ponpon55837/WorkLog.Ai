@@ -232,15 +232,12 @@ describe("importing an export made before the page was deleted", () => {
         knowledge_pages: 0,
         knowledge_page_versions: 0,
       });
-      expect(preview.conflicts).toMatchObject({
+      expect(preview.deletedAlone).toEqual({
         knowledge_pages: 1,
         knowledge_page_versions: 2,
+        knowledge_page_update_requests: 2,
       });
-      expect(preview.conflictGroups).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ table: "knowledge_pages", category: "deleted", count: 1, sampleIds: [pageId] }),
-        ]),
-      );
+      expect(preview.conflictGroups).toEqual([]);
     }
 
     const imported = store.importProjectData({ bundle });
@@ -269,7 +266,7 @@ describe("importing an export made before the page was deleted", () => {
     });
 
     expect(preview.additions).toMatchObject({ knowledge_pages: 1 });
-    expect(preview.conflictGroups.filter((group) => group.category === "deleted")).toEqual([]);
+    expect(preview.deletedAlone).toEqual({});
     store.importProjectData({ bundle: other.exportProjectData({ projectIds: [project.id] }) });
     expect(slugs(store, projectRoot)).toEqual([CUSTOM_PAGE.slug]);
   });

@@ -38,6 +38,7 @@ const EXPECTED_ROUTES = [
   "POST /api/import/preview",
   "POST /api/import/staged",
   "POST /api/import/staged/:stagingId",
+  "POST /api/import/staged/:stagingId/differences",
   "POST /api/import/staged/:stagingId/preview",
   "POST /api/imports/handoffs",
   "GET /api/imports/handoffs/preview",

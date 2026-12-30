@@ -246,7 +246,9 @@ describe("Session diagrams", () => {
     send([sketch("First"), sketch("Second changed")]);
     const [kept, changed] = rows();
     expect(kept).toEqual(first);
-    expect(changed).toMatchObject({ id: second!.id, title: "Second changed", voided_at: null, void_reason: null });
+    expect(changed).toMatchObject({ title: "Second changed", voided_at: null, void_reason: null });
+    // Another drawing at the same place, which stays where it was in the list.
+    expect([changed!.id === second!.id, changed!.created_at]).toEqual([false, second!.created_at]);
     expect(String(changed!.state_changed_at) > String(second!.state_changed_at)).toBe(true);
 
     send();

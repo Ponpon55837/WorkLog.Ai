@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const SLUG = "architecture";
 const HOUR = 3_600_000;
@@ -149,7 +150,7 @@ function importFrom(made: World, change: (rows: Array<Record<string, unknown>>) 
   const bundle = structuredClone(made.store.exportProjectData({ projectIds: [made.projectId] })) as ProjectDataExport;
   change(bundle.tables.sessions as Array<Record<string, unknown>>);
   vi.advanceTimersByTime(1);
-  made.store.importProjectData({ bundle, strategy: "newer-wins" });
+  importChoosing(made.store, { bundle, strategy: "newer-wins" });
 }
 
 const OLD = 3;

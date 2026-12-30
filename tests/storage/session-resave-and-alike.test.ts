@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataExport, WorkSummaryDecisionOrigin } from "../../packages/core/src/index.js";
+import {
+  joinVersions,
+  standingOf,
+  type ProjectDataExport,
+  type WorkSummaryDecisionOrigin,
+} from "../../packages/core/src/index.js";
 import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -11,8 +16,8 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
 
 /*
- * C is the compared columns of a Session and its decision rows. A write of its own dates the content when C changed and
- * leaves it when C did not; an import of equal content takes a later version whose content time is known (#659).
+ * C is the compared columns of a Session and its decision rows. A write of its own dates and counts the content when C
+ * changed and leaves both when C did not; an import of equal content joins the counts and the later content time (#659).
  */
 
 const HOUR = 3_600_000;
@@ -196,6 +201,8 @@ describe("a change of a decision's source alone", () => {
     a = upgrade(a, () => open("a"));
     b = upgrade(b, () => open("b"));
     expect(row(a, id).content_updated_at).toBeNull();
+    // The two copies are known to be alike only once a file said so.
+    sync(a, b, path);
     clock(6);
     decide(b, id, "user_requested");
 
@@ -210,7 +217,7 @@ describe("a change of a decision's source alone", () => {
  * the latest of the row's times, the completion time among them. A row last touched by an edit stayed NULL.
  */
 describe("a content time the old backfill took from a completion time after the last write", () => {
-  it.each(IMPORT_PATHS)("is not the version after the upgrade (%s)", (path) => {
+  it.each(IMPORT_PATHS)("is not the version after the upgrade, which says which copy is later (%s)", (path) => {
     const fixture = computers();
     const { id, other, open } = fixture;
     let { a, b } = fixture;
@@ -226,9 +233,10 @@ describe("a content time the old backfill took from a completion time after the 
     b = upgrade(b, () => open("b"));
     for (const store of [a, b]) expect(version(store, id)).toBe(String(row(store, id).updated_at));
 
-    sync(a, b, path);
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
 
-    expect([row(a, id).title, row(b, id).title]).toEqual(["Edited on B", "Edited on B"]);
+    expect(asked).toMatchObject([{ table: "sessions", id, origin: "order_unknown", newer: "file" }]);
+    expect(row(a, id).title).toBe("Title one");
   });
 });
 
@@ -293,7 +301,7 @@ describe("an import of equal content that stands later", () => {
     expect(row(b, id).title).toBe("Title one");
   });
 
-  it.each(IMPORT_PATHS)("moves only the version under merge (%s)", (path) => {
+  it.each(IMPORT_PATHS)("joins only the counts under merge (%s)", (path) => {
     const { a, b, id, other } = putBack();
     clock(4);
     link(b, id, other);
@@ -302,13 +310,9 @@ describe("an import of equal content that stands later", () => {
 
     const result = importThrough(path, b, file, { strategy: "merge" });
 
-    expect(result.updates).toMatchObject({ sessions: 1 });
-    expect(result.conflicts).toMatchObject({ sessions: 0 });
-    // `content_seq` and `change_seq` are this computer's stamps of the write.
-    const { content_seq: _content, change_seq: _change, ...kept } = row(b, id);
-    expect(before).toMatchObject({ ...kept, content_updated_at: at(0) });
-    expect(kept.content_updated_at).toBe(at(3));
-    expect(importThrough(path, b, file, { strategy: "merge" }).updates).toMatchObject({ sessions: 0 });
+    expect(result).toMatchObject({ changed: true, updates: { sessions: 0 }, conflicts: { sessions: 0 } });
+    expect(row(b, id)).toEqual({ ...before, vv: joinVersions(String(before.vv), String(row(a, id).vv)) });
+    expect(importThrough(path, b, file, { strategy: "merge" }).changed).toBe(false);
   });
 
   it.each(IMPORT_PATHS)("is a conflict under merge where a decision's source differs (%s)", (path) => {
@@ -319,16 +323,145 @@ describe("an import of equal content that stands later", () => {
 
     const result = importThrough(path, b, exportOf(a), { strategy: "merge" });
 
-    expect(result.conflicts).toMatchObject({ sessions: 1 });
+    expect(result.conflicts).toMatchObject({ sessions: 1, session_decisions: 1 });
     expect(row(b, id)).toEqual(before);
     expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
   });
 
-  it.each(IMPORT_PATHS)("takes the version, so a slow clock's later edit survives (%s)", (path) => {
+  it.each(IMPORT_PATHS)(
+    "takes who made a decision before the Sessions are compared, and counts it once (%s)",
+    (path) => {
+      const { a, b, id } = computers();
+      clock(1);
+      decide(a, id, "user_requested");
+      title(b, id, "Other");
+      title(b, id, "Title one");
+      const file = exportOf(a);
+
+      expect(importThrough(path, b, file, { strategy: "newer-wins" }).conflictGroups).toEqual([]);
+
+      expect(decisions(b, id)).toMatchObject([{ origin: "user_requested" }]);
+      expect(standingOf(String(row(b, id).vv), String(row(a, id).vv))).toBe("newer");
+      expect(importThrough(path, b, file, { strategy: "newer-wins" })).toMatchObject({
+        changed: false,
+        conflictGroups: [],
+      });
+    },
+  );
+
+  it.each(IMPORT_PATHS)("joins the counts where a person is asked about a review alone (%s)", (path) => {
+    const { a, b, id } = computers();
+    const list = (store: WorkIntelligenceStore, origin: WorkSummaryDecisionOrigin) =>
+      store.updateSessionWorkSummary({
+        sessionId: id,
+        idempotencyKey: key(),
+        mode: "patch",
+        workSummary: {
+          decisions: [
+            { text: "Plant in rows", origin: "agent_autonomous" },
+            { text: "Water at dawn", origin },
+          ],
+        },
+      });
+    const review = (store: WorkIntelligenceStore, status: string) =>
+      database(store)
+        .prepare(
+          "UPDATE session_decisions SET review_status = ?, reviewed_at = ?, reviewed_by = 'user' WHERE session_id = ? AND position = 0",
+        )
+        .run(status, at(2), id);
+    clock(1);
+    list(a, "agent_autonomous");
+    sync(a, b, path);
+    clock(2);
+    review(a, "rejected");
+    review(b, "confirmed");
+    list(b, "user_requested");
+
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+
+    expect(asked).toMatchObject([{ table: "session_decisions", origin: "both_changed" }]);
+    expect(decisions(a, id).map(({ origin }) => origin)).toEqual(["agent_autonomous", "user_requested"]);
+    expect(row(a, id).vv).toBe(row(b, id).vv);
+  });
+
+  it.each(IMPORT_PATHS)("takes the counts of a Session that comes with who made its decision (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    decide(b, id, "user_requested");
+    title(b, id, "Edited on B");
+
+    importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+
+    expect(row(a, id)).toMatchObject({ title: "Edited on B", vv: row(b, id).vv });
+  });
+
+  it.each(IMPORT_PATHS)("counts once where its decision comes and the Session stays as it is here (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    title(a, id, "Edited on A");
+    title(b, id, "Edited on B");
+    decide(b, id, "user_requested");
+    const before = String(row(a, id).vv);
+
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+
+    expect(asked).toMatchObject([{ table: "sessions", origin: "both_changed" }]);
+    expect(decisions(a, id)).toMatchObject([{ origin: "user_requested" }]);
+    const counted = String(row(a, id).vv);
+    expect(standingOf(counted, before)).toBe("newer");
+    for (let time = 0; time < 2; time += 1) sync(a, b, path);
+    expect(row(a, id).vv).toBe(counted);
+  });
+
+  it.each(IMPORT_PATHS)("counts nothing for a decision row the summary does not list (%s)", (path) => {
+    const { a, b, id } = computers();
+    const extra = (store: WorkIntelligenceStore, name: string) =>
+      database(store)
+        .prepare(
+          `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+           SELECT ?, session_id, project_id, 1, ?, 'user_requested', 'pending' FROM session_decisions WHERE session_id = ?`,
+        )
+        .run(name, `Left on ${name}`, id);
+    extra(a, "a");
+    extra(b, "b");
+    const before = [row(a, id).vv, row(b, id).vv];
+
+    for (let time = 0; time < 2; time += 1) sync(a, b, path);
+
+    expect([row(a, id).vv, row(b, id).vv]).toEqual(before);
+    for (const [store, name] of [
+      [a, "a"],
+      [b, "b"],
+    ] as const)
+      expect(decisions(store, id).map(({ text }) => text)).toContain(`Left on ${name}`);
+  });
+
+  it.each(IMPORT_PATHS)("counts nothing while a person is asked who made a decision (%s)", (path) => {
+    const { a, b, id } = computers();
+    clock(1);
+    decide(a, id, "user_requested");
+    title(a, id, "Edited on A");
+    // Reviewed on B, which counts on the decision alone.
+    database(b)
+      .prepare("UPDATE session_decisions SET review_status = 'confirmed', reviewed_at = ? WHERE session_id = ?")
+      .run(at(1), id);
+
+    const { asked } = importThrough(path, b, exportOf(a), { strategy: "newer-wins" });
+
+    expect(asked).toMatchObject([{ table: "session_decisions", origin: "both_changed" }]);
+    expect(decisions(b, id)).toMatchObject([{ origin: "agent_autonomous" }]);
+    // The title came, with the counts it was sent with.
+    expect(row(b, id)).toMatchObject({ title: "Edited on A", vv: row(a, id).vv });
+    expect(importThrough(path, a, exportOf(b), { strategy: "newer-wins" }).asked).toMatchObject([
+      { table: "session_decisions", origin: "both_changed" },
+    ]);
+    expect(row(a, id).vv).toBe(row(b, id).vv);
+  });
+
+  it.each(IMPORT_PATHS)("joins the counts, so a slow clock's later edit survives (%s)", (path) => {
     const { a, b, id } = linkedBeforeUpgrade();
-    // Two copies without a content time are ordered by the last touch; an edit of its own is known to be newer.
     importThrough(path, b, exportOf(a), { strategy: "newer-wins" });
-    expect(row(b, id)).toMatchObject({ content_updated_at: null, updated_at: row(a, id).updated_at });
+    expect(row(b, id).content_updated_at).toBeNull();
     // B's clock is three hours behind.
     clock(3);
     title(b, id, "Edited after the sync");
@@ -350,9 +483,9 @@ describe("an import of equal content that stands later", () => {
 
     const first = importThrough(path, b, file, { strategy: "newer-wins" });
 
-    // One was edited and put back, the other only touched by the link before the upgrade.
-    expect(preview.updates).toMatchObject({ sessions: 2 });
-    expect(first.updates).toMatchObject({ sessions: 2 });
+    // One was edited and put back; the other, only touched by the link before the upgrade, moves its counts alone.
+    expect(preview.updates).toMatchObject({ sessions: 1 });
+    expect(first.updates).toMatchObject({ sessions: 1 });
     expect(row(b, id).content_updated_at).toBe(row(a, id).content_updated_at);
     expect(namedSections(b, projectRoot)).toEqual([]);
     const revision = database(b).prepare("SELECT data_revision FROM change_revisions").get();
@@ -387,10 +520,11 @@ describe("an import of equal content that stands later", () => {
     title(a, id, "Other");
     title(a, id, "Title one");
 
+    const before = row(b, id);
     const result = b.importProjectData({ bundle: exportOf(a), strategy: "merge" });
 
     expect(result.conflicts).toMatchObject({ sessions: 0 });
-    expect(version(b, id)).toBe(version(a, id));
+    expect(row(b, id)).toEqual({ ...before, vv: joinVersions(String(before.vv), String(row(a, id).vv)) });
   });
 });
 

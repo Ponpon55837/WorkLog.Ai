@@ -16,6 +16,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js"
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { fixture } from "../helpers/repro-fixture.js";
 import { MCP_BUDGET } from "../helpers/review-budget.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const TOTAL = Number(process.env.HISTORIES ?? 96);
 const SEED = Number(process.env.SEED ?? 1);
@@ -119,7 +120,9 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
           )
           .all(c.projectId) as Row[]);
   const statusOf = (row: Row) => String(row.status ?? row.review_status);
-  const plain = (row: Row) => JSON.stringify({ ...row, change_seq: 0, walk_seq: 0, content_seq: 0 });
+  /** What a record says itself: a status only shown over it follows the version that replaces it. */
+  const said = (row: Row, column: string) => (column === "status" && row.status_overridden ? "active" : row[column]);
+  const plain = (row: Row) => JSON.stringify({ ...row, change_seq: 0, walk_seq: 0, content_seq: 0, vv: "" });
   const all = (c: Computer) => (["knowledge", "decision", "candidate"] as const).flatMap((kind) => rows(c, kind));
   const snapshot = (c: Computer) => new Map(all(c).map((row) => [String(row.id), row]));
   const overturned = (c: Computer) =>
@@ -156,7 +159,9 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         // The other computer's row, or this one's, which the import may have archived behind an imported replacement.
         const theirs = from.truth.get(id);
         if (theirs && version(theirs.row) === version(now)) by = theirs.by;
-        else if (held?.status !== status || (theirs && theirs.status !== status)) by = `import ${step}`;
+        // A row kept here, to which the import added only the other's confirmation, stays its writer's.
+        else if (held?.status !== status || (theirs && theirs.status !== status && version(held.row) !== version(now)))
+          by = `import ${step}`;
       } else if (held ? held.status !== status : false)
         by = outcome.named === id && outcome.by ? outcome.by : `step ${step}`;
       c.truth.set(id, { row: now, changed: step, status, by });
@@ -266,7 +271,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
   observe(a, { actor: "person" });
 
   const move = (from: Computer, to: ReturnType<typeof fixture>, strategy: "newer-wins" | "merge") => {
-    const result = to.store.importProjectData({
+    const result = importChoosing(to.store, {
       bundle: from.store.exportProjectData({ projectIds: [from.projectId] }),
       strategy,
     } as never) as { outcome: string };
@@ -651,7 +656,9 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
               )
               .all(id),
           });
-        if (!own && is !== was2) fail("F3 took back a state it did not make", { note });
+        // An active item that was only hidden behind the version the verdict made shows again once that one is gone.
+        const hidden = before.get(id)!.status_overridden === 1 && !hasActiveSuccessor(after, id);
+        if (!own && is !== (hidden ? "active" : was2)) fail("F3 took back a state it did not make", { note });
         if (own && is === "active") count("overturn restored");
         else count("overturn left another state");
       }
@@ -746,7 +753,8 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       const after = snapshot(c);
       for (const [id, row] of before) {
         const now = after.get(id)!;
-        if (row.supersedes_id === undefined || !CONTENT.some((column) => row[column] !== now[column])) continue;
+        if (row.supersedes_id === undefined || !CONTENT.some((column) => said(row, column) !== said(now, column)))
+          continue;
         if (gone.has(id)) fail("F2 wrote over a person's reversal", { id });
         if (!standing.has(id)) continue;
         count("person-confirmed record judged");

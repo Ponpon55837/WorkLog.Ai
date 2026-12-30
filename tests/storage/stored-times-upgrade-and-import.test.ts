@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { RETIRED_TIME_COLUMN_LIST, TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
-import { PROJECT_DATA_LEGACY_COLUMNS, projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { columnsOf, exportOf17 } from "../helpers/export-of-17.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { copyOf17Database } from "../helpers/time-hash-fixture.js";
@@ -33,9 +33,6 @@ function open(path: string, backups: string): WorkIntelligenceStore {
   return store;
 }
 
-const columnsOf = (db: DatabaseSync, table: string) =>
-  (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).map((column) => column.name);
-
 /** Runs `task` with the triggers of `db` off (some 1.7 tables are append-only). */
 function withoutTriggers(db: DatabaseSync, task: () => void): void {
   const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").all() as Array<{
@@ -59,34 +56,6 @@ function spellings(text: string): string[] {
     offset(-7),
     at % 1000 === 0 ? text.replace(".000Z", "Z") : offset(14),
   ];
-}
-
-/** The rows a 1.7 export of `db` holds: each exported column the schema has, by ID; format 1. */
-function exportOf17(db: DatabaseSync): ProjectDataExport {
-  const tables = Object.fromEntries(
-    Object.entries(projectDataExportTableColumns).map(([table, exported]) => {
-      const present = columnsOf(db, table);
-      const legacy = PROJECT_DATA_LEGACY_COLUMNS[table as keyof typeof PROJECT_DATA_LEGACY_COLUMNS] ?? [];
-      const columns = [...exported, ...legacy].filter((column) => present.includes(column));
-      if (columns.length === 0) return [table, []];
-      const order = table === "outstanding_item_events" ? "created_at, id" : "id";
-      return [
-        table,
-        db
-          .prepare(`SELECT ${columns.join(", ")} FROM "${table}" ORDER BY ${order}`)
-          .all()
-          .map((row) => ({ ...row })),
-      ];
-    }),
-  );
-  return {
-    format: "work-intelligence-export",
-    formatVersion: 1,
-    schemaVersion: 46,
-    exportedAt: "2026-12-05T00:00:00.000Z",
-    scope: { type: "all" },
-    tables,
-  } as unknown as ProjectDataExport;
 }
 
 /** What the two databases may differ in by design: a new project starts paused; 1.7 exported no audit step number. */

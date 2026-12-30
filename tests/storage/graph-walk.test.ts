@@ -679,8 +679,14 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     // Migration 93 gives every existing Session no first key (NULL), the same kind of change.
     // Migration 81 clears every existing Session's content time (#659): earlier versions wrote it for a link too, so it
     // is no evidence of when the content changed. A contract change of the same kind; every other column still compares.
+    // Migrations 95 and 96 give every existing Knowledge item no hidden status (0) and every existing row one change
+    // of this computer, the same kind of change.
+    const vv = expect.stringMatching(/^\{"~[\w-]{11}":1\}$/);
+    before.knowledge = before.knowledge!.map((row) => ({ ...row, status_overridden: 0, vv }));
+    before.evidence = before.evidence!.map((row) => ({ ...row, vv }));
     before.sessions = before.sessions!.map((row) => ({
       ...row,
+      vv,
       change_seq: 0,
       checkout: null,
       request_fingerprint: null,

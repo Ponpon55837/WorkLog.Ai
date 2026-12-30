@@ -16,6 +16,7 @@ import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/sr
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { groupedStats, hashedPathSets, hashOf, pathSets, pathTables, pathTruth } from "./session-paths-truth.js";
 import { all, run } from "./projector-toy.js";
+import { importChoosing } from "./import-choices.js";
 
 const SCRATCH = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
 const scratch = (): string => mkdtempSync(join(SCRATCH, "session-paths-"));
@@ -296,7 +297,7 @@ class History {
       other.store.updateProject(id, { status: "tracked" });
       const made = [this.finalize(other.store, root), this.finalize(other.store, root)];
       const send = () =>
-        this.store.importProjectData({
+        importChoosing(this.store, {
           bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ projectIds: [id] }))),
           remap: [{ from: root, to: target.root }],
           strategy: "newer-wins",

@@ -19,6 +19,8 @@ import {
 } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { countByTime } from "../helpers/row-versions.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 interface Decision {
   id: string;
@@ -69,7 +71,8 @@ function run(store: WorkIntelligenceStore, sql: string, ...values: ProjectDataVa
 }
 
 function insert(store: WorkIntelligenceStore, table: ProjectDataTable, values: ProjectDataRow): void {
-  const columns = projectDataExportTableColumns[table];
+  // The database counts the changes of a row itself.
+  const columns = projectDataExportTableColumns[table].filter((column) => column !== "vv");
   run(
     store,
     `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -200,6 +203,7 @@ function newerMachines(local: Decision[], remote: Decision[]): Machines {
 }
 
 function fileOf(machines: Machines, from: "a" | "b", strategy: ProjectDataImportStrategy): ProjectDataImportInput {
+  countByTime(machines.a, machines.b);
   return {
     bundle: machines[from].exportProjectData({ projectIds: [machines.projectId] }),
     strategy,
@@ -307,6 +311,16 @@ describe("decision sets on import", () => {
     ).toEqual(["confirmed", "confirmed"]);
     expect(retiredIds(machines.b, machines.sessionId)).toEqual(["w0", "w1"]);
     expectConverged(machines, "b", "newer-wins");
+  });
+
+  it("counts nothing on a Session taken in with its list, whatever left the list here", () => {
+    const machines = newerMachines([d("w0", "W0", "pending"), d("w1", "W1")], [d("m0", "M0"), d("m1", "M1")]);
+    machines.a.importProjectData(fileOf(machines, "b", "newer-wins"));
+
+    expect(layout(machines.a, machines.sessionId).map(({ id }) => id)).toEqual(["m0", "m1"]);
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w1"]);
+    const [here, there] = [machines.a, machines.b].map((store) => read(store, "SELECT vv FROM sessions"));
+    expect(here).toEqual(there);
   });
 
   it("replaces under newer-wins when the Session row is updated, and leaves the decisions alone under merge", () => {
@@ -468,9 +482,8 @@ describe("decision sets on import", () => {
 
     importThrough(path, machines.a, fileOf(machines, "b", "newer-wins").bundle, { strategy: "newer-wins" });
 
-    expect(layout(machines.a, machines.sessionId)).toEqual([
-      { id: "l0", position: 0, text: expect.stringMatching(/^Use \[REDACTED:/) },
-    ]);
+    // The file says what is here, read under the rule, so the words stay as they are stored.
+    expect(layout(machines.a, machines.sessionId)).toEqual([{ id: "l0", position: 0, text: `Use ${TOKEN}` }]);
     expect(retiredIds(machines.a, machines.sessionId)).toEqual([]);
   });
 
@@ -482,7 +495,8 @@ describe("decision sets on import", () => {
       setDecisions(machines.a, machines, before, texts(before), OLD);
       setDecisions(machines.b, machines, before, texts(before), NEWER);
 
-      const result = importThrough(path, machines.a, fileOf(machines, "b", "merge").bundle, { strategy: "merge" });
+      const strategy = "newer-wins";
+      const result = importThrough(path, machines.a, fileOf(machines, "b", strategy).bundle, { strategy });
 
       expect(total(result.conflicts)).toBe(0);
       expect(read(machines.a, "SELECT content_updated_at FROM sessions")).toEqual([{ content_updated_at: NEWER }]);
@@ -675,7 +689,10 @@ describe("decision sets on import", () => {
     setDecisions(empty.b, empty, [], texts(rewritten), OLD);
     const emptyPreview = empty.a.previewProjectDataImport(fileOf(empty, "b", "merge"));
     expect(emptyPreview.replacedLocal).toEqual({});
-    expect(empty.a.importProjectData(fileOf(empty, "b", "merge")).changed).toBe(false);
+    // Only one side lists rows, so a person is asked about the Session, and nothing is written while nobody answers.
+    const joined = importChoosing(empty.a, fileOf(empty, "b", "merge"));
+    expect(total(joined.additions) + total(joined.updates)).toBe(0);
+    expect(importChoosing(empty.a, fileOf(empty, "b", "merge")).changed).toBe(false);
     expect(layout(empty.a, empty.sessionId)).toHaveLength(4);
   });
 
@@ -721,7 +738,7 @@ describe("decision sets on import", () => {
     run(machines.a, "UPDATE session_decisions SET position = 2 WHERE id = 'lq'");
     setDecisions(machines.b, machines, [d("ia", "A"), d("iq", "Q")], ["A", "Q"], OLD);
 
-    const result = machines.a.importProjectData(fileOf(machines, "b", "merge"));
+    const result = importChoosing(machines.a, fileOf(machines, "b", "merge"));
 
     expect(result.replacedLocal).toEqual({ session_decisions: 2 });
     expect(layout(machines.a, machines.sessionId)).toEqual([
@@ -811,7 +828,12 @@ describe("decision sets on import", () => {
       return exec.call(this, sql);
     });
 
-    const result = machines.a.importProjectData(input);
+    // The Session lists one row fewer now, which the first plan had not asked about.
+    expect(() => machines.a.importProjectData(input)).toThrow(
+      expect.objectContaining({ code: "import_choices_required" }),
+    );
+    expect(layout(machines.a, machines.sessionId).map(({ id }) => id)).toEqual(["w0", "x2", "x3"]);
+    const result = importChoosing(machines.a, input);
 
     expect(result.replacedLocal).toEqual({ session_decisions: 1 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
@@ -862,6 +884,7 @@ describe("decision sets on import", () => {
           const preview = machines.a.previewProjectDataImport(input);
           expect(total(preview.conflicts)).toBe(0);
           expect(preview.keptLocal.session_decisions).toBe(2);
+          // Who made a decision is part of what its Session says.
           expect(preview.keptLocal.sessions).toBe(1);
           machines.a.importProjectData(input);
         } finally {
@@ -926,7 +949,7 @@ describe("decision sets on import", () => {
         expect(origins(machines.a, machines.sessionId)).toEqual(["unspecified", "unspecified", "agent_autonomous"]);
       });
 
-      it(`keeps a local decision reviewed later even when the imported Session is newer (${path})`, () => {
+      it(`keeps a local decision reviewed later and lists it when the imported Session is newer (${path})`, () => {
         const machines = originMachines(false);
         run(
           machines.a,
@@ -936,10 +959,12 @@ describe("decision sets on import", () => {
         const { input, dispose } = inputs(machines, "newer-wins")[path]();
         try {
           const preview = machines.a.previewProjectDataImport(input);
-          expect(total(preview.conflicts)).toBe(0);
+          // The list was changed there and the review here.
+          expect(preview.conflictDetails).toEqual([]);
           expect(preview.updates.session_decisions).toBe(1);
-          expect(preview.keptLocal.session_decisions).toBe(1);
-          machines.a.importProjectData(input);
+          expect(importChoosing(machines.a, input).asked).toMatchObject([
+            { table: "session_decisions", id: "o1", origin: "both_changed", newer: "local" },
+          ]);
         } finally {
           dispose();
         }

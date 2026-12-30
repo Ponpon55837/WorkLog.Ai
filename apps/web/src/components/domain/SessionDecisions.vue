@@ -2,6 +2,7 @@
 import { PhCheck, PhCheckCircle, PhSealQuestion, PhXCircle } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
 import { useDecisionReview } from "../../composables/useDecisionReview";
+import { decisionOriginLabel } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
@@ -10,12 +11,6 @@ import { t } from "../../i18n";
 const props = defineProps<{ decisions: SessionDecisionRecord[]; projectRoot: string }>();
 
 const { isReviewing, review } = useDecisionReview();
-
-function originLabel(origin: string): string {
-  if (origin === "user_requested") return t("session.requestedByYou");
-  if (origin === "agent_autonomous") return t("session.agentSOwnChoice");
-  return t("session.sourceNotMarked");
-}
 
 function statusOf(item: SessionDecisionRecord) {
   const visuals = {
@@ -46,7 +41,7 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
       <div :class="['session-decisions__item', { 'is-next': index > 0 }]" data-testid="session-decision">
         <strong>{{ item.text }}</strong>
         <p class="session-decisions__by">
-          <span>{{ originLabel(item.origin) }}</span>
+          <span>{{ decisionOriginLabel(item.origin) }}</span>
           <span :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
             <component :is="statusOf(item).icon" :size="16" aria-hidden="true" />{{ statusOf(item).label }}
           </span>

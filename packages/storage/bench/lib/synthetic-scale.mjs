@@ -175,7 +175,7 @@ export function copier(database, table, template, overrides = {}) {
 
 /** A row without its stamps: the database assigns them to each copy and refuses them given. */
 function withoutStamps(row) {
-  const stamps = ["walk_seq", "change_seq", "content_seq"];
+  const stamps = ["walk_seq", "change_seq", "content_seq", "vv"];
   return Object.fromEntries(Object.entries(row).filter(([column]) => !stamps.includes(column)));
 }
 

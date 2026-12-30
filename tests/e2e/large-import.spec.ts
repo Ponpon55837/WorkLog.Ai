@@ -6,6 +6,7 @@ import process from "node:process";
 import { expect, test } from "@playwright/test";
 import type { ProjectDataExport } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
+import { countedUp } from "../helpers/row-versions.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
@@ -67,13 +68,13 @@ function writeLargeExport(directory: string, projectRoot: string): string {
   }
 }
 
-/** The first export with one Session changed under its ID and one Session added. */
+/** The first export with one Session changed after it, which “only add” leaves as it is here, and one Session added. */
 function writeConflictingExport(directory: string, sourcePath: string): string {
   const bundle = JSON.parse(readFileSync(sourcePath, "utf8")) as ProjectDataExport;
   const [first] = bundle.tables.sessions;
   if (!first) throw new Error("Expected an exported Session");
   bundle.tables.sessions = [
-    { ...first, summary: "Another summary under the same ID." },
+    { ...first, summary: "Another summary under the same ID.", vv: countedUp(first) },
     { ...first, id: "large-import-added", idempotency_key: "large-import-added", summary: "Added later." },
   ];
   const filePath = join(directory, "conflicting-export.json");
@@ -156,6 +157,10 @@ test.describe("large project import", () => {
       await expect(items.getByTestId("project-import-history-totals")).toHaveText(firstTotals);
 
       await backups.getByLabel(tt("projects.importFile")).setInputFiles(writeConflictingExport(directory, filePath));
+      await backups
+        .getByLabel(tt("projects.importStrategy"))
+        .selectOption({ label: tt("projects.importStrategyMerge") });
+      await expect(preview.getByTestId("project-import-conflicts")).toContainText("1");
       await preview.getByRole("button", { name: tt("projects.confirmAndImport") }).click();
       await confirmation.getByRole("button", { name: tt("projects.import"), exact: true }).click();
       await expect(items).toHaveCount(2);

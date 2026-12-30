@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { supersededKnowledge } from "../../packages/storage/src/knowledge-service.js";
+import { supersession } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
@@ -119,7 +119,7 @@ describe("migration 75", () => {
     ]);
   });
 
-  it("archives what supersededKnowledge names, over random graphs", () => {
+  it("archives what supersession names, over random graphs", () => {
     const w = world();
     let state = 7;
     const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
@@ -138,7 +138,7 @@ describe("migration 75", () => {
       }
       ids.push(...members);
     }
-    const expected = supersededKnowledge(w.db, ids);
+    const expected = supersession(w.db, ids).superseded;
     const wanted = activeIds(w.db).filter((id) => !expected.includes(id));
     expect(expected.length).toBeGreaterThan(20);
     holdBack(w);

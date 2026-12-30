@@ -19,6 +19,9 @@ export function uncheckedExport(db: DatabaseSync, projectIds?: string[]): Projec
   // A database of an earlier release has no first keys: its keys are the ones its records were made under.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'first_idempotency_key'").get())
     db.exec("ALTER TABLE sessions ADD COLUMN first_idempotency_key TEXT");
+  // Nor has it the flag of an archive that only a newer item gives.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('knowledge') WHERE name = 'status_overridden'").get())
+    db.exec("ALTER TABLE knowledge ADD COLUMN status_overridden INTEGER NOT NULL DEFAULT 0");
   const rows = withExportSessions(db, ids, () =>
     Object.fromEntries(
       PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, rowsOfProjects(table, ids))]]),

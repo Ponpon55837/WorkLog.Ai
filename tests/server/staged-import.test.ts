@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  ImportDifferencesPage,
   ProjectDataExport,
   ProjectDataImportPreview,
   ProjectDataImportResult,
@@ -22,6 +23,7 @@ import {
   StagedImports,
 } from "../../apps/server/src/staged-imports.js";
 import { everyProject } from "../helpers/every-project.js";
+import { countedUp } from "../helpers/row-versions.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -127,6 +129,7 @@ function sharedSessionExports(root: string): SharedSessionExports {
   const v2 = structuredClone(v1);
   const session = v2.tables.sessions[0]!;
   session.summary = "Second version of the summary.";
+  session.vv = countedUp(session);
   session.updated_at = new Date(Date.parse(String(session.updated_at)) + 3_600_000).toISOString();
   session.content_updated_at = session.updated_at;
   return { projectOnly, v1, v2 };
@@ -299,6 +302,49 @@ describe("StagedImports", () => {
     staged.clear();
   });
 
+  it("makes one preview at a time, and none for a client that left while it waited", async () => {
+    const staged = new StagedImports(tempRoot());
+    const reservation = staged.reserve();
+    reservation.commit();
+    const made: string[] = [];
+    const release = new Map<string, () => void>();
+    const left = new Set<string>();
+    const ask = (name: string) =>
+      staged.preview(
+        reservation.id,
+        {},
+        () => left.has(name),
+        async () => {
+          made.push(name);
+          await new Promise<void>((resolve) => release.set(name, resolve));
+          if (name === "first") throw new Error("Fictional failure.");
+          return name;
+        },
+      );
+    const answers = ["first", "second", "third", "last"].map(ask);
+    const settled = Promise.allSettled(answers);
+    for (const name of ["first", "second", "third"]) left.add(name);
+    await vi.waitFor(() => expect(made).toEqual(["last"]));
+    release.get("last")!();
+    expect((await settled).map((answer) => answer.status === "fulfilled" && answer.value)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "last",
+    ]);
+
+    // One that fails does not hold up the next.
+    left.clear();
+    const [failing, next] = [ask("first"), ask("second")];
+    await vi.waitFor(() => expect(made).toEqual(["last", "first"]));
+    release.get("first")!();
+    await expect(failing).rejects.toThrow("Fictional failure.");
+    await vi.waitFor(() => expect(made).toEqual(["last", "first", "second"]));
+    release.get("second")!();
+    expect(await next).toBe("second");
+    expect(staged.inUse).toBe(false);
+  });
+
   it("removes the directory of an idle preview when the staged files are cleared", () => {
     const root = tempRoot();
     const staged = new StagedImports(root);
@@ -430,6 +476,90 @@ describe("staged import over HTTP", () => {
     expect(store.listProjects()).toHaveLength(2);
     expect(stagedDirectories(transferRoot)).toEqual([]);
   });
+
+  it.each(["in this process", "in the background process"])(
+    "lists a Session both sides changed, refuses to import without a choice, and writes the side chosen (%s)",
+    async (where) => {
+      const root = tempRoot();
+      const transferRoot = join(root, "tmp");
+      const database = where === "in this process" ? undefined : join(root, "work-intelligence.sqlite");
+      const { baseUrl, store } = await startApi(transferRoot, database);
+      const { v1, v2 } = sharedSessionExports(root);
+      importDirect(store, v1);
+      store.updateProject(String(v1.tables.projects[0]!.id), { status: "tracked" });
+      const sessionId = String(v1.tables.sessions[0]!.id);
+      store.updateSessionTitle({ sessionId, title: "Renamed here" });
+
+      const { body: staged } = await post<ProjectDataImportStaged>(
+        baseUrl,
+        "/api/import/staged?strategy=newer-wins",
+        JSON.stringify(v2),
+      );
+      const path = `/api/import/staged/${staged.stagingId}`;
+      const { differences, planDigest } = staged.preview;
+      expect(differences).toMatchObject({
+        preselected: "newer",
+        groups: [{ table: "sessions", origin: "both_changed", count: 1 }],
+      });
+      const options = { strategy: "newer-wins", expectedPlanDigest: planDigest };
+      const page = () => post<ImportDifferencesPage & { code: string }>(baseUrl, `${path}/differences`, { options });
+      expect(await page()).toMatchObject({
+        status: 200,
+        body: {
+          items: [
+            {
+              id: sessionId,
+              name: "Renamed here",
+              fields: [
+                { field: "title", local: "Renamed here", file: "Shared Session" },
+                { field: "summary", local: "First version of the summary.", file: "Second version of the summary." },
+              ],
+            },
+          ],
+          completeness: { state: "complete" },
+        },
+      });
+      expect(await post(baseUrl, path, options)).toMatchObject({
+        status: 409,
+        body: { code: "import_choices_required" },
+      });
+      expect(await post(baseUrl, `${path}/differences`, { options, cursor: "elsewhere" })).toMatchObject({
+        status: 400,
+        body: { code: "invalid_input" },
+      });
+
+      const { projectId } = differences!.groups[0]!;
+      const rules = [{ projectId, table: "sessions", take: "undecided" }];
+      const choices = {
+        digest: differences!.digest,
+        rules,
+        picks: [{ table: "sessions", id: sessionId, side: "file" }],
+      };
+      store.updateSessionTitle({ sessionId, title: "Renamed again" });
+      expect(await page()).toMatchObject({ status: 409, body: { code: "import_plan_changed" } });
+      expect(await post(baseUrl, path, { ...options, choices })).toMatchObject({
+        status: 409,
+        body: { code: "import_plan_changed" },
+      });
+      expect(store.getSessionById(sessionId)).toMatchObject({
+        title: "Renamed again",
+        summary: "First version of the summary.",
+      });
+
+      const next = await post<ProjectDataImportPreview>(baseUrl, `${path}/preview`, { strategy: "newer-wins" });
+      const imported = await post<ProjectDataImportResult>(baseUrl, path, {
+        strategy: "newer-wins",
+        expectedPlanDigest: next.body.planDigest,
+        choices: { ...choices, digest: next.body.differences!.digest },
+      });
+      expect(imported).toMatchObject({ status: 200, body: { taken: { file: 1, local: 0, undecided: 0 } } });
+      expect(store.getSessionById(sessionId)).toMatchObject({
+        title: "Shared Session",
+        summary: "Second version of the summary.",
+      });
+      expect(stagedDirectories(transferRoot)).toEqual([]);
+    },
+  );
 
   it("does not keep a file that fails validation, and answers with the usual messages", async () => {
     const root = tempRoot();

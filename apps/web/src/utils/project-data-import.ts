@@ -8,6 +8,11 @@ export interface ImportBreakdownRow {
   counts: Partial<Record<ImportCountKind, number>>;
 }
 
+interface TableCount {
+  table: ProjectDataTable;
+  count: number;
+}
+
 export const importCountKinds: readonly ImportCountKind[] = [
   "additions",
   "updates",
@@ -21,7 +26,7 @@ export function totalCount(counts: ProjectDataCounts): number {
 }
 
 /** The record types that have a count, in the canonical table order. */
-export function countedTables(counts: ProjectDataCounts): Array<{ table: ProjectDataTable; count: number }> {
+export function countedTables(counts: ProjectDataCounts): TableCount[] {
   return PROJECT_DATA_TABLES.flatMap((table) => (counts[table] ? [{ table, count: counts[table] }] : []));
 }
 
@@ -49,12 +54,4 @@ export function importBreakdown(
     if (Object.keys(counts).length > 0) rows.push({ table, counts });
   }
   return rows;
-}
-
-/** Rows deleted on this computer when they are the only reason nothing imports, else 0. */
-export function deletedOnlyConflictCount(preview: ProjectDataImportPreview): number {
-  if (preview.writesData || preview.conflictGroups.length === 0) return 0;
-  if (!preview.conflictGroups.every((group) => group.category === "deleted" || group.category === "dependency"))
-    return 0;
-  return preview.conflictGroups.reduce((total, group) => total + (group.category === "deleted" ? group.count : 0), 0);
 }
