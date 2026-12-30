@@ -253,13 +253,13 @@ describe("useKnowledgeRecordAction", () => {
   });
 
   it.each([
-    ["confirm", item, { confirm: true }],
+    ["confirm", item, { confirm: true, seenContradictions: [] }],
     ["toggle-status", item, { status: "archived" }],
     ["toggle-status", { ...item, status: "archived" }, { status: "active" }],
   ] as const)("sends %s as its own change", async (action, record, change) => {
     const write = vi
       .spyOn(useKnowledgeStore(), "updateKnowledge")
-      .mockResolvedValue({ outcome: "knowledge_updated" } as never);
+      .mockResolvedValue({ outcome: "knowledge_updated", knowledge: record } as never);
     useKnowledgeRecordAction()(action as never, record as KnowledgeRecord);
     await vi.waitFor(() =>
       expect(write).toHaveBeenCalledWith({ knowledgeId: "k-1", projectRoot: "/orchard", ...change }),
