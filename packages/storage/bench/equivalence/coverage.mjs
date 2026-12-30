@@ -78,6 +78,15 @@ export const READ_PATHS_COVERAGE = {
   "getReport year": {
     gap: 'the values the baseline passes (;date="2026-03-11",period="year") are not literals in the case "report", the fixture decides them',
   },
+  "getReportPage year": {
+    gap: "the report page of the Web and its lists: the report cases read getReport, whose lists stop at their windows",
+  },
+  "getReportList year (each list's first page)": {
+    gap: "the report page of the Web and its lists: the report cases read getReport, whose lists stop at their windows",
+  },
+  "getReportList year (evidence of a rare text)": {
+    gap: "the report page of the Web and its lists: the report cases read getReport, whose lists stop at their windows",
+  },
   getContext: { gap: "getContext with no arguments" },
   "metadata follow-up counts": { case: "countMetadataBackfillFollowUps" },
   "first read after 5,000 dirty documents": {

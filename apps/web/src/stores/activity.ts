@@ -45,9 +45,7 @@ export const useActivityStore = defineStore("activity", () => {
   /** Finished Sessions of this week; undefined until it is read, and when it cannot be. */
   const weekSessions = computed(() => {
     const data = weekQuery.data.value;
-    return !weekQuery.error.value && data?.outcome === "timeline" && data.totals
-      ? weekTotal(data.totals.days)
-      : undefined;
+    return !weekQuery.error.value && data?.outcome === "timeline" ? weekTotal(data.totals.days) : undefined;
   });
 
   function setActive(active: boolean): void {

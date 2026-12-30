@@ -100,7 +100,7 @@ afterEach(() => {
 });
 
 describe("deleting a custom Knowledge page", () => {
-  it("removes the page, its versions, its update request and its attention preference in one write", () => {
+  it("removes the page, its versions, its update requests and its attention preference in one write", () => {
     const fixture = setup();
     const { store, projectRoot, project } = fixture;
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
@@ -116,7 +116,7 @@ describe("deleting a custom Knowledge page", () => {
       pageId,
       projectId: project.id,
       slug: CUSTOM_PAGE.slug,
-      deletedCounts: { knowledgePageVersions: 2, attentionPreferences: 1 },
+      deletedCounts: { knowledgePageVersions: 2, knowledgePageUpdateRequests: 2, attentionPreferences: 1 },
     });
     expect(slugs(store, projectRoot)).toEqual(["architecture"]);
     expect(countRows(store, "SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", pageId)).toBe(0);
@@ -166,6 +166,7 @@ describe("deleting a custom Knowledge page", () => {
       expect(audit[0]).toMatchObject({ page_id: pageId, project_id: fixture.project.id });
       expect(JSON.parse(String(audit[0]!.deleted_counts_json))).toEqual({
         knowledgePageVersions: 2,
+        knowledgePageUpdateRequests: 2,
         attentionPreferences: 1,
       });
       expect(JSON.stringify(audit)).not.toContain(CUSTOM_PAGE.slug);
@@ -231,15 +232,12 @@ describe("importing an export made before the page was deleted", () => {
         knowledge_pages: 0,
         knowledge_page_versions: 0,
       });
-      expect(preview.conflicts).toMatchObject({
+      expect(preview.deletedAlone).toEqual({
         knowledge_pages: 1,
         knowledge_page_versions: 2,
+        knowledge_page_update_requests: 2,
       });
-      expect(preview.conflictGroups).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ table: "knowledge_pages", category: "deleted", count: 1, sampleIds: [pageId] }),
-        ]),
-      );
+      expect(preview.conflictGroups).toEqual([]);
     }
 
     const imported = store.importProjectData({ bundle });
@@ -268,7 +266,7 @@ describe("importing an export made before the page was deleted", () => {
     });
 
     expect(preview.additions).toMatchObject({ knowledge_pages: 1 });
-    expect(preview.conflictGroups.filter((group) => group.category === "deleted")).toEqual([]);
+    expect(preview.deletedAlone).toEqual({});
     store.importProjectData({ bundle: other.exportProjectData({ projectIds: [project.id] }) });
     expect(slugs(store, projectRoot)).toEqual([CUSTOM_PAGE.slug]);
   });

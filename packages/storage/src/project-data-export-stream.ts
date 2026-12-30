@@ -17,10 +17,9 @@ import {
   ExportMask,
   fileRows,
   oversizeRefusal,
-  openProjectDataExport,
   ProjectDataTransferError,
+  readExport,
   redactRow,
-  runReadTransaction,
 } from "./project-data-export.js";
 import { OversizeFindings } from "./project-data-oversize.js";
 import { rowsOfProjects } from "./project-data-export-rows.js";
@@ -261,8 +260,7 @@ export function writeProjectDataExport(
   let sessionSide: ExportFileWriter | undefined;
   let later: ExportFileWriter | undefined;
   try {
-    runReadTransaction(db, () => {
-      const scope = openProjectDataExport(db, asked);
+    readExport(db, asked, (scope) => {
       const mask = new ExportMask(redactArchitectureDiagram);
       const findings = new OversizeFindings((id) => maskedTitle(db, id, redactArchitectureDiagram));
       const pass: ExportPass = { scope, mask, findings };

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { nextTick, watch } from "vue";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { useKnowledgeCandidateEditorStore } from "../../../apps/web/src/stores/knowledge-candidate-editor.js";
@@ -55,6 +55,33 @@ describe("dialog and form stores", () => {
     expect(shown()).toEqual([undefined, false]);
     answers[2]!.resolve(impact);
     await vi.waitFor(() => expect(shown()).toEqual([impact, false]));
+  });
+
+  it("keeps what this opening has read while a change elsewhere has it read again", async () => {
+    vi.useRealTimers();
+    const impact = (total: number) => ({ outcome: "session_void_impact", pages: { items: [], total }, reports: {} });
+    let answerAgain!: (answer: unknown) => void;
+    const again = new Promise<unknown>((done) => (answerAgain = done));
+    let asked = 0;
+    harness.setResponder(() => (asked++ === 0 ? impact(1) : again));
+    const store = useRecordVoidStore();
+    store.voidTarget = { type: "session", id: "s1", sessionId: "s1", title: "Heron" };
+    await vi.waitFor(() => expect(store.impact).toEqual(impact(1)));
+
+    const seen: unknown[] = [];
+    const stop = watch(
+      () => store.impact,
+      (now) => seen.push(now),
+      { flush: "sync" },
+    );
+    void harness.invalidateAll();
+    await vi.waitFor(() => expect(asked).toBe(2));
+    expect([store.impact, store.impactFailed]).toEqual([impact(1), false]);
+    answerAgain(impact(2));
+    await vi.waitFor(() => expect(store.impact).toEqual(impact(2)));
+    stop();
+    // From one answer straight to the next: a moment with none would close the opened list.
+    expect(seen).toEqual([impact(2)]);
   });
 
   it("reset every dialog to its closed, empty state", () => {

@@ -15,6 +15,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agent-review-unchecked.js";
 import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { spawnBounded } from "../helpers/bounded-process.js";
@@ -581,7 +582,7 @@ describe("Agent review verdicts on Knowledge", () => {
     const id = staleKnowledge(fixture, "hives");
     const request = fixture.open();
     const failing = vi
-      .spyOn(fixture.store, "recordKnowledge")
+      .spyOn(KnowledgeService.prototype, "recordKnowledge")
       .mockReturnValueOnce(
         refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: fixture.root }),
       );

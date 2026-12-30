@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { ProjectDataImportPreview } from "../../packages/core/src/index.js";
 import { redactDatabase, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { importChoosing, toldBy } from "../helpers/import-choices.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { exportOf, finalizedId, firstComputer, KEY, nextComputer, type Computer } from "../helpers/two-computers.js";
 
@@ -58,15 +59,13 @@ const changesOf = (on: Computer, id: string) =>
 function bring(path: ImportPath, to: Computer, bundle: ReturnType<typeof exportOf>): ProjectDataImportPreview {
   const input = () => importInputThrough(path, bundle, { strategy: "newer-wins" });
   const preview = to.f.store.previewProjectDataImport(input());
-  to.f.store.importProjectData(input());
+  importChoosing(to.f.store, input());
   return preview;
 }
-const askedOf = (preview: ProjectDataImportPreview) =>
-  preview.conflictGroups.map(({ table, category }) => `${table}: ${category}`);
 
 /** Each takes the other's file, twice, and the last files change nothing. The questions of every import, in order. */
 function exchange(path: ImportPath, a: Computer, b: Computer): string[][] {
-  const asked = [1, 2].flatMap(() => [bring(path, a, exportOf(b)), bring(path, b, exportOf(a))].map(askedOf));
+  const asked = [1, 2].flatMap(() => [bring(path, a, exportOf(b)), bring(path, b, exportOf(a))].map(toldBy));
   expect(bring(path, a, exportOf(b)).writesData).toBe(false);
   expect(bring(path, b, exportOf(a)).writesData).toBe(false);
   return asked;
@@ -93,7 +92,7 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
     const [a, b] = pair("one");
     for (const names of [["one", "two"], ["one, again", "two"], ["one, again"], [], ["one"]]) {
       draw(a, ...names);
-      expect(askedOf(bring(path, b, exportOf(a)))).toEqual([]);
+      expect(toldBy(bring(path, b, exportOf(a)))).toEqual([]);
       expect(shown(b)).toEqual(names);
       expect(bring(path, b, exportOf(a)).writesData).toBe(false);
     }
@@ -111,7 +110,7 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
     const [a, b] = pair("one");
     const earlier = exportOf(b);
     draw(a);
-    expect(askedOf(bring(path, a, earlier))).toEqual([]);
+    expect(toldBy(bring(path, a, earlier))).toEqual([]);
     expect(shown(a)).toEqual([]);
     expect(exchange(path, a, b)).toEqual([[], [], [], []]);
     expect(shown(b)).toEqual([]);
@@ -155,7 +154,7 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
     setVoid(b, true);
     bring(path, a, exportOf(b));
     draw(b);
-    expect(askedOf(bring(path, a, exportOf(b)))).toEqual([]);
+    expect(toldBy(bring(path, a, exportOf(b)))).toEqual([]);
     expect(shown(a)).toEqual([]);
   });
 
@@ -168,7 +167,7 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
       [false, "two"],
     ] as const) {
       setVoid(b, voided);
-      expect(askedOf(bring(path, a, exportOf(b)))).toEqual([]);
+      expect(toldBy(bring(path, a, exportOf(b)))).toEqual([]);
       expect(shown(a)).toEqual([title]);
     }
   });
@@ -187,9 +186,9 @@ describe.each(IMPORT_PATHS)("the drawings of a record that two computers hold (%
     setVoid(b, true);
     bring(path, b, exportOf(a));
     b.f.store.updateSessionTitle({ sessionId: id, title: "Title of B" });
-    expect(askedOf(bring(path, a, exportOf(b)))).toEqual(["sessions: both_changed"]);
+    expect(toldBy(bring(path, a, exportOf(b)))).toEqual(["sessions: both_changed"]);
     draw(a, "three");
-    expect(askedOf(bring(path, b, exportOf(a)))).toEqual(["sessions: both_changed"]);
+    expect(toldBy(bring(path, b, exportOf(a)))).toEqual(["sessions: both_changed"]);
     expect([shown(a), shown(b)]).toEqual([["three"], ["one (void)"]]);
   });
 

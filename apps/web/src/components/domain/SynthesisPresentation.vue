@@ -14,6 +14,8 @@ import {
   cloneReportPresentationState,
   emptyReportPresentation,
   projectReportSummary,
+  reportWorkStands,
+  reportWorksReading,
   type ReportSectionKey,
   type ProjectedReportSection,
   type ReportSummary,
@@ -24,6 +26,7 @@ import { useReportPresentationStore } from "../../stores/report-presentation";
 import { useReportsStore } from "../../stores/reports";
 import { errorMessage, formatDate } from "../../utils/format";
 import { noticesByReason, sourceReasonKeys } from "../../utils/report-sources";
+import { synthesisParts } from "../../utils/report-works";
 import type { MessageKey } from "../../i18n";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -32,8 +35,12 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import ReportBlockEditor from "./ReportBlockEditor.vue";
+import ReportWorkNotes from "./ReportWorkNotes.vue";
+import ReportWorksLayout from "./ReportWorksLayout.vue";
+import ReportWorkState from "./ReportWorkState.vue";
+import ReportWorkTrace from "./ReportWorkTrace.vue";
 import SynthesisBlock from "./SynthesisBlock.vue";
-import { t } from "../../i18n";
+import { locale, t } from "../../i18n";
 
 const props = defineProps<{
   summary: ReportSummary;
@@ -65,6 +72,15 @@ const blockNoticesOf = computed(() => blockSourceNoticesOf(data.value?.sources ?
 const sessionsById = computed(() => new Map(props.sessions.map((session) => [session.id, session])));
 const executiveIsLong = computed(() => props.summary.executiveSummary.length > 320);
 const sections = computed(() => projectReportSummary(props.summary, state.value));
+/** Only for a report written by work. */
+const reading = computed(() => {
+  const facts = data.value?.works;
+  if (!facts) return null;
+  const line = (value: string) => value.replace(/\s+/g, " ").trim();
+  return reportWorksReading({ summary: props.summary, state: state.value, facts, locale: locale.value, line });
+});
+const works = computed(() => new Map(reading.value?.works.map((entry) => [entry.block.ordinal, entry])));
+const parts = computed(() => synthesisParts(sections.value, reading.value));
 const modified = computed(
   () => state.value.pinned.length + state.value.hidden.length + state.value.overrides.length > 0,
 );
@@ -210,50 +226,76 @@ onBeforeUnmount(() => presentation.setSummary(""));
           {{ t(executiveExpanded ? "reports.collapseSummary" : "reports.expandSummary") }}
         </UiButton>
       </div>
-      <SynthesisBlock
-        v-for="section in data ? sections : []"
-        :key="section.key"
-        data-testid="synthesis-block"
-        :data-section="section.key"
-        :title="t(keys[section.key])"
-        :blocks="section.blocks"
-        :sessions="sessionsById"
-        @open-sources="(ids, startId) => emit('openSources', ids, startId)"
-      >
-        <template #actions
-          ><PhPushPinSimple v-if="section.pinned" :size="16" aria-hidden="true" /><UiActionMenu
-            v-if="data && !saving"
-            :label="t('presentation.actions')"
-            :header="t(keys[section.key])"
-            :icon="PhDotsThreeVertical"
-            icon-only
-            align="end"
-            size="sm"
-            :items="options(section)"
-            @select="change(section.key, $event)"
-        /></template>
-        <template #block-notices="{ block }">
-          <p
-            v-for="notice in noticesByReason(blockNoticesOf(block))"
-            :key="notice.reason"
-            class="synthesis-presentation__review"
-            data-testid="synthesis-block-review"
-          >
-            <UiLabel tone="attention">{{ t("presentation.reviewBlock") }}</UiLabel>
-            {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
-            <UiButton
-              v-if="notice.reason !== 'missing'"
-              size="sm"
-              variant="invisible"
-              @click="emit('openSources', notice.sessionIds)"
-              >{{ t("presentation.openSources") }}</UiButton
-            >
-          </p>
-        </template>
-        <template #labels="{ block }"
-          ><UiLabel v-if="block.edited" tone="attention">{{ t("presentation.edited") }}</UiLabel></template
+      <ReportWorksLayout :reading="reading" @open-sources="(ids, startId) => emit('openSources', ids, startId)">
+        <SynthesisBlock
+          v-for="{ key, section, blocks, menu, heading, note } in data ? parts : []"
+          :key="key"
+          data-testid="synthesis-block"
+          :data-section="section.key"
+          :title="t(keys[section.key])"
+          :blocks="blocks"
+          :note="note"
+          :sessions="sessionsById"
+          @open-sources="(ids, startId) => emit('openSources', ids, startId)"
         >
-      </SynthesisBlock>
+          <template v-if="heading" #lead
+            ><p class="synthesis-presentation__heading">{{ heading }}</p></template
+          >
+          <template v-if="menu" #actions
+            ><PhPushPinSimple v-if="section.pinned" :size="16" aria-hidden="true" /><UiActionMenu
+              v-if="data && !saving"
+              :label="t('presentation.actions')"
+              :header="t(keys[section.key])"
+              :icon="PhDotsThreeVertical"
+              icon-only
+              align="end"
+              size="sm"
+              :items="options(section)"
+              @select="change(section.key, $event)"
+          /></template>
+          <template #block-notices="{ block }">
+            <p
+              v-for="notice in noticesByReason(blockNoticesOf(block))"
+              :key="notice.reason"
+              class="synthesis-presentation__review"
+              data-testid="synthesis-block-review"
+            >
+              <UiLabel tone="attention">{{ t("presentation.reviewBlock") }}</UiLabel>
+              {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
+              <UiButton
+                v-if="notice.reason !== 'missing'"
+                size="sm"
+                variant="invisible"
+                @click="emit('openSources', notice.sessionIds)"
+                >{{ t("presentation.openSources") }}</UiButton
+              >
+            </p>
+          </template>
+          <template #labels="{ block }"
+            ><UiLabel v-if="block.edited" tone="attention">{{ t("presentation.edited") }}</UiLabel></template
+          >
+          <template v-if="reading && section.key === 'highlights'" #state="{ block }"
+            ><div class="synthesis-presentation__state">
+              <ReportWorkState
+                :work="works.get(block.ordinal!)!.work"
+                :text="reportWorkStands(reading, works.get(block.ordinal!)!.work)"
+              />
+              <UiLabel v-if="works.get(block.ordinal!)!.work.later.length" tone="accent">{{
+                t("reports.workChanged")
+              }}</UiLabel>
+            </div></template
+          >
+          <template v-if="reading && section.key === 'highlights'" #after-detail="{ block }"
+            ><ReportWorkNotes :reading="reading" :entry="works.get(block.ordinal!)!"
+          /></template>
+          <template v-if="reading && section.key === 'highlights'" #trace="{ block }"
+            ><ReportWorkTrace
+              :reading="reading"
+              :work="works.get(block.ordinal!)!.work"
+              @open-sources="(ids, startId) => emit('openSources', ids, startId)"
+          /></template>
+        </SynthesisBlock>
+      </ReportWorksLayout>
       <div v-if="modified" ref="controls" class="synthesis-presentation__controls" data-testid="report-adjusted">
         <span v-if="state.hidden.length" class="synthesis-presentation__muted">{{
           t("presentation.hidden", { count: state.hidden.length })
@@ -299,6 +341,19 @@ onBeforeUnmount(() => presentation.setSummary(""));
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
+}
+.synthesis-presentation__heading {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.synthesis-presentation__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-1);
 }
 .synthesis-presentation__controls {
   display: flex;

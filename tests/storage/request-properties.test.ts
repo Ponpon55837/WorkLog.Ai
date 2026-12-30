@@ -11,6 +11,7 @@ import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/im
 import { shareRequests } from "../helpers/shared-request.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const STEPS = 70;
@@ -60,7 +61,7 @@ function bring(to: Machine, from: Machine, path: ImportPath) {
   const move = { from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) };
   const input = () => importInputThrough(path, bundle, { remap: [move], strategy: "newer-wins" });
   const preview = to.store.previewProjectDataImport(input());
-  const result = to.store.importProjectData(input());
+  const result = importChoosing(to.store, input());
   expect([result.additions, result.updates, result.conflicts]).toEqual([
     preview.additions,
     preview.updates,

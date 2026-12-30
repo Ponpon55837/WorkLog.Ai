@@ -1,4 +1,4 @@
-import type { ReportPeriod, WorkReport } from "@work-intelligence/core";
+import type { ReportPeriod, ReportPage } from "@work-intelligence/core";
 import { weekdayLabel } from "./format";
 import { t, type MessageKey } from "../i18n";
 
@@ -42,7 +42,7 @@ export const reportBucketUnits: Record<ReportBucketMode, { unit: string; title: 
 
 /** A custom range uses days up to two weeks, weeks up to the 92 days the server trends daily, and months beyond. */
 export function reportBucketMode(
-  report: Pick<WorkReport, "period" | "trends" | "trendGranularity">,
+  report: Pick<ReportPage, "period" | "trends" | "trendGranularity">,
 ): ReportBucketMode | null {
   const modes: Record<ReportPeriod, ReportBucketMode | null> = {
     day: null,
@@ -89,7 +89,7 @@ function bucketKey(mode: ReportBucketMode, date: string): string {
  * Groups the deterministic trend points into sub-periods: days, weeks (Monday start, clipped to the
  * report range), months, or quarters, as chosen by {@link reportBucketMode}.
  */
-export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" | "trendGranularity">): ReportBucket[] {
+export function buildReportBuckets(report: Pick<ReportPage, "period" | "trends" | "trendGranularity">): ReportBucket[] {
   const mode = reportBucketMode(report);
   if (!mode) {
     return [];
@@ -132,7 +132,7 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
 }
 
 /** Each project's share of the report's completed Sessions, largest first. */
-export function buildReportProjectShares(report: Pick<WorkReport, "projects" | "totals">): ReportShare[] {
+export function buildReportProjectShares(report: Pick<ReportPage, "projects" | "totals">): ReportShare[] {
   const total = report.totals.sessions;
   return report.projects.map((project) => ({
     key: project.projectId,

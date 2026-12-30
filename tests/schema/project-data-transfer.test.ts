@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   TIME_COLUMNS,
   PROJECT_DATA_CARRIED_TABLES,
@@ -15,6 +15,7 @@ import {
   projectDataImportInputSchema,
   projectPathRemapSchema,
 } from "../../packages/schema/src/index.js";
+import { doublingGrowth } from "../helpers/timing.js";
 
 type ProjectDataTables = Record<ProjectDataCarriedTable, Array<Record<string, string | number | null>>>;
 
@@ -55,6 +56,7 @@ const requiredColumns: Record<ProjectDataCarriedTable, readonly string[]> = {
   ],
   session_decisions: ["session_id", "project_id", "position", "text", "origin", "review_status"],
   knowledge_audit: ["knowledge_id", "project_id", "action", "after_json", "changed_fields_json", "occurred_at"],
+  knowledge_page_update_requests: ["page_id", "project_id", "requested_at"],
   knowledge_candidate_requests: ["project_id", "status", "requested_at", "source_session_ids_json", "candidate_count"],
   knowledge_candidates: [
     "request_id",
@@ -186,6 +188,7 @@ function validRow(table: ProjectDataCarriedTable, id: string): Record<string, st
   }
   Object.assign(row, enumDefaults[table]);
   if (table === "session_diagrams") row.format_version = 1;
+  if ("vv" in row) row.vv = '{"AbCdEfGhIjk":1}';
   if (table === "projects") {
     row.root_path = "/original/project";
   }
@@ -460,10 +463,31 @@ describe("jsonTextExceedsDepth", () => {
     expect(jsonTextExceedsDepth(`["x\\"${"[".repeat(500)}"]`)).toBe(false);
   });
 
-  it("scans 5,000,000 characters in one pass", () => {
-    const started = performance.now();
-    expect(jsonTextExceedsDepth(`${"[".repeat(2_500_000)}${"]".repeat(2_500_000)}`)).toBe(true);
-    expect(jsonTextExceedsDepth(`["${"[".repeat(2_000_000)}"]`)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(2_000);
+  it.each([
+    ["brackets inside a string", (length: number) => `["${"[".repeat(length)}"]`],
+    ["many shallow arrays", (length: number) => `[${"[],".repeat(length / 3)}[]]`],
+    ["many strings", (length: number) => `[${'"",'.repeat(length / 3)}""]`],
+  ])("scans %s in time that grows with the text, not faster", (_, textOf) => {
+    const scan = (length: number) => {
+      const text = textOf(length);
+      return () => expect(jsonTextExceedsDepth(text)).toBe(false);
+    };
+    const { smallMs, largeMs } = doublingGrowth({
+      small: scan(30_000),
+      large: scan(60_000),
+      floorMs: 5,
+      withinLimit: (small, large) => large < 3 * small,
+    });
+    expect(largeMs).toBeLessThan(3 * smallMs);
+  });
+
+  it("stops at the first bracket too deep, however long the text is", () => {
+    const text = "[".repeat(50_000);
+    const spy = vi.spyOn(String.prototype, "charCodeAt");
+    const exceeds = jsonTextExceedsDepth(text);
+    const reads = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(exceeds).toBe(true);
+    expect(reads).toBe(MAX_STORED_JSON_DEPTH + 1);
   });
 });

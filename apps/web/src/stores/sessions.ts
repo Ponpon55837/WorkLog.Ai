@@ -350,7 +350,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     const { q, projectId, agent, voided, verification } = sessionListScope();
     return { q: q ?? "", projectId: projectId ?? "", agent: agent ?? "", voided, verification: verification ?? "" };
   });
-  const sessionsSkippedRecords = computed(() => sessionsQuery.data.value?.searchSkippedRecords ?? 0);
   // Only a list that never loaded shows the error state; a failed refresh keeps the rows already shown.
   const sessionsError = computed(() =>
     sessionsQuery.error.value && !sessionsLoaded.value
@@ -387,11 +386,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     return adjacent?.outcome === "adjacent"
       ? { index: adjacent.position - 1, total: adjacent.total }
       : { index: -1, total: 0 };
-  });
-  /** A text search left records out, so the position and total are lower bounds. */
-  const positionIsLowerBound = computed(() => {
-    const adjacent = originFilter.value ? adjacentQuery.data.value : undefined;
-    return adjacent?.outcome === "adjacent" && Boolean(adjacent.searchSkippedRecords);
   });
   /** The shown Session is no longer in the filtered list it was opened from (voided, deleted or edited since). */
   const leftFilter = computed(() => {
@@ -707,7 +701,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     sessionsLoaded,
     sessionsListId,
     sessionsAppliedScope,
-    sessionsSkippedRecords,
     sessionsError,
     linkCandidates,
     linkCandidatesLoading,
@@ -734,7 +727,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     linksError,
     loadMoreLinks: linkPages.loadMore,
     position,
-    positionIsLowerBound,
     leftFilter,
     setSessionsListActive,
     loadSessions,

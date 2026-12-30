@@ -18,6 +18,7 @@ import type { PageRow } from "../../packages/storage/src/knowledge-page-row.js";
 import { pagesHeld, pagesTruth } from "./knowledge-page-truth.js";
 import { all, run } from "./projector-toy.js";
 import { settle, slice } from "./session-paths-world.js";
+import { answerPage, askPage } from "./page-request-rows.js";
 
 const FILES = ["a", "b", "c", "d"];
 const STATUSES = [
@@ -444,12 +445,21 @@ export class PageHistory {
         4,
         "request",
         () =>
-          page(
-            () => ({ update_requested_at: instant(this.next(6)), updated_at: instant(this.next(6)) }),
-            "update_requested_at IS NULL",
+          this.on("knowledge_pages", (id) => {
+            askPage(this.db, id, instant(this.next(6)));
+            this.set("knowledge_pages", id, { updated_at: instant(this.next(6)) });
+          }),
+      ],
+      [
+        4,
+        "request done",
+        () =>
+          this.on(
+            "knowledge_pages",
+            (id) => answerPage(this.db, id),
+            "id IN (SELECT page_id FROM knowledge_page_update_requests WHERE answered_by IS NULL)",
           ),
       ],
-      [4, "request done", () => page(() => ({ update_requested_at: null }), "update_requested_at IS NOT NULL")],
       [
         2,
         "delete page",

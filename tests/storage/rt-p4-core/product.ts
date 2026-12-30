@@ -8,6 +8,7 @@ import {
   type VersionedTable,
 } from "../../../packages/core/src/index.js";
 import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js";
+import { importAsking } from "../../helpers/import-choices.js";
 import { importInputThrough } from "../../helpers/import-paths.js";
 import { base, DIAGRAM, openPc, type Pc } from "./world.js";
 import { bringCopy, spell, union, type Answer, type Copy, type Letter } from "./model.js";
@@ -328,7 +329,8 @@ export function walk(name: string, all: readonly Letter[][], computers: number, 
       const [pc, strategy] = [pcs[to]!, merge ? ("merge" as const) : ("newer-wins" as const)];
       const input = { bundle: file, strategy };
       const preview = pc.store.previewProjectDataImport(input);
-      const result = pc.store.importProjectData(
+      const result = importAsking(
+        pc.store,
         streamed
           ? importInputThrough("stream", file, { strategy, expectedPlanDigest: preview.planDigest })
           : { ...input, expectedPlanDigest: preview.planDigest },
@@ -356,6 +358,14 @@ export function walk(name: string, all: readonly Letter[][], computers: number, 
       const listed: Record<string, number> = {};
       for (const g of result.conflictGroups)
         if (g.table === asked) listed[g.category] = (listed[g.category] ?? 0) + g.count;
+      // A merge never takes the file's newer body, so it asks nothing about the title of such a page.
+      if (table === "knowledge_pages" && merge)
+        for (const told of [listed, expected]) {
+          const count = (told.both_changed ?? 0) + (told.newer_content ?? 0);
+          delete told.both_changed;
+          delete told.newer_content;
+          if (count > 0) told.kept = count;
+        }
       if (JSON.stringify(Object.entries(listed).sort()) !== JSON.stringify(Object.entries(expected).sort()))
         out.wrong.push(`第 ${step + 1} 步列出 ${JSON.stringify(listed)}，應為 ${JSON.stringify(expected)}`);
       if ((result.updates[table] ?? 0) < taken)
@@ -365,7 +375,7 @@ export function walk(name: string, all: readonly Letter[][], computers: number, 
         .filter((g) => g.table !== asked && !(table === "knowledge_pages" && g.table === "knowledge_page_versions"))
         .map((g) => `${g.table}:${g.category}`);
       if (others.length > 0) out.wrong.push(`第 ${step + 1} 步另外列出 ${[...new Set(others)]}`);
-      const again = pc.store.importProjectData(streamed ? importInputThrough("stream", file, { strategy }) : input);
+      const again = importAsking(pc.store, streamed ? importInputThrough("stream", file, { strategy }) : input);
       if (again.changed)
         out.wrong.push(
           `第 ${step + 1} 步同一份檔案重送仍寫入：${JSON.stringify(Object.entries(again.updates).filter(([, n]) => n))}`,

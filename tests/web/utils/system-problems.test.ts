@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SystemStatus } from "../../../packages/core/src/index.js";
 import { systemProblems } from "../../../apps/web/src/utils/system-health";
+import { t } from "../../../apps/web/src/i18n";
 
 const healthy = {
   database: { state: "ok", bytes: 10, schemaVersion: 1 },
@@ -37,6 +38,15 @@ describe("systemProblems", () => {
     ]);
   });
 
+  it("names the search ranking when that is all the SQLite version affects, and adds it to a graver problem", () => {
+    const sqlite = (walResetFixed: boolean) =>
+      systemProblems(reading({ sqlite: { version: "3.53.4", walResetFixed, searchRankingDrifts: true } }));
+    const ranking = t("systemStatus.sqliteRankingBody", { version: "3.53.4" });
+    expect(sqlite(true)).toEqual([{ key: "sqlite", text: t("systemStatus.sqliteRankingTitle"), detail: ranking }]);
+    expect(sqlite(false)).toMatchObject([{ key: "sqlite", text: t("systemStatus.sqliteWalResetTitle") }]);
+    expect(sqlite(false)[0]?.detail).toContain(ranking);
+  });
+
   it("excuses a missing automatic backup only on the first day", () => {
     const status = reading({ backups: { available: true, latestAutomatic: null } });
     expect(keys(status)).toEqual(["backups"]);
@@ -55,10 +65,12 @@ describe("systemProblems", () => {
 
   it("asks for a reconnect, then for a check, before reading the connection state", () => {
     const mcp = (parts: Record<string, unknown>) => systemProblems(reading({ mcp: { ...healthy.mcp, ...parts } }));
-    expect(mcp({ restartRequired: true, message: "rebuilt" })).toMatchObject([{ detail: "rebuilt" }]);
-    expect(mcp({ restartRequired: true })).toHaveLength(1);
-    expect(mcp({ monitoringAvailable: false, message: "no lease" })).toMatchObject([{ detail: "no lease" }]);
-    expect(mcp({ monitoringAvailable: false })).toHaveLength(1);
+    expect(mcp({ restartRequired: true, message: "of the server" })).toMatchObject([
+      { detail: "磁碟上的 Work Intelligence MCP 建置已更新，請重新連線 MCP。" },
+    ]);
+    expect(mcp({ monitoringAvailable: false, message: "of the server" })).toMatchObject([
+      { detail: "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。" },
+    ]);
     expect(mcp({ activeProcesses: 0, agentObservedWithoutLease: true })).toMatchObject([{ key: "mcp" }]);
     expect(mcp({ activeProcesses: 0 })).toEqual([]);
   });

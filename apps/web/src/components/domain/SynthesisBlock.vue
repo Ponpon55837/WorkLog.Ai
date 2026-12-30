@@ -8,6 +8,8 @@ defineProps<{
   title: string;
   blocks: readonly (ReportSummaryBlock & { ordinal?: number; edited?: boolean })[];
   sessions: ReadonlyMap<string, WorkSessionRecord>;
+  /** Said under the title where there are no blocks. */
+  note?: string;
 }>();
 const emit = defineEmits<{ openSources: [sessionIds: string[], startId: string] }>();
 
@@ -19,44 +21,57 @@ function isInsufficient(detail: string): boolean {
 
 <template>
   <section class="synthesis-block">
+    <slot name="lead" />
     <!-- Each block is headed by what the Agent called it; the category is only the name of the menu, and stands in
          where a block has no heading of its own. -->
-    <div v-for="(block, index) in blocks" :key="block.ordinal ?? index" class="synthesis-block__item">
-      <div class="synthesis-block__head">
-        <h3>{{ block.title || title }}</h3>
-        <slot name="labels" :block="block" />
-        <span v-if="index === 0" class="synthesis-block__actions"><slot name="actions" /></span>
+    <template v-if="blocks.length">
+      <div v-for="(block, index) in blocks" :key="block.ordinal ?? index" class="synthesis-block__item">
+        <div class="synthesis-block__head">
+          <h3>{{ block.title || title }}</h3>
+          <slot name="labels" :block="block" />
+          <span v-if="index === 0" class="synthesis-block__actions"><slot name="actions" /></span>
+        </div>
+        <slot name="state" :block="block" />
+        <slot name="block-notices" :block="block" />
+        <p :class="['synthesis-block__detail', { 'is-insufficient': isInsufficient(block.detail) }]">
+          {{ block.detail }}
+        </p>
+        <slot name="after-detail" :block="block" />
+        <UiDisclosure
+          v-if="block.sourceSessionIds.length"
+          flat
+          class="synthesis-block__sources"
+          :title="t('reports.sourceWork')"
+          :count="block.sourceSessionIds.length"
+        >
+          <ul>
+            <li v-for="id in block.sourceSessionIds" :key="id">
+              <button type="button" @click="emit('openSources', block.sourceSessionIds, id)">
+                <span class="synthesis-block__icon">
+                  <component
+                    :is="sessionVerificationVisual(sessions.get(id)!).icon"
+                    v-if="sessions.has(id)"
+                    :size="16"
+                    :class="`tone-${sessionVerificationVisual(sessions.get(id)!).tone}`"
+                    role="img"
+                    :aria-label="sessionVerificationVisual(sessions.get(id)!).label"
+                  />
+                </span>
+                <span>{{ sessions.get(id)?.title ?? t("reports.unlistedWork", { id: id.slice(0, 8) }) }}</span>
+              </button>
+            </li>
+          </ul>
+          <slot name="trace" :block="block" />
+        </UiDisclosure>
+        <span v-else class="synthesis-block__no-source">{{ t("common.noSourceProvided") }}</span>
       </div>
-      <slot name="block-notices" :block="block" />
-      <p :class="['synthesis-block__detail', { 'is-insufficient': isInsufficient(block.detail) }]">
-        {{ block.detail }}
-      </p>
-      <UiDisclosure
-        v-if="block.sourceSessionIds.length"
-        flat
-        class="synthesis-block__sources"
-        :title="t('reports.sourceWork')"
-        :count="block.sourceSessionIds.length"
-      >
-        <ul>
-          <li v-for="id in block.sourceSessionIds" :key="id">
-            <button type="button" @click="emit('openSources', block.sourceSessionIds, id)">
-              <span class="synthesis-block__icon">
-                <component
-                  :is="sessionVerificationVisual(sessions.get(id)!).icon"
-                  v-if="sessions.has(id)"
-                  :size="16"
-                  :class="`tone-${sessionVerificationVisual(sessions.get(id)!).tone}`"
-                  role="img"
-                  :aria-label="sessionVerificationVisual(sessions.get(id)!).label"
-                />
-              </span>
-              <span>{{ sessions.get(id)?.title ?? t("reports.unlistedWork", { id: id.slice(0, 8) }) }}</span>
-            </button>
-          </li>
-        </ul>
-      </UiDisclosure>
-      <span v-else class="synthesis-block__no-source">{{ t("common.noSourceProvided") }}</span>
+    </template>
+    <div v-else class="synthesis-block__item">
+      <div class="synthesis-block__head">
+        <h3>{{ title }}</h3>
+        <span class="synthesis-block__actions"><slot name="actions" /></span>
+      </div>
+      <p class="synthesis-block__no-source">{{ note }}</p>
     </div>
   </section>
 </template>

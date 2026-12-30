@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { readReportWorkEdges } from "../../packages/storage/src/query/link-candidates.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { toAgentReportContext } from "../../packages/storage/src/report-agent-view.js";
 import { reportWorksWorld, type FixtureStatus } from "../helpers/report-works-fixture.js";
 
@@ -671,11 +672,36 @@ describe("the continuation hint of a synthesis context", () => {
       const page = store.getReportSynthesisContext({ requestId: request.id, limit: 1, ...(cursor ? { cursor } : {}) });
       if (page.outcome !== "report_context") throw new Error(page.outcome);
       // The Agent's answer is what the hint is for.
-      const answer = toAgentReportContext(page, 24_000);
+      const answer = toAgentReportContext(page, 24_000, store.sessionSources());
       if (!("sessions" in answer)) throw new Error(answer.outcome);
       for (const session of answer.sessions) seen.set(session.id!, session.continuation);
       cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
     } while (cursor);
     expect(Object.fromEntries(seen)).toEqual({ [a]: 1, [b]: 1, [c]: undefined });
+  });
+
+  it("reads the links of the whole request only for a page with a linked Session", () => {
+    const { store, db, add, ask } = world();
+    const a = add("A", 8, "passed"),
+      b = add("B", 9, "passed", { continues: a });
+    add("C", 10, "passed");
+    const request = ask();
+    const pageOf = (cursor?: string) => {
+      const read = () => store.getReportSynthesisContext({ requestId: request.id, limit: 1, cursor });
+      const { value, totals } = withReadProbe(db, read);
+      if (value.outcome !== "report_context") throw new Error(value.outcome);
+      const whole = [...totals.bySql].filter(([sql]) => sql.startsWith("SELECT l.session_id AS later"));
+      return {
+        id: value.sessions[0]!.id,
+        whole: whole.reduce((sum, [, { executions }]) => sum + executions, 0),
+        next: "nextCursor" in value.completeness ? value.completeness.nextCursor : undefined,
+      };
+    };
+    const first = pageOf();
+    const second = pageOf(first.next);
+    const third = pageOf(second.next);
+    const read = new Map([first, second, third].map(({ id, whole }) => [id, whole]));
+    expect([read.get(a), read.get(b), read.size]).toEqual([1, 1, 3]);
+    expect([...read.values()].reduce((sum, whole) => sum + whole, 0)).toBe(2);
   });
 });

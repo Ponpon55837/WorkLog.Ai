@@ -9,6 +9,7 @@ import type { ProjectDataExport, ProjectDataImportResult } from "../../packages/
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const START = Date.parse("2026-09-01T00:00:00.000Z");
 const COUNT_FIELDS = [
@@ -118,9 +119,9 @@ describe("import history", () => {
     const [kept, added] = changedBundle.tables.sessions;
     kept!.summary = "A different summary under the same ID.";
     changedBundle.tables.sessions.push({ ...added!, id: "history-added", idempotency_key: "history-added" });
-    const partial = destination.importProjectData({ bundle: changedBundle });
+    const partial = importChoosing(destination, { bundle: changedBundle });
 
-    expect(partial.conflicts.sessions).toBe(1);
+    expect(partial.asked.map(({ id }) => id)).toEqual([kept!.id]);
     expect(partial.additions.sessions).toBe(1);
     expect(repeated.changed).toBe(false);
     const history = destination.listImportHistory();

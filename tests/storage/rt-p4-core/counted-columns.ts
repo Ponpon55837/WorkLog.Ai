@@ -140,7 +140,6 @@ export const COUNTED_COLUMNS: Readonly<Record<VersionedTable, Readonly<Record<st
     sections_json: ["not", "the text of the current page version, which travels itself"],
     version: DERIVED,
     sourced_through: DERIVED,
-    update_requested_at: WHEN,
     last_author: DERIVED,
     created_at: WHEN,
     updated_at: WHEN,

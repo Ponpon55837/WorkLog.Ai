@@ -112,6 +112,7 @@ describe("work_list_outstanding_items: one dictionary of source Sessions per pag
     expect(first.sessions[owner.sessionIds[0]!]).toEqual({
       title: "Synthetic source Session shared-0",
       completedAt: at(1),
+      checkout: "unknown",
     });
   });
 

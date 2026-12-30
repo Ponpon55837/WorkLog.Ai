@@ -1,27 +1,11 @@
 import { defineStore } from "pinia";
 import { ref, watch } from "vue";
+import { readStored, writeStored } from "../utils/browser-storage";
 import { EDITOR_PROTOCOLS, type EditorProtocol } from "../utils/code-links";
 import { detectLocale, isLocale, locale as activeLocale, type Locale } from "../i18n";
 
 const EDITOR_KEY = "work-intelligence:editor";
 const LOCALE_KEY = "work-intelligence:locale";
-
-/** Browser storage can be missing or blocked (private windows, previews); the preference then lasts one visit. */
-function readStored(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStored(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Blocked storage only means the preference lasts one visit.
-  }
-}
 
 function readEditor(): EditorProtocol {
   const stored = readStored(EDITOR_KEY);

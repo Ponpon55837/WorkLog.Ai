@@ -90,10 +90,17 @@ test("puts the facts after the text until there is a column beside it @cross-bro
   // The facts under the text are another element: wait for it, not for the one that is about to leave.
   await expect(panel.locator(".session-side__facts")).toBeVisible();
   await expect(facts).toHaveCount(1);
-  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
-  const card = await top(facts);
-  expect(card).toBeGreaterThan(await top(panel.getByTestId("session-work-summary")));
-  expect(card).toBeGreaterThan(await top(panel.getByTestId("session-timing")));
+  // In one look: the related work above the last two arrives meanwhile and moves both.
+  const order = await panel
+    .locator('[data-testid="session-work-summary"], [data-testid="session-timing"], [data-testid="session-facts"]')
+    .evaluateAll((parts) =>
+      parts
+        .map((part) => ({ name: part.getAttribute("data-testid"), top: part.getBoundingClientRect().top }))
+        .sort((left, right) => left.top - right.top)
+        .map(({ name }) => name),
+    );
+  expect(order.at(-1)).toBe("session-facts");
+  expect(order).toHaveLength(3);
 });
 
 test("scrolling the reader to a section leaves the page and the list where they are @cross-browser", async ({

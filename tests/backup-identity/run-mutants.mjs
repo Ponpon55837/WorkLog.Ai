@@ -3,7 +3,8 @@
  * depends on the clock (backup file names carry the time), so a single seed does not always reproduce it.
  * `no-quick-check` is equivalent to the product (a file with the bytes of a copy that passed passes too), so it must
  * not fail.
- * After `pnpm build`: node tests/backup-identity/run-mutants.mjs   (needs python3; about a minute on 4 cores)
+ * The two that remove a backup before the commit must fail a share of the fault matrix (matrix.mjs) too.
+ * After `pnpm build`: node tests/backup-identity/run-mutants.mjs   (needs python3; about two minutes on 4 cores)
  */
 import console from "node:console";
 import process from "node:process";
@@ -51,10 +52,26 @@ const failures = async (version, first, count) => {
     process.execPath,
     [here("histories.mjs"), `${out}/dist-${version}`, String(first), String(count), "--stop-at-first"],
     { encoding: "utf8", maxBuffer: 2 ** 26 },
-  );
+  ).catch((error) => {
+    // A run that found a failure exits 1 after its last line; one that crashed has no such line.
+    if (error.code !== 1 || !/^\{"histories":.*\}\s*$/m.test(error.stdout)) throw error;
+    return error;
+  });
   const [, seed, rule] = /SEED (\d+) (\S+)/.exec(run.stdout) ?? [];
   return { failed: JSON.parse(run.stdout.trim().split("\n").at(-1)).failures > 0, seed, rule };
 };
+
+/** Whether a share of the fault matrix finds the version wrong; every other error of the run is thrown. */
+const caughtByMatrix = (version) =>
+  promisify(execFile)(process.execPath, [here("matrix.mjs"), `${out}/dist-${version}`, "0/499"], {
+    encoding: "utf8",
+  }).then(
+    () => false,
+    (error) => {
+      if (/^BAD .*did not commit, and removed/m.test(error.stdout)) return true;
+      throw error;
+    },
+  );
 
 let wrong = 0;
 const report = (version, seed, ok, what) => {
@@ -74,6 +91,11 @@ try {
     const { failed } = await failures("no-quick-check", 9000, 20);
     report("no-quick-check", "9000..9019", !failed, "equivalent, passes");
   });
+  for (const version of ["prune-without-commit", "prune-before-write"])
+    checks.push(async () => {
+      const caught = await caughtByMatrix(version);
+      report(version, "matrix 0/499", caught, caught ? "caught" : "not caught");
+    });
   const work = async () => {
     for (let check = checks.shift(); check; check = checks.shift()) await check();
   };

@@ -80,12 +80,6 @@ async function showImpactList(page: Page) {
   return impact;
 }
 
-// A change event makes an open dialog read its list again, which closes the list under the click: other specs write
-// while these run, so the two tests below hold the events back.
-test.beforeEach(async ({ page }) => {
-  await page.route("**/api/events", () => undefined);
-});
-
 test("the void dialog lists what cites the Session and cancelling leaves it as it was", async ({ page, request }) => {
   const cited = await citedSession(request);
   await citingReport(request, cited, "Fictional citing report");
@@ -104,6 +98,25 @@ test("the void dialog lists what cites the Session and cancelling leaves it as i
   await impact.getByRole("link", { name: "Fictional citing report" }).click();
   await expect(page).toHaveURL(/\/reports\/overview\?period=week&date=\d{4}-\d{2}-\d{2}&project=[^&]+&report=/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a citation written while the list is open joins it, and the list stays open", async ({ page, request }) => {
+  const cited = await citedSession(request);
+  await citingReport(request, cited, "Fictional first report", "Asia/Taipei");
+  const impact = await openImpactList(page, cited.sessionId);
+  await expect(impact.getByRole("link", { name: "Fictional first report" })).toBeVisible();
+  // Every moment without the opened list counts, however short: a click would land on what replaced it.
+  await impact.evaluate((element: HTMLElement) => {
+    new MutationObserver(() => {
+      if (!element.querySelector("details[open]")) element.dataset.listClosed = "true";
+    }).observe(element, { childList: true, subtree: true, attributeFilter: ["open"] });
+  });
+
+  await citingReport(request, cited, "Fictional second report", "America/New_York");
+
+  await expect(impact.getByRole("link", { name: "Fictional second report" })).toBeVisible();
+  await expect(impact.getByRole("link", { name: "Fictional first report" })).toBeVisible();
+  await expect(impact).not.toHaveAttribute("data-list-closed");
 });
 
 test("a report link opens that report or says why it cannot @cross-browser", async ({ page, request }) => {

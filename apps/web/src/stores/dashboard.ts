@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { KnowledgePageListResult, TimelineResult, WorkReport } from "@work-intelligence/core";
+import type { KnowledgePageListResult, ReportPage, TimelineResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { countKnowledgeEvents, countRevisedPages } from "../utils/dashboard-cycle";
@@ -13,8 +13,8 @@ export const useDashboardStore = defineStore("dashboard", () => {
   const overviewQuery = useQuery({
     key: queryKeys.dashboard.overview,
     enabled: cycleEnabled,
-    query: async ({ signal }): Promise<WorkReport | null> => {
-      const result = await useApi().client.getReport({ period: "week", evidencePageSize: 1 }, signal);
+    query: async ({ signal }): Promise<ReportPage | null> => {
+      const result = await useApi().client.getReport({ period: "week" }, signal);
       return result.outcome === "report" ? result : null;
     },
   });
@@ -68,7 +68,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
   });
   const cycleEvents = computed(() => {
     const data = timelineQuery.data.value;
-    return data?.outcome === "timeline" && data.totals ? countKnowledgeEvents(data.totals) : null;
+    return data?.outcome === "timeline" ? countKnowledgeEvents(data.totals) : null;
   });
   const cycleEventsFailed = computed(
     () => Boolean(timelineQuery.error.value) || timelineQuery.data.value?.outcome === "skipped",

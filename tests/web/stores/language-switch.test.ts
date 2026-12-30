@@ -3,6 +3,7 @@ import { startAppRefreshEvents } from "../../../apps/web/src/composables/useAppR
 import { loadCatalog, locale, localeReady } from "../../../apps/web/src/i18n/index.js";
 import { useDesktopLanguageStore } from "../../../apps/web/src/stores/desktop-language.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
+import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
 
 const catalog = vi.hoisted(() => ({ offline: false }));
@@ -44,10 +45,8 @@ function reportIn({ url }: StoreRequest): unknown {
   return url.pathname === "/api/reports"
     ? {
         outcome: "report",
-        sessionTruncation: { currentPeriod: false },
+        ...EMPTY_REPORT_LISTS,
         range: { from: "2026-09-21", to: "2026-09-27" },
-        evidence: [],
-        evidencePageInfo: pageInfo,
         periodSummary: url.searchParams.get("locale"),
       }
     : { items: [], pageInfo };

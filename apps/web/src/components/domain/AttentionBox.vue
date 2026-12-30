@@ -15,6 +15,7 @@ import TodayRow from "./TodayRow.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import AttentionPointer from "./AttentionPointer.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
@@ -389,17 +390,15 @@ defineExpose({ reveal });
       {{ t("attention.mergedRows", { rows: mergedRows }) }}
     </p>
     <UiFlash v-if="moreError" tone="danger">{{ moreError }}</UiFlash>
-    <div v-if="footed" class="attention__foot">
-      <span data-testid="attention-shown">{{ t("attention.shownOf", { shown: shownCount, count: listTotal }) }}</span>
-      <UiButton
-        v-if="hasMore"
-        size="sm"
-        data-testid="attention-more"
-        :loading="loadingMore"
-        @click="store.loadMore()"
-        >{{ t("attention.loadMore") }}</UiButton
-      >
-    </div>
+    <UiLoadMore
+      v-if="footed"
+      name="attention"
+      :shown="shownCount"
+      :total="listTotal"
+      :has-more="hasMore"
+      :loading="loadingMore"
+      @more="store.loadMore()"
+    />
   </section>
 </template>
 
@@ -461,17 +460,6 @@ defineExpose({ reveal });
   color: var(--fg-muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
-}
-
-.attention__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 .attention__list,

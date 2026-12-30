@@ -27,6 +27,6 @@ const note = computed(() => nextStepNote(props.status));
 
 .next-step-status__note {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

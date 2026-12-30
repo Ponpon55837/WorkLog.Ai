@@ -119,7 +119,6 @@ const FATES = {
     sections_json: "own",
     version: "derived",
     sourced_through: "derived",
-    update_requested_at: "derived",
     last_author: "own",
     checked_through_session_id: "derived",
     created_at: "fixed",
@@ -128,6 +127,8 @@ const FATES = {
     covered_through_session_id: "derived",
     vv: "derived",
   },
+  // Both copies' answers join to the smaller one.
+  knowledge_page_update_requests: { page_id: "fixed", requested_at: "fixed", answered_by: "local" },
   session_diagrams: {
     session_id: "fixed",
     idempotency_key: "fixed",

@@ -29,16 +29,28 @@ function mergedSpans(spans: readonly IssueSpan[]): IssueSpan[] {
   return merged;
 }
 
-/** Whether one of the merged spans holds `first..last`, asked with `first` never descending: O(spans) in all. */
+/** The first of the merged spans that ends at `first` or after it, asked with `first` never descending: O(spans) in all. */
 function spanCursor(spans: readonly IssueSpan[]) {
   let at = 0;
-  return (first: number, last: number): boolean => {
+  return (first: number): IssueSpan | undefined => {
     while (at < spans.length && spans[at]![1] < first) at += 1;
-    const span = spans[at];
+    return spans[at];
+  };
+}
+
+/** Whether one of the merged spans holds `first..last`, asked as `spanCursor` is. */
+function spanHolder(spans: readonly IssueSpan[]) {
+  const spanFrom = spanCursor(spans);
+  return (first: number, last: number): boolean => {
+    const span = spanFrom(first);
     return span !== undefined && span[0] <= first && last <= span[1];
   };
 }
 
+/**
+ * The issue numbers of a text as it writes them, one span each.
+ * @internal test-only: exported for the tests of which numbers a text names.
+ */
 export function issueSpansIn(text: string): IssueSpan[] {
   const spans: IssueSpan[] = [];
   for (const match of text.matchAll(ISSUE_REFERENCE)) {
@@ -51,6 +63,11 @@ export function issueSpansIn(text: string): IssueSpan[] {
     if (first < last && last - first <= MAX_ISSUE_RANGE_WIDTH) spans.push([first, last]);
   }
   return spans;
+}
+
+/** The numbers of `issueSpansIn` as merged spans, which `spansOverlap` takes. */
+export function mergedIssueSpansIn(text: string): readonly IssueSpan[] {
+  return mergedSpans(issueSpansIn(text));
 }
 
 /**
@@ -95,8 +112,8 @@ export function referencesIn(text: string): ItemReferences {
  * One forward scan of both: O(|R(inner)| + |R(outer)|).
  */
 export function referencesWithin(inner: ItemReferences, outer: ItemReferences): boolean {
-  const named = spanCursor(outer.numbers);
-  const bare = spanCursor(outer.unqualified);
+  const named = spanHolder(outer.numbers);
+  const bare = spanHolder(outer.unqualified);
   return (
     inner.numbers.every(([first, last]) => named(first, last)) &&
     [...inner.repositories].every(
@@ -113,10 +130,13 @@ export function sharesIdentifier(text: string, identifiers: ReadonlySet<string>)
   return false;
 }
 
+/** Whether two lists of merged spans share a number. One forward scan of both: O(|left| + |right|). */
 export function spansOverlap(left: readonly IssueSpan[], right: readonly IssueSpan[]): boolean {
-  return left.some(([leftFirst, leftLast]) =>
-    right.some(([rightFirst, rightLast]) => leftFirst <= rightLast && rightFirst <= leftLast),
-  );
+  const spanFrom = spanCursor(right);
+  return left.some(([first, last]) => {
+    const span = spanFrom(first);
+    return span !== undefined && span[0] <= last;
+  });
 }
 
 export function compareBinary(left: string, right: string): number {

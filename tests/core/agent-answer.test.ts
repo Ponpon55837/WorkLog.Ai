@@ -6,15 +6,19 @@ import {
   LIGHTEST_OUTSTANDING_SESSIONS,
   addedLength,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
+  PROJECT_NAME_MAX_LENGTH,
   answerId,
   answerLabel,
+  answerRecordId,
   countedSources,
   cursorLength,
   itemWeight,
   listFrameLength,
   maxMinShares,
   serializedLength,
+  shownProject,
   widestCompleteness,
+  withShownProjectName,
 } from "../../packages/core/src/index.js";
 
 const shape = KEYSET_CURSOR_SHAPES.outstandingIds;
@@ -55,6 +59,35 @@ describe("an Agent answer's size (F + w1 + ... + wk)", () => {
     const lightest = itemWeight(LIGHTEST_OUTSTANDING_ITEM);
     expect(frame + OUTSTANDING_ITEMS_PAGE_LIMIT * lightest).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
     expect(frame + (OUTSTANDING_ITEMS_PAGE_LIMIT + 1) * lightest).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);
+  });
+});
+
+describe("a project's name in an answer", () => {
+  // A control character is the widest a name can hold: its JSON escape takes six characters.
+  const longest = "\u0001".repeat(PROJECT_NAME_MAX_LENGTH);
+
+  it("is whole for every name a write takes, in a row and in the project itself", () => {
+    for (const name of ["Orchard", longest]) {
+      expect(withShownProjectName({ id: "s", projectName: name })).toEqual({ id: "s", projectName: name });
+      expect(shownProject({ id: "p", name })).toEqual({ id: "p", name });
+    }
+  });
+
+  it("is cut to that width and marked when an import brought a longer one", () => {
+    const imported = `${longest}${longest}`;
+    const row = withShownProjectName({ id: "s", projectName: imported });
+    expect(row).toMatchObject({ id: "s", projectNameTruncated: true });
+    const project = shownProject({ id: "p", name: imported });
+    expect(project).toMatchObject({ id: "p", nameTruncated: true });
+    for (const shown of [row.projectName, project.name]) {
+      expect(serializedLength(shown)).toBeLessThanOrEqual(serializedLength(longest));
+      expect(shown!.length).toBeGreaterThan(PROJECT_NAME_MAX_LENGTH - 6);
+    }
+  });
+
+  it("is not added to a row that names no project", () => {
+    const row: { id: string; projectName?: string } = { id: "s" };
+    expect(withShownProjectName(row)).toEqual({ id: "s" });
   });
 });
 
@@ -120,6 +153,11 @@ describe("answerId and answerLabel", () => {
     expect(answerId("id", "x".repeat(64))).toEqual({ id: "x".repeat(64) });
     expect(answerId("id", "x".repeat(65))).toEqual({ idOmitted: "too_wide" });
     expect(answerId("projectId", '"'.repeat(33))).toEqual({ projectIdOmitted: "too_wide" });
+  });
+
+  it("gives any id an operation takes, however wide", () => {
+    expect(answerRecordId("id", '"'.repeat(200))).toEqual({ id: '"'.repeat(200) });
+    expect(answerRecordId("id", "x".repeat(201))).toEqual({ idOmitted: "too_wide" });
   });
 
   it("cuts a label to its width and marks it", () => {

@@ -5,6 +5,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js"
 import { buildProjections } from "../helpers/build-projections.js";
 import { inStanding, pagesWorld, PENDING_IN, STANDINGS, type PagesWorld } from "../helpers/knowledge-page-standings.js";
 import { closeStore, openStore } from "../helpers/session-paths-world.js";
+import { answerPage } from "../helpers/page-request-rows.js";
 
 let world: PagesWorld;
 beforeEach(() => void (world = pagesWorld(openStore())));
@@ -55,9 +56,9 @@ describe("the order of the Knowledge pages", () => {
       () => {
         request("architecture");
         order();
-        world.db.exec(
-          "UPDATE knowledge_pages SET update_requested_at = NULL, updated_at = '2030-01-01T00:00:00.000Z' WHERE slug = 'architecture'",
-        );
+        const { id } = world.db.prepare("SELECT id FROM knowledge_pages WHERE slug = 'architecture'").get()!;
+        answerPage(world.db, String(id));
+        world.db.prepare("UPDATE knowledge_pages SET updated_at = '2030-01-01T00:00:00.000Z' WHERE id = ?").run(id!);
       },
     ],
     ["a new title", () => request("architecture", "Another title")],

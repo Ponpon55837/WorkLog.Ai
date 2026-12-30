@@ -4,7 +4,10 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   DatabaseBackup,
   ProjectDataImportInput,
+  ImportTake,
+  ProjectDataCounts,
   ProjectDataImportPreview,
+  ProjectDataImportResult,
   ProjectDataImportStrategy,
   ProjectPathRemap,
 } from "@work-intelligence/core";
@@ -41,6 +44,7 @@ import {
 import { commandName } from "@work-intelligence/shared";
 import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
+import { describeError } from "@work-intelligence/shared/language-error";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";
 import {
@@ -58,7 +62,7 @@ import {
   isDatabaseInUseError,
   type DatabaseBusyDiagnosisDependencies,
 } from "./database-busy-diagnosis.js";
-import { MAX_PROJECT_IMPORT_BYTES, projectExportRefusal, PROJECT_IMPORT_TOO_LARGE_MESSAGE } from "./http.js";
+import { MAX_PROJECT_IMPORT_BYTES, projectExportRefusal, MAX_PROJECT_IMPORT_MIB } from "./http.js";
 import { createTransferDirectory, removeTransferDirectory, transferRoot } from "./transfer-workspace.js";
 import { runTrackCommand, type TrackCliDependencies } from "./track-cli.js";
 import { defaultUsageScanContext, type UsageScanContext } from "./usage-scan.js";
@@ -89,7 +93,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
     valued: ["--project", "--session", "--before", "--field"],
   },
   export: { flags: ["--all"], valued: ["--project", "--out"] },
-  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy", "--take-back"] },
+  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy", "--take-back", "--differences"] },
   restore: { valued: ["--remap-root"] },
 };
 
@@ -292,7 +296,8 @@ function writePortableExport(
 }
 
 function readPortableImport(source: string, directory: string, language: DisplayLanguage): ValidatedProjectDataImport {
-  if (statSync(source).size > MAX_PROJECT_IMPORT_BYTES) fail(PROJECT_IMPORT_TOO_LARGE_MESSAGE);
+  if (statSync(source).size > MAX_PROJECT_IMPORT_BYTES)
+    fail(CLI_TEXT.importFileTooLarge[language](MAX_PROJECT_IMPORT_MIB));
   try {
     return readProjectDataImportFile(source, { envelope: "bundle", spillPath: join(directory, "import.spill") });
   } catch (error) {
@@ -310,6 +315,17 @@ interface ImportChoices {
   takeBack: readonly string[];
   strategy: ProjectDataImportStrategy | undefined;
   remap: ProjectPathRemap[];
+  /** The side every difference takes; undefined leaves them all. */
+  differences: DifferencesTake | undefined;
+}
+
+const DIFFERENCES_TAKES = ["newer", "local", "file"] as const satisfies readonly ImportTake[];
+type DifferencesTake = (typeof DIFFERENCES_TAKES)[number];
+
+function differencesTake(values: readonly string[] = [], language: DisplayLanguage): DifferencesTake | undefined {
+  const take = DIFFERENCES_TAKES.find((value) => value === values[0]);
+  if (values.length > 1 || (values.length === 1 && !take)) fail(CLI_TEXT.differenceValues[language]());
+  return take;
 }
 
 function importChoices(values: ReadonlyMap<string, readonly string[]>, language: DisplayLanguage): ImportChoices {
@@ -319,7 +335,8 @@ function importChoices(values: ReadonlyMap<string, readonly string[]>, language:
   const strategy = strategyValues[0] as ProjectDataImportStrategy | undefined;
   if (strategy && !PROJECT_DATA_IMPORT_STRATEGIES.includes(strategy)) fail(CLI_TEXT.strategyValues[language]());
   const remap = (values.get("--remap-root") ?? []).map((value) => parseRemap(value, language));
-  return { project: projectValues[0], takeBack: values.get("--take-back") ?? [], strategy, remap };
+  const differences = differencesTake(values.get("--differences"), language);
+  return { project: projectValues[0], takeBack: values.get("--take-back") ?? [], strategy, remap, differences };
 }
 
 function importOptions(
@@ -348,6 +365,8 @@ function printRestored(
   }
 }
 
+const tableCounts = (counts: ProjectDataCounts) => Object.entries(counts).map(([table, count]) => `${table} ${count}`);
+
 function logReplacedLocal(
   counts: ProjectDataImportPreview["replacedLocal"],
   log: (message: string) => void,
@@ -355,6 +374,66 @@ function logReplacedLocal(
 ): void {
   const replaced = totalCounts(counts);
   if (replaced > 0) log(CLI_TEXT.replacedLocal[language](replaced));
+}
+
+const totalDifferences = ({ differences }: ProjectDataImportPreview) =>
+  (differences?.groups ?? []).reduce((total, { count }) => total + count, 0);
+
+function logDifferences(
+  preview: ProjectDataImportPreview,
+  take: DifferencesTake | undefined,
+  log: (message: string) => void,
+  language: DisplayLanguage,
+): void {
+  const count = totalDifferences(preview);
+  if (count === 0) return;
+  log(CLI_TEXT.differencesFound[language](count));
+  log(take ? CLI_TEXT.differencesTake[language](take) : CLI_TEXT.differencesLeft[language]());
+}
+
+/** The options of the preview with the one choice made for all of its differences, and held to what it showed. */
+function chosenOptions(
+  { bundle: _bundle, ...options }: ProjectDataImportInput,
+  { differences, planDigest }: ProjectDataImportPreview,
+  take: ImportTake = "undecided",
+): Omit<ProjectDataImportInput, "bundle"> {
+  const cells = new Map(
+    (differences?.groups ?? []).map(({ projectId, table }) => [`${table} ${projectId}`, { projectId, table, take }]),
+  );
+  return {
+    ...options,
+    expectedPlanDigest: planDigest,
+    ...(differences ? { choices: { digest: differences.digest, rules: [...cells.values()], picks: [] } } : {}),
+  };
+}
+
+function logTaken({ taken }: ProjectDataImportResult, log: (message: string) => void, language: DisplayLanguage): void {
+  if (taken) log(CLI_TEXT.differencesTaken[language](taken.file, taken.local, taken.undecided));
+}
+
+function printImportResult(
+  result: ProjectDataImportResult,
+  print: (message: string) => void,
+  language: DisplayLanguage,
+): void {
+  const { additions, updates, keptLocal, skipped, conflicts } = result;
+  print(
+    CLI_TEXT.imported[language](
+      totalCounts(additions),
+      totalCounts(updates),
+      totalCounts(keptLocal),
+      totalCounts(skipped),
+      totalCounts(conflicts),
+    ),
+  );
+  logTaken(result, print, language);
+  logReplacedLocal(result.replacedLocal, print, language);
+  if (result.backupFileName) print(CLI_TEXT.importBackup[language](result.backupFileName));
+  if (result.changed) {
+    print(CLI_TEXT.importedPaused[language]());
+  } else {
+    print(CLI_TEXT.importChangedNothing[language]());
+  }
 }
 
 function printImportPreview(
@@ -368,17 +447,20 @@ function printImportPreview(
       ? CLI_TEXT.folderFound[language]()
       : CLI_TEXT.folderNotFound[language]();
     log(CLI_TEXT.projectLocation[language](project.name, project.sourceRootPath, project.rootPath, status));
-    if (project.deletedHere) log(CLI_TEXT.projectDeletedHere[language](project.name, project.id));
+    const { name, id, deletedHere } = project;
+    if (deletedHere) log(CLI_TEXT.projectDeletedHere[language](name, id, totalCounts(deletedHere)));
   }
-  const { additions, skipped, conflicts, updates, keptLocal, renumbered } = preview;
+  const { additions, skipped, conflicts, updates, keptLocal, renumbered, deletedAlone } = preview;
+  if (totalCounts(deletedAlone) > 0) {
+    log(CLI_TEXT.deletedAlone[language](totalCounts(deletedAlone), tableCounts(deletedAlone)));
+  }
   log(CLI_TEXT.importCounts[language](totalCounts(additions), totalCounts(skipped), totalCounts(conflicts)));
   log(CLI_TEXT.importDetails[language](additions.projects ?? 0, additions.sessions ?? 0, additions.knowledge ?? 0));
   log(CLI_TEXT.strategy[language](preview.strategy === "newer-wins"));
   log(CLI_TEXT.importChanges[language](totalCounts(updates), totalCounts(keptLocal), totalCounts(renumbered)));
   logReplacedLocal(preview.replacedLocal, log, language);
   if (preview.notCarried) {
-    const kinds = Object.entries(preview.notCarried).map(([table, count]) => `${table} ${count}`);
-    log(CLI_TEXT.notCarried[language](totalCounts(preview.notCarried), kinds));
+    log(CLI_TEXT.notCarried[language](totalCounts(preview.notCarried), tableCounts(preview.notCarried)));
   }
   if (preview.conventionsWithdrawn) log(CLI_TEXT.conventionsWithdrawn[language](preview.conventionsWithdrawn));
   if (preview.knowledgeForks) log(CLI_TEXT.knowledgeForks[language](preview.knowledgeForks));
@@ -565,7 +647,7 @@ export async function runDatabaseCli(
     try {
       assertNodeSqliteSupported();
     } catch (error) {
-      printError(errorLine(error instanceof Error ? error.message : String(error)));
+      printError(errorLine(describeError(error, language)));
       return 1;
     }
   }
@@ -816,27 +898,13 @@ export async function runDatabaseCli(
             }
           }
           printImportPreview(preview, print, language);
+          logDifferences(preview, choices.differences, print, language);
           if (dryRun) {
             print(CLI_TEXT.previewOnly[language]());
           } else if (await confirmImport()) {
+            validatedInput = withOptions(chosenOptions(validatedInput.input, preview, choices.differences));
             const result = runWithStore((store) => store.importProjectData(validatedInput));
-            const { additions, updates, keptLocal, skipped, conflicts } = result;
-            print(
-              CLI_TEXT.imported[language](
-                totalCounts(additions),
-                totalCounts(updates),
-                totalCounts(keptLocal),
-                totalCounts(skipped),
-                totalCounts(conflicts),
-              ),
-            );
-            logReplacedLocal(result.replacedLocal, print, language);
-            if (result.backupFileName) print(CLI_TEXT.importBackup[language](result.backupFileName));
-            if (result.changed) {
-              print(CLI_TEXT.importedPaused[language]());
-            } else {
-              print(CLI_TEXT.importChangedNothing[language]());
-            }
+            printImportResult(result, print, language);
           } else {
             print(CLI_TEXT.importCancelled[language]());
           }
@@ -884,7 +952,7 @@ export async function runDatabaseCli(
     }
     return 0;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error, language);
     let diagnosis: string[] = [];
     if ((command === "maintain" || command === "redact") && isDatabaseInUseError(error)) {
       try {

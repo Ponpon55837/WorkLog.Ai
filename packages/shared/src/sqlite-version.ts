@@ -16,6 +16,8 @@ const WAL_RESET_FIXES: readonly SqliteVersion[] = [
   { major: 3, minor: 50, patch: 7 },
   { major: 3, minor: 51, patch: 3 },
 ];
+/** From here a delete from a contentless-delete FTS5 table also leaves the document and word counts bm25 ranks by (#673). */
+const SEARCH_COUNTS_FIXED: SqliteVersion = { major: 3, minor: 54, patch: 0 };
 const WAL_INTRODUCED: SqliteVersion = { major: 3, minor: 7, patch: 0 };
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$/;
 
@@ -46,6 +48,12 @@ export function sqliteStat4Problem(sqlite: unknown): string | undefined {
   return stat4 === true
     ? "this runtime's SQLite is compiled with SQLITE_ENABLE_STAT4: clearing sqlite_stat1 does not leave the database without planner statistics (docs/architecture.md, 資料庫沒有規劃器統計)"
     : `the runtime did not report whether its SQLite is compiled with SQLITE_ENABLE_STAT4 (stat4: ${JSON.stringify(stat4)})`;
+}
+
+/** Whether search ranking drifts a little with every update of the index. An unparsable version is taken to. */
+export function searchRankingDrifts(version: string): boolean {
+  const parsed = parseSqliteVersion(version);
+  return !parsed || compareVersions(parsed, SEARCH_COUNTS_FIXED) < 0;
 }
 
 /** Fail safe: an unparsable version, or one older than WAL (3.7.0), is reported as affected. */

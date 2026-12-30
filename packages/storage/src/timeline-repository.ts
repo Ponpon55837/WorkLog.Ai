@@ -39,6 +39,7 @@ import {
 } from "./query/link-candidates.js";
 import { LIVE_BY_COMPLETION, overlapWalks } from "./query/overlap-walks.js";
 import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import { recordedState } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -56,8 +57,8 @@ export interface TimelineRows {
   knowledgeEvents: TimelineKnowledgeEvent[];
   links: TimelineLink[];
   completeness: Completeness;
-  /** Only on the first page: they cover the whole range, not the page. */
-  totals?: TimelineTotals;
+  /** Over the whole range, in the snapshot of this page. */
+  totals: TimelineTotals;
 }
 
 /** A Knowledge item with the given id exists, found by its primary key. */
@@ -224,9 +225,7 @@ function toSession(row: StreamRow): TimelineSession {
     title: row.title,
     ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
     completedAt: row.at,
-    ...(row.verification === "partial"
-      ? { verificationStatus: "passed", partiallyVerified: true }
-      : { verificationStatus: row.verification! }),
+    ...recordedState(row.verification!),
   };
 }
 
@@ -274,7 +273,8 @@ export class TimelineRepository {
    * merge emits it (`linkRows`). The links of all the page's Sessions come from one anchored read (four statements,
    * however many Sessions), pulled as the page consumes them. So a page reads its rows, one look-ahead row and one head
    * row per source and project, and at most `max(limit, LINK_CANDIDATE_METER)` link candidates,
-   * one look-ahead candidate and one head per link range: it never reads the range or a degree.
+   * one look-ahead candidate and one head per link range: the rows never read the
+   * range or a degree. Its totals count the range, so the number beside a page is of the page's own snapshot.
    */
   public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
     return runReadTransaction(this.db, () => this.page(options));
@@ -282,8 +282,7 @@ export class TimelineRepository {
 
   private page(options: TimelineOptions): TimelineRows | KeysetRefusal {
     const scope: KeysetScope = keysetScope(this.db);
-    // The cursor belongs to the range's instants: a page after the first reads the zone only through them (the day
-    // buckets of the totals are on the first page).
+    // The cursor belongs to the range's instants; the zone only names the day buckets of the totals.
     const query: KeysetQuery = {
       filter: { projectId: options.scope },
       range: { from: options.range.start, before: options.range.end },
@@ -387,7 +386,7 @@ export class TimelineRepository {
       knowledgeEvents: stream.filter((row) => row.source !== "s").map(toEvent),
       links: rows.flatMap((row) => (row.type === "link" ? [row.link] : [])),
       completeness,
-      ...(options.cursor === undefined ? { totals: this.totals(options) } : {}),
+      totals: this.totals(options),
     };
   }
 

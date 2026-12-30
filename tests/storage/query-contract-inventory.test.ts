@@ -19,6 +19,8 @@ const allowlist = JSON.parse(
 const SESSION_LINK_FILES = [
   "database-schema.ts", // index definitions
   "first-versions.ts", // the columns of a first count
+  "project-data-difference-fields.ts", // names the columns a person chooses by, per table
+  "project-data-difference-rows.ts", // names a listed link by its two Sessions
   "project-data-export-preview.ts", // counts the links an export leaves out
   "project-data-export-rows.ts", // the export copies the table
   "project-data-fields.ts", // classifies the table's columns
@@ -27,6 +29,7 @@ const SESSION_LINK_FILES = [
   "project-data-transfer.ts", // the import writes the table
   "project-deletion-service.ts", // counts and deletes the rows of a project
   "query/link-candidates.ts",
+  "query/thread-starts.ts", // counts and lists the threads from the ends of their links
   "schema-migrations.ts",
   "session-deletion-service.ts", // counts the rows of a Session it deletes
   "session-link-merge.ts", // the one read and write of a pair's row

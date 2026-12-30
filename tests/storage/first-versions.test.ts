@@ -115,14 +115,7 @@ describe("rows that differed before the upgrade", () => {
       [a, b],
       [b, a],
     ] as const) {
-      expect(bring(to, from, path).conflictDetails).toMatchObject([
-        {
-          table: "sessions",
-          id,
-          category: "order_unknown",
-          reason: expect.stringContaining("升級到 1.8.0 之前就不同"),
-        },
-      ]);
+      expect(bring(to, from, path).asked).toMatchObject([{ table: "sessions", id, origin: "order_unknown" }]);
     }
     expect([titleOf(a, id), titleOf(b, id)]).toEqual(["Said on A", "Said on B"]);
   });
@@ -172,8 +165,8 @@ describe("a Session finalized with another diagram in 1.7, its text the same", (
         [a, b, files[1]],
         [b, a, files[0]],
       ] as const) {
-        const { conflictDetails } = bring(to, sender, path, from === "upgraded" ? undefined : file);
-        expect(conflictDetails).toMatchObject([{ table: "sessions", id, category: "order_unknown" }]);
+        const { asked } = bring(to, sender, path, from === "upgraded" ? undefined : file);
+        expect(asked).toMatchObject([{ table: "sessions", id, origin: "order_unknown" }]);
       }
       const drawn = ({ db }: Computer) => db.prepare("SELECT title FROM session_diagrams").all();
       expect([drawn(a), drawn(b)]).toEqual([[{ title: "Drawn on A" }], [{ title: "Drawn on B" }]]);
@@ -187,8 +180,8 @@ describe("a Session finalized with another diagram in 1.7, its text the same", (
         if (voided) db.exec("UPDATE session_diagrams SET voided_at = created_at, void_reason = 'R'");
       }),
     ) as [Computer, Computer];
-    expect(bring(b, a, "bundle").conflictDetails).toMatchObject([
-      { table: "sessions", id: firstId(a.db, "sessions"), category: "order_unknown" },
+    expect(bring(b, a, "bundle").asked).toMatchObject([
+      { table: "sessions", id: firstId(a.db, "sessions"), origin: "order_unknown" },
     ]);
   });
 
@@ -216,9 +209,7 @@ describe("a backup from before the upgrade", () => {
       [b, restored],
       [restored, b],
     ] as const) {
-      expect(bring(to, from, path).conflictDetails).toMatchObject([
-        { table: "sessions", id: sessionId, category: "both_changed" },
-      ]);
+      expect(bring(to, from, path).asked).toMatchObject([{ table: "sessions", id: sessionId, origin: "both_changed" }]);
     }
     expect([titleOf(b, sessionId), titleOf(restored, sessionId)]).toEqual(["Before the restore", "After the restore"]);
   });
@@ -269,7 +260,7 @@ describe("two first counts of one content", () => {
         .get() as { session_id: string; related_session_id: string };
       b.store.linkSessions({ sessionId, relatedSessionId, relation: "continues", linked: true }, "web");
       // B never saw what was set on A.
-      expect(bring(a, b, path).conflictDetails).toMatchObject([{ table: "session_links", category: "both_changed" }]);
+      expect(bring(a, b, path).asked).toMatchObject([{ table: "session_links", origin: "both_changed" }]);
     },
   );
 });
@@ -358,7 +349,7 @@ describe("two copies with a first code in common", () => {
     ["with none in common the order is not known", [ONE, OWN], [OTHER], "order_unknown"],
   ] as const)("%s", (_what, file, here, expected) => {
     const verdict = verdictOf(row(file, "There"), row(here, "Here"), { masked: false, strategy: "newer-wins" });
-    expect(verdict.take ? "take" : verdict.category).toBe(expected);
+    expect("ask" in verdict ? verdict.ask : verdict.take ? "take" : verdict.category).toBe(expected);
   });
 });
 

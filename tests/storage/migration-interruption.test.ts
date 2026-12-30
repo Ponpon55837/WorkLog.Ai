@@ -18,6 +18,7 @@ import { fingerprintDatabase, type FingerprintOptions } from "../helpers/databas
 import { BarrierSandbox, inspectDatabase, type Waiter } from "../helpers/old-writer-barrier.js";
 import { listViolations } from "../helpers/list-invariant.js";
 import { copyDatabaseFile, createOldSchemaDatabase } from "../helpers/migration-interruption.js";
+import { commands } from "../helpers/process-limit.js";
 import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
@@ -200,37 +201,40 @@ describe("an upgrade killed at a known point", () => {
     }
   });
 
-  it("killed in four retries in a row (the App quit each time): one backup of the one state they start from (#667, #676)", async () => {
-    const location = copyOfSource("retried");
-    const raw = new DatabaseSync(location.databasePath);
-    const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
-    // These writers take retention options only; the time is passed through to name the files in order.
-    const timed = (options: BackupWriteOptions): BackupRetentionOptions => options;
-    const directory = location.backupDirectory;
-    const users = [
-      backupDatabase(raw, location.databasePath, { directory, kind: "manual", now: at(1) }),
-      backupBeforeWrite(raw, location.databasePath, "project_deletion", timed({ directory, now: at(2) })).keep(),
-      backupDatabaseBeforeMaintenance(raw, location.databasePath, timed({ directory, now: at(3) })),
-    ].map((written) => written.created.fileName);
-    raw.close();
+  it(
+    "killed in four retries in a row (the App quit each time): one backup of the one state they start from (#667, #676)",
+    commands(5),
+    async () => {
+      const location = copyOfSource("retried");
+      const raw = new DatabaseSync(location.databasePath);
+      const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+      // These writers take retention options only; the time is passed through to name the files in order.
+      const timed = (options: BackupWriteOptions): BackupRetentionOptions => options;
+      const directory = location.backupDirectory;
+      const users = [
+        backupDatabase(raw, location.databasePath, { directory, kind: "manual", now: at(1) }),
+        backupBeforeWrite(raw, location.databasePath, "project_deletion", timed({ directory, now: at(2) })).keep(),
+        backupDatabaseBeforeMaintenance(raw, location.databasePath, timed({ directory, now: at(3) })),
+      ].map((written) => written.created.fileName);
+      raw.close();
 
-    for (let retry = 0; retry < 4; retry += 1) {
-      await killWhenHeld("hold-migration", location);
-      expect(inspectDatabase(location.databasePath).highestMigration).toBe(OLD_VERSION);
-      const names = publishedBackups(location).map((backup) => backup.fileName);
-      expect(names).toEqual(expect.arrayContaining(users));
-      // The file is as it was, so each retry uses the backup the first attempt wrote.
-      expect(publishedBackups(location).filter((backup) => backup.kind === "migration")).toHaveLength(1);
-    }
-    openAndClose(location);
+      for (let retry = 0; retry < 4; retry += 1) {
+        await killWhenHeld("hold-migration", location);
+        expect(inspectDatabase(location.databasePath).highestMigration).toBe(OLD_VERSION);
+        const names = publishedBackups(location).map((backup) => backup.fileName);
+        expect(names).toEqual(expect.arrayContaining(users));
+        // The file is as it was, so each retry uses the backup the first attempt wrote.
+        expect(publishedBackups(location).filter((backup) => backup.kind === "migration")).toHaveLength(1);
+      }
+      openAndClose(location);
 
-    expect(inspectDatabase(location.databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
-    const kept = publishedBackups(location);
-    expect(kept.map((backup) => backup.fileName)).toEqual(expect.arrayContaining(users));
-    expect(kept.filter((backup) => backup.kind === "migration")).toHaveLength(1);
-    expect(kept).toHaveLength(users.length + 1);
-    // Four killed upgrades and a full one: this only catches a hang.
-  }, 30_000);
+      expect(inspectDatabase(location.databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
+      const kept = publishedBackups(location);
+      expect(kept.map((backup) => backup.fileName)).toEqual(expect.arrayContaining(users));
+      expect(kept.filter((backup) => backup.kind === "migration")).toHaveLength(1);
+      expect(kept).toHaveLength(users.length + 1);
+    },
+  );
 
   it("killed while the pre-migration backup is being written: nothing published, then it is cleaned up and redone", async () => {
     const reference = uninterruptedUpgrade();

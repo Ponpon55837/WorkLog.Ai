@@ -1,5 +1,6 @@
 import {
   PhArchive,
+  PhBellZ,
   PhBookOpen,
   PhPushPinSimple,
   PhCheck,
@@ -7,6 +8,7 @@ import {
   PhCheckCircle,
   PhCircleDashed,
   PhDesktop,
+  PhEyeSlash,
   PhMinusCircle,
   PhProhibit,
   PhXCircle,
@@ -45,8 +47,11 @@ import type {
   OutstandingItemStatus,
   OutstandingCleanupRequestStatus,
   ProjectStatus,
+  PutAwayRecord,
   ReportSynthesisRequest,
   ReportVerificationStatus,
+  ReportWork,
+  ReportWorkState,
   SessionDecisionRecord,
   SessionVerificationFilter,
   SystemAgentConnections,
@@ -88,6 +93,14 @@ export function mcpRuntimeStatusVisual(status: SystemStatus["mcp"]): StatusVisua
   }
   if (status.activeProcesses === 0) return visual("neutral", PhCircleDashed, "status.noConnectionsToMonitorYet");
   return visual("success", PhCheckCircle, "status.currentVersion");
+}
+
+/** The sentence for the connections as a whole; the server's own is the one Agents read, in zh-TW. */
+export function mcpRuntimeNote(status: SystemStatus["mcp"]): string {
+  if (!status.monitoringAvailable) return t("systemStatus.cannotConfirmTheMcpBuildOnDisk");
+  if (status.restartRequired) return t("systemStatus.theWorkIntelligenceMcpBuild");
+  if (status.updateAvailable) return t("systemStatus.mcpUpdateCanWait");
+  return t(status.activeProcesses > 0 ? "systemStatus.mcpBuildsAreCurrent" : "systemStatus.noMcpConnectionsYet");
 }
 
 const LEASE_CAUSE_NOTE_KEYS = {
@@ -442,6 +455,12 @@ export function decisionVerdictKind(status: SessionDecisionRecord["reviewStatus"
   return status === "rejected" ? "overturned" : status;
 }
 
+/** The mark of a listed record whose reminder is put away. */
+export const putAwayVisual: Record<PutAwayRecord["state"], StatusVisual> = {
+  snoozed: visual("neutral", PhBellZ, "status.snoozed"),
+  hidden: visual("neutral", PhEyeSlash, "status.hidden"),
+};
+
 export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVisual> = {
   pending: visual("attention", PhCircleDashed, "outstanding.notDone"),
   completed: visual("success", PhCheckCircle, "common.completedStatus"),
@@ -454,6 +473,19 @@ export const nextStepStatusVisual: Record<NextStepStatus, StatusVisual> = {
   superseded: outstandingItemStatusVisual.not_needed,
   unknown: visual("neutral", PhQuestion, "session.nextStepStatusUnknown"),
 };
+
+const reportWorkStateVisual: Record<Exclude<ReportWorkState, "done">, StatusVisual> = {
+  in_progress: verificationStatus.in_progress,
+  failed: verificationStatus.failed,
+  failure_left: visual("attention", PhWarning, "status.earlierFailure"),
+  open: outstandingItemStatusVisual.pending,
+  unknown: visual("neutral", PhQuestion, "status.cannotConfirm"),
+};
+
+/** Finished work is marked by what its records verified, so one nobody checked does not read as passed. */
+export function reportWorkVisual({ state, verification }: Pick<ReportWork, "state" | "verification">): StatusVisual {
+  return state === "done" ? verificationVisual(verification ?? "not_supplied") : reportWorkStateVisual[state];
+}
 
 export function nextStepNote(status: NextStepStatus): string | undefined {
   return status === "superseded" ? t("outstanding.closedByLaterSession") : undefined;

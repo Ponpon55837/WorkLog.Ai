@@ -130,8 +130,8 @@ describe("the diagrams of one record written on two computers", () => {
     }
     const sourceOn = (on: Computer) => on.f.db.prepare("SELECT source FROM session_diagrams").all();
     for (const [to, from, here] of [[b, a, "on B"] as const, [a, b, "on A"] as const]) {
-      const { conflictGroups } = bringIn(to, exportOf(from));
-      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([["sessions", "both_changed"]]);
+      const { differences } = bringIn(to, exportOf(from));
+      expect(differences!.groups).toMatchObject([{ table: "sessions", origin: "both_changed", count: 1 }]);
       expect(sourceOn(to)).toEqual([{ source: source(here) }]);
     }
   });
@@ -142,8 +142,8 @@ describe("the diagrams of one record written on two computers", () => {
     finalizeWith(b, "on B", ["b1"], "passed", `record:${id}`);
     const files = [exportOf(a), exportOf(b)] as const;
     for (const [on, file] of [[a, files[1]] as const, [b, files[0]] as const]) {
-      const { conflictGroups } = bringIn(on, file);
-      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([["sessions", "both_changed"]]);
+      const { differences } = bringIn(on, file);
+      expect(differences!.groups).toMatchObject([{ table: "sessions", origin: "both_changed", count: 1 }]);
       // The history of the other one came along the first time.
       expect(bringIn(on, file).writesData).toBe(false);
     }

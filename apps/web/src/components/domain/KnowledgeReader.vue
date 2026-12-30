@@ -26,6 +26,8 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
+import KnowledgeFork from "./KnowledgeFork.vue";
+import KnowledgeForkNotice from "./KnowledgeForkNotice.vue";
 import KnowledgeRecordHistory from "./KnowledgeRecordHistory.vue";
 import PendingNotice from "./PendingNotice.vue";
 import ReaderTools from "./ReaderTools.vue";
@@ -50,7 +52,7 @@ const props = defineProps<{
   conventionCount?: number;
   /** Where the record stands in the list, from 1; 0 when the list does not hold it. */
   position: number;
-  total: number;
+  total: number | undefined;
   hasPrevious: boolean;
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
@@ -233,6 +235,14 @@ function onMenu(value: KnowledgeAction | "history"): void {
     <div v-else-if="item.status !== 'active'" class="knowledge-reader__status">
       <StatusLabel :status="knowledgeStatusVisual[item.status]" />
     </div>
+    <KnowledgeFork
+      v-if="item.status === 'archived'"
+      class="knowledge-reader__fork"
+      :project-id="item.projectId"
+      :knowledge-id="item.id"
+      only-open
+    />
+    <KnowledgeForkNotice v-else-if="item.forkedWith" :project-id="item.projectId" :mark="item.forkedWith" />
     <div v-if="doubted" class="knowledge-reader__card">
       <div>
         <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
@@ -382,6 +392,10 @@ function onMenu(value: KnowledgeAction | "history"): void {
 .knowledge-reader__flash,
 .knowledge-reader__status {
   margin-top: var(--space-4);
+}
+
+.knowledge-reader__fork {
+  margin-top: var(--space-6);
 }
 
 .knowledge-reader__trust {

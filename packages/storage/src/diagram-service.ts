@@ -14,6 +14,7 @@ import type {
 import { diagramContentInputSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { finalizeDiagramKeys, holdDrawings } from "./finalize-drawings.js";
@@ -149,7 +150,7 @@ export class DiagramService {
     return refusal(
       {
         projectStatus: decision.projectStatus,
-        reason: "已作廢的 Session 不可附加圖表；請先還原。",
+        reason: REASON_ZH.voidedTakesNoDiagram,
         cause: "session_voided",
       },
       { sessionId },

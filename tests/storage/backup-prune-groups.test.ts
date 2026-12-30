@@ -342,8 +342,8 @@ describe("G: a standalone backup a write follows is made under a lock that keeps
     expect(moment?.replaced.length).toBeGreaterThan(0);
     for (const answer of moment!.answers) {
       expect(answer).not.toMatch(/^exit 0/);
-      expect(answer).toMatch(/database is locked|無法取得獨佔鎖/);
-      expect(answer).not.toMatch(/NEEDS_RECOVERY|找不到/);
+      expect(answer).toMatch(/database is locked|無法取得獨佔鎖|could not be locked for exclusive use/);
+      expect(answer).not.toMatch(/NEEDS_RECOVERY|找不到|No database was found/);
     }
     expect(names(target).sort()).toEqual([source.created.fileName, restored.safetyBackup].sort());
   }, 120_000);
@@ -455,6 +455,27 @@ describe("a backup that has its name is made, whatever its prune could remove (K
     stuck.clear();
     const next = backupDatabase(db, target.databasePath, keepOne(target, at(3)));
     expect(names(target)).toEqual([next.created.fileName]);
+  });
+
+  it("a restore whose ranked-out safety backup cannot be removed succeeds, and the next restore removes it", () => {
+    const target = place();
+    const source = backupDatabase(open(target), target.databasePath, { ...keepOne(target), now: at(1) }).created;
+    for (const close of closers.splice(0)) close();
+    const restore = (): string =>
+      restoreDatabase({
+        source: join(target.directory, source.fileName),
+        databasePath: target.databasePath,
+        upgradeAllowedAt: databaseName(target.databasePath),
+        backup: keepOne(target),
+        initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
+      }).safetyBackup!;
+    const old = restore();
+    stuck.add(old);
+    const made = restore();
+    expect(names(target, "restore")).toEqual([old, made].sort());
+    stuck.clear();
+    const next = restore();
+    expect(names(target)).toEqual([source.fileName, next].sort());
   });
 
   it("a pending backup's prune does the same, and removes the rest of what it ranked out", () => {

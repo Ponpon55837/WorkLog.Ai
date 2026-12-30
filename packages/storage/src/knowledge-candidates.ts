@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RecordOrigin } from "./knowledge-service.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   CancelKnowledgeCandidateRequestResult,
@@ -80,9 +81,11 @@ import {
   UNENDED_CANDIDATE_STATUSES,
   unpacedStatusSql,
 } from "./request-statuses.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
@@ -133,8 +136,8 @@ interface RequestInfo {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  /** `decision` is that of the input's folder in the caller's transaction. */
-  recordKnowledge(input: RecordKnowledgeInput, decision: PolicyDecision): RecordKnowledgeResult;
+  /** `origin.decision` is that of the input's folder in the caller's transaction. */
+  recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult;
 }
 
 type ContextRefusal = Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" }>;
@@ -167,6 +170,7 @@ type SourceSessionRow = {
   title: string;
   summary: string;
   completed_at: string;
+  checkout: string | null;
   work_summary_json: string | null;
 };
 
@@ -401,6 +405,7 @@ function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeC
     id: row.id,
     title: title.text,
     completedAt: row.completed_at,
+    checkout: storedSource(row.checkout),
     sections,
     hasHandoff,
     ...(summary ? { summary: summary.text } : { workSummary }),
@@ -600,7 +605,7 @@ export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS 
   LEFT JOIN sessions s ON s.id = c.session_id`;
 
 /**
- * The Sessions among `ids` a candidate may be stored or accepted from: stored, not void, and of the project. Read it in
+ * The Sessions among `ids` new Knowledge or a candidate may come from: stored, not void, and of the project. Read it in
  * the transaction that writes. One primary-key seek per distinct id.
  */
 function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (string | undefined)[]): Set<string> {
@@ -612,10 +617,11 @@ function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (strin
 }
 
 /**
- * Whether a candidate's source stops it being accepted: it names a Session that is not live. One whose source was
- * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, ask this.
+ * Whether its source stops Knowledge being written: it names a Session that is not live. A candidate whose source was
+ * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, and a direct
+ * record ask this.
  */
-export function sourceBlocksAcceptance(
+export function sourceBlocksKnowledge(
   db: DatabaseSync,
   projectId: string,
   sessionId: string | null | undefined,
@@ -623,7 +629,7 @@ export function sourceBlocksAcceptance(
   return !!sessionId && !liveSourceIds(db, projectId, [sessionId]).size;
 }
 
-const SOURCE_VOIDED_REASON = "來源 Session 已作廢或不在這個專案；這次沒有寫入，候選仍待審。";
+const SOURCE_VOIDED_REASON = REASON_ZH.candidateSourceVoided;
 
 export class KnowledgeCandidateService {
   private readonly backlogSnapshots: DataRevisionCache<BacklogCounts>;
@@ -655,7 +661,7 @@ export class KnowledgeCandidateService {
       if (!created) {
         return {
           outcome: "knowledge_candidates_not_needed",
-          reason: "這個專案沒有尚未整理的 Session。",
+          reason: REASON_ZH.candidatesNotNeeded,
         };
       }
       return {
@@ -951,7 +957,7 @@ export class KnowledgeCandidateService {
         .run(decidedAt, candidate.id);
       return { outcome: "knowledge_candidate_decided", candidate: this.getCandidate(candidate.id)! };
     }
-    if (sourceBlocksAcceptance(this.db, candidate.projectId, candidate.sessionId)) {
+    if (sourceBlocksKnowledge(this.db, candidate.projectId, candidate.sessionId)) {
       return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
     }
     const edits = input.edits ?? {};
@@ -967,13 +973,13 @@ export class KnowledgeCandidateService {
         references: edits.references ?? candidate.references,
         appliesTo: edits.appliesTo ?? candidate.appliesTo,
       },
-      decision,
+      { decision, sourceIsLive: true },
     );
     // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
     if (recorded.outcome === "idempotency_conflict") {
       return {
         outcome: "idempotency_conflict",
-        reason: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
+        reason: REASON_ZH.candidateKeyTaken,
       };
     }
     if (recorded.outcome !== "knowledge_recorded") {
@@ -1194,7 +1200,7 @@ export class KnowledgeCandidateService {
   /** The first ten live sources whose id fits an answer, in the request's order, and how many of the others are live. */
   private sourceSessions(ids: readonly string[]): ClaimedRequest["sources"] {
     const read = this.db.prepare(
-      `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
+      `SELECT id, title, summary, completed_at, checkout, work_summary_json FROM sessions
        WHERE id = ? AND voided_at IS NULL`,
     );
     const live = this.db.prepare("SELECT 1 FROM sessions WHERE id = ? AND voided_at IS NULL");

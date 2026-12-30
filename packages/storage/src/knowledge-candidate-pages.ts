@@ -117,8 +117,15 @@ export function readCandidatePage(
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   // A cursor call continues the list alone; the total belongs to the first page.
   if (request.cursor) return { items: page.items, completeness: page.completeness };
-  const count = db.prepare(`SELECT COUNT(*) AS total FROM ${throughIndex(scope.index, "c")} WHERE ${scope.sql}`);
-  let total = 0;
-  for (const projectId of projects) total += (count.get(projectId, ...scope.parameters) as { total: number }).total;
-  return { items: page.items, completeness: page.completeness, total };
+  return { items: page.items, completeness: page.completeness, total: countCandidates(db, filter) };
+}
+
+/** How many the list of `filter` has. */
+export function countCandidates(db: DatabaseSync, filter: CandidateListFilter): number {
+  const { index, sql, parameters } = scopeSql(filter);
+  const count = db.prepare(`SELECT COUNT(*) AS total FROM ${throughIndex(index, "c")} WHERE ${sql}`);
+  return listedProjects(db, filter.projectId).reduce(
+    (total, projectId) => total + (count.get(projectId, ...parameters) as { total: number }).total,
+    0,
+  );
 }

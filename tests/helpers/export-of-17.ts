@@ -1,7 +1,7 @@
 // The export file 1.7 wrote of a database, made from the database's rows: for a sample no release is run on.
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
-import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
+import { PROJECT_DATA_LEGACY_COLUMNS, projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 
 export const columnsOf = (db: DatabaseSync, table: string) =>
   (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).map((column) => column.name);
@@ -11,7 +11,8 @@ export function exportOf17(db: DatabaseSync): ProjectDataExport {
   const tables = Object.fromEntries(
     Object.entries(projectDataExportTableColumns).map(([table, exported]) => {
       const present = columnsOf(db, table);
-      const columns = exported.filter((column) => present.includes(column));
+      const legacy = PROJECT_DATA_LEGACY_COLUMNS[table as keyof typeof PROJECT_DATA_LEGACY_COLUMNS] ?? [];
+      const columns = [...exported, ...legacy].filter((column) => present.includes(column));
       if (columns.length === 0) return [table, []];
       const order = table === "outstanding_item_events" ? "created_at, id" : "id";
       return [

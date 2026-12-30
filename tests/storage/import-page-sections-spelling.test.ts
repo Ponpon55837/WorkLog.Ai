@@ -64,7 +64,7 @@ describe.each(IMPORT_PATHS)("sections in another key order (%s)", (path: ImportP
     expect(changed(importThrough(path, store, withSections("reversed")))).toEqual([]);
   });
 
-  // Two versions of one number and time: their order is known only when they read the same.
+  // The version a page shows is found by what both say.
   it.each([
     ["stored", "reversed"],
     ["reversed", "stored"],
@@ -73,15 +73,23 @@ describe.each(IMPORT_PATHS)("sections in another key order (%s)", (path: ImportP
     importThrough(path, store, withSections(held));
     const file = withSections(imported);
     const version = file.tables.knowledge_page_versions[0]!;
+    const text = (order: Order) => sections(order).replace("swings", "sticks");
     file.tables.knowledge_page_versions = [
-      { ...version, id: "page-version-from-another-computer", idempotency_key: null },
+      {
+        ...version,
+        id: "page-version-from-another-computer",
+        idempotency_key: null,
+        created_at: "2099-01-01T00:00:00.000Z",
+        sections_json: text(held),
+      },
     ];
     const page = file.tables.knowledge_pages.find((row) => row.id === version.page_id)!;
-    // Another body, so the page is merged by the order of its versions.
-    page.sections_json = String(page.sections_json).replace("swings", "sticks");
+    page.sections_json = text(imported);
     page.updated_at = "2099-01-01T00:00:00.000Z";
     const result = importThrough(path, store, file, { strategy: "newer-wins" });
     expect(result.conflictDetails.filter(({ table }) => table === "knowledge_pages")).toEqual([]);
+    const shown = database(store).prepare("SELECT sections_json FROM knowledge_pages WHERE id = ?").get(page.id!);
+    expect(shown).toEqual({ sections_json: text(imported) });
   });
 });
 

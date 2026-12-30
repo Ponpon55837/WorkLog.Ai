@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
+import type { ImportSide, ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
 import {
   applyMembership,
   listItems,
@@ -9,7 +9,7 @@ import {
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
-import { NON_BLOCKING_CONFLICTS } from "./project-data-row-verdict.js";
+import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
@@ -60,6 +60,8 @@ export interface PlannedSession {
   row: ProjectDataRow;
   disposition: string;
   category?: ProjectDataImportConflictCategory;
+  /** The copy a person took, of a Session both sides have with another content. */
+  taken?: ImportSide;
 }
 
 export function emptyDecisionSets(): DecisionSetPlan {
@@ -204,12 +206,13 @@ function placedSessions(
   fileRows: ReadonlyMap<string, readonly ProjectDataRow[]>,
 ): Map<string, PlacedSession> {
   const placed = new Map<string, PlacedSession>();
-  for (const { row, disposition, category } of sessions) {
+  for (const session of sessions) {
+    const { row, disposition } = session;
     const id = String(row.id);
     const fileWins = disposition === "update";
-    // A conflicting Session stays local but no version of it lost: the file's rows off its list are not taken in.
+    // A conflicting or undecided Session stays local but no version of it lost: the file's rows off its list are not taken in.
     const decided = fileWins || disposition === "skip" || disposition === "keep";
-    if ((decided || (category && NON_BLOCKING_CONFLICTS.has(category))) && (fileWins || fileRows.has(id))) {
+    if ((decided || staysReadable(session)) && (fileWins || fileRows.has(id))) {
       placed.set(id, { row, fileWins, decided });
     }
   }

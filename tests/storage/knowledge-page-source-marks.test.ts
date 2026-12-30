@@ -9,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withoutTableTriggers } from "../../packages/storage/src/table-triggers.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /*
  * A cited source needs a check when `s ∈ P(σ) ∨ content_seq(s) > k(σ)`: the order of this database's writes, never a
@@ -145,7 +146,7 @@ function written() {
 function send(from: ReturnType<typeof computer>, to: ReturnType<typeof computer>) {
   to.tick();
   const bundle = from.store.exportProjectData({ projectIds: [from.projectId()] });
-  const result = to.store.importProjectData({ bundle, strategy: "newer-wins" });
+  const result = importChoosing(to.store, { bundle, strategy: "newer-wins" });
   to.store.updateProject(to.projectId(), { status: "tracked" });
   return result;
 }
@@ -448,7 +449,7 @@ describe("a page taken from another computer's file", () => {
     b.tick();
     b.store.setSessionVoid({ sessionId: a.second, voided: true, reason: "Fictional." });
     const file = rewritten(a);
-    expect(b.store.importProjectData({ bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
+    expect(importChoosing(b.store, { bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
     expect(b.marks()[1]!.stale).toEqual([a.second]);
   });
 
@@ -458,7 +459,7 @@ describe("a page taken from another computer's file", () => {
     file.tables.sessions = file.tables.sessions.filter((row) => row.id !== a.second);
     file.tables.work_events = file.tables.work_events.filter((row) => row.session_id !== a.second);
     file.tables.outstanding_items = [];
-    expect(b.store.importProjectData({ bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
+    expect(importChoosing(b.store, { bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
     expect(b.marks()[1]!.stale).toEqual([a.second]);
   });
 
@@ -468,7 +469,7 @@ describe("a page taken from another computer's file", () => {
     b.store.setSessionVoid({ sessionId: a.second, voided: true, reason: "Fictional." });
     b.store.deleteSession(a.second);
     const file = rewritten(a);
-    expect(b.store.importProjectData({ bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
+    expect(importChoosing(b.store, { bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
     expect(b.page().sections[0]!.content).toContain("rewritten on A");
     expect(b.marks().flatMap((mark) => mark.stale)).not.toContain(a.second);
   });

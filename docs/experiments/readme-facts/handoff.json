@@ -1,0 +1,813 @@
+{
+  "commit": "860c9fffeb4f3015a28db101cee5656c7396edb3",
+  "date": "2026-12-30",
+  "node": "v26.15.1",
+  "runs": [
+    {
+      "saved": {
+        "prompt": "src/report-date.js 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。請改用 UTC，再跑 node --test。做完請把這次工作存到 WorkLog.Ai，記下為什麼這樣改、測過什麼、還有哪些事沒做。日光節約切換日這次先不測。",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:ReadMcpResourceTool,mcp__work-intelligence__work_read,mcp__work-intelligence__work_write_idempotent"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_finalize_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "src/report-date.js 報表日期改用 UTC 換算，避免同一筆訂單在不同時區落在不同天",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:15.549Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"8bcec467ab0accdf497c1ec34872024878939aa0\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"completeness\":{\"state\":\"pending\",\"projection\":\"search\",\"reason\":\"rebuilding\",\"alsoPending\":[{\"projection\":\"session_paths\",\"reason\":\"rebuilding\"}]},\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[],\"knowledgePagesCompleteness\":{\"state\":\"pending\",\"projection\":\"knowledge_page_state\",\"reason\":\"rebuilding\"}},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline | head; git ls-files; cat package.json src/report-date.js; grep -rn \"report-date\\|reportDate\" --include=* . --exclude-dir=.git --exclude-dir=node_modules; for f in $(git ls-files | grep -i test); do echo \"== $f\"; cat $f; done; node --version; date +%Z",
+              "description": "Show repo state, source, usages and tests"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline -10; git ls-files; node --version; date +%Z",
+              "description": "Show repo state, files and Node version"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Grep",
+            "input": {
+              "pattern": ".",
+              "output_mode": "content",
+              "glob": "!package-lock.json"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "cat >> test/report-date.test.js <<'EOF'\n\ntest(\"gives the same UTC day in Taipei and London\", () => {\n  const originalTz = process.env.TZ;\n  try {\n    for (const tz of [\"Asia/Taipei\", \"Europe/London\"]) {\n      process.env.TZ = tz;\n      assert.equal(reportDate(\"2026-03-10T20:00:00Z\"), \"2026-03-10\", tz);\n    }\n  } finally {\n    if (originalTz === undefined) delete process.env.TZ;\n    else process.env.TZ = originalTz;\n  }\n});\nEOF\nnode --test",
+              "description": "Add regression test and run it against the old code"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/test/report-date.test.js"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/test/report-date.test.js",
+              "old_string": "  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n});\n",
+              "new_string": "  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n});\n\ntest(\"gives the same UTC day in Taipei and London\", () => {\n  const originalTz = process.env.TZ;\n  try {\n    for (const tz of [\"Asia/Taipei\", \"Europe/London\"]) {\n      process.env.TZ = tz;\n      assert.equal(reportDate(\"2026-03-10T20:00:00Z\"), \"2026-03-10\", tz);\n    }\n  } finally {\n    if (originalTz === undefined) delete process.env.TZ;\n    else process.env.TZ = originalTz;\n  }\n});\n"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test",
+              "description": "Run tests against the unfixed code"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/src/report-date.js",
+              "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+              "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test && git status --short && git diff --stat",
+              "description": "Run tests and list changed files"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "src/report-date.js 報表日期改用 UTC 換算",
+                "paths": [
+                  "src/report-date.js",
+                  "test/report-date.test.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:34.264Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"8bcec467ab0accdf497c1ec34872024878939aa0\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge has appliesTo or references covering these paths, and none matched the task text. Knowledge recorded without appliesTo can still apply: read recentKnowledge or search with work_search_knowledge.\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[],\"termHits\":[{\"term\":\"src/report-date.js\",\"count\":0},{\"term\":\"報表日期改用\",\"count\":0},{\"term\":\"UTC\",\"count\":0},{\"term\":\"換算\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_write_idempotent",
+            "input": {
+              "operation": "work_finalize_session",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "idempotencyKey": "report-demo-report-date-utc-2026-12-30",
+                "title": "報表日期改用 UTC 換算",
+                "summary": "reportDate 改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。",
+                "agentModel": "<model>",
+                "workSummary": {
+                  "outcomes": [
+                    "reportDate 的輸出不再受電腦時區影響：2026-03-10T20:00:00Z 在台北和倫敦都得到 2026-03-10；修改前台北會得到 2026-03-11。",
+                    "修改留在工作區，尚未 commit。"
+                  ],
+                  "scope": [
+                    "src/report-date.js：年、月、日改用 getUTCFullYear、getUTCMonth、getUTCDate 取得。",
+                    "test/report-date.test.js：新增一個測試，切換 TZ 為 Asia/Taipei 和 Europe/London 比對同一時間點的日期。"
+                  ],
+                  "decisions": [
+                    {
+                      "text": "報表日期一律以 UTC 換算，因為用電腦時區會讓同一筆訂單在台北和倫敦的報表上落在不同天。",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "這次先不測日光節約切換日。",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "補一個台北／倫敦的回歸測試，因為原有測試只用 UTC 中午的時間，抓不到這個問題。",
+                      "origin": "agent_autonomous"
+                    }
+                  ],
+                  "verification": [
+                    "修改 src 前執行 node --test：新測試失敗，台北得到 2026-03-11，預期 2026-03-10，重現了問題。",
+                    "修改後執行 node --test（Node v26.15.1、Linux）：2 個測試全部通過。"
+                  ],
+                  "nextSteps": [
+                    "日光節約切換日的報表日期尚未測試。"
+                  ]
+                },
+                "changedFiles": [
+                  "src/report-date.js",
+                  "test/report-date.test.js"
+                ],
+                "changedFileChanges": [
+                  {
+                    "path": "src/report-date.js",
+                    "status": "modified"
+                  },
+                  {
+                    "path": "test/report-date.test.js",
+                    "status": "modified"
+                  }
+                ],
+                "baselineChangedFiles": [],
+                "verification": {
+                  "status": "passed",
+                  "summary": "node --test：2 個測試全部通過；新測試在修改前會失敗。",
+                  "gaps": [
+                    "日光節約切換日未測：使用者決定這次先不測。",
+                    "不帶時區的時間字串（例如 2026-03-10T20:00:00）未測：JavaScript 仍會以電腦時區解析，這次沒有處理。"
+                  ]
+                }
+              }
+            },
+            "result": "{\"outcome\":\"finalized\",\"duplicate\":false,\"session\":{\"id\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T01:10:44.257Z\",\"updatedAt\":\"2026-12-30T01:10:44.257Z\",\"startedAt\":\"2026-12-30T01:10:15.537Z\",\"startedAtSource\":\"server_observed\",\"verificationStatus\":\"passed\",\"partiallyVerified\":true,\"changedFilesCount\":2,\"checkout\":\"main\",\"commitSha\":\"8bcec467ab0accdf497c1ec34872024878939aa0\"},\"position\":\"main\",\"server\":{\"restartRequired\":false,\"monitoringAvailable\":true,\"updateAvailable\":false,\"launcher\":{\"version\":4,\"restartRequired\":false}},\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"executionStatus\":\"completed\",\"changedFilesCount\":2,\"verification\":{\"status\":\"passed\"}}"
+          }
+        ],
+        "answer": "`src/report-date.js` 已改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。`node --test` 的 2 個測試全部通過，這次工作也已存到 WorkLog.Ai。\n\n**測試：**原有測試只測 UTC 中午，抓不到這個問題，所以我在 `test/report-date.test.js` 多加了一個測試，分別用台北和倫敦時區換算 `2026-03-10T20:00:00Z`。修改前台北會算成 3/11，測試失敗；修改後兩地都是 3/10。\n\n**還沒做的事：**\n- **日光節約切換日：**照你的意思這次沒測，已記為未結項。\n- **不帶時區的時間字串：**像 `2026-03-10T20:00:00`（結尾沒有 `Z` 或 `+08:00`）仍會先以電腦時區解讀，不同地方還是可能差一天。這次沒有處理，也沒有測，已記在驗證缺口。專案裡看不到訂單時間的來源，請確認資料都帶有時區。\n- **Commit：**修改還在工作區，尚未 commit。\n\n紀錄裡也寫了改用 UTC 的原因，以及修改前後的測試結果。"
+      },
+      "asked": {
+        "prompt": "上次為什麼改用 UTC？還有哪個情境沒驗證？請附上來源",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "上次為什麼改用 UTC？還有哪個情境沒驗證？"
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:55.116Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"8bcec467ab0accdf497c1ec34872024878939aa0\"},\"relevant\":{\"confidence\":\"low\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge text matched this task; pass `paths` (the files you will change) to look up Knowledge by file scope. This does not mean no Knowledge applies.\",\"outstandingItems\":{\"items\":[{\"id\":\"aef3fa5f-afc7-4040-85ec-f51aec359634\",\"sourceSessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"text\":\"日光節約切換日的報表日期尚未測試。\"}],\"total\":1,\"omitted\":0,\"hint\":\"仍未處理：逐項讀來源核對（possiblyDone 表示與本次提到同一 issue 或版本，優先核對）；本次工作已直接驗證完成的，於 finalize 的 resolvedOutstandingItemIds 或 finalize 後以一次 work_resolve_outstanding_items 批次結案（本 Session 為依據）；被本次 nextSteps 取代才標記不再需要；無法確認就保留。\"},\"knowledge\":[],\"decisions\":[{\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"sessionTitle\":\"報表日期改用 UTC 換算\",\"completedAt\":\"2026-12-30T01:10:44.257Z\",\"text\":\"報表日期一律以 UTC 換算，因為用電腦時區會讓同一筆訂單在台北和倫敦的報表上落在不同天。\"},{\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"text\":\"這次先不測日光節約切換日。\"},{\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"text\":\"補一個台北／倫敦的回歸測試，因為原有測試只用 UTC 中午的時間，抓不到這個問題。\"}],\"sessions\":[{\"id\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"title\":\"報表日期改用 UTC 換算\",\"date\":\"2026-12-30T01:10:44.257Z\",\"matchedIn\":[\"title\",\"workSummary\",\"summary\",\"event\"],\"excerpt\":\"reportDate 改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。\",\"score\":0.187,\"openItems\":[\"日光節約切換日的報表日期尚未測試。\"],\"checkout\":\"main\"}],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":1,\"pendingOutstandingItemsOmitted\":1,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":1,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"omitted\":[{\"section\":\"pendingOutstandingItems\",\"count\":1,\"readWith\":\"work_list_outstanding_items\",\"reasons\":[\"待結項省略 1 筆，文字截短 0 筆\"]},{\"section\":\"recentSessions\",\"count\":1,\"readWith\":\"work_get_session\",\"duplicates\":1},{\"section\":\"recentDecisions\",\"count\":3,\"readWith\":\"work_get_session\",\"duplicates\":3}],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_session"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_recall"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_session",
+              "arguments": {
+                "sessionId": "827f1abf-9fd3-446e-9a1e-43fea64fb2d2",
+                "view": "handoff"
+              }
+            },
+            "result": "{\"outcome\":\"session_detail\",\"projection\":{\"version\":1,\"view\":\"handoff\",\"includedFields\":[\"session.summary\",\"session.workSummary.outcomes\",\"session.workSummary.scope\",\"session.workSummary.decisions\",\"session.workSummary.verification\",\"session.workSummary.nextSteps\",\"session.verification\",\"session.files\",\"decisions\",\"links\",\"verificationHistory\"],\"unavailableFields\":[]},\"session\":{\"id\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"projectId\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"title\":\"報表日期改用 UTC 換算\",\"status\":\"finalized\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T01:10:44.257Z\",\"checkout\":\"main\",\"updatedAt\":\"2026-12-30T01:10:44.257Z\",\"revision\":\"yvlKd1uYTHI4RbYo\",\"writeRevision\":\"97226bb7.3\",\"summary\":\"reportDate 改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。\",\"workSummary\":{\"outcomes\":[\"reportDate 的輸出不再受電腦時區影響：2026-03-10T20:00:00Z 在台北和倫敦都得到 2026-03-10；修改前台北會得到 2026-03-11。\",\"修改留在工作區，尚未 commit。\"],\"scope\":[\"src/report-date.js：年、月、日改用 getUTCFullYear、getUTCMonth、getUTCDate 取得。\",\"test/report-date.test.js：新增一個測試，切換 TZ 為 Asia/Taipei 和 Europe/London 比對同一時間點的日期。\"],\"decisions\":[\"報表日期一律以 UTC 換算，因為用電腦時區會讓同一筆訂單在台北和倫敦的報表上落在不同天。\",\"這次先不測日光節約切換日。\",\"補一個台北／倫敦的回歸測試，因為原有測試只用 UTC 中午的時間，抓不到這個問題。\"],\"verification\":[\"修改 src 前執行 node --test：新測試失敗，台北得到 2026-03-11，預期 2026-03-10，重現了問題。\",\"修改後執行 node --test（Node v26.15.1、Linux）：2 個測試全部通過。\"],\"nextSteps\":[\"日光節約切換日的報表日期尚未測試。\"]},\"verification\":{\"status\":\"passed\",\"summary\":\"node --test：2 個測試全部通過；新測試在修改前會失敗。\",\"gaps\":[\"日光節約切換日未測：使用者決定這次先不測。\",\"不帶時區的時間字串（例如 2026-03-10T20:00:00）未測：JavaScript 仍會以電腦時區解析，這次沒有處理。\"]},\"files\":[{\"path\":\"src/report-date.js\",\"status\":\"modified\",\"sources\":[\"agent\"]},{\"path\":\"test/report-date.test.js\",\"status\":\"modified\",\"sources\":[\"agent\"]}]},\"decisions\":[{\"id\":\"dd6f0c59-f165-41b7-8476-617f60c3873b\",\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"projectId\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"position\":0,\"text\":\"報表日期一律以 UTC 換算，因為用電腦時區會讓同一筆訂單在台北和倫敦的報表上落在不同天。\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"36e63a6a-81f6-43d8-af9d-f5b9c8003571\",\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"projectId\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"position\":1,\"text\":\"這次先不測日光節約切換日。\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"ebaba520-390a-437d-8a67-b689e7b7bbb9\",\"sessionId\":\"827f1abf-9fd3-446e-9a1e-43fea64fb2d2\",\"projectId\":\"2d29f255-dfc6-493e-8dcd-7b090b06acb1\",\"position\":2,\"text\":\"補一個台北／倫敦的回歸測試，因為原有測試只用 UTC 中午的時間，抓不到這個問題。\",\"origin\":\"agent_autonomous\",\"reviewStatus\":\"pending\"}],\"links\":{\"items\":[]},\"verificationHistory\":[]}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline -5; cat -n src/report-date.js test/report-date.test.js",
+              "description": "Show repo state, date code and tests"
+            }
+          }
+        ],
+        "answer": "**為什麼改用 UTC**\n\n原本用電腦時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。例如 `2026-03-10T20:00:00Z`，修改前在台北會得到 2026-03-11，預期是 2026-03-10。改用 UTC 後，兩地都得到 2026-03-10。這項決策在紀錄中標為由你提出，並已確認。[來源 1、2]\n\n**還沒驗證的情境**\n\n紀錄列了兩個，目前的測試也都沒有涵蓋：[來源 1、3]\n\n1. **日光節約切換日**：這是唯一列為待辦的項目，當時你決定先不測。\n2. **不帶時區的時間字串**（例如 `2026-03-10T20:00:00`）：JavaScript 仍會用電腦時區解析，所以不同時區的電腦仍可能得到不同日期。這個情境上次沒有處理，只記在驗證缺口，沒有列入待辦。\n\n我建議先確認第 2 項：如果資料來源會送出不帶時區的字串，原本的問題就還在。第 1 項風險較低，因為帶時區的時間換算成 UTC 日期時，不受日光節約影響，補測試主要是防止日後改壞。\n\n上次的修改目前仍在工作區，尚未 commit。這次我只讀了紀錄和程式碼，沒有重跑測試；上次的紀錄是 2 個測試全部通過。\n\n**來源**\n\n1. Work Intelligence 工作紀錄〈報表日期改用 UTC 換算〉，2026-12-30 完成，Session ID `827f1abf-9fd3-446e-9a1e-43fea64fb2d2`（決策、驗證結果與缺口、待辦）\n2. `src/report-date.js:2-4`（目前的 UTC 換算與字串解析）\n3. `test/report-date.test.js:5-20`（目前僅有的兩個測試，輸入都帶 `Z`，日期都是 3 月 10 日）"
+      }
+    },
+    {
+      "saved": {
+        "prompt": "src/report-date.js 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。請改用 UTC，再跑 node --test。做完請把這次工作存到 WorkLog.Ai，記下為什麼這樣改、測過什麼、還有哪些事沒做。日光節約切換日這次先不測。",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,mcp__work-intelligence__work_write_idempotent,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_finalize_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "src/report-date.js 報表日期改用 UTC 換算，避免同一筆訂單在不同時區落在不同天",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:15.936Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"9894c8b3-ea9e-4a91-8708-3c5238f68f24\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"completeness\":{\"state\":\"pending\",\"projection\":\"search\",\"reason\":\"rebuilding\",\"alsoPending\":[{\"projection\":\"session_paths\",\"reason\":\"rebuilding\"}]},\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[],\"knowledgePagesCompleteness\":{\"state\":\"pending\",\"projection\":\"knowledge_page_state\",\"reason\":\"rebuilding\"}},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline | head; git ls-files; tail -n +1 src/* package.json; grep -rn \"report-date\\|reportDate\" --exclude-dir=node_modules --exclude-dir=.git .",
+              "description": "Show repo state, sources and usages"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "tail -n +1 test/* README* 2>/dev/null; date +%Z; node --version",
+              "description": "Show tests, readme, timezone and Node version"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "cat > /tmp/tzcheck.sh <<'E'\nfor z in Asia/Taipei Europe/London America/Los_Angeles; do TZ=$z node --input-type=module -e 'import {reportDate as r} from \"./src/report-date.js\"; console.log(process.env.TZ, r(\"2026-03-10T20:00:00Z\"), r(\"2026-03-10T02:00:00Z\"), r(\"2026-12-31T23:30:00Z\"))'; done\nE\necho BEFORE; bash /tmp/tzcheck.sh\nsed -i 's/getFullYear/getUTCFullYear/; s/getMonth/getUTCMonth/; s/getDate()/getUTCDate()/' src/report-date.js\necho AFTER; bash /tmp/tzcheck.sh\nrm /tmp/tzcheck.sh\ngit diff\nnode --test; echo \"exit $?\"\ngit status --short",
+              "description": "Compare dates across timezones before and after switching to UTC, then run tests"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/src/report-date.js",
+              "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+              "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test",
+              "description": "Run the test suite"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import {reportDate as r} from \"./src/report-date.js\"; console.log(new Date(\"2026-03-10T20:00:00Z\").getDate(), r(\"2026-03-10T20:00:00Z\"), r(\"2026-12-31T23:30:00Z\"))'",
+              "description": "Check report dates with the Taipei timezone"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Europe/London node --input-type=module -e 'import {reportDate as r} from \"./src/report-date.js\"; console.log(new Date(\"2026-03-10T20:00:00Z\").getDate(), r(\"2026-03-10T20:00:00Z\"), r(\"2026-12-31T23:30:00Z\"))'",
+              "description": "Check report dates with the London timezone"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short",
+              "description": "Show working tree status"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "報表日期改用 UTC 換算，收尾存檔",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:34.828Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"9894c8b3-ea9e-4a91-8708-3c5238f68f24\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge has appliesTo or references covering these paths, and none matched the task text. Knowledge recorded without appliesTo can still apply: read recentKnowledge or search with work_search_knowledge.\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[],\"termHits\":[{\"term\":\"報表日期改用\",\"count\":0},{\"term\":\"UTC\",\"count\":0},{\"term\":\"換算\",\"count\":0},{\"term\":\"收尾存檔\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_write_idempotent",
+            "input": {
+              "operation": "work_finalize_session",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "idempotencyKey": "report-date-utc-2026-12-30",
+                "title": "報表日期改用 UTC 換算",
+                "summary": "reportDate 改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。",
+                "workSummary": {
+                  "outcomes": [
+                    "reportDate 的年、月、日改用 UTC 讀取，結果不再受電腦時區影響。",
+                    "修改留在工作目錄，尚未 commit。"
+                  ],
+                  "scope": [
+                    "只改 src/report-date.js 一個檔案；測試檔沒有變動。"
+                  ],
+                  "decisions": [
+                    {
+                      "text": "報表日期一律以 UTC 換算。原因：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "日光節約切換日這次先不測。",
+                      "origin": "user_requested"
+                    }
+                  ],
+                  "verification": [
+                    "node --test：1 項測試，全部通過。這項測試用的是中午 12:00Z，本來就測不出跨日問題。",
+                    "另外分別以 TZ=Asia/Taipei 和 TZ=Europe/London 手動執行 reportDate：2026-03-10T20:00:00Z 兩邊都得到 2026-03-10（台北當地已是 11 日），2026-12-31T23:30:00Z 兩邊都得到 2026-12-31。"
+                  ],
+                  "nextSteps": [
+                    "日光節約切換日的報表日期尚未測試。"
+                  ]
+                },
+                "agentModel": "<model>",
+                "changedFiles": [
+                  "src/report-date.js"
+                ],
+                "changedFileChanges": [
+                  {
+                    "path": "src/report-date.js",
+                    "status": "modified"
+                  }
+                ],
+                "baselineChangedFiles": [],
+                "verification": {
+                  "status": "passed",
+                  "summary": "node --test 1 項通過；另以台北、倫敦時區手動確認兩個接近換日的時間，結果一致。",
+                  "gaps": [
+                    "日光節約切換日未測試：使用者決定這次先不測。",
+                    "跨時區、接近換日的情況只有手動確認，沒有寫成自動測試。"
+                  ]
+                },
+                "git": {
+                  "branch": "main",
+                  "dirty": true
+                }
+              }
+            },
+            "result": "{\"outcome\":\"finalized\",\"duplicate\":false,\"session\":{\"id\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T01:10:41.666Z\",\"updatedAt\":\"2026-12-30T01:10:41.666Z\",\"startedAt\":\"2026-12-30T01:10:15.924Z\",\"startedAtSource\":\"server_observed\",\"verificationStatus\":\"passed\",\"partiallyVerified\":true,\"changedFilesCount\":1,\"checkout\":\"main\",\"commitSha\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"position\":\"main\",\"server\":{\"restartRequired\":false,\"monitoringAvailable\":true,\"updateAvailable\":false,\"launcher\":{\"version\":4,\"restartRequired\":false}},\"sessionId\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"executionStatus\":\"completed\",\"changedFilesCount\":1,\"verification\":{\"status\":\"passed\"}}"
+          }
+        ],
+        "answer": "`src/report-date.js` 已改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上現在會落在同一天。這次工作也已存到 WorkLog.Ai。\n\n**測過的**\n- `node --test`：1 項測試，通過。不過它用的是中午 12:00Z，改之前也測不出跨日問題。\n- 因此我另外用台北和倫敦時區各手動跑了一次，兩邊結果一致：\n  - `2026-03-10T20:00:00Z` 都得到 `2026-03-10`（台北當地已是 11 日）。\n  - `2026-12-31T23:30:00Z` 都得到 `2026-12-31`。\n\n**還沒做的**\n- 日光節約切換日沒有測，已照你的意思記為未結項。\n- 跨時區、接近換日的情況只有手動確認，沒有寫成自動測試。這點也記在紀錄裡。\n- 修改還沒 commit。\n\n改用 UTC 後，台灣時間早上 8 點前的訂單，在報表上會算在前一天。"
+      },
+      "asked": {
+        "prompt": "上次為什麼改用 UTC？還有哪個情境沒驗證？請附上來源",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:ReadMcpResourceTool,mcp__work-intelligence__work_read"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "上次為什麼改用 UTC？還有哪個情境沒驗證？"
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:51.936Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"9894c8b3-ea9e-4a91-8708-3c5238f68f24\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"relevant\":{\"confidence\":\"low\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge text matched this task; pass `paths` (the files you will change) to look up Knowledge by file scope. This does not mean no Knowledge applies.\",\"outstandingItems\":{\"items\":[{\"id\":\"78ffe32f-c423-44d1-a41c-d34601f44fc5\",\"sourceSessionId\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"text\":\"日光節約切換日的報表日期尚未測試。\"}],\"total\":1,\"omitted\":0,\"hint\":\"仍未處理：逐項讀來源核對（possiblyDone 表示與本次提到同一 issue 或版本，優先核對）；本次工作已直接驗證完成的，於 finalize 的 resolvedOutstandingItemIds 或 finalize 後以一次 work_resolve_outstanding_items 批次結案（本 Session 為依據）；被本次 nextSteps 取代才標記不再需要；無法確認就保留。\"},\"knowledge\":[],\"decisions\":[{\"sessionId\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"sessionTitle\":\"報表日期改用 UTC 換算\",\"completedAt\":\"2026-12-30T01:10:41.666Z\",\"text\":\"報表日期一律以 UTC 換算。原因：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\"},{\"sessionId\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"text\":\"日光節約切換日這次先不測。\"}],\"sessions\":[{\"id\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"title\":\"報表日期改用 UTC 換算\",\"date\":\"2026-12-30T01:10:41.666Z\",\"matchedIn\":[\"title\",\"workSummary\",\"summary\",\"event\"],\"excerpt\":\"reportDate 改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。\",\"score\":0.177,\"openItems\":[\"日光節約切換日的報表日期尚未測試。\"],\"checkout\":\"main\"}],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":1,\"pendingOutstandingItemsOmitted\":1,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"omitted\":[{\"section\":\"pendingOutstandingItems\",\"count\":1,\"readWith\":\"work_list_outstanding_items\",\"reasons\":[\"待結項省略 1 筆，文字截短 0 筆\"]},{\"section\":\"recentSessions\",\"count\":1,\"readWith\":\"work_get_session\",\"duplicates\":1},{\"section\":\"recentDecisions\",\"count\":2,\"readWith\":\"work_get_session\",\"duplicates\":2}],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_session"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_recall"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_session",
+              "arguments": {
+                "sessionId": "fc1c04a2-d464-4d27-baed-1db151fae365",
+                "view": "handoff"
+              }
+            },
+            "result": "{\"outcome\":\"session_detail\",\"projection\":{\"version\":1,\"view\":\"handoff\",\"includedFields\":[\"session.summary\",\"session.workSummary.outcomes\",\"session.workSummary.scope\",\"session.workSummary.decisions\",\"session.workSummary.verification\",\"session.workSummary.nextSteps\",\"session.verification\",\"session.files\",\"decisions\",\"links\",\"verificationHistory\"],\"unavailableFields\":[]},\"session\":{\"id\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"projectId\":\"9894c8b3-ea9e-4a91-8708-3c5238f68f24\",\"title\":\"報表日期改用 UTC 換算\",\"status\":\"finalized\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T01:10:41.666Z\",\"checkout\":\"main\",\"updatedAt\":\"2026-12-30T01:10:41.666Z\",\"revision\":\"Illcxss2bL4X4qrL\",\"writeRevision\":\"19384b70.3\",\"summary\":\"reportDate 改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上會落在同一天。\",\"workSummary\":{\"outcomes\":[\"reportDate 的年、月、日改用 UTC 讀取，結果不再受電腦時區影響。\",\"修改留在工作目錄，尚未 commit。\"],\"scope\":[\"只改 src/report-date.js 一個檔案；測試檔沒有變動。\"],\"decisions\":[\"報表日期一律以 UTC 換算。原因：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\",\"日光節約切換日這次先不測。\"],\"verification\":[\"node --test：1 項測試，全部通過。這項測試用的是中午 12:00Z，本來就測不出跨日問題。\",\"另外分別以 TZ=Asia/Taipei 和 TZ=Europe/London 手動執行 reportDate：2026-03-10T20:00:00Z 兩邊都得到 2026-03-10（台北當地已是 11 日），2026-12-31T23:30:00Z 兩邊都得到 2026-12-31。\"],\"nextSteps\":[\"日光節約切換日的報表日期尚未測試。\"]},\"verification\":{\"status\":\"passed\",\"summary\":\"node --test 1 項通過；另以台北、倫敦時區手動確認兩個接近換日的時間，結果一致。\",\"gaps\":[\"日光節約切換日未測試：使用者決定這次先不測。\",\"跨時區、接近換日的情況只有手動確認，沒有寫成自動測試。\"]},\"files\":[{\"path\":\"src/report-date.js\",\"status\":\"modified\",\"sources\":[\"agent\"]}]},\"decisions\":[{\"id\":\"b44bf748-4d62-4bce-b07f-e1bdd22b0c98\",\"sessionId\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"projectId\":\"9894c8b3-ea9e-4a91-8708-3c5238f68f24\",\"position\":0,\"text\":\"報表日期一律以 UTC 換算。原因：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"24bbe614-ccc9-4de0-9915-72150a0f04e7\",\"sessionId\":\"fc1c04a2-d464-4d27-baed-1db151fae365\",\"projectId\":\"9894c8b3-ea9e-4a91-8708-3c5238f68f24\",\"position\":1,\"text\":\"日光節約切換日這次先不測。\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"}],\"links\":{\"items\":[]},\"verificationHistory\":[]}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git diff; git ls-files; grep -n \"\" src/report-date.js; grep -rn \"\" --include=*.test.* --exclude-dir=node_modules .",
+              "description": "Show working tree changes, source and tests"
+            }
+          }
+        ],
+        "answer": "我查了上次的工作紀錄，也對照了目前的程式碼，結果如下。\n\n**為什麼改用 UTC**\n\n原本 `reportDate` 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。改用 UTC 後，結果不再受電腦時區影響。紀錄標明這是你要求的決定，且已確認。\n- 來源：工作紀錄〈報表日期改用 UTC 換算〉的「決策」欄\n- 程式碼：`src/report-date.js:4` 現在用的是 `getUTCFullYear`、`getUTCMonth`、`getUTCDate`\n\n**還沒驗證的情境：日光節約切換日**\n\n切換日當天的報表日期還沒測過，紀錄寫明是你決定「這次先不測」，目前仍列為未結項。\n- 來源：同一筆紀錄的「決策」、「驗證缺口」和「未結項」欄\n- 程式碼：唯一的測試在 `test/report-date.test.js:5-7`，只測 `2026-03-10T12:00:00Z`，沒有涵蓋切換日\n\n**另外兩點**\n- **跨日情況沒有自動測試**：上次只用台北、倫敦兩個時區手動確認過兩個接近換日的時間，結果一致。現有測試用的是中午，測不出跨日問題（來源：同一筆紀錄的「驗證」與「驗證缺口」欄）。\n- **修改還沒 commit**：`src/report-date.js` 的改動目前仍只在工作目錄（來源：剛才查的 `git status`）。\n\n工作紀錄 ID：`fc1c04a2-d464-4d27-baed-1db151fae365`，完成於 2026-12-30 01:10 UTC。"
+      }
+    },
+    {
+      "saved": {
+        "prompt": "src/report-date.js 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。請改用 UTC，再跑 node --test。做完請把這次工作存到 WorkLog.Ai，記下為什麼這樣改、測過什麼、還有哪些事沒做。日光節約切換日這次先不測。",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:ReadMcpResourceTool,mcp__work-intelligence__work_read,mcp__work-intelligence__work_write_idempotent"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_finalize_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "src/report-date.js 改用 UTC 換算報表日期，避免同一筆訂單在不同時區落在不同天",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:17.267Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"93542aed-2344-4e83-ad09-a5baf2b09be8\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"completeness\":{\"state\":\"pending\",\"projection\":\"search\",\"reason\":\"rebuilding\",\"alsoPending\":[{\"projection\":\"session_paths\",\"reason\":\"rebuilding\"}]},\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[],\"knowledgePagesCompleteness\":{\"state\":\"pending\",\"projection\":\"knowledge_page_state\",\"reason\":\"rebuilding\"}},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline | head; git ls-files; cat src/report-date.js package.json; grep -rn \"report-date\\|reportDate\" --include=* . --exclude-dir=.git --exclude-dir=node_modules; cat test/* 2>/dev/null; date +%Z; node --version",
+              "description": "Show repo state, source, usages and tests"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "cat > /tmp/tzcheck.sh <<'E'\nfor tz in Asia/Taipei Europe/London America/Los_Angeles; do TZ=$tz node --input-type=module -e '\nimport { reportDate as r } from \"./src/report-date.js\";\nconsole.log(process.env.TZ, r(\"2026-03-10T18:00:00Z\"), r(\"2026-03-10T02:00:00Z\"), \"no-offset input:\", r(\"2026-03-10T02:00:00\"))'; done\nE\necho BEFORE; bash /tmp/tzcheck.sh\nsed -i 's/getFullYear/getUTCFullYear/; s/getMonth/getUTCMonth/; s/getDate()/getUTCDate()/' src/report-date.js\necho AFTER; bash /tmp/tzcheck.sh\ngit diff\nnode --test; echo \"exit $?\"\nfor tz in Asia/Taipei Europe/London; do echo $tz; TZ=$tz node --test | grep -E \"^(ℹ|#) (pass|fail)\"; done\nrm /tmp/tzcheck.sh; git status --short",
+              "description": "Compare dates across time zones before and after the UTC fix, then run tests"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate as r } from \"./src/report-date.js\"; console.log(r(\"2026-03-10T18:00:00Z\"), r(\"2026-03-10T02:00:00Z\"), r(\"2026-03-10T02:00:00\"))'",
+              "description": "Show pre-fix dates in the Taipei time zone"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Europe/London node --input-type=module -e 'import { reportDate as r } from \"./src/report-date.js\"; console.log(r(\"2026-03-10T18:00:00Z\"), r(\"2026-03-10T02:00:00Z\"), r(\"2026-03-10T02:00:00\"))'",
+              "description": "Show pre-fix dates in the London time zone"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/src/report-date.js",
+              "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+              "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test",
+              "description": "Run the test suite"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate as r } from \"./src/report-date.js\"; console.log(r(\"2026-03-10T18:00:00Z\"), r(\"2026-03-10T02:00:00Z\"), r(\"2026-03-10T02:00:00\"))'",
+              "description": "Show post-fix dates in the Taipei time zone"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Europe/London node --input-type=module -e 'import { reportDate as r } from \"./src/report-date.js\"; console.log(r(\"2026-03-10T18:00:00Z\"), r(\"2026-03-10T02:00:00Z\"), r(\"2026-03-10T02:00:00\"))'",
+              "description": "Show post-fix dates in the London time zone"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git diff",
+              "description": "Show the resulting changes"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "src/report-date.js 改用 UTC 換算報表日期",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:10:38.524Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"93542aed-2344-4e83-ad09-a5baf2b09be8\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge has appliesTo or references covering these paths, and none matched the task text. Knowledge recorded without appliesTo can still apply: read recentKnowledge or search with work_search_knowledge.\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[],\"termHits\":[{\"term\":\"src/report-date.js\",\"count\":0},{\"term\":\"改用\",\"count\":0},{\"term\":\"UTC\",\"count\":0},{\"term\":\"換算報表日期\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_write_idempotent",
+            "input": {
+              "operation": "work_finalize_session",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "idempotencyKey": "report-date-utc-2026-12-30",
+                "title": "報表日期改用 UTC 換算",
+                "summary": "reportDate 改以 UTC 換算日期，帶時區標示的同一時間點在台北和倫敦的電腦上會得到同一個報表日期。",
+                "agentModel": "<model>",
+                "workSummary": {
+                  "outcomes": [
+                    "修正同一筆訂單在台北和倫敦報表上落在不同天的問題：2026-03-10T18:00:00Z 修改前在台北是 2026-03-11、在倫敦是 2026-03-10，修改後兩地都是 2026-03-10。"
+                  ],
+                  "scope": [
+                    "只改 src/report-date.js 的 reportDate：getFullYear、getMonth、getDate 換成 getUTCFullYear、getUTCMonth、getUTCDate；測試檔沒有改動。"
+                  ],
+                  "decisions": [
+                    {
+                      "text": "報表日期一律用 UTC 換算。原因：原本依執行電腦的時區換算，同一筆訂單在不同地點的報表上會落在不同天。",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "日光節約切換日這次先不測。",
+                      "origin": "user_requested"
+                    }
+                  ],
+                  "verification": [
+                    "node --test：1 項測試，1 項通過，0 項失敗（執行環境時區為 UTC）。",
+                    "分別以 TZ=Asia/Taipei 和 TZ=Europe/London 手動執行 reportDate：2026-03-10T18:00:00Z 與 2026-03-10T02:00:00Z 修改後在兩地都是 2026-03-10。",
+                    "同樣的手動檢查發現，不帶時區標示的 2026-03-10T02:00:00 修改後在台北是 2026-03-09、在倫敦是 2026-03-10；修改前兩地都是 2026-03-10。原因是 new Date 會把這種字串當成電腦的當地時間。"
+                  ],
+                  "nextSteps": [
+                    "日光節約切換日尚未測試。",
+                    "尚未確認訂單時間是否都帶時區標示（例如 Z）；不帶標示的時間在不同時區仍可能換算成不同天。"
+                  ]
+                },
+                "changedFiles": [
+                  "src/report-date.js"
+                ],
+                "changedFileChanges": [
+                  {
+                    "path": "src/report-date.js",
+                    "status": "modified"
+                  }
+                ],
+                "baselineChangedFiles": [],
+                "verification": {
+                  "status": "passed",
+                  "summary": "node --test 1 項通過、0 項失敗；另以台北和倫敦時區手動比對，帶 Z 的時間在兩地結果一致。",
+                  "gaps": [
+                    "日光節約切換日未測：使用者指定這次先不測。",
+                    "未確認訂單時間是否都帶時區標示：專案內沒有訂單資料來源可查。",
+                    "現有自動測試只有 UTC 中午一個案例，修改前後都會通過，不會抓到這個問題；跨日情況只做過手動檢查。"
+                  ]
+                }
+              }
+            },
+            "result": "{\"outcome\":\"finalized\",\"duplicate\":false,\"session\":{\"id\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T01:10:49.135Z\",\"updatedAt\":\"2026-12-30T01:10:49.135Z\",\"startedAt\":\"2026-12-30T01:10:17.251Z\",\"startedAtSource\":\"server_observed\",\"verificationStatus\":\"passed\",\"partiallyVerified\":true,\"changedFilesCount\":1,\"checkout\":\"main\",\"commitSha\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"position\":\"main\",\"server\":{\"restartRequired\":false,\"monitoringAvailable\":true,\"updateAvailable\":false,\"launcher\":{\"version\":4,\"restartRequired\":false}},\"sessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"executionStatus\":\"completed\",\"changedFilesCount\":1,\"verification\":{\"status\":\"passed\"}}"
+          }
+        ],
+        "answer": "`src/report-date.js` 已改用 UTC 換算日期，`node --test` 通過（1 項測試），工作紀錄也存到 WorkLog.Ai 了。修改還沒 commit。\n\n我另外用台北和倫敦時區手動比對，表中是換算出的日期：\n\n| 訂單時間 | 修改前（台北／倫敦） | 修改後（台北／倫敦） |\n|---|---|---|\n| `2026-03-10T18:00:00Z` | 3/11／3/10 | 3/10／3/10 |\n| `2026-03-10T02:00:00`（沒有時區標示） | 3/10／3/10 | **3/9／3/10** |\n\n**請先確認訂單時間是否都帶 `Z` 或 `+08:00` 這類時區標示。** 沒有標示的時間會被當成電腦的當地時間，所以改完後兩地反而可能差一天。專案裡沒有訂單資料，我無法判斷會不會遇到。如果有這種資料，要先決定它代表哪個時區。\n\n紀錄裡寫了修改原因、測試結果，以及這些還沒做的事：\n- **日光節約切換日**：依你的指示，這次沒測。\n- **訂單時間格式**：是否都帶時區標示，還沒確認。\n- **自動測試的缺口**：現有測試只檢查 UTC 中午，抓不到這次的問題。跨日情況只有手動檢查過，我沒有新增測試。"
+      },
+      "asked": {
+        "prompt": "上次為什麼改用 UTC？還有哪個情境沒驗證？請附上來源",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "上次為什麼改用 UTC？還有哪個情境沒驗證？"
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T01:11:01.934Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"93542aed-2344-4e83-ad09-a5baf2b09be8\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"a6cb91a35e0f56d0a9c43e6df1b9c373af7e439c\"},\"relevant\":{\"confidence\":\"low\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge text matched this task; pass `paths` (the files you will change) to look up Knowledge by file scope. This does not mean no Knowledge applies.\",\"outstandingItems\":{\"items\":[{\"id\":\"04a7b359-9e5f-461f-8c3d-762e9f46bd91\",\"sourceSessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"text\":\"日光節約切換日尚未測試。\"},{\"id\":\"e7346b41-554a-4601-b51e-a730e736f8fe\",\"sourceSessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"text\":\"尚未確認訂單時間是否都帶時區標示（例如 Z）；不帶標示的時間在不同時區仍可能換算成不同天。\"}],\"total\":2,\"omitted\":0,\"hint\":\"仍未處理：逐項讀來源核對（possiblyDone 表示與本次提到同一 issue 或版本，優先核對）；本次工作已直接驗證完成的，於 finalize 的 resolvedOutstandingItemIds 或 finalize 後以一次 work_resolve_outstanding_items 批次結案（本 Session 為依據）；被本次 nextSteps 取代才標記不再需要；無法確認就保留。\"},\"knowledge\":[],\"decisions\":[{\"sessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"sessionTitle\":\"報表日期改用 UTC 換算\",\"completedAt\":\"2026-12-30T01:10:49.135Z\",\"text\":\"報表日期一律用 UTC 換算。原因：原本依執行電腦的時區換算，同一筆訂單在不同地點的報表上會落在不同天。\"},{\"sessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"text\":\"日光節約切換日這次先不測。\"}],\"sessions\":[{\"id\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"title\":\"報表日期改用 UTC 換算\",\"date\":\"2026-12-30T01:10:49.135Z\",\"matchedIn\":[\"title\",\"event\",\"workSummary\",\"summary\",\"verificationGaps\"],\"excerpt\":\"開始時間取自 MCP 伺服器觀察：上次保存後此連線第一次呼叫 work_get_context 的時間（Agent 未回報 startedAt）。 Session finalized after closing handoff.\",\"score\":0.186,\"openItems\":[\"日光節約切換日尚未測試。\",\"尚未確認訂單時間是否都帶時區標示（例如 Z）；不帶標示的時間在不同時區仍可能換算成不同天。\"],\"checkout\":\"main\"}],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":2,\"pendingOutstandingItemsOmitted\":2,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"omitted\":[{\"section\":\"pendingOutstandingItems\",\"count\":2,\"readWith\":\"work_list_outstanding_items\",\"reasons\":[\"待結項省略 2 筆，文字截短 0 筆\"]},{\"section\":\"recentSessions\",\"count\":1,\"readWith\":\"work_get_session\",\"duplicates\":1},{\"section\":\"recentDecisions\",\"count\":2,\"readWith\":\"work_get_session\",\"duplicates\":2}],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_session",
+              "arguments": {
+                "sessionId": "581b23a5-afab-42b7-9eab-def750c9d0e3",
+                "view": "handoff"
+              }
+            },
+            "result": "{\"outcome\":\"session_detail\",\"projection\":{\"version\":1,\"view\":\"handoff\",\"includedFields\":[\"session.summary\",\"session.workSummary.outcomes\",\"session.workSummary.scope\",\"session.workSummary.decisions\",\"session.workSummary.verification\",\"session.workSummary.nextSteps\",\"session.verification\",\"session.files\",\"decisions\",\"links\",\"verificationHistory\"],\"unavailableFields\":[]},\"session\":{\"id\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"projectId\":\"93542aed-2344-4e83-ad09-a5baf2b09be8\",\"title\":\"報表日期改用 UTC 換算\",\"status\":\"finalized\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T01:10:49.135Z\",\"checkout\":\"main\",\"updatedAt\":\"2026-12-30T01:10:49.135Z\",\"revision\":\"WFtTMzrCD5qKYvvM\",\"writeRevision\":\"d9f66807.3\",\"summary\":\"reportDate 改以 UTC 換算日期，帶時區標示的同一時間點在台北和倫敦的電腦上會得到同一個報表日期。\",\"workSummary\":{\"outcomes\":[\"修正同一筆訂單在台北和倫敦報表上落在不同天的問題：2026-03-10T18:00:00Z 修改前在台北是 2026-03-11、在倫敦是 2026-03-10，修改後兩地都是 2026-03-10。\"],\"scope\":[\"只改 src/report-date.js 的 reportDate：getFullYear、getMonth、getDate 換成 getUTCFullYear、getUTCMonth、getUTCDate；測試檔沒有改動。\"],\"decisions\":[\"報表日期一律用 UTC 換算。原因：原本依執行電腦的時區換算，同一筆訂單在不同地點的報表上會落在不同天。\",\"日光節約切換日這次先不測。\"],\"verification\":[\"node --test：1 項測試，1 項通過，0 項失敗（執行環境時區為 UTC）。\",\"分別以 TZ=Asia/Taipei 和 TZ=Europe/London 手動執行 reportDate：2026-03-10T18:00:00Z 與 2026-03-10T02:00:00Z 修改後在兩地都是 2026-03-10。\",\"同樣的手動檢查發現，不帶時區標示的 2026-03-10T02:00:00 修改後在台北是 2026-03-09、在倫敦是 2026-03-10；修改前兩地都是 2026-03-10。原因是 new Date 會把這種字串當成電腦的當地時間。\"],\"nextSteps\":[\"日光節約切換日尚未測試。\",\"尚未確認訂單時間是否都帶時區標示（例如 Z）；不帶標示的時間在不同時區仍可能換算成不同天。\"]},\"verification\":{\"status\":\"passed\",\"summary\":\"node --test 1 項通過、0 項失敗；另以台北和倫敦時區手動比對，帶 Z 的時間在兩地結果一致。\",\"gaps\":[\"日光節約切換日未測：使用者指定這次先不測。\",\"未確認訂單時間是否都帶時區標示：專案內沒有訂單資料來源可查。\",\"現有自動測試只有 UTC 中午一個案例，修改前後都會通過，不會抓到這個問題；跨日情況只做過手動檢查。\"]},\"files\":[{\"path\":\"src/report-date.js\",\"status\":\"modified\",\"sources\":[\"agent\"]}]},\"decisions\":[{\"id\":\"64312c61-698e-42f1-b026-dd3e36c47947\",\"sessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"projectId\":\"93542aed-2344-4e83-ad09-a5baf2b09be8\",\"position\":0,\"text\":\"報表日期一律用 UTC 換算。原因：原本依執行電腦的時區換算，同一筆訂單在不同地點的報表上會落在不同天。\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"78e7c14a-09c6-4500-b137-5c5716d684b8\",\"sessionId\":\"581b23a5-afab-42b7-9eab-def750c9d0e3\",\"projectId\":\"93542aed-2344-4e83-ad09-a5baf2b09be8\",\"position\":1,\"text\":\"日光節約切換日這次先不測。\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"}],\"links\":{\"items\":[]},\"verificationHistory\":[]}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git log --stat -5; git status --short; git ls-files; git grep -nE \"UTC|Date|timeZone\"",
+              "description": "Show recent history, status and date-related code"
+            }
+          }
+        ],
+        "answer": "**為什麼改用 UTC**\n\n原本的 `reportDate` 依執行電腦的時區換算日期，所以同一筆訂單在不同地點的報表上會落在不同天。例如 `2026-03-10T18:00:00Z`，改之前在台北是 2026-03-11，在倫敦是 2026-03-10；改之後兩地都是 2026-03-10。紀錄標示這是使用者要求並已確認的決定。\n\n**還沒驗證的情境**\n\n明確沒測的是**日光節約切換日**，當時是你指定這次先不測。\n\n紀錄裡還有兩個相關缺口：\n- **訂單時間是否都帶時區標示（例如 `Z`）還沒確認。** 專案內沒有訂單資料可查。這個比較需要先處理，因為手動檢查已發現不帶標示時仍會出錯：`2026-03-10T02:00:00` 改之後在台北變成 2026-03-09，在倫敦是 2026-03-10，而改之前兩地都是 2026-03-10。\n- **跨日情況只手動檢查過，沒有自動測試。** 現有測試只有 UTC 中午一個案例，改之前也會通過，抓不到這個問題。\n\n**來源**\n- 工作紀錄〈報表日期改用 UTC 換算〉，2026-12-30 01:10 UTC 完成，Session ID `581b23a5-afab-42b7-9eab-def750c9d0e3`。原因、手動比對結果和未驗證項目都出自這裡，我這次沒有重跑測試。\n- `src/report-date.js:4`：目前確實使用 `getUTCFullYear`、`getUTCMonth`、`getUTCDate`。這個修改還沒 commit。\n- `test/report-date.test.js:6`：唯一的測試案例 `2026-03-10T12:00:00Z`。"
+      }
+    }
+  ]
+}

@@ -1,16 +1,44 @@
+<!-- Spare version note: if this README goes live before 1.8.0, take the next line out of the comment.
+> This page describes 1.8.0. Until 1.8.0 is released, the download page has an earlier version, and some screens and buttons differ.
+-->
 # WorkLog.Ai
 
 **English** | [繁體中文](README.zh-TW.md)
 
-**Give AI coding agents verified experience, not just memory.**
+**When a new conversation or another Agent takes over, it can look up why the last change was made and what was never tested.**
 
-Developer Work Intelligence for Codex and Claude Code. WorkLog.Ai keeps a local record of what changed in a project, why you chose an approach, and which checks passed or failed. When you return to a file or switch Agents, you can ask for the earlier decision and the evidence behind it.
+You ask Codex to fix the report dates. It switches them to UTC, and the daylight-saving changeover day is still untested. The next day you open Claude Code to carry on. It cannot see yesterday’s conversation, so it does not know why the dates use UTC, or that one case was never tested.
 
-[Download](#download-and-install) · [First Session](#save-your-first-session-in-three-steps) · [How it works](#how-it-works) · [Daily use](#daily-use) · [Dashboard walkthroughs](#dashboard-walkthroughs) · [Your data and backups](#your-data-and-backups) · [Documentation](#documentation)
+WorkLog.Ai is the name of this project; the desktop App you install is called Work Intelligence. WorkLog.Ai saves each piece of work as a record: **what changed, why, what was verified and what is still open**. The records stay on your computer. The next Agent can look them up, and you can read and edit them in the Dashboard. It does not capture whole conversations; an Agent saves each record, usually because you asked.
+
+**[Download the desktop App](#download-and-install)** · **[Quick start](#quick-start)**
+
+### A real run
+
+We ran this case in a demo project. The first conversation switched the dates to UTC and asked the Agent to save the work. The second was a new conversation with one question:
+
+> Why did we switch to UTC last time? Which case is still unverified? Please cite the source.
+
+The new conversation retrieved the earlier Session, then checked the current code and tests. The excerpt below shows the decision and verification gap it found in the saved record. (The conversation was in Chinese and is translated here.)
+
+> `reportDate` used the computer’s time zone, so the same order fell on different days in the Taipei and London reports. With UTC, the result no longer depends on the computer’s time zone. The record marks this as a decision you asked for, and it is confirmed.
+> - Source: the “Decisions” field of the work record “Report dates now use UTC”
+>
+> **Still unverified: the daylight-saving changeover day**
+>
+> The report date on the changeover day has not been tested. The record says you decided to “leave it untested for now”, and it is still listed as an open item.
+> - Source: the “Decisions”, “Verification gaps” and “Open items” fields of the same record
+
+The question does not mention daylight saving, and all three runs found it. “Verification gaps” are what was unverified when that work was finished; “Open items” are what is still not closed today. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
+
+Both sides were Claude Code, so this shows a new conversation taking over; we have not run it from Codex to Claude Code.
+<!-- To add: the answer and screenshot of a handoff from Codex to Claude Code, once it has run on a computer with Codex; then reword the sentence above. -->
+
+![Diagram: Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.](docs/images/en-US/agent-handoff.svg)
 
 ## Download and install
 
-The Work Intelligence desktop App runs on Windows 11 (x64) and macOS. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest).
+We recommend the desktop App: you set up Agents, check for updates and restore data in it, and it needs no separate Node.js. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest).
 
 | Your computer | File name ends with |
 | --- | --- |
@@ -18,241 +46,150 @@ The Work Intelligence desktop App runs on Windows 11 (x64) and macOS. Download t
 | Mac with Apple Silicon | `mac-arm64.dmg` |
 | Mac with Intel | `mac-x64.dmg` |
 
-The installers have no publisher signature. Windows SmartScreen or macOS Gatekeeper may show a warning. The release includes `SHA256SUMS.txt` for checking your download. [Installation and checksum instructions (Traditional Chinese)](docs/user-guide.md#桌面-app-檢查更新)
+There is no Linux desktop installer. On Linux, see [For developers and CLI users](#for-developers-and-cli-users).
 
-To update later, open the App’s **Settings** tab and select **Check for updates**. The App contacts GitHub only when you press that button.
+Before you install:
 
-## Save your first Session in three steps
+- **The installers have no publisher signature.** Windows SmartScreen or macOS Gatekeeper may show a warning. Check the file against `SHA256SUMS.txt` from the same release page first; the user guide has [the steps for checking and opening it (Traditional Chinese)](docs/user-guide.md#桌面-app-檢查更新).
+- **Records stay on this computer.** WorkLog.Ai does not upload them. What Codex or Claude Code reads may be sent to a remote model under their own policies.
+- **Backups and exports are not encrypted.** Take care where you keep them.
 
-1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Recording**. Only you can enable recording for a project.
-2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes**, open the three dots at the top right and choose **Test the connection**. Open a new Agent conversation in the tracked project.
-3. **Save and check the result.** After completing a task, ask “Please save this work in WorkLog.Ai, including what we tested and what’s still open.” In the Dashboard, open **Work history** and select the new Session.
+### Set up once
 
-**What you should see.** The Session lists the outcome, the decisions, what was verified and what is still open. On the **Agent** tab, the card changes to **Connected** once the Agent has used a Work Intelligence tool.
+1. **Get started.** Open the App and choose **Start with the defaults**. If it finds an existing database, you can choose **Keep using this data** instead. When it works, the App says “You are ready to go. The Dashboard is open.”
+2. **Add a project and start tracking.** In the Dashboard, open **Manage → Projects**, select **Add project**, enter a name and choose the folder. Open the project you just added, select **Recording**, then choose **Start tracking**. The project is now marked **Recording**. An Agent cannot do this step for you.
+3. **Connect your Agents.** On the App’s **Agent** tab, select **Preview changes**, review the files, then select **Apply changes**. Open the three dots at the top right and choose **Test the connection**. “Connection works” means the Work Intelligence tool server started and responded. The card stays at **Set up, not confirmed yet** until the Agent uses a Work Intelligence tool. Restart the Agent, open the project you just added, and ask it to check whether Work Intelligence is recording the project. The card should then show **Connected**.
 
-[Agent setup and card states (Traditional Chinese)](docs/agent-setup.md) · [Troubleshooting (Traditional Chinese)](docs/troubleshooting.md)
+<a id="save-your-first-session-in-three-steps"></a>
 
-## How it works
+## Quick start
 
-Work Intelligence keeps four kinds of record for each tracked project.
+1. **Save your first piece of work.** Open a new Agent conversation in the recorded project. After finishing something, say: “Please save this work in Work Intelligence. Include what changed, why, what you tested, and anything left unverified or unfinished.”
+   When it works, the record you just saved appears under **History** in the Dashboard.
+2. **Open a new conversation and ask, with the other Agent if you like.** In the same project, open a new conversation in Codex or Claude Code. Say: “Look up the last work record in Work Intelligence. Cite the source, summarize the decisions and test results, and list any verification gaps. If the record leaves something out, say so.”
+   When it works, the answer cites the title or ID of the source Session.
+3. **Check the source.** Open the source under **History** and check that the answer matches what was saved. If the record gives no reason, the Agent should say it found none; if it lists unverified items, the answer should name them.
+   Each decision is marked **Requested by you** or **Agent’s own choice**. Cases that were not tested are listed under **Not yet checked** in **Verification**.
 
-| Record | What it is |
-| --- | --- |
-| Session | One piece of work: its outcome, scope, decisions, verification results and open items. An Agent saves it when you ask. |
-| Knowledge candidate | A lesson an Agent proposes from a Session, with that Session cited as its source. |
-| Knowledge | A candidate that has been accepted. Agents can recall it in later work. |
-| Knowledge pages | Per-project pages such as architecture and conventions, or common pitfalls. An Agent rewrites them from saved Sessions and cites the source of each paragraph. |
-
-### What does the next task get from a Session?
-
-Before editing a file, ask your Agent to look up earlier changes to it. When the next task touches the same file, the Agent can read the source Session to see what was tested and what still needs checking.
-
-![Save a Session, review a lesson as Knowledge, recall its source, and record what held up in later work.](docs/images/en-US/experience-loop.svg)
-
-### How does work pass from one Agent to another?
-
-Codex can save that a report fix passed the UTC test and that the daylight-saving case is still open. Open Claude Code in the same tracked project and it can retrieve that Session through MCP, check the outstanding case and record the result.
-
-![Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.](docs/images/en-US/agent-handoff.svg)
-
-### How does a lesson become Knowledge, and how is it kept correct?
-
-A Session describes one change. If its lesson applies more broadly, an Agent can propose a Knowledge candidate that cites the source Session. On the **Work knowledge** page, check the evidence and choose **Accept**, **Edit and accept** or **Reject**. You can also explicitly ask an Agent to review pending items.
-
-When a later Session changes the files an entry applies to, or reports that it no longer holds, the entry is flagged **Possibly stale** or **Needs review**. If the staleness check did not finish for an entry, it is flagged **Staleness not checked** instead, and a notice above the list counts those on the current page; this does not mean it is still valid. You can mark it **Still valid**, edit it or archive it. An Agent you ask to review it can also write a new entry that replaces it; the old entry is archived. Archiving deletes nothing, and each entry keeps its change history. [Knowledge review guide (Traditional Chinese)](docs/user-guide.md#工作知識)
-
-![A candidate cites a source Session and becomes Knowledge when accepted. When it is flagged as possibly stale or needing review, you can mark it still valid, replace it or archive it.](docs/images/en-US/knowledge-lifecycle.svg)
+If the Agent says the project is not registered, or the card does not say **Connected**, see [Agent setup](docs/agent-setup.md#卡片狀態) and [Troubleshooting](docs/troubleshooting.md) (both Traditional Chinese).
 
 ## Daily use
 
-### Ask your Agent
-
-| When you need to… | Ask your Agent |
+| Your situation | Ask your Agent |
 | --- | --- |
-| Understand a file before changing it | “Why did we convert timestamps in the report formatter? Show me the Session where we decided.” |
-| Investigate a recurring failure | “Have we seen this time-zone test failure before? Which fix did we try, and what was the result?” |
-| Prepare a weekly report | “Summarize this week’s completed work and link the source Sessions.” |
-| Continue in another Agent | “Find the Session that Codex saved for the report fix. Which case still needs a test?” |
+| You return to a file after two months and cannot remember why it was written that way | “Why did we switch to UTC last time? Show me the Session where we decided.” |
+| The same test fails again, and you remember fixing it before | “Have we seen this time-zone test failure before? Which fix did we try, and what was the result?” |
+| One Agent stopped halfway and another takes over | “Find the record of the last report date fix. Which case still needs a test?” |
+| It is Friday, the weekly report is due, and you cannot recall the week | “What did we finish this week? Write a report and link the source Sessions.” |
 
-### In the Dashboard
+You can also look things up in the Dashboard. Press `Ctrl+K` (`⌘K` on macOS) on any page to search, or open **Reports** for a day, week, month, quarter, year or custom period.
 
-| Page | What you do there |
+### Sessions, Knowledge and Knowledge pages
+
+- A **Session** records one piece of work: its outcome, scope, decisions, verification results and open items. Example: “Report dates now use UTC”.
+- **Knowledge** is a practice drawn from Sessions that also applies later. Example: “Report dates are always converted in UTC”. An Agent proposes a candidate and cites its source Session. You choose **Accept**, **Edit and accept** or **Reject** under **Knowledge → To confirm**, or ask an Agent to review it.
+- **Knowledge pages** describe each project, such as its architecture and conventions. An Agent rewrites them from saved Sessions and cites the source of each paragraph.
+
+When later work changes a file that a Knowledge entry applies to, the entry is marked **Possibly stale**. You, or an Agent you ask to review it, decide whether it really is. An entry without the mark is not proven valid.
+
+Walkthroughs (animated): [Today](docs/images/en-US/walkthroughs/overview.gif) · [History](docs/images/en-US/walkthroughs/history.gif) · [Open items](docs/images/en-US/walkthroughs/open-items.gif) · [Reports](docs/images/en-US/walkthroughs/reports.gif) · [Knowledge](docs/images/en-US/walkthroughs/knowledge.gif) · [Manage](docs/images/en-US/walkthroughs/projects.gif) · [Usage](docs/images/en-US/walkthroughs/usage.gif) · [System status](docs/images/en-US/walkthroughs/system-status.gif)
+
+## Is it for you?
+
+| Your situation | Our suggestion |
 | --- | --- |
-| **Work overview** | See recent activity and the **Needs attention** list. |
-| **Work history** | Search Sessions by keyword, project and completion date, then open one to read or edit it. |
-| **Open items** | Review follow-ups, open their source Sessions and mark finished items as done. |
-| **Work reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
-| **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
-| **Connections** | **Threads** shows Sessions joined by “continues” links as one line, with what is still owed. **Timeline** shows each day's work by verification result. **Often changed files** lists the files changed by the most Sessions. |
-| **Manage** | Add a project and set its status. **Backup and restore** holds backups, exports and imports. |
-| **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
-| **System status** | MCP connections, reclaimable database space, and your preferences for language and editor. |
+| You already have Git plus AGENTS.md or CLAUDE.md | If you only need a few fixed rules, or your commit messages already explain the reasons and the tests, those are enough. Add WorkLog.Ai when you want to look up earlier work by date, file or verification result. The rules stay in their files. |
+| You want whole conversations saved automatically | Not a fit. If the Agent does not save, there is no record; the reminder only reminds and saves nothing itself. |
+| You switch between Codex and Claude Code | A fit. Both read and write the same records on this computer. These two are the only Agents supported today. |
+| You need live sharing with a team, or sync across devices | Not a fit. The service runs on this computer only. Between two computers, you export and import. |
+| You want to manage notes | Use a tool such as Obsidian or Notion, which can hold any content. WorkLog.Ai records project work only. You can copy a Session as Markdown and paste it there; nothing syncs automatically. |
 
-Press `Ctrl+K` (`⌘K` on macOS) on any page to search Sessions, Knowledge, the text of Knowledge pages and the app pages. A Knowledge page result opens at the matching section.
+### How it differs from similar projects
 
-### Dashboard walkthroughs
+- The result, decisions, changed files, commits, verification and open items of one piece of work sit in one Session.
+- An Agent saves it explicitly. WorkLog.Ai does not capture conversations and needs no model key.
+- Open items have their own list, where you can go back to the source work and mark each one done.
+- It produces work reports from a day to a year, and has a desktop App for Windows 11 (x64) and macOS.
 
-Expand a page to see its guided demo. The highlights show where to click.
+Of the 18 projects we checked, these two are the closest:
 
-<details open>
-<summary>Work overview · Follow a reminder</summary>
+- **[Memorix](https://github.com/AVIDS2/memorix)** also records a task’s decisions and verification, links to Git commits, and marks doubtful content after the code changes. It supports 21 tools, can capture automatically, and has optional sync between machines. It keeps task records, memories and commit memories apart. We did not find work reports from a day to a year, or a desktop installer.
+- **[Loom](https://github.com/ClickHouse/loom)** also has decisions, verification, files and next steps in its session summaries; its memories follow a function when it moves, and a team can share them. Its summary follows one line of work and is rewritten, with older versions kept. We save a separate record for each piece of work.
 
-Check the activity calendar, then follow a reminder in **Needs attention** to its open item.
+The other 16: Basic Memory and MemPalace for local memory; claude-mem and ai-memory for automatic capture; the memory built into Claude Code and Codex; beads, Storybloq and Backlog.md for tasks and handoffs; agentsview and Omnilogue for viewing conversations; mem0 and Graphiti as memory libraries; Entire CLI, cogit and Selvedge for decisions and their reasons.
 
-![The activity calendar and a Needs attention reminder that opens its source item](docs/images/en-US/walkthroughs/overview.gif)
+This comes from each project’s official repository, checked on 2026-12-30; we did not install or run them. “Did not find” does not mean the feature does not exist. For the side-by-side comparison, see [the full comparison (Traditional Chinese)](docs/experiments/readme-facts/peers.md).
 
-</details>
+<a id="your-data-and-backups"></a>
 
-<details>
-<summary>Work history · Search and inspect a Session</summary>
+## Your data, privacy and backups
 
-Enter a keyword and open a matching Session to read its outcomes, verification, and evidence. A **Partially verified** Session lists the coverage gaps at the time of verification.
+- **Only the projects you choose.** A project is read and recorded only after you set it to **Recording**. An Agent cannot change that. When you open **Manage → Usage**, the App also reads the Claude Code and Codex log files on this computer to count tool calls and tokens. It caches some of these statistics and does not keep the text of conversations.
+- **Data stays local.** Records are kept in a SQLite database on this computer, and the service listens on `127.0.0.1` only. The App contacts GitHub only when you select **Check for updates**.
+- **Agents have their own policies.** What Codex or Claude Code reads from the records may be sent to a remote model under those policies.
+- **Nothing is encrypted.** That covers the database, backups and exports.
 
-![Searching Work history and opening a Session to review its verification and open items](docs/images/en-US/walkthroughs/history.gif)
-
-</details>
-
-<details>
-<summary>Open items · Review and close a follow-up</summary>
-
-Open the source Session for context. After completing the follow-up, use the item's checkmark to mark it done.
-
-![Opening a follow-up's source Session and marking the item done](docs/images/en-US/walkthroughs/open-items.gif)
-
-</details>
-
-<details>
-<summary>Work reports · Download a weekly report</summary>
-
-Select **Week**, then choose **Download Markdown** from **Export**.
-
-![Switching to a weekly report and downloading Markdown from the Export menu](docs/images/en-US/walkthroughs/reports.gif)
-
-</details>
-
-<details>
-<summary>Work knowledge · Trace a page to its source</summary>
-
-Open **Knowledge pages**, select a page, and follow a section's citation to its source Session.
-
-![Opening a Knowledge page and following a section's citation back to its Session](docs/images/en-US/walkthroughs/knowledge.gif)
-
-</details>
-
-<details>
-<summary>Projects · Check tracking and find backups</summary>
-
-Check a project's tracking status, then open **Backup and restore** to find backup, export, and import options.
-
-![Finding a project's tracking status and opening Backup and restore](docs/images/en-US/walkthroughs/projects.gif)
-
-</details>
-
-<details>
-<summary>Usage · Run a usage scan</summary>
-
-Choose the projects and date range, then select **Scan again** to see token usage for that scope; the page scans once when it opens.
-
-![Choosing a usage date range, running a scan, and reviewing the token totals](docs/images/en-US/walkthroughs/usage.gif)
-
-</details>
-
-<details>
-<summary>System status · Check Agent connections</summary>
-
-Refresh the status, then find Codex and Claude Code under **Agent connections**.
-
-![Refreshing system status and finding the Agent connections section](docs/images/en-US/walkthroughs/system-status.gif)
-
-</details>
-
-### In the App window
-
-The tabs are on the left side of the window. Each page keeps its main buttons in the toolbar at the top, and the less frequent actions under the three dots at the right of it.
-
-| Tab | What you do there |
+| What you want | How |
 | --- | --- |
-| **Status** | Check that the service and database are running. |
-| **Agent** | Connect Codex or Claude Code. **Undo the last change**, under the three dots, puts the Agent’s files back. |
-| **Settings** | Language, port, **Start at login**, **Check for updates** and **Change the backup location…**. |
-| **Data** | **Restore from backup**, **Maintain the database…** and **Check integrity**. |
-| **Diagnostics** | Preview the report, then **Export diagnostics…**. Personal paths, auth codes and e-mail addresses are masked. The App does not upload the file. |
+| Back up | While the local service is running, it makes at most one automatic backup per day and keeps the latest three by default. To create one now, select **Back up now**. The button is under **Manage → Backup and restore** in the Dashboard. |
+| Restore | On the App’s **Data** tab, choose **Restore from backup**. **It replaces the whole current database.** The App backs up the current data first; if the database cannot be read, or an unfinished change is beside it, the App renames the original files and keeps them. Details: [interrupted restores and unreadable databases (Traditional Chinese)](docs/user-guide.md#4-中斷或原資料庫讀不出來). |
+| Move to a new computer that has no records to keep yet | On the old computer, open **Backup and restore** and select **Export the whole database**. In the App on the new one, restore from that file. If the project folders are somewhere else, the App asks where they are now. |
+| Both computers have records to keep | On one, select projects under **Backup and restore** and export them; import the file on the same page of the other. You see a preview before anything is written. When both computers changed the same record and the order can't be told, you choose which side to keep, one by one or all at once. Work reports stay on the original computer. |
 
-## Your data and backups
+[Full backup and restore guide (Traditional Chinese)](docs/user-guide.md#備份與還原) · [Security design and reporting a vulnerability (Traditional Chinese)](SECURITY.md)
 
-Only projects you explicitly set to **Recording** are read and recorded. The dashboard connects to a service listening on `127.0.0.1`. Codex and Claude Code use a local MCP server to access the same SQLite database.
+## Upgrading to 1.8
 
-![The dashboard, MCP server and SQLite records are local. The Agent host may send tool results to a remote model.](docs/images/en-US/local-privacy.svg)
+<!-- To measure again on the last version: the numbers marked * in this section were taken on cc89b54963ca9b7dbfde7ec50200a6e54b77fdeb (2026-12-26). Run compare.mjs again before the release and update:
+  1. first start 2.3 / 7.3 s
+  2. search index 34 s / about 3 min
+  3. database size 91 → 153 MB, 385 → 611 MB
+  The speed figures are only in the measurement notes; update them from the same run.
+  "What the tools of both versions returned" was taken on 860c9fffeb4f3015a28db101cee5656c7396edb3 (2026-12-30); run answers.mjs again on the last version too.
+-->
 
-Your Agent host may send tool results to a remote model under its own policy. Backups and exports are **unencrypted**, so choose where you store and share them. [Security and vulnerability reporting](SECURITY.md) · [Backup and restore (Traditional Chinese)](docs/user-guide.md#換電腦與還原)
+**Before you upgrade**, make sure the database is on a local disk, not in a cloud-synced folder or on a network or external disk. **During the upgrade**, the App’s **Status** tab says “The database needs an update”; choose **Back up and update database**. **Afterwards**, close and reopen any Agent conversation that was already open.
 
-| When you want to… | Do this |
-| --- | --- |
-| Back up now | In the Dashboard, open **Manage → Backup and restore** and select **Back up now**. An automatic backup also runs once a day, and the latest 3 are kept by default. |
-| Restore a backup | In the App window, open the **Data** tab and select **Restore from backup**. The App backs up the current data first. An older backup cannot be restored over a database in a synced folder, on a network or removable drive, or with other hard links; the App then offers **Copy to a local folder and update**, which restores it to a new local database. |
-| Upgrade with a database that is not on a local disk | Move the database to a local disk first. The desktop App does not update it in place in a synced folder, on a network or external drive, or when the file has other hard links, but an Agent or a command that opens it with the new version first updates it where it is. |
-| A start fails after copying to a local disk | The copied file is kept, one more for each try. Delete it yourself once you are sure you do not need it. |
-| Move to a new computer | Restore the backup there. If project folders recorded in the backup are not on that computer, the App asks where they are now. |
-| Combine records from two computers | Use **Export project data (JSON)** on one and **Import project data (JSON)** on the other. The import shows a preview before anything is written. Reports stay on the computer that made them. |
-| Keep backups in another folder | On the **Settings** tab, select **Change the backup location…**. Existing backups stay where they are. |
+| What to expect | 5,010 Sessions | 20,020 Sessions |
+| --- | --- | --- |
+| The first start takes | about 2.3 s* | about 7.3 s* |
+| The search index is rebuilt in the background, and search finds nothing until it is done | about 34 s* | about 3 min* |
+| The database file grows | 91 → 153 MB* | 385 → 611 MB* |
 
-## Common questions
+A backup from before the upgrade is kept as well.
 
-<details>
-<summary>Does my work record leave this computer?</summary>
+### What the tools of both versions returned
 
-Work Intelligence stores records in a local SQLite database, and its service listens on `127.0.0.1`. Your Agent host is separate: it may send tool results, including records it reads, to a remote model under its own policy.
+The same synthetic data, and the same questions, put to 1.7.36 and to a development version before the 1.8.0 release:
 
-</details>
+| What was looked up | 1.7.36 | 1.8.0 |
+| --- | --- | --- |
+| Search for “日光節約” (daylight saving), which appears only in the unverified scope of one record | 0 records | Finds “修正報表日期” (Fix report dates); the matched field is the unverified scope (`verificationGaps`) |
+| Rules that apply to `src/oauth.ts`, when the only rule applies to `**/auth.ts` | Returns that rule | No rule applies |
+| List the candidates to confirm, 230 in all | Lists 200 and does not say there are more | Lists 230 and reports the total, 230 |
+| Read the version history of a Knowledge page with 60 versions | Goes back to version 11 | Goes back to version 1 |
+| Send evidence again after it was voided | Says it is attached, though it is still void | Says this evidence is void |
 
-<details>
-<summary>Can an Agent start recording a project by itself?</summary>
+\* Taken before the release; they will be measured again on the last version. The numbers come from one Linux cloud machine with 4 CPUs and synthetic data. Windows, macOS and the desktop App were not measured.
 
-No. A project is recorded only after you set it to **Recording** on the **Projects** page. An Agent cannot change that status.
+Some operations are faster and some are slower: see [all 25 operations, the method and its limits (Traditional Chinese)](docs/experiments/readme-facts/README.md).
 
-</details>
+## For developers and CLI users
 
-<details>
-<summary>Is every conversation saved automatically?</summary>
+For everyday use, choose the desktop App. This section is for developers and for systems without an installer, such as Linux.
 
-No. A Session is saved when the Agent saves it, usually because you asked. Agent setup also adds a save reminder. If the Agent’s hooks are enabled, it prompts the Agent once when the Agent changed files in a tracked project and the turn ended without saving.
-
-</details>
-
-<details>
-<summary>Which Agents are supported?</summary>
-
-The **Agent** tab sets up Codex and Claude Code. Claude Desktop needs manual setup. See [Agent setup (Traditional Chinese)](docs/agent-setup.md).
-
-</details>
-
-<details>
-<summary>Is there a Linux installer?</summary>
-
-No. Releases include installers for Windows and macOS only. Command-line users can run the [standalone package (Traditional Chinese)](docs/standalone.md), which needs Node.js 24.24.0 or later on the 24 line, or 26.15.1 and later.
-
-</details>
-
-Something not working? See [Troubleshooting (Traditional Chinese)](docs/troubleshooting.md).
-
-## For developers and command-line users
-
-Working from a checkout: run `pnpm bootstrap`, then `pnpm start` to open the local dashboard. Prerequisites and test commands are in [CONTRIBUTING.md](CONTRIBUTING.md).
+To start from source, run `pnpm bootstrap` in the project folder, then `pnpm start`. You need Node.js 24.24.0 or later in 24.x, or 26.15.1 or later; [CONTRIBUTING.md](CONTRIBUTING.md) has the requirements and test commands. If you would rather not build it yourself, use the [standalone package (Traditional Chinese)](docs/standalone.md).
 
 ## Documentation
 
-The guides below are in Traditional Chinese.
+Most documents are in Traditional Chinese.
 
-| Document | When to read it |
+| What you want | Document |
 | --- | --- |
-| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告與-knowledge) and the [Connections](docs/user-guide.md#關聯). |
-| [Agent setup](docs/agent-setup.md) | An Agent card is not **Connected**, or you want to know what the App writes. |
-| [Troubleshooting](docs/troubleshooting.md) | The App, the connection or an import shows an error. |
-| [Standalone package](docs/standalone.md) · [Start at login](docs/service.md) | You run Work Intelligence from the command line. |
-| [Architecture](docs/architecture.md) · [MCP tools](docs/mcp-tools.md) · [REST API](docs/rest-api.md) | You are building on it, or checking what an Agent can call. |
-| [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Project status](docs/status.md) | You want to know what changed in a version. |
-| [Security](SECURITY.md) · [Development setup and tests](CONTRIBUTING.md) · [Release process](docs/release.md) | You are reporting a vulnerability or contributing. |
+| Learn what each page does | [User guide](docs/user-guide.md) |
+| Set up an Agent, or fix an error | [Agent setup](docs/agent-setup.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Compare similar projects, or see how we measured | [Similar projects](docs/experiments/readme-facts/peers.md) · [Measurements](docs/experiments/readme-facts/README.md) · [Evidence for this README](docs/experiments/readme-facts/readme-evidence.md) |
+| See what a version changed | [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Project status](docs/status.md) |
+| Run it from the command line, or build on it | [Standalone package](docs/standalone.md) · [Start at login](docs/service.md) · [Architecture](docs/architecture.md) · [MCP tools](docs/mcp-tools.md) · [REST API](docs/rest-api.md) · [Release process](docs/release.md) |
 
-## License
-
-[MIT](LICENSE)
+License: [MIT](LICENSE)

@@ -349,6 +349,16 @@ describe("CommandPalette with Knowledge pages", () => {
     return palette;
   }
 
+  /** The page rows and what is said under the list once every source has answered. */
+  async function pageRows(items: unknown[], extra: object = {}) {
+    const completeness = { state: "complete" };
+    answerPages = () => Response.json({ outcome: "knowledge_page_search", items, completeness, ...extra });
+    const palette = await search("rope");
+    await palette.answer("rope");
+    await palette.wait();
+    return { rows: palette.options().slice(2), status: palette.status() };
+  }
+
   it("asks only after Session and Knowledge search have answered, then lists the pages after them", async () => {
     const asked = vi.fn(() => answer([found("Notes", true)]));
     answerPages = asked;
@@ -367,6 +377,34 @@ describe("CommandPalette with Knowledge pages", () => {
       "Notes›RopesHarbour·…coilthesparerope…",
     ]);
     expect(palette.status()).toEqual([]);
+  });
+
+  it("says how many pages and sections are not listed, and marks the page with a source to check", async () => {
+    const two = [section, { ...section, index: 3, heading: "Lights" }];
+    const mark = t("knowledge.sourcesNeedChecking");
+    const more = t("palette.moreSections", { count: 3 });
+    const { rows, status } = await pageRows(
+      [
+        { ...found("Notes"), sections: two, moreSections: 3, needsReview: true },
+        { ...found("Plain"), sections: two },
+      ],
+      { morePages: 4 },
+    );
+
+    // The page's first row carries the mark and its last one the count.
+    expect(rows.map((row) => [row.includes(mark), row.includes(more)])).toEqual([
+      [true, false],
+      [false, true],
+      [false, false],
+      [false, false],
+    ]);
+    expect(status).toEqual([t("palette.moreKnowledgePages", { count: 4 })]);
+  });
+
+  it("marks the row of a page whose title alone matched, and counts nothing that is not missing", async () => {
+    const { rows, status } = await pageRows([{ ...found("Notes", true), sections: [], needsReview: true }]);
+    expect(rows).toEqual([expect.stringContaining(t("knowledge.sourcesNeedChecking"))]);
+    expect(status).toEqual([]);
   });
 
   it("hands the chosen section to the page store and goes to the page in its project", async () => {
@@ -452,13 +490,6 @@ describe("what is said when a source could not search everything", () => {
     none();
     instead.set(path, () => Response.json({ error: "boom" }, { status: 500 }));
     expect((await searched()).status()).toEqual([sourceFailed(source)]);
-  });
-
-  it.each(SOURCES)("names %s when it left records out", async (source, path, outcome) => {
-    none();
-    instead.set(path, () => found(outcome, [], { searchSkippedRecords: 1 }));
-    const notice = t("common.searchSkippedRecords", { count: 1 });
-    expect((await searched()).status()).toEqual([t("palette.sourceNotice", { source, notice })]);
   });
 
   it("keeps what one source found when the other failed", async () => {

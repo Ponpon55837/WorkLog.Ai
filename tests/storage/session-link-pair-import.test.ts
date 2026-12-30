@@ -109,14 +109,14 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
       [first, second],
     ].map(([from, to]) => [from!, to!, to === a ? "file" : "local"] as const)) {
       const result = send(from, to);
-      expect(result).toMatchObject({ changed: false, conflicts: { session_links: 1 } });
-      expect(result.conflictDetails).toMatchObject([{ table: "session_links", category: "order_unknown", newer }]);
+      expect(result.changed).toBe(false);
+      expect(result.asked).toMatchObject([{ table: "session_links", origin: "order_unknown", newer }]);
     }
     expect([links(a), links(b)]).toEqual([onA, onB]);
 
     // The next decision made here knows only what is here, so it settles nothing alone.
     decide(a, one, two, "related");
-    expect(send(a, b).conflicts).toMatchObject({ session_links: 1 });
+    expect(send(a, b).asked).toMatchObject([{ table: "session_links" }]);
     expect(links(b)).toEqual(onB);
   });
 
@@ -149,8 +149,8 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
 
     const result = send(b, a, "newer-wins", old);
 
-    expect(result.conflictDetails).toMatchObject([
-      { table: "session_links", category: "order_unknown", id: links(b).find((row) => row.session_id === two)!.id },
+    expect(result.asked).toMatchObject([
+      { table: "session_links", origin: "order_unknown", id: links(b).find((row) => row.session_id === two)!.id },
     ]);
     expect(links(a).find(({ id }) => id === pair!.id)).toEqual(pair);
     expect(portable(a).filter(({ id }) => id !== pair!.id)).toEqual(
@@ -261,7 +261,7 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
 
     const result = send(b, a, "merge");
 
-    expect(result.conflicts).toMatchObject({ session_links: 1 });
+    expect(result.asked).toMatchObject([{ table: "session_links", origin: "order_unknown" }]);
     expect(links(a)).toEqual(before);
   });
 

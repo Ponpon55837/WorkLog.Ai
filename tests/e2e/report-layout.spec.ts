@@ -257,15 +257,34 @@ test("the period arrows step one period and stop at the current one @cross-brows
   await expect.poll(() => next.evaluate(colour)).not.toBe(await previous.evaluate(colour));
 });
 
-test("the partially verified number opens the Sessions it counts @cross-browser", async ({ page }) => {
+test("the partially verified number opens the Sessions it counts, also after a reload @cross-browser", async ({
+  page,
+}) => {
   await page.goto(address(""));
   await page.getByTestId("partially-verified-sessions").first().click();
+  const filters = page.getByRole("group", { name: tt("ui.appliedFilters") });
+  const chips = filters.getByRole("button");
   await expect(page).toHaveURL(/\/sessions\?.*verification=partial/);
   await expect(page.getByTestId("session-row")).toHaveCount(1);
-  await expect(page.getByTestId("session-row")).toContainText("Fictional record 000");
-  const filters = page.getByRole("group", { name: tt("ui.appliedFilters") });
+  const opened = { url: page.url(), chips: await chips.allInnerTexts() };
+  // The address alone says the filter, its label and the records: the same again after a reload, and in a tab of its own.
+  for (const load of [undefined, () => page.reload(), () => page.goto(opened.url)]) {
+    await load?.();
+    await expect(page.getByTestId("session-row")).toHaveCount(1);
+    await expect(page.getByTestId("session-row")).toContainText("Fictional record 000");
+    await expect(filters.getByRole("button", { name: new RegExp(tt("common.partiallyVerified")) })).toBeVisible();
+    await expect(chips).toHaveText(opened.chips);
+    expect(page.url()).toBe(opened.url);
+  }
   await filters.getByRole("button", { name: new RegExp(tt("common.partiallyVerified")) }).click();
   await expect(page).not.toHaveURL(/verification=/);
+  // Clearing holds as well: no filter comes back with the page.
+  const left = page.url();
+  await expect.poll(() => page.getByTestId("session-row").count()).toBeGreaterThan(1);
+  await page.reload();
+  await expect.poll(() => page.getByTestId("session-row").count()).toBeGreaterThan(1);
+  expect(page.url()).toBe(left);
+  await expect(filters.getByRole("button", { name: new RegExp(tt("common.partiallyVerified")) })).toHaveCount(0);
 });
 
 test("the summarized and original versions switch, and a past version is removed", async ({ page, request }) => {
@@ -336,3 +355,18 @@ test("every chapter has no serious axe violations @accessibility", async ({ page
     expect(violations.filter((violation) => ["critical", "serious"].includes(violation.impact ?? ""))).toEqual([]);
   }
 });
+
+for (const width of [700, 390, 375]) {
+  test(`the bar of report actions stays inside the reader at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(address("/overview", "&section=overview"));
+    await expect(toolbar(page)).toBeVisible();
+    const { scrolls, bar, view } = await reader(page).evaluate((element) => {
+      const box = element.querySelector("[data-reader-bar]")!.getBoundingClientRect();
+      return { scrolls: element.scrollWidth - element.clientWidth, bar: box, view: element.getBoundingClientRect() };
+    });
+    expect(scrolls).toBe(0);
+    expect(bar.left).toBeGreaterThanOrEqual(view.left);
+    expect(bar.right).toBeLessThanOrEqual(view.right);
+  });
+}

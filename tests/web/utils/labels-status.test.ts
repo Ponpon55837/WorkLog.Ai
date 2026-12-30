@@ -36,6 +36,7 @@ import {
   metadataGapsOf,
   mcpReconnectStatusVisual,
   agentSeenLeaseNoteKey,
+  mcpRuntimeNote,
   mcpRuntimeStatusVisual,
   decisionVerdictKind,
   outstandingItemStatusVisual,
@@ -66,6 +67,7 @@ describe("status and label maps", () => {
     });
     expect(knowledgeStatusLabels).toEqual({ active: t("status.active"), archived: t("status.archived") });
     expect(databaseBackupKindLabels.maintenance).toBe(t("labels.beforeDataMaintenance"));
+    expect(databaseBackupKindLabels.restore).toBe(t("labels.beforeRestore"));
     expect(Object.keys(projectDeletionCountLabels)).toContain("sessionWorkSummaryUpdates");
     expect(projectDeletionCountLabels.sessionDecisions).toBe(t("labels.sessionDecisions"));
     expect(sessionLinkDirectionLabels).toMatchObject({
@@ -187,6 +189,27 @@ describe("status and label maps", () => {
         updateAvailableProcesses: 0,
       }),
     ).toMatchObject({ tone: "success", label: t("status.noReconnectNeeded") });
+  });
+
+  it("words the MCP connections as the server does in zh-TW", () => {
+    const current = {
+      restartRequired: false,
+      monitoringAvailable: true,
+      activeProcesses: 1,
+      outdatedProcesses: 0,
+      updateAvailableProcesses: 0,
+    };
+    expect(mcpRuntimeNote({ ...current, monitoringAvailable: false, restartRequired: true })).toBe(
+      "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。",
+    );
+    expect(mcpRuntimeNote({ ...current, restartRequired: true })).toBe(
+      "磁碟上的 Work Intelligence MCP 建置已更新，請重新連線 MCP。",
+    );
+    expect(mcpRuntimeNote({ ...current, updateAvailable: true })).toBe(
+      "Work Intelligence MCP 有新版可用；目前契約相容，讀寫可照常進行，收尾時提醒重新連線一次即可。",
+    );
+    expect(mcpRuntimeNote(current)).toBe("所有可監測的 MCP 連線都是目前建置。");
+    expect(mcpRuntimeNote({ ...current, activeProcesses: 0 })).toBe("尚無可監測的 MCP 連線。");
   });
 
   it("maps every login service state and warns when the service is not enabled", () => {

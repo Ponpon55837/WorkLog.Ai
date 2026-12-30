@@ -61,12 +61,6 @@ export class ReportBuilder {
       "",
     ];
 
-    if (report.sessionTruncation.currentPeriod) {
-      lines.push(`## ${t("coverageHeading")}`, "", t("currentCut"), "");
-      lines.push(t("listed", { shown: report.sessions.length, total: report.totals.sessions }), "");
-      lines.push(t("coverageRule"), "");
-    }
-
     lines.push(
       `## ${t("summaryHeading")}`,
       "",
@@ -143,13 +137,10 @@ export class ReportBuilder {
     }
 
     if (report.inProgress.total > 0) {
-      const { total, sessions } = report.inProgress;
+      const { sessions } = report.inProgress;
       lines.push(`## ${t("inProgressHeading")}`, "", t("inProgressRule"), "");
       for (const item of sessions) {
         lines.push(`- ${markdownInline(item.title)}${when(item)}`);
-      }
-      if (total > sessions.length) {
-        lines.push(`- ${t("moreInProgress", { count: total - sessions.length })}`);
       }
       lines.push("");
     }

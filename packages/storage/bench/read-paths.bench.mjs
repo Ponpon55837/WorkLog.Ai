@@ -10,7 +10,7 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
+import { backdateKnowledgeCreation, copier, pageReadAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { historyProblem } from "./lib/ledger-history.mjs";
 import { workClock } from "./lib/work-gates.mjs";
 import { observeCallSites } from "./lib/call-site-observer.mjs";
@@ -126,7 +126,7 @@ const { withProcessReadProbe, trackConnections, connectionMark } = await import(
   pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
 );
 if (verifyCold) trackConnections();
-const { AGENT_ANSWER_CHARACTERS, itemWeight } = await import(
+const { AGENT_ANSWER_CHARACTERS, itemWeight, REPORT_LISTS } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
 );
 const { SESSION_DIGESTS_PAGE_LIMIT } = await import(
@@ -296,6 +296,15 @@ process.stdout.write(JSON.stringify({
   ...operation,
 }));
 `;
+
+/** The first page of each list of the year's report; with a filter, of the one it is for. */
+function reportListPages(store, filter) {
+  return (filter.evidenceQuery ? ["evidence"] : REPORT_LISTS).map((list) => {
+    const page = store.getReportList(list, { period: "year", date: "2026-03-11", ...filter });
+    if (page.outcome !== "report_list") throw new Error(`The report list ${list} was refused: ${page.outcome}.`);
+    return page;
+  });
+}
 
 function runHeavyApiClient(baseUrl, path, body, targetSessionCount, probeHealth = false) {
   return new Promise((resolve, reject) => {
@@ -475,7 +484,7 @@ function seedKnowledgePages(targetStore, project) {
   const database = new DatabaseSync(databasePath);
   try {
     for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
-      sectionsCheckedAtSave(databasePath, String(id));
+      pageReadAtSave(databasePath, String(id));
     }
     // Every section cites this Session, so naming it in each section's marks leaves every section to check, without
     // writing a row of the shared seed.
@@ -517,7 +526,7 @@ function seedRecentCoveragePage(targetStore, project, projectRoot) {
     throw new Error(`Could not seed the beta pitfalls page: ${saved.outcome}`);
   const database = new DatabaseSync(databasePath);
   try {
-    sectionsCheckedAtSave(databasePath, saved.page.id);
+    pageReadAtSave(databasePath, saved.page.id);
     const cursor = database
       .prepare(
         `SELECT id, completed_at FROM sessions WHERE project_id = ? AND voided_at IS NULL
@@ -1345,11 +1354,12 @@ try {
         ...(cursor ? { cursor } : {}),
         budget: {
           capacity: 24_000,
-          frame: (frame) => agentContextFrameLength(frame, 24_000),
+          frame: (frame) => agentContextFrameLength(frame, 24_000, benchStore.sessionSources()),
           weigh: agentSourceWeight,
         },
       }),
       24_000,
+      benchStore.sessionSources(),
     );
   const nextCursorOf = (result) => {
     if (result.completeness?.state !== "partial" || !result.completeness.nextCursor)
@@ -2408,6 +2418,9 @@ try {
     "listProjectDataCounts (each project's Sessions, Knowledge and pages)": () => benchStore.listProjectDataCounts(),
     "previewProjectDataExport (one project's counts, left-out links and edited reports)": () =>
       benchStore.previewProjectDataExport({ projectIds: [newestAlpha.projectId] }),
+    "getReportPage year": () => benchStore.getReportPage({ language: "zh-TW", period: "year", date: "2026-03-11" }),
+    "getReportList year (each list's first page)": () => reportListPages(benchStore, {}),
+    "getReportList year (evidence of a rare text)": () => reportListPages(benchStore, { evidenceQuery: "zzqxnomatch" }),
   };
 
   const everyProject = { projectIds: benchStore.listProjects().map((project) => project.id) };
@@ -2575,6 +2588,7 @@ try {
     attentionKnowledge.store,
   ];
   const settleCaseStores = () => caseStores.forEach(settleProjections);
+  let architectureRequested = false;
   const beforeEachRun = {
     ...Object.fromEntries(Object.keys(cases).map((name) => [name, settleCaseStores])),
     ...Object.fromEntries(Object.keys(daily.cases).map((name) => [name, daily.before])),
@@ -2589,7 +2603,10 @@ try {
       markSessionsDirty();
     },
     "getKnowledgePageContext (never written, read on)": () => {
-      benchStore.requestKnowledgePageUpdate({ projectRoot: betaRoot, slug: "architecture" });
+      // Once: every request is kept on its own, so another before each run would be another row of the answer.
+      if (!architectureRequested)
+        benchStore.requestKnowledgePageUpdate({ projectRoot: betaRoot, slug: "architecture" });
+      architectureRequested = true;
       settleProjections(benchStore);
     },
     "getMcpRuntimeStatus (286 expired leases)": seedExpiredLeases,

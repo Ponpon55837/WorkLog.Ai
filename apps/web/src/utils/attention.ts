@@ -72,7 +72,7 @@ export function knowledgeDoubt(knowledge: Pick<KnowledgeRecord, "review" | "poss
       `${t("attention.detail.staleChanged", { when: formatPointerDay(stale.completedAt) })} ${stale.paths.join(t("common.listSeparator"))}${sessions}${t("attention.detail.staleMayNotHold")}`,
     );
   }
-  return sentences.join(t("common.sentenceEnd"));
+  return sentences.join(t("common.sentenceSeparator"));
 }
 
 /** Maps a known domain pointer to fixed application routes, never a source-provided URL. */

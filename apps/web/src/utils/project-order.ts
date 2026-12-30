@@ -6,3 +6,7 @@ export function inAddedOrder<Project extends Pick<ProjectRecord, "createdAt">>(
 ): Project[] {
   return [...projects].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
+
+export function inNameOrder<T extends { name: string }>(projects: readonly T[]): T[] {
+  return [...projects].sort((a, b) => a.name.localeCompare(b.name));
+}

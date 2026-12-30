@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { attentionPage, everyReminder, shownReminders } from "../helpers/attention-pages.js";
+import { answerPage, askPage } from "../helpers/page-request-rows.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -32,16 +33,18 @@ function setup() {
   function fill(projectId: string, prefix: string, count: number, request: string | null = null) {
     db.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 0 WHERE ? > 0 UNION ALL SELECT i + 1 FROM n WHERE i < ? - 1)
-       INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
-       SELECT ? || '-' || i, ?, ? || '-' || i, 'Page ' || i, 'Fictional?', ?,
+       INSERT INTO knowledge_pages (id, project_id, slug, title, question, created_at, updated_at)
+       SELECT ? || '-' || i, ?, ? || '-' || i, 'Page ' || i, 'Fictional?',
          '2026-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z' FROM n`,
-    ).run(count, count, prefix, projectId, prefix, request);
+    ).run(count, count, prefix, projectId, prefix);
+    if (request) for (let i = 0; i < count; i += 1) askPage(db, `${prefix}-${i}`, request);
   }
   function page(projectId: string, id: string, request: string | null, updatedAt = "2026-02-01T00:00:00.000Z") {
     db.prepare(
-      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
-       VALUES (?, ?, ?, 'Old page', 'Fictional?', ?, '2026-01-01T00:00:00.000Z', ?)`,
-    ).run(id, projectId, id, request, updatedAt);
+      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, created_at, updated_at)
+       VALUES (?, ?, ?, 'Old page', 'Fictional?', '2026-01-01T00:00:00.000Z', ?)`,
+    ).run(id, projectId, id, updatedAt);
+    if (request) askPage(db, id, request);
   }
   const list = (projectId?: string) => attentionPage(store, { kind: "knowledge_page", projectId, limit: 50 });
   const ids = (projectId?: string) =>
@@ -79,7 +82,8 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
     fill(second.id, "b", 130, REQUESTED);
     fill(first.id, "newer", 200);
     const lastFirst = db.prepare(
-      "SELECT id FROM knowledge_pages WHERE update_requested_at IS NOT NULL AND project_id = ? ORDER BY walk_seq DESC",
+      `SELECT id FROM knowledge_pages WHERE project_id = ?
+         AND id IN (SELECT page_id FROM knowledge_page_update_requests WHERE answered_by IS NULL) ORDER BY walk_seq DESC`,
     );
     const requestsOf = ({ id: project }: { id: string }) => lastFirst.all(project).map(({ id }) => id);
     expect([requestsOf(first).length, requestsOf(second).length]).toEqual([120, 130]);
@@ -99,7 +103,7 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
     expect(ids()).toEqual([]);
     store.updateProject(asking.id, { status: "tracked" });
     expect(ids()).toEqual(["old-request"]);
-    db.prepare("UPDATE knowledge_pages SET update_requested_at = NULL WHERE id = 'old-request'").run();
+    answerPage(db, "old-request");
     expect(ids()).toEqual([]);
   });
 
@@ -131,9 +135,7 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
       expect(ids(asking.id)).toEqual(["old-request"]);
     }
     choose("hide");
-    db.prepare("UPDATE knowledge_pages SET update_requested_at = ? WHERE id = 'old-request'").run(
-      "2026-03-01T00:00:00.000Z",
-    );
+    askPage(db, "old-request", "2026-03-01T00:00:00.000Z");
     expect(ids(asking.id)).toEqual(["old-request"]);
   });
 
@@ -188,8 +190,8 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
     let seed = 654;
     const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
     const insert = db.prepare(
-      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
-       VALUES (?, ?, ?, 'Page', 'Fictional?', ?, '2026-01-01T00:00:00.000Z', ?)`,
+      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, created_at, updated_at)
+       VALUES (?, ?, ?, 'Page', 'Fictional?', '2026-01-01T00:00:00.000Z', ?)`,
     );
     const day = (value: number) => new Date(Date.UTC(2026, 0, 1) + value * 86_400_000).toISOString();
     for (let round = 0; round < 320; round += 1) {
@@ -199,13 +201,12 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
       const total = round % 8 === 0 ? 195 + random(30) : random(12);
       const share = random(4);
       for (let index = 0; index < total; index += 1) {
-        insert.run(
-          `p-${round}-${index}`,
-          projects[random(3)]!.id,
-          `p-${index}`,
-          share && random(4) < share ? day(random(3)) : null,
-          day(random(5)),
-        );
+        const id = `p-${round}-${index}`;
+        insert.run(id, projects[random(3)]!.id, `p-${index}`, day(random(5)));
+        // None, one or two that wait, and some already answered.
+        for (let asked = share && random(4) < share ? 1 + random(2) : 0; asked > 0; asked -= 1)
+          askPage(db, id, day(random(3)));
+        if (random(4) === 0) answerPage(db, id);
       }
       db.exec("COMMIT");
       // A read applies one slice of the queue; what is left makes the group `pending`, which is not tested here.
@@ -214,7 +215,8 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
       if (scope && store.getAttention({ projectId: scope }).outcome !== "attention") continue;
       const truth = db
         .prepare(
-          `SELECT k.id, k.update_requested_at AS requested FROM knowledge_pages k
+          `SELECT k.id, (SELECT MAX(requested_at) FROM knowledge_page_update_requests q
+             WHERE q.page_id = k.id AND q.answered_by IS NULL) AS requested FROM knowledge_pages k
            JOIN projects p ON p.id = k.project_id AND p.status = 'tracked'
            WHERE ?1 IS NULL OR k.project_id = ?1 ORDER BY k.updated_at DESC, k.id DESC`,
         )

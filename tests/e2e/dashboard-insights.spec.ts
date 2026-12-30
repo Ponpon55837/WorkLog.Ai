@@ -4,7 +4,9 @@ import { textIn } from "./helpers/i18n.js";
 import { openOverview } from "./helpers/overview.js";
 
 test.afterEach(async ({ page }) => {
-  await page.unrouteAll({ behavior: "wait" });
+  // Not "wait": with two handlers still running, the first to end switches interception off, which answers the other's
+  // request, and its fulfill then throws "Route is already handled!".
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 for (const locale of ["zh-TW", "en-US"] as const)

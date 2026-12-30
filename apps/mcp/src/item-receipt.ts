@@ -4,7 +4,7 @@ import {
   KNOWLEDGE_WARNING_CODES,
   type KnowledgeVerdictRefusedResult,
 } from "@work-intelligence/core";
-import type { WorkIntelligenceStore } from "@work-intelligence/storage";
+import type { AgentStore } from "@work-intelligence/storage";
 import {
   NOT_FOUND,
   REDACTIONS,
@@ -41,11 +41,11 @@ import {
 // Each says which item, its state and its times. Evidence and diagrams are read with work_get_session, Knowledge with
 // work_get_knowledge_history.
 
-type VoidEvidenceResult = ReturnType<WorkIntelligenceStore["setEvidenceVoid"]>;
-type AttachEvidenceResult = ReturnType<WorkIntelligenceStore["attachEvidence"]>;
-type AttachDiagramResult = ReturnType<WorkIntelligenceStore["attachDiagram"]>;
-type RecordKnowledgeResult = ReturnType<WorkIntelligenceStore["recordKnowledge"]>;
-type UpdateKnowledgeResult = ReturnType<WorkIntelligenceStore["updateKnowledge"]>;
+type VoidEvidenceResult = ReturnType<AgentStore["setEvidenceVoid"]>;
+type AttachEvidenceResult = ReturnType<AgentStore["attachEvidence"]>;
+type AttachDiagramResult = ReturnType<AgentStore["attachDiagram"]>;
+type RecordKnowledgeResult = ReturnType<AgentStore["recordKnowledge"]>;
+type UpdateKnowledgeResult = ReturnType<AgentStore["updateKnowledge"]>;
 type WrittenKnowledge =
   | Extract<RecordKnowledgeResult, { outcome: "knowledge_recorded" }>
   | Extract<UpdateKnowledgeResult, { outcome: "knowledge_updated" }>;

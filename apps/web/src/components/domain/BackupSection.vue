@@ -2,16 +2,21 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhArchive, PhArrowsClockwise, PhTrash } from "@phosphor-icons/vue";
-import type { ProjectDataImportConflictCategory } from "@work-intelligence/core";
+import type { ProjectDataImportConflictCategory, ProjectDataImportPreview } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
+import { useImportDifferencesStore } from "../../stores/import-differences";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
-import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
-import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
+import {
+  databaseBackupKindLabels,
+  differencesResultText,
+  differencesText,
+  projectDataTableLabels,
+  tableCountsText,
+} from "../../utils/labels";
 import {
   countedTables,
-  deletedOnlyConflictCount,
   importBreakdown,
   importCountKinds,
   needsFolder,
@@ -33,7 +38,11 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
+import ImportDifferences from "./ImportDifferences.vue";
 import ImportHistoryDisclosure from "./ImportHistoryDisclosure.vue";
+import ProjectExportSection from "./ProjectExportSection.vue";
+import ImportPutBack from "./ImportPutBack.vue";
+import ImportPutBackResult from "./ImportPutBackResult.vue";
 import { useDiscardImportOnLeave } from "../../composables/useDiscardImportOnLeave";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { t } from "../../i18n";
@@ -53,12 +62,8 @@ const {
 const { loadBackups, createBackup, deleteBackup, exportDatabase } = backupsStore;
 const systemStatusStore = useSystemStatusStore();
 const { systemStatus } = storeToRefs(systemStatusStore);
-const projectsStore = useProjectsStore();
-const { projects } = storeToRefs(projectsStore);
 const projectDataTransferStore = useProjectDataTransferStore();
 const {
-  transferError,
-  portableExporting,
   importProjects,
   importFileName,
   importUploading,
@@ -66,6 +71,8 @@ const {
   importStrategy,
   importLoading,
   importPreview,
+  importWrites,
+  importReady,
   importError,
   importNotice,
   importResult,
@@ -77,37 +84,26 @@ const {
   previewProjectDataImport,
   chooseImportProjectLocation,
   applyProjectDataImport,
-  exportProjectData,
 } = projectDataTransferStore;
+const { taken: differencesTaken } = storeToRefs(useImportDifferencesStore());
 useDiscardImportOnLeave();
 
 const scrollAfter = 6;
 const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-const exportScope = ref<"all" | "project">("all");
-const exportProjectId = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
 const dropzone = ref<HTMLElement | null>(null);
 const chooseButton = ref<InstanceType<typeof UiButton> | null>(null);
+const putBackPanel = ref<InstanceType<typeof ImportPutBack> | null>(null);
+const differencesPanel = ref<InstanceType<typeof ImportDifferences> | null>(null);
 const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
-const exportScopeOptions = [
-  { value: "all", label: t("common.allProjects") },
-  { value: "project", label: t("projects.singleProject") },
-];
 
 const totalBackupBytes = computed(() => backups.value.reduce((total, backup) => total + backup.bytes, 0));
 // The desktop window never shows a command: it points to the App's Data tab instead.
 const desktopManaged = computed(() => systemStatus.value?.desktop?.managed === true);
 const restoreCommand = t("projects.pnpmDbRestoreExportFile");
-const exportProjectOptions = computed(() =>
-  projects.value.map((project) => ({ value: project.id, label: project.name })),
-);
-const exportProjectIds = computed(() => {
-  if (exportScope.value === "all") return projects.value.map((project) => project.id);
-  return exportProjectId.value ? [exportProjectId.value] : [];
-});
 const importProjectOptions = computed(() => [
   { value: "", label: t("common.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
@@ -122,21 +118,15 @@ const previewSummary = computed(() => {
     renumbered: totalCount(preview.renumbered),
     replacedLocal: totalCount(preview.replacedLocal),
     notCarried: totalCount(preview.notCarried ?? {}),
-    notCarriedKinds: countedTables(preview.notCarried ?? {})
-      .map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`)
-      .join(t("common.listSeparator")),
+    notCarriedKinds: tableCountsText(countedTables(preview.notCarried ?? {})),
     skipped: totalCount(preview.skipped),
     conflicts: totalCount(preview.conflicts),
     breakdown: importBreakdown(preview),
   };
 });
 const conflictCategories = computed(() => new Set(importPreview.value?.conflictGroups.map((group) => group.category)));
-const deletedOnlyCount = computed(() => (importPreview.value ? deletedOnlyConflictCount(importPreview.value) : 0));
 const blockedByConflicts = computed(
-  () =>
-    importPreview.value?.writesData === false &&
-    (previewSummary.value?.conflicts ?? 0) > 0 &&
-    deletedOnlyCount.value === 0,
+  () => importPreview.value?.writesData === false && (previewSummary.value?.conflicts ?? 0) > 0,
 );
 const canUseNewerWins = computed(
   () => importPreview.value?.strategy === "merge" && conflictCategories.value.has("newer_content"),
@@ -163,7 +153,7 @@ const importResultMessage = computed(() => {
   if (!result.changed) return t("projects.importFinishedNothingChanged");
   return t("projects.importFinishedAddedSkippedIn", {
     value: totalCount(result.additions),
-    updates: totalCount(result.updates),
+    updates: totalCount(result.updates) + (result.taken?.file ?? 0),
     value2: totalCount(result.skipped),
     value3: totalCount(result.conflicts),
   });
@@ -181,13 +171,10 @@ const importConflictCategoryLabels: Record<ProjectDataImportConflictCategory, st
   path: t("projects.conflictCategoryPath"),
   newer_content: t("projects.conflictCategoryNewerContent"),
   content: t("projects.conflictCategoryContent"),
-  both_changed: t("projects.conflictCategoryBothChanged"),
-  order_unknown: t("projects.conflictCategoryOrderUnknown"),
   blocked: t("projects.conflictCategoryBlocked"),
   unique: t("projects.conflictCategoryUnique"),
   dependency: t("projects.conflictCategoryDependency"),
   missing_parent: t("projects.conflictCategoryMissingParent"),
-  deleted: t("projects.conflictCategoryDeleted"),
 };
 const importFolderStatusLabels = {
   found: t("projects.folderFound"),
@@ -204,6 +191,11 @@ const autoRemappedSnapshotCount = computed(
   () => importPreview.value?.autoRemaps.reduce((total, item) => total + item.snapshots, 0) ?? 0,
 );
 
+function projectResolution(project: ProjectDataImportPreview["selectedProjects"][number]): string {
+  if (project.resolution === "conflict" && project.deletedHere) return t("importPutBack.notImported");
+  return importProjectResolutionLabels[project.resolution];
+}
+
 function breakdownCounts(row: ImportBreakdownRow): string {
   return importCountKinds
     .filter((kind) => row.counts[kind] !== undefined)
@@ -218,7 +210,8 @@ function chooseImportFile(): void {
 async function importFile(file: File): Promise<void> {
   await loadImportFile(file);
   await nextTick();
-  const panel = previewPanel.value;
+  const choices = [putBackPanel.value?.$el, differencesPanel.value?.$el];
+  const panel = choices.find((element) => element instanceof HTMLElement) ?? previewPanel.value;
   if (!panel) return;
   panel.scrollIntoView({ behavior: reduceMotion.value ? "auto" : "smooth", block: "start" });
   panel.focus({ preventScroll: true });
@@ -373,32 +366,10 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="manage-section">
-      <h2>{{ t("common.export") }}</h2>
-      <UiFlash v-if="transferError" tone="danger">{{ transferError }}</UiFlash>
-      <p class="manage-note">{{ t("projects.jsonExportNotEncrypted") }}</p>
-      <div class="transfer-controls">
-        <UiField :label="t('projects.exportScope')">
-          <UiSelect v-model="exportScope" :options="exportScopeOptions" :label="t('projects.exportScope')" />
-        </UiField>
-        <UiField v-if="exportScope === 'project'" :label="t('projects.exportProjects')">
-          <UiSelect
-            v-model="exportProjectId"
-            :options="exportProjectOptions"
-            :label="t('projects.exportProjects')"
-            :disabled="projects.length === 0"
-          />
-        </UiField>
-      </div>
-      <div class="transfer-preview__actions backup-section__export">
-        <UiButton
-          :loading="portableExporting"
-          :disabled="exportProjectIds.length === 0"
-          @click="exportProjectData({ projectIds: exportProjectIds })"
-        >
-          {{ t("common.exportJson") }}
-        </UiButton>
-        <UiButton :loading="databaseExporting" @click="exportDatabase">{{ t("projects.exportAllData") }}</UiButton>
-      </div>
+      <ProjectExportSection />
+      <UiButton class="backup-section__export" :loading="databaseExporting" @click="exportDatabase">{{
+        t("projects.exportAllData")
+      }}</UiButton>
     </section>
 
     <section class="manage-section">
@@ -494,7 +465,13 @@ onBeforeUnmount(() => {
             }}</UiButton>
           </template>
         </UiFlash>
+        <p v-if="importResult.taken" class="backup-section__hint" data-testid="import-differences-result">
+          {{ differencesResultText(importResult.taken) }}
+        </p>
+        <ImportPutBackResult />
       </div>
+      <ImportPutBack ref="putBackPanel" />
+      <ImportDifferences ref="differencesPanel" />
       <div
         v-if="importPreview && previewSummary"
         ref="previewPanel"
@@ -517,7 +494,7 @@ onBeforeUnmount(() => {
             <UiBoxRow
               class="transfer-preview__project-row"
               :title="item.name"
-              :meta="`${item.sourceRootPath}${item.rootPath !== item.sourceRootPath ? ` → ${item.rootPath}` : ''} · ${importProjectResolutionLabels[item.resolution]}`"
+              :meta="`${item.sourceRootPath}${item.rootPath !== item.sourceRootPath ? ` → ${item.rootPath}` : ''} · ${projectResolution(item)}`"
             >
               <template #trailing>
                 <span class="backup-section__folder-status">
@@ -619,6 +596,9 @@ onBeforeUnmount(() => {
         <p v-if="importPreview.knowledgeSessionCleared" class="backup-section__hint">
           {{ t("projects.knowledgeSessionClearedOnImport", { count: importPreview.knowledgeSessionCleared }) }}
         </p>
+        <p v-if="importPreview.knowledgeForks" class="backup-section__hint">
+          {{ t("projects.knowledgeForksOnImport", { count: importPreview.knowledgeForks }) }}
+        </p>
         <VirtualList
           v-if="importPreview.conflictGroups.length > 0"
           :items="importPreview.conflictGroups"
@@ -648,11 +628,13 @@ onBeforeUnmount(() => {
             importPreview.strategy === "newer-wins" ? t("projects.importNewerWinsHint") : t("projects.importMergeHint")
           }}
         </p>
+        <p v-if="differencesTaken" data-testid="import-differences-taken">{{ differencesText(differencesTaken) }}</p>
         <UiButton
-          v-if="importPreview.writesData"
+          v-if="importWrites"
           class="transfer-preview__action"
           variant="primary"
           :loading="importLoading"
+          :disabled="!importReady"
           @click="applyProjectDataImport"
           >{{ t("projects.confirmAndImport") }}</UiButton
         >
@@ -673,9 +655,6 @@ onBeforeUnmount(() => {
           <UiFlash tone="accent" :title="t('projects.nothingToImport')" data-testid="project-import-nothing">{{
             t("projects.nothingToImportDetail")
           }}</UiFlash>
-          <p v-if="deletedOnlyCount > 0" data-testid="project-import-deleted-note">
-            {{ t("projects.deletedHereNote", { count: deletedOnlyCount }) }}
-          </p>
           <UiButton class="transfer-preview__action" :disabled="importLoading" @click="finishImport">{{
             t("projects.finishImport")
           }}</UiButton>

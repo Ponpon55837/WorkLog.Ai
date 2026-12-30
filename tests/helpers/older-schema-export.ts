@@ -9,11 +9,17 @@ import { PROJECT_DATA_EXPORT_COLUMNS, PROJECT_DATA_TABLES } from "../../packages
  * file has none (an import then reads its default).
  *
  * The exporter also stops a page's position and lowers its section times by columns that the older schema may lack. They
- * stand empty while `read` runs: a page without a position keeps it, as the older exporter left every page.
+ * stand empty while `read` runs: a page without a position keeps it, as the older exporter left every page. So does the
+ * table of update requests, which an older file has in its pages instead, and `status_overridden` of a Knowledge item,
+ * which holds 0: the item's own status, as the older schema stored it.
  */
 export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
   const lists = PROJECT_DATA_EXPORT_COLUMNS as unknown as Record<string, string[]>;
   const original = new Map<string, string[]>();
+  const hasTable = (name: string) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(name));
+  const noRequests = !hasTable("knowledge_page_update_requests");
+  if (noRequests)
+    db.exec(`CREATE TABLE knowledge_page_update_requests (${lists.knowledge_page_update_requests!.join(", ")})`);
   for (const table of PROJECT_DATA_TABLES) {
     const present = new Set(
       (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name),
@@ -27,6 +33,10 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
   const pageColumns = new Set(
     (db.prepare("PRAGMA table_info(knowledge_pages)").all() as Array<{ name: string }>).map(({ name }) => name),
   );
+  if (pageColumns.has("update_requested_at")) {
+    if (!original.has("knowledge_pages")) original.set("knowledge_pages", lists.knowledge_pages!);
+    lists.knowledge_pages = [...lists.knowledge_pages!, "update_requested_at"];
+  }
   const added = [
     "covered_through_completed_at",
     "covered_through_session_id",
@@ -34,7 +44,9 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
     "source_marks_json",
   ].filter((column) => !pageColumns.has(column));
   for (const column of added) db.exec(`ALTER TABLE knowledge_pages ADD COLUMN ${column} TEXT`);
-  const noRecord = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'cleared_refs'").get();
+  const noOverride = !db.prepare("SELECT 1 FROM pragma_table_info('knowledge') WHERE name = 'status_overridden'").get();
+  if (noOverride) db.exec("ALTER TABLE knowledge ADD COLUMN status_overridden INTEGER NOT NULL DEFAULT 0");
+  const noRecord = !hasTable("cleared_refs");
   if (noRecord) db.exec("CREATE TABLE cleared_refs (tbl TEXT, id TEXT, col TEXT, value TEXT)");
   try {
     const file = read();
@@ -47,6 +59,8 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
     return file;
   } finally {
     if (noRecord) db.exec("DROP TABLE cleared_refs");
+    if (noOverride) db.exec("ALTER TABLE knowledge DROP COLUMN status_overridden");
+    if (noRequests) db.exec("DROP TABLE knowledge_page_update_requests");
     for (const column of added) db.exec(`ALTER TABLE knowledge_pages DROP COLUMN ${column}`);
     for (const [table, columns] of original) lists[table] = columns;
   }

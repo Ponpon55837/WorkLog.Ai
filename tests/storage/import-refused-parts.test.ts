@@ -2,6 +2,7 @@
 // would otherwise say that this computer has seen what was refused, and its next file would take it from the other (#659).
 import { describe, expect, it } from "vitest";
 import type { ProjectDataImportStrategy } from "../../packages/core/src/index.js";
+import { importAsking } from "../helpers/import-choices.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { exportOf, finalizedId, firstComputer, KEY, nextComputer, type Computer } from "../helpers/two-computers.js";
 
@@ -51,9 +52,10 @@ function bring(
   bundle: ReturnType<typeof exportOf>,
   strategy?: ProjectDataImportStrategy,
 ) {
-  return to.f.store
-    .importProjectData(importInputThrough(path, bundle, { strategy: strategy ?? "newer-wins" }))
-    .conflictGroups.map(({ table, category }) => `${table}: ${category}`);
+  return importAsking(
+    to.f.store,
+    importInputThrough(path, bundle, { strategy: strategy ?? "newer-wins" }),
+  ).conflictGroups.map(({ table, category }) => `${table}: ${category}`);
 }
 
 /** B has a second of each part, its second item done. A has the record with one of each, or does not have it yet. */

@@ -30,11 +30,13 @@ import {
   type StalenessOnce,
   type StalenessState,
 } from "./knowledge-staleness.js";
+import { throughIndex } from "./database-schema.js";
+import { REQUESTED_PAGES_SQL } from "./knowledge-page-requests.js";
 import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
 import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { projectionReadState } from "./projector/read-gate.js";
 import { mergedInKeyOrder } from "./query/keyset.js";
-import { idListJson, perTrackedProject } from "./query/single-candidate.js";
+import { idListJson } from "./query/single-candidate.js";
 import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 
 /** Which kinds and projects are asked about; a kind in `failed` is left out. */
@@ -417,9 +419,9 @@ export class AttentionSources {
     if (readable) return { pending, streams, held: [], without: NONE };
     const requested = this.db
       .prepare(
-        `SELECT k.id, k.project_id AS projectId, k.update_requested_at AS at, k.walk_seq AS seq
-         FROM ${perTrackedProject("idx_knowledge_pages_update_requested", "k", projectId !== undefined)}
-         WHERE k.update_requested_at IS NOT NULL`,
+        `SELECT k.id, k.project_id AS projectId, asked.at, k.walk_seq AS seq
+         FROM ${REQUESTED_PAGES_SQL(projectId !== undefined)} asked
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = asked.page_id`,
       )
       .all(...(projectId === undefined ? [] : [projectId])) as DoubtedKnowledge[];
     return { pending, streams: [], held: [heldRows("knowledge_page", "requested", 0, requested)], without: NONE };

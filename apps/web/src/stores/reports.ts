@@ -6,28 +6,25 @@ import type {
   ReportEvidence,
   ReportExportFormat,
   ReportPeriod,
-  ReportQueryResult,
+  ReportPage,
+  ReportPageResult,
   ReportSummary,
   ReportSynthesisRequest,
   ReportSynthesisState,
   SessionListResult,
-  WorkReport,
   WorkReportPeriod,
   WorkSessionRecord,
-  SessionDecisionListQueryResult,
-  SessionDecisionRecord,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
+import { useReportLists } from "../composables/useReportLists";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
 import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
-import { buildReportBuckets } from "../utils/report";
 import { queryKeys } from "./query-keys";
-import { useProjectsStore } from "./projects";
 import { useTodayStore } from "./today";
 import { locale, t } from "../i18n";
 
@@ -47,27 +44,22 @@ type ReportSynthesisInput = {
 };
 
 const MAX_CUSTOM_DAYS = 366;
-/** The most decision records one request returns. */
-export const DECIDED_DECISION_LIMIT = 200;
 
 export const useReportsStore = defineStore("reports", () => {
   const queryCache = useQueryCache();
   const reportsActive = ref(false);
   /** Only the trend chapter reads the earlier periods. */
   const reportTrendActive = ref(false);
-  /** Only the risks chapter reads the decision records. */
-  const reportDecisionsActive = ref(false);
+  /** Only the risks chapter reads the unverified work and the decisions. */
+  const reportRisksActive = ref(false);
   const reportPeriod = ref<ReportViewPeriod>("week");
   const todayStore = useTodayStore();
-  const projectsStore = useProjectsStore();
   const reportDate = ref(todayStore.today);
   const reportRange = ref<{ from: string; to: string }>({ from: "", to: "" });
   const reportProjectId = ref("");
   const reportBlocked = ref(false);
   const reportActionError = ref("");
   const reportExportLoading = ref<ReportExportFormat | null>(null);
-  const reportEvidencePage = ref(1);
-  const reportEvidencePageSize = ref<ListPageSize>(10);
   const reportEvidenceKind = ref<ReportEvidence["kind"] | "">("");
   const reportEvidenceQuery = ref("");
   const appliedReportEvidenceQuery = ref("");
@@ -120,16 +112,7 @@ export const useReportsStore = defineStore("reports", () => {
     return scope.projectId ? scope : { ...scope, scopeType: "all" };
   }
 
-  function evidenceScope() {
-    return {
-      ...reportRequest(),
-      evidencePage: reportEvidencePage.value,
-      evidencePageSize: reportEvidencePageSize.value,
-      ...appliedEvidenceFilter.value,
-    };
-  }
-
-  function reportSessionScope(current: WorkReport | null) {
+  function reportSessionScope(current: ReportPage | null) {
     return {
       from: current?.range.from,
       to: current?.range.to,
@@ -149,50 +132,40 @@ export const useReportsStore = defineStore("reports", () => {
     );
   }
 
-  /** What stays on screen while another page of evidence or another language of the same report loads. */
+  /** What stays on screen while another language of the same report loads. */
   function samePeriodReport(
-    previousData: ReportQueryResult | undefined,
+    previousData: ReportPageResult | undefined,
     previousEntry: { key: readonly unknown[] } | undefined,
-  ): ReportQueryResult | undefined {
+  ): ReportPageResult | undefined {
     const previousScope = previousEntry?.key.at(-1);
     if (!previousScope || typeof previousScope !== "object") return undefined;
     return sameReportScope(previousScope as Record<string, unknown>, reportScope()) ? previousData : undefined;
   }
 
-  /** A list stays only while another page of it loads: rows of another filter would sit under this filter's name. */
-  function sameEvidenceList(
-    previousData: ReportQueryResult | undefined,
-    previousEntry: { key: readonly unknown[] } | undefined,
-  ): ReportQueryResult | undefined {
-    const previous = previousEntry?.key.at(-1) as Record<string, unknown> | undefined;
-    const { evidenceKind, evidenceQuery } = appliedEvidenceFilter.value;
-    return previous?.evidenceKind === evidenceKind && previous?.evidenceQuery === evidenceQuery
-      ? samePeriodReport(previousData, previousEntry)
-      : undefined;
-  }
-
-  const reportQuery = useQuery<ReportQueryResult>({
+  const reportQuery = useQuery<ReportPageResult>({
     key: () => [...queryKeys.reports.report, reportRequest()],
     enabled: reportsActive,
     placeholderData: samePeriodReport,
     query: ({ signal }) => useApi().client.getReport({ ...reportRequest(), knowledgeCounts: true }, signal),
   });
-  const baseReport = computed<WorkReport | null>(() => {
+  const report = computed<ReportPage | null>(() => {
     if (reportBlocked.value) return null;
     const result = reportQuery.data.value;
     return result?.outcome === "report" ? result : null;
   });
-  const evidenceQuery = useQuery<ReportQueryResult>({
-    key: () => [...queryKeys.reports.evidence, evidenceScope()],
-    enabled: computed(() => reportsActive.value && reportEvidenceActive.value && Boolean(baseReport.value)),
-    placeholderData: sameEvidenceList,
-    query: ({ signal }) => useApi().client.getReport(evidenceScope(), signal),
+  const reportLists = useReportLists({
+    scope: reportScope,
+    report: () => report.value,
+    refetchReport: () => reportQuery.refetch(),
+    risksOpen: () => reportsActive.value && reportRisksActive.value,
+    evidenceOpen: () => reportsActive.value && (reportEvidenceActive.value || evidenceFilterChips.value.length > 0),
+    evidenceFilter: () => appliedEvidenceFilter.value,
   });
   const reportSessionsQuery = useQuery<SessionListResult>({
-    key: () => [...queryKeys.reports.sessions, reportSessionScope(baseReport.value)],
-    enabled: computed(() => reportsActive.value && Boolean(baseReport.value)),
+    key: () => [...queryKeys.reports.sessions, reportSessionScope(report.value)],
+    enabled: computed(() => reportsActive.value && Boolean(report.value)),
     query: ({ signal }) => {
-      const current = baseReport.value;
+      const current = report.value;
       if (!current) throw new Error("A report must be loaded before its source Sessions.");
       return useApi().client.listSessions(reportSessionScope(current), signal);
     },
@@ -200,7 +173,7 @@ export const useReportsStore = defineStore("reports", () => {
       const previousScope = previousEntry?.key.at(-1);
       if (!previousScope || typeof previousScope !== "object") return undefined;
       const previous = previousScope as Record<string, unknown>;
-      const current = reportSessionScope(baseReport.value);
+      const current = reportSessionScope(report.value);
       return previous.from === current.from && previous.to === current.to && previous.projectId === current.projectId
         ? previousData
         : undefined;
@@ -229,7 +202,7 @@ export const useReportsStore = defineStore("reports", () => {
   }
 
   function trendScope() {
-    const current = baseReport.value;
+    const current = report.value;
     return {
       period: current?.period,
       from: current?.range.from,
@@ -242,7 +215,7 @@ export const useReportsStore = defineStore("reports", () => {
   const trendQuery = useQuery<TrendBar[]>({
     // Under the graph prefix, so a change that refreshes the timeline refreshes these bars with it.
     key: () => [...queryKeys.views.timeline, "report-trend", trendScope()],
-    enabled: computed(() => reportsActive.value && reportTrendActive.value && Boolean(baseReport.value)),
+    enabled: computed(() => reportsActive.value && reportTrendActive.value && Boolean(report.value)),
     query: async ({ signal }) => {
       const { period, from, to, today, projectId } = trendScope();
       if (!period || !from || !to) throw new Error("A report must be loaded before its earlier periods.");
@@ -251,39 +224,9 @@ export const useReportsStore = defineStore("reports", () => {
   });
   const reportTrendBars = computed<TrendBar[] | null>(() => trendQuery.data.value ?? null);
 
-  /** The overview's columns, read only for a period with more Sessions than the report carries. */
-  const bucketQuery = useQuery({
-    key: () => [...queryKeys.views.timeline, "report-buckets", trendScope()],
-    enabled: computed(() => reportsActive.value && Boolean(baseReport.value?.sessionTruncation.currentPeriod)),
-    query: async ({ signal }) => {
-      if (!baseReport.value) throw new Error("A report must be loaded before its columns.");
-      const ranges = buildReportBuckets(baseReport.value).map((bucket) => ({ from: bucket.date, to: bucket.to }));
-      const { today, projectId } = trendScope();
-      return readBars(ranges, today, projectId, signal);
-    },
-  });
-  const reportBucketBars = computed<TrendBar[] | null>(() => bucketQuery.data.value ?? null);
-
-  // The read holds the newest records only, so a chosen project asks for its own: other projects' would crowd them out.
-  const decisionScope = computed(() => ({
-    status: "all" as const,
-    limit: DECIDED_DECISION_LIMIT,
-    projectRoot: projectsStore.projects.find(({ id }) => id === reportProjectId.value)?.rootPath,
-  }));
-  const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
-    // Under the decision list prefix, so a review anywhere refreshes who proposed what.
-    key: () => [...queryKeys.sessionDecisions.list, "report", decisionScope.value],
-    enabled: computed(() => reportsActive.value && reportDecisionsActive.value),
-    query: ({ signal }) => useApi().client.listSessionDecisions(decisionScope.value, signal),
-  });
-  const reportDecisionRecords = computed<SessionDecisionRecord[] | null>(() => {
-    const result = decisionsQuery.data.value;
-    return result?.outcome === "session_decisions" ? result.items : null;
-  });
-
   const synthesisQuery = useQuery({
     key: () => [...queryKeys.reports.synthesis, synthesisScope()],
-    enabled: computed(() => reportsActive.value && Boolean(baseReport.value)),
+    enabled: computed(() => reportsActive.value && Boolean(report.value)),
     query: async ({ signal }) => {
       const scope = synthesisScope();
       const [state, summaries] = await Promise.all([
@@ -334,23 +277,6 @@ export const useReportsStore = defineStore("reports", () => {
     },
   });
 
-  /** A filter is applied and no list for it is here: the report's own list is unfiltered, so it cannot stand in. */
-  const reportEvidenceUnavailable = computed(
-    () => evidenceFilterChips.value.length > 0 && evidenceQuery.data.value?.outcome !== "report",
-  );
-  const report = computed<WorkReport | null>(() => {
-    const result = baseReport.value;
-    if (!result) return null;
-    const evidenceResult = evidenceQuery.data.value;
-    if (evidenceResult?.outcome === "report") {
-      return {
-        ...result,
-        evidence: evidenceResult.evidence,
-        evidencePageInfo: evidenceResult.evidencePageInfo,
-      };
-    }
-    return reportEvidenceUnavailable.value ? { ...result, evidence: [], evidencePageInfo: emptyPageInfo } : result;
-  });
   /**
    * What an export says before it is sent; empty without a filter. The count is only of the filtered list: a filtered
    * list is no subset of the unfiltered one (a Session's matching events can outnumber its one preview).
@@ -358,9 +284,9 @@ export const useReportsStore = defineStore("reports", () => {
   const evidenceExportNote = computed(() => {
     if (!evidenceFilterChips.value.length) return "";
     const filters = evidenceFilterChips.value.map((chip) => chip.label).join(t("reports.evidenceFilterSeparator"));
-    const result = evidenceQuery.data.value;
-    return result?.outcome === "report" && !evidenceQuery.isPlaceholderData.value
-      ? t("reports.evidenceExportCounted", { count: result.evidencePageInfo.total, filters })
+    const { loaded, total } = reportLists.evidence;
+    return loaded
+      ? t("reports.evidenceExportCounted", { count: total, filters })
       : t("reports.evidenceExportFiltered", { filters });
   });
   const reportLoading = computed(() => reportQuery.isLoading.value);
@@ -368,16 +294,8 @@ export const useReportsStore = defineStore("reports", () => {
     if (reportActionError.value) return reportActionError.value;
     if (reportQuery.error.value) return errorMessage(reportQuery.error.value, t("reports.couldNotLoadTheWork"));
     const result = reportQuery.data.value;
-    if (result?.outcome === "skipped") return result.reason;
-    if (reportEvidenceActive.value && evidenceQuery.error.value) {
-      return errorMessage(evidenceQuery.error.value, t("reports.couldNotUpdateSourceEvidence"));
-    }
-    const evidenceResult = evidenceQuery.data.value;
-    return reportEvidenceActive.value && evidenceResult?.outcome === "skipped" ? evidenceResult.reason : "";
+    return result?.outcome === "skipped" ? result.reason : "";
   });
-  const reportEvidenceLoading = computed(
-    () => reportEvidenceActive.value && (evidenceQuery.isLoading.value || evidenceQuery.isPlaceholderData.value),
-  );
   const reportSessionItems = computed<WorkSessionRecord[]>(() => reportSessionsQuery.data.value?.items ?? []);
   const reportSessionPageInfo = computed<PageInfo>(
     () =>
@@ -505,8 +423,12 @@ export const useReportsStore = defineStore("reports", () => {
     reportTrendActive.value = active;
   }
 
-  function setReportDecisionsActive(active: boolean): void {
-    reportDecisionsActive.value = active;
+  function setReportRisksActive(active: boolean): void {
+    reportRisksActive.value = active;
+  }
+
+  function setReportEvidenceActive(active: boolean): void {
+    reportEvidenceActive.value = active;
   }
 
   function customRangeProblem(): string {
@@ -517,10 +439,7 @@ export const useReportsStore = defineStore("reports", () => {
   }
 
   function loadReport(resetPages = false): void {
-    if (resetPages) {
-      reportEvidencePage.value = 1;
-      reportSessionPage.value = 1;
-    }
+    if (resetPages) reportSessionPage.value = 1;
     if (reportPeriod.value === "custom" && customRangeProblem()) {
       reportBlocked.value = true;
       reportActionError.value = customRangeProblem();
@@ -531,12 +450,9 @@ export const useReportsStore = defineStore("reports", () => {
     reportsActive.value = true;
   }
 
-  function loadReportEvidence(): void {
-    // Applied even while another period loads, or the search box and the applied filter stay apart.
-    reportEvidenceActive.value = true;
+  /** Applied even while another period loads, or the search box and the applied filter stay apart. */
+  function applyEvidenceQuery(): void {
     appliedReportEvidenceQuery.value = reportEvidenceQuery.value.trim();
-    if (!report.value) return;
-    reportActionError.value = "";
   }
 
   /** Takes effect at once, without the search box's delay: an export started next must not carry the old filter. */
@@ -546,7 +462,6 @@ export const useReportsStore = defineStore("reports", () => {
       appliedReportEvidenceQuery.value = "";
     }
     if (key !== "query") reportEvidenceKind.value = "";
-    reportEvidencePage.value = 1;
   }
 
   async function loadReportSynthesis(): Promise<void> {
@@ -733,6 +648,7 @@ export const useReportsStore = defineStore("reports", () => {
 
   return {
     report,
+    reportLists,
     reportPeriod,
     reportDate,
     reportRange,
@@ -740,10 +656,6 @@ export const useReportsStore = defineStore("reports", () => {
     reportLoading,
     reportError,
     reportExportLoading,
-    reportEvidenceLoading,
-    reportEvidenceUnavailable,
-    reportEvidencePage,
-    reportEvidencePageSize,
     reportEvidenceKind,
     reportEvidenceQuery,
     appliedEvidenceFilter,
@@ -772,13 +684,12 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisCanRetry,
     reportComparisons,
     reportTrendBars,
-    reportBucketBars,
     setReportTrendActive,
-    reportDecisionRecords,
-    setReportDecisionsActive,
+    setReportRisksActive,
+    setReportEvidenceActive,
     setReportsActive,
     loadReport,
-    loadReportEvidence,
+    applyEvidenceQuery,
     clearEvidenceFilter,
     loadReportSynthesis,
     refreshReportSynthesis,

@@ -136,6 +136,11 @@ export function removedLink(stored: LinkRow, now: string): LinkRow {
   return { ...stored, removed_at: at, changed_at: at };
 }
 
+/** The copy a person took over the other of a pair: dated after both, so neither computer's old file turns it back. */
+export function chosenLink(chosen: LinkRow, other: LinkRow, now: string): LinkRow {
+  return { ...chosen, changed_at: laterThan(chosen, laterThan(other, now)) };
+}
+
 /**
  * The candidate of a finalize: automatic and dated after what is stored, so it takes only a pair that has no row. An
  * automatic related link it says more of becomes that row.

@@ -341,7 +341,8 @@ describe("old writer barrier (DT-04, design R4 section 10.4)", () => {
     const post = (name: string) =>
       fetch(`${baseUrl}/api/projects`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        // Without it the answer is in the language of the machine that runs the test.
+        headers: { "content-type": "application/json", "x-work-intelligence-locale": "zh-TW" },
         body: JSON.stringify({ name, rootPath: `${sandbox.root}/${name}` }),
       });
     expect((await post("Burrow")).status).toBe(201);

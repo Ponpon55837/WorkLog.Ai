@@ -7,6 +7,7 @@
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js";
+import { importAsking } from "../../helpers/import-choices.js";
 import { within } from "./model.js";
 import { base, DIAGRAM, openPc, type Pc } from "./world.js";
 
@@ -238,7 +239,7 @@ export function walkDrawings(all: readonly DrawingStep[][], computers: number): 
       for (let start = 0; start < members.length; start += FILE_ROWS) {
         const part = members.slice(start, start + FILE_ROWS);
         const file = pcs[from]!.store.exportProjectData({ projectIds: part.map((i) => projects[i]!.id) });
-        const result = pcs[to]!.store.importProjectData({ bundle: file, strategy: "newer-wins" });
+        const result = importAsking(pcs[to]!.store, { bundle: file, strategy: "newer-wins" });
         if (result.conflictDetailsTruncated) throw new Error("Too many rows to tell by name.");
         out.imports += part.length;
         const listed = new Set(result.conflictDetails.map(({ id }) => id));
@@ -247,7 +248,7 @@ export function walkDrawings(all: readonly DrawingStep[][], computers: number): 
           const { id } = projects[i]!;
           judge(i, step, to, from, [edited[to]!.get(id)!, edited[from]!.get(id)!, after.get(id)!], listed);
         }
-        if (pcs[to]!.store.importProjectData({ bundle: file, strategy: "newer-wins" }).changed)
+        if (importAsking(pcs[to]!.store, { bundle: file, strategy: "newer-wins" }).changed)
           out.wrong.push({
             kind: "重送仍寫入",
             steps: step + 1,

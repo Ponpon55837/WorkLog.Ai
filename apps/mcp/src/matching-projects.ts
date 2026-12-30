@@ -1,8 +1,8 @@
 import { AGENT_ANSWER_CHARACTERS, itemWeight, serializedLength } from "@work-intelligence/core";
-import type { WorkIntelligenceStore } from "@work-intelligence/storage";
+import type { AgentStore } from "@work-intelligence/storage";
 import { displayText } from "./receipt-shape.js";
 
-type MatchingProject = ReturnType<WorkIntelligenceStore["matchingProjects"]>[number];
+type MatchingProject = ReturnType<AgentStore["matchingProjects"]>[number];
 
 const MATCHING_PROJECTS_REASON =
   " matchingProjects lists registered projects whose folder or name matches this path, or that contain it or sit " +

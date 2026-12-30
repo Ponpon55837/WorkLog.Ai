@@ -1,5 +1,7 @@
 # 用 App 設定 Agent
 
+建議使用桌面 App；還沒安裝的話，見 [README 的下載與安裝](../README.zh-TW.md#下載與安裝)。命令列步驟在[命令列（進階）](#命令列進階)，給開發者與沒有安裝檔的系統（例如 Linux）。
+
 Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude Code 自己啟動。它與 App 的本機服務使用同一份資料庫。這一頁說明在桌面 App 中設定 Agent 的方式，以及保存提醒 hook 的行為。
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
@@ -37,7 +39,7 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 
 從桌面開啟的 App 通常讀不到你在終端機設定檔裡設的變數。Claude Code 卡片會顯示 App 實際使用的資料夾；如果不是你用的那一個，App 寫的設定 Claude Code 讀不到。
 
-> **給開發者與命令列使用者**：在設有 `CLAUDE_CONFIG_DIR` 的終端機裡，於 checkout 執行 `pnpm setup:agents`，會寫進那個資料夾。
+> **給開發者與 CLI 使用者**：在設有 `CLAUDE_CONFIG_DIR` 的終端機裡，於 checkout 執行 `pnpm setup:agents`，會寫進那個資料夾。
 
 安裝紀錄記著每個 Agent 上次寫在哪個資料夾。安裝後才改了 `CLAUDE_CONFIG_DIR`（命令列的 `CODEX_HOME` 同理）時，只有位置不同的那個 Agent 不寫入，另一個 Agent 照常。卡片、預覽與 `pnpm check` 會寫出上次寫在哪裡、這裡看到的是哪裡。從桌面開啟的 App 通常看不到終端機裡設的變數：那個 Agent 仍使用上次的資料夾時，不用處理；確定已改用另一個資料夾時，才「移除 Agent 設定」，再按一次預覽。
 
@@ -103,9 +105,9 @@ App 從指令的內容認出本產品的保存提醒。認得出的提醒即使�
 
 接手後，hook 會改用 App 的資料庫。所以只有手動設定使用的資料庫就是 App 目前的資料庫時，App 才會接手。若手動設定指向另一份資料庫（明確設定的 `WORK_INTELLIGENCE_DB`，或 checkout 預設的 `data/work-intelligence.sqlite`），App 不會悄悄換過去。卡片會列出那份資料庫，並提供「改用這份資料庫」，由你決定。
 
-### MCP 連線
+### Agent 連線
 
-Web 介面的「系統狀態」頁會顯示 MCP 連線數，並在數字是 0 或偏少時說明原因，例如 MCP 伺服器是舊版、無法寫入連線記錄資料夾、設定指向另一份安裝，或 Agent 已經斷線。
+Dashboard 的「管理 → Agent 連線」列出每個 Agent 的設定狀態。「管理 → 系統狀態」的「Agent 的即時連線」寫出是否需要重新連線、有幾個程序有新版可用或需要重新連線；Agent 連線過但看不到記錄時，會說明原因，例如 MCP 伺服器是舊版、無法寫入連線記錄資料夾、設定指向另一份安裝，或 Agent 已經斷線。
 
 升級後，升級前就開著的 Agent 對話仍在使用舊版 MCP 伺服器，因此不會被計入。關閉並重新開啟該對話即可。
 
@@ -141,7 +143,7 @@ hook 指令是一行文字，意思由解析它的 shell 決定。App 在 Window
 
 ## 命令列（進階）
 
-- **命令列**：在 checkout 目錄執行 `pnpm setup:agents` 會預覽同樣的設定；互動終端輸入 `yes` 才會寫入，並會先備份。`pnpm setup:agents --uninstall` 會預覽並移除它記錄的安裝。有項目因衝突保留未動時，輸出會列出寫了幾項、留了幾項與原因。結束碼：`1` 失敗、整批衝突，或預覽後檔案被改動；否則有項目保留未動時是 `2`，沒有時是 `0`。沒有回答 `yes` 或在非互動終端執行不算失敗，這時什麼都沒有寫入，結束碼同樣是 `2` 或 `0`。`pnpm bootstrap` 遇到 `2` 會繼續設定服務與診斷。詳見[使用手冊](user-guide.md#給開發者與命令列使用者安裝與正式模式)。
+- **命令列**：在 checkout 目錄執行 `pnpm setup:agents` 會預覽同樣的設定；互動終端輸入 `yes` 才會寫入，並會先備份。`pnpm setup:agents --uninstall` 會預覽並移除它記錄的安裝。有項目因衝突保留未動時，輸出會列出寫了幾項、留了幾項與原因。結束碼：`1` 失敗、整批衝突，或預覽後檔案被改動；否則有項目保留未動時是 `2`，沒有時是 `0`。沒有回答 `yes` 或在非互動終端執行不算失敗，這時什麼都沒有寫入，結束碼同樣是 `2` 或 `0`。`pnpm bootstrap` 遇到 `2` 會繼續設定服務與診斷。詳見[使用手冊](user-guide.md#給開發者與-cli-使用者安裝與正式模式)。
 - **Codex 的使用者 skill** 位於 `$HOME/.agents/skills/`；**Claude Code 的使用者 skill** 位於 `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/`（見[設定資料夾](#claude-code-的設定資料夾)）。App 與 `pnpm check` 會檢查它們是否缺少或過期。
 
 ## Claude Desktop
@@ -203,7 +205,7 @@ Claude Desktop 的 local MCP 與 Claude.ai/Cowork 的 remote connector 是不同
 
 未記錄的專案會被略過：MCP 會回傳 `outcome: "skipped"`，不會讀取或保存 handoff、Git 或原始碼資料。這是預期行為。Agent 無法替你把專案切換為「記錄中」，這一步只能在 App 中完成。
 
-整理既有未結項由 App 建立整理請求，Agent 只提交附來源的待審建議，不能以保存工作繞過你的審核。
+可以請 Agent 整理既有的未結項：它只結案有證據支持的項目，附上理由，結果立即生效，你可以隨時重新開啟。見[整理既有未結項](user-guide.md#整理既有未結項)。
 
 ## 疑難排解
 

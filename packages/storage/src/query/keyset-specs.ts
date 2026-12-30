@@ -42,10 +42,7 @@ export interface ThreadKeyRow extends SessionKeyRow {
   readonly sub: number;
 }
 
-/**
- * The thread list walks every Session newest completion first and gives a thread at its newest member, so its key is
- * that of `SESSIONS_BY_COMPLETED`; its page is read by `readThreads`, which keeps the request's meter.
- */
+/** A thread stands at its newest member, so its key is that of `SESSIONS_BY_COMPLETED`. */
 export const THREADS_BY_LATEST: KeysetSpec<SessionKeyRow> = {
   ...KEYSET_CURSOR_SHAPES.threadsList,
   class: "display",

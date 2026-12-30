@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixLayout, layoutProblems } from "../../../scripts/sfc-layout.mjs";
+import { fixLayout, layoutProblems, undefinedVariables } from "../../../scripts/sfc-layout.mjs";
 
 const component = (script: string) =>
   `<script setup lang="ts">\n${script}\n</script>\n\n<template><div /></template>\n`;
@@ -65,5 +65,32 @@ const value = ref(1);`);
     const fixed = fixLayout(misplaced);
     expect(fixed).toContain("// Why this state exists.\nconst value = ref(1);");
     expect(fixed.indexOf("const value")).toBeLessThan(fixed.indexOf("onMounted("));
+  });
+});
+
+describe("undefined CSS variables", () => {
+  const problems = (...sources: string[]) =>
+    undefinedVariables(sources.map((source, index) => ({ path: `${index}.vue`, source })));
+
+  it("names the file, the line and the variable", () => {
+    expect(problems(":root {\n  --space-4: 16px;\n}", ".a {\n  gap: var(--space-5) var(--space-4);\n}")).toEqual([
+      "1.vue:2 uses undefined --space-5",
+    ]);
+  });
+
+  it("knows a variable declared in another file, a style binding or by setProperty", () => {
+    const uses = ".a { width: var(--one); height: var( --two ); top: var(--three); }";
+    expect(
+      problems(uses, ".b { --one: 1px; }", `:style="{ '--two': size }"`, `style.setProperty("--three", x)`),
+    ).toEqual([]);
+  });
+
+  it("leaves out a use with a fallback, which declares nothing either, and a name built in a template", () => {
+    expect(problems("a { top: var(--one, 2px); }", "`var(--tone-${n})`")).toEqual([]);
+    expect(problems("a { top: var(--one, 2px); left: var(--one); }")).toEqual(["0.vue:1 uses undefined --one"]);
+  });
+
+  it("finds nothing in no files", () => {
+    expect(problems()).toEqual([]);
   });
 });
