@@ -6,19 +6,21 @@ import { closeMachines, Machine, startClock, tick } from "../helpers/feedback-ma
 
 /**
  * Seeded histories of two computers that report, correct, confirm, void, delete and import from each other. The truth
- * below is plain objects that hear of each event, and shares no code with the product.
+ * below is plain objects that hear of each event, and shares no code with the product. The first steps of a history
+ * happen before the upgrade, when no report said which contradictions it saw (`old`).
  */
 type Kind = "applied" | "contradicted";
 interface Known {
   sessions: Map<string, { at: string; voided: boolean; changed: number }>;
   deleted: Set<string>;
-  reports: Map<string, { session: string; kind: Kind; withdrawn: boolean }>;
-  persons: Map<string, { seen: Set<string> }>;
+  reports: Map<string, { session: string; kind: Kind; withdrawn: boolean; old: boolean }>;
+  persons: Map<string, { seen: Set<string>; old: boolean }>;
 }
 
 const SEGMENTS = Number(process.env.FEEDBACK_SEGMENTS ?? 48);
 const PER_PAIR = 8;
 const STEPS = 14;
+const STEPS_BEFORE_UPGRADE = 5;
 
 const empty = (): Known => ({ sessions: new Map(), deleted: new Set(), reports: new Map(), persons: new Map() });
 const valid = (known: Known, session: string) => known.sessions.get(session)?.voided === false;
@@ -42,12 +44,19 @@ function truth(known: Known) {
       .filter((report) => report.kind === kind)
       .map(({ session }) => ({ at: known.sessions.get(session)!.at, session: session as string | undefined }));
   const uses = facts(counted(known), "applied");
+  const persons = [...known.persons.keys()].map((at) => ({ at, session: undefined }));
+  const old = [
+    ...facts(
+      counted(known).filter((report) => report.old),
+      "applied",
+    ),
+    ...persons.filter(({ at }) => known.persons.get(at)!.old),
+  ];
   const standing = facts(live(known), "contradicted").filter(
     (against) =>
-      ![...known.persons.values()].some((person) => person.seen.has(against.session!)) &&
-      !uses.some(({ at }) => at >= against.at),
+      ![...known.persons.values()].some((person) => !person.old && person.seen.has(against.session!)) &&
+      !old.some(({ at }) => at >= against.at),
   );
-  const persons = [...known.persons.keys()].map((at) => ({ at, session: undefined }));
   const confirmations = [...uses, ...persons];
   // At one time: the doubt of the least Session id; the confirmation of a person, then of the greatest Session id.
   const latest = <T extends { at: string }>(list: T[]) => {
@@ -93,12 +102,17 @@ function joinKnown(into: Known, from: Known): void {
   for (const [key, report] of from.reports) {
     if (into.deleted.has(report.session)) continue;
     const mine = into.reports.get(key);
-    into.reports.set(key, { ...report, withdrawn: report.withdrawn || Boolean(mine?.withdrawn) });
+    into.reports.set(key, {
+      ...report,
+      withdrawn: report.withdrawn || Boolean(mine?.withdrawn),
+      old: report.old && (mine?.old ?? true),
+    });
   }
   for (const [at, person] of from.persons) {
-    const seen = new Set([...(into.persons.get(at)?.seen ?? []), ...person.seen]);
+    const mine = into.persons.get(at);
+    const seen = new Set([...(mine?.seen ?? []), ...person.seen]);
     for (const id of into.deleted) seen.delete(id);
-    into.persons.set(at, { seen });
+    into.persons.set(at, { seen, old: person.old && (mine?.old ?? true) });
   }
 }
 
@@ -120,6 +134,7 @@ function segment(machines: Machine[], rule: string, seed: number, seen: Record<s
   const pick = <T>(list: T[]): T | undefined => (list.length ? list[roll(list.length)] : undefined);
   for (let step = 0; step < STEPS; step += 1) {
     const at = roll(2);
+    const old = step < STEPS_BEFORE_UPGRADE;
     const machine = machines[at]!;
     const mine = known[at]!;
     const action = roll(12);
@@ -138,7 +153,7 @@ function segment(machines: Machine[], rule: string, seed: number, seen: Record<s
         at: string;
       };
       mine.sessions.set(session, { at: stored.at, voided: false, changed: (changes += 1) });
-      mine.reports.set(keyOf(session, kind), { session, kind, withdrawn: false });
+      mine.reports.set(keyOf(session, kind), { session, kind, withdrawn: false, old });
       trail.push(`${at}:say ${kind}`);
     } else if (action === 3) {
       const session = pick([...mine.sessions.keys()]);
@@ -153,7 +168,7 @@ function segment(machines: Machine[], rule: string, seed: number, seen: Record<s
           opposite.withdrawn = true;
           seen.corrected! += 1;
         }
-        if (!same) mine.reports.set(keyOf(session, kind), { session, kind, withdrawn: false });
+        if (!same) mine.reports.set(keyOf(session, kind), { session, kind, withdrawn: false, old });
       }
       trail.push(`${at}:report ${kind}`);
     } else if (action === 4) {
@@ -162,7 +177,7 @@ function segment(machines: Machine[], rule: string, seed: number, seen: Record<s
         .map((report) => report.session);
       machine.confirm(rule);
       const now = new Date(Date.now()).toISOString();
-      mine.persons.set(now, { seen: new Set(said) });
+      mine.persons.set(now, { seen: new Set(said), old });
       trail.push(`${at}:confirm`);
       // Now and then the other computer confirms in the same millisecond, so two of them share a name.
       if (roll(3) === 0 && !known[1 - at]!.persons.has(now)) {
@@ -170,7 +185,7 @@ function segment(machines: Machine[], rule: string, seed: number, seen: Record<s
           .filter((report) => report.kind === "contradicted")
           .map((report) => report.session);
         machines[1 - at]!.confirm(rule, { sameInstant: true });
-        known[1 - at]!.persons.set(now, { seen: new Set(theirs) });
+        known[1 - at]!.persons.set(now, { seen: new Set(theirs), old });
         trail.push(`${1 - at}:confirm at the same time`);
       }
     } else if (action === 5 || action === 6) {
@@ -212,11 +227,19 @@ function segment(machines: Machine[], rule: string, seed: number, seen: Record<s
       joinKnown(mine, known[from]!);
       trail.push(`${at}:import`);
     }
+    if (old) for (const each of machines) each.asUpgraded(rule);
     for (const side of [0, 1]) {
       const actual = answers(machines[side]!, rule);
       const expected = truth(known[side]!);
       expect(actual, `seed ${seed} computer ${side}: ${trail.join(", ")}`).toEqual(expected);
       if (expected.inDoubt) seen.doubts! += 1;
+      const uses = counted(known[side]!).filter(({ kind }) => kind === "applied");
+      if (
+        expected.inDoubt &&
+        uses.some(({ session }) => known[side]!.sessions.get(session)!.at >= expected.review!.at)
+      ) {
+        seen.usedInDoubt! += 1;
+      }
       expect(expected.inDoubt && machines[side]!.marked(rule), `mark beside doubt, seed ${seed}`).toBe(false);
     }
     if (before !== named()) {
@@ -230,7 +253,7 @@ afterEach(closeMachines);
 
 describe("seeded histories of two computers", () => {
   it("answer as the truth after every step, through both import paths", { timeout: 3_000_000 }, () => {
-    const seen = { used: 0, corrected: 0, deleted: 0, marked: 0, parsed: 0, streamed: 0, doubts: 0 };
+    const seen = { used: 0, corrected: 0, deleted: 0, marked: 0, parsed: 0, streamed: 0, doubts: 0, usedInDoubt: 0 };
     let machines: Machine[] = [];
     for (let seed = 1; seed <= SEGMENTS; seed += 1) {
       if ((seed - 1) % PER_PAIR === 0) {

@@ -137,6 +137,11 @@ export class Machine {
     return id;
   }
 
+  /** Every report of a rule as an upgrade from 1.7 leaves it: nothing says which contradictions it saw. */
+  public asUpgraded(knowledgeId: string): void {
+    this.db.prepare("UPDATE knowledge_feedback SET seen_json = NULL WHERE knowledge_id = ?").run(knowledgeId);
+  }
+
   public setVoided(sessionId: string, voided: boolean): void {
     tick();
     const result = this.store.setSessionVoid({ sessionId, voided, ...(voided ? { reason: "Fictional." } : {}) });

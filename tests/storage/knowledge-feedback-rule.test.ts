@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readKnowledgeRevision } from "../../packages/storage/src/agent-decision-order.js";
 import { IN_DOUBT_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import { closeMachines, Machine, minutesAfter, startClock, tick } from "../helpers/feedback-machine.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 beforeEach(startClock);
 afterEach(closeMachines);
@@ -88,6 +89,80 @@ describe("a Session that corrects its report (#623)", () => {
   });
 });
 
+describe("a use that saw no contradiction", () => {
+  const seenOf = (m: Machine, session: string) =>
+    m.db.prepare("SELECT kind, seen_json AS seen FROM knowledge_feedback WHERE session_id = ?").get(session);
+
+  it("leaves the contradiction to a person, whatever the times say", () => {
+    const m = here();
+    const rule = m.rule();
+    const doubt = m.say(rule, "contradicted");
+    const used = m.say(rule, "applied", { files: ["docs/other.md"] });
+    expect([seenOf(m, doubt), seenOf(m, used)]).toEqual([
+      { kind: "contradicted", seen: null },
+      { kind: "applied", seen: "[]" },
+    ]);
+    expect(m.current(rule)).toMatchObject({
+      review: { reason: "contradicted", sessionId: doubt },
+      lastConfirmedSessionId: used,
+      evidence: { confirmed: 1, contradicted: 1 },
+    });
+    expect([m.waiting(), m.shown(rule), m.mark(rule)]).toEqual([1, "review shown", false]);
+    m.confirm(rule);
+    expect([m.review(rule), m.waiting(), m.shown(rule)]).toEqual(["settled", 0, "none"]);
+    m.say(rule, "contradicted");
+    m.say(rule, "applied");
+    expect([m.review(rule), m.waiting()]).toEqual(["in doubt", 1]);
+  });
+
+  it("is settled by an Agent review, which read the contradiction", () => {
+    const m = here();
+    const rule = m.rule();
+    m.say(rule, "contradicted");
+    m.say(rule, "applied");
+    tick();
+    const opened = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
+    if (opened.outcome !== "agent_review_request") throw new Error("Expected a request.");
+    tick();
+    const verdicts = [{ itemKind: "knowledge" as const, itemId: rule, verdict: "confirm" as const, reason: "Holds." }];
+    const submitted = m.store.submitAgentReviewVerdicts(
+      asRead(m.store, { requestId: opened.request.id, idempotencyKey: "submit", verdicts }),
+    );
+    expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
+    expect([m.review(rule), m.waiting()]).toEqual(["settled", 0]);
+  });
+
+  it("keeps the answer of a report from before the upgrade, here and in a 1.7 file", () => {
+    const m = here();
+    const rule = m.rule();
+    m.say(rule, "contradicted");
+    const used = m.say(rule, "applied");
+    m.asUpgraded(rule);
+    const old = m.copy();
+    m.report(used, rule, "applied");
+    const seen = [m.review(rule), old.review(rule), seenOf(m, used), seenOf(old, used)];
+    const unmarked = { kind: "applied", seen: null };
+    expect(seen).toEqual(["settled", "settled", unmarked, unmarked]);
+    const later = old.say(rule, "contradicted");
+    old.say(rule, "applied");
+    m.receive(old.file());
+    expect([m, old].map((machine) => machine.current(rule).review?.sessionId)).toEqual([later, later]);
+  });
+
+  it("keeps no mark beside an imported contradiction of its time, and the preview says so", () => {
+    const m = here();
+    const rule = m.rule();
+    const other = m.copy();
+    const at = tick();
+    m.say(rule, "applied", { at });
+    expect(m.mark(rule)).toBe(true);
+    other.say(rule, "contradicted", { at });
+    const planned = m.store.previewProjectDataImport({ bundle: other.file() }).conventionsWithdrawn;
+    m.receive(other.file());
+    expect([planned !== undefined, m.review(rule), m.marked(rule)]).toEqual([true, "in doubt", false]);
+  });
+});
+
 describe("two rules at a time", () => {
   it("1: voiding and restoring one of two contradictions adds nothing new, so a hidden reminder stays hidden", () => {
     const m = here();
@@ -152,6 +227,7 @@ describe("two rules at a time", () => {
     const rule = m.rule();
     const session = m.say(rule, "applied");
     const between = m.say(rule, "applied", { files: ["docs/other.md"] });
+    m.asUpgraded(rule);
     const other = m.copy();
     const at = (m.db.prepare("SELECT completed_at AS at FROM sessions WHERE id = ?").get(between) as { at: string }).at;
     tick();
@@ -180,11 +256,12 @@ describe("two rules at a time", () => {
     expect([m.review(rule), other.review(rule), m.liveReports(rule)]).toEqual(["settled", "settled", 0]);
   });
 
-  it("6: a use up to five minutes ahead of the clock covers a contradiction until its time, the accepted limit", () => {
+  it("6: a use from before the upgrade, up to five minutes ahead of the clock, covers a contradiction until its time", () => {
     const m = here();
     const rule = m.rule();
     const start = tick();
     m.say(rule, "applied", { at: minutesAfter(start, 5) });
+    m.asUpgraded(rule);
     const within = m.say(rule, "contradicted");
     const seen = [m.review(rule), m.current(rule).evidence?.contradicted];
     m.say(rule, "contradicted", { at: minutesAfter(start, 5) });
@@ -209,12 +286,14 @@ describe("two rules at a time", () => {
 
   it.each([
     ["6c: voided", true, "in doubt"],
-    ["6d: never voided, the stated limit", false, "settled"],
-  ] as const)("a file from a computer a year ahead (%s)", (_name, voided, expected) => {
+    ["6d: never voided", false, "in doubt"],
+    ["6e: never voided and from before the upgrade, the stated limit", false, "settled"],
+  ] as const)("a file from a computer a year ahead (%s)", (name, voided, expected) => {
     const m = here();
     const rule = m.rule();
     const file = m.copy();
     const session = file.say(rule, "applied");
+    if (name.startsWith("6e")) file.asUpgraded(rule);
     const at = (file.db.prepare("SELECT completed_at AS at FROM sessions WHERE id = ?").get(session) as { at: string })
       .at;
     m.receive(JSON.parse(JSON.stringify(file.file()).replaceAll(at, "2031-01-01T00:00:00.000Z")));
@@ -334,6 +413,7 @@ describe("two rules at a time", () => {
     m.say(rule, "contradicted");
     m.hide(rule);
     const answer = m.say(rule, "applied", { files: ["docs/other.md"] });
+    m.asUpgraded(rule);
     const seen = [m.shown(rule)];
     m.setVoided(answer, true);
     expect([...seen, m.shown(rule)]).toEqual(["none", "review hidden"]);
@@ -467,12 +547,13 @@ describe("two rules at a time", () => {
     expect(m.marked(rule)).toBe(false);
   });
 
-  it("keeps a mark when an imported contradiction has the time of a use here", () => {
+  it("keeps a mark when an imported contradiction has the time of a use here from before the upgrade", () => {
     const m = here();
     const rule = m.rule();
     const other = m.copy();
     const at = tick();
     m.say(rule, "applied", { at });
+    m.asUpgraded(rule);
     expect(m.mark(rule)).toBe(true);
     other.say(rule, "contradicted", { at });
     const planned = m.store.previewProjectDataImport({ bundle: other.file() }).conventionsWithdrawn;
@@ -490,6 +571,7 @@ describe("two rules at a time", () => {
     const rule = m.rule();
     const doubt = m.say(rule, "contradicted");
     m.say(rule, "applied", { files: ["docs/other.md"] });
+    m.asUpgraded(rule);
     expect(m.mark(rule)).toBe(true);
     m.store.updateSessionMetadata({ sessionId: doubt, completedAt: minutesAfter(tick(), -1) });
     expect([m.review(rule), m.marked(rule)]).toEqual(["in doubt", false]);
@@ -501,6 +583,7 @@ describe("two rules at a time", () => {
       const rule = m.rule();
       const doubt = m.say(rule, "contradicted");
       const settled = m.say(rule, "applied", { files: ["docs/other.md"] });
+      m.asUpgraded(rule);
       expect(m.mark(rule)).toBe(true);
       const session = write === "completion" ? doubt : settled;
       const run = () =>

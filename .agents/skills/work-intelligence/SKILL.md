@@ -65,7 +65,7 @@ After the planning → execution → verification → closing-handoff workflow c
 5. **Times — never estimate them.** `work_get_context` returns `clock` when you need the time.
    - `completedAt`: **omit it** for work that just finished; the server records the finalize time. Set it only to backfill earlier work, from evidence such as a commit time, with its UTC offset.
    - `startedAt`: the first user message since the last save. The hooks give it; otherwise read it from the transcript or handoff; with no evidence, omit it.
-6. **Knowledge you used.** Report recalled Knowledge that proved still valid as applied, and Knowledge that turned out wrong as contradicted. Reports count as evidence, so do not report Knowledge you did not actually use.
+6. **Knowledge you used.** Report recalled Knowledge that proved valid as applied, and Knowledge that was wrong as contradicted. Reports are evidence, so do not report Knowledge you did not actually use. A use settles no contradiction.
 7. **Links and diagrams.** Pass the Session this one continues as the parent link. For cross-module flows, state machines, architecture, or multi-step processes, attach a diagram without being asked (diagrams guide says when to skip).
 8. **Read the receipt.** Codes, counts and ids only; the `work_finalize_session` table maps each code to its tool. Act in the same turn, from evidence, never just to clear a code.
 

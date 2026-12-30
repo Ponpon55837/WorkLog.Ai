@@ -68,7 +68,7 @@ function answersOf(reports: readonly ReportFact[], sessions: ReadonlyMap<string,
   const saysBoth = (id: string | null) =>
     id !== null && new Set(valid.filter((report) => report.session_id === id).map(({ kind }) => kind)).size > 1;
   const confirming = valid.filter(({ kind, session_id }) => kind !== "contradicted" && !saysBoth(session_id));
-  const uses = confirming.filter(({ session_id, seen_json }) => session_id !== null || seen_json === null);
+  const uses = confirming.filter(({ seen_json }) => seen_json === null);
   const seen = new Set(
     valid.flatMap(({ session_id, seen_json }) =>
       session_id === null && seen_json !== null ? (JSON.parse(seen_json) as string[]) : [],
