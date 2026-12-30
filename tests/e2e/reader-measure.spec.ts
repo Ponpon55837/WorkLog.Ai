@@ -25,7 +25,7 @@ for (const viewport of [1440, 1920]) {
   // With nothing chosen none of these has its column; the margin is the one a record with a column gets.
   test(`a page that can have a side column keeps its margin at ${viewport}px @cross-browser`, async ({ page }) => {
     await page.setViewportSize({ width: viewport, height: 900 });
-    for (const path of ["/dashboard", "/knowledge", "/knowledge/pages", "/knowledge/pending", "/graph/threads"]) {
+    for (const path of ["/dashboard", "/knowledge", "/knowledge/pages", "/knowledge/pending"]) {
       await page.goto(path);
       await expect(page.locator(".workbench__main")).toBeVisible();
       await expect(page.locator(".reader-columns--side")).toHaveCount(1);

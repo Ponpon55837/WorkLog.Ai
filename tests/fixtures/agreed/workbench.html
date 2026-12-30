@@ -1142,7 +1142,7 @@ function renderReader(r, item, changed) {
   const back = from ? `<button class="btn plain back" data-back>${icon("left")}<span>回到「${esc(from.title)}」</span></button>` : "";
   const read = READERS[item.type] || READERS.place;
   reader.innerHTML = `<div class="bar">${back}<a class="btn plain to-list" href="#${r.base}">${icon("left")}清單</a><span class="gap"></span><span class="steps">${stepButtons()}</span><button class="icon-btn full" data-full aria-pressed="${ui.full}" aria-label="整頁閱讀" title="整頁閱讀（F）">${icon("full")}</button></div>
-    <div class="doc ${"skpa".includes(item.type) ? "has-facts" : ""}" ${changed ? "" : 'style="animation:none"'}>${read(item)}</div>`;
+    <div class="doc ${"skpa".includes(item.type) ? "has-facts" : ""} ${r.view === "manage" ? "one-column" : ""}" ${changed ? "" : 'style="animation:none"'}>${read(item)}</div>`;
   reader.scrollTop = scroll;
 }
 
@@ -2815,6 +2815,8 @@ ITEM_MENU.k = (k) => noGraph(baseK(k)); ITEM_MENU.p = (p) => noGraph(baseP(p));
   .board > .full { grid-column: 1 / -1; }
   .board > .lead, .board > .caution { max-width: 800px; }
 }
+/* 管理頁沒有右側資訊欄：任何寬度都是閱讀寬度，置中。 */
+.doc.one-column { grid-template-columns: minmax(0, var(--measure)); }
 .menu summary.dots { display: grid; place-items: center; width: var(--control); height: var(--control); padding: 0; border-radius: var(--r-control); }
 .menu summary.dots:hover, .menu[open] summary.dots { background: var(--hover); color: var(--fg); }
 .menu summary.dots svg { width: 20px; height: 20px; }
