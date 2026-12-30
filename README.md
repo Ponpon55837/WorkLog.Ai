@@ -19,7 +19,7 @@ We ran this case in a demo project. The first conversation switched the dates to
 
 > Why did we switch to UTC last time? Which case is still unverified? Please cite the source.
 
-The Agent found the earlier record and answered (excerpt; the conversation was in Chinese and is translated here):
+The new conversation retrieved the earlier Session, then checked the current code and tests. The excerpt below shows the decision and verification gap it found in the saved record. (The conversation was in Chinese and is translated here.)
 
 > `reportDate` used the computer’s time zone, so the same order fell on different days in the Taipei and London reports. With UTC, the result no longer depends on the computer’s time zone. The record marks this as a decision you asked for, and it is confirmed.
 > - Source: the “Decisions” field of the work record “Report dates now use UTC”
@@ -29,7 +29,7 @@ The Agent found the earlier record and answered (excerpt; the conversation was i
 > The report date on the changeover day has not been tested. The record says you decided to “leave it untested for now”, and it is still listed as an open item.
 > - Source: the “Decisions”, “Verification gaps” and “Open items” fields of the same record
 
-The question does not mention daylight saving, and all three runs found it. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
+The question does not mention daylight saving, and all three runs found it. “Verification gaps” are what was unverified when that work was finished; “Open items” are what is still not closed today. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
 
 Both sides were Claude Code, so this shows a new conversation taking over; we have not run it from Codex to Claude Code.
 <!-- To add: the answer and screenshot of a handoff from Codex to Claude Code, once it has run on a computer with Codex; then reword the sentence above. -->
@@ -57,18 +57,18 @@ Before you install:
 ### Set up once
 
 1. **Get started.** Open the App and choose **Start with the defaults**. If it finds an existing database, you can choose **Keep using this data** instead. When it works, the App says “You are ready to go. The Dashboard is open.”
-2. **Connect your Agents.** On the App’s **Agent** tab, select **Preview changes**, review the files, then select **Apply changes**. Open the three dots at the top right and choose **Test the connection**. When it works, you see “Connection works”, and the Agent card says **Set up, not confirmed yet**.
-3. **Choose a project.** In the Dashboard, open **Manage → Projects**, select **Add project**, enter a name and choose the folder. Then set **Recording** to **Recording** and select **Start tracking**. The project is now marked **Recording**. An Agent cannot do this step for you.
+2. **Add a project and start tracking.** In the Dashboard, open **Manage → Projects**, select **Add project**, enter a name and choose the folder. Open the project you just added, select **Recording**, then choose **Start tracking**. The project is now marked **Recording**. An Agent cannot do this step for you.
+3. **Connect your Agents.** On the App’s **Agent** tab, select **Preview changes**, review the files, then select **Apply changes**. Open the three dots at the top right and choose **Test the connection**. “Connection works” means the Work Intelligence tool server started and responded. The card stays at **Set up, not confirmed yet** until the Agent uses a Work Intelligence tool. Restart the Agent, open the project you just added, and ask it to check whether Work Intelligence is recording the project. The card should then show **Connected**.
 
 <a id="save-your-first-session-in-three-steps"></a>
 
 ## Quick start
 
-1. **Save your first piece of work.** Open a new Agent conversation in the recorded project. After finishing something, say: “Please save this work in WorkLog.Ai, including what we tested and what’s still open.”
-   When it works, the record appears under **History** in the Dashboard, and that Agent’s card in the App changes to **Connected**.
-2. **Open a new conversation and ask, with the other Agent if you like.** In the same project, open a new conversation in Codex or Claude Code. Ask: “Why did we change this last time? Which case is still unverified? Please cite the source.”
-   When it works, the answer gives the reason, the unverified case, and the title or ID of the source Session.
-3. **Check the source.** Open that record under **History** and compare **Decisions** and **Verification**.
+1. **Save your first piece of work.** Open a new Agent conversation in the recorded project. After finishing something, say: “Please save this work in Work Intelligence. Include what changed, why, what you tested, and anything left unverified or unfinished.”
+   When it works, the record you just saved appears under **History** in the Dashboard.
+2. **Open a new conversation and ask, with the other Agent if you like.** In the same project, open a new conversation in Codex or Claude Code. Say: “Look up the last work record in Work Intelligence. Cite the source, summarize the decisions and test results, and list any verification gaps. If the record leaves something out, say so.”
+   When it works, the answer cites the title or ID of the source Session.
+3. **Check the source.** Open the source under **History** and check that the answer matches what was saved. If the record gives no reason, the Agent should say it found none; if it lists unverified items, the answer should name them.
    Each decision is marked **Requested by you** or **Agent’s own choice**. Cases that were not tested are listed under **Not yet checked** in **Verification**.
 
 If the Agent says the project is not registered, or the card does not say **Connected**, see [Agent setup](docs/agent-setup.md#卡片狀態) and [Troubleshooting](docs/troubleshooting.md) (both Traditional Chinese).
@@ -124,14 +124,14 @@ This comes from each project’s official repository, checked on 2026-12-30; we 
 
 ## Your data, privacy and backups
 
-- **Only the projects you choose.** A project is read and recorded only after you set it to **Recording**. An Agent cannot change that. The **Usage** page separately reads the Claude Code and Codex log files on this computer to count usage, and does not keep the conversations.
+- **Only the projects you choose.** A project is read and recorded only after you set it to **Recording**. An Agent cannot change that. When you open **Manage → Usage**, the App also reads the Claude Code and Codex log files on this computer to count tool calls and tokens. It caches some of these statistics and does not keep the text of conversations.
 - **Data stays local.** Records are kept in a SQLite database on this computer, and the service listens on `127.0.0.1` only. The App contacts GitHub only when you select **Check for updates**.
 - **Agents have their own policies.** What Codex or Claude Code reads from the records may be sent to a remote model under those policies.
 - **Nothing is encrypted.** That covers the database, backups and exports.
 
 | What you want | How |
 | --- | --- |
-| Back up | A backup is made once a day, and the latest 3 are kept by default. To back up now, open **Manage → Backup and restore** in the Dashboard and select **Back up now**. |
+| Back up | While the local service is running, it makes at most one automatic backup per day and keeps the latest three by default. To create one now, select **Back up now**. The button is under **Manage → Backup and restore** in the Dashboard. |
 | Restore | On the App’s **Data** tab, choose **Restore from backup**. **It replaces the whole current database.** The App backs up the current data first; if the database cannot be read, or an unfinished change is beside it, the App renames the original files and keeps them. Details: [moving and restoring (Traditional Chinese)](docs/user-guide.md#換電腦與還原). |
 | Move to a new computer that has no records to keep yet | On the old computer, open **Backup and restore** and select **Export the whole database**. In the App on the new one, restore from that file. If the project folders are somewhere else, the App asks where they are now. |
 | Both computers have records to keep | On one, select projects under **Backup and restore** and export them; import the file on the same page of the other. You see a preview before anything is written. Work reports stay on the original computer. |
