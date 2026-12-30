@@ -306,6 +306,20 @@ export function liveLinkCountSql(sessions: string, where: string): string {
         AND o.project_id IN (SELECT value FROM json_each(?))`;
 }
 
+/**
+ * How many live links, either way, a Session has to Sessions of tracked projects: |all pages of its links|. Each side
+ * is one range of its live-link index and a key lookup per link, O(links of the Session). Parameters: the Session, twice.
+ */
+const TRACKED_LINK_COUNT_SQL = `SELECT ${SIDES.map(
+  ({ side, other, index }) => `(SELECT COUNT(*) FROM ${throughIndex(index, "l")}
+     CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")} ON s.id = l.${other}
+     WHERE l.${side} = ? AND ${LIVE_LINK_SQL("l")} AND ${TRACKED_PROJECT_SQL("s")})`,
+).join(" + ")} AS count`;
+
+export function countTrackedLinks(db: DatabaseSync, sessionId: string): number {
+  return (prepared(db, TRACKED_LINK_COUNT_SQL).get(sessionId, sessionId) as { count: number }).count;
+}
+
 /** The Session `s` continues one whose verification failed; the body of an `EXISTS`. */
 export const CONTINUES_FAILED_LINK_SQL = `SELECT 1 FROM ${throughIndex("idx_session_links_from_walk", "l")}
                WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}

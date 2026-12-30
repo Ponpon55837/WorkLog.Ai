@@ -96,6 +96,8 @@ import {
 } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning, timeWarningText } from "./work-timestamps.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
+import { firstPageTotal } from "./query/keyset.js";
+import { countTrackedLinks } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { readStartSource } from "./start-source.js";
@@ -537,12 +539,13 @@ export class SessionRecordService {
         this.touchSession(input.relatedSessionId, now);
       }
       const relation = pairRelation(kept, input.sessionId);
+      const links = this.getSessionLinks(input.sessionId);
       return {
         outcome: "session_link_updated",
         duplicate: requested === undefined,
         sessionId: input.sessionId,
         ...(relation ? { relation } : {}),
-        links: this.getSessionLinks(input.sessionId),
+        links: { ...links, ...firstPageTotal(undefined, links, () => countTrackedLinks(this.db, input.sessionId)) },
       };
     });
   }

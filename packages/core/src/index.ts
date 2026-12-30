@@ -960,7 +960,8 @@ export type LinkSessionsResult =
       sessionId: string;
       /** The pair's link as stored now, seen from `sessionId`; absent when the pair has none. */
       relation?: SessionLinkDirection;
-      links: Page<SessionLinkRecord>;
+      /** The first page of the Session's links, with how many all its pages hold. */
+      links: Page<SessionLinkRecord> & { total: number };
     }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
