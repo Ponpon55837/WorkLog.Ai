@@ -38,10 +38,9 @@ function git(root, env, ...args) {
   execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd: root, stdio: "ignore", env: { ...process.env, ...env } });
 }
 
-/** Yesterday 16:20 in UTC+8, as the commit records it. */
+/** Yesterday by the clock the Agent sees, 16:20 at an offset that clock does not have. */
 function commitYesterday(root) {
-  const local = new Date(Date.now() + 8 * 3_600_000 - 86_400_000).toISOString().slice(0, 10);
-  const committedAt = `${local}T16:20:00+08:00`;
+  const committedAt = `${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T16:20:00+08:00`;
   const first = "2026-12-01T09:00:00+08:00";
   git(root, { GIT_COMMITTER_DATE: first }, "commit", "-q", "--amend", "--no-edit", "--date", first);
   const path = join(root, "src/tide.mjs");
