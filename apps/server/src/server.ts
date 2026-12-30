@@ -477,6 +477,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     response.write(`event: position\ndata: ${changePosition(lastChangeToken)}\n\n`);
   }
 
+  /** Called before anything is read for the answer, so it can hold more than this says, never less. */
+  function tellPosition(response: ServerResponse): void {
+    const token = readChangeToken();
+    if (token) response.setHeader(CHANGE_POSITION_HEADER, changePosition(token));
+  }
+
   /** A write is announced as soon as it is answered, so the page that made it does not wait for the next poll. */
   function announceOnceAnswered(request: IncomingMessage, response: ServerResponse): void {
     if (request.method === "GET" || eventClients.size === 0) return;
@@ -563,8 +569,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       if (matched) {
         const { route, params } = matched;
         const language = requestLanguage(request, requestUrl);
-        const token = readChangeToken();
-        if (token) response.setHeader(CHANGE_POSITION_HEADER, changePosition(token));
+        tellPosition(response);
         await enterRequest(request, () =>
           route.handler({ store, request, response, url: requestUrl, params, language, services }),
         );
