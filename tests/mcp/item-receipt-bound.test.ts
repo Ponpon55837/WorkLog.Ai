@@ -81,13 +81,13 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_record_knowledge: {
-        knowledge_recorded: 983,
+        knowledge_recorded: 1010,
         idempotency_conflict: 176,
         not_found: 233,
         rejected: 684,
         skipped: 253,
       },
-      work_update_knowledge: { knowledge_updated: 964, rejected: 797, not_found: 233, skipped: 253 },
+      work_update_knowledge: { knowledge_updated: 991, rejected: 797, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
       expect(Math.max(...Object.values(outcomes))).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
@@ -257,7 +257,13 @@ describe("work_attach_diagram", () => {
 });
 
 describe("Knowledge", () => {
-  const WARNINGS = ["supersedes_not_found", "convention_withdrawn", "applies_to_broad", "breadth_unchecked"] as const;
+  const WARNINGS = [
+    "supersedes_not_found",
+    "convention_withdrawn",
+    "applies_to_broad",
+    "breadth_unchecked",
+    "contradictions_not_named",
+  ] as const;
   const knowledge = {
     id: FULL_ID,
     status: "archived",

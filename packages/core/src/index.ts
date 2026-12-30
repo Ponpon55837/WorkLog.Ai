@@ -1200,6 +1200,16 @@ export interface KnowledgeReview {
   reason: "contradicted" | "source_voided";
   sessionId?: string;
   at: string;
+  /** With more than one contradiction that stands: the Sessions of the newest `KNOWLEDGE_REVIEW_SESSIONS_MAX`. */
+  sessionIds?: string[];
+}
+
+export const KNOWLEDGE_REVIEW_SESSIONS_MAX = 20;
+
+/** The Sessions whose contradictions a read of the record showed, for `UpdateKnowledgeInput.seenContradictions`. */
+export function contradictionsShown(review: KnowledgeReview | undefined): string[] {
+  if (review?.reason !== "contradicted") return [];
+  return review.sessionIds ?? (review.sessionId ? [review.sessionId] : []);
 }
 
 export const KNOWLEDGE_CONVENTION_LIMIT = 5;
@@ -1311,6 +1321,7 @@ export const KNOWLEDGE_WARNING_CODES = [
   "convention_withdrawn",
   "applies_to_broad",
   "breadth_unchecked",
+  "contradictions_not_named",
 ] as const;
 export type KnowledgeWarningCode = (typeof KNOWLEDGE_WARNING_CODES)[number];
 
@@ -1338,6 +1349,8 @@ export interface UpdateKnowledgeInput {
   status?: KnowledgeStatus;
   appliesTo?: string[];
   confirm?: boolean;
+  /** With `confirm`: what the reader was shown (`contradictionsShown`). A contradiction it does not name still stands. */
+  seenContradictions?: string[];
   review?: KnowledgeVerdictInput;
 }
 

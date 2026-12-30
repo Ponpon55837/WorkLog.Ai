@@ -162,6 +162,15 @@ export class Machine {
     if (result.outcome !== "knowledge_updated") throw new Error(`Expected updated: ${result.outcome}`);
   }
 
+  /** The button of the web app: what the screen showed goes with it. Without `shown`, a caller from before 1.8. */
+  public press(knowledgeId: string, shown?: string[]) {
+    tick();
+    const sent = { projectRoot: this.root, knowledgeId, confirm: true, seenContradictions: shown };
+    const result = this.store.updateKnowledge(sent, "user");
+    if (result.outcome !== "knowledge_updated") throw new Error(`Expected updated: ${result.outcome}`);
+    return result;
+  }
+
   public current(knowledgeId: string) {
     const result = this.store.getKnowledgeHistory({ projectRoot: this.root, knowledgeId, view: "current" });
     if (result.outcome !== "knowledge_current") throw new Error(`Expected the record: ${result.outcome}`);

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { contradictionsShown, KNOWLEDGE_REVIEW_SESSIONS_MAX } from "../../packages/core/src/index.js";
 import { readKnowledgeRevision } from "../../packages/storage/src/agent-decision-order.js";
 import { IN_DOUBT_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import { closeMachines, Machine, minutesAfter, startClock, tick } from "../helpers/feedback-machine.js";
@@ -50,7 +51,7 @@ describe("reports of one time", () => {
       return { lastConfirmedAt, lastConfirmedSessionId };
     });
     expect([...seen, ...last]).toEqual([
-      { reason: "contradicted", sessionId: doubts[0], at },
+      { reason: "contradicted", sessionId: doubts[0], at, sessionIds: doubts },
       { lastConfirmedAt: at, lastConfirmedSessionId: uses[1] },
       { lastConfirmedAt: at, lastConfirmedSessionId: uses[1] },
     ]);
@@ -160,6 +161,82 @@ describe("a use that saw no contradiction", () => {
     const planned = m.store.previewProjectDataImport({ bundle: other.file() }).conventionsWithdrawn;
     m.receive(other.file());
     expect([planned !== undefined, m.review(rule), m.marked(rule)]).toEqual([true, "in doubt", false]);
+  });
+});
+
+describe("a confirmation given on what was read", () => {
+  it("leaves a contradiction that came after the read, in the web app and to an Agent", () => {
+    const m = here();
+    const rule = m.rule();
+    const first = m.say(rule, "contradicted");
+    const screen = contradictionsShown(m.current(rule).review);
+    const read = m.store.getKnowledgeHistory({ projectRoot: m.root, knowledgeId: rule, view: "current" });
+    if (read.outcome !== "knowledge_current") throw new Error("Expected the record.");
+    const later = m.say(rule, "contradicted", { at: minutesAfter(tick(), -30) });
+    expect(screen).toEqual([first]);
+
+    const review = { seen: read.seen, reason: "Holds." };
+    const agent = { projectRoot: m.root, knowledgeId: rule, confirm: true, review };
+    expect(m.store.updateKnowledge(agent)).toMatchObject({ outcome: "rejected", reason: "read_again" });
+
+    const pressed = m.press(rule, screen);
+    expect([pressed.knowledge.review?.sessionId, pressed.warningCodes]).toEqual([later, undefined]);
+    expect([m.review(rule), m.waiting(), m.shown(rule)]).toEqual(["in doubt", 1, "review shown"]);
+    m.press(rule, contradictionsShown(m.current(rule).review));
+    expect([m.review(rule), m.waiting(), m.shown(rule)]).toEqual(["settled", 0, "none"]);
+  });
+
+  it("settles every report for a caller that does not say what it read, and says so", () => {
+    const m = here();
+    const rule = m.rule();
+    expect(m.press(rule).warningCodes).toBeUndefined();
+    m.say(rule, "contradicted");
+    m.say(rule, "contradicted");
+    expect(m.press(rule).warningCodes).toEqual(["contradictions_not_named"]);
+    expect(m.review(rule)).toBe("settled");
+  });
+
+  it("names the newest contradictions that stand, up to the limit, and no other key when there is one", () => {
+    const m = here();
+    const rule = m.rule();
+    const said = [m.say(rule, "contradicted")];
+    expect(Object.keys(m.current(rule).review!)).toEqual(["reason", "sessionId", "at"]);
+    for (let n = 0; n < KNOWLEDGE_REVIEW_SESSIONS_MAX; n += 1) said.unshift(m.say(rule, "contradicted"));
+    const { review } = m.current(rule);
+    expect(review?.sessionIds).toEqual(said.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX));
+    expect(review?.sessionId).toBe(said[0]);
+    m.press(rule, contradictionsShown(review));
+    expect(m.current(rule).review).toMatchObject({ sessionId: said.at(-1) });
+    expect(m.current(rule).review).not.toHaveProperty("sessionIds");
+    const kept = m.db.prepare("SELECT after_json AS after FROM knowledge_audit WHERE knowledge_id = ?").all(rule);
+    expect(JSON.stringify(kept)).not.toContain("sessionIds");
+  });
+
+  it("does not take a Session the caller names for one that contradicts the rule", () => {
+    const m = here();
+    const rule = m.rule();
+    const doubt = m.say(rule, "contradicted");
+    const used = m.say(rule, "applied");
+    m.press(rule, [used, "no-such-session"]);
+    const { seen } = m.db
+      .prepare("SELECT seen_json AS seen FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL")
+      .get(rule) as { seen: string };
+    expect([seen, m.current(rule).review?.sessionId]).toEqual(["[]", doubt]);
+  });
+
+  it("makes an Agent review read again after a contradiction older than the one it read", () => {
+    const m = here();
+    const rule = m.rule();
+    m.say(rule, "contradicted");
+    tick();
+    const opened = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
+    if (opened.outcome !== "agent_review_request") throw new Error("Expected a request.");
+    const verdicts = [{ itemKind: "knowledge" as const, itemId: rule, verdict: "confirm" as const, reason: "Holds." }];
+    const submission = asRead(m.store, { requestId: opened.request.id, idempotencyKey: "submit", verdicts });
+    m.say(rule, "contradicted", { at: minutesAfter(tick(), -30), files: ["docs/other.md"] });
+    const submitted = m.store.submitAgentReviewVerdicts(submission);
+    expect(submitted).toMatchObject({ results: [{ outcome: "skipped_stale" }] });
+    expect(m.review(rule)).toBe("in doubt");
   });
 });
 

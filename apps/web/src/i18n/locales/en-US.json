@@ -421,6 +421,7 @@
     "confirmationsAndContradictions": "Work that reported on it",
     "confirmedByHand": "Confirmed by hand",
     "confirmedBySession": "Confirmed by Session",
+    "confirmedButReportedSince": "Confirmed what you were shown. Another Session has reported it as not holding since then; check it again.",
     "confirmedThatThisKnowledgeStill": "Confirmed that this Knowledge still holds.",
     "confirmedValid": "Confirmed valid",
     "confirmedValidAt": "Confirmed valid {value}",

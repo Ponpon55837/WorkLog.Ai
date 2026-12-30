@@ -34,7 +34,7 @@ import { t } from "../i18n";
 
 export type KnowledgeChanges = Partial<
   Pick<KnowledgeRecord, "kind" | "title" | "body" | "tags" | "references" | "status" | "appliesTo">
-> & { confirm?: true };
+> & { confirm?: true; seenContradictions?: string[] };
 
 const emptyPageInfo: PageInfo = {
   page: 1,

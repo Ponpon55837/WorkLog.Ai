@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  KNOWLEDGE_REVIEW_SESSIONS_MAX,
   PROJECT_DATA_EXPORT_COLUMNS,
   type KnowledgeReview,
   type KnowledgeSourceState,
@@ -200,11 +201,20 @@ export function DOUBTED_AT_SQL(knowledge: string): string {
     ${ifUnsupported(knowledge, "source.voided_at")})`;
 }
 
+/** The Sessions of the newest contradictions that stand, NULL with one alone: a merge patch then leaves the key out. */
+function standingSessionsSql(knowledge: string): string {
+  return `(SELECT IIF(COUNT(*) > 1, json_group_array(shown.session_id), NULL)
+    FROM (SELECT standing.session_id ${STANDING_CONTRADICTIONS_SQL(knowledge)}
+      ORDER BY ${VALID_TIME_SQL("standing")} DESC, standing.session_id LIMIT ${KNOWLEDGE_REVIEW_SESSIONS_MAX}) AS shown)`;
+}
+
 /** The latest contradiction that stands, the least Session id at one time: its time first, then who, and no sort. */
 function contradictionReviewSql(knowledge: string): string {
   return ifContradicted(
     knowledge,
-    `(SELECT json_object('reason', 'contradicted', 'sessionId', MIN(standing.session_id), 'at', newest.value)
+    `(SELECT json_patch(
+        json_object('reason', 'contradicted', 'sessionId', MIN(standing.session_id), 'at', newest.value),
+        json_object('sessionIds', json(${standingSessionsSql(knowledge)})))
       FROM ${onceAs(latestContradictionSql(knowledge), "newest")}
       CROSS JOIN ${throughIndex("idx_knowledge_feedback_against", "standing")}
       WHERE ${againstSql(knowledge, "standing")}
@@ -347,18 +357,23 @@ export function personsReportTime(db: DatabaseSync, knowledgeId: string, now: st
   return at;
 }
 
-/** A person's confirmation: the Sessions whose contradictions are valid now are what the person saw. */
+/**
+ * A person's confirmation, or an Agent review's. It saw the contradictions valid now that the reader was `shown`, and
+ * without `shown`, as from a caller that does not say, every one of them.
+ */
 export function insertPersonsReport(
   db: DatabaseSync,
   report: { id: string; knowledgeId: string; projectId: string; at: string },
+  shown?: readonly string[],
 ): void {
   db.prepare(
     `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, seen_json)
      SELECT @id, @knowledgeId, @projectId, NULL, 'manual_confirm', @at, json_group_array(seen.session_id)
      FROM (SELECT f.session_id FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
            WHERE f.knowledge_id = @knowledgeId AND f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
+             AND (@shown IS NULL OR f.session_id IN (SELECT value FROM json_each(@shown)))
            ORDER BY f.session_id) AS seen`,
-  ).run(report);
+  ).run({ ...report, shown: shown ? idListJson(shown) : null });
 }
 
 /**

@@ -60,7 +60,7 @@ describe("useKnowledgeActions record changes", () => {
   });
 
   it("confirms, archives and restores with the message of what happened", async () => {
-    update({ outcome: "knowledge_updated" });
+    update({ outcome: "knowledge_updated", knowledge: item });
     const actions = useKnowledgeActions();
     expect(await actions.confirmKnowledge(item)).toBe(true);
     expect(lastToast()).toEqual([t("knowledge.confirmedThatThisKnowledgeStill")]);
@@ -68,6 +68,22 @@ describe("useKnowledgeActions record changes", () => {
     expect(lastToast()).toEqual([t("knowledge.knowledgeArchived")]);
     await actions.setKnowledgeStatus(item, "active");
     expect(lastToast()).toEqual([t("knowledge.knowledgeRestored")]);
+  });
+
+  it("confirms what the record on screen showed, and says when a report came after it", async () => {
+    const at = "2030-01-01T00:00:00.000Z";
+    const shown = { reason: "contradicted" as const, sessionId: "s-2", at };
+    const write = update({ outcome: "knowledge_updated", knowledge: item });
+    const { confirmKnowledge } = useKnowledgeActions();
+    await confirmKnowledge(item);
+    await confirmKnowledge({ ...item, review: { ...shown, reason: "source_voided" } });
+    await confirmKnowledge({ ...item, review: shown });
+    await confirmKnowledge({ ...item, review: { ...shown, sessionIds: ["s-2", "s-1"] } });
+    expect(write.mock.calls.map(([input]) => input.seenContradictions)).toEqual([[], [], ["s-2"], ["s-2", "s-1"]]);
+
+    update({ outcome: "knowledge_updated", knowledge: { ...item, review: { ...shown, sessionId: "s-3" } } });
+    expect(await confirmKnowledge({ ...item, review: shown })).toBe(false);
+    expect(lastToast()).toEqual([t("knowledge.confirmedButReportedSince")]);
   });
 
   it("says nothing of a status that was not changed, and why the write threw", async () => {
