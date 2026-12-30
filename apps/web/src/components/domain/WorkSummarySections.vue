@@ -5,7 +5,6 @@ import { PhCircleHalfFill, PhDotOutlineFill, PhXCircleFill } from "../ui/filledI
 import type { NextStepStatus, WorkSummarySections } from "@work-intelligence/core";
 import { workSummarySectionLabels } from "../../utils/labels";
 import { verificationNote } from "../../utils/verification-note";
-import VirtualList from "../VirtualList.vue";
 import WorkPoint from "./WorkPoint.vue";
 import { t } from "../../i18n";
 
@@ -58,24 +57,11 @@ function markOf(section: keyof WorkSummarySections, index: number) {
         <template v-else>
           <h4 v-if="section.checks && (section.items.length || note)">{{ t("session.checked") }}</h4>
           <p v-if="section.checks && note" class="reader-text work-summary__note">{{ note }}</p>
-          <VirtualList
-            v-if="section.items.length > 4"
-            :items="section.items"
-            :enabled="true"
-            :estimate-item-height="29"
-            max-height="min(24vh, 240px)"
-            :label="t('session.list', { label: section.label })"
+          <ul
+            v-if="section.items.length"
+            class="reader-points"
+            :aria-label="t('session.list', { label: section.label })"
           >
-            <template #default="{ item, index }">
-              <WorkPoint
-                :icon="markOf(section.key, index)"
-                :tone="section.checks && failed ? 'danger' : undefined"
-                :status="statusOf(section.key, index)"
-                >{{ item }}</WorkPoint
-              >
-            </template>
-          </VirtualList>
-          <ul v-else-if="section.items.length" class="reader-points">
             <li v-for="(item, index) in section.items" :key="index">
               <WorkPoint
                 :icon="markOf(section.key, index)"

@@ -4693,7 +4693,8 @@ test.describe("Work Intelligence browser regression", () => {
       await page.goto(`/sessions?session=${detailSessionId}`);
       const panel = sessionPanelOf(page, tt("session.sessionDetails"));
       await expect(panel).toBeVisible();
-      await expectBoundedVirtualList(page, tt("session.list", { label: tt("labels.outcomes") }));
+      // Design change: the summary's lists scroll with the reader, not inside themselves.
+      await expectListScrollsWithReader(page, tt("session.list", { label: tt("labels.outcomes") }));
       // Design change: the changed files are closed until asked for.
       for (const [title, label] of [
         [tt("session.sectionChangedFiles"), tt("session.sessionChangedFilesList")],

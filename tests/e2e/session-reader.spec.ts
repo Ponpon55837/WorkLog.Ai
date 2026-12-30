@@ -74,6 +74,30 @@ test("leaves empty sections out and opens the others from the keyboard", async (
   await expect(timing.getByText(sessionId)).toBeVisible();
 });
 
+test("lists every decision and next step in the page, not in a box that scrolls inside it @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const texts = (name: string) => Array.from({ length: 20 }, (_, index) => `${name} ${index + 1} of the record.`);
+  const decisions = texts("Decision").map((text) => ({ text, origin: "user_requested" }));
+  const sessionId = await seed(request, `whole-${info.project.name}`, texts("Step"), { decisions });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/sessions?session=${sessionId}`);
+    const summary = page.locator(".ui-side-panel").getByTestId("session-work-summary");
+    await expect(summary.getByTestId("session-decision"), `${width}px`).toHaveCount(20);
+    for (const text of ["Decision 20 of the record.", "Step 20 of the record."]) {
+      await expect(summary.getByText(text), `${width}px`).toBeVisible();
+    }
+    const boxes = await summary.evaluate((part) =>
+      [...part.querySelectorAll<HTMLElement>("*")]
+        .filter((item) => /auto|scroll/.test(getComputedStyle(item).overflowY))
+        .map((item) => item.getAttribute("aria-label") ?? item.className),
+    );
+    expect(boxes, `${width}px`).toEqual([]);
+  }
+});
+
 test("puts the facts after the text until there is a column beside it @cross-browser", async ({
   page,
   request,

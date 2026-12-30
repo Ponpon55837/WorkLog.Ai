@@ -212,6 +212,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An opened work record lists all its decisions, results and next steps in the page. With more than four they were in a low box that scrolled inside the page and cut a line in half on a phone.
+  打開的工作詳情把決策、成果與後續步驟整段列在頁面裡。以前超過四個時會縮成一個矮框，要在頁面裡再捲一層，手機上還會截到半行。
 - "Load more" under Needs attention reads the list again from the top, one page longer, and so does a change that arrives while the page is open. An item settled meanwhile no longer leaves a gap or shows another one twice, and what was already listed stays when the longer read fails.
   「需要處理」的「載入更多」改成從頭重讀、多一頁，開著頁面時有變動也用同樣長度重讀。中途有項目處理掉時，不再漏一筆或重複一筆；重讀失敗時，已經列出的仍留著。
 - Buttons, links and folds on every main page keep their place while the page first loads: the navigation no longer moves up when the page appears, and what stands under an unread sentence, list or summary is drawn once that has answered or failed. A Session opened by its address takes its place in the page at once instead of standing over the loading screen first.
