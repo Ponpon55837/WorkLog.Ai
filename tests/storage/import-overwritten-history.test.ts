@@ -294,6 +294,40 @@ describe("a value an import replaced", () => {
     );
   });
 
+  it("is in no history when it is the work summary or the changed files, as the import dialog says", () => {
+    const { here, there, session } = pair();
+    for (const [on, name, minute] of [
+      [here, "Orchard", 10],
+      [there, "Meadow", 20],
+    ] as const) {
+      at(minute);
+      const key = { sessionId: session, idempotencyKey: `edit-${name}` };
+      const said = {
+        outcomes: [`${name} outcome`],
+        decisions: [`${name} decision`],
+        scope: [],
+        verification: [],
+        nextSteps: [],
+      };
+      on.store.updateSessionWorkSummary({ ...key, mode: "replace", workSummary: said });
+      on.store.updateSessionSummary({ ...key, mode: "replace", summary: `${name} summary.` });
+      on.store.updateSessionMetadata({
+        sessionId: session,
+        changedFiles: [`src/${name}.ts`],
+        changedFilesMode: "replace",
+      });
+    }
+    const values = ["Orchard outcome", "Orchard decision", "Orchard summary", "src/Orchard.ts"];
+    for (const value of values) expect(holds(here, value)).toContain("sessions");
+    at(30);
+    take(here, there);
+    expect(here.store.getSessionById(session)).toMatchObject({
+      summary: "Meadow summary.",
+      changedFiles: ["src/Meadow.ts"],
+    });
+    for (const value of values) expect(holds(here, value)).toEqual([]);
+  });
+
   it("is in the history of a rule: the convention mark an archived copy takes away", () => {
     const { here, there, knowledge } = pair();
     at(10);

@@ -18,7 +18,7 @@ import { useQuery } from "../composables/useStoreQuery";
 import { exportRefusalText } from "../utils/export-refusal";
 import { errorMessage } from "../utils/format";
 import { needsFolder, totalCount } from "../utils/project-data-import";
-import { differencesText } from "../utils/labels";
+import { differencesToConfirm } from "../utils/labels";
 import { useImportDifferencesStore } from "./import-differences";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
@@ -343,7 +343,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       title: t("projects.confirmProjectDataImport"),
       message: [
         t("projects.recordsWillBeAddedAnd", { additions, updates, keptLocal, skipped, conflicts }),
-        ...(taken ? [differencesText(taken)] : []),
+        ...(taken ? differencesToConfirm(taken) : []),
       ].join("\n"),
       confirmLabel: t("projects.import"),
     });

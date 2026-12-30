@@ -2819,6 +2819,7 @@
     "dropPicks": "Include that {count} too|Include those {count} too",
     "willTake": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer.",
     "willTakeSome": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {undecided} not chosen also keep this computer's copy and are listed again next time.",
+    "onlyInBackup": "For the ones taken from the file, this computer's work description and list of changed files stay only in the backup made before the import. The history does not list them.",
     "took": "Of the records that differed, {file} came from the file and {local} kept this computer's copy.",
     "tookSome": "Of the records that differed, {file} came from the file and {local} kept this computer's copy. The {undecided} not chosen also kept this computer's copy and are listed again next time.",
     "list": "Records that differ on each side",

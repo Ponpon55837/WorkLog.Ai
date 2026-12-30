@@ -113,7 +113,12 @@ export function differencesText({ file, local, undecided }: ImportTakenCounts): 
   return undecided > 0 ? t("importDifferences.willTakeSome", counts) : t("importDifferences.willTake", counts);
 }
 
-/** The same once the import is done. */
+/** What the last question before an import says of the differences, and what of this computer's copies only the backup keeps. */
+export function differencesToConfirm(taken: ImportTakenCounts): string[] {
+  return [differencesText(taken), ...(taken.file > 0 ? [t("importDifferences.onlyInBackup")] : [])];
+}
+
+/** `differencesText` once the import is done. */
 export function differencesResultText({ file, local, undecided }: ImportTakenCounts): string {
   const counts = { file: formatCount(file), local: formatCount(local), undecided: formatCount(undecided) };
   return undecided > 0 ? t("importDifferences.tookSome", counts) : t("importDifferences.took", counts);
