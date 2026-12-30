@@ -15,6 +15,9 @@ python3 "$S/outbound-check.py" commits "$wt" "$sha" || { echo "push-stream: outb
 # v7 (12-30): a spec or a brief that decides a rule of import or order names a model that was run here.
 if [ "$br" = claude/exit-gate-scripts ]; then
   for f in $(git -C "$wt" diff --name-only --diff-filter=AM "origin/$br" "$sha" -- tools/session-workflow/briefs 2>/dev/null); do
+    # v8 (12-30): the whole text of each file, data files too; the check by commit let model names in a .jsonl through.
+    t=$(mktemp); git -C "$wt" show "$sha:$f" > "$t"; bad=$(python3 "$S/outbound-check.py" text "$t"); rm -f "$t"
+    [ -z "$bad" ] || { echo "push-stream: $f：$(printf %s "$bad" | cut -d' ' -f2- | sort -u | head -3)" >&2; exit 5; }
     out=$(git -C "$wt" show "$sha:$f" | bash "$S/rule-check.sh" text - "$f") || { echo "push-stream: $f：$out" >&2; exit 8; }; done
 fi
 # v4 (12-26): a branch that starts full CI needs st5.sh green on the same tree.
