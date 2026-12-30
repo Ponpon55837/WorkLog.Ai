@@ -9,9 +9,9 @@
 
 You ask Codex to fix the report dates. It switches them to UTC, and the daylight-saving changeover day is still untested. The next day you open Claude Code to carry on. It cannot see yesterday’s conversation, so it does not know why the dates use UTC, or that one case was never tested.
 
-WorkLog.Ai saves each piece of work as a record: **what changed, why, what was verified and what is still open**. The records stay on your computer. The next Agent can look them up, and you can read and edit them in the Dashboard. It does not capture whole conversations; an Agent saves each record, usually because you asked.
+WorkLog.Ai is the name of this project; the desktop App you install is called Work Intelligence. WorkLog.Ai saves each piece of work as a record: **what changed, why, what was verified and what is still open**. The records stay on your computer. The next Agent can look them up, and you can read and edit them in the Dashboard. It does not capture whole conversations; an Agent saves each record, usually because you asked.
 
-**[Download the desktop App](#download-and-install)** (Windows 11 x64: `win-x64-setup.exe`, Mac with Apple Silicon: `mac-arm64.dmg`, Mac with Intel: `mac-x64.dmg`) · **[Quick start](#quick-start)** · **[Your data and privacy](#your-data-and-backups)**
+**[Download the desktop App](#download-and-install)** · **[Quick start](#quick-start)**
 
 ### A real run
 
@@ -31,14 +31,14 @@ The Agent found the earlier record and answered (excerpt; the conversation was i
 
 The question does not mention daylight saving, and all three runs found it. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
 
-Both sides were Claude Code, so this shows a new conversation taking over. A run from Codex to Claude Code is not here yet.
+Both sides were Claude Code, so this shows a new conversation taking over; we have not run it from Codex to Claude Code.
 <!-- To add: the answer and screenshot of a handoff from Codex to Claude Code, once it has run on a computer with Codex; then reword the sentence above. -->
 
 ![Diagram: Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.](docs/images/en-US/agent-handoff.svg)
 
 ## Download and install
 
-We recommend the Work Intelligence desktop App. It needs no separate Node.js. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest). Once installed, it is called **Work Intelligence**.
+We recommend the desktop App: you set up Agents, check for updates and restore data in it, and it needs no separate Node.js. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest).
 
 | Your computer | File name ends with |
 | --- | --- |
@@ -111,18 +111,20 @@ Walkthroughs (animated): [Today](docs/images/en-US/walkthroughs/overview.gif) ·
 - Open items have their own list, where you can go back to the source work and mark each one done.
 - It produces work reports from a day to a year, and has a desktop App for Windows 11 (x64) and macOS.
 
-The two closest projects:
+Of the 18 projects we checked, these two are the closest:
 
 - **[Memorix](https://github.com/AVIDS2/memorix)** also records a task’s decisions and verification, links to Git commits, and marks doubtful content after the code changes. It supports 21 tools, can capture automatically, and has optional sync between machines. It keeps task records, memories and commit memories apart. We did not find work reports from a day to a year, or a desktop installer.
 - **[Loom](https://github.com/ClickHouse/loom)** also has decisions, verification, files and next steps in its session summaries; its memories follow a function when it moves, and a team can share them. Its summary follows one line of work and is rewritten, with older versions kept. We save a separate record for each piece of work.
 
-This comes from each project’s official repository, checked on 2026-12-30; we did not install or run them. “Did not find” does not mean the feature does not exist. For 18 projects side by side, and when each one suits you better, see [the full comparison (Traditional Chinese)](docs/experiments/readme-facts/peers.md).
+The other 16: Basic Memory and MemPalace for local memory; claude-mem and ai-memory for automatic capture; the memory built into Claude Code and Codex; beads, Storybloq and Backlog.md for tasks and handoffs; agentsview and Omnilogue for viewing conversations; mem0 and Graphiti as memory libraries; Entire CLI, cogit and Selvedge for decisions and their reasons.
+
+This comes from each project’s official repository, checked on 2026-12-30; we did not install or run them. “Did not find” does not mean the feature does not exist. For the side-by-side comparison, see [the full comparison (Traditional Chinese)](docs/experiments/readme-facts/peers.md).
 
 <a id="your-data-and-backups"></a>
 
 ## Your data, privacy and backups
 
-- **Only the projects you choose.** A project is read and recorded only after you set it to **Recording**. An Agent cannot change that.
+- **Only the projects you choose.** A project is read and recorded only after you set it to **Recording**. An Agent cannot change that. The **Usage** page separately reads the Claude Code and Codex log files on this computer to count usage, and does not keep the conversations.
 - **Data stays local.** Records are kept in a SQLite database on this computer, and the service listens on `127.0.0.1` only. The App contacts GitHub only when you select **Check for updates**.
 - **Agents have their own policies.** What Codex or Claude Code reads from the records may be sent to a remote model under those policies.
 - **Nothing is encrypted.** That covers the database, backups and exports.
@@ -130,11 +132,11 @@ This comes from each project’s official repository, checked on 2026-12-30; we 
 | What you want | How |
 | --- | --- |
 | Back up | A backup is made once a day, and the latest 3 are kept by default. To back up now, open **Manage → Backup and restore** in the Dashboard and select **Back up now**. |
-| Restore | On the App’s **Data** tab, choose **Restore from backup**. The App backs up the current data first. |
-| Move to a new computer | Restore a backup on the new computer. If the project folders are somewhere else, the App asks where they are now. |
-| Combine records from two computers | On one, select projects under **Backup and restore** and export them; import the file on the same page of the other. You see a preview before anything is written. Work reports stay on the original computer. |
+| Restore | On the App’s **Data** tab, choose **Restore from backup**. **It replaces the whole current database.** The App backs up the current data first; if the database cannot be read, or an unfinished change is beside it, the App renames the original files and keeps them. Details: [moving and restoring (Traditional Chinese)](docs/user-guide.md#換電腦與還原). |
+| Move to a new computer that has no records to keep yet | On the old computer, open **Backup and restore** and select **Export the whole database**. In the App on the new one, restore from that file. If the project folders are somewhere else, the App asks where they are now. |
+| Both computers have records to keep | On one, select projects under **Backup and restore** and export them; import the file on the same page of the other. You see a preview before anything is written. Work reports stay on the original computer. |
 
-[Full backup and restore guide (Traditional Chinese)](docs/user-guide.md#換電腦與還原) · [Security design and reporting a vulnerability (Traditional Chinese)](SECURITY.md)
+[Full backup and restore guide (Traditional Chinese)](docs/user-guide.md#備份與還原) · [Security design and reporting a vulnerability (Traditional Chinese)](SECURITY.md)
 
 ## Upgrading to 1.8
 
@@ -142,10 +144,7 @@ This comes from each project’s official repository, checked on 2026-12-30; we 
   1. first start 2.3 / 7.3 s
   2. search index 34 s / about 3 min
   3. database size 91 → 153 MB, 385 → 611 MB
-  4. file hotspots 34 → 16, 162 → 40
-  5. page 40 of History 45 → 6, 107 → 8
-  6. ordinary start 397 → 535, 411 → 550
-  7. opening one record 63 → 70, 77 → 99
+  The speed figures are only in the measurement notes; update them from the same run.
   "What the tools of both versions returned" was taken on 860c9fffeb4f3015a28db101cee5656c7396edb3 (2026-12-30); run answers.mjs again on the last version too.
 -->
 
@@ -171,22 +170,15 @@ The same synthetic data, and the same questions, put to 1.7.36 and to a developm
 | Read the version history of a Knowledge page with 60 versions | Goes back to version 11 | Goes back to version 1 |
 | Send evidence again after it was voided | Says it is attached, though it is still void | Says this evidence is void |
 
-### Speed
+\* Taken before the release; they will be measured again on the last version. The numbers come from one Linux cloud machine with 4 CPUs and synthetic data. Windows, macOS and the desktop App were not measured.
 
-Some operations are faster and some are slower. Two of each are below, in milliseconds: 1.7.36 on the left, a development version before the 1.8.0 release on the right, each the median of 7 runs.
-
-| Operation | 5,010 Sessions | 20,020 Sessions |
-| --- | --- | --- |
-| Faster: file hotspots (server time) | 34 → 16* | 162 → 40* |
-| Faster: page 40 of History (server time) | 45 → 6* | 107 → 8* |
-| Slower: ordinary start | 397 → 535* | 411 → 550* |
-| Slower: opening one record | 63 → 70* | 77 → 99* |
-
-\* Taken before the release; they will be measured again on the last version. The numbers come from one Linux cloud machine with 4 CPUs and synthetic data. Windows, macOS and the desktop App were not measured. [All 25 operations, the method and its limits (Traditional Chinese)](docs/experiments/readme-facts/README.md)
+Some operations are faster and some are slower: see [all 25 operations, the method and its limits (Traditional Chinese)](docs/experiments/readme-facts/README.md).
 
 ## For developers and CLI users
 
-To start from source, run `pnpm bootstrap` in the project folder, then `pnpm start`. You need Node.js 24.24.0 or later in 24.x, or 26.15.1 or later; [CONTRIBUTING.md](CONTRIBUTING.md) has the requirements and test commands. On Linux, or without the desktop App, you can use the [standalone package (Traditional Chinese)](docs/standalone.md).
+For everyday use, choose the desktop App. This section is for developers and for systems without an installer, such as Linux.
+
+To start from source, run `pnpm bootstrap` in the project folder, then `pnpm start`. You need Node.js 24.24.0 or later in 24.x, or 26.15.1 or later; [CONTRIBUTING.md](CONTRIBUTING.md) has the requirements and test commands. If you would rather not build it yourself, use the [standalone package (Traditional Chinese)](docs/standalone.md).
 
 ## Documentation
 
