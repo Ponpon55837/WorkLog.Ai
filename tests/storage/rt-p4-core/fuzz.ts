@@ -227,6 +227,20 @@ export const OPS: Record<string, Op> = {
   },
 };
 
+/** A Knowledge candidate that nobody has decided; a refusal is an error, or the histories would have none. */
+export function proposed(a: Pc): void {
+  const asked = a.store.requestKnowledgeCandidates(a.root);
+  if (asked.outcome !== "knowledge_candidate_request") throw new Error(asked.outcome);
+  // Only a Session the request names can be the source of one.
+  const sourceSessionId = asked.request.sourceSessionIds[0]!;
+  const given = { kind: "gotcha" as const, title: "C", body: "C", appliesTo: [], rationale: "r" };
+  const sent = a.store.submitKnowledgeCandidates({
+    requestId: asked.request.id,
+    candidates: [{ sourceSessionId, ...given }],
+  });
+  if (sent.outcome !== "knowledge_candidates_submitted") throw new Error(JSON.stringify(sent));
+}
+
 /** The rows still counted, or asked about anew, after two computers took each other's files again and again. */
 export function restless(a: Pc, b: Pc, rounds = 4): string[] {
   const asked = new Set<string>();
@@ -288,14 +302,7 @@ export function play(
       },
       "web",
     );
-  if (ops.includes("candidate")) {
-    const q = a.store.requestKnowledgeCandidates(a.root);
-    if (q.outcome === "knowledge_candidate_request")
-      a.store.submitKnowledgeCandidates({
-        requestId: q.request.id,
-        candidates: [{ sourceSessionId: s, kind: "gotcha", title: "C", body: "C", appliesTo: [], rationale: "r" }],
-      });
-  }
+  if (ops.includes("candidate")) proposed(a);
   if (ops.includes("review"))
     for (const key of ["K1", "K2"])
       a.store.recordKnowledge({

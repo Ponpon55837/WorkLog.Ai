@@ -13,7 +13,7 @@ import { differingFields } from "../../../packages/storage/src/project-data-diff
 import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
 import { listedDecisions, listedTexts } from "../../../packages/storage/src/session-content.js";
 import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.js";
-import { OPS, random, read, type Found } from "./fuzz.js";
+import { OPS, proposed, random, read, type Found } from "./fuzz.js";
 import { union, within } from "./model.js";
 import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
 
@@ -68,7 +68,7 @@ function readWhole(pc: Pc) {
 const said = (pc: Pc) => JSON.stringify([...readWhole(pc)]);
 
 /** The copy of a row in a file, with what the product shows of a Session beside its columns. */
-function copyIn({ tables }: ProjectDataExport, { table, id }: ImportDifferenceRow, ends?: string) {
+export function copyIn({ tables }: ProjectDataExport, { table, id }: ImportDifferenceRow, ends?: string) {
   const rows = tables[table] as unknown as ProjectDataRow[];
   const between = (row: ProjectDataRow) => [row.session_id, row.related_session_id].map(String).sort().join();
   const found = rows.find((row) => (ends ? between(row) === ends : row.id === id));
@@ -246,7 +246,7 @@ const sameLinked = (...links: ReadonlyArray<{ says: string }>) =>
 
 const NOBODY: Answer = () => "undecided";
 
-function started(ops: readonly string[], r: (n: number) => number): Pc {
+export function started(ops: readonly string[], r: (n: number) => number): Pc {
   const a = first("A");
   const one = (sql: string) => (a.db.prepare(sql).get() as { id: string }).id;
   const session = one("SELECT session_id AS id FROM session_decisions LIMIT 1");
@@ -261,16 +261,7 @@ function started(ops: readonly string[], r: (n: number) => number): Pc {
       },
       "web",
     );
-  if (ops.includes("candidate")) {
-    const asked = a.store.requestKnowledgeCandidates(a.root);
-    if (asked.outcome === "knowledge_candidate_request")
-      a.store.submitKnowledgeCandidates({
-        requestId: asked.request.id,
-        candidates: [
-          { sourceSessionId: session, kind: "gotcha", title: "C", body: "C", appliesTo: [], rationale: "r" },
-        ],
-      });
-  }
+  if (ops.includes("candidate")) proposed(a);
   return a;
 }
 
