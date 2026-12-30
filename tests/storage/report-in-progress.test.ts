@@ -144,7 +144,7 @@ describe("start records in reports", () => {
     // One finished Session is no hotspot; two are, and neither the number nor the sources hold the start records.
     const hotspots = report("day", "2031-03-10").risks.filter((risk) => risk.kind === "hotspot");
     expect(hotspots).toHaveLength(1);
-    expect(hotspots[0]!.label).toBe("熱點：src/twice.ts");
+    expect(hotspots[0]!.label).toBe("常改的檔案：src/twice.ts");
     expect(hotspots[0]!.detail).toContain("2 筆 Session");
     expect([...hotspots[0]!.sourceSessionIds].sort()).toEqual([...done].sort());
 

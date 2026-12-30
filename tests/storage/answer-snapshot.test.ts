@@ -460,7 +460,7 @@ const ANSWERS: Array<[string, (context: World) => (store: WorkIntelligenceStore)
       const page = store.getReportSources({ language: "zh-TW", ...month, budget });
       // The path index is behind the commits (this world never catches it up): the period's hotspot is there all the same.
       if (page.outcome === "report_sources")
-        expect(page.report!.risks.map((risk) => risk.label)).toContain("熱點：src/shared.ts");
+        expect(page.report!.risks.map((risk) => risk.label)).toContain("常改的檔案：src/shared.ts");
       return page;
     },
   ],

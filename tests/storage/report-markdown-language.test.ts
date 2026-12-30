@@ -261,8 +261,8 @@ describe("the report page's risks and evidence follow the language", () => {
       );
 
     expect(withoutUserWords(fixed(en).join("\n"))).not.toMatch(HAN);
-    expect(zh.risks.map((risk) => risk.label)).toContain("熱點：src/a.ts");
-    expect(en.risks.map((risk) => risk.label)).toContain("Hotspot: src/a.ts");
+    expect(zh.risks.map((risk) => risk.label)).toContain("常改的檔案：src/a.ts");
+    expect(en.risks.map((risk) => risk.label)).toContain("Often changed file: src/a.ts");
     expect(en.risks.map((risk) => risk.sourceSessionIds)).toEqual(zh.risks.map((risk) => risk.sourceSessionIds));
     expect(en.evidence.map((item) => [item.sessionId, item.kind, item.reference])).toEqual(
       zh.evidence.map((item) => [item.sessionId, item.kind, item.reference]),

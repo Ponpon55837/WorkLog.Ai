@@ -217,7 +217,7 @@ export const REPORT_RISK_TEXT: Record<ReportRiskCode, { kind: ReportInsightKind;
 /** A hotspot among the report page's risks: a file that several of the period's Sessions changed. */
 export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; failed: number; notRun: number }> = {
   "zh-TW": ({ path, sessions, failed, notRun }) => ({
-    label: `熱點：${path}`,
+    label: `常改的檔案：${path}`,
     detail:
       `本期 ${sessions} 筆 Session 修改` +
       (failed > 0 ? `，其中 ${failed} 筆驗證失敗` : "") +
@@ -225,7 +225,7 @@ export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; faile
       "。",
   }),
   "en-US": ({ path, sessions, failed, notRun }) => ({
-    label: `Hotspot: ${path}`,
+    label: `Often changed file: ${path}`,
     detail:
       `Changed by ${counted(sessions, "Session", "Sessions")} in this period` +
       (failed > 0 ? `, ${failed} with failed verification` : "") +

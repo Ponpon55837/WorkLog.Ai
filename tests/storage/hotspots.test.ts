@@ -150,7 +150,7 @@ describe("hotspots", () => {
     expect(report.risks.filter((risk) => risk.kind === "hotspot")).toEqual([
       {
         kind: "hotspot",
-        label: "熱點：src/hive/frames.ts",
+        label: "常改的檔案：src/hive/frames.ts",
         detail: "本期 2 筆 Session 修改，其中 1 筆驗證失敗，1 筆未執行驗證。",
         sourceSessionCount: 2,
         sourceSessionIds: [second, first],

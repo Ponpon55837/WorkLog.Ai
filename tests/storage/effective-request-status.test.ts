@@ -26,7 +26,7 @@ beforeEach(() => {
 const REASONS = {
   agent_review_requests: "Agent 審查超過 30 分鐘仍未完成，可重新處理。",
   knowledge_candidate_requests: "Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。",
-  metadata_backfill_requests: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
+  metadata_backfill_requests: "補資料請求超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
   report_synthesis_requests: "報告提煉超過 30 分鐘仍未完成，已標記為可重試；原始報告與既有摘要未受影響。",
 } as const;
 type Queue = keyof typeof REASONS;
