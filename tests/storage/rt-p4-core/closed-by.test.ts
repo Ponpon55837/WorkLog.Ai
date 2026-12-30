@@ -46,3 +46,45 @@ describe("an item a list closed on one computer and a person on the other, then 
     expect(listedAgain("merge", streamed).status).toBe("not_needed");
   });
 });
+
+/** B's person opens the item again; A, where it was open all along, takes that file or not, and its list then drops it. */
+function openedAgain(how: "merge" | "newer-wins" | "nothing", closedByA: boolean) {
+  const a = first("A");
+  const b = twin(a, "B");
+  if (closedByA) {
+    list(a, []);
+    take(b, a, "newer-wins");
+  } else b.store.updateOutstandingItemStatus(String(item(b).id), "completed");
+  later();
+  b.store.updateOutstandingItemStatus(String(item(b).id), "pending");
+  later();
+  if (closedByA) list(a, [VALVE]);
+  expect([item(a).status, item(b).status]).toEqual(["pending", "pending"]);
+  const seen = how === "nothing" ? [] : take(a, b, how);
+  list(a, []);
+  const at = item(a);
+  const asked = take(b, a, "newer-wins");
+  return {
+    seen,
+    a: `${at.status} ${at.updated_at === at.retired_at ? "by list" : "by person"}`,
+    asked,
+    b: item(b).status,
+  };
+}
+
+// Nothing stored tells who opened an item, and its list closes an open one whoever opened it: A saw it open either way,
+// so its list decides alike after both ways to take the file.
+describe.each([false, true])("an item a person opened again, closed by A's list before: %s", (closedByA) => {
+  it("is closed alike by a later list, whichever way the file was taken", () => {
+    const alike = { seen: [], a: "not_needed by list", asked: [], b: "not_needed" };
+    expect({ merge: openedAgain("merge", closedByA), newer: openedAgain("newer-wins", closedByA) }).toEqual({
+      merge: alike,
+      newer: alike,
+    });
+  });
+  it("is asked of where the file was never taken", () => {
+    const { asked, b } = openedAgain("nothing", closedByA);
+    expect(asked).toContain("outstanding_items");
+    expect(b).toBe("pending");
+  });
+});
