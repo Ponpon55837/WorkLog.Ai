@@ -2681,11 +2681,12 @@ try {
   // Each ratio is over all rounds of one statistic. An import takes the median: on a busy runner single rounds spread from
   // 0.8 to 1.5 times it, so their p90 sits at the limit while the median stays put and still doubles when the work does.
   // The import limit of 17 waits for the user's approval; limitsMs keeps holding their health probes.
-  const importReference = { reference: fixedWorkMs, statistic: "median", ratio: 17 };
+  const overFixedWork = (ratio) => ({ reference: fixedWorkMs, statistic: "median", ratio });
   const operationReferences = {
     createBackup: { reference: rawBackupMs, statistic: "p90", ratio: 1.5 },
-    "previewProjectDataImport (all projects)": importReference,
-    "importProjectData (all projects, already present)": importReference,
+    "exportProjectData (all projects)": overFixedWork(99),
+    "previewProjectDataImport (all projects)": overFixedWork(17),
+    "importProjectData (all projects, already present)": overFixedWork(17),
   };
   // The heavy fixture the backup copies, as --work seeds it (its size is in docs/testing.md). A change that grows the file
   // (a redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
