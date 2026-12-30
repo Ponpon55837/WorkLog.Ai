@@ -292,20 +292,22 @@ function decisionAsked(m, fileRows) {
  * 決策照自己的次數先判：工作拿合併後會有的出處去比，不然這次列出來、同一檔再匯卻變成相同。等人回答的那條不比：
  * 題目在決策上，工作只比其他的。
  */
-function withDecision(m, fileRows) {
+function withDecision(m, fileRows, onlyNew) {
   const [file, local] = [fileRows.get("J"), m.rows.get("J")];
   if (!file || !local || sameContent(file, local)) return m.rows;
   const order = orderOf(file.vv, local.vv);
   const open = decisionAsked(m, fileRows);
+  // 只加新的：較新的決策這次不取用，工作也就還沒看過，次數不能先合併。
+  if (order === "file" && onlyNew && !wrong("a Session counts who decided as seen while the decision stays out")) return m.rows;
   if (order === "local" || (order === "file" && wrong("a Session is compared before its decisions"))) return m.rows;
   if (open && (wrong("a decision asked about is compared with its Session") || (order === "unknown" && wrong("a difference from before the upgrade is asked about twice")))) return m.rows;
   return new Map(m.rows).set("J", file);
 }
 
 /** 工作列的判定：文字相同而且圖表組相同才是同一份內容。 */
-function sessionVerdict(w, m, file, local, fileRows) {
+function sessionVerdict(w, m, file, local, fileRows, onlyNew) {
   const alike = sameContent(file, local);
-  const setAlike = sameBeside(fileRows, withDecision(m, fileRows)) || wrong("Sessions alike in text are alike");
+  const setAlike = sameBeside(fileRows, withDecision(m, fileRows, onlyNew)) || wrong("Sessions alike in text are alike");
   // 次數聯集就是說看過了；還有一條決策等人回答，就還沒有。
   if (alike && setAlike && decisionAsked(m, fileRows) && !wrong("a Session of which a decision is asked about joins the counts")) return { kind: "same", row: local };
   if (!alike || setAlike) return verdict(w, m, file, local);
@@ -353,7 +355,7 @@ function plan(w, m, fileRows, { onlyNew = false }) {
     // 工作留本機的，沒列著、也沒人看過的決策不從檔案帶進來。
     if (file.id === "J" && !local && !(out.writes.get("S") ?? m.rows.get("S")).c.lists && file.c.status === "open") continue;
     const session = file.t === "session";
-    const said = local && (session ? sessionVerdict(w, m, file, local, fileRows) : verdict(w, m, file, local));
+    const said = local && (session ? sessionVerdict(w, m, file, local, fileRows, onlyNew) : verdict(w, m, file, local));
     if (local) planRow(w, m, file, local, said, out);
     else out.writes.set(file.id, added(m, file));
     if (session) planSet(w, m, fileRows, out, outcomeOf(said, out));
@@ -1452,6 +1454,7 @@ const WRONG = {
   "a link taken by its rule counts nothing": ["links", 5],
   "a Session is compared before its decisions": undefined,
   "a rewritten row is applied": undefined,
+  "a Session counts who decided as seen while the decision stays out": undefined,
   "links compare times before vectors": ["links", 4],
   "an answered link keeps its time": undefined,
   "links of an old file compare times": ["links", 4],
@@ -1740,15 +1743,21 @@ const SCENES = {
     for (const name of ["A: void E", "B: void E", "B<-A: import", "A: unvoid E", "C<-A: import", "C<-B: import"]) step(w, name, tally());
     expect("C has", w.machines[2].rows.get("E").c.voided, false);
   },
+  "a Session has not seen who decided while the decision stays out": () => {
+    const w = World.start(3);
+    const before = ONE(w).rows.get("S").vv;
+    for (const name of ["C: J by a person", "A<-C: import only new"]) step(w, name, tally());
+    expect("A counts", ONE(w).rows.get("S").vv, before);
+  },
   "who decided does not go with a Session of which it is still asked": () => {
     const names = ["B: J by a person", "A<-B: import", "C: leave J out", "A<-C: import", "B: upgrade", "B<-A: import"];
     const w = World.start(3, { old: "B" });
     for (const name of names) step(w, name, tally());
     expect("B has", TWO(w).rows.get("J")?.c.origin, "person");
   },
-  "a Session kept beside a decision taken in is not asked about again after an answer": () => {
-    const names = ["A: J by a person", "C<-A: import only new", "B<-C: import only new", "B: edit S", "A<-B: import, answer file"];
+  "a decision taken in beside a drawing changed here is still known when it is left out": () => {
     const w = World.start(3);
+    const names = ["C: void D", "B: J by a person", "A<-C: import, answer file", "C<-B: import, take back", "A: leave J out", "A: point J at N1", "C<-A: import old copy, take back"];
     for (const name of names) step(w, name, tally());
   },
   "a person's supersede of a held row archives it for good": () => {
