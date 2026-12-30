@@ -94,6 +94,9 @@ const LEDGER: Record<string, Classification[]> = {
     advances("resolve"),
   ],
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
+  // Who decided follows the list that stays, and that is its Session's version.
+  "project-data-decision-sets.ts session_decisions origin": [DECISION_PLACE],
+  "project-data-item-sets.ts outstanding_items updated_at": [IMPORT],
   "project-data-transfer.ts ${table} $": [IMPORT],
   "request-merge.ts ${table} $": [IMPORT],
   "report-synthesis-service.ts report_synthesis_requests status": [
