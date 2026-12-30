@@ -6,13 +6,46 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
-import { importedForm, storedRowIssue } from "../../packages/storage/src/project-data-stored-lists.js";
+import { importedForm, importedRow, storedRowIssue } from "../../packages/storage/src/project-data-stored-lists.js";
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 
 /** The row an import stores for `row`, as both import paths compute it. */
 function stored(table: Parameters<typeof importedForm>[0], row: Record<string, string>) {
   return importedForm(table, row).row;
 }
+
+describe("a value an older version stored", () => {
+  const token = `ghp_${"C".repeat(36)}`;
+  const hex = "ABCDEF0123456789ABCDEF0123456789ABCDEF01";
+
+  it.each([
+    ["a branch Git refuses", { git_branch: "bad..branch" }, { git_branch: null }],
+    ["an empty branch", { git_branch: "" }, { git_branch: null }],
+    ["an empty commit", { commit_sha: "" }, { commit_sha: null }],
+    ["a commit of too few digits", { commit_sha: "abc12" }, { commit_sha: null }],
+    ["a commit that is no hex", { commit_sha: "not-a-commit" }, { commit_sha: null }],
+    ["a commit in upper case", { commit_sha: hex }, { commit_sha: hex.toLowerCase() }],
+    [
+      "a time with an offset",
+      { completed_at: "2026-01-01T08:00:00+08:00" },
+      { completed_at: "2026-01-01T00:00:00.000Z" },
+    ],
+    [
+      "a time without milliseconds",
+      { completed_at: "2026-01-01T00:00:00Z" },
+      { completed_at: "2026-01-01T00:00:00.000Z" },
+    ],
+    ["a list with spaces", { changed_files_json: '[ "a" ]' }, { changed_files_json: '["a"]' }],
+    ["a JSON null", { verification_json: "null" }, { verification_json: null }],
+    ["a token", { summary: `S ${token}` }, { summary: "S [REDACTED:github_token]" }],
+  ])("reads the same from a file and beside one: %s", (_name, value, read) => {
+    const row = { id: "s", title: "T", ...value };
+    expect(importedForm("sessions", row).row).toEqual({ ...row, ...read });
+    expect(importedRow("sessions", row, 0)).toMatchObject({ row: { ...row, ...read } });
+    // What was read once reads as itself: the row an import stored is the row its own file holds.
+    expect(importedForm("sessions", { ...row, ...read }).row).toEqual({ ...row, ...read });
+  });
+});
 
 describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
   it("stores every JSON column as JSON.stringify(JSON.parse(v)), and leaves other columns and text that is not JSON", () => {
