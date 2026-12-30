@@ -18,7 +18,7 @@ import {
   withLeavingTimes,
   type PlacedRow,
 } from "./outstanding-item-membership.js";
-import { storedLeft, withUnsaidPart } from "./decision-left.js";
+import { gainsOpenWork, storedLeft, withUnsaidPart } from "./decision-left.js";
 import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
 import { rowsBy } from "./project-data-file-versions.js";
 import type { RowVerdict } from "./project-data-row-verdict.js";
@@ -168,9 +168,11 @@ export class SameWords {
     this.file = { session_decisions: there("session_decisions"), outstanding_items: there("outstanding_items") };
     const here = (table: ListedTable, ids: Iterable<string>) =>
       rowsBy(db.prepare(KINDS[table].read).all(JSON.stringify([...ids])) as ProjectDataRow[], KINDS[table].owner);
+    // A Session can list steps the file holds no item for, and an item can come without its Session.
+    const ofItems = new Set([...this.fileSessions.keys(), ...this.file.outstanding_items.keys()]);
     this.here = {
       session_decisions: here("session_decisions", this.fileSessions.keys()),
-      outstanding_items: here("outstanding_items", this.file.outstanding_items.keys()),
+      outstanding_items: here("outstanding_items", ofItems),
     };
   }
 
@@ -334,19 +336,28 @@ export class SameWords {
 
   /**
    * What a side says of its decision. A file from before a decision could say what is left is a write that says nothing
-   * of it: an item it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
+   * of it: open work it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
    */
   private saidBy(row: ProjectDataRow, side: ImportSide): Said {
     const left = this.leftOf(row);
-    const silent = side === "file" && row.left_json === undefined && this.bringsItems(String(row.session_id));
-    return { origin: row.origin as Said["origin"], left: silent ? withUnsaidPart(left) : left };
+    const silent = side === "file" && row.left_json === undefined;
+    const doubted = left && silent && this.bringsOpenWork(String(row.session_id));
+    return { origin: row.origin as Said["origin"], left: doubted ? withUnsaidPart(left) : left };
   }
 
-  /** Whether the file lists an item that is not here under any ID. */
-  private bringsItems(sessionId: string): boolean {
-    const [here, file] = [this.here, this.file].map((side) => side.outstanding_items.get(sessionId) ?? []);
-    const known = new Set([...here!, ...this.pairsOf(sessionId).map((pair) => pair.file)].map(idOf));
-    return file!.some((row) => isListed(row) && !known.has(idOf(row)));
+  /**
+   * Whether the list of the file has more open work than the one here, once each item's own copies are merged. A step
+   * the file holds no item for is open work too: the import adds its item (`planItemSets`).
+   */
+  private bringsOpenWork(sessionId: string): boolean {
+    const [here, file] = (["local", "file"] as const).map((side) => this.listed(side, "outstanding_items", sessionId));
+    const closed = file!.filter((row) => !this.statesOf("outstanding_items", row, "file").includes("pending"));
+    const closedPlaces = new Set(closed.map(({ position }) => Number(position)));
+    const list = this.textsOf("outstanding_items", this.fileSessions.get(sessionId)!);
+    return gainsOpenWork(
+      here!.filter(({ status }) => status === "pending").map(({ text }) => String(text)),
+      list.filter((_, position) => !closedPlaces.has(position)),
+    );
   }
 
   /** What a copy of a decision says is left, with each item under the ID that stands for it. */
@@ -439,7 +450,7 @@ export class SameWords {
 
   /** The k-th place of some words here with the k-th there, of those whose ID the other side does not list. */
   private pairsIn(table: ListedTable, sessionId: string): Pair[] {
-    const [here, there] = [this.listed("local", table, sessionId), this.listed("file", table, sessionId)];
+    const [here, there] = [this.listedApart("local", table, sessionId), this.listedApart("file", table, sessionId)];
     if (!here || !there) return [];
     const alone = (rows: readonly ProjectDataRow[], others: readonly ProjectDataRow[]) => {
       const ids = new Set(others.map(idOf));
@@ -501,13 +512,19 @@ export class SameWords {
     return side[table].get(String(row[KINDS[table].owner]))?.find(({ id }) => id === row.id);
   }
 
-  /** The rows a side lists, in the words of today's rules; undefined where the other side lists every one of them. */
-  private listed(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] | undefined {
+  /** The rows a side lists, where the other side does not list every one of them. */
+  private listedApart(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] | undefined {
     const [here, there] = [this.here[table].get(sessionId) ?? [], this.file[table].get(sessionId) ?? []];
     const [own, others] = side === "local" ? [here, there] : [there, here];
     const ids = new Set(others.filter(isListed).map(idOf));
-    if (own.every((row) => !isListed(row) || ids.has(idOf(row)))) return undefined;
-    const rows = [...own].sort((one, other) => Number(one.position) - Number(other.position));
+    return own.every((row) => !isListed(row) || ids.has(idOf(row))) ? undefined : this.listed(side, table, sessionId);
+  }
+
+  /** The rows a side lists, in the words of today's rules. */
+  private listed(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] {
+    const rows = [...((side === "local" ? this.here : this.file)[table].get(sessionId) ?? [])].sort(
+      (one, other) => Number(one.position) - Number(other.position),
+    );
     const session = (side === "local" ? this.rules.stored : this.fileSessions).get(sessionId)!;
     const list = this.textsOf(table, session);
     // A row past the list, as an older release or an edited file left it, is no item of it.

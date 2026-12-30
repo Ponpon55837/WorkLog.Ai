@@ -178,6 +178,60 @@ describe("a file from before a decision could say what is left", () => {
     expect(written(a)).toEqual(once);
   });
 
+  it.each<[string, string[][]]>([
+    ["words a step as another one", [[AGENT]]],
+    ["puts a step back that it had let go", [[], [WEB]]],
+  ])("doubts it too where its Session %s", (_what, lists) => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    if (lists.length > 1) save(a, { nextSteps: lists[0]! });
+    take(b, fileOf(a));
+    save(b, { nextSteps: lists.at(-1)! });
+    expect(says(a)).toEqual(["done"]);
+    expect(take(a, withoutLeft(fileOf(b)))).toEqual([]);
+    expect(says(a)).toEqual(["unknown: unsaid"]);
+  });
+
+  /** The file with the steps in its Sessions alone, for those that `lost` names. */
+  const withoutItems = (bundle: ProjectDataExport, lost: (text: unknown) => boolean): ProjectDataExport => {
+    const { outstanding_items: items, outstanding_item_events: events } = bundle.tables;
+    const kept = items.filter(({ text }) => !lost(text));
+    const ids = new Set(kept.map(({ id }) => id));
+    const tables = { outstanding_items: kept, outstanding_item_events: events.filter((row) => ids.has(row.item_id)) };
+    return { ...bundle, tables: { ...bundle.tables, ...tables } };
+  };
+
+  it.each<[string, string[], (text: unknown) => boolean, string]>([
+    ["a step", [WEB, AGENT], (text) => text === AGENT, "unknown: unsaid"],
+    ["a step and every other", [WEB, AGENT], () => true, "unknown: unsaid"],
+    ["only the steps that are here", [WEB], () => true, "done"],
+  ])("reads the list of its Session where it brings %s without an item", (_what, nextSteps, lost, state) => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    save(b, { nextSteps });
+    retitle(b);
+    const file = withoutItems(withoutLeft(fileOf(b)), lost);
+    expect(take(a, file)).toEqual([]);
+    const open = a.db.prepare("SELECT text FROM outstanding_items WHERE status = 'pending' AND retired_at IS NULL");
+    expect(open.all().map(({ text }) => text)).toEqual(expect.arrayContaining(nextSteps));
+    expect(says(a)).toEqual([state]);
+    const once = written(a);
+    expect(take(a, file)).toEqual([]);
+    expect(written(a)).toEqual(once);
+  });
+
+  it("keeps what is said here where it only has a step open that was closed here", () => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    retitle(b);
+    const id = String(a.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(WEB)!.id);
+    a.store.updateOutstandingItemStatus(id, "completed");
+    expect(take(a, withoutLeft(fileOf(b)))).toEqual([]);
+    expect(says(a)).toEqual(["done"]);
+  });
+
   it("says nothing of a decision that is new here", () => {
     const [a, b] = pair();
     save(b, { decisions: [user(DONE)], nextSteps: [] });

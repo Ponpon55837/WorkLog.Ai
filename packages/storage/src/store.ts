@@ -3323,7 +3323,7 @@ export class AgentStore {
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
       const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
-      const { created: itemsAdded } = this.outstandingItems.syncForSessionInTransaction(
+      const { gained } = this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
         sanitizedNextSteps,
@@ -3332,7 +3332,7 @@ export class AgentStore {
         completedAt,
         asSent?.nextSteps,
       );
-      storeDecisionsLeft(this.db, sessionId, itemsAdded > 0, normalizedDecisionInputs);
+      storeDecisionsLeft(this.db, sessionId, gained, normalizedDecisionInputs);
       const notNeeded = this.outstandingItems.notNeededByActorSession(sessionId);
 
       const startedAtEvents =

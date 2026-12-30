@@ -1,4 +1,4 @@
-// Random histories of saves, edits, closings, voids, old files and imports, told to one or two real databases and to a
+// Random histories of saves, edits, closings, voids, old files and imports, told to one, two or three real databases and to a
 // model of plain maps. After every step each database gives each decision the state the model gives it:
 //   state(d) = max over left(d) of s(item),   done < not_needed < unknown < open,   s(nobody spoke for it) = unknown.
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -12,6 +12,8 @@ import { randomFrom } from "../helpers/random-text.js";
 
 const HISTORIES = Number(process.env.FOLLOW_UP_HISTORIES ?? 48);
 const FIRST_SEED = Number(process.env.FOLLOW_UP_SEED ?? 1);
+/** How many computers a history has; drawn where nothing asks for one. */
+const COMPUTERS = Number(process.env.FOLLOW_UP_COMPUTERS ?? 0);
 const PARTS = 4;
 
 const ORDER = ["done", "not_needed", "unknown", "open"] as const;
@@ -48,10 +50,16 @@ class Model {
     }
   }
 
-  private write({ computer, session, decisions, nextSteps, closes }: WriteStep, at: number): void {
+  private write({ computer, session, decisions, nextSteps, closes, reworded }: WriteStep, at: number): void {
     const before = this.sessions.get(session);
-    const added = nextSteps.filter((id) => !this.items.has(id));
-    for (const id of added) this.items.set(id, { session, status: "pending", by: "list", at });
+    const isOpen = (id: string) => this.items.get(id)?.status === "pending";
+    const wereOpen = new Set((before?.nextSteps ?? []).filter(isOpen));
+    for (const id of nextSteps) {
+      const item = this.items.get(id);
+      const putBack = !before?.nextSteps.includes(id) && item?.status === "not_needed" && item.by === "list";
+      if (!item || putBack) this.items.set(id, { session, status: "pending", by: "list", at });
+    }
+    const gained = nextSteps.some((id) => isOpen(id) && (!wereOpen.has(id) || reworded.includes(id)));
     for (const id of before?.nextSteps ?? []) {
       const item = this.items.get(id)!;
       if (!nextSteps.includes(id) && item.status === "pending")
@@ -61,7 +69,7 @@ class Model {
       Object.assign(this.items.get(item)!, { status, by: "session", closer: session, at });
     const said = decisions.map(({ id, says }) => {
       const kept = before?.decisions.find((decision) => decision.id === id) ?? { rule: false, left: [null] };
-      const doubt = added.length > 0 && !kept.left.includes(null) ? [null] : [];
+      const doubt = gained && !kept.left.includes(null) ? [null] : [];
       return { id, ...(says ?? { rule: kept.rule, left: [...kept.left, ...doubt] }) };
     });
     this.sessions.set(session, { computer, at, nextSteps, decisions: said, voided: false });
@@ -108,7 +116,7 @@ class Teller {
 
   public constructor(seed: number) {
     this.upTo = randomFrom(seed);
-    this.computers = this.chance(0.5) ? ["A", "B"] : ["A"];
+    this.computers = ["A", "B", "C"].slice(0, COMPUTERS || this.one([1, 1, 2, 3]));
     this.models = Object.fromEntries(this.computers.map((name) => [name, new Model()]));
   }
 
@@ -133,7 +141,7 @@ class Teller {
       return { item, status };
     });
     const decisions = this.named("d", 1 + this.upTo(3)).map((id) => ({ id, says: this.saying(nextSteps, 0.8) }));
-    return { kind: "write", computer, session: this.named("s", 1)[0]!, decisions, nextSteps, closes };
+    return { kind: "write", computer, session: this.named("s", 1)[0]!, decisions, nextSteps, closes, reworded: [] };
   }
 
   private rewrite(computer: string): Step {
@@ -144,14 +152,19 @@ class Teller {
     const pending = kept.nextSteps.filter((id) => items.get(id)!.status === "pending");
     const dropped = pending.length > 0 && this.chance(0.35) ? this.one(pending) : undefined;
     const added = this.chance(0.35) ? this.named("i", 1) : [];
-    const nextSteps = [...added, ...kept.nextSteps.filter((id) => id !== dropped)];
-    const reworded = this.chance(0.2) ? this.upTo(kept.decisions.length) : -1;
+    const gone = [...items].filter(([id, item]) => item.session === session && !kept.nextSteps.includes(id));
+    const back = gone.length > 0 && this.chance(0.5) ? [this.one(gone)[0]] : [];
+    const nextSteps = [...added, ...back, ...kept.nextSteps.filter((id) => id !== dropped)];
+    // Another computer can have closed an item by its old words: which words stay is the import's to say, not this.
+    const still = this.computers.length === 1 ? pending.filter((id) => id !== dropped) : [];
+    const reworded = still.length > 0 && this.chance(0.35) ? [this.one(still)] : [];
+    const renamed = this.chance(0.2) ? this.upTo(kept.decisions.length) : -1;
     const share = this.chance(0.5) ? 0.8 : 0;
     const decisions = kept.decisions.map(({ id }, at) => ({
-      id: at === reworded ? this.named("d", 1)[0]! : id,
+      id: at === renamed ? this.named("d", 1)[0]! : id,
       says: this.saying(nextSteps, share),
     }));
-    return { kind: "write", computer, session, decisions, nextSteps, closes: [] };
+    return { kind: "write", computer, session, decisions, nextSteps, closes: [], reworded };
   }
 
   private byHand(computer: string): Step {
@@ -174,6 +187,16 @@ class Teller {
     ];
   }
 
+  private meeting(computer: string): Step {
+    return { kind: "sync", between: [computer, this.one(this.computers.filter((name) => name !== computer))] };
+  }
+
+  /** The files that tell every computer what all of them know. */
+  public last(): Step[] {
+    const [first, ...others] = this.computers as [string, ...string[]];
+    return [...others, ...others.slice(0, -1)].map((name) => ({ kind: "sync", between: [first, name] }));
+  }
+
   /** The next steps, each to be taken before the turn after them is drawn. */
   public turn(): Step[] {
     const computer = this.one(this.computers);
@@ -182,15 +205,15 @@ class Teller {
     if (kind < 5) return [this.rewrite(computer)];
     if (kind < 7) return [this.byHand(computer)];
     if (kind === 7) return this.takeBack(computer);
-    return [kind === 8 || this.computers.length === 1 ? { kind: "oldFile", computer } : { kind: "sync" }];
+    return [kind === 8 || this.computers.length === 1 ? { kind: "oldFile", computer } : this.meeting(computer)];
   }
 
   public take(step: Step, at: number): void {
     if (step.kind !== "sync") return this.models[step.computer]!.take(step, at);
-    const { A, B } = this.models as { A: Model; B: Model };
-    const file = structuredClone({ sessions: A.sessions, items: A.items }) as Model;
-    A.import(B);
-    return B.import(file);
+    const [one, other] = step.between.map((name) => this.models[name]!) as [Model, Model];
+    const file = structuredClone({ sessions: one.sessions, items: one.items }) as Model;
+    one.import(other);
+    return other.import(file);
   }
 }
 
@@ -211,8 +234,7 @@ describe("the state of every decision, against a model of plain maps", () => {
         const told: Step[] = [];
         const turns = 5 + (seed % 8);
         for (let turn = 0; turn <= turns; turn += 1) {
-          const last = turn === turns && teller.computers.length > 1;
-          for (const step of last ? [{ kind: "sync" } as const] : teller.turn()) {
+          for (const step of turn === turns ? teller.last() : teller.turn()) {
             told.push(step);
             world.take(step);
             teller.take(step, told.length);

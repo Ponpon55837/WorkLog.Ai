@@ -8,7 +8,6 @@ import type {
   LinkSessionsInput,
   LinkSessionsResult,
   OutstandingItemEventSource,
-  OutstandingItemSyncSummary,
   KnowledgeRecord,
   PendingCompleteness,
   AllowedDecision,
@@ -134,6 +133,7 @@ import {
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
+import type { OutstandingItemSync } from "./outstanding-item-service.js";
 import { decisionsUnsaidEntry, originAndLeft, storeDecisionsLeft } from "./decision-left.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
@@ -236,7 +236,7 @@ export interface SessionRecordDependencies {
     actorSessionId: string,
     updatedAt: string,
     asSent?: readonly string[],
-  ): OutstandingItemSyncSummary;
+  ): OutstandingItemSync;
 }
 
 export const WORK_SUMMARY_UPDATE_REPLAY_RETENTION_DAYS = 7;
@@ -1321,7 +1321,7 @@ export class SessionRecordService {
       replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions);
     }
     alignSessionDecisionTexts(this.db, sessionId, appliedWorkSummary.decisions);
-    const outstandingSummary = this.dependencies.syncOutstandingItems(
+    const { summary: outstandingSummary, gained } = this.dependencies.syncOutstandingItems(
       sessionId,
       projectId,
       appliedWorkSummary.nextSteps,
@@ -1330,7 +1330,7 @@ export class SessionRecordService {
       createdAt,
       asSent.nextSteps,
     );
-    storeDecisionsLeft(this.db, sessionId, outstandingSummary.created > 0, decisionInputs);
+    storeDecisionsLeft(this.db, sessionId, gained, decisionInputs);
     this.touchSession(sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {

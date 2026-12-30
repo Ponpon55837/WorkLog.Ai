@@ -122,7 +122,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 `nextStepsFlags` 是 `{ items: [{ index, category }] }`：儲存的某個 `nextSteps` 項目看起來是本次工作內的暫時狀態時才出現，`index` 是該項目在 `nextSteps` 中的位置，`category` 為 `uncommitted`（尚未 commit）、`not_pushed`（尚未 push）、`pending_merge`（PR 等待合併，或尚未合回分支）、`ci_running`（CI 執行中）、`phase_not_started`（階段尚未開始）、`scope_exclusion`（範圍排除，例如「未處理：…」「不在本 PR 範圍」）、`unverified_platform`（未實測或只在某平台驗證）、`deferred_to_user`（依使用者決定暫緩）。後三類是不需要動作的事實，應寫在 `outcomes` 或 `verification`。判斷只靠關鍵字，可能誤判；伺服器不會刪除、改寫或拒絕任何項目。冪等重播（`duplicate`）不帶這個欄位。Agent 自行判斷：本次工作會自己完成的進度，移到 `outcomes` 或 `verification`；真正留待之後處理的項目就保留。
 
-`next` 的 `decisions_unsaid` 表示有使用者的決定還有一部分沒交代，全部交代了就不出現；它只提醒，不擋存檔。`user_requested` 的決定要帶 `places`：這個決定管到的每一處各一筆 `{ place, nextStep? }`，不只列這次改到的，要找過才寫。`nextStep` 是那一處在 `nextSteps` 裡的位置（0 起算），不帶表示已經做完並確認過；`rule: true` 表示以後的工作也要照做，寫在 `places` 旁邊，不能代替它。只有不管到任何地方的工作規則才送 `places: []` 加 `rule: true`。沒帶 `places`、`places: []` 卻沒有 `rule`、`nextStep` 指到不存在的位置，或之後的更新多了一筆下一步卻沒重新交代，都算沒交代。`place` 只用來讓 Agent 逐處想過，不儲存；存下來的是每一筆下一步對應的未結項。補上時用 `work_update_session_work_summary` 的 `mode: "patch"` 重送 `decisions` 與 `nextSteps`；決定做了沒在 `work_list_decisions` 讀。更新的回條以 `decisionsUnsaid` 指出是哪幾個位置。重送同一個完成請求時，這個代碼說的是現在的狀態。
+`next` 的 `decisions_unsaid` 表示有使用者的決定還有一部分沒交代，全部交代了就不出現；它只提醒，不擋存檔。`user_requested` 的決定要帶 `places`：這個決定管到的每一處各一筆 `{ place, nextStep? }`，不只列這次改到的，要找過才寫。`nextStep` 是那一處在 `nextSteps` 裡的位置（0 起算），不帶表示已經做完並確認過；`rule: true` 表示以後的工作也要照做，寫在 `places` 旁邊，不能代替它。只有不管到任何地方的工作規則才送 `places: []` 加 `rule: true`。沒帶 `places`、`places: []` 卻沒有 `rule`、`nextStep` 指到不存在的位置，或之後的更新讓清單多出待辦（新增、放回來或改字）卻沒重新交代，都算沒交代。`place` 只用來讓 Agent 逐處想過，不儲存；存下來的是每一筆下一步對應的未結項。補上時用 `work_update_session_work_summary` 的 `mode: "patch"` 重送 `decisions` 與 `nextSteps`；決定做了沒在 `work_list_decisions` 讀。更新的回條以 `decisionsUnsaid` 指出是哪幾個位置。重送同一個完成請求時，這個代碼說的是現在的狀態。
 
 `knowledgeToReview` 最多列 3 筆同專案、狀態為 active 的 Knowledge，條件有二：其 `appliesTo` 直接點名本次的某個變更檔案（與路徑完全相同，或是比對得到的 glob；只涵蓋上層目錄或只是路徑後綴的不算），而且這次 Session 是它被記錄或最後確認以來第一個改到它涵蓋檔案的 Session，也就是 `possiblyStale` 因本次才開始。已經是 `possiblyStale` 的 Knowledge 在每次讀取時都會標示，不在這裡重複。回條每筆只有 `id`；標題與命中的路徑用 `work_get_knowledge_history` 或 `work_search_knowledge` 讀取，`knowledgeToReviewTruncated` 只在 storage 結果。提示直接讀路徑索引寫入時存好的「最近一次改動」，只讀因本次才可能過時的 Knowledge，由新到舊，直接點名的湊滿 3 筆就停；finalize 提交後會先追趕路徑索引，追不上時 finalize 照常成功，不列提示並標為截斷；只有手動改過資料庫、大於讀入上限的 `appliesTo` 不讀，這種情況由讀取的 `completeness`（`pending`、`skipped`）說明。本次 Session 自己記錄的、或已在本次 `appliedKnowledgeIds`／`contradictedKnowledgeIds` 回報過的 Knowledge 不列入；完成時間早於 Knowledge 確認時間的補登 Session 也不會觸發。這只是提示，不改任何 Knowledge；Agent 依契約檢查：仍成立就用 `work_update_knowledge` 帶 `confirm: true`，被本次變更推翻就告知使用者並在確認後更新，不確定就保留。它與相關未結項、知識頁提示都在交易提交後才計算，查詢失敗只會省略該欄位。`commitSha` 是可選 metadata；工作完成不要求 Git commit。
 
@@ -373,7 +373,7 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 使用者的決定另帶 `followUp`，說它做了沒。狀態不儲存，每次讀取時由它存檔當時留下的未結項現在的樣子算出來，取最大的一個（做完＜不需要動手＜分不出來＜還沒做完）：
 
 - `open`：至少一筆還沒做，`left` 列出是哪一筆（`itemId` 與前 300 字）。
-- `unknown`：分不出來，`left` 的 `reason` 寫明原因：`unsaid`（存檔時沒交代，或之後多了一筆下一步卻沒重新交代）、`missing`（找不到那筆未結項）、`voided`（把它結掉的工作已作廢或刪除）、`dropped`（它只是離開了清單）、`replaced`（被後來的工作取代）。不要當成做完。
+- `unknown`：分不出來，`left` 的 `reason` 寫明原因：`unsaid`（存檔時沒交代，或之後清單多出待辦卻沒重新交代）、`missing`（找不到那筆未結項）、`voided`（把它結掉的工作已作廢或刪除）、`dropped`（它只是離開了清單）、`replaced`（被後來的工作取代）。不要當成做完。
 - `done`：留下的都做完了。`selfReported: true` 表示只有 Agent 說做完：存檔時說沒剩下，沒有後來的工作佐證。
 - `not_needed`：留下的都已結束，其中有不需要做的。
 - `rule`：以後的工作也要照做的規則，而且沒有別的沒做。
