@@ -1,5 +1,5 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 778beead24061f25cc444104194c12d6082523e6，基準 036b0724c。已併入匯入選擇與 core、備份分組、三條文件分支。之後的四件修正、#724 匯入英文與結案缺口的測試進來，只重跑受影響的節。登記檔都還沒寫。
+版本 e0facd8b17861ee453492475d370c1e79b9a45d1，基準 036b0724c。已併入匯入選擇與 core、備份分組、三條文件分支。之後的四件修正、#724 匯入英文與結案缺口的測試進來，只重跑受影響的節。登記檔都還沒寫。
 
 分類：**變好**＝數字下降；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
@@ -15,7 +15,7 @@
 | 匯入時間上限 | 量到 1,524 毫秒，上限 1,500 | 暫不改，core 併入後改用同輪比例 |
 
 ## 1. packages/storage/bench/work-baseline.json
-量測：3797fef74，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
+量測：e0facd8b1，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
 
 ### 1a 這次改變的案例
 | 案例 | 舊→新 | 原因｜分類 |
@@ -70,7 +70,7 @@
 | getReportPage year | 無→執行 22、列 768、位元組 443761、步 1116702 | 新案例：報告頁（第 8 組） — 必要 |
 | getReportList year (each list's first page) | 無→執行 352、列 2957、位元組 1725789、步 743939 | 新案例：各清單第一頁合計 — 必要 |
 | getReportList year (evidence of a rare text) | 無→執行 501、列 7910、位元組 2893912、步 499949 | 新案例：找罕見字要讀完整段期間 — 必要 |
-| (fixture) 樣本指紋 | 2b4700af…→4beb1344… | 四個 migration（93–96）加上樣本頁面的請求已結清 — 必要 |
+| (fixture) 樣本指紋 | 2b4700af…→523a24ab… | 四個 migration（93–96）、樣本頁面的請求已結清，且作者編號改為固定（之後重跑都會是同一個值） — 必要 |
 
 ### 1b 基準就已過期（036b0724c 量到的數字相同，不是這次造成）
 | 案例 | 舊→新 |
@@ -97,7 +97,7 @@
 另有 32 個案例只有「結果摘要」要換新，數字都沒變：getAttention (suppressed preferences)、exportReportPresentation (snapshot and Markdown)、getReportPresentation (version and source gate)、getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)、listSessionsPage (default)、listSessionDigests (page 100 + pending items)、listSessionsForAgent (all projects, Agent budget)、getDashboardSummary、requestKnowledgeCandidates selection、listKnowledgePagesByCursor (all projects)、getOutstandingCleanupContext (first page)、getGraph、getGraph (default first page)、getGraph (with derived)、getGraph (10-Knowledge project beside 30,000 Knowledge, first page)、getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)、getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)、getTimeline (month)、getHotspots (files)、getSessionDetail (next steps)、listSessionsPage (verification)、getThread (30 Sessions)、listThreadOwed (30 Sessions)、listThreadSegment (30 Sessions)、listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)、listAgentReviewPending (200 possibly stale Knowledge: one trust batch)、listAgentReviewedKnowledge (200 standing verdicts)、searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)、unreportedKnowledge (5,000 reads x 50 Knowledge, one client)、searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)、searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20)、searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)。
 
 ## 2. packages/storage/bench/scale-derived-storage.json
-量測：3797fef74。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。
+量測：e0facd8b1。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。
 
 | 級 | 名稱 | 舊→新 | 差 |
 |---|---|---|---|
