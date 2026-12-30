@@ -155,7 +155,7 @@ const zhTW: RestoreMessages = {
   busyRetry: "還原",
   busyOperation: "App 正在處理另一項操作，請等它完成後再{retry}。",
   busyOperationNamed: "App 正在{what}，請等它完成後再{retry}。沒有變更任何資料。",
-  busyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再{retry}。沒有變更任何資料。",
+  busyActivity: "Dashboard 正在匯入、備份、匯出或刪除資料，請等它完成後再{retry}。沒有變更任何資料。",
   busyPageAction: "這個視窗正在進行另一項操作，請等它完成後再{retry}。沒有變更任何資料。",
   busyUnknown: "暫時無法確認 Dashboard 是否正在處理資料，請稍後再試。沒有變更任何資料。",
   operations: {
@@ -308,7 +308,7 @@ const en: RestoreMessages = {
   busyOperation: "The App is busy with another operation. Wait for it to finish, then {retry}.",
   busyOperationNamed: "The App is busy: {what}. Wait for it to finish, then {retry}. Nothing was changed.",
   busyActivity:
-    "The Dashboard is importing, backing up or exporting data. Wait for it to finish, then {retry}. Nothing was changed.",
+    "The Dashboard is importing, backing up, exporting or deleting data. Wait for it to finish, then {retry}. Nothing was changed.",
   busyPageAction: "This window is running another action. Wait for it to finish, then {retry}. Nothing was changed.",
   busyUnknown:
     "The App could not confirm whether the Dashboard is working on data right now. Try again in a moment. Nothing was changed.",
