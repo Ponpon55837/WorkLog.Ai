@@ -87,13 +87,18 @@ function world() {
   /** The Web save that selects the first block of one list of the work summary, sending `items` as that list. */
   const hide = (session: Any, key: "nextSteps" | "decisions", items: readonly string[] = session.workSummary[key]) => {
     const [block] = privateBlocksOf(listTextOf(items));
-    const saved = store.saveSessionEdits({
-      sessionId: session.id,
-      idempotencyKey: "hide",
-      baseVersion: session.writeRevision,
-      workSummary: { [key]: key === "decisions" ? items.map((text) => ({ text, origin: "agent_autonomous" })) : items },
-      privateBlocks: [{ field: `workSummary.${key}`, ...block }],
-    } as never) as Any;
+    const saved = store.saveSessionEdits(
+      {
+        sessionId: session.id,
+        idempotencyKey: "hide",
+        baseVersion: session.writeRevision,
+        workSummary: {
+          [key]: key === "decisions" ? items.map((text) => ({ text, origin: "agent_autonomous" })) : items,
+        },
+        privateBlocks: [{ field: `workSummary.${key}`, ...block }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
   };
   return { root, dbPath, store, complete, history, hide };
@@ -165,16 +170,19 @@ describe("a block across items hides its parts in the rows of its own section, o
     const w = world();
     const s = w.complete({ nextSteps: items });
     const read = w.history("outstanding_items", s.id, [row]);
-    const done = w.store.updateSessionWorkSummary({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      mode: "patch",
-      workSummary: { nextSteps: items },
-      privateSelection: {
-        baseVersion: s.writeRevision,
-        blocks: privateBlocksOf(listTextOf(items)).map((block) => ({ field: "workSummary.nextSteps", ...block })),
-      },
-    } as never) as Any;
+    const done = w.store.updateSessionWorkSummary(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        mode: "patch",
+        workSummary: { nextSteps: items },
+        privateSelection: {
+          baseVersion: s.writeRevision,
+          blocks: privateBlocksOf(listTextOf(items)).map((block) => ({ field: "workSummary.nextSteps", ...block })),
+        },
+      } as never,
+      "web",
+    ) as Any;
     expect(done.outcome).toBe("work_summary_updated");
     expect(read()).toEqual([expected]);
     w.store.close();
@@ -246,13 +254,16 @@ describe("a block across items hides its parts in the rows of its own section, o
       const s = w.complete({ nextSteps: items });
       const read = w.history("outstanding_items", s.id, ["B", "B\nC", "<private>A"]);
       const [block] = privateBlocksOf(listTextOf(items));
-      const done = w.store.updateSessionWorkSummary({
-        sessionId: s.id,
-        idempotencyKey: "hide",
-        mode: "patch",
-        workSummary: { nextSteps: items },
-        privateSelection: { baseVersion: s.writeRevision, blocks: [{ field: "workSummary.nextSteps", ...block }] },
-      } as never) as Any;
+      const done = w.store.updateSessionWorkSummary(
+        {
+          sessionId: s.id,
+          idempotencyKey: "hide",
+          mode: "patch",
+          workSummary: { nextSteps: items },
+          privateSelection: { baseVersion: s.writeRevision, blocks: [{ field: "workSummary.nextSteps", ...block }] },
+        } as never,
+        "web",
+      ) as Any;
       expect(done.outcome).toBe("work_summary_updated");
       expect(read()).toEqual(expected);
       w.store.close();
@@ -444,16 +455,19 @@ describe("every cell that can hold a copy, when the content rules took a tag of 
     const row = `<private>Authorization: Bearer [REDACTED:environment_secret] tango words</private>`;
     const read = w.history("outstanding_cleanup_request_items", s.id, [row]);
     const blocks = privateBlocksOf(listTextOf(items));
-    const done = w.store.updateSessionWorkSummary({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      mode: "patch",
-      workSummary: { nextSteps: items },
-      privateSelection: {
-        baseVersion: s.writeRevision,
-        blocks: blocks.map((block) => ({ field: "workSummary.nextSteps", ...block })),
-      },
-    } as never) as Any;
+    const done = w.store.updateSessionWorkSummary(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        mode: "patch",
+        workSummary: { nextSteps: items },
+        privateSelection: {
+          baseVersion: s.writeRevision,
+          blocks: blocks.map((block) => ({ field: "workSummary.nextSteps", ...block })),
+        },
+      } as never,
+      "web",
+    ) as Any;
     expect(done.outcome).toBe("work_summary_updated");
     expect(read()).toEqual([MARK]);
     w.store.close();

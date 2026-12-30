@@ -75,14 +75,17 @@ describe("private blocks", () => {
       summary: `Passed ${PRIVATE}`,
     });
     expect(evidence).toMatchObject({ redactions: { total: 1, byKind: { private_block: 1 } } });
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "private-knowledge",
-      kind: "procedure",
-      title: "Parser procedure",
-      body: `Run the parser. ${PRIVATE}`,
-      sessionId: finalized.session.id,
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "private-knowledge",
+        kind: "procedure",
+        title: "Parser procedure",
+        body: `Run the parser. ${PRIVATE}`,
+        sessionId: finalized.session.id,
+      },
+      "agent",
+    );
     expect(JSON.stringify(knowledge)).not.toContain(SECRET);
     const page = store.requestKnowledgePageUpdate({
       projectRoot: root,

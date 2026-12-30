@@ -286,14 +286,17 @@ export const CHOSEN_OPS: Record<string, Op> = {
       `SELECT text, origin FROM session_decisions WHERE retired_at IS NULL AND session_id = '${session?.id}' ORDER BY position`,
     );
     if (!session || listed.length === 0) return;
-    pc.store.updateSessionWorkSummary({
-      sessionId: session.id!,
-      idempotencyKey: `o${pc.name}${k}`,
-      mode: "patch",
-      workSummary: {
-        decisions: listed.map(({ text, origin }) => ({ text: text!, origin: r(2) ? ORIGINS[r(2)]! : origin })),
-      },
-    } as never);
+    pc.store.updateSessionWorkSummary(
+      {
+        sessionId: session.id!,
+        idempotencyKey: `o${pc.name}${k}`,
+        mode: "patch",
+        workSummary: {
+          decisions: listed.map(({ text, origin }) => ({ text: text!, origin: r(2) ? ORIGINS[r(2)]! : origin })),
+        },
+      } as never,
+      "web",
+    );
   },
   redraw: (pc, r) => {
     const [session] = rowsOf(pc, OPEN);

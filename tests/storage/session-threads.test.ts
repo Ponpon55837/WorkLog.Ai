@@ -71,14 +71,17 @@ function world(specs: readonly Spec[], links: readonly Link[]): World {
     origin: "agent_autonomous",
     review_status: "pending",
   });
-  const knowledge = f.store.recordKnowledge({
-    projectRoot: owners.a.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template rule",
-    body: "Template rule body.",
-    appliesTo: ["src/template.ts"],
-  });
+  const knowledge = f.store.recordKnowledge(
+    {
+      projectRoot: owners.a.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template rule",
+      body: "Template rule body.",
+      appliesTo: ["src/template.ts"],
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Could not seed Knowledge.");
   const addKnowledge = copyRows(
     f.db,

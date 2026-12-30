@@ -148,14 +148,17 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
     const m = machine();
     const sessionId = finalize(m, "promote", ["Promote me."]);
     const decision = rowByText(m, sessionId, "Promote me.");
-    const knowledge = m.store.recordKnowledge({
-      projectRoot: m.root,
-      idempotencyKey: "promote-knowledge",
-      kind: "decision",
-      title: "Promoted decision",
-      body: "Why the decision holds.",
-      sessionId,
-    });
+    const knowledge = m.store.recordKnowledge(
+      {
+        projectRoot: m.root,
+        idempotencyKey: "promote-knowledge",
+        kind: "decision",
+        title: "Promoted decision",
+        body: "Why the decision holds.",
+        sessionId,
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     m.store.reviewSessionDecision({
       decisionId: decision.id,

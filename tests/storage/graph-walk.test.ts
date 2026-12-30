@@ -16,7 +16,7 @@ function walk(maxEdges: number | undefined, pageSize: number) {
   const ids = Array.from({ length: 6 }, (_, index) =>
     f.finalize(owner, `w-${index}`, { completedAt: at(1, index), files }),
   );
-  f.store.linkSessions({ sessionId: ids[2]!, relatedSessionId: ids[1]!, relation: "related", linked: true });
+  f.store.linkSessions({ sessionId: ids[2]!, relatedSessionId: ids[1]!, relation: "related", linked: true }, "agent");
   const edges = new Map<string, number>();
   let cursor: string | undefined;
   let pages = 0;
@@ -50,13 +50,16 @@ function rich(sessions: number) {
   const ids = Array.from({ length: sessions }, (_, index) =>
     f.finalize(owner, `r-${index}`, { completedAt: at(10, index), files: [`src/r-${index % 3}.ts`, "src/shared.ts"] }),
   );
-  const knowledge = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: "rich-template",
-    kind: "gotcha",
-    title: "Template",
-    body: "Template body.",
-  });
+  const knowledge = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: "rich-template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   const evidence = f.store.attachEvidence({ sessionId: ids[0]!, kind: "url", reference: "https://example.test/rich" });
   if (evidence.outcome !== "evidence_attached") throw new Error("Expected Evidence.");
@@ -178,13 +181,16 @@ describe("a graph walk", () => {
       })),
     );
     const knowledge = owners.map((owner, index) => {
-      const result = f.store.recordKnowledge({
-        projectRoot: owner.root,
-        idempotencyKey: `orphan-${index}`,
-        kind: "gotcha",
-        title: `Orphan ${index}`,
-        body: "Without a Session.",
-      });
+      const result = f.store.recordKnowledge(
+        {
+          projectRoot: owner.root,
+          idempotencyKey: `orphan-${index}`,
+          kind: "gotcha",
+          title: `Orphan ${index}`,
+          body: "Without a Session.",
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return { owner, id: result.knowledge.id };
     });
@@ -367,14 +373,17 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
       f.finalize(owner, `voided-${index}`, { completedAt: at(2, index), files: [] }),
     );
     const record = (key: string, sessionId?: string) => {
-      const result = f.store.recordKnowledge({
-        projectRoot: owner.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: key,
-        body: "Tail.",
-        ...(sessionId ? { sessionId } : {}),
-      });
+      const result = f.store.recordKnowledge(
+        {
+          projectRoot: owner.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: key,
+          body: "Tail.",
+          ...(sessionId ? { sessionId } : {}),
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return result.knowledge.id;
     };
@@ -406,14 +415,17 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
       "sessions",
       f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(template) as Record<string, unknown>,
     );
-    const knowledge = f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: "under-voided",
-      kind: "gotcha",
-      title: "Under the oldest voided Session",
-      body: "Tail.",
-      sessionId: template,
-    });
+    const knowledge = f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: "under-voided",
+        kind: "gotcha",
+        title: "Under the oldest voided Session",
+        body: "Tail.",
+        sessionId: template,
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     f.store.setSessionVoid({ sessionId: template, voided: true, reason: "synthetic" });
     let added = 0;
@@ -457,14 +469,17 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
       // Four under the newest voided Session: a page of three nodes ends inside it, so a page resumes there.
       const cited = index === 2 ? [id, id, id, id, undefined] : [id, undefined];
       for (const [item, sessionId] of cited.entries()) {
-        const result = f.store.recordKnowledge({
-          projectRoot: owner.root,
-          idempotencyKey: `k-${index}-${item}-${sessionId ?? "none"}`,
-          kind: "gotcha",
-          title: `K ${index}`,
-          body: "Tail.",
-          ...(sessionId ? { sessionId } : {}),
-        });
+        const result = f.store.recordKnowledge(
+          {
+            projectRoot: owner.root,
+            idempotencyKey: `k-${index}-${item}-${sessionId ?? "none"}`,
+            kind: "gotcha",
+            title: `K ${index}`,
+            body: "Tail.",
+            ...(sessionId ? { sessionId } : {}),
+          },
+          "agent",
+        );
         if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       }
       if (index > 0) f.store.setSessionVoid({ sessionId: id, voided: true, reason: "synthetic" });
@@ -492,14 +507,17 @@ describe("the plans of a graph page", () => {
     const world = rich(8);
     const { f, owner, ids } = world;
     const record = (key: string, sessionId?: string) => {
-      const result = f.store.recordKnowledge({
-        projectRoot: owner.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: key,
-        body: "Tail.",
-        ...(sessionId ? { sessionId } : {}),
-      });
+      const result = f.store.recordKnowledge(
+        {
+          projectRoot: owner.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: key,
+          body: "Tail.",
+          ...(sessionId ? { sessionId } : {}),
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return result.knowledge.id;
     };
@@ -616,14 +634,17 @@ describe("Knowledge under its Session", () => {
     const alpha = f.project("alpha");
     const beta = f.project("beta");
     const alphaSession = f.finalize(alpha, "a-0", { completedAt: at(1), files: [] });
-    const result = f.store.recordKnowledge({
-      projectRoot: beta.root,
-      idempotencyKey: "cross",
-      kind: "gotcha",
-      title: "Cross",
-      body: "Cites another project's Session.",
-      sessionId: alphaSession,
-    });
+    const result = f.store.recordKnowledge(
+      {
+        projectRoot: beta.root,
+        idempotencyKey: "cross",
+        kind: "gotcha",
+        title: "Cross",
+        body: "Cites another project's Session.",
+        sessionId: alphaSession,
+      },
+      "agent",
+    );
     expect(result).toEqual({ outcome: "not_found", sessionId: alphaSession });
     expect(f.db.prepare("SELECT COUNT(*) AS count FROM knowledge WHERE session_id = ?").get(alphaSession)).toEqual({
       count: 0,
@@ -638,14 +659,17 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     const alpha = f.project("alpha");
     const beta = f.project("beta");
     const record = (owner: { root: string }, key: string, sessionId?: string) => {
-      const result = f.store.recordKnowledge({
-        projectRoot: owner.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: key,
-        body: "Legacy.",
-        ...(sessionId ? { sessionId } : {}),
-      });
+      const result = f.store.recordKnowledge(
+        {
+          projectRoot: owner.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: key,
+          body: "Legacy.",
+          ...(sessionId ? { sessionId } : {}),
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return result.knowledge.id;
     };

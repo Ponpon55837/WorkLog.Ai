@@ -219,6 +219,8 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
     deletedAlone: { sessions: 1, work_events: 3 },
     notCarried: { report_summaries: 2 },
     conventionsWithdrawn: 1,
+    conventionsBrought: 1,
+    conventionsKeptLocal: 1,
     knowledgeForks: 1,
     knowledgeSessionCleared: 1,
     autoRemaps: [{ from: "/a", to: "/b", snapshots: 1 }],

@@ -115,7 +115,7 @@ const WORK_CHANGES = {
     m.store.updateSessionTitle({ sessionId, title: "Renamed later" });
   },
   verification: (m: Machine, sessionId: string) => {
-    m.store.updateSessionVerification(sessionId, { status: "failed" });
+    m.store.updateSessionVerification(sessionId, { status: "failed" }, "agent");
   },
 };
 const workOf = (m: Machine, sessionId: string) => {

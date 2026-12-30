@@ -230,10 +230,13 @@ export const JOINED_OPS: Readonly<Record<string, Op>> = {
     const nextSteps = ["Measure the valve.", "Oil it."].filter(() => r(2) === 0);
     const input = { sessionId: listedBy(pc).id, idempotencyKey: `j${pc.name}${k}`, mode: "patch" };
     listing(pc.name, () =>
-      pc.store.updateSessionWorkSummary({
-        ...input,
-        workSummary: r(3) ? { decisions } : { decisions, nextSteps },
-      } as never),
+      pc.store.updateSessionWorkSummary(
+        {
+          ...input,
+          workSummary: r(3) ? { decisions } : { decisions, nextSteps },
+        } as never,
+        "web",
+      ),
     );
   },
   /** The list as it is, made by others. */
@@ -245,7 +248,7 @@ export const JOINED_OPS: Readonly<Record<string, Op>> = {
     if (listed.length === 0) return;
     const decisions = listed.map(({ text }) => ({ text, origin: MAKERS[r(2)]! }));
     const input = { sessionId: id, idempotencyKey: `m${pc.name}${k}`, mode: "patch", workSummary: { decisions } };
-    listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never));
+    listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never, "web"));
   },
   again: (pc, r) => void pc.store.updateSessionTitle({ sessionId: listedBy(pc).id, title: `Title ${r(2)}` }),
 };

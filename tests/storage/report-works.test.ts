@@ -28,7 +28,7 @@ describe("the state of one work", () => {
     const a = add("A", 8, "passed"),
       request = ask(),
       b = add("B", 15, "failed");
-    store.linkSessions({ sessionId: b, relatedSessionId: a, relation: "related", linked: true });
+    store.linkSessions({ sessionId: b, relatedSessionId: a, relation: "related", linked: true }, "agent");
     expect(read(request, [[a]]).works[0]).toMatchObject({ state: "done", later: [] });
   });
 
@@ -91,7 +91,7 @@ describe("the state of one work", () => {
       b = add("B", 14, "failed", { continues: a }),
       request = ask();
     expect(read(request, [[a]]).works[0]!.later).toEqual([]);
-    store.updateSessionVerification(b, { status: "passed" });
+    store.updateSessionVerification(b, { status: "passed" }, "agent");
     const c = add("C", 15, "passed", { continues: b });
     expect(read(request, [[a]]).works[0]!.later).toMatchObject([
       { sessionId: c, when: "new" },
@@ -105,7 +105,7 @@ describe("the state of one work", () => {
       request = ask();
     add("B", 15, "passed", { continues: a });
     expect(read(request, [[a]]).works[0]!.since).toEqual({ title: "B", when: "new", then: "failed" });
-    store.updateSessionVerification(a, { status: "passed" });
+    store.updateSessionVerification(a, { status: "passed" }, "agent");
     expect(read(request, [[a]]).works[0]!.since).toEqual({ title: "B", when: "new" });
   });
 
@@ -277,7 +277,7 @@ describe("a work read as a whole", () => {
       c = add("C", 8, "partial"),
       d = add("D", 9, "partial", { continues: c }),
       request = ask();
-    store.updateSessionVerification(a, { status: "passed" });
+    store.updateSessionVerification(a, { status: "passed" }, "agent");
     const { works } = read(request, [
       [a, b],
       [c, d],
@@ -299,7 +299,7 @@ describe("a work read as a whole", () => {
     const a = add("A", 8, "passed"),
       b = add("B", 9, "passed", { continues: a }),
       request = ask();
-    store.updateSessionVerification(a, { status: "not_run" });
+    store.updateSessionVerification(a, { status: "not_run" }, "agent");
     expect(read(request, [[a, b]]).works[0]!.later).toMatchObject([{ sessionId: a, when: "changed" }]);
   });
 
@@ -371,7 +371,7 @@ describe("the edges of a read", () => {
     const a = add("A", 8, "passed"),
       b = add("B", 14, "passed", { continues: a }),
       request = ask();
-    store.updateSessionVerification(b, { status: "not_run" });
+    store.updateSessionVerification(b, { status: "not_run" }, "agent");
     const seq = db.prepare("SELECT walk_seq, content_seq FROM sessions WHERE id = ?").get(b) as {
       walk_seq: number;
       content_seq: number;
@@ -604,7 +604,7 @@ describe("saving a report written by work", () => {
     const paused = add("Paused", 9, "passed", { project: 1 });
     const request = ask();
     store.setSessionVoid({ sessionId: gone, voided: true, reason: "Fictional" });
-    store.updateSessionVerification(running, { status: "in_progress" });
+    store.updateSessionVerification(running, { status: "in_progress" }, "agent");
     store.updateProject(projects[1]!.id, { status: "paused" });
     const later = add("Later", 15, "passed");
     const bad = {

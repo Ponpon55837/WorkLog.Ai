@@ -63,14 +63,17 @@ function world() {
   };
   const knowledge = (key: string, appliesTo: string[]) => {
     vi.setSystemTime(Date.now() + 60_000);
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Orchard rule ${key}`,
-      body: "Prune before the frost.",
-      appliesTo,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Orchard rule ${key}`,
+        body: "Prune before the frost.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge.id;
   };
@@ -153,8 +156,11 @@ it("says nothing of a link the request does not name or that was removed since",
   const other = finalize("other", ["Another fictional chore"]).session;
   const request = { parentSessionId: parent.id };
   const child = finalize("child", [], request).session;
-  store.linkSessions({ sessionId: child.id, relatedSessionId: other.id, relation: "related", linked: true });
+  store.linkSessions({ sessionId: child.id, relatedSessionId: other.id, relation: "related", linked: true }, "agent");
   expect(finalize("child", [], request).continuedOutstandingItems?.total).toBe(1);
-  store.linkSessions({ sessionId: child.id, relatedSessionId: parent.id, relation: "continues", linked: false });
+  store.linkSessions(
+    { sessionId: child.id, relatedSessionId: parent.id, relation: "continues", linked: false },
+    "agent",
+  );
   expect(finalize("child", [], request).continuedOutstandingItems).toBeUndefined();
 });

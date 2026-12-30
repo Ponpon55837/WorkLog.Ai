@@ -128,14 +128,17 @@ describe("an MCP process and another process's long write", () => {
     const { root } = shared.project(store, "apiary");
     buildProjections(store);
     const itemIds = ["gates", "sheds"].map((key) => {
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: key,
-        body: `Synthetic ${key}.`,
-        appliesTo: [`src/${key}/**`],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: key,
+          body: `Synthetic ${key}.`,
+          appliesTo: [`src/${key}/**`],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
       return recorded.knowledge.id;
     });

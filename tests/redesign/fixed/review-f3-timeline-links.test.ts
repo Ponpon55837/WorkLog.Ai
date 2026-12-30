@@ -9,13 +9,16 @@ function timelineWithLinks(linked: number) {
   const hub = f.finalize(project, "hub", { completedAt: "2026-03-20T00:00:00.000Z", files: [] });
   const sessionTemplate = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(hub) as Record<string, unknown>;
   const addSession = copyRows(f.db, "sessions", sessionTemplate);
-  const recorded = f.store.recordKnowledge({
-    projectRoot: project.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template",
-    body: "Template body.",
-  }) as unknown as { knowledge: { id: string } };
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: project.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+    },
+    "agent",
+  ) as unknown as { knowledge: { id: string } };
   const knowledgeTemplate = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
     string,
     unknown

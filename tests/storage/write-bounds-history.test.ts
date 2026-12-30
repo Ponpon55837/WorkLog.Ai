@@ -127,17 +127,20 @@ function write(
         throw new Error("A void or a restore was refused.", { cause: error });
       }
     } else if (kind === "work")
-      f.store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: `w${step}`,
-        workSummary: {
-          outcomes: [`o${textOf(unit, r.int(1, 3_900))}o`],
-          scope: [],
-          decisions: [],
-          verification: [],
-          nextSteps: [],
-        },
-      } as never);
+      f.store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: `w${step}`,
+          workSummary: {
+            outcomes: [`o${textOf(unit, r.int(1, 3_900))}o`],
+            scope: [],
+            decisions: [],
+            verification: [],
+            nextSteps: [],
+          },
+        } as never,
+        "web",
+      );
     else if (kind === "finalize") {
       const depth = r.pick([1, 50, 99, 100, 101, 105, 5_000]);
       const size = r.pick([10, 1_000, 1_000, 700_000]);

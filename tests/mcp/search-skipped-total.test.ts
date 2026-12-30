@@ -54,7 +54,7 @@ async function listOf(operation: "work_list_sessions" | "work_search_knowledge",
         verification: { status: "passed" },
         completedAt: new Date(Date.UTC(2026, 2, 1) - index * 60_000).toISOString(),
       });
-    else store.recordKnowledge({ ...common, kind: "gotcha", body: text });
+    else store.recordKnowledge({ ...common, kind: "gotcha", body: text }, "agent");
   }
   buildProjections(store);
   scans.length = 0;
@@ -149,7 +149,7 @@ it("finds the active Knowledge the list left out by the read its warning names",
   const texts = [0, 1].map((n) => `${FILLER} ${INDEXED_WORD} ${n}`);
   const { client, root, store, read } = await listOf("work_search_knowledge", 2, texts);
   const [archived] = (await read({ q: "" })).items;
-  store.updateKnowledge({ projectRoot: root, knowledgeId: archived!.id, status: "archived" });
+  store.updateKnowledge({ projectRoot: root, knowledgeId: archived!.id, status: "archived" }, "agent");
   const listed = await read({ q: INDEXED_WORD });
   expect(listed).toMatchObject({
     items: [],
@@ -179,13 +179,16 @@ describe.each(["full", "compact"] as const)("the %s Knowledge list's page and it
     cleanups.push(() => rmSync(root, { recursive: true, force: true }), ...stores.map((store) => () => store.close()));
     writer.updateProject(writer.addProject("Synthetic Orchard", root).id, { status: "tracked" });
     const record = (index: number) =>
-      writer.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `record-${index}`,
-        kind: "gotcha",
-        title: `Synthetic ${index}`,
-        body: "Fictional work.",
-      });
+      writer.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `record-${index}`,
+          kind: "gotcha",
+          title: `Synthetic ${index}`,
+          body: "Fictional work.",
+        },
+        "agent",
+      );
     for (let index = 0; index < 3; index += 1) record(index);
     let written = false;
     const weigh = () => {

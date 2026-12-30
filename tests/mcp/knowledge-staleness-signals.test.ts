@@ -102,14 +102,17 @@ describe("MCP Knowledge staleness signals", () => {
     const { client, store, root } = await connect();
     vi.setSystemTime(Date.now() + 60_000);
     const make = (key: string, appliesTo: string[]) => {
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: `Synthetic ${key} rule`,
-        body: "Fictional note.",
-        appliesTo,
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: `Synthetic ${key} rule`,
+          body: "Fictional note.",
+          appliesTo,
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     };
     make("focused", ["src/field/**"]);
@@ -148,23 +151,29 @@ describe("MCP Knowledge staleness signals", () => {
   it("returns the rejected restore outcome with the successor id", async () => {
     const { client, store, root } = await connect();
     vi.setSystemTime(Date.now() + 60_000);
-    const older = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "older",
-      kind: "pattern",
-      title: "Synthetic older rule",
-      body: "Fictional note.",
-    });
+    const older = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "older",
+        kind: "pattern",
+        title: "Synthetic older rule",
+        body: "Fictional note.",
+      },
+      "agent",
+    );
     if (older.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     vi.setSystemTime(Date.now() + 60_000);
-    const newer = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "newer",
-      kind: "pattern",
-      title: "Synthetic newer rule",
-      body: "Fictional note.",
-      supersedesId: older.knowledge.id,
-    });
+    const newer = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "newer",
+        kind: "pattern",
+        title: "Synthetic newer rule",
+        body: "Fictional note.",
+        supersedesId: older.knowledge.id,
+      },
+      "agent",
+    );
     if (newer.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
 
     const restored = await callJson(client, "work_write_overwrite", "work_update_knowledge", {

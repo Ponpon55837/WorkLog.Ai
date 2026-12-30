@@ -129,14 +129,17 @@ for (const work of text.works) {
 
 globalThis.docsClock.set(on(1, 21));
 for (const [index, { project, key, kind, title, body }] of text.knowledge.entries()) {
-  store.recordKnowledge({
-    projectRoot: roots[project].root,
-    idempotencyKey: `docs-shots-k-${index}`,
-    kind,
-    title,
-    body,
-    sessionId: sessions.get(key),
-  });
+  store.recordKnowledge(
+    {
+      projectRoot: roots[project].root,
+      idempotencyKey: `docs-shots-k-${index}`,
+      kind,
+      title,
+      body,
+      sessionId: sessions.get(key),
+    },
+    "agent",
+  );
 }
 
 // Every page is named here: the built-in names of the default pages are Chinese in both languages.

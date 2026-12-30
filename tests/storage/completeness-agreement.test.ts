@@ -97,14 +97,17 @@ const CASES: readonly AgreementCase[] = [
     removed: ["appliesToScanTruncated"],
     read: (n) => {
       const { store, root } = trackedStore();
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: "path-rule",
-        kind: "gotcha",
-        title: "Synthetic path rule",
-        body: "Fictional body.",
-        references: [`src/loom/${"p".repeat(n)}.ts`],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: "path-rule",
+          kind: "gotcha",
+          title: "Synthetic path rule",
+          body: "Fictional body.",
+          references: [`src/loom/${"p".repeat(n)}.ts`],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       // The per-path cap set to the length of the stored path at `limit`; a directory query compares every path under it.
       setListSearchScanProbe({ scans: [], maxRowBytes: "src/loom/p.ts".length });

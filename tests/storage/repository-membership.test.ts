@@ -387,13 +387,16 @@ const WRITES: Array<[string, (made: World) => () => unknown, table: string]> = [
   [
     "a Knowledge record",
     (w) => () =>
-      w.store.recordKnowledge({
-        projectRoot: w.worktree,
-        idempotencyKey: "limit",
-        kind: "gotcha",
-        title: "Orchard ladder limit",
-        body: "The orchard ladder holds one picker.",
-      }),
+      w.store.recordKnowledge(
+        {
+          projectRoot: w.worktree,
+          idempotencyKey: "limit",
+          kind: "gotcha",
+          title: "Orchard ladder limit",
+          body: "The orchard ladder holds one picker.",
+        },
+        "agent",
+      ),
     "knowledge",
   ],
 ];

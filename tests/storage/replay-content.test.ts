@@ -63,7 +63,7 @@ describe("work_record_knowledge sent again under its key", () => {
   it("refuses other content in any field and writes nothing", () => {
     const env = world();
     const first = knowledge(env);
-    env.store.recordKnowledge(first);
+    env.store.recordKnowledge(first, "agent");
     const before = env.stored();
     for (const change of [
       { title: "Region" },
@@ -74,7 +74,9 @@ describe("work_record_knowledge sent again under its key", () => {
       { appliesTo: ["src/**"] },
       { sessionId: undefined },
     ]) {
-      expect(outcomeOf(env.store.recordKnowledge({ ...first, ...change })), JSON.stringify(change)).toEqual(CONFLICT);
+      expect(outcomeOf(env.store.recordKnowledge({ ...first, ...change }, "agent")), JSON.stringify(change)).toEqual(
+        CONFLICT,
+      );
     }
     expect(env.stored()).toBe(before);
   });
@@ -82,7 +84,7 @@ describe("work_record_knowledge sent again under its key", () => {
   it("replays what differs only in spacing, separators or a masked value", () => {
     const env = world();
     const first = knowledge(env);
-    env.store.recordKnowledge(first);
+    env.store.recordKnowledge(first, "agent");
     const again = {
       ...first,
       title: "  Port ",
@@ -90,44 +92,51 @@ describe("work_record_knowledge sent again under its key", () => {
       tags: ["net", " net "],
       appliesTo: ["src\\net\\**"],
     };
-    expect(outcomeOf(env.store.recordKnowledge(again))).toEqual(REPLAY);
+    expect(outcomeOf(env.store.recordKnowledge(again, "agent"))).toEqual(REPLAY);
   });
 
   it("replays the original request after the Knowledge was edited", () => {
     const env = world();
     const first = knowledge(env);
-    const recorded = env.store.recordKnowledge(first);
+    const recorded = env.store.recordKnowledge(first, "agent");
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
-    env.store.updateKnowledge({ projectRoot: env.root, knowledgeId: recorded.knowledge.id, title: "Port (edited)" });
-    expect(outcomeOf(env.store.recordKnowledge(first))).toEqual(REPLAY);
+    env.store.updateKnowledge(
+      { projectRoot: env.root, knowledgeId: recorded.knowledge.id, title: "Port (edited)" },
+      "agent",
+    );
+    expect(outcomeOf(env.store.recordKnowledge(first, "agent"))).toEqual(REPLAY);
   });
 
   it("counts a supersedesId that names Knowledge as content, and one that names nothing as none", () => {
     const env = world();
-    const old = env.store.recordKnowledge({ ...knowledge(env), idempotencyKey: "old", title: "Old" });
+    const old = env.store.recordKnowledge({ ...knowledge(env), idempotencyKey: "old", title: "Old" }, "agent");
     if (old.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     const first = knowledge(env);
-    env.store.recordKnowledge(first);
+    env.store.recordKnowledge(first, "agent");
     const before = env.stored();
-    expect(outcomeOf(env.store.recordKnowledge({ ...first, supersedesId: old.knowledge.id }))).toEqual(CONFLICT);
+    expect(outcomeOf(env.store.recordKnowledge({ ...first, supersedesId: old.knowledge.id }, "agent"))).toEqual(
+      CONFLICT,
+    );
     expect(env.stored()).toBe(before);
 
     const unknown = { ...first, idempotencyKey: "unknown", supersedesId: "no-such-knowledge" };
-    env.store.recordKnowledge(unknown);
-    expect(outcomeOf(env.store.recordKnowledge(unknown))).toEqual(REPLAY);
+    env.store.recordKnowledge(unknown, "agent");
+    expect(outcomeOf(env.store.recordKnowledge(unknown, "agent"))).toEqual(REPLAY);
 
     const superseding = { ...first, idempotencyKey: "superseding", supersedesId: old.knowledge.id };
-    env.store.recordKnowledge(superseding);
-    expect(outcomeOf(env.store.recordKnowledge(superseding))).toEqual(REPLAY);
-    expect(outcomeOf(env.store.recordKnowledge({ ...superseding, supersedesId: undefined }))).toEqual(CONFLICT);
+    env.store.recordKnowledge(superseding, "agent");
+    expect(outcomeOf(env.store.recordKnowledge(superseding, "agent"))).toEqual(REPLAY);
+    expect(outcomeOf(env.store.recordKnowledge({ ...superseding, supersedesId: undefined }, "agent"))).toEqual(
+      CONFLICT,
+    );
   });
 
   it("replays a key whose creation record is gone: there is nothing to compare", () => {
     const env = world();
     const first = knowledge(env);
-    env.store.recordKnowledge(first);
+    env.store.recordKnowledge(first, "agent");
     env.db.prepare("DELETE FROM knowledge_audit").run();
-    expect(outcomeOf(env.store.recordKnowledge({ ...first, title: "Region" }))).toEqual(REPLAY);
+    expect(outcomeOf(env.store.recordKnowledge({ ...first, title: "Region" }, "agent"))).toEqual(REPLAY);
   });
 });
 

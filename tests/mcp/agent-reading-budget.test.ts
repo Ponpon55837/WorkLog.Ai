@@ -7,11 +7,14 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
-// Budgets in UTF-16 code units; lower them whenever the contracts or skills shrink. The fixed reading is the measurement
-// rounded up to hundreds, and the test fails when the reading shrinks by 100 or more without the budget following it.
+// Budgets in UTF-16 code units; lower them whenever the contracts or skills shrink. The fixed reading and the
+// tool list are the measurement rounded up to hundreds, and the test fails when one shrinks by 100 or more without its
+// budget following it.
 const CORE_SKILL_CHARACTER_BUDGET = 9_800;
 const FIXED_READING_CHARACTER_BUDGET = 36_200;
-const FIXED_READING_SLACK = 100;
+/** The tool list alone, which every client reads whole: in the total above it could grow by what another part lost. */
+const TOOL_LIST_CHARACTER_BUDGET = 4_400;
+const BUDGET_SLACK = 100;
 const FORMAT_RESOURCE_CHARACTER_BUDGET = 8_500;
 const GUIDE_CHARACTER_BUDGET = 9_000;
 /** A rare flow (core, format and its guide) costs less than the old complete skill and format did (47,343). */
@@ -194,10 +197,13 @@ describe("Agent reading before the first useful call", () => {
         })}`,
       );
       expect(core.length).toBeLessThanOrEqual(CORE_SKILL_CHARACTER_BUDGET);
-      expect(fixed).toBeLessThanOrEqual(FIXED_READING_CHARACTER_BUDGET);
-      expect(FIXED_READING_CHARACTER_BUDGET - fixed, "lower FIXED_READING_CHARACTER_BUDGET").toBeLessThan(
-        FIXED_READING_SLACK,
-      );
+      for (const [name, measured, budget] of [
+        ["FIXED_READING_CHARACTER_BUDGET", fixed, FIXED_READING_CHARACTER_BUDGET],
+        ["TOOL_LIST_CHARACTER_BUDGET", toolsList.length, TOOL_LIST_CHARACTER_BUDGET],
+      ] as const) {
+        expect(measured, name).toBeLessThanOrEqual(budget);
+        expect(budget - measured, `lower ${name}`).toBeLessThan(BUDGET_SLACK);
+      }
       expect(format.length).toBeLessThanOrEqual(FORMAT_RESOURCE_CHARACTER_BUDGET);
       expect(largestGuide).toBeLessThanOrEqual(GUIDE_CHARACTER_BUDGET);
       expect(core.length + format.length + largestGuide).toBeLessThanOrEqual(RARE_FLOW_CHARACTER_BUDGET);

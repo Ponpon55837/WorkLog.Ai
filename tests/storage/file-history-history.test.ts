@@ -72,7 +72,7 @@ function history(seed: number, steps: number, bits: 3 | 48) {
         changedFileChanges: changes(),
       });
     else if (kind === 6) w.store.updateSessionMetadata({ sessionId: id, completedAt: instant() });
-    else if (kind === 7) w.store.updateSessionVerification(id, { status: pick(STATUSES) });
+    else if (kind === 7) w.store.updateSessionVerification(id, { status: pick(STATUSES) }, "agent");
     else if (kind === 8 || kind === 9) w.store.setSessionVoid({ sessionId: id, voided: kind === 8, reason: "x" });
     else if (kind === 10) {
       const voided = session("voided_at IS NOT NULL");

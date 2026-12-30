@@ -111,7 +111,7 @@ const corrections = {
     clock(2);
     a.updateSessionMetadata({ sessionId: id, changedFiles: ["src/a.ts"], changedFilesMode: "replace" });
     clock(3);
-    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: true });
+    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: true }, "agent");
   },
   "a branch, then evidence": (a: WorkIntelligenceStore, id: string) => {
     clock(2);
@@ -236,7 +236,7 @@ describe("the upgrade that clears an unreliable content time", () => {
     page(a, projectRoot, id);
     clock(2);
     // Linked after the page was written: the content time stays before the section, the last touch does not.
-    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: true });
+    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: true }, "agent");
     const before = local(a);
     expect(named(a, projectRoot)).toEqual([]);
 
@@ -250,7 +250,7 @@ describe("the upgrade that clears an unreliable content time", () => {
 
     // A later link moves the last touch, which is only a bound: it does not become a content time.
     clock(6);
-    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: false });
+    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: false }, "agent");
     expect(row(a, id)).toMatchObject({ content_updated_at: null, updated_at: at(6) });
     expect(named(a, projectRoot)).toEqual([]);
   });
@@ -304,7 +304,7 @@ describe("what travels with a Session's version", () => {
   it("dates an item it makes for a file without one by the version of the Session", () => {
     const { a, id, other, open } = computers();
     clock(2);
-    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: true });
+    a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: true }, "agent");
     const bundle = exportOf(a);
     bundle.tables.outstanding_items = [];
     bundle.tables.outstanding_item_events = [];

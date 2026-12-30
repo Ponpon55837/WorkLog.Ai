@@ -89,18 +89,21 @@ export const OPS: Record<string, Op> = {
   summary: (pc, r, k) => {
     const s = pick<{ id: string }>(pc, "SELECT session_id AS id FROM session_decisions LIMIT 1");
     if (s)
-      pc.store.updateSessionWorkSummary({
-        sessionId: s.id,
-        idempotencyKey: `w${pc.name}${k}`,
-        mode: "replace",
-        workSummary: {
-          outcomes: ["O"],
-          scope: ["s"],
-          decisions: some(choices, r).map((text) => ({ text, origin: "agent_autonomous" as const })),
-          verification: ["V"],
-          nextSteps: some(items, r),
+      pc.store.updateSessionWorkSummary(
+        {
+          sessionId: s.id,
+          idempotencyKey: `w${pc.name}${k}`,
+          mode: "replace",
+          workSummary: {
+            outcomes: ["O"],
+            scope: ["s"],
+            decisions: some(choices, r).map((text) => ({ text, origin: "agent_autonomous" as const })),
+            verification: ["V"],
+            nextSteps: some(items, r),
+          },
         },
-      });
+        "web",
+      );
   },
   voidSession: (pc, r) => {
     const s = pick<{ id: string; v: number }>(
@@ -135,7 +138,7 @@ export const OPS: Record<string, Op> = {
   item: (pc, r) => {
     const all = pc.db.prepare("SELECT id FROM outstanding_items ORDER BY id").all() as Array<{ id: string }>;
     const i = all[r(all.length || 1)];
-    if (i) pc.store.updateOutstandingItemStatus(i.id, (["pending", "completed", "not_needed"] as const)[r(3)]!);
+    if (i) pc.store.updateOutstandingItemStatus(i.id, (["pending", "completed", "not_needed"] as const)[r(3)]!, "web");
   },
   review: (pc, r) => {
     const all = pc.db.prepare("SELECT id, session_id FROM session_decisions ORDER BY id").all() as Array<{
@@ -159,25 +162,31 @@ export const OPS: Record<string, Op> = {
     const s = pick<{ id: string }>(pc, "SELECT session_id AS id FROM session_decisions LIMIT 1");
     const old = pick<{ id: string }>(pc, "SELECT id FROM knowledge WHERE status = 'active' ORDER BY id LIMIT 1");
     if (s)
-      pc.store.recordKnowledge({
-        projectRoot: pc.root,
-        idempotencyKey: `n${pc.name}${k}`,
-        kind: "gotcha",
-        title: `N${k}`,
-        body: "N",
-        sessionId: s.id,
-        ...(old && r(2) ? { supersedesId: old.id } : {}),
-      });
+      pc.store.recordKnowledge(
+        {
+          projectRoot: pc.root,
+          idempotencyKey: `n${pc.name}${k}`,
+          kind: "gotcha",
+          title: `N${k}`,
+          body: "N",
+          sessionId: s.id,
+          ...(old && r(2) ? { supersedesId: old.id } : {}),
+        },
+        "agent",
+      );
   },
   knowledge: (pc, r) => {
     const all = pc.db.prepare("SELECT id FROM knowledge ORDER BY id").all() as Array<{ id: string }>;
     const i = all[r(all.length || 1)];
     if (i)
-      pc.store.updateKnowledge({
-        projectRoot: pc.root,
-        knowledgeId: i.id,
-        ...(r(2) ? { body: `B${r(3)}` } : { status: r(2) ? ("archived" as const) : ("active" as const) }),
-      });
+      pc.store.updateKnowledge(
+        {
+          projectRoot: pc.root,
+          knowledgeId: i.id,
+          ...(r(2) ? { body: `B${r(3)}` } : { status: r(2) ? ("archived" as const) : ("active" as const) }),
+        },
+        "agent",
+      );
   },
   page: (pc, r) => {
     const p = pick<{ id: string }>(pc, "SELECT id FROM knowledge_pages LIMIT 1"),
@@ -307,14 +316,17 @@ export function play(
   if (ops.includes("candidate")) proposed(a);
   if (ops.includes("review"))
     for (const key of ["K1", "K2"])
-      a.store.recordKnowledge({
-        projectRoot: a.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: key,
-        body: key,
-        sessionId: s,
-      });
+      a.store.recordKnowledge(
+        {
+          projectRoot: a.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: key,
+          body: key,
+          sessionId: s,
+        },
+        "agent",
+      );
   const names = ["A", "B", "C"].slice(0, computers);
   const pcs = old ? upgradedCopies(a, names, r) : [a, ...names.slice(1).map((name) => twin(a, name))];
   const knows = pcs.map(

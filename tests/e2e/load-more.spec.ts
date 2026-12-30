@@ -16,13 +16,16 @@ test.beforeAll(async () => {
   const store = new WorkIntelligenceStore(server.database, { backup: { directory: `${server.database}-backups` } });
   try {
     for (let at = 3; at < KNOWLEDGE; at += 1)
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `load-more-knowledge-${at}`,
-        kind: at % 2 ? "pattern" : "gotcha",
-        title: `Fictional tide rule ${at}`,
-        body: "A made-up rule about the tide.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `load-more-knowledge-${at}`,
+          kind: at % 2 ? "pattern" : "gotcha",
+          title: `Fictional tide rule ${at}`,
+          body: "A made-up rule about the tide.",
+        },
+        "agent",
+      );
     for (let at = 0; at < OPEN_ITEMS / 10; at += 1)
       store.finalizeSession({
         projectRoot: root,

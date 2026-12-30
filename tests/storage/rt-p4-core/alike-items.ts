@@ -25,7 +25,7 @@ export function playAlike(seed: number, computers: number, steps: number, tally:
   const known = r(2) ? ["first"] : [];
   if (known.length > 0)
     for (const status of ["completed", "pending"] as const) {
-      a.store.updateOutstandingItemStatus(String(row(a, "outstanding_items", `text = '${VALVE}'`).id), status);
+      a.store.updateOutstandingItemStatus(String(row(a, "outstanding_items", `text = '${VALVE}'`).id), status, "web");
       later();
     }
   const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
@@ -41,13 +41,21 @@ export function playAlike(seed: number, computers: number, steps: number, tally:
   };
   let made = 0;
   const list = (pc: Pc, nextSteps: string[]) =>
-    void pc.store.updateSessionWorkSummary({
-      ...{ sessionId: session, idempotencyKey: `s${pc.name}${(made += 1)}`, mode: "patch", workSummary: { nextSteps } },
-    } as never);
+    void pc.store.updateSessionWorkSummary(
+      {
+        ...{
+          sessionId: session,
+          idempotencyKey: `s${pc.name}${(made += 1)}`,
+          mode: "patch",
+          workSummary: { nextSteps },
+        },
+      } as never,
+      "web",
+    );
   const edit = (pc: Pc, what: number) => {
     const was = item(pc).status;
     const name = [...STATUSES, "drop", "relist", "title", "add"][what]!;
-    if (what < 3) pc.store.updateOutstandingItemStatus(id, STATUSES[what]!);
+    if (what < 3) pc.store.updateOutstandingItemStatus(id, STATUSES[what]!, "web");
     else if (name === "drop") list(pc, []);
     else if (name === "relist") list(pc, [VALVE]);
     else if (name === "add") list(pc, [VALVE, `More ${made}.`]);

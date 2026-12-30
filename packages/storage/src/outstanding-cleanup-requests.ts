@@ -50,11 +50,14 @@ export const OPEN_CLEANUP_REQUEST = `r.status IN ${openStatusSql("outstanding_cl
 export const OPEN_CLEANUP_SNAPSHOTS = `${OPEN_CLEANUP_REQUESTS}
   CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_request_items_2", "ci")} ON ci.request_id = r.id`;
 
-// One table read: the project and the two counts are lookups by key. Three indexes of the items start with request_id,
+// One table read: the project and the three counts are lookups by key. All three count the rows there are now, not the
+// `item_count` taken at the start: deleting a Session removes its items, checked ones too. Three indexes of the items start with request_id,
 // and once planner statistics said the table was small the examined count scanned it per request, so the count names
 // its index (#659).
-export const REQUEST_SELECT = `SELECT r.id, r.project_id, r.status, r.requested_at, r.completed_at, r.item_count, r.walk_seq,
+export const REQUEST_SELECT = `SELECT r.id, r.project_id, r.status, r.requested_at, r.completed_at, r.walk_seq,
   ${PROJECT_NAME_SQL("r")} AS project_name,
+  (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_items_page", "ci")}
+   WHERE ci.request_id = r.id) AS item_count,
   (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_items_page", "ci")}
    WHERE ci.request_id = r.id AND ci.examined_submission_id IS NOT NULL) AS examined_count,
   (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_proposals_review", "cp")}

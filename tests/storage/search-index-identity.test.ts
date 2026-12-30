@@ -122,15 +122,18 @@ function history(): { store: WorkIntelligenceStore; labels: Map<string, string> 
       sessions.push(result.session.id);
       labels.set(result.session.id, `s${step}`);
     } else if (kind < 7 || knowledge.length === 0) {
-      const result = store.recordKnowledge({
-        projectRoot: base,
-        idempotencyKey: `k${step}`,
-        kind: "decision",
-        title: text(5),
-        body: text(next(8) === 0 ? 800 : 25),
-        tags: some(4, () => pick(WORDS)),
-        references: some(4, () => pick([...PATHS, "abcdef1234", "https://example.com/a.html", text(2)])),
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: base,
+          idempotencyKey: `k${step}`,
+          kind: "decision",
+          title: text(5),
+          body: text(next(8) === 0 ? 800 : 25),
+          tags: some(4, () => pick(WORDS)),
+          references: some(4, () => pick([...PATHS, "abcdef1234", "https://example.com/a.html", text(2)])),
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error(`record: ${result.outcome}`);
       knowledge.push(result.knowledge.id);
       labels.set(result.knowledge.id, `k${step}`);

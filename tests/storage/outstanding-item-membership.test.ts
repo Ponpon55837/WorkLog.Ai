@@ -53,12 +53,15 @@ function setup() {
     return result.session.id;
   };
   const rewrite = (sessionId: string, nextSteps: string[]) => {
-    const result = store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: `rewrite-${(keys += 1)}`,
-      mode: "patch",
-      workSummary: { nextSteps },
-    });
+    const result = store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: `rewrite-${(keys += 1)}`,
+        mode: "patch",
+        workSummary: { nextSteps },
+      },
+      "web",
+    );
     if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
   };
   return { store, db: store.databaseHandle, root, projectId: project.id, finalize, rewrite };
@@ -181,7 +184,7 @@ describe("rewriting a list", () => {
         if (rows.length > 0) {
           const [{ id, status }, next] = [pick(rows), pick(STATUSES)];
           if (status !== next) closedByList.delete(id);
-          store.updateOutstandingItemStatus(id, next);
+          store.updateOutstandingItemStatus(id, next, "web");
         }
       } else if (kind === "request") {
         if (requestId) {
@@ -244,7 +247,7 @@ describe("an item listed again after leaving", () => {
     const { store, db, finalize, rewrite } = setup();
     const sessionId = finalize(["Prune the pears"]);
     const [entry] = itemsOf(db, sessionId);
-    store.updateOutstandingItemStatus(entry!.id, "not_needed");
+    store.updateOutstandingItemStatus(entry!.id, "not_needed", "web");
     rewrite(sessionId, []);
     rewrite(sessionId, ["Prune the pears"]);
 
@@ -284,7 +287,7 @@ describe("an item that already left its list", () => {
     const sessionId = finalize(["Prune the pear trees before the frost"]);
     rewrite(sessionId, []);
     const [left] = itemsOf(db, sessionId);
-    store.updateOutstandingItemStatus(left!.id, "pending");
+    store.updateOutstandingItemStatus(left!.id, "pending", "web");
 
     rewrite(sessionId, ["Prune the pear trees before the first frost"]);
 
@@ -309,7 +312,7 @@ describe("an item off its list between two others", () => {
     const { store, db, finalize, rewrite } = setup();
     const sessionId = finalize([KEPT, BETWEEN, LAST]);
     const between = itemsOf(db, sessionId).find((entry) => entry.text === BETWEEN)!;
-    store.updateOutstandingItemStatus(between.id, status);
+    store.updateOutstandingItemStatus(between.id, status, "web");
     rewrite(sessionId, [KEPT, FIRST]);
     rewrite(sessionId, [KEPT]);
 
@@ -325,12 +328,15 @@ describe("an item off its list between two others", () => {
     const sessionId = finalize([]);
     let keys = 0;
     const send = (decisions: string[]) => {
-      const result = store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: `decisions-${(keys += 1)}`,
-        mode: "patch",
-        workSummary: { decisions },
-      });
+      const result = store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: `decisions-${(keys += 1)}`,
+          mode: "patch",
+          workSummary: { decisions },
+        },
+        "web",
+      );
       if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
     };
     const between = () =>
@@ -380,7 +386,7 @@ describe("a pending item that left its list", () => {
     const closed = store.listOutstandingItems({ projectId, status: "not_needed" });
     if (closed.outcome !== "outstanding_items") throw new Error(closed.outcome);
     const itemId = closed.items[0]!.id;
-    store.updateOutstandingItemStatus(itemId, "pending");
+    store.updateOutstandingItemStatus(itemId, "pending", "web");
 
     const listed = all();
     expect(listed.outcome === "outstanding_items" && listed.items.map((item) => item.id)).toContain(itemId);
@@ -531,12 +537,15 @@ describe("a list stored before the current masking rules", () => {
     itemsOf(db, sessionId).map(({ id, position, status, retiredAt }) => ({ id, position, status, retiredAt }));
 
   function outcomesOnly(store: WorkIntelligenceStore, sessionId: string) {
-    const result = store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "outcomes-only",
-      mode: "patch",
-      workSummary: { outcomes: ["Measured the fence."] },
-    });
+    const result = store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "outcomes-only",
+        mode: "patch",
+        workSummary: { outcomes: ["Measured the fence."] },
+      },
+      "web",
+    );
     if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
   }
 
@@ -551,8 +560,8 @@ describe("a list stored before the current masking rules", () => {
     const { store, db, finalize } = setup();
     const sessionId = finalize(items.map((_item, index) => `Item ${index}`));
     const rows = itemsOf(db, sessionId);
-    store.updateOutstandingItemStatus(rows[0]!.id, "completed");
-    store.updateOutstandingItemStatus(rows.at(-1)!.id, "not_needed");
+    store.updateOutstandingItemStatus(rows[0]!.id, "completed", "web");
+    store.updateOutstandingItemStatus(rows.at(-1)!.id, "not_needed", "web");
     storedAsSent(db, sessionId, "nextSteps", items);
     const before = state(db, sessionId);
 
@@ -571,12 +580,15 @@ describe("a list stored before the current masking rules", () => {
     const sessionId = finalize([]);
     const items = [`Rotate ${token("A1b2C3d4")}`, `Keep ${token("Z9y8X7w6")}`];
     const send = (key: string, decisions: string[]) =>
-      store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: key,
-        mode: "patch",
-        workSummary: { decisions },
-      });
+      store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: key,
+          mode: "patch",
+          workSummary: { decisions },
+        },
+        "web",
+      );
     send("first", ["First choice", "Second choice"]);
     db.prepare("UPDATE session_decisions SET reviewed_at = ?, review_reason = 'kept' WHERE position = 0").run(
       "2026-10-01T00:00:00.000Z",

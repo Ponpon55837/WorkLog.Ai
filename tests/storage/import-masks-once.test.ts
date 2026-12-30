@@ -82,14 +82,17 @@ describe("an import masks each row once (#675 part 9)", () => {
     const origin = open();
     const project = origin.store.addProject("Synthetic passes", ROOT);
     origin.store.updateProject(project.id, { status: "tracked" });
-    const recorded = origin.store.recordKnowledge({
-      projectRoot: ROOT,
-      idempotencyKey: "knowledge",
-      kind: "gotcha",
-      title: "Synthetic rule",
-      body: "Synthetic.",
-      appliesTo: ["src/a.ts"],
-    });
+    const recorded = origin.store.recordKnowledge(
+      {
+        projectRoot: ROOT,
+        idempotencyKey: "knowledge",
+        kind: "gotcha",
+        title: "Synthetic rule",
+        body: "Synthetic.",
+        appliesTo: ["src/a.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const bundle = origin.store.exportProjectData({ projectIds: [project.id] });
     const changed = structuredClone(bundle);

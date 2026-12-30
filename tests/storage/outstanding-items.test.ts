@@ -257,8 +257,8 @@ describe("outstanding items", () => {
     const completed = findOutstandingItem(first.store, first.projectId, "Keep completed obligation");
     const notNeeded = findOutstandingItem(first.store, first.projectId, "Keep not-needed obligation");
     const related = findOutstandingItem(first.store, first.projectId, "Review Orbit cache lock state");
-    first.store.updateOutstandingItemStatus(completed.id, "completed");
-    first.store.updateOutstandingItemStatus(notNeeded.id, "not_needed");
+    first.store.updateOutstandingItemStatus(completed.id, "completed", "web");
+    first.store.updateOutstandingItemStatus(notNeeded.id, "not_needed", "web");
 
     const voidedResolveSource = finalize(first.store, first.root, "outstanding-mixed-voided-resolve", [
       "Void resolve request",
@@ -508,16 +508,16 @@ describe("outstanding items", () => {
     if (!item) throw new Error("Expected one item.");
 
     vi.setSystemTime(new Date("2026-09-22T00:00:01.000Z"));
-    expect(store.updateOutstandingItemStatus(item.id, "completed")).toMatchObject({
+    expect(store.updateOutstandingItemStatus(item.id, "completed", "web")).toMatchObject({
       outcome: "outstanding_item_updated",
       duplicate: false,
     });
-    expect(store.updateOutstandingItemStatus(item.id, "completed")).toMatchObject({
+    expect(store.updateOutstandingItemStatus(item.id, "completed", "web")).toMatchObject({
       outcome: "outstanding_item_updated",
       duplicate: true,
     });
     vi.setSystemTime(new Date("2026-09-22T00:00:02.000Z"));
-    expect(store.updateOutstandingItemStatus(item.id, "pending")).toMatchObject({
+    expect(store.updateOutstandingItemStatus(item.id, "pending", "web")).toMatchObject({
       outcome: "outstanding_item_updated",
       duplicate: false,
     });
@@ -529,7 +529,7 @@ describe("outstanding items", () => {
     ]);
     store.updateProject(projectId, { status: "paused" });
     expect(store.listOutstandingItems({ projectId })).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
-    expect(store.updateOutstandingItemStatus(item.id, "not_needed")).toMatchObject({
+    expect(store.updateOutstandingItemStatus(item.id, "not_needed", "web")).toMatchObject({
       outcome: "skipped",
       projectStatus: "paused",
     });
@@ -966,23 +966,26 @@ describe("outstanding items", () => {
       mode: "patch" as const,
       workSummary: { outcomes: ["Saved before the source was voided."] },
     };
-    expect(store.updateSessionWorkSummary(existingUpdate).outcome).toBe("work_summary_updated");
+    expect(store.updateSessionWorkSummary(existingUpdate, "web").outcome).toBe("work_summary_updated");
 
     store.setSessionVoid({ sessionId: result.session.id, voided: true, reason: "Synthetic source correction." });
     const before = store.exportProjectData({ projectIds: [projectId] });
 
-    expect(store.updateSessionWorkSummary(existingUpdate)).toMatchObject({
+    expect(store.updateSessionWorkSummary(existingUpdate, "web")).toMatchObject({
       outcome: "skipped",
       sessionId: result.session.id,
       projectStatus: "tracked",
     });
     expect(
-      store.updateSessionWorkSummary({
-        sessionId: result.session.id,
-        idempotencyKey: "outstanding-voided-work-summary-remove",
-        mode: "patch",
-        workSummary: { nextSteps: [] },
-      }),
+      store.updateSessionWorkSummary(
+        {
+          sessionId: result.session.id,
+          idempotencyKey: "outstanding-voided-work-summary-remove",
+          mode: "patch",
+          workSummary: { nextSteps: [] },
+        },
+        "web",
+      ),
     ).toMatchObject({
       outcome: "skipped",
       sessionId: result.session.id,
@@ -1141,8 +1144,8 @@ describe("outstanding items", () => {
     const completedItem = initialItems.items.find((item) => item.text.startsWith("Quartz ledger entry 0:"));
     const notNeededItem = initialItems.items.find((item) => item.text.startsWith("Quartz ledger entry 1:"));
     if (!completedItem || !notNeededItem) throw new Error("Expected terminal-status digest fixtures.");
-    store.updateOutstandingItemStatus(completedItem.id, "completed");
-    store.updateOutstandingItemStatus(notNeededItem.id, "not_needed");
+    store.updateOutstandingItemStatus(completedItem.id, "completed", "web");
+    store.updateOutstandingItemStatus(notNeededItem.id, "not_needed", "web");
 
     const voidedSource = finalize(store, root, "outstanding-digest-voided-source", ["Quartz ledger voided item"]);
     if (voidedSource.outcome !== "finalized") throw new Error("Expected voided source Session.");
@@ -1161,14 +1164,17 @@ describe("outstanding items", () => {
     // Knowledge about a queried path is kept, so the digest gives way to it.
     const path = "src/quartz/ledger.ts";
     for (let index = 0; index < 8; index += 1) {
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `outstanding-digest-knowledge-${index}`,
-        kind: "decision",
-        title: `Quartz ledger rule ${index} ${quoted.slice(0, 150)}`,
-        body: `Quartz ledger rule ${index}: ${quoted}`,
-        appliesTo: [path],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `outstanding-digest-knowledge-${index}`,
+          kind: "decision",
+          title: `Quartz ledger rule ${index} ${quoted.slice(0, 150)}`,
+          body: `Quartz ledger rule ${index}: ${quoted}`,
+          appliesTo: [path],
+        },
+        "agent",
+      );
       expect(recorded.outcome).toBe("knowledge_recorded");
     }
     const context = store.getContext(root, { task: "Quartz ledger", paths: [path] });

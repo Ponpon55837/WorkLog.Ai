@@ -16,14 +16,17 @@ function openWith(name: string) {
   const f = fixture();
   const { root, id } = f.project(name);
   const record = (key: string, appliesTo: string[]) => {
-    const recorded = f.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Synthetic rule ${key}`,
-      body: "Synthetic.",
-      appliesTo,
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Synthetic rule ${key}`,
+        body: "Synthetic.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`${key} was ${recorded.outcome}.`);
     return recorded;
   };
@@ -45,7 +48,7 @@ describe("appliesTo within the bound an import accepts", () => {
     expect(f.record("one", [LONG, "src/a.ts"])).toMatchObject({ duplicate: true });
 
     const second = f.record("two", ["src/b.ts"]).knowledge.id;
-    const updated = f.store.updateKnowledge({ projectRoot: f.root, knowledgeId: second, appliesTo: [LONG] });
+    const updated = f.store.updateKnowledge({ projectRoot: f.root, knowledgeId: second, appliesTo: [LONG] }, "agent");
     expect(updated).toMatchObject({ knowledge: { appliesTo: [first.knowledge.appliesTo[0]] } });
 
     const session = f.finalize(f, "source", { completedAt: "2031-01-02T00:00:00.000Z", files: ["src/a.ts"] });
@@ -80,7 +83,7 @@ describe("appliesTo within the bound an import accepts", () => {
       )
       .run(old, id);
     expect(f.record("old", [LONG])).toMatchObject({ duplicate: true });
-    const edited = f.store.updateKnowledge({ projectRoot: f.root, knowledgeId: id, title: "Another title" });
+    const edited = f.store.updateKnowledge({ projectRoot: f.root, knowledgeId: id, title: "Another title" }, "agent");
     expect(edited).toMatchObject({ outcome: "knowledge_updated" });
   });
 

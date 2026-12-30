@@ -123,14 +123,17 @@ afterEach(() => {
 describe("attention aggregate", () => {
   it("combines stored reminders while leaving source statuses unchanged", () => {
     const { store, projectRoot, project, finalize } = setup();
-    const knowledge = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "rule",
-      kind: "gotcha",
-      title: "Fictional rule",
-      body: "Check source metadata.",
-      appliesTo: ["src/api.ts"],
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "rule",
+        kind: "gotcha",
+        title: "Fictional rule",
+        body: "Check source metadata.",
+        appliesTo: ["src/api.ts"],
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected knowledge");
     finalize("changes", {
       decisions: 2,
@@ -236,13 +239,16 @@ describe("attention aggregate", () => {
 
   it("examines every Knowledge record instead of a bounded window", () => {
     const { store, projectRoot } = setup();
-    store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "rule-0",
-      kind: "pattern",
-      title: "Rule 0",
-      body: "Fictional source.",
-    });
+    store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "rule-0",
+        kind: "pattern",
+        title: "Rule 0",
+        body: "Fictional source.",
+      },
+      "agent",
+    );
     // One commit for the other 200 rows: a commit per row timed out on slow Windows CI runners.
     (store as unknown as { db: DatabaseSync }).db.exec(`
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)

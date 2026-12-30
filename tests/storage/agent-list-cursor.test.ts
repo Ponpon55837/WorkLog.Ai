@@ -70,13 +70,16 @@ function seedSessions(f: Fixture, count: number, next: () => number) {
 /** One tracked project with `count` active Knowledge records copied from one template, edited on the coarse grid. */
 function seedKnowledge(f: Fixture, count: number, next: () => number, body = (index: number) => `Rule body ${index}.`) {
   const owner = f.project(`knowledge-${Math.random().toString(36).slice(2, 8)}`);
-  const recorded = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: `${owner.id}-template`,
-    kind: "gotcha",
-    title: "Template rule",
-    body: body(0),
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: `${owner.id}-template`,
+      kind: "gotcha",
+      title: "Template rule",
+      body: body(0),
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   const template = f.db.prepare("SELECT * FROM knowledge WHERE project_id = ?").get(owner.id) as Record<
     string,

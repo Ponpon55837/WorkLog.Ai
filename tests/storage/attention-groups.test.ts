@@ -51,14 +51,17 @@ function decide(store: WorkIntelligenceStore, project: Project, count: number): 
 }
 
 function record(store: WorkIntelligenceStore, { root }: Project, key: string, appliesTo?: string[]): string {
-  const saved = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: `Rule ${key}`,
-    body: `Fictional rule ${key}.`,
-    appliesTo,
-  });
+  const saved = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: `Rule ${key}`,
+      body: `Fictional rule ${key}.`,
+      appliesTo,
+    },
+    "agent",
+  );
   if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
   return saved.knowledge.id;
 }
@@ -136,14 +139,17 @@ describe("the rows of the waiting list (#659)", () => {
     const own = project("own");
     const forks = ["a", "b"].map((key) => record(store, own, key));
     for (const [index, supersedes] of [...forks, ...forks].entries())
-      store.recordKnowledge({
-        projectRoot: own.root,
-        idempotencyKey: `new-${index}`,
-        kind: "gotcha",
-        title: "New rule",
-        body: `Fictional replacement ${index}.`,
-        supersedesId: supersedes,
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: own.root,
+          idempotencyKey: `new-${index}`,
+          kind: "gotcha",
+          title: "New rule",
+          body: `Fictional replacement ${index}.`,
+          supersedesId: supersedes,
+        },
+        "agent",
+      );
     finalize(store, own, { contradicted: ["c", "d", "e"].map((key) => record(store, own, key)) });
     buildProjections(store);
 

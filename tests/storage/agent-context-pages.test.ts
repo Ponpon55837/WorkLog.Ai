@@ -143,13 +143,16 @@ function unevenReview(): { f: Fixture; requestId: string } {
     finalize(f, `s${session}`, minute(session), { decisions, outcomes });
   }
   for (let index = 0; index < 40; index += 1) {
-    const recorded = f.store.recordKnowledge({
-      projectRoot: f.root,
-      idempotencyKey: `k${index}`,
-      kind: "decision",
-      title: `Existing rule ${index} ${"t".repeat(spread(index, 5, 100))}`,
-      body: `Body ${index}.`,
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: f.root,
+        idempotencyKey: `k${index}`,
+        kind: "decision",
+        title: `Existing rule ${index} ${"t".repeat(spread(index, 5, 100))}`,
+        body: `Body ${index}.`,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
   }
   return { f, requestId: openReview(f) };

@@ -31,8 +31,8 @@ function importedTriangle(relationAB: "related" | "continues") {
     verification: { status: "passed" },
   });
   if (a.outcome !== "finalized") throw new Error("Could not finalize a.");
-  f.store.linkSessions({ sessionId: a.session.id, relatedSessionId: b, relation: relationAB, linked: true });
-  f.store.linkSessions({ sessionId: a.session.id, relatedSessionId: c, relation: "related", linked: true });
+  f.store.linkSessions({ sessionId: a.session.id, relatedSessionId: b, relation: relationAB, linked: true }, "agent");
+  f.store.linkSessions({ sessionId: a.session.id, relatedSessionId: c, relation: "related", linked: true }, "agent");
   const bundle = f.store.exportProjectData(everyProject(f.store));
   const ab = bundle.tables.session_links.find((row) => row.related_session_id === b)!;
   const ac = bundle.tables.session_links.find((row) => row.related_session_id === c)!;

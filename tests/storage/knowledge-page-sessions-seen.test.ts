@@ -258,12 +258,15 @@ describe("sessionsSeenIn on plain reads", () => {
     });
     expect(saved.outcome).toBe("knowledge_page_saved");
     context.tick();
-    context.store.updateSessionWorkSummary({
-      sessionId: ids[0]!,
-      idempotencyKey: "change-cited",
-      mode: "patch",
-      workSummary: { outcomes: ["Changed after the save."] },
-    });
+    context.store.updateSessionWorkSummary(
+      {
+        sessionId: ids[0]!,
+        idempotencyKey: "change-cited",
+        mode: "patch",
+        workSummary: { outcomes: ["Changed after the save."] },
+      },
+      "web",
+    );
     context.tick();
     const { reviewToken } = context.plain(FIRST);
 
@@ -461,12 +464,15 @@ describe("a read that is out of date", () => {
     const { ids, tick, store, plain, reviewOnly } = pages();
     const token = plain(FIRST).reviewToken;
     tick();
-    store.updateSessionWorkSummary({
-      sessionId: ids[1]!,
-      idempotencyKey: "after-read",
-      mode: "patch",
-      workSummary: { outcomes: ["Corrected outcome."] },
-    });
+    store.updateSessionWorkSummary(
+      {
+        sessionId: ids[1]!,
+        idempotencyKey: "after-read",
+        mode: "patch",
+        workSummary: { outcomes: ["Corrected outcome."] },
+      },
+      "web",
+    );
     tick();
 
     const second = plain(SECOND, token);

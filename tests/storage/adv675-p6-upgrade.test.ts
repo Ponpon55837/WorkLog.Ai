@@ -44,12 +44,15 @@ function legacyStore(): { store: WorkIntelligenceStore; db: DatabaseSync; sessio
     summary: "B <private>x</private>",
   });
   f.store.updateSessionSummary({ sessionId, idempotencyKey: "leg-r", mode: "replace", summary: "Legacy replaced." });
-  f.store.updateSessionWorkSummary({
-    sessionId,
-    idempotencyKey: "leg-w",
-    mode: "patch",
-    workSummary: { outcomes: ["Legacy outcome"] },
-  } as never);
+  f.store.updateSessionWorkSummary(
+    {
+      sessionId,
+      idempotencyKey: "leg-w",
+      mode: "patch",
+      workSummary: { outcomes: ["Legacy outcome"] },
+    } as never,
+    "web",
+  );
   const cell = f.db.prepare("UPDATE session_summary_updates SET summary = ? WHERE idempotency_key = ?");
   cell.run("Legacy appended note.", "leg-s");
   cell.run("B [REDACTED:private_block]", "leg-b");
@@ -82,12 +85,15 @@ it("after the upgrade: the requests of before replay, anything else under their 
     const again = summary(key, mode, text);
     expect([key, again.outcome, again.duplicate]).toEqual([key, "summary_updated", true]);
   }
-  const work = store.updateSessionWorkSummary({
-    sessionId,
-    idempotencyKey: "leg-w",
-    mode: "patch",
-    workSummary: { outcomes: ["Legacy outcome"] },
-  } as never) as Any;
+  const work = store.updateSessionWorkSummary(
+    {
+      sessionId,
+      idempotencyKey: "leg-w",
+      mode: "patch",
+      workSummary: { outcomes: ["Legacy outcome"] },
+    } as never,
+    "web",
+  ) as Any;
   expect([work.outcome, work.duplicate]).toEqual(["work_summary_updated", true]);
 
   // Not confirmable by the old rule: another text, or a request with a selection (none existed then).
@@ -99,20 +105,26 @@ it("after the upgrade: the requests of before replay, anything else under their 
     privateSelection: { baseVersion: revision, blocks: [] },
   });
   expect(selected.outcome).toBe("summary_update_idempotency_conflict");
-  const otherWork = store.updateSessionWorkSummary({
-    sessionId,
-    idempotencyKey: "leg-w",
-    mode: "patch",
-    workSummary: { outcomes: ["Else"] },
-  } as never) as Any;
+  const otherWork = store.updateSessionWorkSummary(
+    {
+      sessionId,
+      idempotencyKey: "leg-w",
+      mode: "patch",
+      workSummary: { outcomes: ["Else"] },
+    } as never,
+    "web",
+  ) as Any;
   expect(otherWork.outcome).toBe("work_summary_update_idempotency_conflict");
   // A save under a key an update of before holds is refused as well.
-  const save = (store as Any).saveSessionEdits({
-    sessionId,
-    idempotencyKey: "leg-s",
-    title: "X",
-    baseVersion: revision,
-  });
+  const save = (store as Any).saveSessionEdits(
+    {
+      sessionId,
+      idempotencyKey: "leg-s",
+      title: "X",
+      baseVersion: revision,
+    },
+    "web",
+  );
   expect(save.outcome).toBe("session_edits_idempotency_conflict");
 
   expect(JSON.stringify(summaryOf())).toBe(before);

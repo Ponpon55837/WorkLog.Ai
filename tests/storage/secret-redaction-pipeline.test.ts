@@ -70,31 +70,40 @@ function writeEverything() {
   if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
   const sessionId = finalized.session.id;
 
-  const patched = store.updateSessionWorkSummary({
-    sessionId,
-    idempotencyKey: "patch",
-    mode: "patch",
-    workSummary: { verification: [CLOSE] },
-  });
+  const patched = store.updateSessionWorkSummary(
+    {
+      sessionId,
+      idempotencyKey: "patch",
+      mode: "patch",
+      workSummary: { verification: [CLOSE] },
+    },
+    "web",
+  );
   if (patched.outcome !== "work_summary_updated") throw new Error(`Expected a work summary update: ${patched.outcome}`);
-  store.updateSessionVerification(sessionId, { status: "failed", summary: OPEN, gaps: [CLOSE] });
+  store.updateSessionVerification(sessionId, { status: "failed", summary: OPEN, gaps: [CLOSE] }, "agent");
 
-  const recorded = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: "knowledge",
-    kind: "gotcha",
-    title: OPEN,
-    body: CLOSE,
-    tags: [CONN_HEAD],
-    references: [CONN_TAIL],
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: "knowledge",
+      kind: "gotcha",
+      title: OPEN,
+      body: CLOSE,
+      tags: [CONN_HEAD],
+      references: [CONN_TAIL],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
-  const updated = store.updateKnowledge({
-    projectRoot: root,
-    knowledgeId: recorded.knowledge.id,
-    title: CONN_HEAD,
-    body: CONN_TAIL,
-  });
+  const updated = store.updateKnowledge(
+    {
+      projectRoot: root,
+      knowledgeId: recorded.knowledge.id,
+      title: CONN_HEAD,
+      body: CONN_TAIL,
+    },
+    "agent",
+  );
   if (updated.outcome !== "knowledge_updated") throw new Error(`Expected a Knowledge update: ${updated.outcome}`);
 
   const request = store.requestKnowledgeCandidates(root);
@@ -436,16 +445,22 @@ describe("redaction of names between a private key's header and footer", () => {
 
   it("keeps a Knowledge audit snapshot's ids, kind, status and times", () => {
     const { store, root } = trackedSession();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "audit",
-      kind: "gotcha",
-      title: OPEN,
-      body: "body",
-      appliesTo: [CLOSE],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "audit",
+        kind: "gotcha",
+        title: OPEN,
+        body: "body",
+        appliesTo: [CLOSE],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
-    const updated = store.updateKnowledge({ projectRoot: root, knowledgeId: recorded.knowledge.id, body: "changed" });
+    const updated = store.updateKnowledge(
+      { projectRoot: root, knowledgeId: recorded.knowledge.id, body: "changed" },
+      "agent",
+    );
     if (updated.outcome !== "knowledge_updated") throw new Error(updated.outcome);
     const audit = dbOf(store)
       .prepare("SELECT before_json AS before, after_json AS after FROM knowledge_audit WHERE before_json IS NOT NULL")

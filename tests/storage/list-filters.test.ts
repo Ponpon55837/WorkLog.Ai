@@ -155,14 +155,17 @@ function knowledgeHistory(f: Fixture, seed: number) {
     const target = mine.length > 0 ? mine[next(mine.length)]! : undefined;
     const action = next(8);
     if (action < 3 || !target) {
-      const result = f.store.recordKnowledge({
-        projectRoot: owner.root,
-        idempotencyKey: `k-${step}`,
-        kind: next(2) === 0 ? "gotcha" : "decision",
-        title: `${next(2) === 0 ? "orchard" : "harbor"} rule ${step}`,
-        body: "Fictional body.",
-        ...(next(3) === 0 ? {} : { appliesTo: [PATHS[next(3)]!] }),
-      });
+      const result = f.store.recordKnowledge(
+        {
+          projectRoot: owner.root,
+          idempotencyKey: `k-${step}`,
+          kind: next(2) === 0 ? "gotcha" : "decision",
+          title: `${next(2) === 0 ? "orchard" : "harbor"} rule ${step}`,
+          body: "Fictional body.",
+          ...(next(3) === 0 ? {} : { appliesTo: [PATHS[next(3)]!] }),
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       recorded.push({ id: result.knowledge.id, owner });
     } else if (action < 6) {
@@ -271,13 +274,16 @@ describe("the Knowledge list filtered by what needs attention", () => {
     const f = fixture();
     const owner = f.project("bound");
     for (const key of ["a", "b"]) {
-      f.store.recordKnowledge({
-        projectRoot: owner.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: `Rule ${key}`,
-        body: "Fictional body.",
-      });
+      f.store.recordKnowledge(
+        {
+          projectRoot: owner.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: `Rule ${key}`,
+          body: "Fictional body.",
+        },
+        "agent",
+      );
     }
     const first = byCursor(f).searchByCursor({ unreported: true, limit: 1 });
     if (first.outcome !== "knowledge" || !("nextCursor" in first.completeness)) throw new Error("Expected a page.");
@@ -292,14 +298,17 @@ describe("the Knowledge list filtered by what needs attention", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) });
     const f = fixture();
     const owner = f.project("unchecked");
-    f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: "one",
-      kind: "gotcha",
-      title: "Rule",
-      body: "Fictional body.",
-      appliesTo: ["src/a.ts"],
-    });
+    f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: "one",
+        kind: "gotcha",
+        title: "Rule",
+        body: "Fictional body.",
+        appliesTo: ["src/a.ts"],
+      },
+      "agent",
+    );
     vi.setSystemTime(Date.UTC(2030, 0, 2));
     f.finalize(owner, "later", { completedAt: new Date().toISOString(), files: ["src/a.ts"] });
     buildProjections(f.store);

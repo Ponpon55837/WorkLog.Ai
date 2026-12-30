@@ -994,14 +994,17 @@ const inferredOrderCase = both(
       );
     const knowledge = (title, appliesTo) =>
       rows(
-        store.recordKnowledge({
-          projectRoot: input.root,
-          idempotencyKey: `equivalence-${title}`,
-          kind: "decision",
-          title,
-          body: "Equivalence harness probe.",
-          appliesTo,
-        }),
+        store.recordKnowledge(
+          {
+            projectRoot: input.root,
+            idempotencyKey: `equivalence-${title}`,
+            kind: "decision",
+            title,
+            body: "Equivalence harness probe.",
+            appliesTo,
+          },
+          "agent",
+        ),
       );
     const one = ["src/inferred-one/shared.ts"];
     const two = ["src/inferred-two/left.ts", "src/inferred-two/right.ts"];
@@ -1488,7 +1491,7 @@ function stillPending(db, projectId, ids) {
 }
 
 function completeInjected(store, input) {
-  const updated = store.updateOutstandingItemStatus(input.injectedId, "completed");
+  const updated = store.updateOutstandingItemStatus(input.injectedId, "completed", "web");
   if (updated.outcome !== "outstanding_item_updated") throw new Error("The concurrent completion was not applied.");
 }
 
@@ -1714,12 +1717,15 @@ const feedbackWithdrawCase = {
 function removedLink(live) {
   return (store, input, { db }) => {
     exportBeforeChange(store, input.projectId, () => {
-      const result = store.linkSessions({
-        sessionId: input.sessionId,
-        relatedSessionId: input.relatedSessionId,
-        relation: "related",
-        linked: false,
-      });
+      const result = store.linkSessions(
+        {
+          sessionId: input.sessionId,
+          relatedSessionId: input.relatedSessionId,
+          relation: "related",
+          linked: false,
+        },
+        "agent",
+      );
       if (result.outcome !== "session_link_updated") throw new Error(`The unlink returned ${result.outcome}.`);
     });
     return { ids: linkIds(db, input.sessionId, live) };

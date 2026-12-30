@@ -39,7 +39,7 @@ const DECLARED: Record<string, readonly [readonly string[], string]> = {
   "apps/server/src/static-files.ts": [["createReadStream×1"], "a file of the web build"],
   "apps/server/src/transfer-workspace.ts": [["readFileSync×1"], "a marker file"],
   "apps/server/src/user-service.ts": [["readFileSync×1"], "the service configuration"],
-  "packages/storage/src/backup.ts": [["openSync×4"], "a backup, a staged copy, or a name it reserves"],
+  "packages/storage/src/backup.ts": [["openSync×6"], "a backup, a staged copy, or a name it reserves"],
   "packages/storage/src/baseline-fingerprint.ts": [["readFile×1"], "a file of a tracked project"],
   "packages/storage/src/checkout-location.ts": [["openSync×1"], "a file of a Git folder"],
   "packages/storage/src/database-file-permissions.ts": [["openSync×1"], "a new database, created before it is opened"],

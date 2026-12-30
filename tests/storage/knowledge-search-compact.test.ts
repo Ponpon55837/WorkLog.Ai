@@ -21,16 +21,19 @@ function setup() {
   store.updateProject(project.id, { status: "tracked" });
   const db = (store as unknown as { db: DatabaseSync }).db;
   const ids = ["pruning", "grafting", "watering", "harvest"].map((topic, index) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `compact-${topic}`,
-      kind: index % 2 === 0 ? "procedure" : "gotcha",
-      title: `Orchard ${topic} note`,
-      body: `A long fictional ${topic} body. ${"Detail. ".repeat(40)}`,
-      tags: ["orchard", topic],
-      references: [`docs/${topic}.md`],
-      appliesTo: index === 0 ? [] : Array.from({ length: index }, (_, path) => `src/${topic}/${path}.ts`),
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `compact-${topic}`,
+        kind: index % 2 === 0 ? "procedure" : "gotcha",
+        title: `Orchard ${topic} note`,
+        body: `A long fictional ${topic} body. ${"Detail. ".repeat(40)}`,
+        tags: ["orchard", topic],
+        references: [`docs/${topic}.md`],
+        appliesTo: index === 0 ? [] : Array.from({ length: index }, (_, path) => `src/${topic}/${path}.ts`),
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(`Expected ${topic} to record.`);
     db.prepare("UPDATE knowledge SET updated_at = ? WHERE id = ?").run(
       `2026-10-0${index + 1}T00:00:00.000Z`,

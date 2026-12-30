@@ -71,14 +71,17 @@ function source(): Source {
     verification: { status: "passed" },
   });
   if (finalized.outcome !== "finalized") throw new Error("Expected a Session.");
-  const recorded = store.recordKnowledge({
-    projectRoot: ROOT,
-    idempotencyKey: "knowledge",
-    kind: "gotcha",
-    title: "Synthetic lease rule",
-    body: "Synthetic.",
-    appliesTo: ["src/a.ts"],
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: ROOT,
+      idempotencyKey: "knowledge",
+      kind: "gotcha",
+      title: "Synthetic lease rule",
+      body: "Synthetic.",
+      appliesTo: ["src/a.ts"],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   const request = store.requestKnowledgeCandidates(ROOT);
   if (request.outcome !== "knowledge_candidate_request") throw new Error("Expected a candidate request.");
@@ -787,25 +790,31 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       changedFiles: ["src/a.ts"],
     });
     for (let round = 0; round < 12; round += 1) {
-      const recorded = store.recordKnowledge({
-        projectRoot: ROOT,
-        idempotencyKey: `record-${round}`,
-        kind: "gotcha",
-        title: `Synthetic rule ${round}`,
-        body: "Synthetic.",
-        appliesTo: list(),
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: ROOT,
+          idempotencyKey: `record-${round}`,
+          kind: "gotcha",
+          title: `Synthetic rule ${round}`,
+          body: "Synthetic.",
+          appliesTo: list(),
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") continue;
-      store.updateKnowledge({ projectRoot: ROOT, knowledgeId: recorded.knowledge.id, appliesTo: list() });
-      store.recordKnowledge({
-        projectRoot: ROOT,
-        idempotencyKey: `supersede-${round}`,
-        kind: "gotcha",
-        title: `Synthetic replacement ${round}`,
-        body: "Synthetic.",
-        appliesTo: list(),
-        supersedesId: recorded.knowledge.id,
-      });
+      store.updateKnowledge({ projectRoot: ROOT, knowledgeId: recorded.knowledge.id, appliesTo: list() }, "agent");
+      store.recordKnowledge(
+        {
+          projectRoot: ROOT,
+          idempotencyKey: `supersede-${round}`,
+          kind: "gotcha",
+          title: `Synthetic replacement ${round}`,
+          body: "Synthetic.",
+          appliesTo: list(),
+          supersedesId: recorded.knowledge.id,
+        },
+        "agent",
+      );
     }
     const request = store.requestKnowledgeCandidates(ROOT);
     if (request.outcome !== "knowledge_candidate_request") throw new Error("Expected a candidate request.");

@@ -400,13 +400,16 @@ describe("timeline link reads per page (#659 scale goal 7)", () => {
 
   it("does not read links on a page without Sessions", () => {
     const { f, project } = sessions(0);
-    const recorded = f.store.recordKnowledge({
-      projectRoot: project.root,
-      idempotencyKey: "template",
-      kind: "gotcha",
-      title: "Template",
-      body: "Template body.",
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: project.root,
+        idempotencyKey: "template",
+        kind: "gotcha",
+        title: "Template",
+        body: "Template body.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const add = copyRows(
       f.db,
@@ -460,13 +463,16 @@ describe("timeline totals inside the range (review F3)", () => {
 describe("countKnowledgeBySession (review F3)", () => {
   it("counts Knowledge from a Session whenever it was created, by a seek per ID", () => {
     const { f, project, ids } = sessions(3);
-    const template = f.store.recordKnowledge({
-      projectRoot: project.root,
-      idempotencyKey: "template",
-      kind: "gotcha",
-      title: "Template",
-      body: "Template body.",
-    });
+    const template = f.store.recordKnowledge(
+      {
+        projectRoot: project.root,
+        idempotencyKey: "template",
+        kind: "gotcha",
+        title: "Template",
+        body: "Template body.",
+      },
+      "agent",
+    );
     if (template.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const row = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(template.knowledge.id) as Record<
       string,

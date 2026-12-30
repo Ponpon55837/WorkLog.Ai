@@ -554,6 +554,7 @@ describe(`read budgets${NOT_CHECKED}`, () => {
       bytes: 0,
       ms: 0,
       unboundedSteps: [],
+      on: new Map(),
     });
     const totals = (bySql: Array<[string, ReturnType<typeof entry>]>) => ({
       rows: 15,

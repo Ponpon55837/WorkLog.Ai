@@ -84,13 +84,16 @@ describe("unique keys of an import", () => {
     const [a, b] = machines("a", "b") as [Machine, Machine];
     const project = a.store.addProject("Unique keys", a.root);
     a.store.updateProject(project.id, { status: "tracked" });
-    const recorded = a.store.recordKnowledge({
-      projectRoot: a.root,
-      idempotencyKey: "rule",
-      kind: "decision",
-      title: "Rule",
-      body: "Keep one queue.",
-    });
+    const recorded = a.store.recordKnowledge(
+      {
+        projectRoot: a.root,
+        idempotencyKey: "rule",
+        kind: "decision",
+        title: "Rule",
+        body: "Keep one queue.",
+      },
+      "agent",
+    );
     const finalized = a.store.finalizeSession({
       projectRoot: a.root,
       idempotencyKey: "work",

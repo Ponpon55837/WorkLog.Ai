@@ -24,12 +24,15 @@ beforeAll(async () => {
     if (work.outcome !== "finalized") throw new Error("Expected a Session.");
     return { id, session: work.session.id };
   });
-  store.linkSessions({
-    sessionId: made[0]!.session,
-    relatedSessionId: made[1]!.session,
-    relation: "related",
-    linked: true,
-  });
+  store.linkSessions(
+    {
+      sessionId: made[0]!.session,
+      relatedSessionId: made[1]!.session,
+      relation: "related",
+      linked: true,
+    },
+    "agent",
+  );
   projectIds = [made[0]!.id, made[1]!.id];
   server = createServer(createApiHandler(store));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

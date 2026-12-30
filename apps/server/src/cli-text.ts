@@ -335,6 +335,17 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (count: number) =>
       `Project conventions: ${count} will not be kept (over the limit of 5 per project, archived, needing review, or the imported version changed the title or body) and will be imported as ordinary Knowledge.`,
   },
+  conventionsBrought: {
+    "zh-TW": (count: number) => `專案慣例：${count} 筆在匯入檔裡是專案慣例，匯入後在這台也是。`,
+    "en-US": (count: number) =>
+      `Project conventions: ${count} from the import file will be project conventions on this computer too.`,
+  },
+  conventionsKeptLocal: {
+    "zh-TW": (count: number) =>
+      `專案慣例：${count} 筆與匯入檔不同，保留這台的設定（在其中一台取消過、兩台的標題或內文不同、已封存、需要複查，或這台已有 5 筆）。`,
+    "en-US": (count: number) =>
+      `Project conventions: ${count} differ from the import file and stay as they are on this computer (removed on one of the computers, another title or body, archived, needing review, or 5 already here).`,
+  },
   knowledgeForks: {
     "zh-TW": (count: number) =>
       `規則分岔：匯入後有 ${count} 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。`,

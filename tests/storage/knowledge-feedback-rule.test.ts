@@ -177,7 +177,7 @@ describe("a confirmation given on what was read", () => {
 
     const review = { seen: read.seen, reason: "Holds." };
     const agent = { projectRoot: m.root, knowledgeId: rule, confirm: true, review };
-    expect(m.store.updateKnowledge(agent)).toMatchObject({ outcome: "rejected", reason: "read_again" });
+    expect(m.store.updateKnowledge(agent, "agent")).toMatchObject({ outcome: "rejected", reason: "read_again" });
 
     const pressed = m.press(rule, screen);
     expect([pressed.knowledge.review?.sessionId, pressed.warningCodes]).toEqual([later, undefined]);
@@ -452,14 +452,7 @@ describe("two rules at a time", () => {
       moved(() => m.setVoided(session, true)),
       moved(() => m.setVoided(session, false)),
       moved(() => m.confirm(rule)),
-      moved(() => {
-        tick();
-        const confirmedAt = m.current(rule).lastConfirmedAt!;
-        const { knowledgeService } = m.store as unknown as {
-          knowledgeService: { withdrawConfirmation(projectId: string, knowledgeId: string, since: string): unknown };
-        };
-        knowledgeService.withdrawConfirmation(m.projectId, rule, confirmedAt);
-      }),
+      moved(() => m.takeBack(rule)),
     ]).toEqual(Array.from({ length: 5 }, () => [true, true]));
   });
 
@@ -577,7 +570,7 @@ describe("two rules at a time", () => {
       "updated",
     );
     const seen = [m.review(rule)];
-    expect(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, confirm: true }).outcome).toBe(
+    expect(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, confirm: true }, "agent").outcome).toBe(
       "knowledge_updated",
     );
     expect([...seen, m.review(rule), m.liveReports(rule)]).toEqual(["in doubt", "settled", 3]);

@@ -107,18 +107,21 @@ describe("Session decision provenance and review", () => {
       store.reviewSessionDecision({ decisionId: first.id, projectRoot: root, reviewStatus: "confirmed" }),
     ).toMatchObject({ outcome: "session_decision_reviewed", duplicate: true });
 
-    const update = store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "session-decisions-update",
-      mode: "patch",
-      workSummary: {
-        decisions: [
-          { text: "自主選擇 [REDACTED:github_token]", origin: "agent_autonomous" },
-          { text: "另一個自主選擇", origin: "agent_autonomous" },
-          { text: "新增自主選擇", origin: "agent_autonomous" },
-        ],
+    const update = store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "session-decisions-update",
+        mode: "patch",
+        workSummary: {
+          decisions: [
+            { text: "自主選擇 [REDACTED:github_token]", origin: "agent_autonomous" },
+            { text: "另一個自主選擇", origin: "agent_autonomous" },
+            { text: "新增自主選擇", origin: "agent_autonomous" },
+          ],
+        },
       },
-    });
+      "web",
+    );
     expect(update.outcome).toBe("work_summary_updated");
     const afterEdit = store.getSessionDetail(sessionId)?.decisions ?? [];
     expect(afterEdit).toMatchObject([
@@ -135,14 +138,17 @@ describe("Session decision provenance and review", () => {
     expect(rejected).toMatchObject({ outcome: "session_decision_reviewed", decision: { reviewStatus: "rejected" } });
     const added = afterEdit.find((decision) => decision.text === "新增自主選擇");
     if (!added) throw new Error("Expected the newly added decision.");
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "session-decision-knowledge",
-      kind: "decision",
-      title: "自主決策 Knowledge",
-      body: "保留自主選擇的背景與理由。",
-      sessionId,
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "session-decision-knowledge",
+        kind: "decision",
+        title: "自主決策 Knowledge",
+        body: "保留自主選擇的背景與理由。",
+        sessionId,
+      },
+      "agent",
+    );
     expect(knowledge.outcome).toBe("knowledge_recorded");
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge to be recorded.");
     expect(
@@ -252,12 +258,15 @@ describe("Session decision provenance and review", () => {
       key: string,
       decisions: Array<string | { text: string; origin: "user_requested" | "agent_autonomous" }>,
     ) =>
-      store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: key,
-        mode: "patch",
-        workSummary: { decisions },
-      });
+      store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: key,
+          mode: "patch",
+          workSummary: { decisions },
+        },
+        "web",
+      );
 
     expect(rewrite("origin-second", ["使用者要求", "Agent 自主", "舊格式", "全新決策"]).outcome).toBe(
       "work_summary_updated",

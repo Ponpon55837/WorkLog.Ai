@@ -17,14 +17,17 @@ async function forked() {
   const store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fork API fixture", root).id, { status: "tracked" });
   const record = (title: string, supersedesId?: string) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: title,
-      kind: "pattern",
-      title,
-      body: `${title}.`,
-      ...(supersedesId ? { supersedesId } : {}),
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: title,
+        kind: "pattern",
+        title,
+        body: `${title}.`,
+        ...(supersedesId ? { supersedesId } : {}),
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
     return result.knowledge.id;
   };
@@ -130,16 +133,19 @@ describe("every REST answer that names a rule of an undecided fork", () => {
       verification: { status: "passed" },
     });
     const sessionId = (finalized.body as { session: { id: string } }).session.id;
-    const saved = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "swept",
-      kind: "pattern",
-      title: "Rule Marker",
-      body: "Rule Marker.",
-      supersedesId: rule,
-      sessionId,
-      appliesTo: ["src/rule.ts"],
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "swept",
+        kind: "pattern",
+        title: "Rule Marker",
+        body: "Rule Marker.",
+        supersedesId: rule,
+        sessionId,
+        appliesTo: ["src/rule.ts"],
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
     const knowledgeId = saved.knowledge.id;
     const requested = store.requestKnowledgeCandidates(root);

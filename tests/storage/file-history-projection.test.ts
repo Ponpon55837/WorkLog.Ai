@@ -319,14 +319,17 @@ describe("file history over the path tables: which path an input means", () => {
   it("knowledge: appliesTo is still matched by the normalized key, not by the path that was answered", () => {
     const t = setup();
     const rule = (key: string, appliesTo: string) =>
-      t.w.store.recordKnowledge({
-        projectRoot: t.p.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: key,
-        body: "A rule.",
-        appliesTo: [appliesTo],
-      });
+      t.w.store.recordKnowledge(
+        {
+          projectRoot: t.p.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: key,
+          body: "A rule.",
+          appliesTo: [appliesTo],
+        },
+        "agent",
+      );
     rule("decomposed", "src/cafe\u0301.ts");
     rule("plain", "src/a.ts");
     t.w.settle();

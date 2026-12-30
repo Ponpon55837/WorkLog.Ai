@@ -125,15 +125,18 @@ const sourceOf = (db: DatabaseSync, id: string) =>
 
 function rule(f: Fixture, root: string, appliesTo: string[], sessionId?: string): string {
   tick();
-  const saved = f.store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: `rule-${(keys += 1)}`,
-    kind: "gotcha",
-    title: `Synthetic rule ${keys}`,
-    body: "Synthetic.",
-    appliesTo,
-    ...(sessionId ? { sessionId } : {}),
-  });
+  const saved = f.store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: `rule-${(keys += 1)}`,
+      kind: "gotcha",
+      title: `Synthetic rule ${keys}`,
+      body: "Synthetic.",
+      appliesTo,
+      ...(sessionId ? { sessionId } : {}),
+    },
+    "agent",
+  );
   if (saved.outcome !== "knowledge_recorded") throw new Error(`Could not record: ${saved.outcome}.`);
   return saved.knowledge.id;
 }

@@ -51,14 +51,17 @@ function world(seed: number) {
     "sessions",
     f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(first) as Record<string, unknown>,
   );
-  const recorded = f.store.recordKnowledge({
-    projectRoot: projects[0]!.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template",
-    body: "Template body.",
-    appliesTo: ["src/template.ts"],
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: projects[0]!.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+      appliesTo: ["src/template.ts"],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   const addKnowledge = copyRows(
     f.db,

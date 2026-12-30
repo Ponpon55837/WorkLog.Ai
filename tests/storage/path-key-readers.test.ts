@@ -60,14 +60,17 @@ function world(name: string, folder: string) {
     return saved.session.id;
   };
   const rule = (appliesTo: string) => {
-    const saved = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `r${(serial += 1)}`,
-      kind: "gotcha",
-      title: `Rule ${serial}`,
-      body: "Synthetic.",
-      appliesTo: [appliesTo],
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `r${(serial += 1)}`,
+        kind: "gotcha",
+        title: `Rule ${serial}`,
+        body: "Synthetic.",
+        appliesTo: [appliesTo],
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
     return saved.knowledge.id;
   };

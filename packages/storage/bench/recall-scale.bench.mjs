@@ -302,7 +302,7 @@ function finalize(key, fields, completedAt) {
 const dating = new DatabaseSync(databasePath);
 const setKnowledgeDate = dating.prepare("UPDATE knowledge SET created_at = ?, updated_at = ? WHERE id = ?");
 function recordKnowledge(key, fields, date) {
-  const result = store.recordKnowledge({ projectRoot, idempotencyKey: key, ...fields });
+  const result = store.recordKnowledge({ projectRoot, idempotencyKey: key, ...fields }, "agent");
   if (result.outcome !== "knowledge_recorded") throw new Error(`Could not seed ${key}: ${result.outcome}`);
   setKnowledgeDate.run(date, date, result.knowledge.id);
   return result.knowledge.id;

@@ -34,19 +34,22 @@ function confirmationsBeforeTheFix() {
   const project = store.addProject("Repair fixture", root);
   store.updateProject(project.id, { status: "tracked" });
   const record = (title: string) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: title,
-      kind: "gotcha",
-      title,
-      body: title,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: title,
+        kind: "gotcha",
+        title,
+        body: title,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     return result.knowledge.id;
   };
   const confirm = (knowledgeId: string) => {
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true }, "agent");
     return new Date().toISOString();
   };
   const live = record("Live");

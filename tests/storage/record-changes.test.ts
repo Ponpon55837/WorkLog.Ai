@@ -7,9 +7,16 @@ import { CHANGE_MAP, type ChangeEntry } from "../../packages/storage/src/change-
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import { firstVersion } from "../../packages/storage/src/first-versions.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
+import { runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
+import { copySample } from "../helpers/sample-copy.js";
 import { changeSeqs, counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
+
+const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 
 type Row = Record<string, string | number | null>;
 type Operation = "insert" | "update" | "delete";
@@ -46,8 +53,9 @@ function rowFor(db: DatabaseSync, table: string, id: string): Row {
     if (["walk_seq", "change_seq", "vv", "checkout", "first_idempotency_key", "status_overridden"].includes(name))
       continue;
     const allowed = new RegExp(`\\b${name}\\s+(?:IN\\s*\\(|=\\s*)'([^']*)'`).exec(sql)?.[1];
-    if (allowed) row[name] = allowed;
-    else if (name === "id") row[name] = id;
+    if (name === "id") row[name] = id;
+    else if (name === "idempotency_key") row[name] = `key-${id}`;
+    else if (allowed) row[name] = allowed;
     else if (name.endsWith("_at") || name === "sourced_through") row[name] = TIME;
     else if (/^range_(from|to)$/.test(name)) row[name] = "2026-01-01";
     else if (name.endsWith("_json")) row[name] = "[]";
@@ -231,7 +239,7 @@ describe("record_changes", () => {
   });
 
   it.each([
-    { type: "knowledge", of: "knowledge", table: "knowledge_feedback", column: "knowledge_id", own: ["feedback"] },
+    { type: "knowledge", of: "knowledge", table: "knowledge_feedback", column: "knowledge_id", own: [] },
     { type: "page_project", of: "projects", table: "sessions", column: "project_id", own: ["session"] },
     { type: "knowledge_page", of: "knowledge_pages", table: "knowledge_page_versions", column: "page_id", own: [] },
   ])(
@@ -319,7 +327,6 @@ describe("record_changes", () => {
     const linked = counterOf(db);
     upsertLink("related");
     expect(counterOf(db)).toBe(linked + 1);
-    expect(revisionOf("session_link", "l1")).toEqual({ revision: linked + 1, op: "upsert" });
 
     // SET NULL: the Knowledge that cited a deleted Session says it changed; CASCADE: the Session's events go first, so
     // the Session ends as deleted.
@@ -374,6 +381,57 @@ describe("the upgrade to the change queue", () => {
       { type: "session", id: "s2", revision: counter + 1, op: "upsert" },
     ]);
     db.close();
+  });
+});
+
+describe("what stays in the queue of a database upgraded from 1.7.36", () => {
+  it("is at most one row per Session, Knowledge, page and project, however often every table is written", () => {
+    const store = new WorkIntelligenceStore(copySample(SAMPLE).databasePath);
+    const db = store.databaseHandle;
+    try {
+      onlyQueueTriggers(db);
+      db.exec("PRAGMA ignore_check_constraints = ON");
+      const owners: Record<string, string> = {
+        session: "sessions",
+        knowledge: "knowledge",
+        knowledge_page: "knowledge_pages",
+      };
+      const projectId = String(db.prepare("SELECT id FROM projects LIMIT 1").get()!.id);
+      const leftAfter = (round: number) => {
+        for (const table of PROJECT_DATA_TABLES) {
+          const kept = db.prepare(`SELECT id FROM ${table} WHERE id = 'kept'`).get();
+          for (const id of [...(kept ? [] : ["kept"]), `gone-${round}`]) {
+            const row = rowFor(db, table, id);
+            // What a projection reads is of a project that exists, and an event or a snapshot of a Session that does.
+            if (Object.values(owners).includes(table)) row.project_id = projectId;
+            if (["work_events", "raw_snapshots"].includes(table)) row.session_id = "kept";
+            insert(db, table, row);
+          }
+          db.exec(`UPDATE ${table} SET id = id`);
+          db.exec(`DELETE FROM ${table} WHERE id = 'gone-${round}'`);
+        }
+        buildProjections(store);
+        // Reads that find nothing to do still reclaim, a slice at a time.
+        for (let slice = 0; slice < 2; slice++)
+          runProjectionSlice(db, PROJECTIONS[0]!, "changes", { maxEntities: 100_000 });
+        return queueOf(db) as Array<{ type: string; id: string; op: string }>;
+      };
+      for (let round = 0; round < 3; round++) {
+        const left = leftAfter(round);
+        expect(left.filter(({ op }) => op !== "upsert")).toEqual([]);
+        for (const [type, table] of Object.entries({ ...owners, page_project: "projects" })) {
+          const ids = left.filter((row) => row.type === type).map(({ id }) => id);
+          const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
+          expect(ids.length, type).toBeGreaterThan(0);
+          expect(ids.length, type).toBeLessThanOrEqual(n);
+        }
+        expect([...new Set(left.map(({ type }) => type))].sort()).toEqual(
+          [...Object.keys(owners), "page_project"].sort(),
+        );
+      }
+    } finally {
+      store.close();
+    }
   });
 });
 

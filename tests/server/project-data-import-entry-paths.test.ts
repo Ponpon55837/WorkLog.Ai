@@ -1,3 +1,4 @@
+import * as childProcess from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,12 @@ import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.j
 import { runDatabaseCli } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { everyProject } from "../helpers/every-project.js";
+
+// Counts the background processes; each one is real.
+vi.mock("node:child_process", async (original) => {
+  const actual = await original<typeof childProcess>();
+  return { ...actual, fork: vi.fn(actual.fork) };
+});
 
 type InvalidCase = {
   name: string;
@@ -49,14 +56,17 @@ function exportedBundle(): ProjectDataExport {
     completedAt: "2026-04-01T00:00:00.000Z",
   });
   if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-  source.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "entry-path-knowledge",
-    kind: "gotcha",
-    title: "Synthetic rule",
-    body: "Synthetic.",
-    appliesTo: ["src/entry.ts"],
-  });
+  source.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "entry-path-knowledge",
+      kind: "gotcha",
+      title: "Synthetic rule",
+      body: "Synthetic.",
+      appliesTo: ["src/entry.ts"],
+    },
+    "agent",
+  );
   return source.exportProjectData(everyProject(source));
 }
 
@@ -239,7 +249,7 @@ describe("project-data import entry paths", () => {
     const inline = destination();
     const worked = destination();
     const worker = new BackupWorkerClient(worked.databasePath, { directory: worked.backups }, LATEST_SCHEMA_VERSION, {
-      idleTimeoutMs: 0,
+      idleTimeoutMs: 600_000,
     });
     cleanups.push(() => worker.close());
     const inlineUrl = await listen(createApiHandler(inline.store));
@@ -261,6 +271,8 @@ describe("project-data import entry paths", () => {
     expectUnchanged(worked.store);
     expect(await post(workerUrl, "/api/import", { bundle })).toEqual({ status: 200, code: undefined });
     expect(worked.store.listProjects()).toHaveLength(1);
+    // A start for each request takes minutes on Windows; what a restart does is `backup-worker.test.ts`.
+    expect(vi.mocked(childProcess.fork)).toHaveBeenCalledTimes(1);
   }, 60_000);
 
   it("refuses every invalid file class from db:import", async () => {

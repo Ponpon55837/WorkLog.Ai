@@ -51,12 +51,15 @@ type Fixture = ReturnType<typeof setup>;
 let writes = 0;
 
 function rewrite(fixture: Fixture, origin?: WorkSummaryDecisionOrigin): void {
-  const result = fixture.store.updateSessionWorkSummary({
-    sessionId: fixture.sessionId,
-    idempotencyKey: `patch-${(writes += 1)}`,
-    mode: "patch",
-    workSummary: { decisions: [origin ? { text: TEXT, origin } : TEXT] },
-  });
+  const result = fixture.store.updateSessionWorkSummary(
+    {
+      sessionId: fixture.sessionId,
+      idempotencyKey: `patch-${(writes += 1)}`,
+      mode: "patch",
+      workSummary: { decisions: [origin ? { text: TEXT, origin } : TEXT] },
+    },
+    "web",
+  );
   if (result.outcome !== "work_summary_updated") throw new Error(`Expected an update, got ${result.outcome}.`);
 }
 
@@ -141,12 +144,15 @@ describe("correcting the origin of a Session decision (#604)", () => {
 
   it("corrects through one editor save as well", () => {
     const fixture = setup();
-    const edit = fixture.store.saveSessionEdits({
-      sessionId: fixture.sessionId,
-      idempotencyKey: "edit",
-      baseVersion: fixture.store.getSessionById(fixture.sessionId)!.writeRevision!,
-      workSummary: { decisions: [{ text: TEXT, origin: AUTO }] },
-    });
+    const edit = fixture.store.saveSessionEdits(
+      {
+        sessionId: fixture.sessionId,
+        idempotencyKey: "edit",
+        baseVersion: fixture.store.getSessionById(fixture.sessionId)!.writeRevision!,
+        workSummary: { decisions: [{ text: TEXT, origin: AUTO }] },
+      },
+      "web",
+    );
     expect(edit.outcome).toBe("session_edits_saved");
     expect(state(fixture)).toEqual({ origin: AUTO, reviewStatus: "pending", pending: 1 });
   });

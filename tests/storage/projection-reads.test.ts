@@ -88,14 +88,17 @@ function world(random: () => number) {
   const idOf = (table: string) =>
     (f.db.prepare(`SELECT id FROM ${table} ORDER BY id`).all() as Array<{ id: string }>).map(({ id }) => id);
   const rootOf = (id: string) => f.store.getProjectById(id)!.rootPath;
-  const template = f.store.recordKnowledge({
-    projectRoot: projects[0]!.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "Template rule",
-    body: "Synthetic.",
-    appliesTo: ["other/template.md"],
-  });
+  const template = f.store.recordKnowledge(
+    {
+      projectRoot: projects[0]!.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template rule",
+      body: "Synthetic.",
+      appliesTo: ["other/template.md"],
+    },
+    "agent",
+  );
   if (template.outcome !== "knowledge_recorded") throw new Error("Could not seed Knowledge.");
   const copy = copyRows(f.db, "knowledge", { ...f.db.prepare("SELECT * FROM knowledge").get() });
   const setKnowledge = (assignment: string, value: string) =>

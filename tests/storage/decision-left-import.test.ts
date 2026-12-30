@@ -112,7 +112,7 @@ describe("what is left of a decision, in a file", () => {
         const asked = [take(b, fileOf(a), side), take(a, fileOf(b))];
         expect(stored(a)).toEqual(stored(b));
         const [{ parts }] = followUp(a) as [ReturnType<typeof followUp>[number]];
-        a.store.updateOutstandingItemStatus(parts[0]!.itemId!, "completed");
+        a.store.updateOutstandingItemStatus(parts[0]!.itemId!, "completed", "web");
         const open = [says(a), says(b)];
         take(b, fileOf(a));
         return { asked, open, end: [followUp(a)[0]!.state, followUp(b)[0]!.state] };
@@ -227,7 +227,7 @@ describe("a file from before a decision could say what is left", () => {
     take(b, fileOf(a));
     retitle(b);
     const id = String(a.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(WEB)!.id);
-    a.store.updateOutstandingItemStatus(id, "completed");
+    a.store.updateOutstandingItemStatus(id, "completed", "web");
     expect(take(a, withoutLeft(fileOf(b)))).toEqual([]);
     expect(says(a)).toEqual(["done"]);
   });
@@ -251,8 +251,8 @@ describe("three computers that take each other's files in turn", () => {
     const pcs = [a, twin(a, "B"), twin(a, "C")];
     const itemOf = (pc: Pc, text: string) =>
       String(pc.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(text)!.id);
-    pcs[1]!.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed");
-    pcs[2]!.store.updateOutstandingItemStatus(itemOf(a, AGENT), "completed");
+    pcs[1]!.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed", "web");
+    pcs[2]!.store.updateOutstandingItemStatus(itemOf(a, AGENT), "completed", "web");
     save(a, { decisions: [user({ ...leaves(0, 1), rule: true })] });
     for (const _round of [1, 2]) {
       for (const to of order) for (const from of order) if (from !== to) take(pcs[to]!, fileOf(pcs[from]!));

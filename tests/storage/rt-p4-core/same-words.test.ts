@@ -12,12 +12,15 @@ type Origin = "agent_autonomous" | "user_requested";
 let sent = 0;
 function list(pc: Pc, ...decisions: Array<[string, Origin]>): void {
   const result = listing(pc.name, () =>
-    pc.store.updateSessionWorkSummary({
-      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-      idempotencyKey: `list-${(sent += 1)}`,
-      mode: "patch",
-      workSummary: { decisions: decisions.map(([text, origin]) => ({ text, origin })) },
-    } as never),
+    pc.store.updateSessionWorkSummary(
+      {
+        sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+        idempotencyKey: `list-${(sent += 1)}`,
+        mode: "patch",
+        workSummary: { decisions: decisions.map(([text, origin]) => ({ text, origin })) },
+      } as never,
+      "web",
+    ),
   );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
@@ -111,12 +114,15 @@ describe("a decision both list in the same words, reviewed", () => {
 describe("an open item both list in the same words", () => {
   const next = (pc: Pc) => {
     const result = listing(pc.name, () =>
-      pc.store.updateSessionWorkSummary({
-        sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-        idempotencyKey: `items-${(sent += 1)}`,
-        mode: "patch",
-        workSummary: { nextSteps: ["Oil it."] },
-      } as never),
+      pc.store.updateSessionWorkSummary(
+        {
+          sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+          idempotencyKey: `items-${(sent += 1)}`,
+          mode: "patch",
+          workSummary: { nextSteps: ["Oil it."] },
+        } as never,
+        "web",
+      ),
     );
     if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
   };
@@ -127,7 +133,7 @@ describe("an open item both list in the same words", () => {
       const a = first("A");
       const b = twin(a, "B");
       for (const pc of [a, b]) next(pc);
-      a.store.updateOutstandingItemStatus(open(a).id!, "completed");
+      a.store.updateOutstandingItemStatus(open(a).id!, "completed", "web");
       return { asked: take(a, b, "local").length, status: open(a).status };
     });
     expect(seen).toEqual(both({ asked: 1, status: "completed" }));
@@ -140,8 +146,8 @@ describe("the status of an open item that is one row", () => {
       const a = first("A");
       const b = twin(a, "B");
       const id = row(a, "outstanding_items", "text = 'Measure the valve.'").id!;
-      a.store.updateOutstandingItemStatus(id, "completed");
-      b.store.updateOutstandingItemStatus(id, "not_needed");
+      a.store.updateOutstandingItemStatus(id, "completed", "web");
+      b.store.updateOutstandingItemStatus(id, "not_needed", "web");
       if (both)
         for (const pc of [a, b])
           pc.store.updateSessionTitle({

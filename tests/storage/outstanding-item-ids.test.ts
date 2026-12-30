@@ -52,7 +52,7 @@ describe("outstanding item ID walk", () => {
     const ids = walk(f, { projectId: owner.id, status: "pending" }, 100, (page, firstPage) => {
       if (page === 1) {
         completed = firstPage[0];
-        f.store.updateOutstandingItemStatus(completed!, "completed");
+        f.store.updateOutstandingItemStatus(completed!, "completed", "web");
       }
     });
     const stillPending = (
@@ -76,7 +76,7 @@ describe("outstanding item ID walk", () => {
     const { f, owner } = seed(10);
     const other = f.project("other");
     f.finalize(other, "x-0", { completedAt: at(1), files: [], nextSteps: ["Elsewhere"] });
-    f.store.updateOutstandingItemStatus("ri-0001", "completed");
+    f.store.updateOutstandingItemStatus("ri-0001", "completed", "web");
     expect(walk(f, { projectId: owner.id, status: "completed" }, 5)).toEqual(["ri-0001"]);
     expect(walk(f, { projectId: owner.id, status: "completed", closedBy: ["user"] }, 5)).toEqual(["ri-0001"]);
     expect(walk(f, { projectId: owner.id, status: "completed", closedBy: ["later_session"] }, 5)).toEqual([]);
@@ -123,7 +123,7 @@ describe("outstanding item ID walk", () => {
   it("keeps the batch update's expectedStatus protection and names the stale IDs", () => {
     const { f, owner } = seed(6);
     const ids = walk(f, { projectId: owner.id }, 10);
-    f.store.updateOutstandingItemStatus(ids[0]!, "not_needed");
+    f.store.updateOutstandingItemStatus(ids[0]!, "not_needed", "web");
     const result = f.store.batchUpdateOutstandingItemStatus({
       itemIds: ids,
       status: "completed",

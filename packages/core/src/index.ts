@@ -1496,6 +1496,9 @@ export interface UpdatedKnowledgeResult {
   appliesToBreadth?: KnowledgeWriteBreadth;
 }
 
+/** Why a record cannot be marked as a project convention now. */
+export type KnowledgeConventionRefusal = "not_active" | "needs_review" | "convention_limit_reached";
+
 export type SetKnowledgeConventionResult =
   | {
       outcome: "knowledge_updated";
@@ -1505,7 +1508,7 @@ export type SetKnowledgeConventionResult =
       completeness?: PendingCompleteness;
     }
   | { outcome: "not_found"; knowledgeId: string }
-  | { outcome: "rejected"; reason: "not_active" | "needs_review" | "convention_limit_reached"; knowledgeId: string }
+  | { outcome: "rejected"; reason: KnowledgeConventionRefusal; knowledgeId: string }
   | KnowledgeSkippedResult;
 
 /** The replacements of one Knowledge item, for the user who decides which of them holds. */
@@ -5361,6 +5364,11 @@ export type OverturnAgentReviewResult =
       reviewedKnowledge?: {
         knowledge: KnowledgeRecord;
         action: "confirmation_withdrawn" | "restored" | "unchanged";
+        /**
+         * With `restored`, when the archive had withdrawn a convention mark: whether the mark is back, or why not.
+         * `text_changed`: the text is not, or cannot be shown to be, the one that was marked.
+         */
+        convention?: "restored" | "text_changed" | KnowledgeConventionRefusal;
         /** Present only when what later work says of the record could not be told in full. */
         completeness?: PendingCompleteness;
       };
@@ -6349,6 +6357,13 @@ export interface ProjectDataImportPreview {
   conflictGroups: ProjectDataImportConflictGroup[];
   /** Knowledge copies that arrive as project conventions beyond this machine's limit of 5 per project; they import as plain Knowledge. */
   conventionsWithdrawn?: number;
+  /** Rules that are project conventions here once the file is in because the file has them as such. Absent when none. */
+  conventionsBrought?: number;
+  /**
+   * Rules here that the file says otherwise of and that stay as they are: a convention there that does not become one
+   * here (the limit included), or one here that a person took back there. Absent when none.
+   */
+  conventionsKeptLocal?: number;
   /**
    * Knowledge items that several active items replace once the file is in, and that the user is then asked about: the
    * forks this import opens or adds an item to. None of the replacements is archived by the import.

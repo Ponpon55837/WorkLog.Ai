@@ -1010,13 +1010,16 @@ describe(CANDIDATES, () => {
 
   it("gives each stored candidate its position, and says the same of the request sent again", async () => {
     const { world, source, submit } = await requested();
-    const known = world.store.recordKnowledge({
-      projectRoot: world.root,
-      idempotencyKey: "known",
-      kind: "gotcha",
-      title: "Orchard pump valve number 1",
-      body: "The orchard pump valve sticks after a frost.",
-    });
+    const known = world.store.recordKnowledge(
+      {
+        projectRoot: world.root,
+        idempotencyKey: "known",
+        kind: "gotcha",
+        title: "Orchard pump valve number 1",
+        body: "The orchard pump valve sticks after a frost.",
+      },
+      "agent",
+    );
     if (known.outcome !== "knowledge_recorded") throw new Error(known.outcome);
     const args = [
       draft(source, 0, { title: "Greenhouse fan belt", body: `Loose belts squeal. ${TOKEN}` }),

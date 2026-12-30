@@ -43,21 +43,24 @@ let keys = 0;
 
 function record(m: Machine, title: string, supersedesId?: string) {
   vi.setSystemTime(Date.now() + 60_000);
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `chain-${(keys += 1)}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-    ...(supersedesId ? { supersedesId } : {}),
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `chain-${(keys += 1)}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+      ...(supersedesId ? { supersedesId } : {}),
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Got ${result.outcome}.`);
   return result;
 }
 
 function update(m: Machine, knowledgeId: string, input: { status?: "active" | "archived"; body?: string }) {
   vi.setSystemTime(Date.now() + 60_000);
-  return m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input });
+  return m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input }, "agent");
 }
 
 const statuses = (m: Machine, ids: string[]) =>

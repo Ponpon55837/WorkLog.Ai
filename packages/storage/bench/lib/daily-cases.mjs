@@ -78,15 +78,18 @@ export function dailyCases({ open, projectRoot, settle }) {
   /** @param {string} name @param {Partial<Parameters<WorkIntelligenceStore["recordKnowledge"]>[0]>} [input] */
   const record = (name, input) =>
     expectOutcome(
-      store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: key(name),
-        kind: "gotcha",
-        title: `Orchard rule ${name} ${round}`,
-        body: `Synthetic rule about ${name}.`,
-        appliesTo: [`src/${name}.ts`],
-        ...input,
-      }),
+      store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: key(name),
+          kind: "gotcha",
+          title: `Orchard rule ${name} ${round}`,
+          body: `Synthetic rule about ${name}.`,
+          appliesTo: [`src/${name}.ts`],
+          ...input,
+        },
+        "agent",
+      ),
       "knowledge_recorded",
     ).knowledge.id;
   const decisionsOf = (/** @type {string} */ sessionId) => {
@@ -128,13 +131,16 @@ export function dailyCases({ open, projectRoot, settle }) {
       const detail = store.getSessionDetail(first);
       store.updateSessionTitle({ sessionId: first, title: `Another title ${round}` });
       store.updateSessionSummary({ sessionId: first, idempotencyKey: key("summary"), summary: "Another summary." });
-      store.updateSessionWorkSummary({
-        sessionId: first,
-        idempotencyKey: key("work"),
-        mode: "patch",
-        workSummary: { decisions: [agentDecision("Fold the nets")], nextSteps: ["Rake", "Water"] },
-      });
-      store.updateSessionVerification(first, { status: "failed", summary: "Checked." });
+      store.updateSessionWorkSummary(
+        {
+          sessionId: first,
+          idempotencyKey: key("work"),
+          mode: "patch",
+          workSummary: { decisions: [agentDecision("Fold the nets")], nextSteps: ["Rake", "Water"] },
+        },
+        "web",
+      );
+      store.updateSessionVerification(first, { status: "failed", summary: "Checked." }, "agent");
       store.updateSessionMetadata({
         sessionId: first,
         changedFiles: ["src/a.ts", "src/b.ts"],
@@ -142,16 +148,19 @@ export function dailyCases({ open, projectRoot, settle }) {
         git: { branch: "synthetic", commitSha: "abcdef1".padEnd(40, "0") },
       });
       const baseVersion = store.getSessionDetail(first)?.session.writeRevision ?? "";
-      const saved = store.saveSessionEdits({
-        sessionId: first,
-        idempotencyKey: key("edits"),
-        baseVersion,
-        title: `Edited title ${round}`,
-        summary: "Edited summary.",
-      });
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true });
+      const saved = store.saveSessionEdits(
+        {
+          sessionId: first,
+          idempotencyKey: key("edits"),
+          baseVersion,
+          title: `Edited title ${round}`,
+          summary: "Edited summary.",
+        },
+        "web",
+      );
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent");
       const links = store.listSessionLinks({ sessionId: first });
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false });
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false }, "agent");
       const [decisionId] = decisionsOf(first);
       const reviewed = store.reviewSessionDecision({ decisionId, projectRoot, reviewStatus: "confirmed" });
       store.setSessionVoid({ sessionId: second, voided: true, reason: "Synthetic." });
@@ -187,8 +196,11 @@ export function dailyCases({ open, projectRoot, settle }) {
       const third = record("nets-beside");
       const fork = store.getKnowledgeFork({ projectRoot, knowledgeId: second });
       const edit = { knowledgeId: second, body: `Edited ${round}.`, appliesTo: ["src/nets/**"] };
-      expectOutcome(store.updateKnowledge({ projectRoot, ...edit }), "knowledge_updated");
-      expectOutcome(store.updateKnowledge({ projectRoot, knowledgeId: second, confirm: true }), "knowledge_updated");
+      expectOutcome(store.updateKnowledge({ projectRoot, ...edit }, "agent"), "knowledge_updated");
+      expectOutcome(
+        store.updateKnowledge({ projectRoot, knowledgeId: second, confirm: true }, "agent"),
+        "knowledge_updated",
+      );
       store.setKnowledgeConvention({ projectRoot, knowledgeId: second, confirmed: true });
       const reporting = finalize("reports", {
         changedFiles: ["src/nets/a.ts"],
@@ -198,7 +210,7 @@ export function dailyCases({ open, projectRoot, settle }) {
       store.updateSessionMetadata({ sessionId: reporting, appliedKnowledgeIds: [second] });
       store.setKnowledgeConvention({ projectRoot, knowledgeId: second, confirmed: false });
       expectOutcome(
-        store.updateKnowledge({ projectRoot, knowledgeId: third, status: "archived" }),
+        store.updateKnowledge({ projectRoot, knowledgeId: third, status: "archived" }, "agent"),
         "knowledge_updated",
       );
       const history = store.getKnowledgeHistory({ projectRoot, knowledgeId: second });
@@ -275,7 +287,7 @@ export function dailyCases({ open, projectRoot, settle }) {
       const steps = ["Rake", "Water", "Prune", "Mow"].map((step) => `${step} the orchard ${round}`);
       const sessionId = finalize("steps", work({ nextSteps: steps }));
       const [first, second, third, fourth] = store.pendingOutstandingItemsForSessions([sessionId]);
-      store.updateOutstandingItemStatus(first.id, "completed");
+      store.updateOutstandingItemStatus(first.id, "completed", "web");
       store.batchUpdateOutstandingItemStatus({ itemIds: [first.id, second.id], status: "not_needed" });
       const later = finalize("steps-later");
       store.resolveOutstandingItems({ sessionId: later, resolvedOutstandingItemIds: [fourth.id] });
@@ -434,7 +446,7 @@ export function dailyCases({ open, projectRoot, settle }) {
       finalize("continued", done);
       finalize("continued", done);
       const link = { sessionId, relatedSessionId: finalize("before"), relation: /** @type {const} */ ("continues") };
-      store.linkSessions({ ...link, linked: true });
+      store.linkSessions({ ...link, linked: true }, "agent");
       const reads = [
         store.getSessionDetailForAgent({ sessionId, view: "completion" }),
         store.getSessionDetailForAgent({ sessionId, view: "handoff" }),

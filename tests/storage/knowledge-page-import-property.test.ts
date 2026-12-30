@@ -306,12 +306,15 @@ function run(seed: number, machineCount: number, steps: number) {
       tick();
       const [one, two] = [rng.pick(all).id, rng.pick(all).id];
       if (one !== two) {
-        machine.store.linkSessions({
-          sessionId: one,
-          relatedSessionId: two,
-          relation: "related",
-          linked: rng.next() < 0.6,
-        });
+        machine.store.linkSessions(
+          {
+            sessionId: one,
+            relatedSessionId: two,
+            relation: "related",
+            linked: rng.next() < 0.6,
+          },
+          "agent",
+        );
       }
     } else if (action === 12) {
       tick();

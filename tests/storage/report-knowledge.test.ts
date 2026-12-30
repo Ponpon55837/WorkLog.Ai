@@ -12,14 +12,17 @@ function setup() {
   const main = f.project("main");
   const second = f.project("second");
   const session = f.finalize(main, "s", { completedAt: AT, files: [] });
-  const template = f.store.recordKnowledge({
-    projectRoot: main.root,
-    title: "template",
-    body: "body",
-    sessionId: session,
-    idempotencyKey: "template",
-    kind: "pattern",
-  });
+  const template = f.store.recordKnowledge(
+    {
+      projectRoot: main.root,
+      title: "template",
+      body: "body",
+      sessionId: session,
+      idempotencyKey: "template",
+      kind: "pattern",
+    },
+    "agent",
+  );
   if (template.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge: ${template.outcome}`);
   const row = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(template.knowledge.id) as Record<
     string,

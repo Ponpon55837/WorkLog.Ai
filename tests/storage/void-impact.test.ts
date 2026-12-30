@@ -98,14 +98,17 @@ function impact(sessionId = x): Impact {
 }
 
 function rule(title: string, sessionId?: string): string {
-  const saved = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: `rule-${title}`,
-    kind: "gotcha",
-    title,
-    body: "Synthetic rule.",
-    sessionId,
-  });
+  const saved = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: `rule-${title}`,
+      kind: "gotcha",
+      title,
+      body: "Synthetic rule.",
+      sessionId,
+    },
+    "agent",
+  );
   if (saved.outcome !== "knowledge_recorded") throw new Error("Missing Knowledge");
   return saved.knowledge.id;
 }
@@ -278,7 +281,7 @@ describe("the preview before a Session is voided", () => {
     const [first, second, gone] = [rule("First", x), rule("Second", x), rule("Gone", x)];
     rule("Of y", y);
     rule("Written by a person");
-    store.updateKnowledge({ projectRoot, knowledgeId: gone, status: "archived" });
+    store.updateKnowledge({ projectRoot, knowledgeId: gone, status: "archived" }, "agent");
     const { knowledge } = impact();
     expect(knowledge.total).toBe(2);
     expect(new Set(knowledge.items.map(({ id }) => id))).toEqual(new Set([first, second]));

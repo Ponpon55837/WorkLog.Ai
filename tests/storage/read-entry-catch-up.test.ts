@@ -49,14 +49,17 @@ function world() {
     if (saved.outcome !== "finalized") throw new Error(saved.outcome);
     return saved.session.id;
   };
-  const recorded = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: "gates",
-    kind: "gotcha",
-    title: "Orchard gates",
-    body: "The gates stay closed.",
-    appliesTo: ["src/gates/**"],
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: "gates",
+      kind: "gotcha",
+      title: "Orchard gates",
+      body: "The gates stay closed.",
+      appliesTo: ["src/gates/**"],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   const sessionId = finalize(store, "latch", ["src/gates/latch.ts"]);
   const knowledgeId = recorded.knowledge.id;
@@ -205,7 +208,7 @@ const PATH_READS: Entry[] = [
     "updateKnowledge, whose answer tells what later work changed",
     ({ store, root, knowledgeId }) =>
       () =>
-        store.updateKnowledge({ projectRoot: root, knowledgeId, body: "The gates stay closed at night." }),
+        store.updateKnowledge({ projectRoot: root, knowledgeId, body: "The gates stay closed at night." }, "agent"),
   ],
   [
     "updateAttentionPreference",

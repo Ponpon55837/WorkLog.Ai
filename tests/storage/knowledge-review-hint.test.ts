@@ -31,15 +31,18 @@ function setup() {
   const record = (projectRoot: string, key: string, appliesTo: string[], extra: { supersedesId?: string } = {}) => {
     minute += 1;
     vi.setSystemTime(new Date(Date.UTC(2026, 5, 1, 8, minute)));
-    const result = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `knowledge-review-${key}`,
-      kind: "gotcha",
-      title: `Synthetic ${key} rule`,
-      body: `A fictional rule about ${key}.`,
-      appliesTo,
-      ...extra,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `knowledge-review-${key}`,
+        kind: "gotcha",
+        title: `Synthetic ${key} rule`,
+        body: `A fictional rule about ${key}.`,
+        appliesTo,
+        ...extra,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge ${key}.`);
     return result.knowledge.id;
   };
@@ -112,15 +115,18 @@ describe("knowledge to review at finalize", () => {
     for (const excluded of [ids.applied, ids.contradicted, ids.replaced, ids.neighbour, ids.unrelated, ids.noScope]) {
       expect(listed).not.toContain(excluded);
     }
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "knowledge-review-own",
-      kind: "pattern",
-      title: "Synthetic rule recorded by the Session",
-      body: "A fictional rule.",
-      appliesTo: ["packages/shared/src/lease.ts"],
-      sessionId: first.session.id,
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "knowledge-review-own",
+        kind: "pattern",
+        title: "Synthetic rule recorded by the Session",
+        body: "A fictional rule.",
+        appliesTo: ["packages/shared/src/lease.ts"],
+        sessionId: first.session.id,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the Session's own Knowledge.");
     const retry = finalize(store, root, ["packages/shared/src/lease.ts"], ids);
     expect(retry.duplicate).toBe(true);
@@ -142,7 +148,7 @@ describe("knowledge to review at finalize", () => {
     expect(finalize(store, root, ["packages/shared/src/lease.ts", "docs/guide.md"])).not.toHaveProperty(
       "knowledgeToReview",
     );
-    const confirmed = store.updateKnowledge({ projectRoot: root, knowledgeId: ids.exact, confirm: true });
+    const confirmed = store.updateKnowledge({ projectRoot: root, knowledgeId: ids.exact, confirm: true }, "agent");
     expect(confirmed.outcome).toBe("knowledge_updated");
     vi.setSystemTime(new Date("2026-06-01T11:00:00.000Z"));
     expect(finalize(store, root, ["packages/shared/src/lease.ts", "docs/guide.md", "docs/more.md"])).toMatchObject({
@@ -182,14 +188,17 @@ describe("knowledge to review at finalize", () => {
     ["a decomposed glob and a composed file", "notes/re\u0301sume\u0301/**", "notes/r\u00e9sum\u00e9/a.md"],
   ])("gives the hint for every rule the Session flags: %s", (_, pattern, file) => {
     const { store, root } = setup();
-    const saved = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "spelled",
-      kind: "gotcha",
-      title: "Synthetic spelled rule",
-      body: "A fictional rule.",
-      appliesTo: [pattern],
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "spelled",
+        kind: "gotcha",
+        title: "Synthetic spelled rule",
+        body: "A fictional rule.",
+        appliesTo: [pattern],
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error("Expected the Knowledge.");
     vi.setSystemTime(new Date("2026-06-01T09:30:00.000Z"));
     const hints = finalize(store, root, [file]).knowledgeToReview;
@@ -213,14 +222,17 @@ describe("what an earlier Session already put in doubt", () => {
       buildProjections(store);
       stores.push(store);
       const root = trackedProject(store, "Narrowing fixture");
-      const knowledge = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: "narrowing-knowledge",
-        kind: "gotcha",
-        title: "Synthetic suffix rule",
-        body: "A fictional rule.",
-        appliesTo: ["extremelylongdirectory/veryshort.ts", ...extraPatterns],
-      });
+      const knowledge = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: "narrowing-knowledge",
+          kind: "gotcha",
+          title: "Synthetic suffix rule",
+          body: "A fictional rule.",
+          appliesTo: ["extremelylongdirectory/veryshort.ts", ...extraPatterns],
+        },
+        "agent",
+      );
       if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       const reviewed = (key: string, minute: number, changedFiles: string[]) => {
         vi.setSystemTime(new Date(Date.UTC(2026, 5, 1, 9, minute)));
@@ -254,14 +266,17 @@ describe("what an earlier Session already put in doubt", () => {
       buildProjections(store);
       stores.push(store);
       const root = trackedProject(store, "Unicode narrowing fixture");
-      const knowledge = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: "unicode-narrowing-knowledge",
-        kind: "gotcha",
-        title: "Synthetic unicode rule",
-        body: "A fictional rule.",
-        appliesTo: [rule],
-      });
+      const knowledge = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: "unicode-narrowing-knowledge",
+          kind: "gotcha",
+          title: "Synthetic unicode rule",
+          body: "A fictional rule.",
+          appliesTo: [rule],
+        },
+        "agent",
+      );
       if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       expect(compileAppliesTo(normalizePath(rule))(normalizePath(earlier))).toBe(true);
       const reviewed = (key: string, minute: number, changedFiles: string[]) => {

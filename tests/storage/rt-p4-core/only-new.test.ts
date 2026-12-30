@@ -13,12 +13,15 @@ const origins = (pc: Pc) =>
   );
 function decide(pc: Pc, decisions: ReadonlyArray<{ text: string; origin: string }>, idempotencyKey: string): void {
   later();
-  pc.store.updateSessionWorkSummary({
-    sessionId: String(session(pc).id),
-    idempotencyKey,
-    mode: "patch",
-    workSummary: { decisions },
-  } as never);
+  pc.store.updateSessionWorkSummary(
+    {
+      sessionId: String(session(pc).id),
+      idempotencyKey,
+      mode: "patch",
+      workSummary: { decisions },
+    } as never,
+    "web",
+  );
   later();
 }
 

@@ -167,9 +167,9 @@ const WRITES: Record<string, (made: World, id: string) => void> = {
   "a verification taken back to in progress": ({ db }, id) =>
     void db.prepare('UPDATE sessions SET verification_json = \'{"status":"in_progress"}\' WHERE id = ?').run(id),
   "a changed verification": ({ store }, id) =>
-    expect(store.updateSessionVerification(id, { status: "failed", summary: `Fictional ${Date.now()}.` }).outcome).toBe(
-      "updated",
-    ),
+    expect(
+      store.updateSessionVerification(id, { status: "failed", summary: `Fictional ${Date.now()}.` }, "agent").outcome,
+    ).toBe("updated"),
   "a new title": ({ store }, sessionId) =>
     expect(store.updateSessionTitle({ sessionId, title: "Another title" }).outcome).toBe("title_updated"),
   "a new Session, after the start": ({ finalize }) => void finalize(AFTER),

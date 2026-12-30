@@ -271,12 +271,15 @@ describe("the database the way out makes", () => {
     expect(databaseIdOf(at.local)).not.toBe(databaseIdOf(at.backup));
     const store = new WorkIntelligenceStore(at.local);
     stores.push(store);
-    const save = store.saveSessionEdits({
-      sessionId,
-      idempotencyKey: "stale",
-      baseVersion: before,
-      title: "Saved over",
-    } as never);
+    const save = store.saveSessionEdits(
+      {
+        sessionId,
+        idempotencyKey: "stale",
+        baseVersion: before,
+        title: "Saved over",
+      } as never,
+      "web",
+    );
     expect(save).toMatchObject({ outcome: "session_edits_stale" });
   });
 });

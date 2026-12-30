@@ -1835,7 +1835,7 @@ describe("cited-source content changes", () => {
     savedPage(env, cited);
 
     const link = (linked: boolean) =>
-      env.store.linkSessions({ sessionId: cited, relatedSessionId: other, relation: "related", linked });
+      env.store.linkSessions({ sessionId: cited, relatedSessionId: other, relation: "related", linked }, "agent");
     expect(link(true)).toMatchObject({ outcome: "session_link_updated" });
     env.tick();
     expect(link(false)).toMatchObject({ outcome: "session_link_updated" });
@@ -1870,12 +1870,15 @@ describe("cited-source content changes", () => {
     [
       "work summary",
       (env: ReturnType<typeof setup>, id: string) =>
-        env.store.updateSessionWorkSummary({
-          sessionId: id,
-          idempotencyKey: "w",
-          mode: "patch",
-          workSummary: { outcomes: ["Corrected outcome."] },
-        }),
+        env.store.updateSessionWorkSummary(
+          {
+            sessionId: id,
+            idempotencyKey: "w",
+            mode: "patch",
+            workSummary: { outcomes: ["Corrected outcome."] },
+          },
+          "web",
+        ),
     ],
     [
       "title",

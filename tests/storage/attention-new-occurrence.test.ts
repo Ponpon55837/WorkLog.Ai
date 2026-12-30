@@ -98,8 +98,8 @@ describe("a new occurrence with the clock standing still", () => {
     if (listed.outcome !== "outstanding_items") throw new Error(listed.outcome);
     const itemId = listed.items[0]!.id;
     const reopen = () => {
-      store.updateOutstandingItemStatus(itemId, "completed");
-      store.updateOutstandingItemStatus(itemId, "pending");
+      store.updateOutstandingItemStatus(itemId, "completed", "web");
+      store.updateOutstandingItemStatus(itemId, "pending", "web");
     };
     reopen();
     hide("outstanding");
@@ -131,14 +131,17 @@ describe("a new occurrence with the clock standing still", () => {
 
   it("brings back Knowledge in doubt when its Agent verdict is overturned", () => {
     const { store, projectRoot, finalize, item, hide, confirmThenOverturn } = setup();
-    const recorded = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "rule",
-      kind: "gotcha",
-      title: "Hive rule",
-      body: "Body.",
-      appliesTo: ["src/**"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "rule",
+        kind: "gotcha",
+        title: "Hive rule",
+        body: "Body.",
+        appliesTo: ["src/**"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
     vi.setSystemTime(Date.now() + 60_000);
     finalize();

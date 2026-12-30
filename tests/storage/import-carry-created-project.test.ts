@@ -52,14 +52,17 @@ function file(offset: boolean, sibling = false): { bundle: ProjectDataExport; re
   const { store, db } = open();
   const project = store.addProject("Synthetic", ROOT);
   store.updateProject(project.id, { status: "tracked" });
-  const rule = store.recordKnowledge({
-    projectRoot: ROOT,
-    idempotencyKey: "rule",
-    kind: "gotcha",
-    title: "Synthetic rule",
-    body: "Synthetic rule body.",
-    appliesTo: ["src/synthetic.ts"],
-  }) as { knowledge: { id: string } };
+  const rule = store.recordKnowledge(
+    {
+      projectRoot: ROOT,
+      idempotencyKey: "rule",
+      kind: "gotcha",
+      title: "Synthetic rule",
+      body: "Synthetic rule body.",
+      appliesTo: ["src/synthetic.ts"],
+    },
+    "agent",
+  ) as { knowledge: { id: string } };
   db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ? WHERE id = ?").run(
     "2026-12-01T04:00:00.000Z",
     "2026-12-01T04:00:00.000Z",

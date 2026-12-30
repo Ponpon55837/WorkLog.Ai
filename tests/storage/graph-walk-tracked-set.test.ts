@@ -15,13 +15,16 @@ type World = {
 function world(items: number[], options: { late?: boolean; onDisk?: boolean } = {}): World {
   const f = fixture({ onDisk: options.onDisk ?? false });
   const made = items.map((_, index) => ({ ...f.project(`owner-${index}`), name: `Repro owner-${index}` }));
-  const recorded = f.store.recordKnowledge({
-    projectRoot: made[0]!.root,
-    idempotencyKey: "template",
-    kind: "gotcha",
-    title: "template",
-    body: "Unattached.",
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: made[0]!.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "template",
+      body: "Unattached.",
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   const template = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
     string,

@@ -13,7 +13,7 @@ function relayed() {
     f.finalize(f.project(key), key, { completedAt: at(day), files: [`src/${key}.ts`] });
   const [from, old, next, to] = [session("from", 1), session("old", 2), session("next", 3), session("to", 4)];
   for (const end of [from, to]) {
-    f.store.linkSessions({ sessionId: old, relatedSessionId: end, relation: "related", linked: true });
+    f.store.linkSessions({ sessionId: old, relatedSessionId: end, relation: "related", linked: true }, "agent");
   }
   settle(f.db, SESSION_PATHS);
   return { f, old, next, from, to, query: { from: `session:${from}`, to: `session:${to}` } };

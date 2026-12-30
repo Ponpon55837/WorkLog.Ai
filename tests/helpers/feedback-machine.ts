@@ -107,15 +107,18 @@ export class Machine {
   /** `sessionId`: the Session the rule came from. */
   public rule({ sessionId }: { sessionId?: string } = {}): string {
     tick();
-    const result = this.store.recordKnowledge({
-      projectRoot: this.root,
-      idempotencyKey: `rule-${(keys += 1)}`,
-      kind: "gotcha",
-      title: "Fictional rule",
-      body: "Fictional rule body.",
-      appliesTo: ["src/hive/frame.ts"],
-      sessionId,
-    });
+    const result = this.store.recordKnowledge(
+      {
+        projectRoot: this.root,
+        idempotencyKey: `rule-${(keys += 1)}`,
+        kind: "gotcha",
+        title: "Fictional rule",
+        body: "Fictional rule body.",
+        appliesTo: ["src/hive/frame.ts"],
+        sessionId,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge: ${result.outcome}`);
     return result.knowledge.id;
   }
@@ -153,13 +156,25 @@ export class Machine {
     if (!sameInstant) tick();
     const read = this.store.getKnowledgeHistory({ projectRoot: this.root, knowledgeId, view: "current" });
     if (read.outcome !== "knowledge_current") throw new Error(`Expected the record: ${read.outcome}`);
-    const result = this.store.updateKnowledge({
-      projectRoot: this.root,
-      knowledgeId,
-      confirm: true,
-      review: { seen: read.seen, reason: "Fictional check." },
-    });
+    const result = this.store.updateKnowledge(
+      {
+        projectRoot: this.root,
+        knowledgeId,
+        confirm: true,
+        review: { seen: read.seen, reason: "Fictional check." },
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_updated") throw new Error(`Expected updated: ${result.outcome}`);
+  }
+
+  /** Takes the last confirmation back, as undoing the review it came from does. */
+  public takeBack(knowledgeId: string): void {
+    tick();
+    const { knowledgeService } = this.store as unknown as {
+      knowledgeService: { withdrawConfirmation(projectId: string, knowledgeId: string, since: string): unknown };
+    };
+    knowledgeService.withdrawConfirmation(this.projectId, knowledgeId, this.current(knowledgeId).lastConfirmedAt!);
   }
 
   /** The button of the web app: what the screen showed goes with it. Without `shown`, a caller from before 1.8. */

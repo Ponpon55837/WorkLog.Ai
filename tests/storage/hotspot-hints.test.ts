@@ -355,7 +355,7 @@ describe("context hints after a random history", () => {
       onSession((sessionId) =>
         store.updateSessionMetadata({ sessionId, changedFiles: files(), changedFilesMode: "replace" }),
       ),
-      onSession((sessionId) => store.updateSessionVerification(sessionId, { status: pick(STATUSES) })),
+      onSession((sessionId) => store.updateSessionVerification(sessionId, { status: pick(STATUSES) }, "agent")),
       // A row the projection passes over, so that it says "skipped".
       onSession((sessionId) => run(db, "UPDATE sessions SET changed_files_json = '[7]' WHERE id = ?", sessionId)),
     ];

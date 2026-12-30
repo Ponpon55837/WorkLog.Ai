@@ -167,10 +167,10 @@ function writeWithBackup<T>(
   write: (backUp: () => string | undefined) => T,
   staged?: StagedSnapshot,
 ): T {
-  let pending: { readonly backup: PendingBackup; readonly before: BeforeWrite } | undefined;
+  let pending: PendingBackup | undefined;
   let reachedCommit = false;
   const backUp = (): string => {
-    if (pending) return pending.backup.fileName;
+    if (pending) return pending.fileName;
     // Rule W before the backup takes its name: `BEGIN IMMEDIATE` succeeds as a read transaction on a connection that
     // cannot write, and such a writer would publish a backup into its group while another writer's is in use (rule G).
     // Refused here with SQLITE_READONLY, as its first change would be, before anything is named or ranked out.
@@ -183,24 +183,20 @@ function writeWithBackup<T>(
     } catch (error) {
       throw databaseUnavailableReason(error) ? error : backup.failed(error);
     }
-    pending = { backup: written, before };
-    // A transaction that rolls back (this one, or an outer one it runs in) lets go of what the backup ranked out.
+    pending = written;
+    // A transaction that rolls back (this one, or an outer one it runs in) settles the backup once, after its ROLLBACK:
+    // a closed backup no longer knows its own file, so it is discarded or closed, never closed first.
     runAfterImmediateTransaction(
       db,
       () => keep(written),
-      () => written.close(),
+      () => (unchangedSince(db, before, reachedCommit) ? discard(written) : written.close()),
     );
     return written.fileName;
   };
-  try {
-    return runImmediateTransaction(db, () => {
-      if (staged && !sameFacts(readChangeRevisions(db), staged.revisions)) throw new StaleCopyError();
-      const result = write(backUp);
-      reachedCommit = true;
-      return result;
-    });
-  } catch (error) {
-    if (pending && unchangedSince(db, pending.before, reachedCommit)) discard(pending.backup);
-    throw error;
-  }
+  return runImmediateTransaction(db, () => {
+    if (staged && !sameFacts(readChangeRevisions(db), staged.revisions)) throw new StaleCopyError();
+    const result = write(backUp);
+    reachedCommit = true;
+    return result;
+  });
 }

@@ -31,14 +31,17 @@ export function writeSyntheticProjectExport(
     });
     if (template.outcome !== "finalized") throw new Error("The synthetic project must accept Sessions.");
     for (let index = 0; index < knowledgeCount; index += 1) {
-      seed.recordKnowledge({
-        projectRoot,
-        sessionId: template.session.id,
-        idempotencyKey: `synthetic-knowledge-${index}`,
-        kind: "pattern",
-        title: `Synthetic pattern ${index}`,
-        body: "Synthetic body.",
-      });
+      seed.recordKnowledge(
+        {
+          projectRoot,
+          sessionId: template.session.id,
+          idempotencyKey: `synthetic-knowledge-${index}`,
+          kind: "pattern",
+          title: `Synthetic pattern ${index}`,
+          body: "Synthetic body.",
+        },
+        "agent",
+      );
     }
     seed.close();
     insertSyntheticSessions(databasePath, sessionCount);

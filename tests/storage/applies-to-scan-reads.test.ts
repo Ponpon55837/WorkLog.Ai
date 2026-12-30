@@ -35,14 +35,17 @@ function seeded(
   const project = store.addProject("Synthetic scan reads", ROOT);
   store.updateProject(project.id, { status: "tracked" });
   const record = (key: string) => {
-    const recorded = store.recordKnowledge({
-      projectRoot: ROOT,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Synthetic rule ${key}`,
-      body: "Synthetic.",
-      appliesTo: ["src/a.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: ROOT,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Synthetic rule ${key}`,
+        body: "Synthetic.",
+        appliesTo: ["src/a.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return recorded.knowledge.id;
   };

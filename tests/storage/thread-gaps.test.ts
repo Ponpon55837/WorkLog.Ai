@@ -209,10 +209,10 @@ describe("gaps of every stored shape", () => {
     const project = f.project("a");
     const first = f.finalize(project, "one", { completedAt: at(0), files: ["a.ts"] });
     const second = f.finalize(project, "two", { completedAt: at(1), files: ["a.ts"] });
-    f.store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true });
+    f.store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true }, "agent");
     const other = f.finalize(project, "three", { completedAt: at(2), files: ["b.ts"] });
     const fourth = f.finalize(project, "four", { completedAt: at(3), files: ["b.ts"] });
-    f.store.linkSessions({ sessionId: fourth, relatedSessionId: other, relation: "continues", linked: true });
+    f.store.linkSessions({ sessionId: fourth, relatedSessionId: other, relation: "continues", linked: true }, "agent");
 
     f.db.prepare("UPDATE sessions SET verification_json = ? WHERE id = ?").run(JSON.stringify(verification), second);
 

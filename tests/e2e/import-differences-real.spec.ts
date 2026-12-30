@@ -83,7 +83,7 @@ function decide(store: WorkIntelligenceStore, origin: "agent_autonomous" | "user
   store.updateProject(projectId, { status: "tracked" });
   const decisions = [{ text: "Round each yield to whole crates.", origin }];
   const input = { sessionId: sessionIds[0]!, idempotencyKey: `decide-${origin}`, mode: "patch" as const };
-  const saved = store.updateSessionWorkSummary({ ...input, workSummary: { decisions } });
+  const saved = store.updateSessionWorkSummary({ ...input, workSummary: { decisions } }, "web");
   if (saved.outcome !== "work_summary_updated") throw new Error(`Expected a decision, got ${saved.outcome}`);
 }
 

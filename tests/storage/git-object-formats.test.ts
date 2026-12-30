@@ -61,14 +61,17 @@ function finalize(store: WorkIntelligenceStore, root: string, key: string, commi
 }
 
 function record(store: WorkIntelligenceStore, root: string, title: string, reference: string): void {
-  const result = store.recordKnowledge({
-    projectRoot: root,
-    kind: "decision",
-    title,
-    body: "Frames are numbered from the entrance.",
-    references: [reference],
-    idempotencyKey: title,
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot: root,
+      kind: "decision",
+      title,
+      body: "Frames are numbered from the entrance.",
+      references: [reference],
+      idempotencyKey: title,
+    },
+    "agent",
+  );
   expect(result.outcome).toBe("knowledge_recorded");
 }
 

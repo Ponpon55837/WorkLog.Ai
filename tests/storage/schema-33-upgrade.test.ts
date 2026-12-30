@@ -60,16 +60,22 @@ function seed(store: WorkIntelligenceStore, projectRoot: string): void {
     store.attachEvidence({ sessionId: sessions[0]!, kind: "test", reference: "ci://run/1" }),
     "evidence_attached",
   );
-  store.linkSessions({ sessionId: sessions[0]!, relatedSessionId: sessions[2]!, relation: "related", linked: true });
+  store.linkSessions(
+    { sessionId: sessions[0]!, relatedSessionId: sessions[2]!, relation: "related", linked: true },
+    "agent",
+  );
   expectOutcome(
-    store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "lease-rule",
-      kind: "gotcha",
-      title: "Valve lease must stay short",
-      body: "The valve lease must stay under three minutes or the coil overheats.",
-      sessionId: sessions[0]!,
-    }),
+    store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "lease-rule",
+        kind: "gotcha",
+        title: "Valve lease must stay short",
+        body: "The valve lease must stay under three minutes or the coil overheats.",
+        sessionId: sessions[0]!,
+      },
+      "agent",
+    ),
     "knowledge_recorded",
   );
   store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
@@ -102,7 +108,7 @@ function seed(store: WorkIntelligenceStore, projectRoot: string): void {
   store.decideKnowledgeCandidate({ candidateId: submitted.candidates[1]!.id, decision: "accept" });
   store.decideKnowledgeCandidate({ candidateId: submitted.candidates[2]!.id, decision: "reject" });
   const items = store.listOutstandingItems({ projectRoot, status: "pending" });
-  if (items.outcome === "outstanding_items") store.updateOutstandingItemStatus(items.items[0]!.id, "completed");
+  if (items.outcome === "outstanding_items") store.updateOutstandingItemStatus(items.items[0]!.id, "completed", "web");
   store.createReportSynthesisRequest({ period: "week", projectId: project.id, idempotencyKey: "week" });
 }
 

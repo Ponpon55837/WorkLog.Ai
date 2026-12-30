@@ -56,7 +56,7 @@ function linked(world: World, already: boolean) {
     relatedSessionId: session(world, "second", 2).id,
     relation: "continues" as const,
   };
-  if (already) world.store.linkSessions({ ...input, linked: true });
+  if (already) world.store.linkSessions({ ...input, linked: true }, "agent");
   return { ...input, linked: !already };
 }
 
@@ -65,7 +65,7 @@ const linkFlow = (name: string, already: boolean): Flow => ({
   prepare: (world) => {
     const input = linked(world, already);
     return {
-      send: (store) => store.linkSessions(input),
+      send: (store) => store.linkSessions(input, "agent"),
       stored: { outcome: "session_link_updated", duplicate: false },
       again: { outcome: "session_link_updated", duplicate: true },
     };
@@ -251,13 +251,13 @@ export const RECORD_FLOWS: readonly Flow[] = [
     prepare: (world) => {
       const input = rule(world, "guarded");
       return {
-        send: (store) => store.withCompatibleSchema(LATEST_SCHEMA_VERSION, () => store.recordKnowledge(input)),
+        send: (store) => store.withCompatibleSchema(LATEST_SCHEMA_VERSION, () => store.recordKnowledge(input, "agent")),
         stored: { outcome: "knowledge_recorded", duplicate: false },
         again: { outcome: "knowledge_recorded", duplicate: true },
         conflict: {
           send: (store) =>
             store.withCompatibleSchema(LATEST_SCHEMA_VERSION, () =>
-              store.recordKnowledge({ ...input, body: "Other fictional rule." }),
+              store.recordKnowledge({ ...input, body: "Other fictional rule." }, "agent"),
             ),
           answers: { outcome: "idempotency_conflict" },
         },
@@ -270,8 +270,10 @@ export const RECORD_FLOWS: readonly Flow[] = [
       const replaced = recorded(world, "replaced");
       const ruleIds = ["first", "second"].map(
         (key) =>
-          expectOutcome(world.store.recordKnowledge(rule(world, key, { supersedesId: replaced })), "knowledge_recorded")
-            .knowledge.id,
+          expectOutcome(
+            world.store.recordKnowledge(rule(world, key, { supersedesId: replaced }), "agent"),
+            "knowledge_recorded",
+          ).knowledge.id,
       );
       const input = { projectRoot: world.root, knowledgeId: replaced, ruleIds };
       return {

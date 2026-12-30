@@ -83,18 +83,24 @@ describe("idempotency keys belong to one owner (#660)", () => {
     expect(JSON.stringify(result)).not.toContain(a);
     expect(f.store.getSessionById(b)?.summary).toBe("sb summary.");
 
-    f.store.updateSessionWorkSummary({
-      sessionId: a,
-      idempotencyKey: "w",
-      mode: "patch",
-      workSummary: { outcomes: ["A"] },
-    });
-    const work = f.store.updateSessionWorkSummary({
-      sessionId: b,
-      idempotencyKey: "w",
-      mode: "patch",
-      workSummary: { outcomes: ["A"] },
-    });
+    f.store.updateSessionWorkSummary(
+      {
+        sessionId: a,
+        idempotencyKey: "w",
+        mode: "patch",
+        workSummary: { outcomes: ["A"] },
+      },
+      "web",
+    );
+    const work = f.store.updateSessionWorkSummary(
+      {
+        sessionId: b,
+        idempotencyKey: "w",
+        mode: "patch",
+        workSummary: { outcomes: ["A"] },
+      },
+      "web",
+    );
     expect(work).toMatchObject({ outcome: "work_summary_update_idempotency_conflict", sessionId: b });
     expect(JSON.stringify(work)).not.toContain(a);
   });

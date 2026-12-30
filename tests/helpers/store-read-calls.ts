@@ -13,10 +13,10 @@ export function seedReadWorld(world: World) {
   const { store, root, projectId, directory } = world;
   const source = session(world, "source", 1, { changedFiles: ["src/a.ts", "src/b.ts"] });
   const bare = session(world, "bare", 2, { changedFiles: [] });
-  store.linkSessions({ sessionId: source.id, relatedSessionId: bare.id, relation: "continues", linked: true });
+  store.linkSessions({ sessionId: source.id, relatedSessionId: bare.id, relation: "continues", linked: true }, "agent");
   const knowledgeId = recorded(world, "kept", { sessionId: source.id });
   const replaced = recorded(world, "replaced");
-  for (const key of ["first", "second"]) store.recordKnowledge(rule(world, key, { supersedesId: replaced }));
+  for (const key of ["first", "second"]) store.recordKnowledge(rule(world, key, { supersedesId: replaced }), "agent");
   expectOutcome(store.saveKnowledgePage(savedPage(world, "architecture", source.id)), "knowledge_page_saved");
   const page = expectOutcome(
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" }),

@@ -45,6 +45,28 @@ describe("useAgentReviewActions overturn messages", () => {
   });
 
   it.each([
+    [{}, "restored", "knowledge.overturnedKnowledgeRestored", "knowledge.overturnedConventionRestored"],
+    [
+      { knowledge: { action: "archived" } },
+      "convention_limit_reached",
+      "knowledge.overturnedKnowledgeRestoredReplacementArchived",
+      "knowledge.overturnedConventionLimit",
+    ],
+    [{}, "needs_review", "knowledge.overturnedKnowledgeRestored", "knowledge.overturnedConventionNeedsReview"],
+    [{}, "text_changed", "knowledge.overturnedKnowledgeRestored", "knowledge.overturnedConventionChanged"],
+    [
+      { standing: { requestId: "r-0", verdict: "confirm", decidedAt: "" } },
+      "restored",
+      "knowledge.overturnedEarlierVerdictStands",
+      "knowledge.overturnedConventionRestored",
+    ],
+  ] as const)("adds what became of the convention mark: %j %s", async (rest, convention, message, added) => {
+    overturnResult({ reviewedKnowledge: { action: "restored", convention }, ...rest });
+    await run();
+    expect(showToast.mock.calls).toEqual([[t(added, { message: t(message), limit: 5 })]]);
+  });
+
+  it.each([
     ["decision", undefined, "knowledge.overturnDecisionMessage"],
     ["candidate", undefined, "knowledge.overturnCandidateMessage"],
     ["knowledge", undefined, "knowledge.overturnKnowledgeConfirmMessage"],

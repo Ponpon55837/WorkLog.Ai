@@ -305,14 +305,17 @@ describe("path normalization", () => {
 describe("stored appliesTo above the write-time limits", () => {
   it("loads, shows unchanged and matches like any other list, so every read is complete", () => {
     const { store, root, db } = trackedStore();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "over-limit",
-      kind: "gotcha",
-      title: "Fictional over-limit scope",
-      body: "Synthetic Knowledge whose stored appliesTo a crafted file enlarged.",
-      appliesTo: ["src/a.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "over-limit",
+        kind: "gotcha",
+        title: "Fictional over-limit scope",
+        body: "Synthetic Knowledge whose stored appliesTo a crafted file enlarged.",
+        appliesTo: ["src/a.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const stored = [`src/${"a".repeat(MAX_PATTERN)}*`, ...Array.from({ length: MAX_ENTRIES }, (_, item) => `x${item}`)];
     stored.push("src/a.ts");
@@ -341,14 +344,17 @@ describe("stored appliesTo above the write-time limits", () => {
     const secret = "pg://fictional:abcdefgh@host ";
     const raw = `src/${secret.repeat(Math.floor((MAX_PATTERN - 5) / secret.length))}x`;
     expect(raw.length).toBeLessThanOrEqual(MAX_PATTERN);
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "redacted-scope",
-      kind: "gotcha",
-      title: "Fictional redacted scope",
-      body: "Synthetic Knowledge whose appliesTo held fictional credentials.",
-      appliesTo: [raw, "src/a.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "redacted-scope",
+        kind: "gotcha",
+        title: "Fictional redacted scope",
+        body: "Synthetic Knowledge whose appliesTo held fictional credentials.",
+        appliesTo: [raw, "src/a.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const stored = recorded.knowledge.appliesTo;
     expect(stored[0]).toContain("[REDACTED:connection_string_password]");
@@ -379,14 +385,17 @@ describe("stored appliesTo above the write-time limits", () => {
 
   it("imports lists up to the structural bound and refuses only lists beyond it, with the reason", () => {
     const { store, root } = trackedStore();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "import-limit",
-      kind: "gotcha",
-      title: "Fictional import scope",
-      body: "Synthetic Knowledge exported and imported again.",
-      appliesTo: ["src/a.ts"],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "import-limit",
+        kind: "gotcha",
+        title: "Fictional import scope",
+        body: "Synthetic Knowledge exported and imported again.",
+        appliesTo: ["src/a.ts"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const project = store.listProjects().find((candidate) => candidate.name === "Synthetic Budget");
     if (!project) throw new Error("Expected the synthetic project.");

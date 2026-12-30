@@ -98,14 +98,17 @@ function fixture() {
       if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
       sessions.push(result.session.id);
     }
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `k-${projectIndex}`,
-      kind: "gotcha",
-      title: `Rule ${projectIndex}`,
-      body: "Fictional rule body.",
-      sessionId: sessions.at(-1),
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `k-${projectIndex}`,
+        kind: "gotcha",
+        title: `Rule ${projectIndex}`,
+        body: "Fictional rule body.",
+        sessionId: sessions.at(-1),
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   });
   return { store, db: store.databaseHandle, roots, ids, sessions };

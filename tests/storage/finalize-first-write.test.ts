@@ -82,14 +82,17 @@ const itemsOf = (f: Fixture, owner: Owner) => {
 };
 
 function rule(f: Fixture, owner: Owner, name: string): string {
-  const result = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: name,
-    kind: "gotcha",
-    title: `Rule ${name}`,
-    body: `Fictional rule ${name}.`,
-    appliesTo: [`src/${name}.ts`],
-  });
+  const result = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: name,
+      kind: "gotcha",
+      title: `Rule ${name}`,
+      body: `Fictional rule ${name}.`,
+      appliesTo: [`src/${name}.ts`],
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }
@@ -360,12 +363,15 @@ describe("a finalize sent again once what was left out has been done", () => {
     const input = request(owner, { relatedSessionIds: [late.session, GONE] });
     const first = send(here.store, input);
     arrive();
-    here.store.linkSessions({
-      sessionId: late.session,
-      relatedSessionId: first.session.id,
-      relation: "related",
-      linked: true,
-    });
+    here.store.linkSessions(
+      {
+        sessionId: late.session,
+        relatedSessionId: first.session.id,
+        relation: "related",
+        linked: true,
+      },
+      "agent",
+    );
     expectSaidAgain(here, input, first, { referenceWarnings: [first.referenceWarnings![1]!] });
   });
 
@@ -379,7 +385,10 @@ describe("a finalize sent again once what was left out has been done", () => {
     });
     const first = send(here.store, input);
     here.store.cancelOutstandingCleanupRequest(cleanup.request.id);
-    here.store.updateSessionWorkSummary({ sessionId: first.session.id, idempotencyKey: "none", workSummary: work() });
+    here.store.updateSessionWorkSummary(
+      { sessionId: first.session.id, idempotencyKey: "none", workSummary: work() },
+      "web",
+    );
     expect(send(here.store, input).outstandingItemWarnings!.reasons).toEqual([
       { id: item, list: "supersededOutstandingItemIds", code: "no_next_steps" },
     ]);
@@ -761,7 +770,7 @@ describe("a Session named as the parent and as related", () => {
     expectSaidAgain(here, input, first);
     here.store.updateProject(other.id, { status: "tracked" });
     const sessionId = first.session.id;
-    here.store.linkSessions({ sessionId, relatedSessionId: parent, relation: "continues", linked: true });
+    here.store.linkSessions({ sessionId, relatedSessionId: parent, relation: "continues", linked: true }, "agent");
     expect(relationsOf(sessionId)).toEqual(["continues"]);
     expectSaidAgain(here, input, first, { referenceWarnings: undefined });
   });
@@ -804,7 +813,10 @@ describe("a Session named as the parent and as related", () => {
     const { here, owner, parent } = parented();
     const start = { verification: { status: "in_progress" } } as const;
     const { session } = send(here.store, request(owner, start as never));
-    here.store.linkSessions({ sessionId: session.id, relatedSessionId: parent, relation: "related", linked: true });
+    here.store.linkSessions(
+      { sessionId: session.id, relatedSessionId: parent, relation: "related", linked: true },
+      "agent",
+    );
     const input = request(owner, { parentSessionId: parent });
     const first = send(here.store, input);
     const told = { id: parent, list: "parentSessionId", code: "linked_otherwise" } as const;
@@ -812,11 +824,14 @@ describe("a Session named as the parent and as related", () => {
     expectSaidAgain(here, input, first);
 
     const pair = { sessionId: session.id, relatedSessionId: parent };
-    here.store.linkSessions({ sessionId: parent, relatedSessionId: session.id, relation: "continues", linked: true });
+    here.store.linkSessions(
+      { sessionId: parent, relatedSessionId: session.id, relation: "continues", linked: true },
+      "agent",
+    );
     expectSaidAgain(here, input, first, { referenceWarnings: [{ ...told, relation: "continued_by" }] });
     here.store.linkSessions({ ...pair, linked: false }, "web");
     expectSaidAgain(here, input, first, { referenceWarnings: [{ ...told, code: "removed_by_person" }] });
-    here.store.linkSessions({ ...pair, relation: "continues", linked: true });
+    here.store.linkSessions({ ...pair, relation: "continues", linked: true }, "agent");
     expectSaidAgain(here, input, first, { referenceWarnings: undefined });
   });
 

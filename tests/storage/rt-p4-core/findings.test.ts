@@ -22,14 +22,17 @@ const RECORD = "title <> 'Other'";
 const SECRET = `Dry. token=gh${""}p_0123456789abcdefghijABCDEFGHIJ012345`;
 const sessionOf = (pc: Pc) => String(row(pc, "session_decisions").session_id);
 const learn = (pc: Pc, key: string): string => {
-  const made = pc.store.recordKnowledge({
-    projectRoot: pc.root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: key,
-    body: key,
-    sessionId: sessionOf(pc),
-  });
+  const made = pc.store.recordKnowledge(
+    {
+      projectRoot: pc.root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: key,
+      body: key,
+      sessionId: sessionOf(pc),
+    },
+    "agent",
+  );
   if (made.outcome !== "knowledge_recorded") throw new Error(made.outcome);
   return made.knowledge.id;
 };
@@ -41,7 +44,7 @@ const review = (pc: Pc, given: Review) =>
     ...given,
   });
 const rewrite = (pc: Pc, body: string) =>
-  pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: String(row(pc, "knowledge").id), body });
+  pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: String(row(pc, "knowledge").id), body }, "agent");
 const savePage = (pc: Pc, content: string) =>
   pc.store.updateKnowledgePage({
     pageId: String(row(pc, "knowledge_pages").id),

@@ -190,17 +190,21 @@ describe("legal write requests replayed against the current server", () => {
         if (first === second) continue;
         const result = store.linkSessions(
           linkSessionsInputSchema.parse({ sessionId: first, relatedSessionId: second }),
+          "agent",
         );
         record("link", result);
       } else if (operation === "knowledge") {
-        const result = store.recordKnowledge({
-          projectRoot,
-          idempotencyKey: `knowledge-${step}`,
-          kind: "gotcha",
-          title: `Lens cleaning ${step}`,
-          body: "Wipe the lens before the evening rotation.",
-          sessionId: pick(random, sessions),
-        });
+        const result = store.recordKnowledge(
+          {
+            projectRoot,
+            idempotencyKey: `knowledge-${step}`,
+            kind: "gotcha",
+            title: `Lens cleaning ${step}`,
+            body: "Wipe the lens before the evening rotation.",
+            sessionId: pick(random, sessions),
+          },
+          "agent",
+        );
         if (result.outcome === "knowledge_recorded") knowledgeIds.push(result.knowledge.id);
       } else {
         const context = store.getKnowledgePageContext({ projectRoot, slug: "architecture" });
@@ -248,14 +252,17 @@ describe("legal write requests replayed against the current server", () => {
     );
     if (source.outcome !== "finalized") throw new Error("Expected the source Session");
     const [bulb, rail] = store.pendingOutstandingItemsForSessions([source.session.id]).map((item) => item.id);
-    const knowledge = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "knowledge",
-      kind: "gotcha",
-      title: "Bulb socket",
-      body: "The socket needs a quarter turn.",
-      sessionId: source.session.id,
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "knowledge",
+        kind: "gotcha",
+        title: "Bulb socket",
+        body: "The socket needs a quarter turn.",
+        sessionId: source.session.id,
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     const knowledgeId = knowledge.knowledge.id;
     const rejectionOf = (key: string, fields: Record<string, unknown>) => {

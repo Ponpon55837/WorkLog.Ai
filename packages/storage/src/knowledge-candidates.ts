@@ -998,7 +998,7 @@ export class KnowledgeCandidateService {
         references: edits.references ?? candidate.references,
         appliesTo: edits.appliesTo ?? candidate.appliesTo,
       },
-      { decision, sourceIsLive: true },
+      { actor: "user", decision, sourceIsLive: true },
     );
     // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
     if (recorded.outcome === "idempotency_conflict") {

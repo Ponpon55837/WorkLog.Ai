@@ -66,14 +66,17 @@ function seeded(): { path: string; root: string; open: () => WorkIntelligenceSto
   const project = store.addProject("cold", root);
   store.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < 30; index += 1)
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `k${index}`,
-      kind: "gotcha",
-      title: `Area ${index} rule`,
-      body: `Area ${index} keeps a map.`,
-      appliesTo: [`src/a${index % 10}/**`],
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `k${index}`,
+        kind: "gotcha",
+        title: `Area ${index} rule`,
+        body: `Area ${index} keeps a map.`,
+        appliesTo: [`src/a${index % 10}/**`],
+      },
+      "agent",
+    );
   for (let index = 0; index < 60; index += 1)
     store.finalizeSession({
       projectRoot: root,
@@ -153,14 +156,17 @@ const CACHES = [
     read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
     write: (store: WorkIntelligenceStore, root: string) => {
       const rule = (key: string, supersedesId?: string): string => {
-        const result = store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: key,
-          kind: "decision",
-          title: `Rule ${key}`,
-          body: `Rule ${key} keeps a map.`,
-          ...(supersedesId ? { supersedesId } : {}),
-        });
+        const result = store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: key,
+            kind: "decision",
+            title: `Rule ${key}`,
+            body: `Rule ${key} keeps a map.`,
+            ...(supersedesId ? { supersedesId } : {}),
+          },
+          "agent",
+        );
         if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
         return result.knowledge.id;
       };
@@ -611,7 +617,9 @@ describe("the cold check knows the connection's identity from the data", () => {
   it("(a) finds the advanced instance reading the identity again: its constant is not kept", async () => {
     const { lines } = await pairWith((store) => store.databaseHandle.prepare(CONNECTION_IDENTITY_SQL).get());
     expect(lines).toContainEqual(
-      expect.stringContaining("the advanced instance read its connection's identity 1 time(s) on 0 newly opened"),
+      expect.stringContaining(
+        "the advanced instance read its connection's identity 1 time(s), 1 more than once on each of 0 newly opened",
+      ),
     );
   });
 
@@ -625,7 +633,9 @@ describe("the cold check knows the connection's identity from the data", () => {
       return first.get(db);
     });
     expect(lines).toContainEqual(
-      expect.stringContaining("the new instance read its connection's identity 2 time(s) on 1 newly opened"),
+      expect.stringContaining(
+        "the new instance read its connection's identity 2 time(s), 1 more than once on each of 1 newly opened",
+      ),
     );
   });
 
@@ -678,12 +688,14 @@ describe("the cold check knows the connection's identity from the data", () => {
     );
     expect(pair.advanced.identity).toMatchObject({ executions: 1 });
     expect(lines).toContainEqual(
-      expect.stringContaining("the advanced instance read its connection's identity 1 time(s) on 0 newly opened"),
+      expect.stringContaining(
+        "the advanced instance read its connection's identity 1 time(s), 1 more than once on each of 0 newly opened",
+      ),
     );
   });
 
-  // N, the connections a run newly opened, is the cap and the same for every case: a case that opens a connection on
-  // every call (the recall evaluator) has one on the advanced side too, and a case on two stores has two on the new side.
+  // One read on each connection a run newly opened, the same for every case: a case that opens a connection on every call
+  // (the recall evaluator) has one on the advanced side too, and a case on two stores has two on the new side.
   it("lets a case that opens a connection on every call read the identity once per connection, on both sides", async () => {
     const { path, root, open } = seeded();
     void root;
@@ -694,8 +706,8 @@ describe("the cold check knows the connection's identity from the data", () => {
       return readConnectionDatabaseId(fresh.databaseHandle);
     });
     void path;
-    // A store opened inside the window also prepares on the connections of its name lock: they count as new too (the cap
-    // is an upper bound), and the one that reads the identity is among them.
+    // A store opened inside the window also prepares on the connections of its name lock: they count as new too, and
+    // the one that reads the identity is among them.
     expect(pair.advanced.connections).toBeGreaterThanOrEqual(1);
     expect(pair.renewed.connections).toBeGreaterThanOrEqual(1);
     expect(pair.advanced.identity).toMatchObject({ executions: 1 });
@@ -703,17 +715,20 @@ describe("the cold check knows the connection's identity from the data", () => {
     expect(lines).toEqual([]);
   });
 
-  it("lets a case on two new connections read the identity twice, and finds a third read", async () => {
+  it("lets a case on two new connections read the identity once on each, and finds a second read of either", async () => {
     const second = seeded();
-    const twoStores = async (reads: number) => {
+    /** `reads`: which of the two connections each read of the identity is on. */
+    const twoStores = async (reads: ReadonlyArray<0 | 1>) => {
       const { path, open } = seeded();
       let first = open();
       let other = second.open();
       const pair = await measureColdPair({
         run: () => {
           const handles = [first.databaseHandle, other.databaseHandle];
-          for (let index = 0; index < reads; index += 1) handles[index % 2]!.prepare(CONNECTION_IDENTITY_SQL).get();
-          return reads;
+          // Both are used, whichever reads the identity.
+          for (const handle of handles) handle.prepare("SELECT 1").get();
+          for (const read of reads) handles[read]!.prepare(CONNECTION_IDENTITY_SQL).get();
+          return reads.length;
         },
         probe: withProcessReadProbe,
         connectionMark,
@@ -730,16 +745,26 @@ describe("the cold check knows the connection's identity from the data", () => {
       });
       return coldDifferences("two", pair);
     };
-    // Each run reads on both connections once (cap 2 on the new side), but the old ones read it on the advanced side
+    // Each run reads on both connections once (which the new side may), but the old ones read it on the advanced side
     // too, since this plant keeps no cache: those are the lines.
-    const lines = await twoStores(2);
+    const lines = await twoStores([0, 1]);
     expect(lines).toContainEqual(
-      expect.stringContaining("the advanced instance read its connection's identity 2 time(s) on 0 newly opened"),
+      expect.stringContaining(
+        "the advanced instance read its connection's identity 2 time(s), 2 more than once on each of 0 newly opened",
+      ),
     );
     expect(lines.some((line) => line.includes("the new instance"))).toBe(false);
-    const three = await twoStores(3);
+    const three = await twoStores([0, 1, 0]);
     expect(three).toContainEqual(
-      expect.stringContaining("the new instance read its connection's identity 3 time(s) on 2 newly opened"),
+      expect.stringContaining(
+        "the new instance read its connection's identity 3 time(s), 1 more than once on each of 2 newly opened",
+      ),
+    );
+    // As many reads as connections, but both on one: the total alone passes it.
+    expect(await twoStores([0, 0])).toContainEqual(
+      expect.stringContaining(
+        "the new instance read its connection's identity 2 time(s), 1 more than once on each of 2",
+      ),
     );
   });
 

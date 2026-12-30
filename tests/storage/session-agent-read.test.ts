@@ -50,15 +50,18 @@ function setup(disk = false) {
     formatVersion: 1,
     source: JSON.stringify({ version: 1, nodes: [{ id: "entry", label: "Entry" }] }),
   });
-  store.recordKnowledge({
-    projectRoot: root,
-    sessionId: id,
-    idempotencyKey: "gotcha",
-    kind: "gotcha",
-    title: "Fictional gotcha",
-    body: "Preserve source review flags",
-    appliesTo: ["src/example.ts"],
-  });
+  store.recordKnowledge(
+    {
+      projectRoot: root,
+      sessionId: id,
+      idempotencyKey: "gotcha",
+      kind: "gotcha",
+      title: "Fictional gotcha",
+      body: "Preserve source review flags",
+      appliesTo: ["src/example.ts"],
+    },
+    "agent",
+  );
   const db = (store as unknown as { db: DatabaseSync }).db;
   return { store, root, project, id, db };
 }
@@ -225,7 +228,7 @@ describe("Agent Session projection", () => {
   });
   it("preserves corrected verification, rejected decisions and voided sources", () => {
     const { store, id, root } = setup();
-    store.updateSessionVerification(id, { status: "failed", summary: "A real failure" });
+    store.updateSessionVerification(id, { status: "failed", summary: "A real failure" }, "agent");
     const full = store.getSessionDetail(id)!;
     store.reviewSessionDecision({ decisionId: full.decisions[0]!.id, projectRoot: root, reviewStatus: "rejected" });
     store.setEvidenceVoid({ evidenceId: full.evidence[0]!.id, voided: true, reason: "Synthetic obsolete evidence" });
@@ -296,7 +299,10 @@ describe("Agent Session projection", () => {
       verification: { status: "passed" },
     });
     if (later.outcome !== "finalized") throw new Error("Fixture failed");
-    store.linkSessions({ sessionId: id, relatedSessionId: later.session.id, relation: "related", linked: true });
+    store.linkSessions(
+      { sessionId: id, relatedSessionId: later.session.id, relation: "related", linked: true },
+      "agent",
+    );
     const originalKnowledge = store.getSessionDetail(id)!.knowledge[0]!;
     db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ?, last_confirmed_at = NULL WHERE id = ?").run(
       "2025-01-01T00:00:00.000Z",
@@ -308,15 +314,18 @@ describe("Agent Session projection", () => {
     const reads = () => withReadProbe(db, () => projectRead(store, id, ["knowledge"]));
     const one = reads().totals.executions;
     const record = (index: number) =>
-      store.recordKnowledge({
-        projectRoot: root,
-        sessionId: id,
-        idempotencyKey: `batch-${index}`,
-        kind: "gotcha",
-        title: `Fictional gotcha ${index}`,
-        body: "Synthetic batch detail",
-        appliesTo: ["src/example.ts"],
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          sessionId: id,
+          idempotencyKey: `batch-${index}`,
+          kind: "gotcha",
+          title: `Fictional gotcha ${index}`,
+          body: "Synthetic batch detail",
+          appliesTo: ["src/example.ts"],
+        },
+        "agent",
+      );
     // The first read after a write computes the marks that the next reads keep: like is compared with like.
     record(0);
     const fewAfterWrite = reads().totals.executions;

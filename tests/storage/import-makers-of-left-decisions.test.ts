@@ -26,7 +26,7 @@ const sessionOf = (pc: Pc) => String(pc.db.prepare("SELECT id FROM sessions WHER
 function list(pc: Pc, ...decisions: Array<{ text: string; origin: string }>): void {
   const input = { sessionId: sessionOf(pc), idempotencyKey: `makers-${(sent += 1)}`, mode: "patch" };
   const result = listing(pc.name, () =>
-    pc.store.updateSessionWorkSummary({ ...input, workSummary: { decisions } } as never),
+    pc.store.updateSessionWorkSummary({ ...input, workSummary: { decisions } } as never, "web"),
   );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
@@ -277,7 +277,7 @@ describe("a file that was looked at and not taken", () => {
       (strategy) => {
         const [a, b] = twoRejected();
         const input = { projectRoot: b.root, idempotencyKey: "kept-dry", sessionId: sessionOf(b), kind: "decision" };
-        const item = b.store.recordKnowledge({ ...input, title: "Dry", body: "It rusts." } as never);
+        const item = b.store.recordKnowledge({ ...input, title: "Dry", body: "It rusts." } as never, "agent");
         if (item.outcome !== "knowledge_recorded") throw new Error(item.outcome);
         for (const pc of [a, b]) list(pc);
         const bundle = structuredClone(fileOf(b));

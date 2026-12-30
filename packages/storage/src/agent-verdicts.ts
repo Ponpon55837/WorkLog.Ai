@@ -64,24 +64,41 @@ function statusChanges(db: DatabaseSync, knowledgeId: string, verdictId: Verdict
 }
 
 /**
- * Whether the archived state of a Knowledge record is the one verdict `d` made: `audit(d)` is the record's last status
- * change. A verdict from before the link existed has no such row: its own archive is one of
+ * The archive verdict `d` made, while the archived state of a Knowledge record is that one: `audit(d)` is the record's
+ * last status change. A verdict from before the link existed has no such row: its own archive is one of
  * those dated at or after the verdict, so when the first of them is also the last change, that is it; otherwise nothing
  * is claimed.
  */
-export function standsAsArchivedBy(
+export function standingArchive(
   db: DatabaseSync,
   knowledgeId: string,
   verdict: { id: VerdictId; decided_at: string | null },
-): boolean {
+): { id: string } | undefined {
   const changes = statusChanges(db, knowledgeId, verdict.id);
   const last = changes[0];
-  if (last?.action !== "archived") return false;
-  if (db.prepare("SELECT 1 FROM knowledge_audit WHERE id = ?").get(verdict.id)) return last.id === verdict.id;
+  if (last?.action !== "archived") return undefined;
+  if (db.prepare("SELECT 1 FROM knowledge_audit WHERE id = ?").get(verdict.id))
+    return last.id === verdict.id ? last : undefined;
   const since = changes.filter(
     (change) => change.action === "archived" && change.occurred_at >= (verdict.decided_at ?? ""),
   );
-  return last === since.at(-1);
+  return last === since.at(-1) ? last : undefined;
+}
+
+/** A convention mark an archive withdrew: when it was given, and the text it was given to. */
+export type WithdrawnMark = Partial<Record<"confirmedAt" | "title" | "body", string | null>>;
+
+/** mark(a) = the convention mark in `before(a)`, when `a` withdrew it; the archive's own audit row says both. */
+export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): WithdrawnMark | undefined {
+  return db
+    .prepare(
+      `SELECT json_extract(before_json, '$.conventionConfirmedAt') AS confirmedAt,
+              json_extract(before_json, '$.title') AS title, json_extract(before_json, '$.body') AS body
+       FROM knowledge_audit
+       WHERE id = ? AND json_valid(changed_fields_json)
+         AND EXISTS (SELECT 1 FROM json_each(changed_fields_json) WHERE value = 'convention')`,
+    )
+    .get(archive.id) as WithdrawnMark | undefined;
 }
 
 /**

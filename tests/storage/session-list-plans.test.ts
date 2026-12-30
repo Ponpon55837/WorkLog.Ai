@@ -266,13 +266,16 @@ describe("Sessions list query plans", () => {
       store.setSessionVoid({ sessionId: deletable, voided: true, reason: "Deleted by the named-index read." });
       const pageId = (store.databaseHandle.prepare("SELECT id FROM knowledge_pages").get() as { id: string }).id;
       // Knowledge to list, so the trust counts read the feedback index.
-      store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: "named-indexes-knowledge",
-        kind: "gotcha",
-        title: "Named index gotcha",
-        body: "A listed Knowledge item.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: "named-indexes-knowledge",
+          kind: "gotcha",
+          title: "Named index gotcha",
+          body: "A listed Knowledge item.",
+        },
+        "agent",
+      );
       const knowledgeId = (
         store.databaseHandle.prepare("SELECT id FROM knowledge WHERE title = 'Named index gotcha'").get() as {
           id: string;
@@ -326,14 +329,17 @@ describe("Sessions list query plans", () => {
       // A Knowledge that names a file, a Session that changed it, and that Session voided.
       const keepWaiting = (opened: WorkIntelligenceStore) => {
         const text = `Rule ${Math.random()}`;
-        opened.recordKnowledge({
-          projectRoot,
-          idempotencyKey: text,
-          kind: "gotcha",
-          title: text,
-          body: text,
-          appliesTo: ["src/a.ts"],
-        });
+        opened.recordKnowledge(
+          {
+            projectRoot,
+            idempotencyKey: text,
+            kind: "gotcha",
+            title: text,
+            body: text,
+            appliesTo: ["src/a.ts"],
+          },
+          "agent",
+        );
         const changed = opened.finalizeSession({
           projectRoot,
           idempotencyKey: `named-indexes-waiting-${Math.random()}`,
@@ -427,7 +433,7 @@ describe("Sessions list query plans", () => {
         idx_void_audit_target: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
         idx_projects_status_id: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
         idx_session_links_pair: (opened) =>
-          opened.linkSessions({ sessionId: cited, relatedSessionId: finalized.session.id, linked: false }),
+          opened.linkSessions({ sessionId: cited, relatedSessionId: finalized.session.id, linked: false }, "agent"),
         idx_session_links_from_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_session_active: (opened) => opened.getGraph({ projectId: project.id }),
@@ -457,7 +463,7 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_person: (opened) => {
           const listed = opened.searchKnowledge({});
           if (listed.outcome !== "knowledge") throw new Error("Expected the list.");
-          return opened.updateKnowledge({ projectRoot, knowledgeId: listed.items[0]!.id, confirm: true });
+          return opened.updateKnowledge({ projectRoot, knowledgeId: listed.items[0]!.id, confirm: true }, "agent");
         },
         idx_knowledge_project_created_walk: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
@@ -550,8 +556,8 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_session_occurred: (opened) => opened.getContext(projectRoot, { task: "listed Session" }),
         // Restoring an archived item first looks for an active successor.
         idx_knowledge_supersedes: (opened) => {
-          opened.updateKnowledge({ projectRoot, knowledgeId, status: "archived" });
-          return opened.updateKnowledge({ projectRoot, knowledgeId, status: "active" });
+          opened.updateKnowledge({ projectRoot, knowledgeId, status: "archived" }, "agent");
+          return opened.updateKnowledge({ projectRoot, knowledgeId, status: "active" }, "agent");
         },
         idx_knowledge_audit_knowledge_occurred: (opened) => opened.getKnowledgeHistory({ projectRoot, knowledgeId }),
         // A Session's detail reads each of its parts through the index its Session leads.

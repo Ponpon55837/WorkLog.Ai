@@ -63,13 +63,16 @@ try {
   });
   if (session.outcome !== "finalized") throw new Error("Could not seed the synthetic Session.");
 
-  const knowledge = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "recall-eval-smoke-knowledge",
-    kind: "gotcha",
-    title: "Aurora moss relay restart drift",
-    body: "After restart, verify the aurora moss relay before repeating calibration.",
-  });
+  const knowledge = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "recall-eval-smoke-knowledge",
+      kind: "gotcha",
+      title: "Aurora moss relay restart drift",
+      body: "After restart, verify the aurora moss relay before repeating calibration.",
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Could not seed synthetic Knowledge.");
   store.close();
   store = undefined;

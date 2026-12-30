@@ -47,14 +47,17 @@ function fixture() {
     return saved.session.id;
   };
   const knowledge = (projectRoot: string, references: readonly string[]): string => {
-    const saved = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `k${(serial += 1)}`,
-      kind: "gotcha",
-      title: `Synthetic rule ${serial}`,
-      body: "Fictional body.",
-      references: [...references],
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `k${(serial += 1)}`,
+        kind: "gotcha",
+        title: `Synthetic rule ${serial}`,
+        body: "Fictional body.",
+        references: [...references],
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return saved.knowledge.id;
   };

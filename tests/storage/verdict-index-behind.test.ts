@@ -36,15 +36,18 @@ function reviewed(files: number) {
   const store = open();
   const db = store.databaseHandle;
   store.updateProject(store.addProject("Orchard", projectRoot).id, { status: "tracked" });
-  const recorded = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "rule",
-    kind: "pattern",
-    title: "Water in the morning",
-    body: "Water the fictional trees before noon.",
-    // Without files to apply to, no later Session matters and the index is not asked.
-    appliesTo: ["src/water/**"],
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "rule",
+      kind: "pattern",
+      title: "Water in the morning",
+      body: "Water the fictional trees before noon.",
+      // Without files to apply to, no later Session matters and the index is not asked.
+      appliesTo: ["src/water/**"],
+    },
+    "agent",
+  );
   if (!("knowledge" in recorded)) throw new Error("Expected a stored record.");
   const itemId = recorded.knowledge.id;
   contradictDirectly(store, db, projectRoot, itemId);

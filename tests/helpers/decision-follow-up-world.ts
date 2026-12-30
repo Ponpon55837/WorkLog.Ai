@@ -116,15 +116,20 @@ class Machine {
     const patch = quiet && same ? { nextSteps: workSummary.nextSteps } : workSummary;
     const outcome = [
       () =>
-        this.store.updateSessionWorkSummary({ sessionId, idempotencyKey, mode: "patch", workSummary: patch } as never)
-          .outcome,
+        this.store.updateSessionWorkSummary(
+          { sessionId, idempotencyKey, mode: "patch", workSummary: patch } as never,
+          "web",
+        ).outcome,
       () =>
-        this.store.saveSessionEdits({
-          sessionId,
-          idempotencyKey,
-          workSummary: patch,
-          baseVersion: this.store.getSessionDetail(sessionId)!.session.writeRevision,
-        } as never).outcome,
+        this.store.saveSessionEdits(
+          {
+            sessionId,
+            idempotencyKey,
+            workSummary: patch,
+            baseVersion: this.store.getSessionDetail(sessionId)!.session.writeRevision,
+          } as never,
+          "web",
+        ).outcome,
     ][this.writes % 2]!();
     if (!["work_summary_updated", "session_edits_saved"].includes(outcome)) throw new Error(outcome);
   }
@@ -139,7 +144,7 @@ class Machine {
   public take(step: Exclude<Step, { kind: "sync" }>): void {
     if (step.kind === "write") this.write(step);
     else if (step.kind === "byHand") {
-      this.store.updateOutstandingItemStatus(this.names.get(step.item)!, step.status);
+      this.store.updateOutstandingItemStatus(this.names.get(step.item)!, step.status, "web");
     } else if (step.kind === "void") {
       this.store.setSessionVoid({ sessionId: this.names.get(step.session)!, voided: true, reason: "Fictional." });
     } else if (step.kind === "purge") {

@@ -97,16 +97,19 @@ function recordKnowledge(
   body: string,
   options: { appliesTo?: string[]; supersedesId?: string } = {},
 ): string {
-  const result = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey,
-    kind: "pattern",
-    title,
-    body,
-    tags: ["synthetic", "d1"],
-    ...(options.appliesTo ? { appliesTo: options.appliesTo } : {}),
-    ...(options.supersedesId ? { supersedesId: options.supersedesId } : {}),
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey,
+      kind: "pattern",
+      title,
+      body,
+      tags: ["synthetic", "d1"],
+      ...(options.appliesTo ? { appliesTo: options.appliesTo } : {}),
+      ...(options.supersedesId ? { supersedesId: options.supersedesId } : {}),
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Expected ${idempotencyKey} to create Knowledge.`);
   return result.knowledge.id;
 }
@@ -396,7 +399,10 @@ describe("task-aware context supplements", () => {
     // Voided parents ahead of every live link: the parents read is cut, and the context says so.
     for (let index = 0; index < 40; index += 1) {
       const voided = finalizeSession(store, root, `f5a-voided-${index}`, `Withdrawn ${index}`, "Withdrawn.");
-      store.linkSessions({ sessionId: source.id, relatedSessionId: voided.id, relation: "continues", linked: true });
+      store.linkSessions(
+        { sessionId: source.id, relatedSessionId: voided.id, relation: "continues", linked: true },
+        "agent",
+      );
       store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "test" });
     }
     // Enough long hits that the context is trimmed to its limit.
@@ -489,7 +495,7 @@ describe("task-aware context supplements", () => {
         appliedKnowledgeIds: [archivedKnowledgeId, supersededKnowledgeId],
       },
     );
-    store.updateKnowledge({ projectRoot: root, knowledgeId: archivedKnowledgeId, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: archivedKnowledgeId, status: "archived" }, "agent");
     recordKnowledge(
       store,
       root,
@@ -682,7 +688,10 @@ describe("task-aware context supplements", () => {
       insert.run(`meter-l-${index}`, source.id, id, "related");
     }
     db.exec("COMMIT");
-    store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
+    store.linkSessions(
+      { sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true },
+      "agent",
+    );
 
     buildProjections(store);
     const probed = withReadProbe(db, contextOf);
@@ -706,10 +715,16 @@ describe("task-aware context supplements", () => {
     db.prepare("DELETE FROM session_links WHERE session_id = ? AND related_session_id = ?").run(source.id, parent.id);
     for (const name of Array.from({ length: 40 }, (_, index) => `meter-voided-${index}`)) {
       const voided = finalizeSession(store, root, name, `Voided ${name}`, "Withdrawn.");
-      store.linkSessions({ sessionId: source.id, relatedSessionId: voided.id, relation: "continues", linked: true });
+      store.linkSessions(
+        { sessionId: source.id, relatedSessionId: voided.id, relation: "continues", linked: true },
+        "agent",
+      );
       store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "test" });
     }
-    store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
+    store.linkSessions(
+      { sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true },
+      "agent",
+    );
     const cut = contextOf();
     expect(parentSupplement(cut)).toBeUndefined();
     expect(cut.completeness).toMatchObject({

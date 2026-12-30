@@ -242,7 +242,8 @@ describe("a section's sources are checked by the order of this database's writes
     const { store, finalize, flagged, first, second, databasePath, directory } = here;
     const other = finalize("other");
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: other, relation: "related", linked: true }).outcome,
+      store.linkSessions({ sessionId: first, relatedSessionId: other, relation: "related", linked: true }, "agent")
+        .outcome,
     ).toContain("link");
     store.updateSessionMetadata({
       sessionId: second,
@@ -510,12 +511,15 @@ describe("a page whose sources lost their content time in the upgrade", () => {
 
     // A link is no edit, but where the time of the content is not known the last touch stands for it.
     two.tick(HOUR);
-    upgradedTwo.store.linkSessions({
-      sessionId: one.second,
-      relatedSessionId: one.first,
-      relation: "related",
-      linked: true,
-    });
+    upgradedTwo.store.linkSessions(
+      {
+        sessionId: one.second,
+        relatedSessionId: one.first,
+        relation: "related",
+        linked: true,
+      },
+      "agent",
+    );
     expect(two.flagged(upgradedTwo.store)).toEqual({ "Hive A": [one.first] });
     const four = computer(one.projectRoot);
     send(upgradedTwo, four);
@@ -615,7 +619,7 @@ describe("the upgrade lands every section by the released rules", () => {
       read().reviewToken,
     );
     correct(first);
-    store.linkSessions({ sessionId: linked, relatedSessionId: second, relation: "related", linked: true });
+    store.linkSessions({ sessionId: linked, relatedSessionId: second, relation: "related", linked: true }, "agent");
     store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional." });
     const before = flagged();
     expect(before).toEqual({ "Hive A": [first], Voided: [voided] });

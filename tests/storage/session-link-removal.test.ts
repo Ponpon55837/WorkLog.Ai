@@ -41,18 +41,21 @@ function links(db: DatabaseSync): LinkRow[] {
 
 function link(store: WorkIntelligenceStore, later: string, earlier: string, relation: SessionLinkRelation): void {
   tick();
-  const result = store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation, linked: true });
+  const result = store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation, linked: true }, "agent");
   if (result.outcome !== "session_link_updated") throw new Error(`Expected a link, got ${result.outcome}.`);
 }
 
 function unlink(store: WorkIntelligenceStore, later: string, earlier: string): void {
   tick();
-  const result = store.linkSessions({
-    sessionId: later,
-    relatedSessionId: earlier,
-    relation: "related",
-    linked: false,
-  });
+  const result = store.linkSessions(
+    {
+      sessionId: later,
+      relatedSessionId: earlier,
+      relation: "related",
+      linked: false,
+    },
+    "agent",
+  );
   if (result.outcome !== "session_link_updated") throw new Error(`Expected an unlink, got ${result.outcome}.`);
 }
 
@@ -105,12 +108,15 @@ describe("removing a Session link", () => {
   it("reports a second unlink as a duplicate", () => {
     const { f, earlier, later } = linkedPair();
     unlink(f.store, later, earlier);
-    const again = f.store.linkSessions({
-      sessionId: later,
-      relatedSessionId: earlier,
-      relation: "related",
-      linked: false,
-    });
+    const again = f.store.linkSessions(
+      {
+        sessionId: later,
+        relatedSessionId: earlier,
+        relation: "related",
+        linked: false,
+      },
+      "agent",
+    );
     expect(again).toMatchObject({ outcome: "session_link_updated", duplicate: true });
   });
 

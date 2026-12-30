@@ -361,14 +361,17 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, v
       })),
     });
     if (finalized.outcome !== "finalized") throw new Error(`Could not seed project ${index}`);
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `template-knowledge-${index}`,
-      kind: "gotcha",
-      title: `Template knowledge ${index}`,
-      body: "Synthetic knowledge body.",
-      appliesTo: [templateFiles[0]],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `template-knowledge-${index}`,
+        kind: "gotcha",
+        title: `Template knowledge ${index}`,
+        body: "Synthetic knowledge body.",
+        appliesTo: [templateFiles[0]],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed Knowledge for project ${index}`);
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
     const saved = store.saveKnowledgePage({

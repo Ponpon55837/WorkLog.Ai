@@ -115,7 +115,7 @@ describe("what a save says is left", () => {
     const { save, stateOf, itemOf, store } = world();
     save([user(TOTALS, { places: [open(0)], rule: true })], [AGENT]);
     expect(stateOf()).toBe("open");
-    store.updateOutstandingItemStatus(itemOf(AGENT), "completed");
+    store.updateOutstandingItemStatus(itemOf(AGENT), "completed", "web");
     expect(stateOf()).toBe("rule");
   });
 
@@ -149,12 +149,15 @@ describe("what a save says is left", () => {
     const { session, decisionsUnsaid } = finalize();
     expect(decisionsUnsaid).toEqual([0, 3]);
     const update = (idempotencyKey: string, workSummary: object) => {
-      const result = store.updateSessionWorkSummary({
-        sessionId: session.id,
-        idempotencyKey,
-        mode: "patch",
-        workSummary,
-      } as never);
+      const result = store.updateSessionWorkSummary(
+        {
+          sessionId: session.id,
+          idempotencyKey,
+          mode: "patch",
+          workSummary,
+        } as never,
+        "web",
+      );
       if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
       return result;
     };
@@ -251,7 +254,7 @@ describe("a later write of the same Session", () => {
       const privateSelection = { baseVersion, blocks };
       const idempotencyKey = `hide-${blocks.length}`;
       const update = { sessionId: session, idempotencyKey, mode: "patch" as const, workSummary, privateSelection };
-      expect(store.updateSessionWorkSummary(update).outcome).toBe("work_summary_updated");
+      expect(store.updateSessionWorkSummary(update, "web").outcome).toBe("work_summary_updated");
     };
     const words = () => db.prepare("SELECT text FROM outstanding_items ORDER BY position").all();
     write([user(TOTALS, FINISHED)], []);
@@ -264,7 +267,7 @@ describe("a later write of the same Session", () => {
   it("keeps what was said where a step a person has closed is put back", () => {
     const { store, save, patch, itemOf, stateOf } = world();
     const session = save([user(TOTALS, FINISHED)], [WEB]);
-    store.updateOutstandingItemStatus(itemOf(WEB), "completed");
+    store.updateOutstandingItemStatus(itemOf(WEB), "completed", "web");
     patch(session, { nextSteps: [] });
     patch(session, { nextSteps: [WEB] });
     expect(stateOf()).toBe("done");
@@ -294,12 +297,15 @@ describe("a later write of the same Session", () => {
     const sessionId = save([user(TOTALS)], []);
     const { writeRevision } = store.getSessionDetail(sessionId)!.session;
     const edit = (idempotencyKey: string, sent: Sent) =>
-      store.saveSessionEdits({
-        sessionId,
-        idempotencyKey,
-        baseVersion: writeRevision!,
-        workSummary: { decisions: [user(TOTALS, sent)], nextSteps: [AGENT] },
-      }).outcome;
+      store.saveSessionEdits(
+        {
+          sessionId,
+          idempotencyKey,
+          baseVersion: writeRevision!,
+          workSummary: { decisions: [user(TOTALS, sent)], nextSteps: [AGENT] },
+        },
+        "web",
+      ).outcome;
     expect(edit("edit", { places: [open(0)] })).toBe("session_edits_saved");
     expect(stateOf()).toBe("open");
     // Another answer under the same key is another request.
@@ -316,7 +322,7 @@ describe("what happens to an item it left", () => {
   it("closes and opens again by hand, one item or a batch of them", () => {
     const { store, stateOf, itemOf } = left();
     const states = (["completed", "not_needed", "pending"] as const).map((status) => {
-      store.updateOutstandingItemStatus(itemOf(AGENT), status);
+      store.updateOutstandingItemStatus(itemOf(AGENT), status, "web");
       return stateOf();
     });
     expect(states).toEqual(["done", "not_needed", "open"]);
@@ -381,7 +387,7 @@ describe("what happens to an item it left", () => {
     const { store, owner, itemOf } = left({ onDisk: true });
     const source = join(owner.root, "backup.sqlite");
     store.exportTo(source);
-    store.updateOutstandingItemStatus(itemOf(AGENT), "completed");
+    store.updateOutstandingItemStatus(itemOf(AGENT), "completed", "web");
     const path = join(owner.root, "restored.sqlite");
     restoreDatabase({
       source,
@@ -425,8 +431,8 @@ describe("the list of the user's decisions", () => {
       ],
       [AGENT, WEB, "Count what is hidden"],
     );
-    made.store.updateOutstandingItemStatus(made.itemOf(WEB), "completed");
-    made.store.updateOutstandingItemStatus(made.itemOf("Count what is hidden"), "not_needed");
+    made.store.updateOutstandingItemStatus(made.itemOf(WEB), "completed", "web");
+    made.store.updateOutstandingItemStatus(made.itemOf("Count what is hidden"), "not_needed", "web");
     return made;
   };
   const COUNTS = { open: 1, unknown: 1, done: 2, doneSelfReported: 1, not_needed: 1, rule: 1 };

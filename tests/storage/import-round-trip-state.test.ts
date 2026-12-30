@@ -65,12 +65,15 @@ function overturned() {
   const { requestId, itemId } = agentConfirms(m.store, m.root);
   m.store.overturnAgentReview({ projectRoot: m.root, itemKind: "decision", itemId, expectedRequestId: requestId });
   const correct = (s: any, key: string, origin: string) =>
-    s.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: key,
-      mode: "patch",
-      workSummary: { decisions: [{ text: TEXT, origin }] },
-    });
+    s.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: key,
+        mode: "patch",
+        workSummary: { decisions: [{ text: TEXT, origin }] },
+      },
+      "web",
+    );
   const seen = (s: any) => {
     const d = list(s, m.root, "all")[0];
     return { origin: d.origin, status: d.reviewStatus, by: d.reviewedBy, pending: list(s, m.root, "pending").length };

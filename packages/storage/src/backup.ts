@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  type BigIntStats,
   chmodSync,
   closeSync,
   existsSync,
@@ -304,25 +305,37 @@ function publishNoClobber(staging: string, target: string): void {
     throw error;
   }
 
-  let reservationOpen = true;
+  // The placeholder is closed before the rename, which on Windows does not replace an open file.
+  let placeholder: BigIntStats;
   try {
+    placeholder = fstatSync(reservation, { bigint: true });
+  } finally {
     closeSync(reservation);
-    reservationOpen = false;
+  }
+  try {
     renameSyncWithRetry(staging, target);
   } catch (error) {
-    if (reservationOpen) {
-      try {
-        closeSync(reservation);
-      } catch {
-        // Keep the publication error.
-      }
-    }
     try {
-      unlinkSync(target);
+      removePlaceholder(target, placeholder);
     } catch {
       // Keep the publication error.
     }
     throw error;
+  }
+}
+
+/**
+ * Removes the empty file that reserved `path` while the name still names it. Its identity may have gone to another file
+ * since it was closed, so the file must also still be empty: what a publish puts there never is.
+ */
+function removePlaceholder(path: string, placeholder: BigIntStats): void {
+  const fd = openSync(path, "r");
+  try {
+    const { dev, ino, size } = fstatSync(fd, { bigint: true });
+    const own = dev === placeholder.dev && ino === placeholder.ino && size === 0n;
+    if (own && namesHeldFile(path, fd)) unlinkSync(path);
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -911,7 +924,10 @@ export interface PendingBackup {
    * there before this write (an upgrade's backup used again) is not this write's to remove and is only let go.
    */
   discard(): void;
-  /** Lets go of what it ranked out without removing it; `keep` and `discard` end with it, and a second call does nothing. */
+  /**
+   * Lets go of the snapshot and of what it ranked out without removing any; `keep` and `discard` end with it, and nothing
+   * after it does anything, a `discard` included.
+   */
   close(): void;
 }
 
@@ -926,14 +942,28 @@ export interface MigrationBackup extends PendingBackup {
 }
 
 function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucket>, made = true): PendingBackup {
-  const close = (): void => letGo(written.doomed);
+  // Held like what it ranks out, so `discard` removes this file and never another that took its name.
+  const own: HeldBackup[] = [];
+  const close = (): void => {
+    letGo(own);
+    letGo(written.doomed);
+  };
+  try {
+    if (made) own.push({ path: written.target, fd: openSync(written.target, "r") });
+  } catch (error) {
+    close();
+    throw error;
+  }
   return {
     fileName: basename(written.target),
     bytes: written.bytes,
-    keep: () => settle(databasePath, written),
+    keep: () => {
+      letGo(own);
+      return settle(databasePath, written);
+    },
     discard: () => {
       try {
-        if (made) rmSync(written.target, { force: true });
+        for (const { path, fd } of own) if (namesHeldFile(path, fd)) unlinkSync(path);
       } finally {
         close();
       }

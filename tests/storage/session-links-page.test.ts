@@ -111,7 +111,7 @@ describe("a Session's links as an embedded page", () => {
     const [voided, first] = f.live as [string, string, ...string[]];
     f.store.setSessionVoid({ sessionId: voided, voided: true, reason: "Recorded twice." });
     const ask = () => {
-      const result = f.store.linkSessions({ sessionId: f.hub, relatedSessionId: first, linked: true });
+      const result = f.store.linkSessions({ sessionId: f.hub, relatedSessionId: first, linked: true }, "agent");
       if (result.outcome !== "session_link_updated") throw new Error(`Unexpected ${result.outcome}`);
       return result.links;
     };

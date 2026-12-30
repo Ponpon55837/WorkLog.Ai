@@ -13,12 +13,15 @@ const AGENT = "agent_autonomous";
 let sent = 0;
 function list(pc: Pc, decisions: Array<{ text: string; origin: string }>, nextSteps: string[]): void {
   const result = listing(pc.name, () =>
-    pc.store.updateSessionWorkSummary({
-      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
-      idempotencyKey: `again-${(sent += 1)}`,
-      mode: "patch",
-      workSummary: { decisions, nextSteps },
-    } as never),
+    pc.store.updateSessionWorkSummary(
+      {
+        sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+        idempotencyKey: `again-${(sent += 1)}`,
+        mode: "patch",
+        workSummary: { decisions, nextSteps },
+      } as never,
+      "web",
+    ),
   );
   expect(result.outcome).toBe("work_summary_updated");
   later();

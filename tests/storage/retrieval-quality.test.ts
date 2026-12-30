@@ -373,14 +373,17 @@ describe("synthetic retrieval quality regression", () => {
     for (const evaluationCase of evaluationCases) {
       if (evaluationCase.target.type === "knowledge") {
         const fixture = evaluationCase.target;
-        const result = store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: evaluationCase.key,
-          kind: fixture.kind,
-          title: fixture.title,
-          body: fixture.body,
-          tags: fixture.tags,
-        });
+        const result = store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: evaluationCase.key,
+            kind: fixture.kind,
+            title: fixture.title,
+            body: fixture.body,
+            tags: fixture.tags,
+          },
+          "agent",
+        );
         if (result.outcome !== "knowledge_recorded") {
           throw new Error(`Expected synthetic Knowledge ${evaluationCase.key}; got ${result.outcome}.`);
         }
@@ -526,14 +529,17 @@ describe("synthetic retrieval quality regression", () => {
 
   it("ranks confirmed Knowledge above an equal match and a contradicted one below it (evidence strength)", () => {
     const recordTwin = (key: string) => {
-      const result = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: "Gotcha: kiln glaze crawling",
-        body: "Wipe dust off bisque ware before glazing so the kiln glaze does not crawl.",
-        tags: ["kiln", "glaze"],
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: "Gotcha: kiln glaze crawling",
+          body: "Wipe dust off bisque ware before glazing so the kiln glaze does not crawl.",
+          tags: ["kiln", "glaze"],
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error(`Expected synthetic Knowledge ${key}.`);
       return result.knowledge.id;
     };
@@ -875,14 +881,17 @@ describe("synthetic retrieval quality regression", () => {
     });
     if (session.outcome !== "finalized") throw new Error("Expected the synthetic task Session to finalize.");
 
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "context-sapphire-knowledge",
-      kind: "gotcha",
-      title: "Sapphire retrieval capsule retry gotcha",
-      body: "Keep the retry window stable after a sapphire retrieval capsule timeout.",
-      tags: ["sapphire", "retrieval", "capsule"],
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "context-sapphire-knowledge",
+        kind: "gotcha",
+        title: "Sapphire retrieval capsule retry gotcha",
+        body: "Keep the retry window stable after a sapphire retrieval capsule timeout.",
+        tags: ["sapphire", "retrieval", "capsule"],
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected synthetic task Knowledge to record.");
 
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
@@ -1325,14 +1334,17 @@ describe("synthetic appliesTo path retrieval quality", () => {
     const project = fixtureStore.addProject("Fictional Mill", fixtureRoot);
     fixtureStore.updateProject(project.id, { status: "tracked" });
     const record = (key: string, title: string, appliesTo: readonly string[]): string => {
-      const result = fixtureStore.recordKnowledge({
-        projectRoot: fixtureRoot,
-        idempotencyKey: key,
-        kind: "pattern",
-        title,
-        body: `${title} keeps its own wording unrelated to any path.`,
-        appliesTo: [...appliesTo],
-      });
+      const result = fixtureStore.recordKnowledge(
+        {
+          projectRoot: fixtureRoot,
+          idempotencyKey: key,
+          kind: "pattern",
+          title,
+          body: `${title} keeps its own wording unrelated to any path.`,
+          appliesTo: [...appliesTo],
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge ${key}; got ${result.outcome}.`);
       return result.knowledge.id;
     };
@@ -1369,14 +1381,17 @@ describe("synthetic appliesTo path retrieval quality", () => {
   });
 
   it("keeps a strong text match ahead of an appliesTo-only match for the same path query", () => {
-    const strong = fixtureStore.recordKnowledge({
-      projectRoot: fixtureRoot,
-      idempotencyKey: "strong-text",
-      kind: "pattern",
-      title: "Shuttle wobble pitfall",
-      body: "Shuttle wobble appears when the loom shuttle lacks a counterweight.",
-      tags: ["shuttle", "wobble"],
-    });
+    const strong = fixtureStore.recordKnowledge(
+      {
+        projectRoot: fixtureRoot,
+        idempotencyKey: "strong-text",
+        kind: "pattern",
+        title: "Shuttle wobble pitfall",
+        body: "Shuttle wobble appears when the loom shuttle lacks a counterweight.",
+        tags: ["shuttle", "wobble"],
+      },
+      "agent",
+    );
     if (strong.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const result = fixtureStore.recall({
       q: "shuttle wobble counterweight",
@@ -1399,14 +1414,17 @@ describe("synthetic appliesTo retrieval on a frequently changed file", () => {
     try {
       const project = hotStore.addProject("Fictional Foundry", hotRoot);
       hotStore.updateProject(project.id, { status: "tracked" });
-      const recorded = hotStore.recordKnowledge({
-        projectRoot: hotRoot,
-        idempotencyKey: "hot-knowledge",
-        kind: "gotcha",
-        title: "Crucible lining rule",
-        body: "Relined crucibles need a slow first heat.",
-        appliesTo: ["src/foundry/crucible.ts"],
-      });
+      const recorded = hotStore.recordKnowledge(
+        {
+          projectRoot: hotRoot,
+          idempotencyKey: "hot-knowledge",
+          kind: "gotcha",
+          title: "Crucible lining rule",
+          body: "Relined crucibles need a slow first heat.",
+          appliesTo: ["src/foundry/crucible.ts"],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       for (let index = 0; index < 40; index += 1) {
         createSession(

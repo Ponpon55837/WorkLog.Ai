@@ -346,7 +346,8 @@ class History {
       [
         5,
         "status",
-        () => this.onSession((id) => this.store.updateSessionVerification(id, { status: this.pick(STATUSES) })),
+        () =>
+          this.onSession((id) => this.store.updateSessionVerification(id, { status: this.pick(STATUSES) }, "agent")),
       ],
       [
         3,

@@ -30,13 +30,16 @@ async function connected() {
     });
   }
   for (let index = 0; index < 12; index += 1) {
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `k-${index}`,
-      kind: "gotcha",
-      title: `Dust rule ${index}`,
-      body: `Glaze crawls in a kiln ${index}.`,
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `k-${index}`,
+        kind: "gotcha",
+        title: `Dust rule ${index}`,
+        body: `Glaze crawls in a kiln ${index}.`,
+      },
+      "agent",
+    );
   }
   indexSearch(store.databaseHandle);
   const server = createWorkIntelligenceMcpServer(store, "9.9.9-test", LATEST_SCHEMA_VERSION);

@@ -143,7 +143,10 @@ export const sessionCases: OperationCase[] = [
         run: (world) => {
           const ids = seedMany(world, 102, () => ({ title: wide(300) }));
           for (const id of ids.slice(2)) {
-            world.store.linkSessions({ sessionId: ids[0]!, relatedSessionId: id, relation: "related", linked: true });
+            world.store.linkSessions(
+              { sessionId: ids[0]!, relatedSessionId: id, relation: "related", linked: true },
+              "agent",
+            );
           }
           return world.call("work_link_sessions", { sessionId: ids[0], relatedSessionId: ids[1] });
         },

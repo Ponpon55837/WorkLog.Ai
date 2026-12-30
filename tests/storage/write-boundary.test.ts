@@ -108,7 +108,7 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }]> = [
     "linkSessions",
     (w) => {
       const [sessionId, relatedSessionId] = [w.finalize("a"), w.finalize("b")];
-      return () => w.store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true });
+      return () => w.store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true }, "agent");
     },
   ],
   [
@@ -130,12 +130,15 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }]> = [
     (w) => {
       const sessionId = w.finalize("a");
       return () =>
-        w.store.updateSessionWorkSummary({
-          sessionId,
-          idempotencyKey: "u",
-          mode: "patch",
-          workSummary: { outcomes: ["Changed."] },
-        });
+        w.store.updateSessionWorkSummary(
+          {
+            sessionId,
+            idempotencyKey: "u",
+            mode: "patch",
+            workSummary: { outcomes: ["Changed."] },
+          },
+          "web",
+        );
     },
   ],
   [
@@ -205,13 +208,16 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }]> = [
   [
     "recordKnowledge",
     (w) => () =>
-      w.store.recordKnowledge({
-        projectRoot: w.root,
-        idempotencyKey: "k",
-        kind: "gotcha",
-        title: "Gate",
-        body: "Shut.",
-      }),
+      w.store.recordKnowledge(
+        {
+          projectRoot: w.root,
+          idempotencyKey: "k",
+          kind: "gotcha",
+          title: "Gate",
+          body: "Shut.",
+        },
+        "agent",
+      ),
   ],
   [
     "requestKnowledgeCandidates",

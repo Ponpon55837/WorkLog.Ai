@@ -349,27 +349,33 @@ describe("write bounds: growth over many writes", () => {
     [
       "a work summary",
       (f: Fixture, sessionId: string, scope: string[]) =>
-        f.store.updateSessionWorkSummary({
-          sessionId,
-          idempotencyKey: "w",
-          mode: "patch",
-          workSummary: { scope },
-        } as never),
+        f.store.updateSessionWorkSummary(
+          {
+            sessionId,
+            idempotencyKey: "w",
+            mode: "patch",
+            workSummary: { scope },
+          } as never,
+          "web",
+        ),
     ],
     [
       "a Web save",
       (f: Fixture, sessionId: string, scope: string[]) =>
-        f.store.saveSessionEdits({
-          sessionId,
-          idempotencyKey: "w",
-          baseVersion: (f.store.getSessionById(sessionId) as unknown as { writeRevision: string }).writeRevision,
-          workSummary: { scope },
-        } as never),
+        f.store.saveSessionEdits(
+          {
+            sessionId,
+            idempotencyKey: "w",
+            baseVersion: (f.store.getSessionById(sessionId) as unknown as { writeRevision: string }).writeRevision,
+            workSummary: { scope },
+          } as never,
+          "web",
+        ),
     ],
     [
       "a verification",
       (f: Fixture, sessionId: string, gaps: string[]) =>
-        f.store.updateSessionVerification(sessionId, { status: "passed", gaps }),
+        f.store.updateSessionVerification(sessionId, { status: "passed", gaps }, "agent"),
     ],
   ])(
     "refuses %s that takes the whole row past the row limit, and takes a shorter one",

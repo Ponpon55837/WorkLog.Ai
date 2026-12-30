@@ -137,13 +137,16 @@ describe("context decisions", () => {
         );
       }
       for (let index = 0; index < 12; index += 1) {
-        store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: `osprey-knowledge-${index}`,
-          kind: "pattern",
-          title: `Osprey dock pattern ${index}`,
-          body: filler.repeat(6),
-        });
+        store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: `osprey-knowledge-${index}`,
+            kind: "pattern",
+            title: `Osprey dock pattern ${index}`,
+            body: filler.repeat(6),
+          },
+          "agent",
+        );
       }
       const context = store.getContext(root);
       if (context.outcome !== "context") throw new Error("Expected context.");

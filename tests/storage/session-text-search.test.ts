@@ -18,6 +18,7 @@ import { ScannedTextMatches, type SessionTextQuery } from "../../packages/storag
 import { sessionTextMatches } from "../../packages/storage/src/session-text-search.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { copyRows } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { assertTextIndexMatchesFacts } from "../helpers/session-text-truth.js";
@@ -245,6 +246,36 @@ describe("changes the index has not taken in", () => {
       expect(search("pear")).toEqual([...(state === "behind" ? ids.slice(0, 5) : ids)].reverse());
       expect(performance.now() - started).toBeLessThan(2_000);
       expect(isProjectionCurrent(db, SESSION_TEXT)).toBe(state === "without some Sessions");
+    } finally {
+      writer.exec("ROLLBACK");
+      writer.close();
+    }
+  });
+});
+
+describe("a search before the index has caught up", () => {
+  // One more than a page by cursor examines (2,000), all of one instant; the only match is the first written, which the
+  // list reaches last. "queued": the index was built before them. "being built": it says nothing yet.
+  it.each(["queued", "being built"] as const)("finds the last of 2,001 Sessions of one instant (%s)", (state) => {
+    const { store, db, directory, add, search, build } = world();
+    const match = add("pear");
+    const template = db.prepare("SELECT * FROM sessions WHERE id = ?").get(match) as Record<string, unknown>;
+    store.updateSessionTitle({ sessionId: match, title: "plum" });
+    build();
+    const copy = copyRows(db, "sessions", { ...template, title: "plum" });
+    runImmediateTransaction(db, () => {
+      for (let n = 0; n < 2_000; n += 1) copy({ id: `filler-${n}`, idempotency_key: `filler-${n}` });
+    });
+    store.updateSessionTitle({ sessionId: match, title: "pear" });
+    if (state === "being built") runImmediateTransaction(db, () => resetProjection(db, SESSION_TEXT));
+    // Another connection holds the write lock, so no read can catch the index up.
+    const writer = new DatabaseSync(join(directory, "w.sqlite"));
+    writer.exec("BEGIN IMMEDIATE");
+    try {
+      expect(search("pear")).toEqual([match]);
+      const beside = store.getAdjacentSessions({ query: "pear", sessionId: match });
+      expect(beside).toMatchObject({ outcome: "adjacent", position: 1, total: 1, previousId: null, nextId: null });
+      expect(isProjectionCurrent(db, SESSION_TEXT)).toBe(false);
     } finally {
       writer.exec("ROLLBACK");
       writer.close();

@@ -95,7 +95,11 @@ describe("schema write gate across the public API", () => {
 
     const writes: Array<() => unknown> = [
       () => finalize("third", "Pruned the plum trees"),
-      () => store.recordKnowledge({ projectRoot: root, idempotencyKey: "k", kind: "gotcha", title: "T", body: "B" }),
+      () =>
+        store.recordKnowledge(
+          { projectRoot: root, idempotencyKey: "k", kind: "gotcha", title: "T", body: "B" },
+          "agent",
+        ),
       () => store.getKnowledgeCandidateContext({ requestId: request.request.id }),
       () => store.requestKnowledgeCandidates(root),
       () => store.decideKnowledgeCandidate({ candidateId: "missing-candidate", decision: "reject" }),

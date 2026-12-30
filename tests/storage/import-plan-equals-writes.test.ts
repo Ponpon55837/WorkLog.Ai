@@ -134,20 +134,23 @@ describe("the open request of a scope", () => {
 });
 
 function record(m: Machine, key: string): string {
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: key,
-    body: key,
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: key,
+      body: key,
+    },
+    "agent",
+  );
   if (!("knowledge" in result)) throw new Error("not recorded");
   return result.knowledge.id;
 }
 const mark = (m: Machine, knowledgeId: string, confirmed = true) =>
   m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId, confirmed });
 const update = (m: Machine, knowledgeId: string, change: { body: string } | { confirm: true }) =>
-  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...change });
+  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...change }, "agent");
 
 it("a plan that withdraws the same number of other conventions is stale", () => {
   const { a, b, remap, file, input } = pair();

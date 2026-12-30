@@ -31,7 +31,7 @@ const EDITS: Readonly<Record<VersionedTable, Edit>> = {
     pc.store.linkSessions(link as never, "web");
   },
   knowledge: (pc, k) =>
-    pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: idIn(pc, "knowledge"), body: `Said ${k}` }),
+    pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: idIn(pc, "knowledge"), body: `Said ${k}` }, "agent"),
   session_decisions: (pc, k) =>
     pc.store.reviewSessionDecision({
       decisionId: idIn(pc, "session_decisions"),
@@ -56,7 +56,7 @@ const EDITS: Readonly<Record<VersionedTable, Edit>> = {
       decision: k === 1 ? "accept" : "reject",
     }),
   outstanding_items: (pc, k) =>
-    pc.store.updateOutstandingItemStatus(idIn(pc, "outstanding_items"), k === 1 ? "completed" : "not_needed"),
+    pc.store.updateOutstandingItemStatus(idIn(pc, "outstanding_items"), k === 1 ? "completed" : "not_needed", "web"),
 };
 
 describe.each(VERSIONED_TABLES)("a row of %s that says another thing on each computer", (table) => {

@@ -36,14 +36,17 @@ async function world(count: number) {
   const owner = f.project("orchard");
   const session = f.finalize(owner, "seed", { completedAt: at(1), files: ["src/a.ts"] });
   f.db.prepare("UPDATE sessions SET verification_json = NULL WHERE id = ?").run(session);
-  const recorded = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: "seed",
-    kind: "gotcha",
-    title: "Orchard rule",
-    body: "Orchard rule body.",
-    appliesTo: [],
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: "seed",
+      kind: "gotcha",
+      title: "Orchard rule",
+      body: "Orchard rule body.",
+      appliesTo: [],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   const templates: Array<[table: string, row: Row, time: string]> = [
     ["sessions", f.db.prepare("SELECT * FROM sessions").get() as Row, "completed_at"],

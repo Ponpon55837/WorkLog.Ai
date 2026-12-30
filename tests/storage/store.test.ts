@@ -218,15 +218,22 @@ describe("WorkIntelligenceStore", () => {
     });
     expect(summary).toMatchObject({ outcome: "summary_updated", redactions: { total: 1 } });
 
-    const workSummary = store.updateSessionWorkSummary({
-      sessionId: created.session.id,
-      idempotencyKey: "redaction-update-work-summary",
-      mode: "patch",
-      workSummary: { outcomes: [token] },
-    });
+    const workSummary = store.updateSessionWorkSummary(
+      {
+        sessionId: created.session.id,
+        idempotencyKey: "redaction-update-work-summary",
+        mode: "patch",
+        workSummary: { outcomes: [token] },
+      },
+      "web",
+    );
     expect(workSummary).toMatchObject({ outcome: "work_summary_updated", redactions: { total: 1 } });
 
-    const verification = store.updateSessionVerification(created.session.id, { status: "passed", summary: token });
+    const verification = store.updateSessionVerification(
+      created.session.id,
+      { status: "passed", summary: token },
+      "agent",
+    );
     expect(verification).toMatchObject({ outcome: "updated", redactions: { total: 1 } });
     expect(store.getSessionById(created.session.id)?.redactionCount).toBe(3);
     expect(JSON.stringify(store.getSessionDetail(created.session.id))).not.toContain(token);
@@ -456,7 +463,7 @@ describe("WorkIntelligenceStore", () => {
         nextSteps: ["已完成後續修正，無待辦。"],
       },
     };
-    const updated = store.updateSessionWorkSummary(patchInput);
+    const updated = store.updateSessionWorkSummary(patchInput, "web");
     expect(updated).toMatchObject({
       outcome: "work_summary_updated",
       duplicate: false,
@@ -476,13 +483,16 @@ describe("WorkIntelligenceStore", () => {
       },
       mode: "patch",
     });
-    const retry = store.updateSessionWorkSummary(patchInput);
+    const retry = store.updateSessionWorkSummary(patchInput, "web");
     expect(retry).toMatchObject({ outcome: "work_summary_updated", duplicate: true });
     expect(
-      store.updateSessionWorkSummary({
-        ...patchInput,
-        workSummary: { nextSteps: ["不同內容"] },
-      }),
+      store.updateSessionWorkSummary(
+        {
+          ...patchInput,
+          workSummary: { nextSteps: ["不同內容"] },
+        },
+        "web",
+      ),
     ).toMatchObject({ outcome: "work_summary_update_idempotency_conflict" });
 
     const detail = store.getSessionDetail(finalized.session.id);
@@ -510,12 +520,15 @@ describe("WorkIntelligenceStore", () => {
     if (legacy.outcome !== "finalized") {
       throw new Error("Expected a legacy-compatible finalized session");
     }
-    const legacyUpdate = store.updateSessionWorkSummary({
-      sessionId: legacy.session.id,
-      idempotencyKey: "work-summary-legacy-update-001",
-      mode: "patch",
-      workSummary: { outcomes: ["補回 legacy 成果。"] },
-    });
+    const legacyUpdate = store.updateSessionWorkSummary(
+      {
+        sessionId: legacy.session.id,
+        idempotencyKey: "work-summary-legacy-update-001",
+        mode: "patch",
+        workSummary: { outcomes: ["補回 legacy 成果。"] },
+      },
+      "web",
+    );
     expect(legacyUpdate).toMatchObject({
       outcome: "work_summary_updated",
       session: {
@@ -531,12 +544,15 @@ describe("WorkIntelligenceStore", () => {
 
     store.updateProject(project.id, { status: "paused" });
     expect(
-      store.updateSessionWorkSummary({
-        sessionId: finalized.session.id,
-        idempotencyKey: "work-summary-paused-001",
-        mode: "patch",
-        workSummary: { nextSteps: ["不得寫入"] },
-      }),
+      store.updateSessionWorkSummary(
+        {
+          sessionId: finalized.session.id,
+          idempotencyKey: "work-summary-paused-001",
+          mode: "patch",
+          workSummary: { nextSteps: ["不得寫入"] },
+        },
+        "web",
+      ),
     ).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
     expect(store.getSessionById(finalized.session.id)?.workSummary?.nextSteps).toEqual(["已完成後續修正，無待辦。"]);
   });
@@ -1875,7 +1891,7 @@ Result: PASSED
       tags: ["architecture", "registry", "architecture"],
       references: ["README.md#project-recording-policy"],
     };
-    const first = store.recordKnowledge(input);
+    const first = store.recordKnowledge(input, "agent");
     expect(first).toMatchObject({
       outcome: "knowledge_recorded",
       duplicate: false,
@@ -1894,9 +1910,9 @@ Result: PASSED
       throw new Error("Expected knowledge to be recorded");
     }
 
-    const retry = store.recordKnowledge({ ...input, body: "A retry must preserve the first confirmed body." });
+    const retry = store.recordKnowledge({ ...input, body: "A retry must preserve the first confirmed body." }, "agent");
     expect(retry).toMatchObject({ outcome: "idempotency_conflict" });
-    expect(store.recordKnowledge(input)).toEqual({ ...first, duplicate: true });
+    expect(store.recordKnowledge(input, "agent")).toEqual({ ...first, duplicate: true });
 
     const search = store.searchKnowledge({ projectRoot: root, query: "central SQLite" });
     expect(search).toMatchObject({ outcome: "knowledge", project: { id: project.id } });
@@ -1923,7 +1939,7 @@ Result: PASSED
     });
 
     store.updateProject(project.id, { status: "paused" });
-    expect(store.recordKnowledge({ ...input, idempotencyKey: "knowledge-paused" })).toMatchObject({
+    expect(store.recordKnowledge({ ...input, idempotencyKey: "knowledge-paused" }, "agent")).toMatchObject({
       outcome: "skipped",
       projectStatus: "paused",
     });
@@ -1938,30 +1954,36 @@ Result: PASSED
     const { store, root } = createStore();
     const project = store.addProject("Knowledge maintenance project", root);
     store.updateProject(project.id, { status: "tracked" });
-    const created = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "knowledge-maintenance-001",
-      kind: "gotcha",
-      title: "Original title",
-      body: "Original body",
-      tags: ["first"],
-      references: ["notes.md"],
-    });
+    const created = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "knowledge-maintenance-001",
+        kind: "gotcha",
+        title: "Original title",
+        body: "Original body",
+        tags: ["first"],
+        references: ["notes.md"],
+      },
+      "agent",
+    );
     expect(created).toMatchObject({ outcome: "knowledge_recorded" });
     if (created.outcome !== "knowledge_recorded") {
       throw new Error("Expected Knowledge to be recorded");
     }
 
     // The clock is frozen: all three audit rows share one millisecond, and their sequence keeps the order of the writes.
-    const archived = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: created.knowledge.id,
-      title: "Updated title",
-      body: "Updated body",
-      tags: ["updated", "updated"],
-      references: ["README.md"],
-      status: "archived",
-    });
+    const archived = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: created.knowledge.id,
+        title: "Updated title",
+        body: "Updated body",
+        tags: ["updated", "updated"],
+        references: ["README.md"],
+        status: "archived",
+      },
+      "agent",
+    );
     expect(archived).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: {
@@ -1979,11 +2001,14 @@ Result: PASSED
       items: [expect.objectContaining({ id: created.knowledge.id, status: "archived" })],
     });
 
-    const restored = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: created.knowledge.id,
-      status: "active",
-    });
+    const restored = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: created.knowledge.id,
+        status: "active",
+      },
+      "agent",
+    );
     expect(restored).toMatchObject({ outcome: "knowledge_updated", knowledge: { status: "active" } });
 
     const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: created.knowledge.id });
@@ -2007,11 +2032,14 @@ Result: PASSED
 
     store.updateProject(project.id, { status: "paused" });
     expect(
-      store.updateKnowledge({
-        projectRoot: root,
-        knowledgeId: created.knowledge.id,
-        title: "Must not update while paused",
-      }),
+      store.updateKnowledge(
+        {
+          projectRoot: root,
+          knowledgeId: created.knowledge.id,
+          title: "Must not update while paused",
+        },
+        "agent",
+      ),
     ).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
     expect(store.getKnowledgeHistory({ projectRoot: root, knowledgeId: created.knowledge.id })).toMatchObject({
       outcome: "skipped",
@@ -2094,14 +2122,17 @@ Result: PASSED
     if (finalized.outcome !== "finalized") {
       throw new Error("Expected a graph source session");
     }
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "graph-knowledge-001",
-      kind: "pattern",
-      title: "Graph uses structured metadata",
-      body: "Graph edges are deterministic and trace back to stored records.",
-      sessionId: finalized.session.id,
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "graph-knowledge-001",
+        kind: "pattern",
+        title: "Graph uses structured metadata",
+        body: "Graph edges are deterministic and trace back to stored records.",
+        sessionId: finalized.session.id,
+      },
+      "agent",
+    );
     const evidence = store.attachEvidence({
       sessionId: finalized.session.id,
       kind: "test",
@@ -2317,13 +2348,16 @@ Result: PASSED
       });
     }
     for (let index = 0; index < 201; index += 1) {
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `large-list-knowledge-${index}`,
-        kind: "pattern",
-        title: `Large list knowledge ${index}`,
-        body: "A confirmed Knowledge item used to verify server-side All limits.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `large-list-knowledge-${index}`,
+          kind: "pattern",
+          title: `Large list knowledge ${index}`,
+          body: "A confirmed Knowledge item used to verify server-side All limits.",
+        },
+        "agent",
+      );
     }
 
     const sessions = store.listSessionsPage({ projectId: project.id, pageSize: 0 });
@@ -2956,15 +2990,18 @@ Result: PASSED
     if (finalized.outcome !== "finalized") {
       throw new Error("Expected a finalized Session");
     }
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "digest-knowledge-001",
-      kind: "gotcha",
-      title: "Digest gotcha",
-      body: "y".repeat(900),
-      sessionId: finalized.session.id,
-      tags: ["digest"],
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "digest-knowledge-001",
+        kind: "gotcha",
+        title: "Digest gotcha",
+        body: "y".repeat(900),
+        sessionId: finalized.session.id,
+        tags: ["digest"],
+      },
+      "agent",
+    );
 
     const context = store.getContext(root);
     if (context.outcome !== "context") {

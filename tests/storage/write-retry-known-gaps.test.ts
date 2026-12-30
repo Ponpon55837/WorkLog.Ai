@@ -36,7 +36,7 @@ afterEach(() => {
 describe("a rule confirmed without a key, sent again", () => {
   const confirm = (knowledgeId: string) =>
     expectOutcome(
-      world.store.updateKnowledge({ projectRoot: world.root, knowledgeId, confirm: true }),
+      world.store.updateKnowledge({ projectRoot: world.root, knowledgeId, confirm: true }, "agent"),
       "knowledge_updated",
     );
 

@@ -20,21 +20,24 @@ function edit(pc: Pc, what: string, step: number): void {
       reviewStatus: decision(pc, 0).review_status === "rejected" ? "confirmed" : "rejected",
     } as never);
   } else {
-    pc.store.updateSessionWorkSummary({
-      sessionId: String(session(pc).id),
-      idempotencyKey: `w${pc.name}${step}`,
-      mode: "replace",
-      workSummary: {
-        outcomes: ["The valve holds."],
-        scope: ["src"],
-        decisions: DECISIONS.map((text, d) => ({
-          text,
-          origin: what === `O${d}` ? OTHER[decision(pc, d).origin!]! : decision(pc, d).origin!,
-        })),
-        verification: ["Checked."],
-        nextSteps: [],
-      },
-    } as never);
+    pc.store.updateSessionWorkSummary(
+      {
+        sessionId: String(session(pc).id),
+        idempotencyKey: `w${pc.name}${step}`,
+        mode: "replace",
+        workSummary: {
+          outcomes: ["The valve holds."],
+          scope: ["src"],
+          decisions: DECISIONS.map((text, d) => ({
+            text,
+            origin: what === `O${d}` ? OTHER[decision(pc, d).origin!]! : decision(pc, d).origin!,
+          })),
+          verification: ["Checked."],
+          nextSteps: [],
+        },
+      } as never,
+      "web",
+    );
   }
 }
 

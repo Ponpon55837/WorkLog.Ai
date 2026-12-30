@@ -73,14 +73,17 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
       },
       completedAt: hours(index),
     });
-    const recorded = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `knowledge-${index}`,
-      kind: "decision",
-      title: `Knowledge ${index}`,
-      body: "Synthetic.",
-      sessionId,
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `knowledge-${index}`,
+        kind: "decision",
+        title: `Knowledge ${index}`,
+        body: "Synthetic.",
+        sessionId,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   }
   store.requestOutstandingCleanup({ projectRoot });
@@ -458,13 +461,16 @@ describe("a Knowledge read across projects", () => {
     }
     const body = "b".repeat(9_000);
     for (const index of times(4, (value) => value)) {
-      const recorded = world.store.recordKnowledge({
-        projectRoot: world.root,
-        idempotencyKey: `knowledge-${index}`,
-        kind: "decision",
-        title: `Knowledge ${index}`,
-        body,
-      });
+      const recorded = world.store.recordKnowledge(
+        {
+          projectRoot: world.root,
+          idempotencyKey: `knowledge-${index}`,
+          kind: "decision",
+          title: `Knowledge ${index}`,
+          body,
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
     }
     const client = await connect(world.store);

@@ -248,7 +248,7 @@ describe("linking Sessions", () => {
     const { store, finalize } = setup();
     const keys = Array.from({ length: 8 }, (_, index) => finalize(`paged-${index}`));
     const [first, last] = [keys[0]!, keys[keys.length - 1]!];
-    store.linkSessions({ sessionId: last, relatedSessionId: first, relation: "related", linked: true });
+    store.linkSessions({ sessionId: last, relatedSessionId: first, relation: "related", linked: true }, "agent");
 
     const pages: Array<{ nodes: Set<string>; links: string[] }> = [];
     let cursor: string | undefined;
@@ -280,14 +280,14 @@ describe("linking Sessions", () => {
     const second = finalize("second");
 
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       outcome: "session_link_updated",
       duplicate: false,
       links: { items: [expect.objectContaining({ sessionId: second, relation: "related" })] },
     });
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       duplicate: true,
     });
@@ -300,25 +300,25 @@ describe("linking Sessions", () => {
     expect(store.getSessionDetail(first)?.links.items).toEqual([expect.objectContaining({ relation: "continued_by" })]);
 
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false }, "agent"),
     ).toMatchObject({
       duplicate: false,
       links: { items: [], completeness: { state: "complete" } },
     });
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: first, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: first, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       outcome: "invalid_link",
     });
     expect(
-      store.linkSessions({ sessionId: "missing", relatedSessionId: first, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: "missing", relatedSessionId: first, relation: "related", linked: true }, "agent"),
     ).toEqual({
       outcome: "not_found",
       sessionId: "missing",
     });
     store.updateProject(projectId, { status: "paused" });
     expect(
-      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
+      store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }, "agent"),
     ).toMatchObject({
       outcome: "skipped",
     });
@@ -538,7 +538,7 @@ describe("Session start and update times", () => {
     store.attachEvidence({ sessionId, kind: "command", reference: "pnpm test" });
     const afterEvidence = expectMoved();
     wait();
-    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
+    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true }, "agent");
     expect(expectMoved() > afterEvidence).toBe(true);
     expect(store.getSessionById(other)!.updatedAt).toBe(last);
     wait();
@@ -611,8 +611,9 @@ describe("Session start and update times", () => {
     // Migration 57's stored-time triggers and migration 55's stamp guard name both columns; both are applied again
     // after version 6. Migrations 58, 59, 83 and 86 index the `walk_seq` column migration 55 adds, so they go first, and
     // migrations 82 and 92 index `started_at` and `updated_at`. A trigger of 91 names a column of 85, and one of
-    // 94 fills a table of 85.
-    for (const version of [96, 95, 94, 93, 92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(database, version);
+    // 94 fills a table of 85. The Knowledge feedback triggers of 84 write a table of 76.
+    for (const version of [96, 95, 94, 93, 92, 91, 86, 85, 84, 83, 82, 79, 78, 77])
+      undoSchemaMigration(database, version);
     undoSchemaMigration(database, 76);
     undoSchemaMigration(database, 59);
     undoSchemaMigration(database, 58);

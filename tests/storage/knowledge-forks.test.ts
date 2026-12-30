@@ -492,7 +492,7 @@ describe("two replacements of one Knowledge item", () => {
     const rule = record(a, "Old rule");
     carry(a, b);
     for (const [on, title] of [[a, "On A"] as const, [b, "On B"] as const]) {
-      on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: rule, title });
+      on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: rule, title }, "agent");
       record(on, `${title}, replaced`, rule);
     }
     const { asked, knowledgeForks } = carry(b, a);
@@ -549,7 +549,7 @@ describe("two replacements of one Knowledge item", () => {
     expect([unrelated.additions.knowledge, unrelated.knowledgeForks]).toEqual([2, undefined]);
     // B corrects X, knowing that A replaced it: a rule taken from the file, and no other branch.
     carry(a, b);
-    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: x, title: "X, corrected" });
+    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: x, title: "X, corrected" }, "agent");
     const touched = carry(b, a);
     expect([touched.updates.knowledge, touched.knowledgeForks]).toEqual([1, undefined]);
     expect(activeRules(a)).not.toContainEqual([x, "active"]);

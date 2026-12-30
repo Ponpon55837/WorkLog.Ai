@@ -44,13 +44,16 @@ async function callJson(
 describe("project conventions over MCP", () => {
   it("returns conventions in work_get_context, and an Agent withdraws them only by a replacement with what it read", async () => {
     const { client, store, root } = await connect();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "rule",
-      kind: "decision",
-      title: "Pack saffron in glass",
-      body: "Always pack saffron in glass jars.",
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "rule",
+        kind: "decision",
+        title: "Pack saffron in glass",
+        body: "Always pack saffron in glass jars.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     store.setKnowledgeConvention({ projectRoot: root, knowledgeId: recorded.knowledge.id, confirmed: true });
 
@@ -100,7 +103,7 @@ describe("project conventions over MCP", () => {
       "only confirmed again",
       OLD_BODY,
       (store, target) => {
-        for (let turn = 0; turn < 3; turn += 1) store.updateKnowledge({ ...target, confirm: true });
+        for (let turn = 0; turn < 3; turn += 1) store.updateKnowledge({ ...target, confirm: true }, "agent");
         mark(store, target);
       },
     ],
@@ -108,7 +111,7 @@ describe("project conventions over MCP", () => {
       "rewritten",
       NEW_BODY,
       (store, target) => {
-        store.updateKnowledge({ ...target, body: NEW_BODY });
+        store.updateKnowledge({ ...target, body: NEW_BODY }, "agent");
         mark(store, target);
       },
     ],
@@ -116,21 +119,24 @@ describe("project conventions over MCP", () => {
       "restored from the archive",
       NEW_BODY,
       (store, target) => {
-        store.updateKnowledge({ ...target, body: NEW_BODY });
-        store.updateKnowledge({ ...target, status: "archived" });
-        store.updateKnowledge({ ...target, status: "active" });
+        store.updateKnowledge({ ...target, body: NEW_BODY }, "agent");
+        store.updateKnowledge({ ...target, status: "archived" }, "agent");
+        store.updateKnowledge({ ...target, status: "active" }, "agent");
         mark(store, target);
       },
     ],
   ])("the read a convention %s names returns what holds now and none of its history", async (name, body, change) => {
     const { client, store, root } = await connect();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "rule",
-      kind: "decision",
-      title: "How to pack saffron",
-      body: OLD_BODY,
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "rule",
+        kind: "decision",
+        title: "How to pack saffron",
+        body: OLD_BODY,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const knowledgeId = recorded.knowledge.id;
     change(store, { projectRoot: root, knowledgeId });

@@ -197,7 +197,10 @@ describe("the numbers of a page read", () => {
   it("is that of the records in every standing of the kept state", () => {
     const late = world.finalize("late-other", "2025-12-30T00:00:00.000Z");
     const linked = world.finalize("late-linked", "2025-12-31T00:00:00.000Z");
-    world.store.linkSessions({ sessionId: linked, relatedSessionId: world.cited, relation: "related", linked: true });
+    world.store.linkSessions(
+      { sessionId: linked, relatedSessionId: world.cited, relation: "related", linked: true },
+      "agent",
+    );
     expect(late).not.toBe(linked);
     buildProjections(world.store);
     const built = numbersOf(world.store);
@@ -213,7 +216,10 @@ describe("the numbers of a page read", () => {
   it.each(["behind", "read-only"] as const)("counts the Sessions the state has not seen while it is %s", (standing) => {
     world.finalize("unseen", "2026-01-06T00:00:00.000Z");
     const late = world.finalize("unseen-late", "2025-12-31T00:00:00.000Z");
-    world.store.linkSessions({ sessionId: late, relatedSessionId: world.cited, relation: "related", linked: true });
+    world.store.linkSessions(
+      { sessionId: late, relatedSessionId: world.cited, relation: "related", linked: true },
+      "agent",
+    );
     expect(inStanding(world, standing, numbersOf).page).toEqual({
       status: "has_new_data",
       newSessionCount: 5,
@@ -224,7 +230,10 @@ describe("the numbers of a page read", () => {
   it("counts every late Session, past the 200 a read lists", () => {
     for (let i = 0; i < 205; i += 1) {
       const id = world.finalize(`late-${i}`, "2025-12-31T00:00:00.000Z");
-      world.store.linkSessions({ sessionId: id, relatedSessionId: world.cited, relation: "related", linked: true });
+      world.store.linkSessions(
+        { sessionId: id, relatedSessionId: world.cited, relation: "related", linked: true },
+        "agent",
+      );
     }
     buildProjections(world.store);
     const expected = { status: "has_new_data", newSessionCount: 208, lateSessionCount: 205 };

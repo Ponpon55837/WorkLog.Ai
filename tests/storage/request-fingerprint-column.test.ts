@@ -32,6 +32,7 @@ describe("the request fingerprint column", () => {
     undoSchemaMigration(f.db, 94);
     undoSchemaMigration(f.db, 91);
     undoSchemaMigration(f.db, 85);
+    undoSchemaMigration(f.db, 84);
     undoSchemaMigration(f.db, 76);
     undoSchemaMigration(f.db, 71);
 

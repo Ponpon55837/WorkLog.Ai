@@ -63,14 +63,17 @@ async function world() {
     if (saved.outcome !== "finalized") throw new Error(saved.outcome);
   };
   const record = (key: string) => {
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Orchard ${key}`,
-      body: `The ${key} stay closed.`,
-      appliesTo: [`src/${key}/**`],
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Orchard ${key}`,
+        body: `The ${key} stay closed.`,
+        appliesTo: [`src/${key}/**`],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
     return recorded.knowledge.id;
   };

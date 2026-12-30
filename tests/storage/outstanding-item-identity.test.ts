@@ -404,7 +404,7 @@ describe("resolveOutstandingItems", () => {
     expect(source.session.id).toBeTruthy();
   });
 
-  it("rejects an equal or later source, other projects, and voided sources", () => {
+  it("rejects a later source, also one recorded later in the same millisecond, other projects, and voided sources", () => {
     const { store, projectId, source, actor, byText } = setup();
     const ownItem = items(store, projectId).find((item) => item.sourceSessionId === actor.id)!;
     const reverse = store.resolveOutstandingItems({ sessionId: source.id, resolvedOutstandingItemIds: [ownItem.id] });
@@ -413,10 +413,10 @@ describe("resolveOutstandingItems", () => {
       outstandingItemWarnings: { unresolvedIds: [ownItem.id] },
     });
 
-    const tie = finalize({ store, root: setupRoot(store, projectId) }, "tie-actor", [], EARLY);
-    const sourceItem = byText("Check backup job");
+    finalize({ store, root: setupRoot(store, projectId) }, "tie-source", ["Tied step"], EARLY);
+    const tiedItem = items(store, projectId).find((item) => item.text === "Tied step")!;
     expect(
-      store.resolveOutstandingItems({ sessionId: tie.session.id, resolvedOutstandingItemIds: [sourceItem.id] }),
+      store.resolveOutstandingItems({ sessionId: source.id, resolvedOutstandingItemIds: [tiedItem.id] }),
     ).toMatchObject({ resolvedOutstandingItemIds: [] });
 
     const other = addProject(store, "Other project");

@@ -70,7 +70,10 @@ function pair(): { a: Computer; b: Computer } {
     source: drawing("Valve"),
   });
   a.store.attachEvidence({ sessionId: one, kind: "test", reference: "run", summary: "Passed." });
-  a.store.recordKnowledge({ projectRoot: a.root, idempotencyKey: "k", kind: "gotcha", title: "Rule", body: "Dry." });
+  a.store.recordKnowledge(
+    { projectRoot: a.root, idempotencyKey: "k", kind: "gotcha", title: "Rule", body: "Dry." },
+    "agent",
+  );
   const b = computer(a.projectId);
   bring(b, a, "bundle");
   return { a, b };
@@ -96,7 +99,7 @@ function changeEach(on: Computer, word: string): void {
   const { store, db, root } = on;
   store.updateSessionTitle({ sessionId: oneId(on, "sessions"), title: `Title of ${word}` });
   store.setEvidenceVoid({ evidenceId: oneId(on, "evidence"), voided: true, reason: `Reason of ${word}.` });
-  store.updateKnowledge({ projectRoot: root, knowledgeId: oneId(on, "knowledge"), body: `Body of ${word}.` });
+  store.updateKnowledge({ projectRoot: root, knowledgeId: oneId(on, "knowledge"), body: `Body of ${word}.` }, "agent");
   store.reviewSessionDecision({
     decisionId: oneId(on, "session_decisions"),
     projectRoot: root,
@@ -105,7 +108,7 @@ function changeEach(on: Computer, word: string): void {
   for (const { id } of db.prepare("SELECT id FROM session_diagrams").all()) {
     store.setDiagramVoid({ diagramId: String(id), voided: true, reason: `Reason of ${word}.` });
   }
-  store.updateOutstandingItemStatus(oneId(on, "outstanding_items"), word === "a" ? "completed" : "not_needed");
+  store.updateOutstandingItemStatus(oneId(on, "outstanding_items"), word === "a" ? "completed" : "not_needed", "web");
   const link = db.prepare("SELECT session_id, related_session_id FROM session_links").get()!;
   const ends = { sessionId: String(link.session_id), relatedSessionId: String(link.related_session_id) };
   store.linkSessions(
@@ -233,7 +236,10 @@ describe.each(IMPORT_PATHS)("differences nobody can order (%s)", (path) => {
     ).toThrow(expect.objectContaining({ code: "invalid_input" }));
     expect(wholeOf(b)).toEqual(before);
 
-    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId: oneId(b, "knowledge"), body: "Changed meanwhile." });
+    b.store.updateKnowledge(
+      { projectRoot: b.root, knowledgeId: oneId(b, "knowledge"), body: "Changed meanwhile." },
+      "agent",
+    );
     const changed = wholeOf(b);
     expect(importWith({ choices })).toThrow(expect.objectContaining({ code: "import_plan_changed" }));
     expect(importWith({ choices, expectedPlanDigest: preview.planDigest })).toThrow(

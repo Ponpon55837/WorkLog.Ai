@@ -81,6 +81,15 @@ describe("a rule whose source Session is voided", () => {
     expect([told(m, rule), m.waiting()]).toEqual([MARKED, 0]);
   });
 
+  it("waits again once the confirmation that supported it is taken back", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    m.confirm(rule);
+    const seen = [told(m, rule), m.waiting()];
+    m.takeBack(rule);
+    expect([...seen, told(m, rule), m.waiting()]).toEqual([MARKED, 0, UNSUPPORTED, 1]);
+  });
+
   it("names in its history only what the row holds when a use ends the wait", () => {
     const { m, source, rule } = world();
     m.setVoided(source, true);
@@ -148,13 +157,13 @@ describe("a rule whose source Session is voided", () => {
     expect([told(m, late), m.shown(late)]).toEqual([QUIET, "none"]);
   });
 
-  it("differs after a merge only by the convention, which each computer keeps for itself", () => {
+  it("is the same on both computers after a merge, which brings the convention", () => {
     const { m, source, rule } = world();
     const other = m.copy();
     expect(m.mark(rule)).toBe(true);
     m.setVoided(source, true);
     other.receive(m.file());
-    expect([told(m, rule), told(other, rule)]).toEqual([MARKED, UNSUPPORTED]);
+    expect([told(m, rule), told(other, rule)]).toEqual([MARKED, MARKED]);
     const unmarked = m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId: rule, confirmed: false });
     expect(unmarked.outcome).toBe("knowledge_updated");
     expect(told(m, rule)).toEqual(UNSUPPORTED);
@@ -207,7 +216,7 @@ describe("a rule whose source Session is voided", () => {
 
   it("does not wait when it is archived, and still tells its source", () => {
     const { m, source, rule } = world();
-    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, status: "archived" });
+    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, status: "archived" }, "agent");
     m.setVoided(source, true);
     expect(m.current(rule)).toMatchObject({ status: "archived", sourceState: "voided" });
     expect(m.current(rule)).not.toHaveProperty("review");
@@ -219,7 +228,7 @@ describe("a rule whose source Session is voided", () => {
     const other = m.session();
     m.setVoided(other, true);
     const update = { projectRoot: m.root, knowledgeId: rule, title: "Fictional rule, reworded", sessionId: other };
-    m.store.updateKnowledge(update);
+    m.store.updateKnowledge(update, "agent");
     expect(m.current(rule)).toMatchObject({ title: "Fictional rule, reworded", sessionId: source });
     expect(told(m, rule)).toEqual(QUIET);
   });

@@ -500,18 +500,21 @@ describe("Agent review context", () => {
     );
     const knowledgeIds: string[] = [];
     for (let index = 0; index < 250; index += 1) {
-      const recorded = fixture.store.recordKnowledge({
-        projectRoot: fixture.root,
-        idempotencyKey: `seed-${index}`,
-        kind: "decision",
-        title: `Existing orchard rule ${String(index).padStart(3, "0")} ${"title ".repeat(18)}`,
-        body: `Body ${index}.`,
-      });
+      const recorded = fixture.store.recordKnowledge(
+        {
+          projectRoot: fixture.root,
+          idempotencyKey: `seed-${index}`,
+          kind: "decision",
+          title: `Existing orchard rule ${String(index).padStart(3, "0")} ${"title ".repeat(18)}`,
+          body: `Body ${index}.`,
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
       knowledgeIds.push(recorded.knowledge.id);
     }
     for (const id of knowledgeIds.slice(0, 20)) {
-      fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, status: "archived" });
+      fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, status: "archived" }, "agent");
     }
     const request = openReview(fixture);
     const pages = contextPages(fixture, { requestId: request.id });
@@ -541,20 +544,23 @@ describe("Agent review context", () => {
       ["Newest gate rule", "decision"],
     ];
     const ids = titles.map(([title, kind], index) => {
-      const recorded = fixture.store.recordKnowledge({
-        projectRoot: fixture.root,
-        idempotencyKey: `group-${index}`,
-        kind,
-        title: `${title} ${index}`,
-        body: `Body ${index}.`,
-      });
+      const recorded = fixture.store.recordKnowledge(
+        {
+          projectRoot: fixture.root,
+          idempotencyKey: `group-${index}`,
+          kind,
+          title: `${title} ${index}`,
+          body: `Body ${index}.`,
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
       fixture.db
         .prepare("UPDATE knowledge SET title = ?, updated_at = ? WHERE id = ?")
         .run(title, `2026-10-01T09:0${index}:00.000Z`, recorded.knowledge.id);
       return recorded.knowledge.id;
     });
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: ids[3]!, status: "archived" });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: ids[3]!, status: "archived" }, "agent");
     const request = openReview(fixture);
 
     const context = fixture.store.getAgentReviewContext({ requestId: request.id });
@@ -1033,7 +1039,10 @@ describe("Overturning Agent verdicts", () => {
     const knowledgeId = submitted(fixture, request.id, [
       decisionVerdict(decisionIds[0]!, "promote", { knowledge: promoteDraft("Alpha becomes a rule") }),
     ]).results[0]!.knowledgeId!;
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, title: "Alpha, edited by a person" });
+    fixture.store.updateKnowledge(
+      { projectRoot: fixture.root, knowledgeId, title: "Alpha, edited by a person" },
+      "agent",
+    );
 
     expect(
       overturnAsListed(fixture.store, fixture.db, {
@@ -1055,7 +1064,7 @@ describe("Overturning Agent verdicts", () => {
     const knowledgeId = submitted(fixture, request.id, [
       decisionVerdict(decisionIds[0]!, "promote", { knowledge: promoteDraft("Alpha becomes a rule") }),
     ]).results[0]!.knowledgeId!;
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, status: "archived" });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, status: "archived" }, "agent");
 
     expect(
       overturnAsListed(fixture.store, fixture.db, {

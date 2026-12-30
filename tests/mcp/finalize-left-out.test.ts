@@ -93,13 +93,16 @@ function world() {
     return { id, items: rows.map((row) => row.id) };
   };
   const rule = (owner: { root: string }, name: string) => {
-    const result = store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: name,
-      kind: "gotcha",
-      title: `Rule ${name}`,
-      body: `Fictional rule ${name}.`,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: name,
+        kind: "gotcha",
+        title: `Rule ${name}`,
+        body: `Fictional rule ${name}.`,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
     return result.knowledge.id;
   };
@@ -280,7 +283,7 @@ describe("the call an entry or the guide names for a code", () => {
       request(here.root, "k", { relatedSessionIds: [other], verification: { status: "in_progress" } }),
     );
     const sessionId = start.session.id;
-    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: false });
+    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: false }, "agent");
     const input = request(here.root, "k", { relatedSessionIds: [other, sessionId] });
     expect(entries(await finalize(input))).toEqual([
       { id: other, list: "relatedSessionIds", code: "removed_by_person" },
@@ -462,7 +465,7 @@ describe("whatever others do between two calls", () => {
       request(here.root, key, { relatedSessionIds: [unlinked], verification: { status: "in_progress" } }),
     );
     const sessionId = start.session.id;
-    store.linkSessions({ sessionId, relatedSessionId: unlinked, relation: "related", linked: false });
+    store.linkSessions({ sessionId, relatedSessionId: unlinked, relation: "related", linked: false }, "agent");
 
     const parent = chance(0.5) ? "apart" : "missing";
     type Cause = { list: List; id: string; code?: string; since?: () => string | undefined };
@@ -503,7 +506,10 @@ describe("whatever others do between two calls", () => {
         since: () => {
           store.updateProject(paused.id, { status: "tracked" });
           if (chance(0.5)) return "not_saved";
-          store.linkSessions({ sessionId: apart, relatedSessionId: sessionId, relation: "related", linked: true });
+          store.linkSessions(
+            { sessionId: apart, relatedSessionId: sessionId, relation: "related", linked: true },
+            "agent",
+          );
           return parent === "apart" ? "linked_otherwise" : undefined;
         },
       },
@@ -512,7 +518,10 @@ describe("whatever others do between two calls", () => {
         id: unlinked,
         code: "removed_by_person",
         since: () =>
-          void store.linkSessions({ sessionId, relatedSessionId: unlinked, relation: "related", linked: true }),
+          void store.linkSessions(
+            { sessionId, relatedSessionId: unlinked, relation: "related", linked: true },
+            "agent",
+          ),
       },
       { list: "appliedKnowledgeIds", id: known },
       { list: "appliedKnowledgeIds", id: `${key}-no-rule`, code: "not_found" },
@@ -531,7 +540,8 @@ describe("whatever others do between two calls", () => {
 
   const CALLS: Record<string, (store: WorkIntelligenceStore, args: object) => unknown> = {
     work_resolve_outstanding_items: (store, args) => store.resolveOutstandingItems(args as never),
-    work_link_sessions: (store, args) => store.linkSessions({ relation: "related", linked: true, ...args } as never),
+    work_link_sessions: (store, args) =>
+      store.linkSessions({ relation: "related", linked: true, ...args } as never, "agent"),
     work_update_session_metadata: (store, args) => store.updateSessionMetadata(args as never),
   };
   const reasonsOf = (result: ReturnType<ReturnType<typeof world>["send"]>) =>
