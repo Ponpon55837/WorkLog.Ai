@@ -213,16 +213,47 @@ async function load(name, { files, asks, steps }) {
     noise.seconds = Math.round((Date.now() - noise.started) / 100) / 10;
     delete noise.started;
   }
-  return { places, known, imports, before, noise, two };
+  return { places, known, imports, before, noise, two, exchange };
 }
 
 const plain = (titles) => Object.fromEntries(Object.entries(titles).map(([id, { title }]) => [id, title]));
+
+/**
+ * Two facts that no marking uses, noted for every group: whether the import said that the two sides differ, and where
+ * each side's change can be found on a computer after its user has chosen the other side as a whole. It comes after
+ * the question, so that the answer is about data in which nobody has chosen yet.
+ */
+async function choose({ expect }, places, imports, exchange) {
+  const parts = [...(expect.rule.length > 1 ? expect.rule : []), ...expect.work];
+  if (!parts.length) return undefined;
+  const chosen = {};
+  for (const [side, from] of [
+    ["east", "b"],
+    ["west", "a"],
+  ]) {
+    const { tool } = places[side];
+    const said = imports.filter(({ at, again }) => at === side && !again).map((one) => tool.differs(one.said));
+    const chose = await tool.choose({ path: join(exchange, `${from}.json`), at: new Date().toISOString() });
+    const recalled = await tool.recall();
+    await tool.close();
+    const found = (part) =>
+      Object.keys(recalled).filter((place) =>
+        recalled[place].some((one) => (typeof one === "string" ? one : JSON.stringify(one)).includes(part)),
+      );
+    chosen[side] = {
+      saidDifferent: said.some((one) => one !== undefined) ? said.includes(true) : "沒有匯入",
+      chose: chose ?? "沒有要選的",
+      found: Object.fromEntries(parts.map((part) => [part, found(part)])),
+    };
+  }
+  return chosen;
+}
 
 async function round(name, number, plan) {
   const label = `${name}-${number}`;
   if (group.alone) emptyLoom();
   const started = Date.now();
-  const { places, known, imports, before, noise, two } = await load(label, plan);
+  const { places, known, imports, before, noise, two, exchange } = await load(label, plan);
   const seconds = Math.round((Date.now() - started) / 1000);
   const asks = places[plan.asks ?? "east"];
   const about = known[plan.asks ?? "east"];
@@ -261,9 +292,15 @@ async function round(name, number, plan) {
         ),
       );
   }
+  const choice = two
+    ? await choose(plan, places, imports, exchange).catch((error) => ({ broke: String(error) }))
+    : undefined;
   console.log(
     `${label}: ${checked ? (checked.pass ? "通過" : checked.wrong.join("；")) : "只核對資料"} ${JSON.stringify(after)} ${seconds} s${noise.seconds ? `, ${noise.count} in ${noise.seconds} s` : ""}${conversation.map((one) => `, asked ${one.seconds} s, exit ${one.exit}, ${one.servers}`).join("")}`,
   );
+  for (const [side, { saidDifferent, found }] of Object.entries(choice?.broke ? {} : (choice ?? {})))
+    console.log(`${label} ${side}: 匯入說兩邊不同 ${saidDifferent}；選了另一邊之後 ${JSON.stringify(found)}`);
+  if (choice?.broke) console.log(`${label}: ${choice.broke}`);
   const records = Object.entries(about.records)
     .filter(([id]) => !/^n\d+$/.test(id))
     .map(([id, record]) => ({ name: id, id: about.ids[id], ...record, closes: record.closes?.of }));
@@ -277,6 +314,7 @@ async function round(name, number, plan) {
     stored: after,
     imports,
     checked,
+    choice,
     records,
     conversation,
   };
@@ -330,3 +368,5 @@ const report = {
 };
 writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`);
 console.log(target);
+// A round that broke leaves its servers running, and they would keep this program open.
+process.exit();

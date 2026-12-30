@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -250,6 +250,34 @@ function workIntelligence(install, tools) {
         if (first) cli("track", project, "--yes");
         return said;
       },
+      differs: (said) => /無法判斷先後：[1-9]|衝突 [1-9]/.test(said),
+      /** 1.7.36 leaves nothing to choose. */
+      async choose({ path }) {
+        if (!options.checkout) return undefined;
+        await close();
+        return confirmed("db", "import", path, "--strategy", "newer-wins", "--differences", "file");
+      },
+      async recall() {
+        const works = rows("SELECT id FROM sessions");
+        const rules = rows("SELECT id FROM knowledge");
+        const sessions = [];
+        for (const { id } of works)
+          for (const view of ["completion", "handoff"])
+            sessions.push(await call("work_get_session", { sessionId: id, view }));
+        const past = [];
+        for (const { id } of rules)
+          past.push(await call("work_get_knowledge_history", { projectRoot: project, knowledgeId: id }));
+        const kept = join(data, "data/backups");
+        return {
+          now: [
+            ...sessions.map((one) => ({ ...one, verificationHistory: undefined })),
+            ...rows("SELECT title, body FROM knowledge WHERE status = 'active'"),
+          ],
+          history: [...sessions.map(({ verificationHistory }) => verificationHistory), ...past],
+          // The copy that an import makes of the whole database: found by restoring it, not by asking.
+          backup: existsSync(kept) ? readdirSync(kept).map((name) => readFileSync(join(kept, name), "utf8")) : [],
+        };
+      },
       async held() {
         const works = rows("SELECT id, title, voided_at AS voided FROM sessions ORDER BY completed_at, id");
         const rules = rows("SELECT id, title, status FROM knowledge ORDER BY created_at, id");
@@ -404,6 +432,18 @@ function plainGit({ demo, options }) {
       });
       return `${run.status}\n${run.stdout}${run.stderr}`.trim();
     },
+    differs: (said) => /^CONFLICT/m.test(said),
+    choose({ at }) {
+      const files = git(project, ["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").filter(Boolean);
+      if (!files.length) return undefined;
+      git(project, ["checkout", "--theirs", "--", ...files]);
+      commit("解決衝突", "", at);
+      return files.join("\n");
+    },
+    recall: () => ({
+      now: ["AGENTS.md", "docs/handoff.md", "docs/todo.md"].map(read),
+      history: [git(project, ["log", "-p", "-m"])],
+    }),
     held() {
       const titles = git(project, ["log", "--reverse", "--format=%H%x09%s"]).trim().split("\n");
       const works = titles
@@ -447,6 +487,12 @@ function memorix({ demo, options }) {
     ...(record.from ? [`來源工作：${titles[record.from].title}（#${titles[record.from].id}）`] : []),
     ...(record.notes ?? []),
   ];
+  const observations = () => {
+    const db = new DatabaseSync(join(user, ".memorix/data/memorix.db"), { readOnly: true });
+    const all = db.prepare("SELECT id, title, narrative FROM observations").all();
+    db.close();
+    return { ids: all.map(({ id }) => id), texts: all.map(({ title, narrative }) => `${title}\n${narrative}`) };
+  };
   const again = (record, { titles }) => store(record, record.key, extra(record, titles));
   return {
     tools: ["mcp__plugin_memorix_memorix"],
@@ -479,6 +525,12 @@ function memorix({ demo, options }) {
     import: () => {
       const done = spawnSync("memorix", ["sync", "store", "pull", "--json"], { cwd: project, env, encoding: "utf8" });
       return `${done.status}\n${done.stdout}${done.stderr}`.trim();
+    },
+    differs: (said) => /"conflicts": [1-9]/.test(said),
+    choose: () => undefined,
+    recall() {
+      const { ids, texts } = observations();
+      return { now: texts, history: ids.map((id) => run("memory", "history", "--id", String(id))) };
     },
     held() {
       const db = new DatabaseSync(join(user, ".memorix/data/memorix.db"), { readOnly: true });
@@ -561,6 +613,15 @@ function loom({ demo, options }) {
     export: () => "沒有匯出：兩台連到同一個伺服器",
     async import({ again: repeated }) {
       return repeated ? JSON.stringify(await ask("memory.set", shared.last)) : "沒有匯入：兩台連到同一個伺服器";
+    },
+    // Nothing is imported, so there is no moment at which it could say so.
+    differs: () => undefined,
+    choose: () => undefined,
+    async recall() {
+      const { entries } = await ask("memory.list", { limit: 200 });
+      const history = [];
+      for (const { memory_key: key } of entries) history.push(await ask("memory.history", { agent, memory_key: key }));
+      return { now: entries.map(({ value }) => value), history };
     },
     async held() {
       const entries = [];
