@@ -1,18 +1,19 @@
 // Takes the documents' walkthrough animations from synthetic data.
 //   pnpm build && node tools/docs-shots/shots.mjs [--out=DIR] [--only=name,…]
 // Writes <out>/<locale>/walkthroughs/*.gif and one overview sheet per locale, <out>/overview-<locale>.png;
-// docs/images is never written.
+// docs/images is never written. The fictional user's home (--home) is made and removed by each run.
 /* global document */
 import console from "node:console";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 import ts from "typescript";
-import { CONTENT } from "./content.mjs";
+import { contentFor } from "./content.mjs";
+import { usageScan } from "./usage.mjs";
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -21,8 +22,9 @@ const repo = resolve(here, "../..");
 const out = resolve(option("out", join(tmpdir(), "docs-shots-out")));
 const only = option("only", "").split(",").filter(Boolean);
 if (out.startsWith(join(repo, "docs"))) throw new Error("The output directory must not be inside docs/.");
-// Fixed, because the project folders and the database path are shown on screen.
-const work = join(tmpdir(), "worklog-demo");
+// The home of the fictional user. Its path is on screen, so it reads like anyone's and is the same every run.
+const home = resolve(option("home", "/home/demo"));
+const marker = join(home, ".docs-shots");
 const NOW = "2026-12-18T02:00:00.000Z";
 const TIME_ZONE = "Asia/Taipei";
 const PORT = Number(option("port", "5989"));
@@ -34,10 +36,17 @@ const usage = await import(
   `data:text/javascript,${encodeURIComponent(ts.transpileModule(usageSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText)}`
 );
 
+/** Empties the fictional home, and refuses a folder this script did not make. */
+function clearHome() {
+  if (existsSync(home) && !existsSync(marker)) throw new Error(`${home} exists and was not made by this script.`);
+  rmSync(home, { recursive: true, force: true });
+}
+
 async function serve(locale) {
-  rmSync(work, { recursive: true, force: true });
-  const home = join(work, "home");
-  mkdirSync(home, { recursive: true });
+  clearHome();
+  const data = join(home, ".work-intelligence");
+  mkdirSync(data, { recursive: true });
+  writeFileSync(marker, "");
   const child = spawn(process.execPath, ["--import", join(here, "fixed-clock.mjs"), join(here, "server.mjs")], {
     env: {
       PATH: process.env.PATH,
@@ -46,11 +55,11 @@ async function serve(locale) {
       USERPROFILE: home,
       CODEX_HOME: join(home, ".codex"),
       CLAUDE_CONFIG_DIR: join(home, ".claude"),
-      WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
-      WORK_INTELLIGENCE_DB: join(work, "demo.sqlite"),
+      WORK_INTELLIGENCE_CONFIG_DIR: data,
+      WORK_INTELLIGENCE_DB: join(data, "work.sqlite"),
       WORK_INTELLIGENCE_PORT: String(PORT),
-      WORK_INTELLIGENCE_BACKUP_DIR: join(work, "backups"),
-      DOCS_SHOTS_DIR: work,
+      WORK_INTELLIGENCE_BACKUP_DIR: join(data, "backups"),
+      DOCS_SHOTS_DIR: home,
       DOCS_SHOTS_LOCALE: locale,
       DOCS_SHOTS_NOW: NOW,
       DOCS_SHOTS_PORT: String(PORT),
@@ -139,22 +148,23 @@ const walkthroughs = (t, say) => {
       "/sessions",
       click((page) => button(page, "sessions.moreFilters")),
       type((page) => page.getByRole("searchbox", { name: say("sessions.searchWorkHistory") }), t.query),
-      click((page) => page.getByTestId("session-row").filter({ hasText: t.sessions[1][0] }).first()),
+      click((page) => page.getByTestId("session-row").filter({ hasText: t.searched }).first()),
     ),
     "open-items": route(
       "/sessions/outstanding",
-      click((page) => link(page, t.nextSteps[0])),
+      click((page) => link(page, t.openItem)),
       click((page) => button(page, "outstanding.markDoneAction")),
     ),
     reports: route(
       "/reports",
-      look((page) => page.getByRole("heading", { name: t.report.works.at(-1)[0] })),
+      look((page) => page.getByRole("heading", { name: t.report.works.at(-1).title })),
       click((page) => button(page, "common.export")),
     ),
     knowledge: route(
       "/knowledge/list",
       click((page) => tab(page, say("common.knowledgePages"))),
-      click((page) => link(page, t.sessions[2][0])),
+      click((page) => link(page, t.pages[0].title)),
+      click((page) => link(page, t.pageSource)),
     ),
     graph: route(
       "/graph",
@@ -176,8 +186,8 @@ const walkthroughs = (t, say) => {
   };
 };
 
-// No output may be larger than the committed image of the same name.
-const committed = (locale, ...rest) => join(repo, "docs/images", locale, ...rest);
+const LOCALES = ["zh-TW", "en-US"];
+const framesRoot = join(out, ".frames");
 const failures = [];
 let running;
 process.on("exit", () => running?.kill());
@@ -197,16 +207,13 @@ const browser = await chromium.launch({
     "--num-raster-threads=1",
   ],
 });
-for (const locale of ["zh-TW", "en-US"]) {
-  const t = CONTENT[locale];
+for (const locale of LOCALES) {
+  const t = contentFor(locale);
   const catalog = JSON.parse(readFileSync(join(repo, `apps/web/src/i18n/locales/${locale}.json`), "utf8"));
   const say = (key) => key.split(".").reduce((node, part) => node[part], catalog);
   const server = await serve(locale);
   // An interrupted run must not leave the fixture server holding the port.
   running = server;
-  const target = join(out, locale);
-  const frames = join(out, ".frames", locale);
-  mkdirSync(join(target, "walkthroughs"), { recursive: true });
 
   const capture = async (name, size, task) => {
     const context = await browser.newContext({
@@ -221,7 +228,9 @@ for (const locale of ["zh-TW", "en-US"]) {
     page.setDefaultTimeout(8_000);
     await page.clock.setFixedTime(new Date(NOW));
     await page.route("**/api/usage/projects", (r) => r.fulfill({ json: usage.USAGE_PROJECTS }));
-    await page.route("**/api/usage/scan", (r) => r.fulfill({ json: usage.usageScanFixture(new Date(NOW)) }));
+    await page.route("**/api/usage/scan", (r) =>
+      r.fulfill({ json: usageScan(usage.usageScanFixture(new Date(NOW)), r.request().postDataJSON().range) }),
+    );
     try {
       await task(page);
     } catch (error) {
@@ -233,7 +242,7 @@ for (const locale of ["zh-TW", "en-US"]) {
 
   for (const [name, play] of Object.entries(walkthroughs(t, say))) {
     if (only.length && !only.includes(name)) continue;
-    const folder = join(frames, name);
+    const folder = join(framesRoot, locale, name);
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
     let count = 0;
@@ -245,15 +254,15 @@ for (const locale of ["zh-TW", "en-US"]) {
           caret: "hide",
         }),
       );
-      const gif = join(target, "walkthroughs", `${name}.gif`);
-      execFileSync("python3", [join(here, "encode.py"), "gif", folder, gif, committed(locale, "walkthroughs")]);
     });
   }
-  execFileSync("python3", [join(here, "encode.py"), "sheet", target, join(out, `overview-${locale}.png`)]);
   server.kill();
   await new Promise((done) => server.on("exit", done));
 }
 await browser.close();
+clearHome();
+// Encoded once both languages are drawn: the two share one palette per animation.
+execFileSync("python3", [join(here, "encode.py"), framesRoot, out, ...LOCALES], { stdio: "inherit" });
 console.log(`output: ${out}`);
 if (failures.length) {
   console.error(failures.join("\n"));

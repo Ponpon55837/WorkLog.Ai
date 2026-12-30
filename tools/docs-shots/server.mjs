@@ -7,20 +7,28 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import console from "node:console";
 import process from "node:process";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { WORK_REPORT_PROMPT_VERSION } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
+import { PROJECTIONS } from "../../packages/storage/dist/projector/projections.js";
+import { hasCaughtUp } from "../../packages/storage/dist/projector/read-gate.js";
 import { storeOptions } from "../../apps/server/dist/config.js";
 import { createApiHandler } from "../../apps/server/dist/server.js";
-import { CONTENT } from "./content.mjs";
+import { contentFor } from "./content.mjs";
 
 const { DOCS_SHOTS_NOW: NOW, DOCS_SHOTS_LOCALE: locale, DOCS_SHOTS_DIR: dir, DOCS_SHOTS_PORT: port } = process.env;
-const text = CONTENT[locale];
+const text = contentFor(locale);
 const repo = resolve(import.meta.dirname, "../..");
 const at = (hoursAgo) => new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString();
 
-const databasePath = join(dir, "demo.sqlite");
+/** The moment `hour` o'clock was in Taipei, `daysAgo` days before the day of the screenshots. */
+const on = (daysAgo, hour) =>
+  new Date(Date.parse(`${NOW.slice(0, 10)}T00:00:00+08:00`) - (daysAgo * 24 - hour) * 3_600_000).toISOString();
+
+const databasePath = process.env.WORK_INTELLIGENCE_DB;
+const backupDirectory = process.env.WORK_INTELLIGENCE_BACKUP_DIR;
 const store = new WorkIntelligenceStore(databasePath, storeOptions);
-store.startProjectionSweep();
 // An Agent the desktop App set up and has seen, so no page asks for a command.
 const connected = { mcpRegistered: "registered", mcpSource: "app", hook: "installed", hookSource: "app" };
 const handler = createApiHandler(store, {
@@ -44,7 +52,7 @@ const handler = createApiHandler(store, {
     running: false,
     configPath: null,
     databasePath,
-    backupDirectory: join(dir, "backups"),
+    backupDirectory,
     logPath: null,
   }),
   agentConnections: () => ({
@@ -66,13 +74,12 @@ async function call(method, path, body) {
   return result;
 }
 
-const roots = [];
-for (const [index, name] of text.projects.entries()) {
+/** A project folder of the fictional home, with one commit of fixed author and time. */
+async function addProject({ folder, name }) {
   globalThis.docsClock.set(at(24 * 30));
-  const root = join(dir, ["bay-books", "bike-rental"][index]);
+  const root = join(dir, "projects", folder);
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "src/app.ts"), "export {};\n");
-  // A commit of fixed author and time, so the recorded Git state is the same every run.
   const env = {
     ...process.env,
     GIT_AUTHOR_DATE: at(24 * 30),
@@ -89,85 +96,96 @@ for (const [index, name] of text.projects.entries()) {
   git("commit", "-q", "-m", "demo");
   const { id } = await call("POST", "/api/projects", { name, rootPath: root });
   await call("PATCH", `/api/projects/${id}`, { status: "tracked" });
-  roots.push({ id, root });
+  return { id, root };
 }
-const [main, second] = roots;
 
-const sessions = [];
-for (const [index, [title, summary, decision]] of text.sessions.entries()) {
-  const completedAt = at((text.sessions.length - index) * 20);
+const roots = [];
+for (const project of text.projects) roots.push(await addProject(project));
+const [main] = roots;
+
+const sessions = new Map();
+for (const work of text.works) {
+  const completedAt = on(work.daysAgo, work.hour);
   globalThis.docsClock.set(completedAt);
   const saved = await call("POST", "/api/work/finalize", {
-    projectRoot: index === 3 ? second.root : main.root,
-    idempotencyKey: `docs-shots-${index}`,
-    title,
-    summary,
+    projectRoot: roots[work.project].root,
+    idempotencyKey: `docs-shots-${work.key}`,
+    title: work.title,
+    summary: work.summary,
     completedAt,
-    changedFiles: [0, 1, 2, 5].includes(index) ? ["src/app.ts", "src/report.ts"] : ["src/app.ts"],
-    verification: { status: index === 1 ? "not_run" : "passed" },
-    ...(index === 5 ? { parentSessionId: sessions[1] } : {}),
+    changedFiles: work.files,
+    verification: { status: work.verification },
+    ...(work.after ? { parentSessionId: sessions.get(work.after) } : {}),
     workSummary: {
-      outcomes: [summary],
+      outcomes: [work.summary],
       scope: [],
-      decisions: [{ text: decision, origin: "agent_autonomous" }],
+      decisions: work.decision ? [{ text: work.decision, origin: "agent_autonomous" }] : [],
       verification: [],
-      nextSteps: index === 2 ? [text.nextSteps[0]] : index === 1 ? [text.nextSteps[1]] : [],
+      nextSteps: work.open,
     },
   });
-  sessions.push(saved.session.id);
+  sessions.set(work.key, saved.session.id);
 }
 
-globalThis.docsClock.set(at(20));
-for (const [index, [title, body]] of text.knowledge.entries()) {
+globalThis.docsClock.set(on(1, 21));
+for (const [index, { project, key, kind, title, body }] of text.knowledge.entries()) {
   store.recordKnowledge({
-    projectRoot: main.root,
+    projectRoot: roots[project].root,
     idempotencyKey: `docs-shots-k-${index}`,
-    kind: index ? "decision" : "gotcha",
+    kind,
     title,
     body,
-    sessionId: sessions[1],
+    sessionId: sessions.get(key),
   });
 }
-// Named here: the built-in name of a default page is Chinese in both languages.
-const [pageTitle, question] = text.pageName;
-store.requestKnowledgePageUpdate({ projectRoot: main.root, slug: "architecture", title: pageTitle, question });
-globalThis.docsClock.set(at(19));
-const page = store.getKnowledgePageContext({ projectRoot: main.root, slug: "architecture" });
-store.saveKnowledgePage({
-  projectRoot: main.root,
-  slug: "architecture",
-  sections: [{ heading: text.page[0], content: text.page[1], sourceSessionIds: [sessions[2]] }],
-  idempotencyKey: "docs-shots-page",
-  reviewToken: page.reviewToken,
-});
+
+// Every page is named here: the built-in names of the default pages are Chinese in both languages.
+for (const { slug, key, title, question, heading, content } of text.pages) {
+  const target = { projectRoot: main.root, slug };
+  store.requestKnowledgePageUpdate({ ...target, title, question });
+  const { reviewToken } = store.getKnowledgePageContext(target);
+  store.saveKnowledgePage({
+    ...target,
+    sections: [{ heading, content, sourceSessionIds: [sessions.get(key)] }],
+    idempotencyKey: `docs-shots-page-${slug}`,
+    reviewToken,
+  });
+}
+
 store.requestKnowledgeCandidates(main.root);
 const context = store.getKnowledgeCandidateContext({ projectRoot: main.root });
 store.submitKnowledgeCandidates({
   requestId: context.request.id,
-  candidates: [
-    {
-      sourceSessionId: sessions[2],
-      kind: "gotcha",
-      title: text.candidate[0],
-      body: text.candidate[1],
-      rationale: text.candidate[2],
-    },
-  ],
+  candidates: text.candidates.map(({ key, ...candidate }) => ({
+    sourceSessionId: sessions.get(key),
+    kind: "gotcha",
+    ...candidate,
+  })),
 });
 
-globalThis.docsClock.set(at(6));
-store.backupIfDue(new Date());
+// Indexed only now, in one go: a sweep running between the writes lays the file out differently every run, and the
+// backup sizes are on screen.
+store.startProjectionSweep();
+const reader = new DatabaseSync(databasePath, { readOnly: true });
+while (!PROJECTIONS.every((projection) => hasCaughtUp(reader, projection))) await delay(50);
+reader.close();
+
+for (const daysAgo of [2, 1, 0]) {
+  globalThis.docsClock.set(on(daysAgo, 4));
+  store.backupIfDue(new Date());
+}
 
 globalThis.docsClock.set(at(2));
 const date = NOW.slice(0, 10);
 const { request } = await call("POST", "/api/reports/synthesis-requests", { period: "week", date });
 await call("GET", `/api/reports/synthesis-requests/${request.id}/context`);
 // One block for each piece of work, which is what makes the page read the summary work by work.
-const highlights = text.report.works.map(([title, detail, indexes]) => ({
+const highlights = text.report.works.map(({ title, detail, keys }) => ({
   title,
   detail,
-  sourceSessionIds: indexes.map((index) => sessions[index]),
+  sourceSessionIds: keys.map((key) => sessions.get(key)),
 }));
+const login = text.works.find((work) => work.key === "login");
 const saved = await call("POST", "/api/reports/summaries", {
   requestId: request.id,
   title: text.report.title,
@@ -176,7 +194,7 @@ const saved = await call("POST", "/api/reports/summaries", {
   highlights,
   verification: [],
   risks: [],
-  decisions: [{ title: text.sessions[2][2], detail: text.report.decision, sourceSessionIds: [sessions[2]] }],
+  decisions: [{ title: login.decision, detail: text.report.decision, sourceSessionIds: [sessions.get(login.key)] }],
   nextSteps: [],
   sourceSessionIds: highlights.flatMap((block) => block.sourceSessionIds),
   generatedByAgent: "claude",
