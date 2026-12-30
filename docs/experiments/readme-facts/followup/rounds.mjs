@@ -5,7 +5,7 @@
  *
  * `node rounds.mjs --group=<worklog|git|memorix|loom> --case=<utc|closing|overturned> --work=<directory>
  * [--product=<built checkout>] [--memorix=<directory with its command>] [--loom=<server address>] [--only=<round>]
- * [--trial]` writes `<case>.<group>.json`, or `<case>.<group>.trial.json`, beside this file. `--plumbing` sends
+ * [--trial]` writes `<case>.<group>.json`, or `<case>.<group>.trial.json`, beside this file. With `--only`, the round is part of the name. `--plumbing` sends
  * "answer OK" instead of the prompts and writes to the work directory only.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -28,7 +28,7 @@ const flag = (name) => process.argv.slice(2).includes(`--${name}`);
 const repository = resolve(fileURLToPath(new URL("../../../..", import.meta.url)));
 const product = resolve(option("product") ?? repository);
 const group = option("group");
-const work = join(resolve(option("work")), `${option("case")}-${group}`);
+const work = join(resolve(option("work")), [option("case"), group, option("only")].filter(Boolean).join("-"));
 const LIMIT = 15 * 60_000;
 
 const PROMPTS = {
@@ -459,7 +459,7 @@ const report = {
     one.status === "fulfilled" ? one.value : { name: names[index][0], broke: shown(String(one.reason), work) },
   ),
 };
-const name = `${option("case")}.${group}${flag("trial") ? ".trial" : ""}.json`;
+const name = [option("case"), group, option("only"), flag("trial") && "trial", "json"].filter(Boolean).join(".");
 const target = flag("plumbing") ? join(work, name) : fileURLToPath(new URL(name, import.meta.url));
 writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`);
 console.log(target);

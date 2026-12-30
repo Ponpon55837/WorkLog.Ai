@@ -9,8 +9,9 @@
 | 檔案                                                                                             | 內容                                                                                   |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | [expected.md](expected.md)                                                                       | 步驟、測試矩陣、預期答案與判分標準                                                     |
-| [rounds.mjs](rounds.mjs)                                                                         | 執行程式，提問原文也在裡面                                                             |
-| [judge.mjs](judge.mjs)                                                                           | 用資料庫核對，再交給另一個全新對話判分                                                 |
+| [expected-comparison.md](expected-comparison.md)                                                 | 正式四組比較的兩個較難情境、判分、各組安裝方式與遮蔽，**還沒有跑**                     |
+| [rounds.mjs](rounds.mjs)、[cases.mjs](cases.mjs)                                                 | 執行程式，提問原文也在裡面                                                             |
+| [judge.mjs](judge.mjs)、[mask.mjs](mask.mjs)                                                     | 核對保存的資料，遮蔽後交給另一個全新對話判分                                           |
 | [worklog.json](worklog.json)                                                                     | Work Intelligence 四輪的原始輸出：每一次工具呼叫、回傳、回答，與每一步之後的資料庫內容 |
 | [worklog.judged.json](worklog.judged.json)                                                       | 四輪的核對與判分                                                                       |
 | [expected-groups.md](expected-groups.md)                                                         | 另外三組用資料庫核對什麼                                                               |
@@ -145,38 +146,50 @@ Loom 能在這個工作環境跑。四步都正常結束，四項都判為對，
 - 每段對話結束後就移除它的設定目錄，使用者目錄也改成每輪獨立，後面的對話不會再讀到前面的原始紀錄。
 - Loom 的保存內容加上工作摘要的每一個版本；伺服器裡有任何舊資料就不開始。
 
-修正後，Git、Memorix 與 Loom 各跑過一次只回答「OK」的連線測試。Work Intelligence 那一組還沒有用修正後的程式跑過。
+## 正式比較的準備
+
+這一頁的案例四組都全對，分不出差別，所以正式比較改用兩個較難的情境。題目、標準答案、判分、各組裝了什麼，都寫在 [expected-comparison.md](expected-comparison.md)，在任何一組試之前先提交（`56962ce7`）。目前沒有任何一組跑過這兩題。
+
+安裝也改成照各組官方給 Claude Code 的建議。上面的結果不是這樣裝的：Work Intelligence 只接了 MCP，沒有保存提醒 hook 與 skill。因此上面的結果不和正式比較放在一起。
+
+### 連線測試
+
+照新的裝法安裝，每一步只要求回答「OK」，確認工具連得上。這不是試題。
+
+| 組別              | 結果                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| Work Intelligence | 4 輪 16 步都連上。MCP、4 種 hook 與 skill 都裝好，用的是目前的開發版本；1.8.0 定案後要再測一次 |
+| Git＋AGENTS.md    | 正常，沒有要連的工具                                                                           |
+| Memorix           | 1 輪 5 步都連上，外掛的 MCP 與 8 個 skill 都載入                                               |
+| Loom              | 還沒有用外掛測過                                                                               |
+
+第一次測試時有幾步在工具連上之前就開始，而且這個工作環境把執行者帳號的外掛載入了每個對話。執行程式已改成等工具連上再開始，並且不載入帳號的外掛，之後重測才是上表的結果。這一頁先前的各輪沒有載入那些外掛。
 
 ### 正式跑之前要處理的事
 
-- 判分的對話看不到工具名稱，但回答裡的提交代碼或 Session ID 仍看得出組別，不算完全不知道。各工具特有的說法也會透露，例如 Loom 的版本編號。
-- 先用修正後的程式替 Work Intelligence 做一次連線測試。
-- Loom 每一輪都要清空伺服器再開始，不能同時跑幾輪，清空後資料不會留下，要先存好結果。
-- 決定 Loom 要不要裝附 hook 的外掛。Memorix 的官方設定包含 hook，Loom 這次只連 MCP，兩者的自動保存程度不同。
-- Git 組的規則明寫每次要保存什麼，Work Intelligence 的保存規則來自它的 MCP。兩邊都算各自的正常用法，比較時要一起寫出來。
-- 要有一種情況是同一筆工作後面接了好幾筆，才測得出「由哪筆工作結案」的差別。
+- Loom 的官方外掛要從它的 GitHub 專案安裝，要先取得同意，也要確認外掛版本對得上伺服器的 1.4.2。
+- Loom 每一輪都要清空伺服器再開始，不能同時跑幾輪。
+- 1.8.0 定案後，用正式版本重做 Work Intelligence 的連線測試。
 
 ### 需要的對話數與時間
 
-每組 3 輪加 1 輪補驗失敗，四組共 16 輪、64 步。B2 接續 B1，所以是 48 段對話，另加 16 段判分對話。
+|                      | 每組對話 | 四組對話 | 四組判分對話 |
+| -------------------- | -------- | -------- | ------------ |
+| 甲：哪一筆結掉原項目 | 20       | 80       | 16           |
+| 乙：決定被推翻       | 17       | 68       | 16           |
+| 合計                 | 37       | 148      | 32           |
 
-已跑過的一輪，四步合計是 Work Intelligence 152 到 169 秒、Git 143 秒、Memorix 184 秒、Loom 169 秒。照這個速度：
-
-- 一輪接一輪跑，16 輪約 44 分鐘。
-- 前三組各自四輪同時跑，每組約 3 分鐘；Loom 只能依序跑，約 11 分鐘，另加每輪清空與重新啟動的時間。合計約 20 分鐘。
-
-Git、Memorix 與 Loom 各只有一輪可以推估，也不含安裝、判分與逐項核對。
+乙的第二問接續第一問，所以四組共 164 步。先前每一步平均約 41 秒，照這個速度，依序跑約 1 小時 50 分鐘。前三組各自四輪同時跑、Loom 依序跑，約 50 分鐘，另加 Loom 每輪清空重啟的時間。都不含安裝、判分與逐項核對。
 
 ## 重新執行
 
 > **給開發者**：以下命令在這個資料夾執行。`--work` 要用一個還沒有同組結果的目錄；同名的結果檔會被覆蓋。
 
 ```bash
-node rounds.mjs --group=worklog --work=/tmp/followup --product=/path/to/built-checkout
-node judge.mjs --of=worklog.json --work=/tmp/followup
-node rounds.mjs --group=git --work=/tmp/followup --rounds=1 --failures=0 --trial
-node rounds.mjs --group=memorix --work=/tmp/followup --memorix=/path/to/node_modules/.bin --rounds=1 --failures=0 --trial
-node rounds.mjs --group=loom --work=/tmp/followup --loom=http://127.0.0.1:7777 --rounds=1 --failures=0 --trial
+node rounds.mjs --group=worklog --case=closing --work=/tmp/followup --product=/path/to/built-checkout
+node judge.mjs --of=closing.worklog.json --work=/tmp/followup
 ```
 
-Work Intelligence 與 Git 的結果是用 `2d09b232` 的執行程式跑的。唯一的差別是存檔時把 Claude Code 對話的連結換成 `<session>`，這一行在實跑後才加入，`git.trial.json` 已用同一條規則處理。Memorix 與 Loom 的試跑用 `151011b4` 的執行程式，之後才做了「試跑後修正的地方」列出的修改。
+`--group` 是 `worklog`、`git`、`memorix` 或 `loom`，`--case` 是 `utc`（這一頁的案例）、`closing`（甲）或 `overturned`（乙）。Memorix 要加 `--memorix=/path/to/node_modules/.bin`；Loom 要加 `--loom=http://127.0.0.1:7777`，並用 `--only=round-1` 一次跑一輪。加上 `--plumbing` 只測連線，結果留在工作目錄。`judge.mjs` 加上 `--show` 會印出判分對話看到的內容，不進行判分。
+
+這一頁的結果是用較早的執行程式跑的：Work Intelligence 與 Git 是 `2d09b232`，Memorix 與 Loom 的試跑是 `151011b4`。`2d09b232` 只有一處在實跑後才加入：存檔時把 Claude Code 對話的連結換成 `<session>`；`git.trial.json` 已用同一條規則處理。
