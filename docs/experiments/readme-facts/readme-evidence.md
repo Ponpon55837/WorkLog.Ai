@@ -3,6 +3,7 @@
 對應 [README.zh-TW.md](../../../README.zh-TW.md) 與 [README.md](../../../README.md)。兩份逐節相同，這裡依中文版的順序列出。
 
 - 產品的事實以提交 `860c9fffeb4f3015a28db101cee5656c7396edb3` 為準，查證日期 2026-12-30。
+- 「1.8.0 畫面」指用 `0c1dee7efa32da1cb66ce7462486ab4dfdd985cc`（發行前的 1.8.0）建置後看到的畫面，2026-12-30，中文與英文介面各看一次。它的 `package.json` 仍寫 1.7.36。
 - 「新版手冊」指 `docs/user-guide.md` 在 `e448891d647174034c52a452873e0b7f8ce86977` 的內容，還沒併入這個分支。
 - 「#51」這種編號指 [claims.md](claims.md) 的列；「peers」指 [peers.md](peers.md)。
 - 依據分四種。**實測**：執行後看到的結果。**讀碼**：在原始碼或文件讀到。**前例**：沿用先前查證過的紀錄。**判斷**：從事實整理的建議。
@@ -10,21 +11,41 @@
 
 ## 開頭與示範
 
-| 內容 | 依據 | 種類 |
+開頭的「昨天、今天」是情境說明，和實跑的案例相同，但不是實跑紀錄。下表依 README 的順序，一句一列。
+
+| 句子或說法 | 依據 | 種類 |
 | --- | --- | --- |
-| 專案叫 WorkLog.Ai，安裝後的 App 叫 Work Intelligence | `apps/desktop/electron-builder.config.mjs` 的 `productName` | 讀碼 |
-| 記錄改了什麼、為什麼、驗證了什麼、還剩什麼；存在本機；不自動收錄對話 | #1、#7、#8、#104 | 前例 |
-| 第二個對話的提問、節錄的回答、來源欄位 | [handoff.md](handoff.md) 第 2 次「第二個對話」 | 實測 |
-| 問題沒有提到日光節約，三次都查到 | [handoff.md](handoff.md) 三次的提問與回答 | 實測 |
-| 先查紀錄，再對照程式碼和測試 | [handoff.md](handoff.md) 第 2 次第二個對話的工具呼叫 7、8 | 實測 |
-| 「驗證缺口」與「未結項」的區別 | [handoff.md](handoff.md) 第 2 次的回答分開引用兩欄；`zh-TW.json:1859` | 讀碼 |
+| 改用 UTC、跑過的測試都通過、一個情境由你決定留到下次 | 同 [handoff.md](handoff.md) 三次「第一個對話」的提問與回答 | 判斷 |
+| Codex 和 Claude Code 可以把工作存成本機紀錄：改了什麼、為什麼、驗證了什麼、還剩什麼 | #1、#7、#94、#104 | 前例 |
+| 在 Dashboard 核對，或請下一個 Agent 查回來源 | 1.8.0 畫面；[handoff.md](handoff.md) 三次「第二個對話」都附來源 | 實測 |
+| 每筆由 Agent 明確保存，通常是因為你要求；不自動收錄整段對話 | #8、#59、#92 | 前例 |
+| 合成專案、兩個獨立的 Claude Code 對話、第二個沒有沿用第一個 | [handoff.md](handoff.md) 開頭 | 實測 |
+| 第一個對話改日期、跑測試、照要求保存 | [handoff.md](handoff.md) 三次「第一個對話」 | 實測 |
+| 第二個對話的提問 | [handoff.md](handoff.md)，三次相同 | 實測 |
+| 三次都找到日光節約切換日，提問沒有提到它 | [handoff.md](handoff.md) 三次「第二個對話」的提問與回答 | 實測 |
+| 三次不完全相同，也各自列出其他地方 | 第 1 次：不帶時區的時間字串；第 2 次：跨日沒有自動測試；第 3 次：時區標示沒有確認、跨日沒有自動測試 | 實測 |
+| 先查到上一筆工作，再對照程式碼和測試 | 第 2 次「第二個對話」的工具呼叫 7、8 | 實測 |
+| 節錄的回答 | 第 2 次「第二個對話」的回答原文。開頭一句改寫在節錄前面；省略兩行「程式碼」、「另外兩點」與紀錄 ID，位置以「略」標出；英文版是翻譯 | 實測 |
+| 圖片的內容 | [handoff-picture.mjs](handoff-picture.mjs) 把 [handoff.json](handoff.json) 第 2 次的保存輸入放進新的資料庫。文字沒有改，時間沿用當時的；只換專案資料夾，並省略已遮蔽的模型名稱 | 實測 |
+| 「驗證缺口」是圖中「還沒驗的（完成當時）」；「未結項」列在「下一步」 | 1.8.0 畫面；第 2 次保存輸入的 `verification.gaps` 與 `workSummary.nextSteps` | 實測 |
+| 驗證缺口保留完成時的範圍；未結項處理完會標成已完成 | 在合成資料中用第二筆工作結案後，原工作的「下一步」標成「已完成」，「還沒驗的（完成當時）」沒有變 | 實測 |
 | 兩邊都是 Claude Code；Codex → Claude Code 沒有跑 | [handoff.md](handoff.md) 開頭 | 實測 |
-| 開頭「請 Codex 修正、隔天開 Claude Code」 | 情境說明，不是實跑紀錄；示意圖也標明是示意 | 判斷 |
+
+## 已經有 Git 和 AGENTS.md，還需要嗎？
+
+| 句子或說法 | 依據 | 種類 |
+| --- | --- | --- |
+| 提交說明寫清楚就能從 Git 查回；固定規則留在 AGENTS.md 或 CLAUDE.md | #90、#91、#97 | 判斷 |
+| 誰的決定、哪些測試通過、哪個情境留到下次 | 圖片中的「使用者要求」、「驗過的」與「還沒驗的（完成當時）」 | 實測 |
+| 後來的工作保存時把這一項結案，清單標成已完成，並註明由後續工作結案 | 1.8.0 畫面，「歷程 → 未結項」。用第二筆工作結案後，顯示「已完成」與「由後續 Session 結案」／“Closed by a later Session” | 實測 |
+| 能打開當初留下這一項的工作 | 同上，按「讀整次工作：報表日期改用 UTC 換算」會打開那一筆 | 實測 |
+| 補驗的那筆沒有直接連結 | 同上，畫面沒有這個連結；`OutstandingReader.vue` 只有來源工作的連結 | 實測 |
 
 ## 下載、安裝與設定
 
 | 內容 | 依據 | 種類 |
 | --- | --- | --- |
+| 專案叫 WorkLog.Ai，安裝後的 App 叫 Work Intelligence | `apps/desktop/electron-builder.config.mjs` 的 `productName` | 讀碼 |
 | 設定 Agent、檢查更新、還原在 App 裡操作；「立即備份」在 Dashboard，新版由你自己安裝 | `shell/setup-i18n.ts:329`、`shell/update-i18n.ts:32`、`shell/restore-i18n.ts:115`；`docs/user-guide.md` 的「桌面 App 檢查更新」 | 讀碼 |
 | `win-x64-setup.exe`、`mac-arm64.dmg`、`mac-x64.dmg` | `apps/desktop/electron-builder.config.mjs:74`、`:94`；#98–#100 | 讀碼 |
 | 沒有發行者簽章、`SHA256SUMS.txt` | #101、#102；`docs/user-guide.md:481` | 讀碼 |
@@ -41,9 +62,10 @@
 | 內容 | 依據 | 種類 |
 | --- | --- | --- |
 | 保存後出現在「歷程」 | 下面的「實際走過的步驟」 | 實測 |
+| 示意圖：Codex 保存，Claude Code 查回 | 說明兩邊共用同一份本機紀錄（#94）；不是實跑紀錄，圖說標明是示意 | 判斷 |
 | 保存與查回的兩句話 | 和手冊共用的句子，沒有用這兩句原文實跑；示範的提問見 [handoff.md](handoff.md) | 判斷 |
 | 新對話能附上來源，答出決策與驗證缺口 | [handoff.md](handoff.md)；連線由 `handoff.mjs` 設定，不是 App 寫入的設定 | 實測 |
-| 「使用者要求」「Agent 自主決定」「還沒驗的」 | `zh-TW.json:1757`、`:1686`、`:1859` | 實測 |
+| 「使用者要求」「Agent 自主決定」「還沒驗的（完成當時）」 | `zh-TW.json:1757`、`:1686`、`:1860`；1.8.0 畫面 | 實測 |
 
 ### 實際走過的步驟
 
@@ -126,11 +148,13 @@ README 裡標了 ＊：
 
 「兩個版本的工具實際回傳結果」量自 `860c9fffeb4f3015a28db101cee5656c7396edb3`，最後版本也要重跑 `answers.mjs`。
 
+示範的圖片拍自 `0c1dee7efa32da1cb66ce7462486ab4dfdd985cc`。最後版本要用 [handoff-picture.mjs](handoff-picture.mjs) 重拍，再把圖說的「發行前的 1.8.0」改成正式版本。
+
 另外待補：從 Codex 換到 Claude Code 的實跑與截圖。README 裡用註解標出位置。
 
 ## 中英文逐句對照
 
-2026-12-30 逐行讀過兩份 README。去掉空行與表格分隔線後各有 125 行，第 N 行都對到第 N 行，每一行的儲存格數相同。14 個小節的數字、連結數與表格列數也相同。
+2026-12-30 逐行讀過兩份 README。去掉空行與表格分隔線後各有 142 行，第 N 行都對到第 N 行，每一行的儲存格數相同。15 個小節的數字、連結數與表格列數也相同。
 
 | 檢查 | 結果 |
 | --- | --- |
@@ -140,6 +164,6 @@ README 裡標了 ＊：
 
 刻意不同的地方：
 
-- 英文版在連到中文文件的地方註明 Traditional Chinese，並在「Documentation」多一句「Most documents are in Traditional Chinese.」。
+- 英文版在連到中文文件的地方註明 Traditional Chinese，並在「Documentation」多一行「Most documents are in Traditional Chinese.」。
 - 示範的對話是中文。英文版寫明是翻譯，查詢詞「日光節約」與標題「修正報表日期」保留原文並附英文。
 - 圖片、動圖與保留給舊連結的錨點各用自己語言的版本。

@@ -6,6 +6,7 @@
 | --- | --- |
 | [readme-evidence.md](readme-evidence.md) | 現行 README 每個數字、查詢詞、檔名與按鈕的依據，以及發行前要重測的清單 |
 | [handoff.md](handoff.md)、[handoff.json](handoff.json)、[handoff.mjs](handoff.mjs) | 交接示範三次實跑的提問、工具呼叫與回答，和跑它的程式 |
+| [handoff-picture.mjs](handoff-picture.mjs) | 用第 2 次實跑保存的內容拍 README 的圖片 |
 | [draft.zh-TW.md](draft.zh-TW.md)、[draft.en.md](draft.en.md) | 較早的 README 初稿，已由正式的 README 取代 |
 | [claims.md](claims.md) | 初稿每一句事實的依據與日期 |
 | [peers.md](peers.md) | 入選的同類專案逐格對照，以及不是同類但常拿來做這件事的工具 |
@@ -163,3 +164,10 @@ node docs/experiments/readme-facts/report.mjs --work=../run --tier=S         # �
 ```
 
 M 級把 `--tier=S` 換成 `--tier=M`。M 級的 `start` 每次約 3 分鐘，因為要等索引全部建好。
+
+README 的圖片用已建置的工作目錄拍，中文與英文各一張，寫到 `docs/images/<語言>/handoff-record.png`：
+
+```sh
+node docs/experiments/readme-facts/handoff-picture.mjs                       # 拍這個工作目錄的畫面
+node docs/experiments/readme-facts/handoff-picture.mjs --build=../release    # 拍另一個版本的畫面
+```

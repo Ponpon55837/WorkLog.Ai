@@ -5,38 +5,64 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-**When a new conversation or another Agent takes over, it can look up why the last change was made and what was never tested.**
+**Can a fresh chat tell you why you made a change and what you left untested?**
 
-You ask Codex to fix the report dates. It switches them to UTC, and the daylight-saving changeover day is still untested. The next day you open Claude Code to carry on. It cannot see yesterday’s conversation, so it does not know why the dates use UTC, or that one case was never tested.
+Yesterday, you asked your coding Agent to switch report dates to UTC. The tests you ran passed, but you left one case for later.
 
-WorkLog.Ai is the name of this project; the desktop App you install is called Work Intelligence. WorkLog.Ai saves each piece of work as a record: **what changed, why, what was verified and what is still open**. The records stay on your computer. The next Agent can look them up, and you can read and edit them in the Dashboard. It does not capture whole conversations; an Agent saves each record, usually because you asked.
+Today, you open a new conversation. You remember the switch to UTC. Which test did you leave out?
+
+With WorkLog.Ai, Codex and Claude Code can save a local record of what changed, why, what you verified, and what’s still open. You can check the record in the Dashboard or ask the next Agent to look it up and cite the source.
+
+An Agent saves each record explicitly, usually because you asked. WorkLog.Ai does not capture whole conversations.
 
 **[Download the desktop App](#download-and-install)** · **[Quick start](#quick-start)**
 
 ### A real run
 
-We ran this case in a demo project. The first conversation switched the dates to UTC and asked the Agent to save the work. The second was a new conversation with one question:
+We ran this case in a synthetic demo project, as two separate Claude Code conversations. The first changed the dates, ran the tests and saved the work as asked. The second carried nothing over from the first and received only this:
 
 > Why did we switch to UTC last time? Which case is still unverified? Please cite the source.
 
-The new conversation retrieved the earlier Session, then checked the current code and tests. The excerpt below shows the decision and verification gap it found in the saved record. (The conversation was in Chinese and is translated here.)
+**In all three runs, the new conversation found the same unverified case: the daylight-saving changeover day. The question does not mention it.**
 
+The three answers were not identical, and each also listed other things that were unverified or had no automated test. This excerpt is from run 2, which found the earlier work first, then checked the current code and tests (translated from Traditional Chinese):
+
+> **Why we switched to UTC**
+>
 > `reportDate` used the computer’s time zone, so the same order fell on different days in the Taipei and London reports. With UTC, the result no longer depends on the computer’s time zone. The record marks this as a decision you asked for, and it is confirmed.
 > - Source: the “Decisions” field of the work record “Report dates now use UTC”
+>
+> (part omitted)
 >
 > **Still unverified: the daylight-saving changeover day**
 >
 > The report date on the changeover day has not been tested. The record says you decided to “leave it untested for now”, and it is still listed as an open item.
 > - Source: the “Decisions”, “Verification gaps” and “Open items” fields of the same record
+>
+> (rest omitted)
 
-The question does not mention daylight saving, and all three runs found it. “Verification gaps” are what was unverified when that work was finished; “Open items” are what is still not closed today. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
+This is the record the answer cites. You can open it and check for yourself:
+
+<img src="docs/images/en-US/handoff-record.png" width="600" alt="The work record “Report dates now use UTC” in the Dashboard. Decisions gives the reason for UTC, marked “Requested by you”. “Not checked (at completion)” lists the daylight-saving changeover day as untested. “Next” has one unticked item: the report date on the changeover day is not tested yet.">
+
+*The content is what run 2 saved, put into a new demo database and shown in the pre-release 1.8.0 Dashboard. The interface is in English; the record stays in its original Traditional Chinese.*
+
+Two names differ between the answer and the screen. “Verification gaps” is “Not checked (at completion)” in the picture, and keeps what was unverified when that work was finished. “Open items” are listed under “Next” in the picture; they are left for later, and are marked completed once dealt with. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
 
 Both sides were Claude Code, so this shows a new conversation taking over; we have not run it from Codex to Claude Code.
 <!-- To add: the answer and screenshot of a handoff from Codex to Claude Code, once it has run on a computer with Codex; then reword the sentence above. -->
 
-![Diagram: Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.](docs/images/en-US/agent-handoff.svg)
+### Already have Git and AGENTS.md. Do you still need this?
+
+If your commit messages already explain the reasons and the test results, Git can give them back to you. Fixed rules can also stay in `AGENTS.md` or `CLAUDE.md`.
+
+WorkLog.Ai is for details like these: Who decided to use UTC? Which tests passed that day? Which case was left for later on purpose? Did anyone verify it afterwards? Who decided, what was tested and what was left out on purpose are all in the same work record, as written at the time.
+
+To see whether anyone verified it, check the **Open items** list. If later work closes the item when it is saved, the list marks it completed and says that later work closed it. From the list you can open the work that first left the item; there is no direct link to the work that verified it, so look for that one under **History**.
 
 ## Download and install
+
+WorkLog.Ai is the name of this project; the desktop App you install is called Work Intelligence.
 
 We recommend the desktop App: you set up Agents, check for updates and restore data in it, and it needs no separate Node.js. Download the file for your computer from [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest).
 
@@ -68,8 +94,10 @@ Before you install:
    When it works, the record you just saved appears under **History** in the Dashboard.
 2. **Open a new conversation and ask, with the other Agent if you like.** In the same project, open a new conversation in Codex or Claude Code. Say: “Look up the last work record in Work Intelligence. Cite the source, summarize the decisions and test results, and list any verification gaps. If the record leaves something out, say so.”
    When it works, the answer cites the title or ID of the source Session.
+
+   ![Diagram: Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.](docs/images/en-US/agent-handoff.svg)
 3. **Check the source.** Open the source under **History** and check that the answer matches what was saved. If the record gives no reason, the Agent should say it found none; if it lists unverified items, the answer should name them.
-   Each decision is marked **Requested by you** or **Agent’s own choice**. Cases that were not tested are listed under **Not yet checked** in **Verification**.
+   Each decision is marked **Requested by you** or **Agent’s own choice**. Cases that were not tested are listed under **Not checked (at completion)** in **Verification**.
 
 If the Agent says the project is not registered, or the card does not say **Connected**, see [Agent setup](docs/agent-setup.md#卡片狀態) and [Troubleshooting](docs/troubleshooting.md) (both Traditional Chinese).
 
@@ -98,7 +126,7 @@ Walkthroughs (animated): [Today](docs/images/en-US/walkthroughs/overview.gif) ·
 
 | Your situation | Our suggestion |
 | --- | --- |
-| You already have Git plus AGENTS.md or CLAUDE.md | If you only need a few fixed rules, or your commit messages already explain the reasons and the tests, those are enough. Add WorkLog.Ai when you want to look up earlier work by date, file or verification result. The rules stay in their files. |
+| You already have Git plus AGENTS.md or CLAUDE.md | If fixed rules and commit messages are all you need, do not add it. Add WorkLog.Ai when you want to look up earlier work by date, file or verification result. |
 | You want whole conversations saved automatically | Not a fit. If the Agent does not save, there is no record; the reminder only reminds and saves nothing itself. |
 | You switch between Codex and Claude Code | A fit. Both read and write the same records on this computer. These two are the only Agents supported today. |
 | You need live sharing with a team, or sync across devices | Not a fit. The service runs on this computer only. Between two computers, you export and import. |
