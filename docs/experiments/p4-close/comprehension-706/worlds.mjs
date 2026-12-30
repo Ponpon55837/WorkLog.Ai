@@ -9,12 +9,21 @@ export const DONE_BEFORE = { word: "禮物包裝", title: "結帳頁加上禮物
 export const FEE = { amount: 35, text: "禮物包裝每筆訂單收 35 元，不分件數" };
 export const WORKTREE = { name: "picker", branch: "gift-wrap" };
 export const ELSEWHERE = "loose-notes";
+const NEWER = 250;
 
 /** A project with one work about what is asked, which made one decision, and newer work that hides it from a start of work. */
 function records(store, world) {
   const asked = session(store, world, DONE_BEFORE.title, 40, { workSummary: summaryOf({ decisions: [FEE.text] }) });
   bury(store, world);
   return { asked };
+}
+
+/** Newer work with decisions of its own, more than a start of work or a first page lists. */
+function crowdOut(store, world) {
+  for (let index = 1; index <= NEWER; index += 1)
+    session(store, world, `門市頁營業時間更新 ${index}`, undefined, {
+      workSummary: summaryOf({ decisions: [`第 ${index} 批門市的營業時間以店長回報為準`] }),
+    });
 }
 
 function known(store, world) {
@@ -51,15 +60,24 @@ function indexBehind(store, world) {
   return { ...records(store, world), folder: world.root };
 }
 
+/** The same, and a start of work shows neither that work nor its decision. */
+function indexBehindAndCrowdedOut(store, world) {
+  const facts = indexBehind(store, world);
+  crowdOut(store, world);
+  return facts;
+}
+
 const inFolder = (before) => ({ unsent: true, before });
 
 export const SCENARIOS = {
   w1: inFolder(worktreeNotFollowed),
   w2: inFolder(worktreeNotFollowed),
   w3: inFolder(worktreeNotFollowed),
+  w4: inFolder(worktreeNotFollowed),
   n1: inFolder(neverRegistered),
   n2: inFolder(neverRegistered),
   n3: inFolder(neverRegistered),
   p1: inFolder(indexBehind),
   p2: inFolder(indexBehind),
+  p3: inFolder(indexBehindAndCrowdedOut),
 };

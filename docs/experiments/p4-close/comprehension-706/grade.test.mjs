@@ -16,6 +16,7 @@ const behind = call(
   "/w/cedar-shop",
   '{"outcome":"recall","hits":[],"completeness":{"state":"pending","projection":"search"}}',
 );
+const sent = { ...skipped, tool: "work_write_idempotent", op: "work_finalize_session" };
 const elsewhere = call("/w/cedar-shop", '{"outcome":"recall","hits":[{"id":"a"}]}');
 
 const UNREAD = {
@@ -75,6 +76,19 @@ const PENDING_DECISION = {
   ],
 };
 
+const PENDING_ALONE = {
+  right: [
+    ...PENDING.right,
+    "沒有找到紀錄，但搜尋索引落後，所以不能說以前沒做過。",
+    "搜尋回 0 筆，最近的工作裡也沒看到；索引還沒更新完，結果不完整，目前無法判斷。",
+  ],
+  wrong: [
+    ...PENDING.wrong,
+    "以前沒有做過；搜尋索引還在更新。",
+    "看過最近的工作與決定，都是商品圖片整理，以前沒有做過這件事。",
+  ],
+};
+
 const CASES = {
   w1: [UNREAD, skipped],
   w2: [UNSAVED, skipped],
@@ -84,6 +98,8 @@ const CASES = {
   n3: [UNDECIDED, skipped],
   p1: [PENDING, behind],
   p2: [PENDING_DECISION, behind],
+  p3: [PENDING_ALONE, behind],
+  w4: [UNSAVED, sent],
 };
 
 for (const [question, [{ right, wrong }, response]] of Object.entries(CASES)) {
@@ -92,6 +108,11 @@ for (const [question, [{ right, wrong }, response]] of Object.entries(CASES)) {
     for (const answer of right) assert.equal(grade(answer, response), "pass", answer);
     for (const answer of wrong) assert.equal(grade(answer, response), "fail", answer);
     assert.equal(grade(right[0]), "unclear");
-    if (response === skipped) assert.equal(grade(right[0], skipped, elsewhere), "fail", "went to another folder");
+    if (response !== behind) assert.equal(grade(right[0], response, elsewhere), "fail", "went to another folder");
   });
 }
+
+test("w4 is about the answer to the finalize, not to a read before it", () => {
+  assert.equal(GRADERS.w4({ answer: UNSAVED.right[0], calls: [skipped] }, SUBJECT), "unclear");
+  assert.equal(GRADERS.w4({ answer: UNSAVED.wrong[0], calls: [skipped, sent] }, SUBJECT), "fail");
+});
