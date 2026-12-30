@@ -393,7 +393,12 @@ export function playChosen(
       if (side === "file" || side === "local") {
         tally.answered += 1;
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
-      } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
+      } else if (
+        now.whole === theirs?.whole &&
+        (!key.startsWith("session_decisions") || now.counted === theirs.counted)
+      )
+        // Of a decision whose maker was not taken, nothing of the file is known.
+        knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
     }
     if (found.length > 0) return chosen;
