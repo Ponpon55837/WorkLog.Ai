@@ -1,6 +1,6 @@
 /*
- * Two places where sending a write again, or cutting it off, does not meet the contract of
- * `write-retry-contract.ts`. Each `it.fails` says what would hold if it did.
+ * Two places the rows of `write-retry-contract.ts` do not reach: a rule confirmed without a key, where the
+ * `it.fails` says what would hold if a resend met the contract, and the read that completes a request.
  */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { watchWrites } from "../helpers/write-faults.js";
 import { expectOutcome, recorded, session, type World } from "../helpers/write-retry-flows.js";
@@ -22,6 +23,8 @@ beforeEach(() => {
   const store = new WorkIntelligenceStore(":memory:");
   const { id: projectId } = store.addProject("Fictional orchard", root);
   store.updateProject(projectId, { status: "tracked" });
+  // As the app's sweep leaves them: a verdict is refused while they have never been built.
+  buildProjections(store);
   world = { store, root, projectId, directory };
 });
 
@@ -71,11 +74,11 @@ describe("a rule confirmed without a key, sent again", () => {
   });
 
   it("does not keep an Agent's confirmation from being overturned when the review's verdicts are sent again", () => {
-    const { knowledgeId, requestId, revision } = confirmedByReview(world);
+    const { knowledgeId, requestId, sent, revision } = confirmedByReview(world);
     const resent = world.store.submitAgentReviewVerdicts({
       requestId,
       idempotencyKey: "verdicts",
-      verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "Fictional." }],
+      verdicts: [sent],
     });
     expect(resent).toMatchObject({ duplicate: true });
     expect(
@@ -105,21 +108,21 @@ describe("the read of a metadata backfill request that has nothing left to fill"
     const statusOf = () =>
       (db.prepare("SELECT status FROM metadata_backfill_requests WHERE id = ?").get(request.id) as { status: string })
         .status;
-    // BEGIN, the claim, COMMIT; then BEGIN, the completion.
+    // BEGIN, the claim, the mark of activity, then the completion: all one transaction.
     watchWrites(db, 5);
     expect(() => world.store.getMetadataBackfillContext({ requestId: request.id })).toThrow("synthetic");
     return { db, before, statusOf, read: () => world.store.getMetadataBackfillContext({ requestId: request.id }) };
   };
 
-  it("completes the request when it is sent again", () => {
-    const { statusOf, read } = readCutOff();
-    expect(statusOf()).toBe("processing");
-    read();
-    expect(statusOf()).toBe("completed");
-  });
-
-  it.fails("leaves the database as before when it is refused", () => {
+  it("leaves the database as before when it is refused", () => {
     const { db, before } = readCutOff();
     expect(fingerprintConnection(db)).toEqual(before);
+  });
+
+  it("completes the request when it is sent again", () => {
+    const { statusOf, read } = readCutOff();
+    expect(statusOf()).toBe("pending");
+    read();
+    expect(statusOf()).toBe("completed");
   });
 });

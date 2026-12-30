@@ -12,6 +12,8 @@ import { sequentialIds } from "./sequential-ids.js";
 const QUEUE = "record_changes";
 const RECORD_ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g;
 const INSTANT = /\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
+/** A time in milliseconds, as a stored receipt holds the instant it was judged at. */
+const EPOCH_MS = /\b1\d{12}\b/g;
 
 /** Every table of the facts and the bookkeeping, and the change queue unless a sweep may have drained it. */
 export function factsOf(store: WorkIntelligenceStore, { queue = true } = {}): DatabaseFingerprint {
@@ -28,7 +30,7 @@ export function factsWithoutIdsAndTimes(store: WorkIntelligenceStore): Record<st
       store.databaseHandle
         .prepare(`SELECT * FROM "${table}"`)
         .all()
-        .map((row) => JSON.stringify(row).replace(RECORD_ID, "<id>").replace(INSTANT, "<time>"))
+        .map((row) => JSON.stringify(row).replace(RECORD_ID, "<id>").replace(INSTANT, "<time>").replace(EPOCH_MS, "<ms>"))
         .sort(),
     ]),
   );

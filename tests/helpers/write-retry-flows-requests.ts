@@ -171,7 +171,7 @@ export const REQUEST_FLOWS: readonly Flow[] = [
       return synthesisRequest(world);
     },
     (store, requestId) => store.getReportSynthesisContext({ requestId }),
-    claim("report_context"),
+    claim("report_context", ["change_revisions", "report_synthesis_requests"]),
   ),
   onRequest(
     "cancel a report summary request",
@@ -218,7 +218,7 @@ export const REQUEST_FLOWS: readonly Flow[] = [
     "read a metadata backfill request",
     backfillRequest,
     (store, requestId) => store.getMetadataBackfillContext({ requestId }),
-    claim("metadata_backfill_context"),
+    claim("metadata_backfill_context", ["change_revisions", "metadata_backfill_requests"]),
   ),
   onRequest(
     "cancel a metadata backfill request",
@@ -258,7 +258,8 @@ export const REQUEST_FLOWS: readonly Flow[] = [
         send: (store) => store.requestKnowledgePageUpdate({ projectRoot: world.root, slug: "architecture" }),
         stored: { outcome: "knowledge_page_update_requested" },
         again: { outcome: "knowledge_page_update_requested" },
-        againWrites: ["change_revisions", "knowledge_pages", "record_changes"],
+        // Asking twice is two requests (the tool is declared additive), so a resend leaves a second one waiting.
+        againWrites: ["change_revisions", "knowledge_page_update_requests", "knowledge_pages", "record_changes"],
       };
     },
   },

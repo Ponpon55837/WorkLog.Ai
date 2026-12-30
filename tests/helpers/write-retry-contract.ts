@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PROJECTIONS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { finishDeletion } from "../../packages/storage/src/projector/maintenance.js";
 import { fingerprintConnection, type DatabaseFingerprint } from "./database-fingerprint.js";
+import { holdClock } from "./held-clock.js";
 import {
   atFixedTime,
   expectCaughtUpProjections,
@@ -171,21 +172,22 @@ export function describeWriteRetries(flows: readonly Flow[]): void {
         expect(flow.cleansUpAfterCommit, at).toBe(true);
         expect(watched.steps.slice(0, step - 1), at).toContain("COMMIT");
         expect(reply, at).toMatchObject({ answer: base.calls.stored });
-        expect(factsOf(store, { queue: false }), at).toEqual(once.first.factsButQueue);
+        // A cut-off cleanup leaves the file rewrite it owes on record; finishing the deletion pays it.
         expect(finishDeletion(db, PROJECTIONS), at).toBe(true);
+        expect(factsOf(store, { queue: false }), at).toEqual(once.first.factsButQueue);
       }
       expectCaughtUpProjections(store);
       return true;
     };
 
     beforeAll(() => {
-      vi.useFakeTimers({ toFake: ["Date"] });
+      holdClock();
       base = new FlowBase(flow);
       vi.useRealTimers();
     });
     afterAll(() => base.remove());
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["Date"] });
+      holdClock();
     });
     afterEach(() => {
       vi.useRealTimers();

@@ -5,6 +5,7 @@ import {
   candidateRequest,
   expectOutcome,
   recorded,
+  seenIn,
   session,
   type Flow,
   type World,
@@ -24,7 +25,7 @@ function proposed(world: World) {
 
 type Judged = AgentReviewVerdict extends infer Each
   ? Each extends AgentReviewVerdict
-    ? Omit<Each, "reason">
+    ? Omit<Each, "reason" | "seen">
     : never
   : never;
 
@@ -34,28 +35,24 @@ export function reviewed(world: World, verdict: Judged) {
     world.store.requestAgentReview({ projectRoot: world.root, idempotencyKey: "review" }),
     "agent_review_request",
   );
-  world.store.getAgentReviewContext({ requestId: request.id });
+  const sent = { ...verdict, seen: seenIn(world, request.id)(verdict.itemId), reason: "Fictional." };
   expectOutcome(
-    world.store.submitAgentReviewVerdicts({
-      requestId: request.id,
-      idempotencyKey: "verdicts",
-      verdicts: [{ ...verdict, reason: "Fictional." }],
-    }),
+    world.store.submitAgentReviewVerdicts({ requestId: request.id, idempotencyKey: "verdicts", verdicts: [sent] }),
     "agent_review_verdicts_submitted",
   );
-  return request.id;
+  return { requestId: request.id, sent };
 }
 
 /** A rule a later Session found no longer true, confirmed by an Agent review. */
 export function confirmedByReview(world: World) {
   const knowledgeId = recorded(world, "doubted");
   session(world, "doubter", 2, { contradictedKnowledgeIds: [knowledgeId] });
-  const requestId = reviewed(world, { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm" });
+  const { requestId, sent } = reviewed(world, { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm" });
   const listed = expectOutcome(
     world.store.listAgentReviewedKnowledge({ projectRoot: world.root }),
     "agent_reviewed_knowledge",
   );
-  return { knowledgeId, requestId, revision: listed.items[0]!.knowledgeRevision };
+  return { knowledgeId, requestId, sent, revision: listed.items[0]!.knowledgeRevision };
 }
 
 function cleanup(world: World) {
@@ -107,7 +104,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
     name: "overturn a decision an Agent confirmed",
     prepare: (world) => {
       const itemId = session(world, "source").decisionIds[0]!;
-      const expectedRequestId = reviewed(world, { itemKind: "decision", itemId, verdict: "confirm" });
+      const { requestId: expectedRequestId } = reviewed(world, { itemKind: "decision", itemId, verdict: "confirm" });
       const input = { projectRoot: world.root, itemKind: "decision" as const, itemId, expectedRequestId };
       return {
         send: (store) => store.overturnAgentReview(input),
@@ -120,7 +117,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
     name: "overturn a candidate an Agent accepted",
     prepare: (world) => {
       const { candidateId: itemId } = proposed(world);
-      const expectedRequestId = reviewed(world, { itemKind: "candidate", itemId, verdict: "accept" });
+      const { requestId: expectedRequestId } = reviewed(world, { itemKind: "candidate", itemId, verdict: "accept" });
       const input = { projectRoot: world.root, itemKind: "candidate" as const, itemId, expectedRequestId };
       return {
         send: (store) => store.overturnAgentReview(input),

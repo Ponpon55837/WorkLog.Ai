@@ -44,11 +44,17 @@ export interface Flow {
 
 const at = (hour: number) => new Date(Date.UTC(2026, 0, 1, hour)).toISOString();
 
+/** Takes the request's context as an Agent would, and answers the `seen` of each item, which its verdict repeats. */
+export function seenIn(world: World, requestId: string): (itemId: string) => string {
+  const { items } = expectOutcome(world.store.getAgentReviewContext({ requestId }), "agent_review_context");
+  return (itemId) => items.find((item) => item.id === itemId)!.seen!;
+}
+
 export function expectOutcome<T extends { outcome: string }, O extends T["outcome"]>(
   result: T,
   outcome: O,
 ): Extract<T, { outcome: O }> {
-  if (result.outcome !== outcome) throw new Error(`Expected ${outcome}, got ${result.outcome}.`);
+  if (result.outcome !== outcome) throw new Error(`Expected ${outcome}, got ${JSON.stringify(result)}.`);
   return result as Extract<T, { outcome: O }>;
 }
 
@@ -179,6 +185,9 @@ export const WRITE_FLOWS: readonly Flow[] = [
         stored: { outcome: "knowledge_updated" },
         again: { outcome: "knowledge_updated" },
         againWrites: [
+          // The second confirmation is a verdict of its own, so the ledger of reviews gets one too.
+          "agent_review_request_items",
+          "agent_review_requests",
           "change_revisions",
           "knowledge",
           "knowledge_audit",
@@ -239,7 +248,7 @@ export const WRITE_FLOWS: readonly Flow[] = [
         world.store.requestAgentReview({ projectRoot: world.root, idempotencyKey: "review" }),
         "agent_review_request",
       );
-      world.store.getAgentReviewContext({ requestId: request.id });
+      const seen = seenIn(world, request.id);
       const input = {
         requestId: request.id,
         idempotencyKey: "verdicts",
@@ -247,12 +256,14 @@ export const WRITE_FLOWS: readonly Flow[] = [
           {
             itemKind: "decision" as const,
             itemId: source.decisionIds[0]!,
+            seen: seen(source.decisionIds[0]!),
             verdict: "confirm" as const,
             reason: "Fictional.",
           },
           {
             itemKind: "candidate" as const,
             itemId: submitted.candidates[0]!.id,
+            seen: seen(submitted.candidates[0]!.id),
             verdict: "accept" as const,
             reason: "Fictional.",
           },
@@ -507,7 +518,7 @@ export const WRITE_FLOWS: readonly Flow[] = [
         const source = { ...world, store: other, root: otherRoot, projectId: project.id };
         const { id } = session(source, "brought");
         recorded(source, "brought-rule", { sessionId: id });
-        bundle = other.exportProjectData({ type: "all" });
+        bundle = other.exportProjectData({ projectIds: [project.id] });
       } finally {
         other.close();
       }

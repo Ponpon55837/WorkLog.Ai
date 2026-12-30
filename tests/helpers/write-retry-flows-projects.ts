@@ -1,7 +1,7 @@
 /* The rows of the write retry contract for a project and what the web keeps of it. */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { UpdateAttentionPreference } from "../../packages/core/src/index.js";
+import { isAttentionItemGroup, type UpdateAttentionPreference } from "../../packages/core/src/index.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { spawnBounded } from "./bounded-process.js";
 import { expectOutcome, session, type Flow, type World } from "./write-retry-flows.js";
@@ -32,6 +32,7 @@ function reminder(world: World, action: UpdateAttentionPreference["action"]): Up
     "attention",
   );
   const item = attention.items[0]!;
+  if (isAttentionItemGroup(item)) throw new Error("Expected one decision, got a group.");
   return {
     projectId: world.projectId,
     kind: item.kind,
@@ -80,7 +81,7 @@ export const PROJECT_FLOWS: readonly Flow[] = [
     "update a project",
     (world) => (store) => store.updateProject(world.projectId, { name: "Fictional grove", status: "paused" }),
     { name: "Fictional grove", status: "paused" },
-    ["change_revisions", "projects"],
+    ["change_revisions", "projects", "record_changes"],
   ),
   onProject(
     "move a project",

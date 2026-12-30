@@ -56,15 +56,30 @@ afterEach(() => {
 const clean = (path: string) =>
   redactDatabase({ databasePath: path, apply: true, backup: { directory: `${path}.backups` } });
 
-/** The facts in `path`: what is derived from them is dropped by the cleanup and built again. */
-function factsAt(path: string) {
+function readAt<T>(path: string, read: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(path);
   try {
-    return fingerprintConnection(db, { excludeTables: DERIVED_TABLES });
+    return read(db);
   } finally {
     db.close();
   }
 }
+
+/** The facts in `path`: what is derived from them is dropped by the cleanup and built again. */
+const factsAt = (path: string) =>
+  readAt(path, (db) => fingerprintConnection(db, { excludeTables: DERIVED_TABLES }));
+
+/** The revisions of `path`; `database_id` is left out, each file having its template's. */
+const revisionsAt = (path: string) =>
+  readAt(
+    path,
+    (db) =>
+      db.prepare("SELECT data_revision, audit_revision, rewrite_owed_revision FROM change_revisions").get() as {
+        data_revision: number;
+        audit_revision: number;
+        rewrite_owed_revision: number | null;
+      },
+  );
 
 /** One cleanup of a fresh copy, its `step`-th write failing when `step` is given. */
 function cleanCopy(step = Infinity, fault: Fault = "statement") {
@@ -76,27 +91,40 @@ function cleanCopy(step = Infinity, fault: Fault = "statement") {
     plan.watch = undefined;
     watched = watchWrites(db, step, fault);
   };
-  let refused = false;
+  let result: ReturnType<typeof clean> | undefined;
   try {
-    clean(path);
+    result = clean(path);
   } catch {
-    refused = true;
+    // Refused: the caller reads what is left.
   }
   plan.watch = undefined;
-  return { path, before, refused, watched: watched! };
+  return { path, before, result, watched: watched! };
 }
 
 describe("the database cleanup, cut off and sent again", () => {
   it.each(FAULTS)("leaves nothing or everything when any write step fails (%s)", { timeout: 60_000 }, async (fault) => {
     const once = cleanCopy();
     const cleaned = factsAt(once.path);
+    const revisions = revisionsAt(once.path);
+    expect(revisions.rewrite_owed_revision).toBeNull();
     expect(cleaned.sessions).not.toEqual(once.before.sessions);
     const failed = await sweepSteps(async (step) => {
       const attempt = cleanCopy(step, fault);
       if (!attempt.watched.fired) return false;
       const at = `${fault} at step ${step} of ${attempt.watched.steps.join(" | ")}`;
-      expect(factsAt(attempt.path), at).toEqual(attempt.refused ? attempt.before : cleaned);
-      clean(attempt.path);
+      if (!attempt.result) {
+        expect(factsAt(attempt.path), at).toEqual(attempt.before);
+      } else {
+        // A step that fails after the commit is in the clearing of the rewrite's debt, so the debt stays.
+        const { change_revisions: _left, ...left } = factsAt(attempt.path);
+        const { change_revisions: _wanted, ...wanted } = cleaned;
+        expect(left, at).toEqual(wanted);
+        expect(revisionsAt(attempt.path), at).toEqual({
+          ...revisions,
+          rewrite_owed_revision: revisions.data_revision,
+        });
+      }
+      expect(clean(attempt.path).fileRewritten, at).toBe(true);
       expect(factsAt(attempt.path), at).toEqual(cleaned);
       return true;
     });
