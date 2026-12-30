@@ -94,7 +94,7 @@ import {
   writeOnceColumns,
   type BlockedRow,
 } from "./deletion-record.js";
-import type { Placement } from "./outstanding-item-membership.js";
+import { isClosedByLeaving, type Placement } from "./outstanding-item-membership.js";
 import { readVersionAuthor } from "./row-versions.js";
 import {
   sameChoices,
@@ -105,7 +105,7 @@ import {
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
-import { isClosedByLeaving, SameWords } from "./project-data-same-words.js";
+import { SameWords } from "./project-data-same-words.js";
 import {
   applyItemSets,
   emptyItemSets,

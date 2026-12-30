@@ -4,6 +4,7 @@ import type { OutstandingItemStatus, ProjectDataRow } from "@work-intelligence/c
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
+  byWinner,
   closedByLeaving,
   listItemsOfSummary,
   membership,
@@ -11,13 +12,13 @@ import {
   missingItemId,
   projectedRows,
   readAsStored,
+  swapped,
   withLeavingTimes,
   type MemberRow,
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
-import { byWinner, swapped } from "./project-data-same-words.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import type { SessionLists } from "./project-data-stored-lists.js";

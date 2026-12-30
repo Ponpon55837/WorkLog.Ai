@@ -3,21 +3,18 @@ import type { ProjectDataImportConflictCategory, ProjectDataRow } from "@work-in
 import { rankBy } from "./outstanding-item-matching.js";
 import {
   applyMembership,
+  byWinner,
   listItems,
   membership,
   projectedRows,
   readAsStored,
-  type PlacedRow,
-  type Placement,
-} from "./outstanding-item-membership.js";
-import {
-  byWinner,
   STANDING,
   swapped,
-  type PlannedSession as SettledSession,
-  type SameWords,
+  type PlacedRow,
+  type Placement,
   type SideRow,
-} from "./project-data-same-words.js";
+} from "./outstanding-item-membership.js";
+import type { PlannedSession as SettledSession, SameWords } from "./project-data-same-words.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";

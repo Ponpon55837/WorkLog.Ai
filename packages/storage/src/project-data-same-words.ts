@@ -6,9 +6,8 @@ import {
   type ProjectDataRow,
   type SessionDecisionRecord,
 } from "@work-intelligence/core";
-import { rankBy } from "./outstanding-item-matching.js";
 import {
-  closedByLeaving,
+  isClosedByLeaving,
   listItems,
   projectedRows,
   readAsStored,
@@ -84,10 +83,6 @@ const idOf = (row: ProjectDataRow) => String(row.id);
 const isListed = (row: ProjectDataRow) => orNull(row.retired_at) === null;
 const covers = (here: ProjectDataRow, file: ProjectDataRow) =>
   ["same", "older"].includes(standingOf(String(file.vv), String(here.vv)));
-
-/** `closedByLeaving` of a row as it is stored. */
-export const isClosedByLeaving = ({ status, retired_at: retiredAt, updated_at: updatedAt }: ProjectDataRow) =>
-  closedByLeaving({ status: String(status), retiredAt: retiredAt as string | null, updatedAt: String(updatedAt) });
 
 /** The codes the page has words for, each after a tab, then what was written. */
 function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
@@ -350,31 +345,3 @@ export class SameWords {
     return { local: lines("local"), file: lines("file") };
   }
 }
-
-/** A row of either side, with whether it is of the side whose list stays. */
-export interface SideRow extends PlacedRow {
-  winner: boolean;
-}
-
-/** The rows with each that stays for another in the place of that one. */
-export function swapped<Row extends SideRow>(rows: readonly Row[], swaps: ReadonlyMap<string, string>): Row[] {
-  const places = new Map(
-    rows.flatMap((row) => {
-      const stays = swaps.get(row.id);
-      return stays === undefined ? [] : [[stays, row] as const];
-    }),
-  );
-  return rows.map((row) => {
-    if (swaps.has(row.id)) return { ...row, winner: false };
-    const place = places.get(row.id);
-    if (!place) return row;
-    return { ...row, position: place.position, retiredAt: place.retiredAt, text: place.text, winner: true };
-  });
-}
-
-/** The rows of the list that stays before others, and listed ones before those that left. */
-export const STANDING = [(row: SideRow) => !row.winner, (row: SideRow) => row.retiredAt !== null] as const;
-
-/** Which rows take which places of the same words. */
-export const byWinner = (left: SideRow, right: SideRow): number =>
-  rankBy(...STANDING)(left, right) || left.position - right.position || (left.id < right.id ? -1 : 1);
