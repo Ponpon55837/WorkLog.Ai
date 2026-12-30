@@ -358,7 +358,7 @@ const inspectedBackupSchema = z.strictObject({
   path: pathSchema,
   fileName: z.string().min(1).max(512),
   kind: z
-    .enum(["automatic", "manual", "migration", "deletion", "session_deletion", "maintenance", "import"])
+    .enum(["automatic", "manual", "migration", "deletion", "session_deletion", "maintenance", "restore", "import"])
     .optional(),
   createdAt: z.string().max(64).optional(),
   bytes: z.number().int().nonnegative(),

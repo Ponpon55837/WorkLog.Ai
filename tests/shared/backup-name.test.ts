@@ -12,6 +12,7 @@ describe("parseBackupName", () => {
     ["manual-20260301T120000Z-2", "manual", "2026-03-01T12:00:00Z", 2],
     ["pre-migration-v33-20260301T120000Z", "migration", "2026-03-01T12:00:00Z", 1],
     ["pre-maintenance-20260301T120000Z", "maintenance", "2026-03-01T12:00:00Z", 1],
+    ["pre-restore-20260301T120000Z", "restore", "2026-03-01T12:00:00Z", 1],
     ["pre-delete-20260301T120000Z", "deletion", "2026-03-01T12:00:00Z", 1],
     ["pre-session-delete-20260301T120000Z", "session_deletion", "2026-03-01T12:00:00Z", 1],
     ["pre-import-20260301T120000Z", "import", "2026-03-01T12:00:00Z", 1],

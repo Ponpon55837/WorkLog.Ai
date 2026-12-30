@@ -5643,7 +5643,7 @@ export type SessionCursorListQueryResult =
   | CalendarRangeIssue;
 
 export type DatabaseBackupKind =
-  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import";
+  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "restore" | "import";
 
 export interface DatabaseBackup {
   kind: DatabaseBackupKind;
