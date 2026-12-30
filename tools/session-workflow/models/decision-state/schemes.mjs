@@ -31,6 +31,11 @@ export const SCHEMES = {
     rules: { ...PROPOSED, newItem: "kept" },
     read: byWhatIsLeft(),
   },
+  "錯版：只數新建的列，放回來與改字不算": {
+    kind: "wrong",
+    rules: { ...PROPOSED, newItem: "created" },
+    read: byWhatIsLeft(),
+  },
   "錯版：不看結案的工作是否作廢": { kind: "wrong", rules: PROPOSED, read: byWhatIsLeft({ evidence: false }) },
   "錯版：舊檔缺欄當成做完": { kind: "wrong", rules: { ...PROPOSED, missing: "here" }, read: byWhatIsLeft() },
   "錯版：準則蓋掉還沒做的": { kind: "wrong", rules: { ...PROPOSED, ruleFirst: true }, read: byWhatIsLeft() },

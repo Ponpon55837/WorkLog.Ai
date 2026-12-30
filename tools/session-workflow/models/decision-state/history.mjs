@@ -42,7 +42,7 @@ class Teller {
 
   newItem(computer, session, covers) {
     const id = this.name("i");
-    this.items.set(id, { session, covers });
+    this.items.set(id, { session, covers: [...covers] });
     this.see(computer, id, "pending");
     return id;
   }
@@ -110,14 +110,14 @@ class Teller {
     });
   }
 
-  store(computer, session, nextSteps, spokenFor, closes = []) {
+  store(computer, session, nextSteps, spokenFor, closes = [], reworded = []) {
     const kept = this.sessions.get(session);
     kept.nextSteps = nextSteps;
     const decisions = kept.decisions.map((id) => ({
       id,
       says: spokenFor.includes(id) ? this.sayingOf(session, id, nextSteps) : undefined,
     }));
-    this.tell({ kind: "write", computer, session, decisions, nextSteps: [...nextSteps], closes });
+    this.tell({ kind: "write", computer, session, decisions, nextSteps: [...nextSteps], closes, reworded });
   }
 
   /** The Session's own computer writes it again: a gap found, a rest finished or let go, a decision reworded. */
@@ -128,8 +128,38 @@ class Teller {
     let nextSteps = this.draws.chance(0.3) ? this.withoutFinished(computer, kept.nextSteps) : [...kept.nextSteps];
     if (this.draws.chance(0.35)) nextSteps = this.letGo(computer, session, nextSteps);
     if (this.draws.chance(0.35)) nextSteps.unshift(this.gap(computer, session, kept));
+    if (this.draws.chance(0.35)) this.putBack(computer, session, kept, nextSteps);
+    const reworded = this.draws.chance(0.35) ? this.rewordItem(computer, session, kept, nextSteps) : [];
     if (this.draws.chance(0.2)) this.reword(session, kept);
-    return this.store(computer, session, nextSteps, this.draws.chance(0.5) ? kept.decisions : []);
+    return this.store(computer, session, nextSteps, this.draws.chance(0.5) ? kept.decisions : [], [], reworded);
+  }
+
+  /** An item that left the list in an earlier write is on it again: what it covers is to be done after all. */
+  putBack(computer, session, kept, nextSteps) {
+    const gone = [...this.items].filter(
+      ([id, item]) =>
+        item.session === session &&
+        item.letGo &&
+        !kept.nextSteps.includes(id) &&
+        this.seen[computer].get(id).status === "not_needed",
+    );
+    if (gone.length === 0) return;
+    const [id, item] = this.draws.one(gone);
+    item.letGo = false;
+    for (const place of item.covers) this.world.happens(place, "open", session);
+    this.see(computer, id, "pending");
+    nextSteps.unshift(id);
+  }
+
+  /** An open item is written in other words and covers one place more. Another computer would close it by its old words. */
+  rewordItem(computer, session, { decisions }, nextSteps) {
+    const open = nextSteps.filter((item) => this.seen[computer].get(item).status === "pending");
+    if (this.computers.length > 1 || open.length === 0) return [];
+    const [id, place] = [this.draws.one(open), this.name("p")];
+    this.world.happens(place, "open", session);
+    this.world.decisions.get(this.draws.one(decisions)).places.push(place);
+    this.items.get(id).covers.push(place);
+    return [id];
   }
 
   gap(computer, session, { decisions }) {
@@ -151,6 +181,7 @@ class Teller {
     if (this.draws.chance(0.6))
       for (const place of this.items.get(item).covers) this.world.happens(place, "done", session);
     this.see(computer, item, "not_needed");
+    this.items.get(item).letGo = true;
     return nextSteps.filter((other) => other !== item);
   }
 
@@ -201,6 +232,7 @@ class Teller {
     for (const [id, item] of this.seen.B) if ((both.get(id)?.at ?? 0) < item.at) both.set(id, item);
     this.seen = { A: new Map(both), B: new Map(both) };
     this.tell({ kind: "sync" }, true);
+    this.world.syncs += 1;
   }
 }
 
@@ -219,9 +251,13 @@ const TURNS = [
 
 export function historyOf(seed) {
   const teller = new Teller(seed);
-  teller.finalize("A");
+  const take = (turn, computer) => {
+    teller.world.speaker = computer;
+    teller[turn](computer);
+  };
+  take("finalize", "A");
   const turns = 3 + teller.draws.upTo(10);
-  for (let turn = 0; turn < turns; turn += 1) teller[teller.draws.one(TURNS)](teller.draws.one(teller.computers));
+  for (let turn = 0; turn < turns; turn += 1) take(teller.draws.one(TURNS), teller.draws.one(teller.computers));
   teller.sync();
   return teller.steps;
 }

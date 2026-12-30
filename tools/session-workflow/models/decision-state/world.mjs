@@ -9,6 +9,9 @@ export class World {
   facts = new Map();
   gone = new Set();
   untrue = new Set();
+  /** The computer whose turn it is, and how often the two have told each other what they know. */
+  speaker = undefined;
+  syncs = 0;
 
   decide(id, { session, rule, places }) {
     this.decisions.set(id, { session, rule, places: [...places] });
@@ -17,7 +20,7 @@ export class World {
   /** `state` is open, done or dropped; `either` when one computer drops what the other has done. */
   happens(place, state, session) {
     const both = this.facts.has(place) && ["done dropped", "dropped done"].includes(`${this.stateOf(place)} ${state}`);
-    this.facts.set(place, [...(this.facts.get(place) ?? []), { state: both ? "either" : state, session }]);
+    this.facts.set(place, [...(this.facts.get(place) ?? []), { state: both ? "either" : state, session, computer: this.speaker, syncs: this.syncs }]);
   }
 
   /** The last fact of a place that was not made by a Session recorded in error. */
@@ -34,6 +37,14 @@ export class World {
     return last?.state === "done" && last.session === session;
   }
 
+  /** What is so of a place: what each computer last said of it, where both spoke of it before they next met. */
+  #statesOf(place) {
+    const last = this.#lastOf(place);
+    if (!last) return ["open"];
+    const met = this.facts.get(place).filter(({ syncs, session }) => syncs === last.syncs && !this.untrue.has(session));
+    return [...new Map(met.map(({ computer, state }) => [computer, state])).values()];
+  }
+
   /** The answers that are true of each decision a list has now. A rule with nothing left is also what its work came to. */
   truths() {
     const listed = [...this.decisions].filter(([, { session }]) => !this.gone.has(session));
@@ -41,13 +52,17 @@ export class World {
   }
 
   #truthOf({ rule, places }) {
-    const states = places.map((place) => this.stateOf(place));
-    if (states.includes("open")) return [STATES.open];
-    const dropped = states.includes("dropped");
+    const states = places.map((place) => this.#statesOf(place));
+    const left = states.some((said) => said.includes("open")) ? [STATES.open] : [];
+    const closed = states.map((said) => said.filter((state) => state !== "open"));
+    if (closed.some((said) => said.length === 0)) return left;
+    const dropped = closed.some((said) => said.every((state) => state === "dropped"));
+    const maybeDropped = closed.flat().some((state) => state !== "done");
     return [
+      ...left,
       ...(rule ? [STATES.rule] : []),
       ...(places.length && !dropped ? [STATES.done] : []),
-      ...(dropped || states.includes("either") ? [STATES.notNeeded] : []),
+      ...(maybeDropped ? [STATES.notNeeded] : []),
     ];
   }
 }

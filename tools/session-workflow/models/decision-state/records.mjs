@@ -1,7 +1,8 @@
 /* global structuredClone */
 // What one computer stores, and how a scheme stores what the Agent said. A scheme's rules:
 //   links      atomic: the decision holds all it left | column: each item names one decision | position: places in nextSteps
-//   newItem    unsaid: a write that adds an item and says nothing leaves the answer open to doubt | kept: it changes nothing
+//   newItem    unsaid: a write whose list has an open item in words the list before it had none open in, and says
+//              nothing, leaves the answer open to doubt | created: only an item with a new row does | kept: none does
 //   linkMerge  session: a link comes with its Session's content | item: with the item's own row
 //   missing    unsaid: a file without the field says nothing | here: it is taken for done
 //   ruleFirst  a rule is stored as a rule, whatever is left of it
@@ -22,10 +23,17 @@ export class Computer {
     this[step.kind](step);
   }
 
-  write({ session, decisions, nextSteps, closes, at }) {
+  write({ session, decisions, nextSteps, closes, reworded, at }) {
     const before = this.sessions.get(session);
-    const added = nextSteps.filter((item) => !this.items.has(item));
-    for (const id of added) this.items.set(id, { session, status: "pending", at });
+    const isOpen = (id) => this.items.get(id)?.status === "pending";
+    const openBefore = (before?.nextSteps ?? []).filter(isOpen);
+    const created = nextSteps.filter((item) => !this.items.has(item));
+    for (const id of created) this.items.set(id, { session, status: "pending", at });
+    for (const id of nextSteps)
+      if (before && !before.nextSteps.includes(id) && !created.includes(id) && this.items.get(id).by === "source_session")
+        this.#close(id, "pending", { by: undefined, actor: undefined, at });
+    const told = nextSteps.filter((id) => isOpen(id) && (!openBefore.includes(id) || reworded.includes(id)));
+    const added = this.rules.newItem === "created" ? created : told;
     for (const id of before?.nextSteps ?? [])
       if (!nextSteps.includes(id) && this.items.get(id).status === "pending")
         this.#close(id, "not_needed", { by: "source_session", actor: session, at });
@@ -49,7 +57,7 @@ export class Computer {
 
   #kept(before, id, added) {
     const { rule = false, left = [UNSAID] } = before?.decisions.find((decision) => decision.id === id) ?? {};
-    const doubt = added.length > 0 && this.rules.newItem === "unsaid" && !left.includes(UNSAID);
+    const doubt = added.length > 0 && this.rules.newItem !== "kept" && !left.includes(UNSAID);
     return { rule, left: doubt ? [...left, UNSAID] : left };
   }
 
