@@ -366,7 +366,8 @@ export function playChosen(
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
-      if (apart && was?.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
+      // The Session said the same, or was taken; only who made that decision was answered.
+      if (apart && theirs && [was?.says, now.says].includes(theirs.says)) knows[i]!.set(key, union(mine, others) as Set<string>);
     }
     if (found.length > 0) return chosen;
 
