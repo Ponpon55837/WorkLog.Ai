@@ -39,7 +39,7 @@ import UiSidePanelHeader from "../components/ui/UiSidePanelHeader.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiSparkline from "../components/ui/UiSparkline.vue";
 import UiStackedBarChart from "../components/ui/UiStackedBarChart.vue";
-import UiSplitLayout from "../components/ui/UiSplitLayout.vue";
+import UiStack from "../components/ui/UiStack.vue";
 import UiStatCard from "../components/ui/UiStatCard.vue";
 import UiStatGrid from "../components/ui/UiStatGrid.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
@@ -245,24 +245,16 @@ async function tryConfirm(): Promise<void> {
       />
     </UiBox>
 
-    <UiSplitLayout>
-      <template #main>
-        <UiBox padded>
-          <template #header><UiBoxTitle title="UiSplitLayout" /></template>
-          <p>Main column; each column is a UiStack, so Boxes are spaced by one gap.</p>
-        </UiBox>
-        <UiBox padded>
-          <template #header><UiBoxTitle title="UiStack" /></template>
-          <p>No extra margin between sibling Boxes.</p>
-        </UiBox>
-      </template>
-      <template #aside>
-        <UiBox padded>
-          <template #header><UiBoxTitle title="Aside" /></template>
-          <p>Side column, stacked under the main column below 960px.</p>
-        </UiBox>
-      </template>
-    </UiSplitLayout>
+    <UiStack>
+      <UiBox padded>
+        <template #header><UiBoxTitle title="UiStack" /></template>
+        <p>Boxes in one column, spaced by one gap.</p>
+      </UiBox>
+      <UiBox padded>
+        <template #header><UiBoxTitle title="UiBox" /></template>
+        <p>No extra margin between sibling Boxes.</p>
+      </UiBox>
+    </UiStack>
 
     <UiBox>
       <template #header>

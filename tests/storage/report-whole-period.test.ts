@@ -24,7 +24,7 @@ const RISK_LABELS: Record<string, string> = {
   failed: "Verification 失敗",
   gaps: "Verification 部分驗證",
   no_handoff: "Handoff snapshot 未保存",
-  no_files: "變更檔案 metadata 未提供",
+  no_files: "沒有記錄變更的檔案",
 };
 
 interface Seeded {

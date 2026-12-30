@@ -203,8 +203,8 @@ export const REPORT_RISK_TEXT: Record<ReportRiskCode, { kind: ReportInsightKind;
       kind: "metadata",
       wording: {
         "zh-TW": ({ count }) => ({
-          label: "變更檔案 metadata 未提供",
-          detail: `${count} 個 Session 沒有 changed files metadata；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
+          label: "沒有記錄變更的檔案",
+          detail: `${count} 個 Session 沒有記錄變更的檔案；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
         }),
         "en-US": ({ count }) => ({
           label: "Changed files metadata not supplied",
@@ -262,7 +262,7 @@ export const REPORT_EVIDENCE_TEXT: {
   },
   changedFiles: {
     "zh-TW": ({ count }) => ({
-      label: "Changed files metadata",
+      label: "變更的檔案",
       detail: `記錄 ${count} 個檔案變更；不等同 Git commit。`,
     }),
     "en-US": ({ count }) => ({

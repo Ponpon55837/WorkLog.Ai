@@ -208,6 +208,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- The Chinese basic report no longer says 「metadata」 for changed files: it says 「變更的檔案」 and 「沒有記錄變更的檔案」. The user guide says that with 「只新增」 the link kept between two pieces of work depends on which file is imported first.
+  中文的基本報告提到變更檔案時不再夾「metadata」，改寫成「變更的檔案」與「沒有記錄變更的檔案」。使用說明補上：用「只新增」匯入時，兩筆工作之間留下哪一個關聯，看先匯入哪一個檔案。
 - A web address with a date that is not one, such as `from=abc` or `from=2026-02-31`, no longer breaks the date menu in Work history, Open items and Reports: it reads as no date.
   網址帶著不存在的日期（例如 `from=abc`、`from=2026-02-31`）時，工作歷程、未完成事項與報告的日期選單不再出錯，視為沒有設日期。
 - Close, Esc or a click outside, pressed while the Git source, repository URL or custom Knowledge page dialog is still saving, is no longer ignored: the dialog closes once it is saved, and stays open with the reason when the save fails. A change to a project shows as saved as soon as it is, without waiting for the list to be read again.
