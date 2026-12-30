@@ -1,4 +1,5 @@
 import { readdirSync, statSync, statfsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterAll, describe, it } from "vitest";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
@@ -72,7 +73,7 @@ describe("scale", () => {
       b.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       b.store.close();
       const free = () => {
-        const t = statfsSync("/tmp");
+        const t = statfsSync(tmpdir());
         return Math.round((t.bfree * t.bsize) / 1e6);
       };
       const [at, was] = [performance.now(), free()];
