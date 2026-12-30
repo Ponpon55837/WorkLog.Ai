@@ -272,12 +272,45 @@ describe("a file that was looked at and not taken", () => {
       expect(answer(() => side)[0]).toBe(0);
     });
 
+    it.each(["newer-wins", "merge"] as const)(
+      "asks of none where the file's copy of one cannot come: %s",
+      (strategy) => {
+        const [a, b] = twoRejected();
+        const input = { projectRoot: b.root, idempotencyKey: "kept-dry", sessionId: sessionOf(b), kind: "decision" };
+        const item = b.store.recordKnowledge({ ...input, title: "Dry", body: "It rusts." } as never);
+        if (item.outcome !== "knowledge_recorded") throw new Error(item.outcome);
+        for (const pc of [a, b]) list(pc);
+        const bundle = structuredClone(fileOf(b));
+        const promoted = { review_status: "promoted", knowledge_id: item.knowledge.id };
+        Object.assign(
+          bundle.tables.session_decisions.find(({ text }) => text === DRY)!,
+          promoted,
+        );
+        expect(previewWithDifferences(a.store, { bundle, strategy }).rows).toHaveLength(2);
+        // The item is of another project in the file, so the decision that names it is refused.
+        const [project] = bundle.tables.projects;
+        bundle.tables.projects.push({ ...project!, id: "other", root_path: "/nowhere/other" });
+        (bundle.scope as { projectIds: string[] }).projectIds.push("other");
+        for (const row of bundle.tables.knowledge) if (row.id === item.knowledge.id) row.project_id = "other";
+        const held = versions(a);
+        const { preview, rows, result } = importAnswered(a, bundle, strategy, () => "file");
+        expect([rows, preview.differences]).toEqual([[], undefined]);
+        const told = result.conflictDetails.map(({ table, category }) => `${table} ${category}`);
+        expect(told.filter((each) => /^session(s|_decisions) /.test(each)).sort()).toEqual([
+          "session_decisions dependency",
+          "session_decisions dependency",
+          "sessions dependency",
+        ]);
+        expect([versions(a), makersOf(a)]).toEqual([held, [AGENT, AGENT]]);
+      },
+    );
+
     describe.each(["newer-wins", "merge"] as const)(
       "is counted on the page as the import takes it (%s)",
       (strategy) => {
         it.each([
-          ["the Session is a question", (a: Pc) => titled(a, "Title 1"), ["session", "session", "-"]],
-          ["the Session is alike", () => {}, ["decisions", "decisions", "-"]],
+          ["the Session is a question", (a: Pc) => titled(a, "Title 1"), ["sessions", "sessions", "-"]],
+          ["the Session is alike", () => {}, ["session_decisions", "session_decisions", "-"]],
         ] as const)("where %s", (_, change, waits) => {
           const sides = ["undecided", "file", "local"] as const;
           const [a, b] = twoRejected();
@@ -294,11 +327,14 @@ describe("a file that was looked at and not taken", () => {
             expect(fileOf(pc).tables.session_decisions).toEqual(start.tables.session_decisions);
             const { preview, rows } = previewWithDifferences(pc.store, { bundle, strategy });
             const differences = { ...preview.differences!, preselected: "undecided" as const };
+            const nameOf = new Map(rows.map(({ id, name }) => [id, name]));
+            for (const { id, name } of (differences.ties ?? []).flatMap(({ on }) => on))
+              expect(name).toBe(nameOf.get(id));
             const choices = rows.reduce<DifferenceChoices>((made, row, place) => {
               const side = sides[Math.floor(each / sides.length ** place) % sides.length]!;
               return side === "undecided" ? made : withPick(made, row, side);
             }, NO_DIFFERENCE_CHOICES);
-            const waiting = [...waitingRows(differences, choices).values()];
+            const waiting = [...waitingRows(differences, choices).values()].map(({ table }) => table);
             for (const wait of waiting.length > 0 ? waiting : ["-"]) seen.add(wait);
             const result = pc.store.importProjectData({
               bundle,
@@ -306,7 +342,8 @@ describe("a file that was looked at and not taken", () => {
               expectedPlanDigest: preview.planDigest,
               choices: sentChoices(differences, choices),
             });
-            expect("taken" in result && result.taken).toEqual(takenCounts(differences, choices));
+            const { waiting: _, ...counts } = takenCounts(differences, choices);
+            expect("taken" in result && result.taken).toEqual(counts);
           }
           expect(seen).toEqual(new Set(waits));
         });

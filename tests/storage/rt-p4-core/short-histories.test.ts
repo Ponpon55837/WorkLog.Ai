@@ -170,7 +170,7 @@ describe("the shortest histories in which the model says a change went", () => {
 describe("an import of only what is new, of a Session where only the maker of a decision is newer", () => {
   const session = (pc: Pc) => row(pc, "sessions", `id = '${decision(pc).session_id}'`);
   const state = (pc: Pc) => [decision(pc).origin, session(pc).title, session(pc).vv];
-  const NEWER = ["sessions:newer_content"];
+  const NEWER = ["sessions:newer_content", "session_decisions:newer_content"];
   async function made() {
     const a = first("A");
     const [b, c] = [twin(a, "B"), twin(a, "C")];

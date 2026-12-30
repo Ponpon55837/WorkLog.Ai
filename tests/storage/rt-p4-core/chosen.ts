@@ -146,9 +146,7 @@ function notHeard(
   const nameOf = ({ table, id }: { table: string; id: string }) => `${table} ${id}`;
   const open = new Set(rows.filter((row) => sideOf(row) === "undecided").map(nameOf));
   const waiting = new Set(
-    ties
-      .filter(({ on }) => on.length === 0 || on.some((row) => open.has(nameOf(row))))
-      .flatMap((tie) => tie.waiting.map(nameOf)),
+    ties.filter(({ on }) => on.some((row) => open.has(nameOf(row)))).flatMap((tie) => tie.waiting.map(nameOf)),
   );
   const endsOf = (row: ProjectDataRow) => [row.session_id, row.related_session_id].map(String).sort().join();
   const find = (of: ProjectDataExport, table: string, id: string) => {
@@ -203,7 +201,8 @@ function notHeard(
     const [there, now] = [copies.file, copies.now].map((copy) => find(copy, "outstanding_items", String(here.id)));
     const taken = rows.some(({ table, id }) => table === "sessions" && id === here.source_session_id);
     const listed = rows.some(({ table, id }) => table === "outstanding_items" && id === here.id);
-    const apart = there?.status !== here.status && standingOf(String(there?.vv), String(here.vv)) === "diverged";
+    const apart =
+      there?.status !== here.status && ["same", "diverged"].includes(standingOf(String(there?.vv), String(here.vv)));
     return taken && !listed && there?.retired_at && apart && now?.vv === here.vv;
   }).length;
   const more = result.undecided - expected.undecided;
@@ -256,13 +255,21 @@ export function importAnswered(
   pc.store.updateProject(pc.projectId, { status: "tracked" });
   const sideOf = ({ table, id }: ImportDifferenceRow) => sides.get(`${table} ${id}`)!;
   const copies = { local, file: bundle, now: fileOf(pc) };
-  const left = unheeded(rows, sideOf, copies);
+  // What `notHeard` holds the preview to: an answer that waits for another question is not taken yet.
+  const open = (row: { table: string; id: string }) => sides.get(`${row.table} ${row.id}`) === "undecided";
+  const waiting = new Set(
+    (preview.differences?.ties ?? [])
+      .filter(({ on }) => on.some(open))
+      .flatMap((tie) => tie.waiting.map(({ table, id }) => `${table} ${id}`)),
+  );
+  const answered = rows.filter(({ table, id }) => !waiting.has(`${table} ${id}`));
+  const left = unheeded(answered, sideOf, copies);
   const unheard = notHeard(rows, sideOf, copies, {
     strategy,
     taken: result.taken,
     ties: preview.differences?.ties,
   });
-  return { preview, rows, sides, result, touched, unheeded: left, unheard };
+  return { preview, rows, sides, waiting, result, touched, unheeded: left, unheard };
 }
 
 type Op = (typeof OPS)[string];
@@ -447,6 +454,7 @@ export function playChosen(
     const {
       rows,
       sides,
+      waiting,
       result,
       touched,
       unheeded: left,
@@ -454,7 +462,8 @@ export function playChosen(
     } = importAnswered(pc, bundle, strategy, answer, r(3) === 0);
     const after = readWhole(pc);
     tally.imports += 1;
-    const chosen = new Map(rows.map((row) => [nameOf(row), sides.get(`${row.table} ${row.id}`)!]));
+    const sideOf = (name: string) => (waiting.has(name) ? "undecided" : sides.get(name)!);
+    const chosen = new Map(rows.map((row) => [nameOf(row), sideOf(`${row.table} ${row.id}`)]));
     /** A decision whose copies name another maker waits for its Session, which is the question. */
     const waits = (key: string) => {
       const [here, there] = [held, bundle].map((of) =>

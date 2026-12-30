@@ -41,8 +41,8 @@ const times = computed(() => [
   changedAt("file", props.row.fileChangedAt),
 ]);
 const standing = computed(() => {
-  if (props.waitsFor === "session") return t("importDifferences.why.session");
-  if (props.waitsFor === "decisions") return t("importDifferences.why.decisions");
+  if (props.waitsFor?.table === "sessions") return t("importDifferences.why.session", { name: props.waitsFor.name });
+  if (props.waitsFor) return t("importDifferences.why.decisions");
   if (props.side === "undecided") return t("importDifferences.why.undecided");
   return props.picked ? t("importDifferences.why.picked") : "";
 });
@@ -92,7 +92,7 @@ function changedAt(side: ImportSide, at: string | null): string {
         :label="t('importDifferences.chooseFor', { name: row.name })"
         @update:model-value="$event !== 'undecided' && emit('choose', $event)"
       />
-      <span class="import-difference__meta">{{ standing }}</span>
+      <span class="import-difference__meta import-difference__standing">{{ standing }}</span>
     </fieldset>
     <div v-if="open" :id="panelId" class="import-difference__fields">
       <ImportDifferenceField
@@ -161,6 +161,11 @@ function changedAt(side: ImportSide, at: string | null): string {
   border: 0;
 }
 
+.import-difference__standing {
+  max-width: 16rem;
+  text-align: end;
+}
+
 .import-difference__fields {
   display: grid;
   grid-column: 1 / -1;
@@ -174,6 +179,11 @@ function changedAt(side: ImportSide, at: string | null): string {
 
   .import-difference__choice {
     justify-items: start;
+  }
+
+  .import-difference__standing {
+    max-width: none;
+    text-align: start;
   }
 }
 </style>

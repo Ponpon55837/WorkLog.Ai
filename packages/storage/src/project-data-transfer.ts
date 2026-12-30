@@ -81,6 +81,7 @@ import {
   type ImportDifference,
   type RowSide,
 } from "./project-data-differences.js";
+import { differenceName } from "./project-data-difference-fields.js";
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -2397,8 +2398,9 @@ class ImportPlanner {
   }
 
   /**
-   * The Sessions the import would write without one of the drawings, decisions or items the file has for them, with why
-   * it is refused. Their counts would say that this computer has seen what was refused.
+   * The Sessions the import would write, or ask about by their decisions, without one of the drawings, decisions or
+   * items the file has for them, with why it is refused. Their counts would say that this computer has seen what was
+   * refused.
    */
   private cutSessions(): Array<[string, string]> {
     const { file, rows } = this;
@@ -2425,7 +2427,8 @@ class ImportPlanner {
         disposition === "add" || disposition === "update" ? [String(row.id)] : [],
       ),
     );
-    return [...cut].filter(([id]) => written.has(id));
+    // Who made the decisions of an open one is settled for all of them, or for none.
+    return [...cut].filter(([id]) => written.has(id) || this.sameWords.asksByDecisions(id));
   }
 
   /** What the file has of a Session and the import refuses; what was deleted here is no part of the plan. */
@@ -2755,7 +2758,9 @@ class ImportPlanner {
       differences: this.listedDifferences(),
       ties: this.sameWords.ties((table, id) => {
         const difference = this.differences.get(differenceKey(table, id));
-        return difference ? [{ projectId: difference.projectId, table, id, newer: difference.newer }] : [];
+        if (!difference) return [];
+        const { projectId, newer, local } = difference;
+        return [{ projectId, table, id, newer, name: differenceName(table, hydrateRow(local)) }];
       }),
       ...conflictReport(this.reported),
       pageVersionRenumbers: renumbering.localRenumbers,
