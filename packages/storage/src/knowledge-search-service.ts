@@ -12,7 +12,7 @@ import type {
   PendingCompleteness,
   RelaxedKnowledgeMatch,
 } from "@work-intelligence/core";
-import type { KnowledgeCount } from "./knowledge-repository.js";
+import type { SearchCount } from "./list-search-page.js";
 import type { KnowledgeRankHit, KnowledgeRankOptions, KnowledgeRanking } from "./search-repository.js";
 import { excerptAround } from "./search-text.js";
 import { isIndexUnreadable } from "./projector/read-gate.js";
@@ -26,7 +26,7 @@ export interface KnowledgeSearchServiceDependencies {
   searchKnowledgeCompactByCursor(
     options: KnowledgeCursorQuery<CompactKnowledgeItem>,
   ): CursorAnswer<CompactKnowledgeItem>;
-  countKnowledge(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount;
+  countKnowledge(options: KnowledgeQuery & { status: KnowledgeStatus }): SearchCount;
   rankKnowledge(options: KnowledgeRankOptions): KnowledgeRanking;
   getKnowledgeWithTrustMany(knowledgeIds: string[], scans: PendingCompleteness[]): Map<string, KnowledgeRecord>;
 }
@@ -136,17 +136,9 @@ export class KnowledgeSearchService {
       ...(budget ? { budget: { ...budget, frame: (frame) => budget.frame({ ...frame, ...strictFrame }) } } : {}),
     });
     if (strict.outcome !== "knowledge") return strict;
-    if (strict.items.length > 0 || options.cursor !== undefined) {
-      return {
-        outcome: strict.outcome,
-        ...(strict.project ? { project: strict.project } : {}),
-        projects: strict.projects,
-        ...strictFrame,
-        items: strict.items,
-        completeness: strict.completeness,
-        ...(strict.total === undefined ? {} : { total: strict.total }),
-        ...(strict.warnings ? { warnings: strict.warnings } : {}),
-      };
+    const { completeness } = strict;
+    if (strict.items.length > 0 || options.cursor !== undefined || "nextCursor" in completeness) {
+      return { ...strict, ...strictFrame };
     }
 
     // Reuse the project the strict search passed through the policy gate, never the raw input.
@@ -192,13 +184,10 @@ export class KnowledgeSearchService {
       otherStatusFullMatches,
       ...(effectiveQuery !== undefined ? { cutTo: { words: effective.terms.length, query: effectiveQuery } } : {}),
     });
-    // The list is empty and complete; the completeness speaks for the relaxed search's scans.
+    // The list is empty and read to its end; what it could not search and the relaxed search's scans are said together.
     return {
-      outcome: strict.outcome,
-      ...(strict.project ? { project: strict.project } : {}),
-      projects: strict.projects,
+      ...strict,
       match: relaxedMatches.length > 0 ? "relaxed" : "none",
-      items: strict.items,
       ...(relaxedMatches.length > 0 ? { relaxedMatches } : {}),
       ...(Object.keys(otherStatusMatches).length > 0 ? { otherStatusMatches } : {}),
       ...(Object.keys(otherStatusFullMatches).length > 0 ? { otherStatusFullMatches } : {}),
@@ -206,8 +195,7 @@ export class KnowledgeSearchService {
       ...(ranking.termHitsTruncated ? { termHitsTruncated: true as const } : {}),
       ...(effectiveQuery !== undefined ? { effectiveQuery } : {}),
       ...(ranking.queryTruncated ? { queryTruncated: true as const } : {}),
-      completeness: combineCompleteness(ranking.completeness, scans),
-      ...(strict.total === undefined ? {} : { total: strict.total }),
+      completeness: combineCompleteness(ranking.completeness, [...scans, completeness]),
       ...(warnings.length > 0 ? { warnings } : {}),
       hint,
     };
@@ -230,7 +218,7 @@ export class KnowledgeSearchService {
     for (const other of KNOWLEDGE_STATUSES) {
       if (other === status) continue;
       const strict = this.dependencies.countKnowledge({ q: query, projectId, kind, status: other });
-      truncated ||= strict.truncated;
+      truncated ||= strict.overBound > 0;
       const count = strict.count > 0 ? strict.count : (ranking.totals[other] ?? 0);
       if (count > 0) counts[other] = count;
       if (strict.count > 0) fullCounts[other] = strict.count;

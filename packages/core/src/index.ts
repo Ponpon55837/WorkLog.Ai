@@ -1667,6 +1667,8 @@ export interface KnowledgeListFrame {
   project?: ProjectRecord;
   projects: ProjectRecord[];
   warnings: string[];
+  /** The scan windows its search can hit, as `SessionListFrame.windows`. */
+  windows: string[];
   /** A query's answer: how it matched (a page with items is a strict match) and the cut query it used. */
   match?: "strict";
   effectiveQuery?: string;

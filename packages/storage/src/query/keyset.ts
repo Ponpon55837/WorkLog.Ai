@@ -127,8 +127,19 @@ export interface KeysetPage<Row> {
   readonly completeness: Completeness;
 }
 
+/** What a list says once, beside its first page and in that page's snapshot: read off a page that is the whole list. */
+export function countedOnFirstPage<Count>(
+  cursor: string | undefined,
+  page: { readonly completeness: Completeness },
+  ofPage: () => Count,
+  count: () => Count,
+): Count | undefined {
+  if (cursor !== undefined) return undefined;
+  return page.completeness.state === "complete" ? ofPage() : count();
+}
+
 /**
- * The exact number of items a list's pages hold in all, beside its first page only and in that page's snapshot:
+ * The exact number of items a list's pages hold in all, on its first page only:
  *
  *   total = |items| when the first page is the whole list, else count()
  */
@@ -137,8 +148,8 @@ export function firstPageTotal(
   page: { readonly items: readonly unknown[]; readonly completeness: Completeness },
   count: () => number,
 ): { total?: number } {
-  if (cursor !== undefined) return {};
-  return { total: page.completeness.state === "complete" ? page.items.length : count() };
+  const total = countedOnFirstPage(cursor, page, () => page.items.length, count);
+  return total === undefined ? {} : { total };
 }
 
 function kindsOf<Row>(spec: KeysetSpec<Row>): CursorValueKind[] {

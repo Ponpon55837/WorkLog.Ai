@@ -130,6 +130,10 @@ function entries(f: Seeded, path = PATH): Record<string, EntryAnswer> {
 
 const FOUND = { found: true, completeness: COMPLETE };
 const ALL_FOUND = Object.fromEntries(ENTRIES.map((entry) => [entry, FOUND]));
+/** The strict list ahead of the relaxed matches does not search a Knowledge whose list alone is past its size cap. */
+const unsearched = (examined: number) => ({
+  unresumable: { window: "knowledge.searchRowBytes", examined, limit: 256 * 1024 },
+});
 
 describe("every Knowledge that applies to a path is found, however many there are (#612)", () => {
   it.each(ENTRIES)("%s finds the one match that is the 2,001st", (entry) => {
@@ -160,7 +164,8 @@ describe("every Knowledge that applies to a path is found, however many there ar
   it("the oldest behind two lists at the import limits whose globs have no whole segment", () => {
     const f = seeded();
     filled(f, 3, (index) => Array.from({ length: 100 }, (_, entry) => `**/${index}-${entry}${"a".repeat(4_050)}*.md`));
-    expect(entries(f)).toEqual(ALL_FOUND);
+    const relaxed = { found: true, completeness: { state: "partial", reason: "work_budget", ...unsearched(2) } };
+    expect(entries(f)).toEqual({ ...ALL_FOUND, relaxed });
   });
 
   it("a Knowledge scoped to a glob, and each with the project's name or root in front", () => {
@@ -306,7 +311,8 @@ describe("an answer that may lack a Knowledge says so", () => {
     expect({ ...seen, everywhere: ALL_FOUND.everywhere }).toEqual(ALL_FOUND);
     f.db.prepare("UPDATE knowledge SET project_id = ? WHERE id = 'ak-huge'").run(f.owner.id);
     for (const [name, answer] of Object.entries(entries(f))) {
-      expect(answer, name).toEqual({ found: true, completeness: pending("skipped") });
+      const cut = name === "relaxed" ? unsearched(1) : {};
+      expect(answer, name).toEqual({ found: true, completeness: { ...pending("skipped"), ...cut } });
     }
   });
 
