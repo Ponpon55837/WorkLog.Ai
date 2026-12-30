@@ -516,7 +516,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 
 ## 更新後的回條
 
-`work_update_session_metadata`、`work_update_session_summary`、`work_update_session_title`、`work_update_session_work_summary` 的 MCP 回應與 finalize 一樣是回條：只有代碼、計數、位置與固定欄位，不回顯 Session 內容或送出的內容。每一種結果都有固定的大小上界（最大 2,445 字元，遠低於 24,000）；少掉的內容用 `work_get_session` 讀取。代碼由儲存層在寫出句子的地方一起給，REST 的回應也帶同樣的代碼（見 [REST API](rest-api.md)）。
+`work_update_session_metadata`、`work_update_session_summary`、`work_update_session_title`、`work_update_session_work_summary` 的 MCP 回應與 finalize 一樣是回條：只有代碼、計數、位置與固定欄位，不回顯 Session 內容或送出的內容。每一種結果都有固定的大小上界（最大 2,550 字元，遠低於 24,000）；少掉的內容用 `work_get_session` 讀取。代碼由儲存層在寫出句子的地方一起給，REST 的回應也帶同樣的代碼（見 [REST API](rest-api.md)）。
 
 - 共同欄位：`session`（`id`、`executionStatus`、`startedAt`、`completedAt`、`updatedAt`、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`；`id` 超過 64 字元時改為 `idOmitted: "too_wide"`）、有遮蔽時的 `redactions`、標籤被當成文字保存時的 `privateTagWarnings`（`fields`、`unclosed`、`stray`，不是欄位名稱的項目計入 `fieldsOmitted`），開工記錄另有 `hint`。
 - metadata：
