@@ -439,7 +439,7 @@ export class SameWords {
 
   /** The k-th place of some words here with the k-th there, of those whose ID the other side does not list. */
   private pairsIn(table: ListedTable, sessionId: string): Pair[] {
-    const [here, there] = [this.listed("local", table, sessionId), this.listed("file", table, sessionId)];
+    const [here, there] = [this.listedApart("local", table, sessionId), this.listedApart("file", table, sessionId)];
     if (!here || !there) return [];
     const alone = (rows: readonly ProjectDataRow[], others: readonly ProjectDataRow[]) => {
       const ids = new Set(others.map(idOf));
@@ -501,13 +501,19 @@ export class SameWords {
     return side[table].get(String(row[KINDS[table].owner]))?.find(({ id }) => id === row.id);
   }
 
-  /** The rows a side lists, in the words of today's rules; undefined where the other side lists every one of them. */
-  private listed(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] | undefined {
+  /** The rows a side lists, where the other side does not list every one of them. */
+  private listedApart(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] | undefined {
     const [here, there] = [this.here[table].get(sessionId) ?? [], this.file[table].get(sessionId) ?? []];
     const [own, others] = side === "local" ? [here, there] : [there, here];
     const ids = new Set(others.filter(isListed).map(idOf));
-    if (own.every((row) => !isListed(row) || ids.has(idOf(row)))) return undefined;
-    const rows = [...own].sort((one, other) => Number(one.position) - Number(other.position));
+    return own.every((row) => !isListed(row) || ids.has(idOf(row))) ? undefined : this.listed(side, table, sessionId);
+  }
+
+  /** The rows a side lists, in the words of today's rules. */
+  private listed(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] {
+    const rows = [...((side === "local" ? this.here : this.file)[table].get(sessionId) ?? [])].sort(
+      (one, other) => Number(one.position) - Number(other.position),
+    );
     const session = (side === "local" ? this.rules.stored : this.fileSessions).get(sessionId)!;
     const list = this.textsOf(table, session);
     // A row past the list, as an older release or an edited file left it, is no item of it.
