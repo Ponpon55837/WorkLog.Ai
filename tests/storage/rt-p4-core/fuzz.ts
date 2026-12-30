@@ -36,7 +36,7 @@ function asRead(table: VersionedTable, row: ProjectDataRow, says: string): strin
   });
   return JSON.stringify(values);
 }
-type Seen = Map<string, { says: string; vv: string; session: string }>;
+type Seen = Map<string, { says: string; vv: string; session: string; chose?: unknown }>;
 export function read(pc: Pc): Seen {
   const out: Seen = new Map();
   for (const table of VERSIONED_TABLES) {
@@ -56,7 +56,7 @@ export function read(pc: Pc): Seen {
       out.set(`${table}|${r.key}`, r);
     for (const row of pc.db.prepare(`SELECT * FROM ${table}`).all() as ProjectDataRow[]) {
       const seen = out.get(`${table}|${String(row.id)}`);
-      if (seen) seen.says = asRead(table, row, seen.says);
+      if (seen) Object.assign(seen, { says: asRead(table, row, seen.says), chose: row.knowledge_id });
     }
   }
   return out;
@@ -417,7 +417,10 @@ export function play(
       }
       // What a page and a link say here is not all an import compares.
       const whole = !/^(knowledge_pages|session_links)/.test(key);
-      if (whole && was && was.says === theirs?.says && listed.has(key)) say("相同仍問", `${key} ${was.says}`);
+      // Two computers that each made another Knowledge item of one row are asked which stays, whatever else is alike.
+      const chosen = was?.chose && theirs?.chose && was.chose !== theirs.chose;
+      if (whole && !chosen && was && was.says === theirs?.says && listed.has(key))
+        say("相同仍問", `${key} ${was.says}`);
       if (now.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
     }
