@@ -5,7 +5,7 @@ import type { ImportDifferenceOrigin, ImportTake } from "@work-intelligence/core
 import { useImportDifferencesStore } from "../../stores/import-differences";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { formatCount } from "../../utils/format";
-import { countDifferences, differenceKey, takenSide, type DifferenceScope } from "../../utils/import-differences";
+import { chosenSide, countDifferences, differenceKey, type DifferenceScope } from "../../utils/import-differences";
 import { differencesText, projectDataTableLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -30,6 +30,7 @@ const {
   total,
   inScope,
   taken,
+  waits,
   rule,
   picked,
   rows,
@@ -186,7 +187,8 @@ watch(listId, () => opened.clear());
           <ImportDifferenceItem
             :row="item"
             :project-name="projectNames.get(item.projectId) ?? item.projectId"
-            :side="takenSide(differences, choices, item)"
+            :side="chosenSide(differences, choices, item)"
+            :waits-for="waits?.get(differenceKey(item))"
             :picked="choices.picks.has(differenceKey(item))"
             :open="opened.has(differenceKey(item))"
             :disabled="importApplying"

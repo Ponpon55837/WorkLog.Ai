@@ -8,7 +8,8 @@ import { cleanup, fileOf, first, row, twin, type Pc } from "./world.js";
 
 vi.mock("node:crypto", async (original) => (await import("./ids.js")).ordered(await original()));
 
-afterAll(cleanup);
+// Two changes make some thousand databases to remove.
+afterAll(cleanup, 300_000);
 /** How many changes come after the row has left; two take some minutes. */
 const LENGTH = Number(process.env.RT_LENGTH ?? 1);
 type Kind = "item" | "decision";

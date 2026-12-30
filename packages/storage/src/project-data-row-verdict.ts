@@ -67,6 +67,10 @@ export function sameChoices(table: VersionedTable, here: ProjectDataRow, file: P
   return columnsOf(table, CHOICE).every((column) => !here[column] || !file[column] || here[column] === file[column]);
 }
 
+/** Whether a row holds each choice another copy of it made. */
+export const holdsChoices = (table: VersionedTable, here: ProjectDataRow, file: ProjectDataRow): boolean =>
+  columnsOf(table, CHOICE).every((column) => !file[column] || here[column] === file[column]);
+
 const later = (left: unknown, right: unknown): boolean =>
   typeof right === "string" && (typeof left !== "string" || Date.parse(right) > Date.parse(left));
 

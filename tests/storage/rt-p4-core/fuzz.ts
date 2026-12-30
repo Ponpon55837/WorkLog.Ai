@@ -19,7 +19,9 @@ const said = Object.fromEntries(
       // The key of a row is read as the one it has here (`keepKeyHere`), so it says nothing of an edit.
       if (column === "idempotency_key") return [];
       if (kind === "state") return [`${column} IS NOT NULL`];
-      return COUNTED.has(kind) || (process.env.RT_REFS && column === "knowledge_id") ? [column] : [];
+      // Two computers that accept one candidate each make Knowledge of it, and the candidate then names another.
+      const names = column === "knowledge_id" && (table === "knowledge_candidates" || process.env.RT_REFS);
+      return COUNTED.has(kind) || names ? [column] : [];
     }),
   ]),
 ) as Record<VersionedTable, string[]>;
@@ -36,7 +38,7 @@ function asRead(table: VersionedTable, row: ProjectDataRow, says: string): strin
   });
   return JSON.stringify(values);
 }
-type Seen = Map<string, { says: string; vv: string; session: string }>;
+type Seen = Map<string, { says: string; vv: string; session: string; chose?: unknown }>;
 export function read(pc: Pc): Seen {
   const out: Seen = new Map();
   for (const table of VERSIONED_TABLES) {
@@ -56,7 +58,7 @@ export function read(pc: Pc): Seen {
       out.set(`${table}|${r.key}`, r);
     for (const row of pc.db.prepare(`SELECT * FROM ${table}`).all() as ProjectDataRow[]) {
       const seen = out.get(`${table}|${String(row.id)}`);
-      if (seen) seen.says = asRead(table, row, seen.says);
+      if (seen) Object.assign(seen, { says: asRead(table, row, seen.says), chose: row.knowledge_id });
     }
   }
   return out;
@@ -227,6 +229,20 @@ export const OPS: Record<string, Op> = {
   },
 };
 
+/** A Knowledge candidate that nobody has decided; a refusal is an error, or the histories would have none. */
+export function proposed(a: Pc): void {
+  const asked = a.store.requestKnowledgeCandidates(a.root);
+  if (asked.outcome !== "knowledge_candidate_request") throw new Error(asked.outcome);
+  // Only a Session the request names can be the source of one.
+  const sourceSessionId = asked.request.sourceSessionIds[0]!;
+  const given = { kind: "gotcha" as const, title: "C", body: "C", appliesTo: [], rationale: "r" };
+  const sent = a.store.submitKnowledgeCandidates({
+    requestId: asked.request.id,
+    candidates: [{ sourceSessionId, ...given }],
+  });
+  if (sent.outcome !== "knowledge_candidates_submitted") throw new Error(JSON.stringify(sent));
+}
+
 /** The rows still counted, or asked about anew, after two computers took each other's files again and again. */
 export function restless(a: Pc, b: Pc, rounds = 4): string[] {
   const asked = new Set<string>();
@@ -288,14 +304,7 @@ export function play(
       },
       "web",
     );
-  if (ops.includes("candidate")) {
-    const q = a.store.requestKnowledgeCandidates(a.root);
-    if (q.outcome === "knowledge_candidate_request")
-      a.store.submitKnowledgeCandidates({
-        requestId: q.request.id,
-        candidates: [{ sourceSessionId: s, kind: "gotcha", title: "C", body: "C", appliesTo: [], rationale: "r" }],
-      });
-  }
+  if (ops.includes("candidate")) proposed(a);
   if (ops.includes("review"))
     for (const key of ["K1", "K2"])
       a.store.recordKnowledge({
@@ -410,7 +419,10 @@ export function play(
       }
       // What a page and a link say here is not all an import compares.
       const whole = !/^(knowledge_pages|session_links)/.test(key);
-      if (whole && was && was.says === theirs?.says && listed.has(key)) say("相同仍問", `${key} ${was.says}`);
+      // Two computers that each made another Knowledge item of one row are asked which stays, whatever else is alike.
+      const chosen = was?.chose && theirs?.chose && was.chose !== theirs.chose;
+      if (whole && !chosen && was && was.says === theirs?.says && listed.has(key))
+        say("相同仍問", `${key} ${was.says}`);
       if (now.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
     }

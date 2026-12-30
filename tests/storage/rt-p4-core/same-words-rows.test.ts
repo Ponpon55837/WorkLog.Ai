@@ -162,6 +162,26 @@ describe("a row of the file that had left the list here", () => {
   });
 });
 
+describe("a row that had left the list here, and was said again there", () => {
+  it.each(["local", "file"] as const)("does not close the listed one of the same state, answered %s", (side) => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      for (const pc of [a, b]) list(pc, { nextSteps: ["Oil it."] });
+      take(a, fileOf(b), "file");
+      for (const nextSteps of [[], ["Oil it."]]) list(a, { nextSteps });
+      for (const status of ["completed", "pending"] as const) mark(b, status);
+      const file = fileOf(b);
+      take(a, file, side);
+      const held = item(a).status;
+      const again = take(a, file, side);
+      take(b, fileOf(a), side);
+      return [held, again, item(a).status, item(b).status];
+    });
+    expect(seen).toEqual(both(["pending", 0, "pending", "pending"]));
+  });
+});
+
 describe.each([2, 3])("answers on %i computers", (count) => {
   it.each(["local", "file"] as const)("end in the same rows everywhere, times included: %s first", (side) => {
     for (const other of ["completed", "pending"] as const) {

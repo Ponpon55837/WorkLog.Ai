@@ -16,6 +16,7 @@ import {
   VERSIONED_TABLES,
   type VersionedTable,
   type ImportDifferenceOrigin,
+  type ImportDifferenceTie,
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
   type ImportSide,
@@ -80,6 +81,7 @@ import {
   type ImportDifference,
   type RowSide,
 } from "./project-data-differences.js";
+import { differenceName } from "./project-data-difference-fields.js";
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -102,6 +104,7 @@ import {
   staysReadable,
   uncomparedColumns,
   verdictOf,
+  holdsChoices,
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
@@ -132,6 +135,7 @@ import {
   linkPairKey,
   linkRowOf,
   readVersionedPairLink,
+  holdsLink,
   sameLink,
   settleLinks,
   writeLink,
@@ -575,6 +579,7 @@ interface TransferPlan {
   autoRemaps: ProjectDataAutoRemap[];
   /** The rows a person decides, with what each takes. */
   differences: readonly ImportDifference[];
+  ties: readonly ImportDifferenceTie[];
   conflicts: ProjectDataImportConflict[];
   conflictDetailsTruncated: boolean;
   conflictGroups: ProjectDataImportConflictGroup[];
@@ -1656,6 +1661,20 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
+/**
+ * For a row that stays, unasked, beside an alike copy: vv' = vv(here) ∨ vv(file) if D(file) ⊆ D(here), else vv(here),
+ * where D is what a copy says beyond the compared content: that somebody decided a link or closed an item that the
+ * other copy's list closed, and its choices.
+ * Only the file has something: not joined, or the row here would pass for a copy made knowing it.
+ * Only the row here has something: joined, as nothing of the file is lost.
+ * Each has something the other lacks: not joined, as D(file) ⊄ D(here).
+ */
+function holdsAll(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
+  if (table === "session_links") return holdsLink(linkRowOf(here), linkRowOf(row));
+  if (table === "outstanding_items" && closedOnlyByList(closedCopy(here), closedCopy(row))) return false;
+  return !isVersionedTable(table) || holdsChoices(table, here, row);
+}
+
 /** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
 function countsChoice(
   table: ProjectDataTable,
@@ -2096,6 +2115,8 @@ class ImportPlanner {
       lists: validated.rewritten.lists,
       sides,
       takesNewer: (table, row) => this.strategy === "newer-wins" && !this.file.isMasked(table, row),
+      verdictOf: (here, row) =>
+        verdictOf(row, here, { masked: this.file.isMasked("session_decisions", row), strategy: this.strategy }),
     });
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
       partsOf: filePartsOf(input.bundle.tables),
@@ -2187,9 +2208,19 @@ class ImportPlanner {
     if (!this.isSettled(table, planned) || !here || !hasVersion(here) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items")
       this.settleChosenItem(disposition === "update" ? row : here, disposition);
-    const version = this.mergedVersion(table, { here, row, taken });
+    const version = this.mergedVersion(table, { here, row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
+  }
+
+  /** Settles what the Sessions list, now that they are planned; one left open counts nothing of the file's. */
+  private settleLists(): void {
+    this.sameWords.settle(this.rows.sessions);
+    for (const { row, disposition } of this.rows.sessions) {
+      if (!this.sameWords.isOpen("sessions", String(row.id))) continue;
+      this.joinedVersions.sessions.delete(String(row.id));
+      if (disposition === "update") row.vv = this.stored("sessions", row)!.vv!;
+    }
   }
 
   private isSettled(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): boolean {
@@ -2199,9 +2230,16 @@ class ImportPlanner {
 
   private mergedVersion(
     table: ProjectDataTable,
-    { here, row, taken }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken">,
+    {
+      here,
+      row,
+      taken,
+      disposition,
+    }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition">,
   ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
+    const leftOut = disposition === "skip" && !answered && !holdsAll(table, here, row);
+    if (leftOut || this.sameWords.isOpen(table, String(row.id))) return here.vv;
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };
     return taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
@@ -2355,15 +2393,16 @@ class ImportPlanner {
     for (const row of table === "knowledge" ? orderKnowledgeRows(fileRows) : fileRows) {
       this.planRow(this.entryOf(table, row));
     }
-    if (table === "sessions") this.sameWords.settle(this.rows.sessions);
+    if (table === "sessions") this.settleLists();
     for (const { id, vv } of this.sameWords.chosenHere(table)) {
       this.joinedVersions[table].set(String(id), this.countedHere(vv));
     }
   }
 
   /**
-   * The Sessions the import would write without one of the drawings, decisions or items the file has for them, with why
-   * it is refused. Their counts would say that this computer has seen what was refused.
+   * The Sessions the import would write, or ask about by their decisions, without one of the drawings, decisions or
+   * items the file has for them, with why it is refused. Their counts would say that this computer has seen what was
+   * refused.
    */
   private cutSessions(): Array<[string, string]> {
     const { file, rows } = this;
@@ -2390,7 +2429,8 @@ class ImportPlanner {
         disposition === "add" || disposition === "update" ? [String(row.id)] : [],
       ),
     );
-    return [...cut].filter(([id]) => written.has(id));
+    // Who made the decisions of an open one is settled for all of them, or for none.
+    return [...cut].filter(([id]) => written.has(id) || this.sameWords.asksByDecisions(id));
   }
 
   /** What the file has of a Session and the import refuses; what was deleted here is no part of the plan. */
@@ -2531,6 +2571,11 @@ class ImportPlanner {
       plan(table, row, "undecided");
       return;
     }
+    const refusal = this.sameWords.refusalOf(table, id);
+    if (refusal) {
+      plan(table, row, "conflict", refusal.reason, refusal.category);
+      return;
+    }
     // A copy closed by leaving a list that lost has no say: both sides are read with the other copy's status. Except
     // where a person was shown both copies as they are.
     const overruled = table === "outstanding_items" && !sides.has(key) ? this.itemSets.overruled.get(id) : undefined;
@@ -2544,7 +2589,9 @@ class ImportPlanner {
       addPlan: (rowTable, plannedRow, disposition, reason, category) => {
         // Alike after the above, yet one side of what was compared is not what is stored or what was sent.
         const unwritten = changed ? "update" : overruled === false ? "keep" : "skip";
-        plan(rowTable, plannedRow, disposition === "skip" ? unwritten : disposition, reason, category);
+        const settled = disposition === "skip" ? unwritten : disposition;
+        const waits = settled === "update" && this.sameWords.isOpen(table, id);
+        plan(rowTable, plannedRow, waits ? "undecided" : settled, reason, category);
       },
       onConventionWithdrawn: (itemId, projectId) => {
         this.conventionsWithdrawn.push(itemId);
@@ -2562,14 +2609,17 @@ class ImportPlanner {
       asks: table === "sessions" && this.sameWords.asks(id),
       taken: this.diagramSets.taken.has(id) ? "file" : this.sameWords.chosenOf(table, id),
       mergeRequest: this.mergeRequest,
-      ask: (origin) => this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin),
+      ask: (origin) => {
+        return this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin);
+      },
     });
   }
 
   private ask({ table, row, projectId }: FileEntry, local: ProjectDataRow, origin: ImportDifferenceOrigin): RowSide {
     if (!isVersionedTable(table)) throw new Error(`${table} has no differences.`);
     const id = String(row.id);
-    const side = this.sides.get(differenceKey(table, id)) ?? "undecided";
+    const given = this.sides.get(differenceKey(table, id)) ?? "undecided";
+    const side = this.sameWords.isOpen(table, id) ? "undecided" : given;
     const newer = newerSide(table, local, row);
     this.differences.set(differenceKey(table, String(local.id)), {
       projectId,
@@ -2708,6 +2758,12 @@ class ImportPlanner {
       remappedPaths: this.file.remappedPaths,
       autoRemaps: this.autoRemaps,
       differences: this.listedDifferences(),
+      ties: this.sameWords.ties((table, id) => {
+        const difference = this.differences.get(differenceKey(table, id));
+        if (!difference) return [];
+        const { projectId, newer, local } = difference;
+        return [{ projectId, table, id, newer, name: differenceName(table, hydrateRow(local)) }];
+      }),
       ...conflictReport(this.reported),
       pageVersionRenumbers: renumbering.localRenumbers,
       requestEffects,
@@ -3275,7 +3331,8 @@ export class ProjectDataTransferService {
       writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences);
     }
     const differences = describeDifferences(plan.differences, validated.contentDigest(), plan.strategy);
-    return { ...previewFromPlan(plan), ...(differences ? { differences } : {}) };
+    const ties = plan.ties.length > 0 ? { ties: [...plan.ties] } : {};
+    return { ...previewFromPlan(plan), ...(differences ? { differences: { ...differences, ...ties } } : {}) };
   }
 
   /** One page of the rows a preview put in the directory; undefined when it was made on other data than is here now. */

@@ -2843,6 +2843,8 @@
     "willTake": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer.",
     "willTakeSome": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {undecided} not chosen also keep this computer's copy and are listed again next time.",
     "onlyInBackup": "For the ones taken from the file, this computer's work description and list of changed files stay only in the backup made before the import. The history does not list them.",
+    "willTakeWaiting": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {waiting} waiting for another choice also keep this computer's copy and are listed again next time.",
+    "willTakeSomeWaiting": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {undecided} not chosen and the {waiting} waiting for another choice also keep this computer's copy and are listed again next time.",
     "took": "Of the records that differed, {file} came from the file and {local} kept this computer's copy.",
     "tookSome": "Of the records that differed, {file} came from the file and {local} kept this computer's copy. The {undecided} not chosen also kept this computer's copy and are listed again next time.",
     "list": "Records that differ on each side",
@@ -2864,7 +2866,9 @@
     "timeUnknown": "time unknown",
     "why": {
       "picked": "Chosen by you",
-      "undecided": "Not chosen, keeps this computer's"
+      "undecided": "Not chosen, keeps this computer's",
+      "session": "Choose for the work record “{name}” first, or this choice is not saved",
+      "decisions": "Saved only when every decision of its work record is answered"
     },
     "differsIn": "Differs in: {fields}",
     "showDifference": "See differences",

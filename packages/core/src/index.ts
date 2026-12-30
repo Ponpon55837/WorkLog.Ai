@@ -6197,6 +6197,17 @@ export interface ImportDifferences {
   /** What every row takes before the user chooses. */
   preselected: ImportTake;
   groups: ImportDifferenceGroup[];
+  /** The rows whose answer is taken only with that of others. */
+  ties?: ImportDifferenceTie[];
+}
+
+/** What tells the side a row takes, wherever it is listed. */
+export type ImportDifferenceRecord = Pick<ImportDifferenceRow, "projectId" | "table" | "id" | "newer">;
+
+/** The `waiting` rows stay undecided until each row of `on` takes a side; `name` is as the rows are named. */
+export interface ImportDifferenceTie {
+  waiting: ImportDifferenceRecord[];
+  on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name">>;
 }
 
 export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"> {

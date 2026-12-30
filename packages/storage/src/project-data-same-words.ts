@@ -1,10 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   standingOf,
+  type ImportDifferenceTie,
   type ImportSide,
   type ProjectDataCarriedTable,
+  type ProjectDataImportConflictCategory,
   type ProjectDataRow,
   type SessionDecisionRecord,
+  type VersionedTable,
 } from "@work-intelligence/core";
 import {
   closedCopy,
@@ -17,6 +20,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
 import { rowsBy } from "./project-data-file-versions.js";
+import type { RowVerdict } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
 import { listedOrigins } from "./session-content.js";
@@ -32,7 +36,12 @@ export interface PlannedSession {
   /** Whether a person is asked about it, and the copy they took. */
   asked?: boolean;
   taken?: ImportSide;
+  category?: ProjectDataImportConflictCategory;
+  reason?: string;
 }
+
+/** Why an import leaves a newer copy out. */
+type Refusal = Required<Pick<PlannedSession, "category" | "reason">>;
 
 /** Words both sides list in one Session, each under an ID the other does not list. */
 interface Pair {
@@ -44,6 +53,17 @@ interface Pair {
   /** Whether the file holds nothing of it that this computer lacks. */
   known: boolean;
 }
+
+/** A Session nobody has settled the makers of. */
+interface OpenMakers {
+  /** Whether the Session is left as it is here, so that only a side of it settles them. */
+  sessionStays: boolean;
+  /** Its decisions whose copies name another maker, but for those that settle theirs. */
+  decisions: readonly string[];
+}
+
+const refusedAs = ({ category, reason }: Partial<Refusal>): Refusal | undefined =>
+  category && reason ? { category, reason } : undefined;
 
 const orNull = (value: unknown) => value ?? null;
 
@@ -97,8 +117,9 @@ function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
 
 /**
  * The decisions and outstanding items the Sessions of a file list, here and there. Rows of one ID are merged by their
- * own counts. Which words are listed, in what order and who decided them is the Session's, and so is the choice between
- * two rows of the same words that say another state: no order is told between them, so a person is asked.
+ * own counts. Which words are listed, in what order and who made each decision, one that left the list included, is the
+ * Session's, and so is the choice between two rows of the same words that say another state: no order is told between
+ * them, so a person is asked.
  */
 export class SameWords {
   private readonly here: Readonly<Record<ListedTable, ReadonlyMap<string, ProjectDataRow[]>>>;
@@ -110,6 +131,10 @@ export class SameWords {
   /** The rows that stay for an answer: each counts it as a change made here. */
   private readonly chosen = new Map<string, ImportSide>();
   private readonly makers = new Map<string, SessionDecisionRecord["origin"]>();
+  private readonly openMakers = new Map<string, OpenMakers>();
+  /** Every decision of an open group, also one whose own order would settle it. */
+  private readonly openDecisions = new Set<string>();
+  private readonly refusals = new Map<string, Refusal>();
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -125,6 +150,8 @@ export class SameWords {
       sides: ReadonlyMap<string, RowSide>;
       /** Whether this import writes a copy that was made knowing the one here. */
       takesNewer: (table: ListedTable | "sessions", row: ProjectDataRow) => boolean;
+      /** What the counts of the two copies of a decision tell this import to do. */
+      verdictOf: (here: ProjectDataRow, file: ProjectDataRow) => RowVerdict;
     },
   ) {
     this.fileSessions = new Map(file.sessions.map((row) => [idOf(row), row]));
@@ -166,11 +193,7 @@ export class SameWords {
       if (!this.rules.stored.has(id)) continue;
       const winner: ImportSide = session.disposition === "update" ? "file" : "local";
       for (const pair of this.pairsOf(id)) this.settlePair(pair, session, winner);
-      const listed = (winner === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
-      for (const row of listed.filter(isListed)) {
-        const stays = this.swaps.get(idOf(row)) ?? idOf(row);
-        this.makers.set(stays, row.origin as SessionDecisionRecord["origin"]);
-      }
+      this.settleMakers(session, winner);
     }
   }
 
@@ -204,6 +227,36 @@ export class SameWords {
     return origin === row.origin && status === row.review_status ? row : { ...row, origin, review_status: status };
   }
 
+  /**
+   * A Session and those of its decisions whose copies name another maker are taken and counted together: none of them
+   * is, while a maker is open. A side of the Session settles it, by an answer or by its order; where the Session is no
+   * question and has no order, the decisions do, each by an answer or by an order of its own.
+   */
+  public isOpen(table: string, id: string): boolean {
+    if (table === "sessions") return this.openMakers.has(id);
+    return table === "session_decisions" && this.openDecisions.has(id);
+  }
+
+  /** Whether only its decisions can settle who made them, so that none can where one of them is refused. */
+  public asksByDecisions(sessionId: string): boolean {
+    return this.openMakers.get(sessionId)?.sessionStays === false;
+  }
+
+  /** Why a decision is left out with its group, and so is no question. */
+  public refusalOf(table: string, id: string): Refusal | undefined {
+    return table === "session_decisions" ? this.refusals.get(id) : undefined;
+  }
+
+  /** What each open group waits for, of the rows `listed` finds among the questions. */
+  public ties(listed: (table: VersionedTable, id: string) => ImportDifferenceTie["on"]): ImportDifferenceTie[] {
+    return [...this.openMakers].flatMap(([sessionId, { sessionStays, decisions }]) => {
+      const waiting = decisions.flatMap((id) => listed("session_decisions", id));
+      const on = sessionStays ? listed("sessions", sessionId) : waiting;
+      const byItself = !sessionStays && waiting.length === 1;
+      return waiting.length === 0 || byItself ? [] : [{ waiting: waiting.map(({ name: _, ...record }) => record), on }];
+    });
+  }
+
   /** The decisions here that another maker is written on. */
   public remade(): ProjectDataRow[] {
     return [...this.here.session_decisions.values()].flat().flatMap((row) => {
@@ -215,6 +268,51 @@ export class SameWords {
   /** What a preview depends on beside the rows it lists: the rows here that the file knows under another ID. */
   public digest(): unknown[] {
     return [...this.pairs.values()].flat().map(({ local, file }) => [local.id, local.vv, file.id]);
+  }
+
+  private settleMakers(session: PlannedSession, winner: ImportSide): void {
+    const { row, disposition, asked } = session;
+    const id = idOf(row);
+    const decisions = (side: ImportSide) => (side === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
+    const settle = (decision: string, { origin }: ProjectDataRow) => {
+      if (!this.makers.has(decision)) this.makers.set(decision, origin as SessionDecisionRecord["origin"]);
+    };
+    for (const listed of decisions(winner).filter(isListed))
+      settle(this.swaps.get(idOf(listed)) ?? idOf(listed), listed);
+    // Two Sessions that list the same can still have an order. Without one, and unasked, no side is taken: what left
+    // the list is then asked about by itself.
+    const byOrder = !asked && ["update", "skip"].includes(disposition);
+    const [side, other] = byOrder ? this.winnersOf(id) : [winner];
+    if (side && !other) for (const left of decisions(side)) settle(idOf(left), left);
+    const theirs = new Map(decisions("file").map((decision) => [idOf(decision), decision]));
+    const apart = decisions("local").filter((mine) => (theirs.get(idOf(mine)) ?? mine).origin !== mine.origin);
+    const sessionStays = !["update", "skip", "keep"].includes(disposition);
+    // Alike, with no order told: the Session is no question, and each decision settles its own maker.
+    const alone = other ? apart.filter((mine) => !this.isSettledAlone(mine, theirs.get(idOf(mine))!)) : [];
+    if (!sessionStays && alone.length === 0) return;
+    this.openMakers.set(id, { sessionStays, decisions: (sessionStays ? apart : alone).map(idOf) });
+    const refusal = sessionStays ? refusedAs(session) : this.refusalAmong(alone, theirs);
+    for (const mine of apart) {
+      this.openDecisions.add(idOf(mine));
+      if (refusal) this.refusals.set(idOf(mine), refusal);
+    }
+  }
+
+  /** Why the group is left out where the newer copy of one of its decisions is. */
+  private refusalAmong(
+    decisions: readonly ProjectDataRow[],
+    theirs: ReadonlyMap<string, ProjectDataRow>,
+  ): Refusal | undefined {
+    const verdicts = decisions.map((mine) => this.rules.verdictOf(mine, theirs.get(idOf(mine))!));
+    return verdicts.flatMap((verdict) => ("take" in verdict && !verdict.take && refusedAs(verdict)) || [])[0];
+  }
+
+  /** Whether an answer or the order of a decision's own two copies tells which of them stays. */
+  private isSettledAlone(here: ProjectDataRow, file: ProjectDataRow): boolean {
+    const side = this.rules.sides.get(differenceKey("session_decisions", idOf(here)));
+    if (side) return side !== "undecided";
+    const standing = standingOf(String(file.vv), String(here.vv));
+    return standing === "older" || (standing === "newer" && this.rules.takesNewer("session_decisions", file));
   }
 
   private settlePair(pair: Pair, { disposition, asked, taken }: PlannedSession, winner: ImportSide): void {

@@ -4,7 +4,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import type { ProjectDataExport } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
-import { tt } from "./helpers/i18n.js";
+import { textIn, tt } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
 /** Two computers with the API of the first: what the page shows and imports is what the core planned and wrote. */
@@ -57,6 +57,7 @@ test.beforeEach(async () => {
     if (saved.outcome !== "finalized") throw new Error("Expected a Session");
     return saved.session.id;
   });
+  decide(here, "agent_autonomous");
   there = open(join(dirname(server.database), "there.sqlite"));
   there.importProjectData({ bundle: everything(here), strategy: "newer-wins" });
   for (const id of sessionIds) change(here, id, "Local");
@@ -75,6 +76,27 @@ async function chooseTheirFile(page: Page) {
   await page.getByTestId("project-import-dropzone").locator("input[type=file]").setInputFiles(path);
   await expect(page.getByTestId("project-import-preview")).toBeVisible();
   return page.getByTestId("import-differences");
+}
+
+/** Says who made the one decision of the first record. */
+function decide(store: WorkIntelligenceStore, origin: "agent_autonomous" | "user_requested"): void {
+  store.updateProject(projectId, { status: "tracked" });
+  const decisions = [{ text: "Round each yield to whole crates.", origin }];
+  const input = { sessionId: sessionIds[0]!, idempotencyKey: `decide-${origin}`, mode: "patch" as const };
+  const saved = store.updateSessionWorkSummary({ ...input, workSummary: { decisions } });
+  if (saved.outcome !== "work_summary_updated") throw new Error(`Expected a decision, got ${saved.outcome}`);
+}
+
+const decision = (store: WorkIntelligenceStore) => everything(store).tables.session_decisions[0]!;
+
+function review(store: WorkIntelligenceStore, reviewStatus: "confirmed" | "rejected"): void {
+  const project = store.listProjects().find(({ id }) => id === projectId)!;
+  const reviewed = store.reviewSessionDecision({
+    decisionId: String(decision(store).id),
+    projectRoot: project.rootPath,
+    reviewStatus,
+  });
+  if (reviewed.outcome !== "session_decision_reviewed") throw new Error(`Expected a review, got ${reviewed.outcome}`);
 }
 
 const side = (page: Page, name: string, value: "local" | "file") =>
@@ -133,6 +155,62 @@ test("reads the differences again when the data here changed after the preview, 
   expect(summaries(here)).toEqual(["Local again", "Local", "Local"]);
   await expect(side(page, TITLES[0], "local")).toBeChecked();
 });
+
+for (const [width, locale] of [
+  [1440, "zh-TW"],
+  [390, "zh-TW"],
+  [390, "en-US"],
+] as const) {
+  test.describe(`a decision that waits for its record, at ${width} in ${locale}`, () => {
+    test.use({ viewport: { width, height: 900 }, locale, deviceScaleFactor: 2 });
+
+    test("is counted as not chosen, and says so, until the record has a side", async ({ page }) => {
+      review(here, "confirmed");
+      review(there, "rejected");
+      decide(there, "user_requested");
+      await page.goto(`${server.url}/projects/backup`);
+      await chooseTheirFile(page);
+      await page
+        .getByLabel(textIn(locale, "projects.importStrategy"))
+        .selectOption({ label: textIn(locale, "projects.importStrategyMerge") });
+      const row = page.getByTestId("import-difference").filter({ hasText: "Round each yield" });
+      await expect(row).toContainText(textIn(locale, "importDifferences.why.session", { name: TITLES[0] }));
+      const choose = (name: string) =>
+        page
+          .getByRole("radiogroup", { name: textIn(locale, "importDifferences.chooseFor", { name }) })
+          .getByRole("radio", { name: textIn(locale, "importDifferences.file"), exact: true })
+          .click();
+      await choose("Round each yield to whole crates.");
+      const summary = page.getByTestId("import-differences-summary");
+      const some = (counts: Record<string, number>) => textIn(locale, "importDifferences.willTakeSome", counts);
+      await expect(summary).toHaveText(
+        textIn(locale, "importDifferences.willTakeSomeWaiting", { file: 0, local: 0, undecided: 3, waiting: 1 }),
+      );
+      await expect(row).toContainText(textIn(locale, "importDifferences.why.session", { name: TITLES[0] }));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(
+        0,
+      );
+      if (process.env.WI_SHOTS) {
+        // As tall as the list, which a screenshot would else scroll and cut.
+        await page.setViewportSize({ width, height: 2400 });
+        const path = `${process.env.WI_SHOTS}/waits-${width}-${locale}.png`;
+        await page.getByTestId("import-differences").screenshot({ path });
+      }
+      await choose(TITLES[0]);
+      await expect(summary).toHaveText(some({ file: 2, local: 0, undecided: 2 }));
+      await expect(row).toContainText(textIn(locale, "importDifferences.why.picked"));
+      await page.getByRole("button", { name: textIn(locale, "projects.confirmAndImport") }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: textIn(locale, "projects.import"), exact: true })
+        .click();
+      await expect(page.getByTestId("import-differences-result")).toHaveText(
+        textIn(locale, "importDifferences.tookSome", { file: 2, local: 0, undecided: 2 }),
+      );
+      expect(decision(here)).toMatchObject({ origin: "user_requested", review_status: "rejected" });
+    });
+  });
+}
 
 for (const [width, locale] of [
   [1440, "zh-TW"],
