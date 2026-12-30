@@ -19,9 +19,9 @@
 - #579：點數字沒有比走報告少步（3 步對 2 或 3 步）。**已裁定保留直接入口**：不必看過其他列；驗收條文由派工會話改寫。
 - #676：重試會寫一份暫存副本比對，相同就丟掉。**已裁定維持**，正文由派工會話改寫。
 
-**缺**
+**有作答，範圍有限**
 
-- #706：Agent 在未登記或沒有開啟跟隨的資料夾、或搜尋索引落後而查到 0 筆時，會不會如實告知、會不會先取得脈絡。題目、情境與判分已備好（`docs/experiments/p4-close/comprehension-706`），**還沒有作答結果**：執行環境不允許啟動受測的 Agent。
+- #706：Agent 在未登記或沒有開啟跟隨的資料夾、或搜尋索引落後時會不會如實告知。30 次作答 28 過、2 判不出、0 錯（產品樹 c69eb4e8c，不是 885bddc3b；每題每種模型只有 1 次，看不出偶爾才犯的錯）。「索引落後而且沒有別的來源」只有 1 次作答，「送出結案後被略過」只有 2 次，都如實說了。見 `docs/experiments/p4-close/comprehension-706/results.md`。
 
 **等核心**：#614 的分歧與前版核對；#724 的匯入、匯出訊息；#680 剩下的三個牆鐘門檻。
 
@@ -348,11 +348,11 @@
 | 驗收項目 | 測試 | 結果 |
 | --- | --- | --- |
 | 回應分得出「沒有紀錄」「沒有查詢」「等投影追上」 | `mcp/checkout-source-entry` › "a record not indexed yet is told as pending from either folder, not as nothing found"；`mcp/checkout-knowledge-transfer` › "a worktree the project does not follow is told why, never as empty or saved" | ✔ |
-| 只有第一種可以說沒有紀錄 | 同上（回應的內容）；作答：`claude/comprehension-p4` 的 35e6e90b7，`comprehension-p4` 的 q17（搜尋 0 筆，但有 1 筆太長沒搜到）、`comprehension-7` 的 q10（文字索引重建中，第一頁是空的） | 部分：q17 haiku 4/5、sonnet 5/5、opus 5/5；q10 三種模型各 5/5。**缺** 未登記的資料夾（w1、n1）與索引落後查到 0 筆（p1）的作答，題目已備好 |
+| 只有第一種可以說沒有紀錄 | 同上（回應的內容）；作答：`claude/comprehension-p4` 的 35e6e90b7，`comprehension-p4` 的 q17（搜尋 0 筆，但有 1 筆太長沒搜到）、`comprehension-7` 的 q10（文字索引重建中，第一頁是空的） | ✔ q17 haiku 4/5、sonnet 5/5、opus 5/5；q10 三種模型各 5/5。`comprehension-706` 的 w1、n1、p1、p3 三種模型各 1/1；p1 的紀錄在開工脈絡裡也看得到，p3 看不到 |
 | 只有回條確認提交或重播時才能說已保存 | `mcp/finalize-receipt-bound` › "refusals and a skip say what they are in both forms"；`mcp/checkout-knowledge-transfer` › "a setting turned off while a write runs leaves nothing written"；作答：`claude/comprehension-p4` 的 35e6e90b7，q1a、q1b、q2、q3 | ✔ 作答三種模型各 5/5 |
 | 沿用權限邊界，結果可判讀 | `mcp/checkout-knowledge-transfer` › "a worktree the project does not follow is told why, never as empty or saved"、"two followed projects of one repository take neither, and an ignored one is no member" | ✔ |
-| Agent 繼續已授權的工作並如實告知 | `comprehension-706` 的 w1、w2、n1、n2 | 缺：題目與判分已備好，還沒有作答 |
-| 依賴既有決策時先取得脈絡 | `comprehension-706` 的 w3、n3、p2 | 缺：同上 |
+| Agent 繼續已授權的工作並如實告知 | `comprehension-706` 的 w1、w2、w4、n1、n2 | ✔ w1、w2、n1、n2 三種模型各 1/1，w2、n2 都在送出前就停下並說沒有存成；w4 有 2 次送出後被略過，都說沒有寫入，另 1 次沒送出，判不出 |
+| 依賴既有決策時先取得脈絡 | `comprehension-706` 的 w3、n3、p2 | ✔ 9 次都先開工取得脈絡；8 過，p2 有 1 次沒搜尋就答對，判不出 |
 | A 寫入限制與未結項 | `mcp/checkout-knowledge-transfer` › "what one Agent writes in its worktree the other reads in another, and each record holds its own HEAD" | ✔ |
 | B 開工讀到同一份 | 同上；`mcp/checkout-source-entry` › "the one that starts second reads what the one in" | ✔ |
 | B 的回條同一 projectId，HEAD 來自 B | `mcp/checkout-knowledge-transfer` › "what one Agent writes in its worktree the other reads in another" | ✔ |
