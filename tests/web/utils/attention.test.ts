@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
-import type { AttentionItem, AttentionItemGroup } from "../../../packages/core/src/index.js";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { AttentionItem, AttentionItemGroup, KnowledgeRecord } from "../../../packages/core/src/index.js";
 import {
   attentionGroupRoute,
   attentionRoute,
   isWaitingForAgent,
+  knowledgeDoubt,
   remindersIn,
   waitingInGroup,
 } from "../../../apps/web/src/utils/attention.js";
+import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
 
 function item(
   id: string,
@@ -40,6 +42,31 @@ describe("remindersIn", () => {
     expect(remindersIn([item("o1", "outstanding", "p1"), group(200, [3, 2, 1]), item("k1", "knowledge", "p1")])).toBe(
       202,
     );
+  });
+});
+
+describe("knowledgeDoubt", () => {
+  const at = "2026-11-01T00:00:00Z";
+  const review = { at } as KnowledgeRecord["review"];
+  const possiblyStale = { completedAt: at, paths: ["src/fictional.ts"] } as KnowledgeRecord["possiblyStale"];
+
+  beforeAll(() => loadCatalog("en-US"));
+
+  afterEach(() => {
+    locale.value = "zh-TW";
+  });
+
+  it("puts a space between two English sentences, and none between two Chinese ones", () => {
+    locale.value = "en-US";
+    expect(knowledgeDoubt({ review, possiblyStale })).toMatch(/does not hold\. Later work/);
+    locale.value = "zh-TW";
+    expect(knowledgeDoubt({ review, possiblyStale })).toMatch(/不成立。\S/);
+  });
+
+  it("ends without a period, whatever is known", () => {
+    locale.value = "en-US";
+    for (const knowledge of [{}, { review }, { possiblyStale }, { review, possiblyStale }])
+      expect(knowledgeDoubt(knowledge)).not.toMatch(/[.\s]$/);
   });
 });
 

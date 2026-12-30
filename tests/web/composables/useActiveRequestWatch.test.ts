@@ -181,6 +181,29 @@ describe("useActiveRequestWatch", () => {
     expect(onSettled).not.toHaveBeenCalled();
   });
 
+  it.each(["scope", "requests"])(
+    "reports nothing when the scope and the list change together, %s first",
+    async (first) => {
+      const { requests, scope, check, onSettled } = mountWatcher(500);
+      requests.value = [{ id: "request-1", status: "pending" }];
+      await nextTick();
+      const changes = [
+        () => (scope.value = "report:quarter"),
+        () => (requests.value = [{ id: "request-2", status: "pending" }]),
+      ];
+      for (const change of first === "scope" ? changes : changes.reverse()) change();
+      await nextTick();
+      expect(onSettled).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(check).toHaveBeenCalledOnce();
+      requests.value = [];
+      await nextTick();
+      expect(onSettled).toHaveBeenCalledOnce();
+      expect(onSettled).toHaveBeenCalledWith({ id: "request-2", status: "pending" }, undefined);
+    },
+  );
+
   it("clears its timer and visibility listener when unmounted", async () => {
     const { app, requests } = mountWatcher();
     requests.value = [{ id: "request-1", status: "pending" }];

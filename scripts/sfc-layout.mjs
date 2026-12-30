@@ -18,6 +18,8 @@ export const SECTIONS = [
   "expose",
 ];
 
+const WEB_SOURCES = "apps/web/src";
+
 const MACROS = new Set(["defineProps", "defineEmits", "defineModel", "defineSlots", "defineOptions", "withDefaults"]);
 const STATE = new Set(["ref", "reactive", "shallowRef", "shallowReactive", "useTemplateRef", "customRef"]);
 const WATCHERS = new Set(["watch", "watchEffect", "watchPostEffect", "watchSyncEffect"]);
@@ -127,17 +129,45 @@ export function fixLayout(source) {
   return source.slice(0, setup.start) + code + source.slice(setup.start + setup.code.length);
 }
 
-function vueFiles(directory) {
+/**
+ * `var(--name)` without a fallback, of a name that none of the files declares in a style, a style binding or
+ * `setProperty`: the browser then drops the whole declaration without a word. A name built in a template is not checked.
+ */
+export function undefinedVariables(files) {
+  const declared = new Set(
+    files.flatMap(({ source }) =>
+      [...source.matchAll(/(--[\w-]+)["'`]?\s*[:,]/g)]
+        .filter((match) => !/var\(\s*$/.test(source.slice(0, match.index)))
+        .map((match) => match[1]),
+    ),
+  );
+  return files.flatMap(({ path, source }) =>
+    [...source.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)]
+      .filter((match) => !declared.has(match[1]))
+      .map((match) => `${path}:${source.slice(0, match.index).split("\n").length} uses undefined ${match[1]}`),
+  );
+}
+
+function filesUnder(directory, extension) {
   return readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
-    return statSync(path).isDirectory() ? vueFiles(path) : path.endsWith(".vue") ? [path] : [];
+    return statSync(path).isDirectory() ? filesUnder(path, extension) : extension.test(path) ? [path] : [];
   });
+}
+
+/** Of the whole web app, because a variable may be declared in any other file than the one that uses it. */
+function reportUndefinedVariables() {
+  const paths = [...filesUnder("packages/ui-tokens", /\.css$/), ...filesUnder(WEB_SOURCES, /\.(?:vue|css|ts)$/)];
+  const undefinedUses = undefinedVariables(paths.map((path) => ({ path, source: readFileSync(path, "utf8") })));
+  if (undefinedUses.length === 0) return;
+  logError(`${undefinedUses.join("\n")}\n\n${undefinedUses.length} use(s) of a CSS variable that nothing defines.`);
+  process.exitCode = 1;
 }
 
 if (isMainModule(import.meta)) {
   const fix = process.argv.includes("--fix");
   const targets = process.argv.slice(2).filter((argument) => argument !== "--fix");
-  const files = targets.length > 0 ? targets : vueFiles("apps/web/src");
+  const files = targets.length > 0 ? targets : filesUnder(WEB_SOURCES, /\.vue$/);
   let failing = 0;
   for (const file of files) {
     const source = readFileSync(file, "utf8");
@@ -156,4 +186,5 @@ if (isMainModule(import.meta)) {
     logError(`\n${failing} file(s) break the <script setup> layout. Run: node scripts/sfc-layout.mjs --fix`);
     process.exitCode = 1;
   }
+  if (targets.length === 0) reportUndefinedVariables();
 }

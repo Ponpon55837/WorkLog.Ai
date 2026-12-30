@@ -273,7 +273,7 @@ onBeforeUnmount(() => setActive(false));
 }
 
 .project-export__row:hover {
-  background: var(--bg-subtle);
+  background: var(--bg-muted);
 }
 
 .project-export__name {

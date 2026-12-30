@@ -87,6 +87,7 @@ const { decisions, decisionsError, decisionsPartial } = storeToRefs(decisionStor
 const knowledgeStore = useKnowledgeStore();
 const {
   candidatesLoaded,
+  candidateProjectRoot,
   candidatesHasMore,
   candidatesLoadingMore,
   candidatesMoreError,
@@ -138,7 +139,8 @@ const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection 
 useActiveRequestWatch({
   requests: () => openCandidateRequests.value,
   check: () => refreshCandidates(props.projectRoot),
-  scope: () => props.projectRoot ?? "",
+  // The project the requests were read for changes with them; the page passes the new one down a tick later.
+  scope: () => candidateProjectRoot.value ?? "",
   onSettled: (request, status) => {
     const project = request.projectName;
     if (status === "failed") {

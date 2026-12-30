@@ -183,6 +183,13 @@ describe("t()", () => {
     for (const count of [1, 2]) expect(t(key, { count, [name]: "Today 11:52" })).toMatch(/(?:^|\(|: )Today 11:52/);
   });
 
+  it("keeps the sentences of the status page apart in English", () => {
+    locale.value = "en-US";
+    for (const first of [t("manage.noWorkStored"), t("manage.lastWorkStored", { time: "11:52" })])
+      for (const next of [t("manage.firstBackupTomorrow"), t("manage.lastBackupDone", { time: "11:52" })])
+        expect(first + next).toMatch(/\. [A-Z]/);
+  });
+
   it("counts work in English by the piece or the Session, never as “a work”", () => {
     const broken = Object.entries(catalogEntries("en-US")).filter(([, text]) =>
       /\ba work\b(?! (?:item|record|session|intelligence))/i.test(text),

@@ -13,7 +13,9 @@ export function useActiveRequestWatch<T extends WatchedRequest>(options: {
   intervalMs?: number;
 }): void {
   const intervalMs = options.intervalMs ?? 5_000;
+  const currentScope = () => options.scope?.() ?? "";
   let active = new Map<string, T>();
+  let activeScope = currentScope();
   let timer: number | undefined;
   let checking = false;
   let unmounted = false;
@@ -42,7 +44,17 @@ export function useActiveRequestWatch<T extends WatchedRequest>(options: {
     timer = window.setTimeout(() => void checkNow(), intervalMs);
   }
 
+  // Both watches call it: when the scope and the list change together, either of them may run first.
+  function enterScope(): void {
+    const scope = currentScope();
+    if (scope === activeScope) return;
+    activeScope = scope;
+    active = new Map();
+    stop();
+  }
+
   function track(requests: readonly T[]): void {
+    enterScope();
     const current = new Map(requests.map((request) => [request.id, request]));
     for (const [id, previous] of active) {
       const now = current.get(id);
@@ -64,13 +76,7 @@ export function useActiveRequestWatch<T extends WatchedRequest>(options: {
     }
   }
 
-  watch(
-    () => options.scope?.() ?? "",
-    () => {
-      active = new Map();
-      stop();
-    },
-  );
+  watch(currentScope, enterScope);
   watch(options.requests, track, { immediate: true, deep: true });
   document.addEventListener("visibilitychange", onVisibilityChange);
   onBeforeUnmount(() => {
