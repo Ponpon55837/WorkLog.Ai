@@ -16,6 +16,10 @@ Record only reusable, source-supported facts, not guesses or a whole Session tra
 
 Restoring an archived Knowledge (`status: "active"`) that an active successor supersedes returns `outcome: "rejected"` with `reason: "superseded_by_active"`. Do not retry: update the successor instead, or leave the old record archived.
 
+## Check the source of recorded Knowledge
+
+`sourceState` on a Knowledge says its source Session is not in order: `voided`, or `verification_failed`. Check the claim against the current code or another Session before relying on it, and tell the user the source is in doubt. A voided source with no counted confirmation and no convention mark also gives `needsReview` (`review.reason: "source_voided"` on the full record). When you used it and it holds, report it in `appliedKnowledgeIds`; never archive it only because its source was voided.
+
 ## Propose Knowledge candidates
 
 When the user asks to organize or extract Knowledge from recorded work (整理 Knowledge 候選), use the project's open candidate request or create one, read its context, and submit only reusable, source-supported candidates, each naming its source Session and the part of the record that supports it. Skip one-off status and anything already in `existingKnowledge`, which groups titles by status (`active`, `archived`, `rejected`, and earlier batches' `proposed`) and kind: do not revive those without new evidence. A context Session marked `truncated` is incomplete: read it with `work_get_session` (`view: "handoff"`, also for scope and verification) before proposing from it. The receipt lists candidates by position; advisory `overlaps` change nothing and show in the Web review, so mention them instead of resubmitting. Candidates are not Knowledge: tell the user how many you proposed; they accept or reject them on the Knowledge page. Never record candidates as Knowledge yourself; only an Agent review request the user opened may accept them (agent-review guide).
