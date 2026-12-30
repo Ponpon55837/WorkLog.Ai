@@ -127,27 +127,30 @@ describe("backfilled applied feedback and a newer contradiction", () => {
     });
   });
 
-  it("clears the contradiction when the applying Session finished after it", () => {
+  it("keeps the contradiction when the applying Session finished after it: a use saw none", () => {
     const { finalize, record, historyOf } = setup();
     const knowledge = record("k");
-    finalize("contradicting", { contradictedKnowledgeIds: [knowledge.id] });
+    const contradicting = finalize("contradicting", { contradictedKnowledgeIds: [knowledge.id] });
 
     finalize("later", { appliedKnowledgeIds: [knowledge.id] });
     const after = historyOf(knowledge.id);
-    expect(after.knowledge.review).toBeUndefined();
-    expect(after.history.items[0]).toMatchObject({ action: "updated", changedFields: ["lastConfirmedAt", "review"] });
+    expect(after.knowledge.review).toMatchObject({ sessionId: contradicting.session.id });
+    expect(after.history.items[0]).toMatchObject({ action: "updated", changedFields: ["lastConfirmedAt"] });
   });
 });
 
 describe("backfilled contradicted feedback and a newer confirmation", () => {
-  it("does not put confirmed Knowledge back in doubt when the contradicting Session finished before it", () => {
+  it("puts Knowledge in doubt when the contradicting Session finished before a use, which saw none", () => {
     const { finalize, record, historyOf } = setup();
     const knowledge = record("k");
     const confirming = finalize("confirming", { appliedKnowledgeIds: [knowledge.id] });
 
-    finalize("backfill", { contradictedKnowledgeIds: [knowledge.id], completedAt: "2029-12-31T00:00:00.000Z" });
+    const backfill = finalize("backfill", {
+      contradictedKnowledgeIds: [knowledge.id],
+      completedAt: "2029-12-31T00:00:00.000Z",
+    });
     const after = historyOf(knowledge.id);
-    expect(after.knowledge.review).toBeUndefined();
+    expect(after.knowledge.review).toMatchObject({ sessionId: backfill.session.id });
     expect(after.knowledge.lastConfirmedAt).toBe(confirming.session.completedAt);
     expect(after.feedback.items.filter((entry) => entry.kind === "contradicted")).toHaveLength(1);
     expect(after.knowledge.evidence).toMatchObject({ confirmed: 1, contradicted: 1 });

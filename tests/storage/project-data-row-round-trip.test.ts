@@ -70,7 +70,6 @@ const EMPTY = [
   "knowledge.review_json",
   "knowledge.convention_confirmed_at",
   "knowledge.convention_withdrawal_json",
-  "knowledge_feedback.seen_json",
   "knowledge_candidate_requests.failure_reason",
   "knowledge_candidates.overlaps_json",
   "outstanding_items.retired_at",

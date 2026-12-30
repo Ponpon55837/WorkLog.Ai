@@ -1200,7 +1200,7 @@ export interface KnowledgeReview {
   reason: "contradicted" | "source_voided";
   sessionId?: string;
   at: string;
-  /** With more than one contradiction that stands: the Sessions of the newest `KNOWLEDGE_REVIEW_SESSIONS_MAX`. */
+  /** With more than one contradiction that stands: their Sessions by id, the first `KNOWLEDGE_REVIEW_SESSIONS_MAX`. */
   sessionIds?: string[];
 }
 

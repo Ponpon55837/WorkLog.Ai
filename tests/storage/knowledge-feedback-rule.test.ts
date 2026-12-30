@@ -196,17 +196,18 @@ describe("a confirmation given on what was read", () => {
     expect(m.review(rule)).toBe("settled");
   });
 
-  it("names the newest contradictions that stand, up to the limit, and no other key when there is one", () => {
+  it("names the contradictions that stand, up to the limit, and no other key when there is one", () => {
     const m = here();
     const rule = m.rule();
     const said = [m.say(rule, "contradicted")];
     expect(Object.keys(m.current(rule).review!)).toEqual(["reason", "sessionId", "at"]);
-    for (let n = 0; n < KNOWLEDGE_REVIEW_SESSIONS_MAX; n += 1) said.unshift(m.say(rule, "contradicted"));
+    for (let n = 0; n < KNOWLEDGE_REVIEW_SESSIONS_MAX; n += 1) said.push(m.say(rule, "contradicted"));
     const { review } = m.current(rule);
-    expect(review?.sessionIds).toEqual(said.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX));
-    expect(review?.sessionId).toBe(said[0]);
+    const named = [...said].sort();
+    expect(review?.sessionIds).toEqual(named.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX));
+    expect(review?.sessionId).toBe(said.at(-1));
     m.press(rule, contradictionsShown(review));
-    expect(m.current(rule).review).toMatchObject({ sessionId: said.at(-1) });
+    expect(m.current(rule).review).toMatchObject({ sessionId: named.at(-1) });
     expect(m.current(rule).review).not.toHaveProperty("sessionIds");
     const kept = m.db.prepare("SELECT after_json AS after FROM knowledge_audit WHERE knowledge_id = ?").all(rule);
     expect(JSON.stringify(kept)).not.toContain("sessionIds");

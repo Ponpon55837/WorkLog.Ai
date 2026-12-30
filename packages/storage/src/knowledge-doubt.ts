@@ -4,10 +4,16 @@
  * only while that may be told, so an answer that lacks some never lists a guess (`pending` says why).
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeRecord, KnowledgeReview, PendingCompleteness } from "@work-intelligence/core";
+import type { KnowledgeRecord, PendingCompleteness } from "@work-intelligence/core";
 import type { ReminderFacts } from "./attention-facts.js";
 import { throughIndex } from "./database-schema.js";
-import { DOUBTED_AT_SQL, IN_DOUBT_SQL, REVIEW_SQL, STANDING_CONTRADICTIONS_SQL } from "./knowledge-feedback.js";
+import {
+  DOUBTED_AT_SQL,
+  IN_DOUBT_SQL,
+  parseReview,
+  REVIEW_SQL,
+  STANDING_CONTRADICTIONS_SQL,
+} from "./knowledge-feedback.js";
 import {
   hasKnowledgeWithAppliesTo,
   laterSessions,
@@ -26,7 +32,7 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseJson, parseStoredObject } from "./stored-json.js";
+import { parseJson } from "./stored-json.js";
 
 export type InDoubtKnowledge = Pick<
   KnowledgeRecord,
@@ -101,7 +107,7 @@ export const IN_DOUBT_COUNTS_SQL = `
     GROUP BY k.project_id`;
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
-  const review = parseStoredObject<KnowledgeReview>(row.review_json);
+  const review = parseReview(row.review_json);
   return {
     id: row.id,
     projectId: row.project_id,

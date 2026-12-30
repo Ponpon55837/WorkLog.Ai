@@ -73,7 +73,12 @@ function truth(known: Known) {
   const contradicted = counted(known).filter((report) => report.kind === "contradicted").length;
   return {
     inDoubt: standing.length > 0,
-    review: doubt && { reason: "contradicted", sessionId: doubt.session, at: doubt.at },
+    review: doubt && {
+      reason: "contradicted",
+      sessionId: doubt.session,
+      at: doubt.at,
+      ...(standing.length > 1 ? { sessionIds: standing.map(({ session }) => session).sort() } : {}),
+    },
     lastConfirmedAt: confirmed?.at,
     lastConfirmedSessionId: confirmed?.session,
     confirmed: confirmations.length,

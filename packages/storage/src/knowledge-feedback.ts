@@ -201,11 +201,9 @@ export function DOUBTED_AT_SQL(knowledge: string): string {
     ${ifUnsupported(knowledge, "source.voided_at")})`;
 }
 
-/** The Sessions of the newest contradictions that stand, NULL with one alone: a merge patch then leaves the key out. */
+/** The Sessions of the contradictions that stand, as their index orders them, NULL with one: a merge patch then leaves the key out. */
 function standingSessionsSql(knowledge: string): string {
-  return `(SELECT IIF(COUNT(*) > 1, json_group_array(shown.session_id), NULL)
-    FROM (SELECT standing.session_id ${STANDING_CONTRADICTIONS_SQL(knowledge)}
-      ORDER BY ${VALID_TIME_SQL("standing")} DESC, standing.session_id LIMIT ${KNOWLEDGE_REVIEW_SESSIONS_MAX}) AS shown)`;
+  return `(SELECT IIF(COUNT(*) > 1, json_group_array(standing.session_id), NULL) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
 }
 
 /** The latest contradiction that stands, the least Session id at one time: its time first, then who, and no sort. */
@@ -266,11 +264,18 @@ export function REVIEW_SQL(knowledge: string): string {
   return `COALESCE(${contradictionReviewSql(knowledge)}, ${ifUnsupported(knowledge, unsupported)}) AS review_json`;
 }
 
+/** `review_json` as an answer gives it: at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions, while a fingerprint has all. */
+export function parseReview(json: string | null | undefined): KnowledgeReview | undefined {
+  const review = parseStoredObject<KnowledgeReview>(json);
+  if (!review?.sessionIds) return review;
+  return { ...review, sessionIds: review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX) };
+}
+
 export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
   review?: KnowledgeReview;
   sourceState?: KnowledgeSourceState;
 } {
-  const review = parseStoredObject<KnowledgeReview>(row.review_json);
+  const review = parseReview(row.review_json);
   return { ...(review ? { review } : {}), ...(row.source_state ? { sourceState: row.source_state } : {}) };
 }
 
