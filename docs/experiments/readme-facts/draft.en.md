@@ -64,22 +64,22 @@ For each row, 1.7.36 and a development build of 1.8.0 were given the same synthe
 
 ## Performance
 
-Some things are faster in 1.8.0 and some are slower. Most differences are too small to notice on screen. The table shows medians of 7 runs in milliseconds, with 1.7.36 on the left and a development build of 1.8.0 on the right. “Small” is 5,010 Sessions and “medium” is 20,020.
+Some things are faster in 1.8.0 and some are slower. The table shows medians of 7 runs in milliseconds, with 1.7.36 on the left and a development build of 1.8.0 on the right. “Small” is 5,010 Sessions and “medium” is 20,020.
 
 | Operation | Small | Medium | Result |
 | --- | --- | --- | --- |
 | Normal start | 397 → 535 | 411 → 550 | Slower by about 0.14 s |
 | Open the overview, all data loaded | 912 → 937 | 3008 → 3108 | About the same. With more data both take about 3 s |
-| Open a Session | 63 → 70 | 77 → 99 | Slower, not noticeable |
-| Next page of History | 37 → 71 | 89 → 74 | Slower on small, faster on medium, not noticeable |
+| Open a Session | 63 → 70 | 77 → 99 | Slower |
+| Next page of History | 37 → 71 | 89 → 74 | Slower on small, faster on medium |
 | Ctrl+K search | 303 → 315 | 583 → 641 | About the same |
-| Search History for a common word | 92 → 97 | 364 → 437 | 20% slower on medium, not noticeable |
-| Page 40 of History (server time) | 45 → 6 | 107 → 8 | Faster, not noticeable |
+| Search History for a common word | 92 → 97 | 364 → 437 | 20% slower on medium |
+| Page 40 of History (server time) | 45 → 6 | 107 → 8 | Faster |
 | File hotspots (server time) | 34 → 16 | 162 → 40 | Faster |
-| Month timeline (server time) | 4 → 11 | 10 → 22 | Slower, not noticeable |
+| Month timeline (server time) | 4 → 11 | 10 → 22 | Slower |
 | Agent gets context for a task | 130 → 82 | 905 → 967 | Faster on small, about the same on medium |
-| Agent gets the history of a busy file | 13 → 13 | 43 → 22 | Faster on medium, not noticeable |
-| Agent reads a Session | 7 → 9 | 6 → 10 | Slower, not noticeable |
+| Agent gets the history of a busy file | 13 → 13 | 43 → 22 | Faster on medium |
+| Agent reads a Session | 7 → 9 | 6 → 10 | Slower |
 | Agent saves a Session | 65 → 54 | 858 → 862 | Faster on small, about the same on medium |
 
 The first start after upgrading takes longer: about 2.3 seconds on small and 7.3 on medium. The search index is then rebuilt in the background, which takes about 34 seconds on small and 3 minutes on medium. Search has no results during that time. The database file also grows, from 91 MB to 153 MB on small and from 385 MB to 611 MB on medium. A backup from before the upgrade is kept as well.

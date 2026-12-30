@@ -1,5 +1,7 @@
 # 初稿每一句事實的依據
 
+> 初稿已由正式的 README 取代，現行 README 的依據見 [readme-evidence.md](readme-evidence.md)。那份仍引用這裡的編號。
+
 對應 [draft.zh-TW.md](draft.zh-TW.md) 與 [draft.en.md](draft.en.md)；兩份內容相同，句子以中文列出，順序和初稿一樣。表格的一列算一句，格子之間用「／」分開。產品的事實以提交 `cc89b54963ca9b7dbfde7ec50200a6e54b77fdeb` 為準。「判斷」表示那一句是從事實整理的建議，不是查到的事實。
 
 ## 開頭
@@ -61,21 +63,21 @@
 
 | # | 句子 | 依據 | 日期 |
 | --- | --- | --- | --- |
-| 30 | 1.8.0 有些地方變快，有些變慢，多數操作在畫面上感覺不出差別。 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）；50 項裡只有 4 項相差達 100 ms | 2026-12-26 |
+| 30 | 1.8.0 有些地方變快，有些變慢。 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）；50 項裡只有 4 項相差達 100 ms | 2026-12-26 |
 | 31 | 下表是 7 次的中位數，單位是毫秒，左邊是 1.7.36，右邊是 1.8.0 發行前的開發版本。 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`） | 2026-12-26 |
 | 32 | 「小」是 5,010 筆 Session，「中」是 20,020 筆。 | `results-*.json` 的 `rows` | 2026-12-26 |
 | 33 | 平常啟動／397 → 535／411 → 550／變慢，約 0.14 秒 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「平常啟動」 | 2026-12-26 |
 | 34 | 開啟總覽，全部資料到齊／912 → 937／3008 → 3108／差不多。資料多時兩版都要約 3 秒 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「開啟總覽，全部資料到齊」 | 2026-12-26 |
-| 35 | 點開一筆工作／63 → 70／77 → 99／變慢，感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「點開一筆工作」 | 2026-12-26 |
-| 36 | 翻到歷程下一頁／37 → 71／89 → 74／小型變慢、中型變快，感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「翻到歷程下一頁」 | 2026-12-26 |
+| 35 | 點開一筆工作／63 → 70／77 → 99／變慢 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「點開一筆工作」 | 2026-12-26 |
+| 36 | 翻到歷程下一頁／37 → 71／89 → 74／小型變慢、中型變快 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「翻到歷程下一頁」 | 2026-12-26 |
 | 37 | Ctrl+K 搜尋／303 → 315／583 → 641／差不多 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Ctrl+K 搜尋」 | 2026-12-26 |
-| 38 | 歷程搜尋常見字／92 → 97／364 → 437／中型變慢 20%，感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「歷程搜尋常見字」 | 2026-12-26 |
-| 39 | 歷程第 40 頁（伺服器時間）／45 → 6／107 → 8／變快，但感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「歷程第 40 頁（伺服器時間）」 | 2026-12-26 |
+| 38 | 歷程搜尋常見字／92 → 97／364 → 437／中型變慢 20% | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「歷程搜尋常見字」 | 2026-12-26 |
+| 39 | 歷程第 40 頁（伺服器時間）／45 → 6／107 → 8／變快 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「歷程第 40 頁（伺服器時間）」 | 2026-12-26 |
 | 40 | 檔案熱點（伺服器時間）／34 → 16／162 → 40／變快 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「檔案熱點（伺服器時間）」 | 2026-12-26 |
-| 41 | 月時間軸（伺服器時間）／4 → 11／10 → 22／變慢，感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「月時間軸（伺服器時間）」 | 2026-12-26 |
+| 41 | 月時間軸（伺服器時間）／4 → 11／10 → 22／變慢 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「月時間軸（伺服器時間）」 | 2026-12-26 |
 | 42 | Agent 開工取得脈絡／130 → 82／905 → 967／小型變快、中型差不多 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Agent 開工取得脈絡」 | 2026-12-26 |
-| 43 | Agent 查常改檔案的歷史／13 → 13／43 → 22／中型變快，感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Agent 查常改檔案的歷史」 | 2026-12-26 |
-| 44 | Agent 讀一筆工作／7 → 9／6 → 10／變慢，感覺不出來 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Agent 讀一筆工作」 | 2026-12-26 |
+| 43 | Agent 查常改檔案的歷史／13 → 13／43 → 22／中型變快 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Agent 查常改檔案的歷史」 | 2026-12-26 |
+| 44 | Agent 讀一筆工作／7 → 9／6 → 10／變慢 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Agent 讀一筆工作」 | 2026-12-26 |
 | 45 | Agent 保存一筆工作／65 → 54／858 → 862／小型變快、中型差不多 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`）「Agent 保存一筆工作」 | 2026-12-26 |
 | 46 | 升級後第一次啟動比較久：小型約 2.3 秒，中型約 7.3 秒。 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`） 的 `start.upgrade` | 2026-12-26 |
 | 47 | 之後搜尋索引在背景重建，小型約 34 秒，中型約 3 分鐘；這段時間搜尋沒有結果。 | `results-S.json`、`results-M.json`（`compare.mjs`、`report.mjs`） 的 `start.searchIndexed`；`apps/web/src/i18n/locales/zh-TW.json:120` | 2026-12-26 |
