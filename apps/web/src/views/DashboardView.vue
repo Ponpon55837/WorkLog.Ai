@@ -281,6 +281,7 @@ function onKeydown(event: KeyboardEvent): void {
   )
     return;
   if (event.key === "j" || event.key === "k") {
+    event.preventDefault();
     void step(event.key === "j" ? 1 : -1).then(() => focusRow(selectedId.value));
   } else if (event.key === "Escape" && overview.value) {
     void backToList();

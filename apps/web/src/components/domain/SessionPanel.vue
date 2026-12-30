@@ -62,18 +62,16 @@ function copyMarkdown(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!session.value || isDiagramOpen.value || event.metaKey || event.ctrlKey || event.altKey) {
-    return;
-  }
+  if (event.defaultPrevented || !session.value || isDiagramOpen.value) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest("input, textarea, select, [contenteditable='true']")) {
     return;
   }
-  if (event.key === "j") {
-    openAdjacentSession(1);
-  } else if (event.key === "k") {
-    openAdjacentSession(-1);
-  }
+  if (event.key !== "j" && event.key !== "k") return;
+  // The move can close this panel, and the page behind it must not take the same key press for its own.
+  event.preventDefault();
+  openAdjacentSession(event.key === "j" ? 1 : -1);
 }
 
 // `?session=` and the selection are kept in step by `useSessionAddress` in the app shell, not here: this panel mounts
