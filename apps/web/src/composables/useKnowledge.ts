@@ -248,7 +248,7 @@ async function confirmKnowledge(item: KnowledgeRecord): Promise<boolean> {
   if (!saved) return false;
   const settled = !saved.knowledge.review;
   useToast().showToast(
-    settled ? t("knowledge.confirmedThatThisKnowledgeStill") : t("knowledge.confirmedButReportedSince"),
+    settled ? t("knowledge.confirmedThatThisKnowledgeStill") : t("knowledge.confirmedButStillReported"),
   );
   return settled;
 }

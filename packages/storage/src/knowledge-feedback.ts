@@ -149,7 +149,7 @@ function onceAs(value: string, alias: string): string {
   return `json_each(json_array(${value})) AS ${alias}`;
 }
 
-/** No person saw `standing`, searched from the newest confirmation, which saw everything valid at its time. */
+/** No person saw `standing`, searched from the newest confirmation. */
 function unseenSql(knowledge: string): string {
   return `(SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_person", "person")}
     CROSS JOIN json_each(person.seen_json) AS looked

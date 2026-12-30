@@ -196,7 +196,7 @@ describe("a confirmation given on what was read", () => {
     expect(m.review(rule)).toBe("settled");
   });
 
-  it("names the contradictions that stand, up to the limit, and no other key when there is one", () => {
+  it("names the contradictions that stand up to the limit, and a second confirmation settles the one past it", () => {
     const m = here();
     const rule = m.rule();
     const said = [m.say(rule, "contradicted")];
@@ -209,6 +209,9 @@ describe("a confirmation given on what was read", () => {
     m.press(rule, contradictionsShown(review));
     expect(m.current(rule).review).toMatchObject({ sessionId: named.at(-1) });
     expect(m.current(rule).review).not.toHaveProperty("sessionIds");
+    expect([m.review(rule), m.waiting()]).toEqual(["in doubt", 1]);
+    m.press(rule, contradictionsShown(m.current(rule).review));
+    expect([m.review(rule), m.waiting()]).toEqual(["settled", 0]);
     const kept = m.db.prepare("SELECT after_json AS after FROM knowledge_audit WHERE knowledge_id = ?").all(rule);
     expect(JSON.stringify(kept)).not.toContain("sessionIds");
   });

@@ -421,7 +421,7 @@
     "confirmationsAndContradictions": "是哪些工作回報的",
     "confirmedByHand": "手動確認",
     "confirmedBySession": "Session 確認",
-    "confirmedButReportedSince": "已確認你看到的部分；你開啟之後又有工作回報它不成立，請再看一次。",
+    "confirmedButStillReported": "已確認你看到的部分；另有工作回報它不成立，請再看一次。",
     "confirmedThatThisKnowledgeStill": "已確認這筆 Knowledge 仍然有效。",
     "confirmedValid": "確認有效",
     "confirmedValidAt": "確認有效於 {value}",
