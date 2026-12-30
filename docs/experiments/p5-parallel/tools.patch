@@ -456,10 +456,10 @@ index 000000000..9639e1107
 +}
 diff --git a/scripts/storage-boundaries/check.mjs b/scripts/storage-boundaries/check.mjs
 new file mode 100644
-index 000000000..b15d9bc17
+index 000000000..4022be0ce
 --- /dev/null
 +++ b/scripts/storage-boundaries/check.mjs
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,117 @@
 +#!/usr/bin/env node
 +// Domain boundaries of packages/storage/src (not part of CI yet). Needs `pnpm build`: the schema is
 +// a fresh database made by packages/storage/dist.
@@ -496,6 +496,12 @@ index 000000000..b15d9bc17
 +const before = from && scanRepository(root, from.trim(), schema, table);
 +schema.close();
 +
++// What the assembly is handed is its job, so nobody has to clear it.
++const isWiring = (key) => key.startsWith("wiring ");
++const toClear = ({ keys }) => [...keys].filter((key) => !isWiring(key));
++const wiring = ({ keys }) => [...keys].filter(isWiring);
++console.log(`To clear: ${toClear(now).length}${before ? `, ${toClear(before).length} before` : ""}`);
++
 +function report() {
 +  const list = (title, lines) => console.log([`## ${title}`, ...lines].join("\n"));
 +  const counts = (title, items, key) =>
@@ -504,7 +510,7 @@ index 000000000..b15d9bc17
 +      count(items, key).map((row) => row.join("\t")),
 +    );
 +  const { places, edges, reads, calls } = now;
-+  list("entries", [...now.keys].sort());
++  list("to clear", toClear(now).sort());
 +  list(
 +    "not counted, held to the same comparison",
 +    [...new Set(now.uses.filter((u) => !u.counted).map((u) => u.key))].sort(),
@@ -523,7 +529,7 @@ index 000000000..b15d9bc17
 +    const [first, , verb] = key.split(" ");
 +    return first === "sql" ? `sql ${verb}` : first;
 +  };
-+  counts("entries by kind", now.keys, kind);
++  counts("to clear, by kind", toClear(now), kind);
 +  const way = (e) => `${e.legal ? "legal" : e.down ? "down" : "up-or-side"} ${e.typeOnly ? "type" : "value"}`;
 +  counts("cross-category imports (legal | illegal downward | illegal upward or sideways; value or type)", edges, way);
 +  const unique = [...new Map(reads.map((read) => [read.key, read])).values()];
@@ -567,8 +573,9 @@ index 000000000..b15d9bc17
 +}
 +for (const problem of problems) console.error(`FAIL ${problem}`);
 +process.exitCode = problems.length > 0 ? 1 : 0;
-+const size = ({ keys, shared, uses, columns, unread }) =>
-+  `${keys.size} entries, shared files ${shared.size}, ${uses.length} uses, ${columns.size} columns, ${unread.length} unread`;
++const size = (side) =>
++  `${toClear(side).length} to clear, wiring ${wiring(side).length}, shared files ${side.shared.size}, ${side.uses.length} uses, ` +
++  `${side.columns.size} columns, ${side.unread.length} unread`;
 +if (problems.length === 0) console.log(`Storage boundaries: ${size(now)}; ${size(before)} before.`);
 diff --git a/scripts/storage-boundaries/ran.json b/scripts/storage-boundaries/ran.json
 new file mode 100644
@@ -3513,10 +3520,10 @@ index 000000000..83d5837ba
 +});
 diff --git a/tests/scripts/storage-boundaries.test.ts b/tests/scripts/storage-boundaries.test.ts
 new file mode 100644
-index 000000000..221e9f206
+index 000000000..1407c3716
 --- /dev/null
 +++ b/tests/scripts/storage-boundaries.test.ts
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,263 @@
 +// The boundary check end to end (scripts/storage-boundaries/check.mjs) on a small storage source tree of its own, so
 +// that no change to the product can turn it red: the tree's first commit has two entries, each planted violation turns the
 +// check red, and taking the plant out turns it green again. Needs `pnpm build` (the schema comes from it).
@@ -3589,7 +3596,9 @@ index 000000000..221e9f206
 +
 +describe("storage boundary check", () => {
 +  it("passes on the violations the commit has", commands(2), () => {
-+    expect(check("--report").stdout.split("\n").slice(1, 3)).toEqual([
++    expect(check("--report").stdout.split("\n").slice(0, 4)).toEqual([
++      "To clear: 2, 2 before",
++      "## to clear",
 +      "import knowledge-plant.ts -> session-plant.ts",
 +      "sql knowledge-plant.ts read sessions.work_summary_json",
 +    ]);
@@ -3654,7 +3663,7 @@ index 000000000..221e9f206
 +  it("lists a shared file apart, and is red when it does more", commands(3), () => {
 +    const said = check("--report").stdout;
 +    expect(said).toContain("## shared files, not counted: 1\n");
-+    expect(said).toContain("Storage boundaries: 2 entries, shared files 1,");
++    expect(said).toContain("Storage boundaries: 2 to clear, wiring 0, shared files 1,");
 +    const adds = ask("titles", '"SELECT body FROM knowledge"');
 +    expect(planted({ [`${SRC}/base/stored-times.ts`]: append(adds) })).toEqual([
 +      "FAIL shared base reads knowledge: 0 -> 1 (not counted, may not grow) in stored-times.ts",

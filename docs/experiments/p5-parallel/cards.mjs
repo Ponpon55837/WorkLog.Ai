@@ -84,6 +84,9 @@ for (const { reader, mode, target } of sql) {
 const size = (card) => card.column + card.write + card.import;
 const queue = [...readers].sort(([a, x], [b, y]) => size(y) - size(x) || (a < b ? -1 : 1));
 const total = queue.reduce((sum, [, card]) => sum + size(card), 0);
+const wiring = entries.filter(({ kind }) => kind === "wiring").length;
+if (total + wiring !== entries.length)
+  throw new Error(`${entries.length - wiring} entries to clear, but the cards hold ${total}`);
 
 const producerRows = [...producers].sort(([a], [b]) => (a < b ? -1 : 1));
 const nameOf = new Map(producerRows.map(([file], index) => [file, `S${index + 1}`]));
@@ -117,7 +120,8 @@ const firstRead = (file) => unread.filter((one) => one.file === file).length || 
 const table = (head, align, rows) => [head, align, ...rows].map((row) => `| ${row.join(" | ")} |`).join("\n");
 console.log(`# 清空跨領域存取的卡
 
-- 全部筆數：${entries.length}；這些卡處理 ${total} 筆，其餘是 \`store.ts\` 的回呼。
+- **真正要清的：${total} 筆**，都在這些卡裡。
+- 另有 \`store.ts\` 的回呼（wiring）${wiring} 筆：組裝層的本分，不必清，只減不增。
 - 另有共用檔 ${shared.size} 筆：職責就是走遍每張表的 base 檔，不必清，只減不增。
 - 搬符號的卡 ${producers.size} 張，改用法的卡 ${queue.length} 張；只動欄位的有 ${queue.filter(([, card]) => !(card.write || card.import)).length} 張。
 - 哪些能同時做看 \`waves.md\`。
