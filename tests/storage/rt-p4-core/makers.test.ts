@@ -210,8 +210,7 @@ function lookedAt(strategy: "newer-wins" | "merge"): [Pc, Pc] {
 }
 
 describe("a decision that both let go, after a file was looked at and no side was chosen", () => {
-  // No side was chosen, but the copy here counts what the file says, and then passes for the newer one.
-  it.fails.each([
+  it.each([
     ["only what is new was taken", "merge"],
     ["the question was left open", "newer-wins"],
   ] as const)("does not lose unasked that a person made it, where %s", (_, strategy) => {

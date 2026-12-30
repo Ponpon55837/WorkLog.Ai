@@ -45,6 +45,13 @@ interface Pair {
   known: boolean;
 }
 
+/** Who made a decision, where the two copies differ and its Session does not tell. */
+interface OpenMaker {
+  sessionId: string;
+  /** Whether the Session is left as it is here, so that nothing said of the decision alone settles it. */
+  sessionOpen: boolean;
+}
+
 const orNull = (value: unknown) => value ?? null;
 
 const carriesVerdict = (row: ProjectDataRow) => rowCarriesVerdict(row as Parameters<typeof rowCarriesVerdict>[0]);
@@ -111,6 +118,7 @@ export class SameWords {
   /** The rows that stay for an answer: each counts it as a change made here. */
   private readonly chosen = new Map<string, ImportSide>();
   private readonly makers = new Map<string, SessionDecisionRecord["origin"]>();
+  private readonly openMakers = new Map<string, OpenMaker>();
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -201,6 +209,15 @@ export class SameWords {
     return origin === row.origin && status === row.review_status ? row : { ...row, origin, review_status: status };
   }
 
+  /**
+   * A Session and those of its decisions whose copies name another maker are counted together: none of them is, while a
+   * maker is open. The Session settles it where a side of it is taken; where it is no question, the answer for the
+   * decision does. An answer for one of them alone is not taken, as it was given without that of the other.
+   */
+  public openMakerOf(table: string, id: string): OpenMaker | undefined {
+    return table === "session_decisions" ? this.openMakers.get(id) : undefined;
+  }
+
   /** The decisions here that another maker is written on. */
   public remade(): ProjectDataRow[] {
     return [...this.here.session_decisions.values()].flat().flatMap((row) => {
@@ -227,6 +244,10 @@ export class SameWords {
     const byOrder = !asked && ["update", "skip"].includes(disposition);
     const [side, other] = byOrder ? this.winnersOf(id) : [winner];
     if (side && !other) for (const left of decisions(side)) settle(idOf(left), left);
+    const theirs = new Map(decisions("file").map((decision) => [idOf(decision), decision.origin]));
+    const apart = decisions("local").filter((mine) => (theirs.get(idOf(mine)) ?? mine.origin) !== mine.origin);
+    const sessionOpen = !["update", "skip", "keep"].includes(disposition);
+    if (sessionOpen || other) for (const mine of apart) this.openMakers.set(idOf(mine), { sessionId: id, sessionOpen });
   }
 
   private settlePair(pair: Pair, { disposition, asked, taken }: PlannedSession, winner: ImportSide): void {

@@ -102,6 +102,7 @@ import {
   staysReadable,
   uncomparedColumns,
   verdictOf,
+  choicesOf,
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
@@ -1656,6 +1657,12 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
+/** Whether a row that stays holds all that the file's copy says, a link's maker and the choices of a row included. */
+function saysSame(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
+  if (table === "session_links") return sameLink(linkRowOf(here), linkRowOf(row));
+  return !isVersionedTable(table) || choicesOf(table, here) === choicesOf(table, row);
+}
+
 /** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
 function countsChoice(
   table: ProjectDataTable,
@@ -2153,6 +2160,7 @@ class ImportPlanner {
     if (disposition === "conflict") Object.assign(entry, { reason, category });
     this.rows[table].push(entry);
     this.settleVersion(table, entry);
+    if (disposition === "undecided") this.uncountSession(this.sameWords.openMakerOf(table, String(row.id))?.sessionId);
     if (disposition === "conflict" || disposition === "undecided") {
       if (disposition === "conflict") this.reported.push({ table, entry });
       // A page whose content conflicts keeps blocking its versions, so history never runs ahead of the page.
@@ -2187,9 +2195,17 @@ class ImportPlanner {
     if (!this.isSettled(table, planned) || !here || !hasVersion(here) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items")
       this.settleChosenItem(disposition === "update" ? row : here, disposition);
-    const version = this.mergedVersion(table, { here, row, taken });
+    const version = this.mergedVersion(table, { here, row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
+  }
+
+  /** The Session of a decision whose maker is still a question counts nothing of the file's (`openMakerOf`). */
+  private uncountSession(sessionId: string | undefined): void {
+    if (sessionId === undefined) return;
+    this.joinedVersions.sessions.delete(sessionId);
+    const entry = this.rows.sessions.find(({ row }) => row.id === sessionId);
+    if (entry?.disposition === "update") entry.row.vv = this.stored("sessions", entry.row)!.vv!;
   }
 
   private isSettled(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): boolean {
@@ -2199,9 +2215,18 @@ class ImportPlanner {
 
   private mergedVersion(
     table: ProjectDataTable,
-    { here, row, taken }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken">,
+    {
+      here,
+      row,
+      taken,
+      disposition,
+    }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition">,
   ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
+    const untold =
+      this.sameWords.openMakerOf(table, String(row.id))?.sessionOpen ||
+      (disposition === "skip" && !saysSame(table, here, row));
+    if (untold && !answered) return here.vv;
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };
     return taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
@@ -2562,7 +2587,10 @@ class ImportPlanner {
       asks: table === "sessions" && this.sameWords.asks(id),
       taken: this.diagramSets.taken.has(id) ? "file" : this.sameWords.chosenOf(table, id),
       mergeRequest: this.mergeRequest,
-      ask: (origin) => this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin),
+      ask: (origin) => {
+        const side = this.sameWords.answerOf(table, id) ?? this.ask(entry, current, origin);
+        return this.sameWords.openMakerOf(table, id)?.sessionOpen ? "undecided" : side;
+      },
     });
   }
 

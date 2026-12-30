@@ -150,3 +150,84 @@ describe("the maker of a decision that left the list of its Session", () => {
     },
   );
 });
+
+/** What an import that took nothing leaves uncounted, so the other computer is asked where both then changed it. */
+describe("a file that was looked at and not taken", () => {
+  const titled = (pc: Pc, title: string) => void pc.store.updateSessionTitle({ sessionId: sessionOf(pc), title });
+  const asUser = [`${USER} rejected left`];
+  const open = (to: Pc, from: Pc) =>
+    importAnswered(to, fileOf(from), "newer-wins", () => "undecided").rows.map(({ table }) => table);
+
+  describe.each(["merge", "newer-wins"] as const)("with %s", (strategy) => {
+    it.each(["A", "B"] as const)("writes nothing the second time, and then asks the other one: %s looks", (looks) => {
+      const [a, b] = rejectedByBoth();
+      titled(a, "Title 1");
+      const [to, from] = looks === "A" ? [a, b] : [b, a];
+      const file = fileOf(from);
+      importAnswered(to, file, strategy, () => "undecided");
+      const held = whole(to);
+      importAnswered(to, file, strategy, () => "undecided");
+      expect(whole(to)).toBe(held);
+      titled(a, "Title 0");
+      list(a);
+      const side = looks === "A" ? "local" : "file";
+      expect(take(from, fileOf(to), side)).toEqual(["session_decisions"]);
+      expect(said(from, DRY)).toEqual(asUser);
+    });
+  });
+
+  it("is not counted where who made a decision was the question left open", () => {
+    const [a, b] = rejectedByBoth();
+    list(a);
+    expect(open(a, b)).toEqual(["session_decisions"]);
+    expect([take(b, fileOf(a), "local"), said(b, DRY)]).toEqual([["session_decisions"], asUser]);
+  });
+
+  it("is not counted where the review was answered and the Session left open", () => {
+    const [a, b] = rejectedByBoth();
+    titled(a, "Title 1");
+    review(a, DRY, "confirmed");
+    const { rows } = importAnswered(a, fileOf(b), "newer-wins", ({ table }) =>
+      table === "sessions" ? "undecided" : "local",
+    );
+    expect(rows.map(({ table }) => table)).toEqual(["sessions", "session_decisions"]);
+    titled(a, "Title 0");
+    list(a);
+    expect([take(b, fileOf(a), "local"), said(b, DRY)]).toEqual([["session_decisions"], asUser]);
+  });
+
+  it("is not counted where the decision here is the older one and the Session was left open", () => {
+    const a = first("A");
+    review(a, DRY, "rejected");
+    const b = twin(a, "B");
+    list(b, { text: DRY, origin: USER });
+    list(b);
+    titled(a, "Title 1");
+    expect(open(a, b)).toEqual(["sessions"]);
+    review(a, DRY, "confirmed");
+    titled(a, "Title 0");
+    list(a);
+    expect([take(b, fileOf(a), "local"), said(b, DRY)]).toEqual([["session_decisions"], asUser]);
+  });
+
+  it("is not counted where a merge leaves out that a person confirmed a link", () => {
+    const a = first("A");
+    const [one, other] = a.db
+      .prepare("SELECT id FROM sessions ORDER BY id")
+      .all()
+      .map(({ id }) => String(id));
+    const link = (pc: Pc, linked: boolean) =>
+      void pc.store.linkSessions(
+        { sessionId: one!, relatedSessionId: other!, relation: "related", linked } as never,
+        "web",
+      );
+    link(a, true);
+    a.db.prepare("UPDATE session_links SET changed_at = NULL, source = 'agent'").run();
+    const b = twin(a, "B");
+    link(b, true);
+    importAnswered(a, fileOf(b), "merge", () => "undecided");
+    link(a, false);
+    expect(take(b, fileOf(a), "local")).toEqual(["session_links"]);
+    expect(b.db.prepare("SELECT removed_at FROM session_links").get()).toEqual({ removed_at: null });
+  });
+});
