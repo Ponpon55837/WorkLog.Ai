@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-const NAME = "Fictional one-line project";
+const NAME = `Fictional one-line project ${process.pid}`;
 let folder = "";
 
 // A project with no work yet has no second line in the list.
