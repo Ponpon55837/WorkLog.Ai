@@ -81,6 +81,7 @@ import {
   type ImportDifference,
   type RowSide,
 } from "./project-data-differences.js";
+import { differenceName } from "./project-data-difference-fields.js";
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -2757,7 +2758,9 @@ class ImportPlanner {
       differences: this.listedDifferences(),
       ties: this.sameWords.ties((table, id) => {
         const difference = this.differences.get(differenceKey(table, id));
-        return difference ? [{ projectId: difference.projectId, table, id, newer: difference.newer }] : [];
+        if (!difference) return [];
+        const { projectId, newer, local } = difference;
+        return [{ projectId, table, id, newer, name: differenceName(table, hydrateRow(local)) }];
       }),
       ...conflictReport(this.reported),
       pageVersionRenumbers: renumbering.localRenumbers,

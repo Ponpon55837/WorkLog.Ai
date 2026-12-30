@@ -309,8 +309,8 @@ describe("a file that was looked at and not taken", () => {
       "is counted on the page as the import takes it (%s)",
       (strategy) => {
         it.each([
-          ["the Session is a question", (a: Pc) => titled(a, "Title 1"), ["session", "session", "-"]],
-          ["the Session is alike", () => {}, ["decisions", "decisions", "-"]],
+          ["the Session is a question", (a: Pc) => titled(a, "Title 1"), ["sessions", "sessions", "-"]],
+          ["the Session is alike", () => {}, ["session_decisions", "session_decisions", "-"]],
         ] as const)("where %s", (_, change, waits) => {
           const sides = ["undecided", "file", "local"] as const;
           const [a, b] = twoRejected();
@@ -327,11 +327,14 @@ describe("a file that was looked at and not taken", () => {
             expect(fileOf(pc).tables.session_decisions).toEqual(start.tables.session_decisions);
             const { preview, rows } = previewWithDifferences(pc.store, { bundle, strategy });
             const differences = { ...preview.differences!, preselected: "undecided" as const };
+            const nameOf = new Map(rows.map(({ id, name }) => [id, name]));
+            for (const { id, name } of (differences.ties ?? []).flatMap(({ on }) => on))
+              expect(name).toBe(nameOf.get(id));
             const choices = rows.reduce<DifferenceChoices>((made, row, place) => {
               const side = sides[Math.floor(each / sides.length ** place) % sides.length]!;
               return side === "undecided" ? made : withPick(made, row, side);
             }, NO_DIFFERENCE_CHOICES);
-            const waiting = [...waitingRows(differences, choices).values()];
+            const waiting = [...waitingRows(differences, choices).values()].map(({ table }) => table);
             for (const wait of waiting.length > 0 ? waiting : ["-"]) seen.add(wait);
             const result = pc.store.importProjectData({
               bundle,
@@ -339,7 +342,8 @@ describe("a file that was looked at and not taken", () => {
               expectedPlanDigest: preview.planDigest,
               choices: sentChoices(differences, choices),
             });
-            expect("taken" in result && result.taken).toEqual(takenCounts(differences, choices));
+            const { waiting: _, ...counts } = takenCounts(differences, choices);
+            expect("taken" in result && result.taken).toEqual(counts);
           }
           expect(seen).toEqual(new Set(waits));
         });

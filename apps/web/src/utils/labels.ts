@@ -18,6 +18,7 @@ import type {
   WorkSummarySections,
 } from "@work-intelligence/core";
 import { formatCount } from "./format";
+import type { DifferenceCounts } from "./import-differences";
 import { ownEntry } from "./own-entry";
 import { countedTables, totalCount } from "./project-data-import";
 import {
@@ -108,9 +109,18 @@ export function leftOutText(counts: ProjectDataCounts): string {
 }
 
 /** What an import will do with the differences: "換成檔案的 3 筆、保留本機 2 筆", and the rows not chosen if any. */
-export function differencesText({ file, local, undecided }: ImportTakenCounts): string {
-  const counts = { file: formatCount(file), local: formatCount(local), undecided: formatCount(undecided) };
-  return undecided > 0 ? t("importDifferences.willTakeSome", counts) : t("importDifferences.willTake", counts);
+export function differencesText({ file, local, undecided, waiting }: DifferenceCounts): string {
+  const open = undecided - waiting;
+  const counts = { file: formatCount(file), local: formatCount(local) };
+  if (waiting > 0 && open > 0)
+    return t("importDifferences.willTakeSomeWaiting", {
+      ...counts,
+      undecided: formatCount(open),
+      waiting: formatCount(waiting),
+    });
+  if (waiting > 0) return t("importDifferences.willTakeWaiting", { ...counts, waiting: formatCount(waiting) });
+  if (open > 0) return t("importDifferences.willTakeSome", { ...counts, undecided: formatCount(open) });
+  return t("importDifferences.willTake", counts);
 }
 
 /** The same once the import is done. */

@@ -2810,6 +2810,8 @@
     "dropPicks": "Include that {count} too|Include those {count} too",
     "willTake": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer.",
     "willTakeSome": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {undecided} not chosen also keep this computer's copy and are listed again next time.",
+    "willTakeWaiting": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {waiting} waiting for another choice also keep this computer's copy and are listed again next time.",
+    "willTakeSomeWaiting": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {undecided} not chosen and the {waiting} waiting for another choice also keep this computer's copy and are listed again next time.",
     "took": "Of the records that differed, {file} came from the file and {local} kept this computer's copy.",
     "tookSome": "Of the records that differed, {file} came from the file and {local} kept this computer's copy. The {undecided} not chosen also kept this computer's copy and are listed again next time.",
     "list": "Records that differ on each side",
@@ -2832,7 +2834,7 @@
     "why": {
       "picked": "Chosen by you",
       "undecided": "Not chosen, keeps this computer's",
-      "session": "Saved only when its work record is answered too",
+      "session": "Choose for the work record “{name}” first, or this choice is not saved",
       "decisions": "Saved only when every decision of its work record is answered"
     },
     "differsIn": "Differs in: {fields}",

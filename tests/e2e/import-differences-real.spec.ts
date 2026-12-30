@@ -174,7 +174,7 @@ for (const [width, locale] of [
         .getByLabel(textIn(locale, "projects.importStrategy"))
         .selectOption({ label: textIn(locale, "projects.importStrategyMerge") });
       const row = page.getByTestId("import-difference").filter({ hasText: "Round each yield" });
-      await expect(row).toContainText(textIn(locale, "importDifferences.why.session"));
+      await expect(row).toContainText(textIn(locale, "importDifferences.why.session", { name: TITLES[0] }));
       const choose = (name: string) =>
         page
           .getByRole("radiogroup", { name: textIn(locale, "importDifferences.chooseFor", { name }) })
@@ -183,8 +183,10 @@ for (const [width, locale] of [
       await choose("Round each yield to whole crates.");
       const summary = page.getByTestId("import-differences-summary");
       const some = (counts: Record<string, number>) => textIn(locale, "importDifferences.willTakeSome", counts);
-      await expect(summary).toHaveText(some({ file: 0, local: 0, undecided: 4 }));
-      await expect(row).toContainText(textIn(locale, "importDifferences.why.session"));
+      await expect(summary).toHaveText(
+        textIn(locale, "importDifferences.willTakeSomeWaiting", { file: 0, local: 0, undecided: 3, waiting: 1 }),
+      );
+      await expect(row).toContainText(textIn(locale, "importDifferences.why.session", { name: TITLES[0] }));
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(
         0,
       );

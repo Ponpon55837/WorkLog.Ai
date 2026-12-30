@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   standingOf,
-  type ImportDifferenceRecord,
   type ImportDifferenceTie,
   type ImportSide,
   type ProjectDataCarriedTable,
@@ -249,12 +248,12 @@ export class SameWords {
   }
 
   /** What each open group waits for, of the rows `listed` finds among the questions. */
-  public ties(listed: (table: VersionedTable, id: string) => ImportDifferenceRecord[]): ImportDifferenceTie[] {
+  public ties(listed: (table: VersionedTable, id: string) => ImportDifferenceTie["on"]): ImportDifferenceTie[] {
     return [...this.openMakers].flatMap(([sessionId, { sessionStays, decisions }]) => {
       const waiting = decisions.flatMap((id) => listed("session_decisions", id));
       const on = sessionStays ? listed("sessions", sessionId) : waiting;
       const byItself = !sessionStays && waiting.length === 1;
-      return waiting.length === 0 || byItself ? [] : [{ waiting, on }];
+      return waiting.length === 0 || byItself ? [] : [{ waiting: waiting.map(({ name: _, ...record }) => record), on }];
     });
   }
 

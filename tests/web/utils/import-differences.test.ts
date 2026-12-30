@@ -91,24 +91,27 @@ describe("rows whose answer is taken only with that of others", () => {
     const { differences } = new DifferencesServer(rows, {}, [tie]).preview({ strategy: "newer-wins" });
     const told = (choices: DifferenceChoices) => [
       takenCounts(differences!, choices),
-      [...waitingRows(differences!, choices).values()],
+      [...waitingRows(differences!, choices).values()].map(({ table, name }) => [table, name]),
     ];
-    return { rows, told };
+    const waitsOn = (index: number) => [rows[index]!.table, rows[index]!.name];
+    return { rows, told, waitsOn };
   }
 
   it("count as not chosen until the Session has a side", () => {
-    const { rows, told } = tied([0]);
-    expect(told(NO_DIFFERENCE_CHOICES)).toEqual([{ file: 0, local: 0, undecided: 3 }, ["session", "session"]]);
+    const { rows, told, waitsOn } = tied([0]);
+    const waits = [waitsOn(0), waitsOn(0)];
+    expect(told(NO_DIFFERENCE_CHOICES)).toEqual([{ file: 0, local: 0, undecided: 3, waiting: 1 }, waits]);
     const one = withPick(NO_DIFFERENCE_CHOICES, rows[2]!, "local");
-    expect(told(one)).toEqual([{ file: 0, local: 0, undecided: 3 }, ["session", "session"]]);
-    expect(told(withPick(one, rows[0]!, "file"))).toEqual([{ file: 2, local: 1, undecided: 0 }, []]);
+    expect(told(one)).toEqual([{ file: 0, local: 0, undecided: 3, waiting: 2 }, waits]);
+    expect(told(withPick(one, rows[0]!, "file"))).toEqual([{ file: 2, local: 1, undecided: 0, waiting: 0 }, []]);
   });
 
   it("count as not chosen until each decision has a side, where the Session is no question", () => {
-    const { rows, told } = tied([1, 2]);
-    expect(told(NO_DIFFERENCE_CHOICES)).toEqual([{ file: 0, local: 0, undecided: 3 }, ["decisions", "decisions"]]);
+    const { rows, told, waitsOn } = tied([1, 2]);
+    const waits = [waitsOn(2), waitsOn(2)];
+    expect(told(NO_DIFFERENCE_CHOICES)).toEqual([{ file: 0, local: 0, undecided: 3, waiting: 1 }, waits]);
     const all = withPick(NO_DIFFERENCE_CHOICES, rows[2]!, "local");
-    expect(told(all)).toEqual([{ file: 1, local: 1, undecided: 1 }, []]);
+    expect(told(all)).toEqual([{ file: 1, local: 1, undecided: 1, waiting: 0 }, []]);
   });
 });
 
@@ -137,7 +140,7 @@ describe("the counts and what is sent", () => {
         taken[side] += 1;
         if (side !== chosenSide(differences, choices, each)) throw new Error(`Step ${step}: ${each.id} differs`);
       }
-      expect(takenCounts(differences, choices)).toEqual(taken);
+      expect(takenCounts(differences, choices)).toEqual({ ...taken, waiting: 0 });
       expect(taken.file + taken.local + taken.undecided).toBe(countDifferences(differences));
     }
   });
