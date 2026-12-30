@@ -18,8 +18,9 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "context.supplementLinks":
     "Some links of the shown Sessions were not decided. Read a Session's links with work_get_session and its linksCursor.",
   "sessions.searchRowBytes":
-    "A record above the stored-size limits was skipped by the text search; nothing to do, the answer may miss it.",
-  "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
+    "A Session above the stored-size limits was skipped. Search the same words with work_search, which reads it by whole words; a voided one it leaves out too.",
+  "search.pathRowBytes":
+    "A stored path above 4 KiB was not compared. Search whole words of the path with work_recall and q, not paths.",
   "outstanding.changedFiles":
     "Every pending item was ranked, but some source Sessions store too long a list of changed files to compare: their items were ranked without paths, and total may miss them. List every pending item with work_list_outstanding_items.",
   "report.sessions":

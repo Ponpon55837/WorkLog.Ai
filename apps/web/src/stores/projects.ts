@@ -261,8 +261,10 @@ export const useProjectsStore = defineStore("projects", () => {
     }
 
     try {
-      await addProjectMutation.mutateAsync(input);
-      showToast(t("projects.theProjectWasAddedTo"), "success");
+      const { name, status } = await addProjectMutation.mutateAsync(input);
+      // A project starts out unregistered, so any other status is one the folder already had.
+      if (status === "unregistered") showToast(t("projects.theProjectWasAddedTo"), "success");
+      else showToast(t("projects.projectAlreadyAdded", { name, status: statusLabels[status] }));
       return true;
     } catch (error) {
       showToast(errorMessage(error, t("projects.couldNotAddTheProject")), "danger");

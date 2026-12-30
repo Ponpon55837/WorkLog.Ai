@@ -1288,6 +1288,7 @@
     "projectList": "專案清單",
     "projectName": "專案名稱",
     "projectPermanentlyDeletedPreDeletion": "專案已永久刪除；刪除前資料庫備份：{backupFileName}",
+    "projectAlreadyAdded": "「{name}」已經加入，狀態是{status}，資料沒有變更。",
     "projectStatusChanged": "{name}：{value}",
     "projectsToAdd": "將新增專案",
     "readFailed": "讀取失敗",

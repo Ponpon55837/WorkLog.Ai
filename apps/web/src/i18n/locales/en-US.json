@@ -1288,6 +1288,7 @@
     "projectList": "Project list",
     "projectName": "Project name",
     "projectPermanentlyDeletedPreDeletion": "Project permanently deleted. Pre-deletion database backup: {backupFileName}",
+    "projectAlreadyAdded": "“{name}” is already added; its status is {status}. No data was changed.",
     "projectStatusChanged": "{name}: {value}",
     "projectsToAdd": "Projects to add",
     "readFailed": "Read failed",
