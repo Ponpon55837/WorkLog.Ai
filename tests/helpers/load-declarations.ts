@@ -160,9 +160,4 @@ export const UNRESOLVED_LOADS: ReadonlyArray<{ from: string; specifier: string; 
     specifier: "../../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js",
     why: "loads the MCP client the mcp app installed, which no tracked file is",
   },
-  {
-    from: "tests/schema/instant-contract.test.ts",
-    specifier: "../../packages/schema/node_modules/zod/index.js",
-    why: "loads the zod copy the schema package installed, which no tracked file is",
-  },
 ];

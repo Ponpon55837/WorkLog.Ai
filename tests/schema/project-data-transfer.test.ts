@@ -7,6 +7,8 @@ import {
   MAX_EXPORT_PROJECTS,
 } from "../../packages/core/src/index.js";
 import {
+  checkProjectDataBundleSummary,
+  createProjectDataRowChecker,
   projectDataExportRequestSchema,
   projectDataExportSchema,
   projectDataExportTableColumns,
@@ -14,6 +16,8 @@ import {
   MAX_STORED_JSON_DEPTH,
   projectDataImportInputSchema,
   projectDataImportOptionsSchema,
+  ProjectDataTimeFindings,
+  projectDataValueTooLong,
   projectPathRemapSchema,
 } from "../../packages/schema/src/index.js";
 import { doublingGrowth } from "../helpers/timing.js";
@@ -463,6 +467,119 @@ describe("the answers sent with an import", () => {
     });
     expect(issues({ rules: [rule, { ...rule, take: "local" }] })).toEqual([twice("rules", 1)]);
     expect(issues({ picks: [pick, { ...pick, id: "session-b" }, pick] })).toEqual([twice("picks", 2)]);
+  });
+});
+
+describe("a refused file is explained in both languages", () => {
+  const explain = (table: ProjectDataCarriedTable, column: string, value: string | number | null) => {
+    const row = { ...rowAt(validBundle(), table), [column]: value };
+    const said: Array<[string, string | undefined]> = [];
+    createProjectDataRowChecker(table, new ProjectDataTimeFindings())(row, 0, (issue) =>
+      said.push([issue.message, issue.english]),
+    );
+    return said;
+  };
+  const deep = "[".repeat(MAX_STORED_JSON_DEPTH + 1);
+
+  it.each<[ProjectDataCarriedTable, string, string | number | null, string, string]>([
+    [
+      "work_events",
+      "details_json",
+      deep,
+      `tables.work_events[0].details_json 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
+      `tables.work_events[0].details_json cannot be nested more than ${MAX_STORED_JSON_DEPTH} levels deep.`,
+    ],
+    [
+      "knowledge_feedback",
+      "seen_json",
+      "[1]",
+      "tables.knowledge_feedback[0].seen_json 必須是 Session ID 的 JSON 陣列。",
+      "tables.knowledge_feedback[0].seen_json must be a JSON array of Session IDs.",
+    ],
+    [
+      "knowledge_candidates",
+      "overlaps_json",
+      "{}",
+      "tables.knowledge_candidates[0].overlaps_json 不是有效的重複提示。",
+      "tables.knowledge_candidates[0].overlaps_json is not a valid list of possible duplicates.",
+    ],
+    [
+      "knowledge",
+      "vv",
+      "x",
+      "tables.knowledge[0].vv 不是有效的版本。",
+      "tables.knowledge[0].vv is not a valid version.",
+    ],
+    [
+      "session_decisions",
+      "position",
+      -1,
+      "session_decisions.position 必須是有效的整數。",
+      "session_decisions.position must be a valid whole number.",
+    ],
+    [
+      "sessions",
+      "title",
+      null,
+      "tables.sessions[0].title 必須是文字或允許的空值。",
+      "tables.sessions[0].title must be text, or empty where that is allowed.",
+    ],
+    [
+      "sessions",
+      "work_summary_json",
+      "not JSON",
+      "tables.sessions[0].work_summary_json 必須包含有效的 JSON。",
+      "tables.sessions[0].work_summary_json must contain valid JSON.",
+    ],
+    [
+      "projects",
+      "root_path",
+      "relative/path",
+      "專案根路徑必須是絕對路徑。",
+      "The project root path must be an absolute path.",
+    ],
+  ])("%s.%s", (table, column, value, message, english) => {
+    expect(explain(table, column, value)).toEqual([[message, english]]);
+  });
+
+  it("takes a list of Session ids, no list, and refuses one that cannot be read", () => {
+    for (const taken of ['["session-1"]', "[]", null])
+      expect(explain("knowledge_feedback", "seen_json", taken)).toEqual([]);
+    for (const refused of ["not JSON", 3]) {
+      expect(explain("knowledge_feedback", "seen_json", refused)[0]?.[1]).toContain(
+        "must be a JSON array of Session IDs",
+      );
+    }
+  });
+
+  it("names a value over the size limit from a path in the file, a path in a row, and a long column", () => {
+    const tail = {
+      zh: " 超過每個值 2,000,000 字元的大小上限。",
+      en: " exceeds the limit of 2,000,000 characters for one value.",
+    };
+    for (const [path, name] of [
+      [["tables", "sessions", 4, "summary"], "tables.sessions[4].summary"],
+      [["summary"], "summary"],
+      [["tables", "sessions", 0, "c".repeat(100_000)], `tables.sessions[0].${"c".repeat(64)}…`],
+    ] as const) {
+      expect(projectDataValueTooLong(path)).toEqual({ message: name + tail.zh, english: name + tail.en });
+    }
+  });
+
+  it("names the projects a header and its file do not share", () => {
+    const words = (projectIds: string[]) => {
+      const said: Array<string | undefined> = [];
+      checkProjectDataBundleSummary(
+        { totalRows: 1, scope: { projectIds }, projectIds: new Set(["project-1"]) },
+        (issue) => said.push(issue.english),
+      );
+      return said;
+    };
+    expect(words(["project-1"])).toEqual([]);
+    expect(words(["gone-1"])).toEqual([
+      "The file does not hold these projects its header lists: gone-1.",
+      "The file's header does not list these projects the file holds: project-1.",
+    ]);
   });
 });
 

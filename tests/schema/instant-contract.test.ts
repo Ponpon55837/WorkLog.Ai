@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { readInstant } from "../../packages/core/src/index.js";
 import { workTimestampSchema } from "../../packages/schema/src/index.js";
-// The zod the 1.7 write validation was built with, for its frozen copy below.
-import { z } from "../../packages/schema/node_modules/zod/index.js";
 
 // Gate B5 and B18, differential part (plan K2, r7n): every text the 1.7 write validation accepted, and every text it
 // stored, reads under `readInstant` as the same instant with the fraction dropped: an instant inside UTC years
