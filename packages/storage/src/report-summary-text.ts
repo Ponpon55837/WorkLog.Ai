@@ -310,7 +310,7 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": ({ value }) => `Project scope: ${value}`,
   },
   allProjects: {
-    "zh-TW": () => "所有 tracked projects",
+    "zh-TW": () => "所有記錄中的專案",
     "en-US": () => "All projects being recorded",
   },
   timeZone: {
@@ -481,7 +481,7 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () => "Project distribution",
   },
   noProjects: {
-    "zh-TW": () => "目前期間沒有 tracked project 資料。",
+    "zh-TW": () => "目前期間沒有記錄中專案的資料。",
     "en-US": () => "No data from projects being recorded in this period.",
   },
   project: {

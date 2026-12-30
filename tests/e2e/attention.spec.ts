@@ -82,6 +82,17 @@ async function backToList(page: Page, locale: Locale, width: number): Promise<vo
       .click();
 }
 
+/**
+ * The reader of the reminder that was put away. A wide reader can still hold the one that was read before the view
+ * changed, with a "restore" of its own, so the row is chosen and the reader is waited for by its title.
+ */
+async function openPutAway(page: Page, locale: Locale, width: number, title: string): Promise<Locator> {
+  if (width >= 768) await page.getByTestId("attention-box").getByRole("button", { name: title, exact: true }).click();
+  const reader = await openReader(page, locale, width);
+  await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  return reader;
+}
+
 // Design change: the two filters are folded behind one button until asked for.
 async function chooseView(
   box: Locator,
@@ -279,6 +290,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await expect(box.locator(".attention__count")).toHaveText(width < 768 ? "39" : "40");
       await list.scrollIntoViewIfNeeded();
       let reader = await openReader(page, locale, width);
+      const title = await reader.getByRole("heading").first().innerText();
       await reader.getByRole("button", { name: textIn(locale, "attention.preferenceActions") }).click();
       await page.getByRole("menuitem", { name: textIn(locale, "attention.hide"), exact: true }).click();
       await backToList(page, locale, width);
@@ -292,7 +304,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       expect(source.items.length).toBe(39);
       await chooseView(box, locale, "attention.suppressedView");
       await expect(page).toHaveURL(/attentionView=suppressed/);
-      reader = await openReader(page, locale, width);
+      reader = await openPutAway(page, locale, width, title);
       await expect(reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(
         1,
       );
@@ -311,6 +323,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
       await chooseView(box, locale, "attention.visibleView");
       reader = await openReader(page, locale, width);
+      const snoozed = await reader.getByRole("heading").first().innerText();
       await reader.getByRole("button", { name: textIn(locale, "attention.snooze"), exact: true }).click();
       await backToList(page, locale, width);
       await expect(putAway).toBeVisible();
@@ -320,7 +333,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       ).json()) as { items: AttentionItem[] };
       expect(hidden.items[0]?.preference?.state).toBe("snoozed");
       expect(Date.parse(hidden.items[0]!.preference!.snoozedUntil!) - Date.now()).toBeGreaterThan(6 * 86400000);
-      reader = await openReader(page, locale, width);
+      reader = await openPutAway(page, locale, width, snoozed);
       await reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
       await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
