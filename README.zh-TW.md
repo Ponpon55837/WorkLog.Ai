@@ -99,7 +99,7 @@ WorkLog.Ai 是這個專案的名稱，安裝後的桌面 App 叫 Work Intelligen
 3. **核對來源。** 到「歷程」打開來源，核對回答是否符合當時保存的內容。若紀錄沒有寫原因，Agent 應該說明查不到；若有列出未驗證項目，回答應該能指出是哪一項。
    每項決策會標示是「使用者要求」還是「Agent 自主決定」；沒測的情境列在「驗證」下方的「還沒驗的（完成當時）」。
 
-Agent 說專案沒有註冊，或卡片不是「已連線」時，見[設定 Agent](docs/agent-setup.md#卡片狀態)與[疑難排解](docs/troubleshooting.md)。
+Agent 說專案未記錄，或卡片不是「已連線」時，見[設定 Agent](docs/agent-setup.md#卡片狀態)與[疑難排解](docs/troubleshooting.md)。
 
 ## 日常使用
 
