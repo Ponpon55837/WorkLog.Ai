@@ -13,6 +13,7 @@ import {
   jsonTextExceedsDepth,
   MAX_STORED_JSON_DEPTH,
   projectDataImportInputSchema,
+  projectDataImportOptionsSchema,
   projectPathRemapSchema,
 } from "../../packages/schema/src/index.js";
 import { doublingGrowth } from "../helpers/timing.js";
@@ -432,6 +433,36 @@ describe("project data transfer schemas", () => {
         ],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("the answers sent with an import", () => {
+  const rule = { projectId: "project-a", table: "sessions", take: "newer" };
+  const pick = { table: "sessions", id: "session-a", side: "file" };
+  const issues = (choices: { rules?: unknown[]; picks?: unknown[] }) =>
+    (
+      projectDataImportOptionsSchema.safeParse({
+        choices: { digest: "a".repeat(64), rules: [], picks: [], ...choices },
+      }).error?.issues ?? []
+    ).map(({ path, message }) => ({ path, message }));
+
+  it.each([
+    { name: "none", rules: [], picks: [] },
+    { name: "one of each", rules: [rule], picks: [pick] },
+    { name: "one project, two kinds", rules: [rule, { ...rule, table: "knowledge" }] },
+    { name: "one kind, two projects", rules: [rule, { ...rule, projectId: "project-b" }] },
+    { name: "one id in two kinds", picks: [pick, { ...pick, table: "knowledge" }] },
+  ])("takes $name", ({ rules, picks }) => {
+    expect(issues({ ...(rules && { rules }), ...(picks && { picks }) })).toEqual([]);
+  });
+
+  it("refuses a second answer for one row or one kind of a project, and names its place, even when both say the same", () => {
+    const twice = (field: "rules" | "picks", index: number) => ({
+      path: ["choices", field, index],
+      message: `Each entry of ${field} can be given only once.`,
+    });
+    expect(issues({ rules: [rule, { ...rule, take: "local" }] })).toEqual([twice("rules", 1)]);
+    expect(issues({ picks: [pick, { ...pick, id: "session-b" }, pick] })).toEqual([twice("picks", 2)]);
   });
 });
 
