@@ -66,7 +66,7 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | `review/proof-plants.mjs <建置過的樹>` | 23 種植入差異（獨立審查的 17 種，加上 `import.meta`、`package.json`、`.sql`），都要被上一支或測試報告的判讀抓到；其中 2 個只改路徑的對照要綠（約 20 秒） |
 | `review/boundary-plants.mjs <建置過的樹> [--checker=<模組>]` | 58 種植入，問邊界檢查：獨立審查的 54 種，加上 4 種試做時才發現的。現在答錯 0（約 30 秒） |
 | `review/runtime-plants.mjs <建置過的樹> --checker=review/runtime-checker.mjs` | 獨立審查的執行期植入 20 列，問同一套判讀。答錯 0；其中 6 列的答案照設計與審查原稿不同，理由寫在檔裡的 `DESIGN` |
-| `review/second-plants.mjs <建置過的樹>` | 第二輪獨立審查的 33 列，原樣放進來。答錯 0（約 30 秒） |
+| `review/second-plants.mjs <建置過的樹>` | 第二輪獨立審查的 41 列，原樣放進來。答錯 0（約 30 秒） |
 
 ## 17 個紅測試的修法
 
