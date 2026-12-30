@@ -2,14 +2,14 @@
  * Random histories of one database and its backups folder: upgrades that commit, fail or are killed at any statement or
  * file call, edits, a pinned WAL, file swaps, a clock that jumps, backups made, damaged or deleted by a person, another
  * database's backups in the same folder, restores. The four rules are checked after every step against the files alone.
- * node histories.mjs <dist> <first seed> <histories> [--stop-at-first]
+ * node histories.mjs <dist> <first seed> <histories> [--stop-at-first | --covered=<file>]
+ * `--covered` writes the combinations of matrix.mjs the histories went through.
  */
 import console from "node:console";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   appendFileSync,
   copyFileSync,
@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { contentOf, journalOf, sha, versionOf } from "./facts.mjs";
 import { arm, ERRORS, fault } from "./faults.mjs";
 
 const [dist, firstSeed, histories, mode] = process.argv.slice(2);
@@ -52,7 +53,6 @@ globalThis.Date = class extends RealDate {
   }
 };
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 function random(seed) {
   let state = seed >>> 0;
   return () => {
@@ -62,31 +62,6 @@ function random(seed) {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
-/** The whole content, read by SQL alone: no byte of the identity's own reading is used. */
-function contentOf(path) {
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const hash = createHash("sha256");
-    const objects = db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all();
-    hash.update(JSON.stringify(objects));
-    for (const { type, name, sql } of objects) {
-      if (type !== "table" || /VIRTUAL/i.test(sql ?? "")) continue;
-      for (const row of db.prepare(`SELECT * FROM "${name}"`).iterate())
-        hash.update(JSON.stringify(row, (_, v) => (v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v)));
-    }
-    return hash.digest("hex");
-  } finally {
-    db.close();
-  }
-}
-const versionOf = (path) => {
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    return db.prepare("SELECT max(version) AS v FROM schema_migrations").get().v;
-  } finally {
-    db.close();
-  }
-};
 const violationsOf = (path) => {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -140,6 +115,8 @@ const tally = {
   refused: 0,
 };
 const points = new Set();
+/** way, step, journal and folder of every attempt that failed or was killed, as matrix.mjs names them. */
+const covered = new Set();
 
 function history(seed) {
   const rnd = random(seed);
@@ -239,6 +216,12 @@ function history(seed) {
     const healthyBefore = healthyOwn();
     const copyThere = key !== undefined && listed.find((name) => madeFrom.get(name) === `${key} ${before.get(name)}`);
     const mtimes = new Map([...before.keys()].map((name) => [name, statSync(join(directory, name)).mtimeMs]));
+    const same = healthyBefore.some((name) => backupContent(join(directory, name)) === content);
+    const others = healthyBefore.length - (same ? 1 : 0);
+    const folder = same ? (others > 0 ? "same and others" : "same") : others === K ? "kept" : others > K ? "more" : "";
+    const journal = readers.length > 0 ? "pinned" : journalOf(databasePath);
+    const cover = (way, at) =>
+      covered.add([way, at, journal, folder || (others === 0 ? "empty" : "one other")].join(" | "));
     let error;
     let clean = true;
     if (kind === "kill") {
@@ -251,6 +234,7 @@ function history(seed) {
       if (child.signal === "SIGKILL") {
         tally.killed += 1;
         points.add(`kill ${at}`);
+        cover("kill", at);
         error = new Error("killed");
       } else if (!child.stdout.includes('"upgraded"')) error = new Error(child.stdout + child.stderr);
       clean = false;
@@ -261,6 +245,7 @@ function history(seed) {
         arm({
           only: (what) => what.startsWith("sql.") && what.includes("CREATE TABLE IF NOT EXISTS sessions"),
           fire: () => {
+            cover("fail", fault.count);
             throw raise();
           },
         });
@@ -268,6 +253,7 @@ function history(seed) {
         arm({
           at: rnd() < 0.5 ? 1 + Math.floor(rnd() * 90) : 1 + Math.floor(rnd() * 880),
           fire: () => {
+            cover("fail", fault.count);
             throw raise();
           },
         });
@@ -685,3 +671,4 @@ for (let seed = Number(firstSeed); seed < Number(firstSeed) + Number(histories);
   }
 }
 console.log(JSON.stringify({ histories: ran, failures, distinctPoints: points.size, ...tally }));
+if (mode?.startsWith("--covered=")) writeFileSync(mode.slice("--covered=".length), JSON.stringify([...covered]));
