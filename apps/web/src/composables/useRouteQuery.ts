@@ -1,5 +1,6 @@
 import { nextTick, watch, type Ref } from "vue";
 import { useRoute, type LocationQueryRaw } from "vue-router";
+import { isCalendarDate } from "@work-intelligence/core";
 import { router } from "../router";
 
 export type QueryCodec<T> = {
@@ -10,6 +11,11 @@ export type QueryCodec<T> = {
 
 export function stringQuery(defaultValue = ""): QueryCodec<string> {
   return { defaultValue, parse: (raw) => raw, serialize: (value) => value };
+}
+
+/** A YYYY-MM-DD day; an address can name anything, and what is not a day that exists reads as no date. */
+export function dateQuery(): QueryCodec<string> {
+  return { ...stringQuery(), parse: (raw) => (isCalendarDate(raw) ? raw : undefined) };
 }
 
 export function enumQuery<T extends string | number>(values: readonly T[], defaultValue: T): QueryCodec<T> {

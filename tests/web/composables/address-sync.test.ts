@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
-import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../../../apps/web/src/composables/useRouteQuery.js";
+import {
+  dateQuery,
+  enumQuery,
+  pageQuery,
+  stringQuery,
+  useRouteQuery,
+} from "../../../apps/web/src/composables/useRouteQuery.js";
 import { useSessionAddress } from "../../../apps/web/src/composables/useSessionAddress.js";
 import { useListReload } from "../../../apps/web/src/composables/useListReload.js";
 import { useNavigationProgress } from "../../../apps/web/src/composables/useNavigationProgress.js";
@@ -88,6 +94,29 @@ describe("useRouteQuery", () => {
     const page = ref(9);
     mount(() => useRouteQuery("page", page, pageQuery()));
     expect(page.value).toBe(1);
+  });
+
+  it.each([
+    ["?from=abc", "", ""],
+    ["?from=2026-02-31&to=2026-13-01", "", ""],
+    ["?from=&to=", "", ""],
+    ["?to=2026-03-18", "", "2026-03-18"],
+    ["?from=2026-02-28&to=2026-03-18T00:00", "2026-02-28", ""],
+  ])("reads the dates of %s, and a day that does not exist as none", async (search, from, to) => {
+    await router.replace(`/reports${search}`);
+    const dateFrom = ref("2025-01-01");
+    const dateTo = ref("2025-01-01");
+    mount(() => {
+      useRouteQuery("from", dateFrom, dateQuery());
+      useRouteQuery("to", dateTo, dateQuery());
+    });
+    expect([dateFrom.value, dateTo.value]).toEqual([from, to]);
+
+    await router.replace("/reports?from=2025-05-05&to=2025-05-05");
+    await settle();
+    await router.replace(`/reports${search}`);
+    await settle();
+    expect([dateFrom.value, dateTo.value]).toEqual([from, to]);
   });
 
   it("does not take the address of another page", async () => {

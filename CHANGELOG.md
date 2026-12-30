@@ -208,6 +208,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A web address with a date that is not one, such as `from=abc` or `from=2026-02-31`, no longer breaks the date menu in Work history, Open items and Reports: it reads as no date.
+  網址帶著不存在的日期（例如 `from=abc`、`from=2026-02-31`）時，工作歷程、未完成事項與報告的日期選單不再出錯，視為沒有設日期。
 - Close, Esc or a click outside, pressed while the Git source, repository URL or custom Knowledge page dialog is still saving, is no longer ignored: the dialog closes once it is saved, and stays open with the reason when the save fails. A change to a project shows as saved as soon as it is, without waiting for the list to be read again.
   在 Git 來源、repository URL 或自訂知識頁視窗儲存途中按關閉、按 Esc 或點視窗外，不再被忽略：存好就關上；存不成就留著並顯示原因。專案的變更一存好就顯示為已儲存，不等清單重新讀取。
 - In English the three default Knowledge pages (Architecture and conventions, Work in progress and open items, Common gotchas) have English titles and questions wherever the web shows them, a downloaded page included. What is stored does not change, and a page you renamed keeps your title.
