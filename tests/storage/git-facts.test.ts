@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import { resolveCommit, storedGitOf, toCommitOid } from "../../packages/storage/src/git-facts.js";
-import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
+import { importedGitFacts } from "../../packages/storage/src/imported-git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { held, headOf, namedCommit, observedHead, standingOf } from "../helpers/git-scope.js";
 import { gitSpawn, subcommandOf } from "../helpers/git-spawn.js";
