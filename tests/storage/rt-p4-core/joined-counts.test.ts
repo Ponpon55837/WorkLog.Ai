@@ -58,17 +58,51 @@ const EDITS: Readonly<Record<VersionedTable, Edit>> = {
 };
 
 describe.each(VERSIONED_TABLES)("a row of %s that says another thing on each computer", (table) => {
-  it.each([
-    ["only the other changed it, and only what is new is taken", "merge", [2]],
-    ["both changed it, and only what is new is taken", "merge", [1, 2]],
-    ["both changed it, and the question is left open", "newer-wins", [1, 2]],
-  ] as const)("counts nothing of the file's where %s", (_, strategy, changes) => {
+  /** A row of the table changed on both, each knowing the other's nothing of. */
+  function changed(changes: readonly number[]): [Pc, Pc] {
     const a = started(["link", "candidate"], () => 0);
     const session = idIn(a, "sessions", "title <> 'Other'");
     const drawing = { kind: "architecture", formatVersion: 1, title: "Attached", source: DIAGRAM("D") };
     a.store.attachDiagram({ sessionId: session, idempotencyKey: "d", ...drawing } as never);
     const b = twin(a, "B");
     for (const k of changes) EDITS[table](k === 1 ? a : b, k);
+    return [a, b];
+  }
+
+  const ANSWERS = (["merge", "newer-wins"] as const).flatMap((strategy) =>
+    (["file", "local", "undecided"] as const).flatMap((side) =>
+      [false, true].map((streamed) => [strategy, side, streamed] as const),
+    ),
+  );
+  it.each(ANSWERS)(
+    "is asked once and takes the answer it was given: %s, %s, streamed %s",
+    (strategy, side, streamed) => {
+      const [a, b] = changed([1, 2]);
+      const file = fileOf(b);
+      const answer = () => importAnswered(a, file, strategy, () => side, streamed);
+      const { rows, result, unheeded, unheard } = answer();
+      // The text of a page is no question of a merge, which tells it among what it left out.
+      if (table === "knowledge_pages" && strategy === "merge") {
+        expect([rows, result.conflictDetails.map((each) => each.table)]).toEqual([[], expect.arrayContaining([table])]);
+        expect([unheeded, unheard, answer().result.changed]).toEqual([[], [], false]);
+        return;
+      }
+      expect(rows.map((row) => row.table)).toContain(table);
+      expect([result.taken, unheeded, unheard]).toEqual([
+        { file: 0, local: 0, undecided: 0, [side]: rows.length },
+        [],
+        [],
+      ]);
+      expect(answer().rows.map(({ id }) => id)).toEqual(side === "undecided" ? rows.map(({ id }) => id) : []);
+    },
+  );
+
+  it.each([
+    ["only the other changed it, and only what is new is taken", "merge", [2]],
+    ["both changed it, and only what is new is taken", "merge", [1, 2]],
+    ["both changed it, and the question is left open", "newer-wins", [1, 2]],
+  ] as const)("counts nothing of the file's where %s", (_, strategy, changes) => {
+    const [a, b] = changed(changes);
     const vectors = () => a.db.prepare(`SELECT id, vv FROM ${table} ORDER BY id`).all();
     const [before, file, counted] = [fileOf(a), fileOf(b), vectors()];
     expect(vectors()).not.toEqual(b.db.prepare(`SELECT id, vv FROM ${table} ORDER BY id`).all());
@@ -78,14 +112,22 @@ describe.each(VERSIONED_TABLES)("a row of %s that says another thing on each com
   });
 });
 
+const MAKER_OPS = ["remake", "review", "again"] as const;
+
 describe("an import adds counts to a row only where it knows what they stand for", () => {
-  it.each([2, 3, 4])(
-    "over random histories of whole projects on %i computers",
-    (computers) => {
+  it.each([
+    [2, "whole projects", undefined],
+    [3, "whole projects", undefined],
+    [4, "whole projects", undefined],
+    [2, "makers and reviews", MAKER_OPS],
+    [3, "makers and reviews", MAKER_OPS],
+  ] as const)(
+    "over random histories on %i computers of %s",
+    (computers, _, names) => {
       const kinds = new Map<string, { n: number; shortest: string }>();
       let changed = 0;
       for (let seed = from; seed < from + seeds; seed += 1) {
-        const { faults, tally } = playJoined(seed, computers, steps);
+        const { faults, tally } = playJoined(seed, computers, steps, names && [...names]);
         changed += tally.grown;
         for (const [fault, trail] of faults) {
           const had = kinds.get(fault);

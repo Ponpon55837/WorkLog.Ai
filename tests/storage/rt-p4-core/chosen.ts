@@ -2,13 +2,20 @@
  * Random histories of whole projects with every step a person takes: preview, answer row by row, import, export again.
  * Each copy of a row is followed with the set of edits it knows; an answer is an edit made knowing both copies.
  */
-import type {
-  ImportChoices,
-  ImportDifferenceRow,
-  ProjectDataExport,
-  ProjectDataRow,
-  VersionedTable,
+import { Buffer } from "node:buffer";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  standingOf,
+  type ImportChoices,
+  type ImportDifferenceRow,
+  type ProjectDataExport,
+  type ProjectDataImportInput,
+  type ProjectDataRow,
+  type VersionedTable,
 } from "../../../packages/core/src/index.js";
+import { readProjectDataImportBytes } from "../../../packages/storage/src/index.js";
 import { differingFields } from "../../../packages/storage/src/project-data-difference-fields.js";
 import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
 import { listedDecisions, listedTexts } from "../../../packages/storage/src/session-content.js";
@@ -119,11 +126,91 @@ function unheeded(
   });
 }
 
+/**
+ * A question that is listed is one an answer settles: of each row, the side that was answered is the side that was
+ * taken, and its row counts both copies and the answer. Only the Session and those of its decisions whose copies name
+ * another maker wait for each other: with the Session open, or, where it is no question and has no order, with one of
+ * them open. A merge that leaves a newer Session out asks nothing of such a decision.
+ */
+function notHeard(
+  rows: readonly ImportDifferenceRow[],
+  sideOf: (row: ImportDifferenceRow) => Side,
+  copies: Record<"local" | "file" | "now", ProjectDataExport>,
+  { strategy, taken }: { strategy: Strategy; taken: Record<Side, number> | undefined },
+): string[] {
+  const endsOf = (row: ProjectDataRow) => [row.session_id, row.related_session_id].map(String).sort().join();
+  const find = (of: ProjectDataExport, table: string, id: string) => {
+    const all = (each: ProjectDataExport) => each.tables[table as VersionedTable] as unknown as ProjectDataRow[];
+    const named = (each: ProjectDataExport) => all(each).find((row) => row.id === id);
+    if (table !== "session_links") return named(of);
+    // Each computer may have made the link under an ID of its own.
+    const link = named(copies.local) ?? named(copies.file)!;
+    return all(of).find((row) => endsOf(row) === endsOf(link));
+  };
+  const remade = ({ table, id }: ImportDifferenceRow) => {
+    if (table !== "session_decisions") return undefined;
+    const [here, there] = [find(copies.local, table, id), find(copies.file, table, id)];
+    return here && there && here.origin !== there.origin ? String(here.session_id) : undefined;
+  };
+  const orderOf = (id: string) =>
+    standingOf(String(find(copies.file, "sessions", id)?.vv), String(find(copies.local, "sessions", id)?.vv));
+  const expected = { file: 0, local: 0, undecided: 0 };
+  const faults: string[] = [];
+  for (const row of rows) {
+    const id = remade(row);
+    const ofSession = id && rows.find((each) => each.table === "sessions" && each.id === id);
+    const alike = id && !ofSession && orderOf(id) === "diverged";
+    const waits = ofSession
+      ? sideOf(ofSession) === "undecided"
+      : alike && rows.some((each) => remade(each) === id && sideOf(each) === "undecided");
+    const heard = waits ? "undecided" : sideOf(row);
+    expected[heard] += 1;
+    if (id && !ofSession && strategy === "merge" && orderOf(id) === "newer")
+      faults.push("只新增問了不收的工作底下的決策");
+    const [here, there, now] = (["local", "file", "now"] as const).map((copy) => find(copies[copy], row.table, row.id));
+    if (!here || !there || !now) continue;
+    const counts = [here, there].every((copy) => standingOf(String(now.vv), String(copy.vv)) === "newer");
+    if (heard === "undecided" ? now.vv !== here.vv : !counts)
+      faults.push(`${heard === "undecided" ? "沒收的題目計了次" : "收了的答案沒計次"} ${row.table}`);
+  }
+  const told = taken ?? { file: 0, local: 0, undecided: 0 };
+  const sides = ["file", "local", "undecided"] as const;
+  return [...faults, ...(sides.some((side) => told[side] !== expected[side]) ? ["問了卻不收答案"] : [])];
+}
+
+/** Does it with the file as it was sent, or with its rows read one by one from the bytes. */
+function withInput<T>(
+  streamed: boolean,
+  sent: ProjectDataImportInput,
+  work: (input: Parameters<Pc["store"]["importProjectData"]>[0]) => T,
+): T {
+  if (!streamed) return work(sent);
+  const directory = mkdtempSync(join(tmpdir(), "wi-chosen-"));
+  const input = readProjectDataImportBytes(Buffer.from(JSON.stringify(sent)), {
+    envelope: "request",
+    spillPath: join(directory, "import.spill"),
+  });
+  try {
+    return work(input);
+  } finally {
+    input.dispose();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** Preview, answer, import. A cell whose rows all take one side is answered by its rule at random, as a person may. */
-export function importAnswered(pc: Pc, bundle: ProjectDataExport, strategy: Strategy, answer: Answer) {
+export function importAnswered(
+  pc: Pc,
+  bundle: ProjectDataExport,
+  strategy: Strategy,
+  answer: Answer,
+  streamed = false,
+) {
   const held = said(pc);
   const local = fileOf(pc);
-  const { preview, rows } = previewWithDifferences(pc.store, { bundle, strategy });
+  const { preview, rows } = withInput(streamed, { bundle, strategy }, (input) =>
+    previewWithDifferences(pc.store, input),
+  );
   const touched = said(pc) !== held;
   const sides = new Map(rows.map((row, place) => [`${row.table} ${row.id}`, answer(row, place)]));
   const picks: ImportChoices["picks"] = rows.flatMap(({ table, id }) => {
@@ -131,19 +218,14 @@ export function importAnswered(pc: Pc, bundle: ProjectDataExport, strategy: Stra
     return side === "undecided" ? [] : [{ table, id, side }];
   });
   const choices = choicesOf(preview, "undecided", picks);
-  const result = pc.store.importProjectData({
-    bundle,
-    strategy,
-    expectedPlanDigest: preview.planDigest,
-    ...(choices ? { choices } : {}),
-  });
+  const chosen = { bundle, strategy, expectedPlanDigest: preview.planDigest, ...(choices ? { choices } : {}) };
+  const result = withInput(streamed, chosen, (input) => pc.store.importProjectData(input));
   pc.store.updateProject(pc.projectId, { status: "tracked" });
-  const left = unheeded(rows, ({ table, id }) => sides.get(`${table} ${id}`)!, {
-    local,
-    file: bundle,
-    now: fileOf(pc),
-  });
-  return { preview, rows, sides, result, touched, unheeded: left };
+  const sideOf = ({ table, id }: ImportDifferenceRow) => sides.get(`${table} ${id}`)!;
+  const copies = { local, file: bundle, now: fileOf(pc) };
+  const left = unheeded(rows, sideOf, copies);
+  const unheard = notHeard(rows, sideOf, copies, { strategy, taken: result.taken });
+  return { preview, rows, sides, result, touched, unheeded: left, unheard };
 }
 
 type Op = (typeof OPS)[string];
@@ -325,32 +407,22 @@ export function playChosen(
         }),
     );
     const bundle = fileOf(from);
-    const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
+    const {
+      rows,
+      sides,
+      result,
+      touched,
+      unheeded: left,
+      unheard,
+    } = importAnswered(pc, bundle, strategy, answer, r(3) === 0);
     const after = readWhole(pc);
     tally.imports += 1;
     const chosen = new Map(rows.map((row) => [nameOf(row), sides.get(`${row.table} ${row.id}`)!]));
     const told = [...chosen].map(([key, side]) => `${key.replace(/\|.{0,4}.*$/, "")}=${side}`).join(",");
     trail.push(`${from.name}→${pc.name}${strategy === "merge" ? "(只新增)" : ""}${told ? `[${told}]` : ""}`);
     // Two answers can be about one thing: a decision or an item, and the Session that lists it.
-    // M, told by makers.test: a merge asks of a decision whose newer Session it leaves out, and takes no answer to it.
-    const untaken = new Set(
-      strategy === "merge" &&
-        (result.taken?.undecided ?? 0) > [...chosen.values()].filter((side) => side === "undecided").length
-        ? rows
-            .filter(({ table }) => table === "session_decisions")
-            .map(nameOf)
-            .filter(
-              (key) =>
-                ordered.get(`sessions|${before.get(key)?.session}`) === "file" && chosen.get(key) !== "undecided",
-            )
-        : [],
-    );
-    for (const key of untaken) {
-      say("只新增問了卻不收", key);
-      chosen.set(key, "undecided");
-    }
-    for (const each of left)
-      if (untaken.size === 0) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
+    for (const each of left) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
+    for (const each of unheard) say(each, each);
     if (touched) say("預覽寫入", "預覽改了資料");
     const refused = new Set(result.conflictDetails.map(nameOf));
     const session = (id: string) => `sessions|${id}`;
@@ -423,6 +495,14 @@ export function playChosen(
         tally.answered += 1;
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (
+        // Names that are alike are counted with the text of the page: not where another text stays here.
+        key.startsWith("knowledge_pages") &&
+        was?.whole === theirs?.whole &&
+        theirs &&
+        !["same", "older"].includes(standingOf(String(theirs.vv), String(now.vv)))
+      )
+        continue;
+      else if (
         now.whole === theirs?.whole &&
         (!key.startsWith("session_decisions") || now.counted === theirs.counted || makerIsSettled)
       )
