@@ -56,8 +56,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
-- The last question before an import says what choosing the file leaves only in the backup (Web). A Session taken from the file keeps this computer's title, times, test result and Git information in its history, but not its work description or list of changed files; the dialog now says so when any record is taken from the file, and the user guide says which is which.
-  匯入前的確認視窗會說明選「檔案」之後哪些內容只留在備份（Web）。換成檔案的工作記錄，這台原本的標題、時間、測試結果與 Git 資訊會留在歷程，工作說明與變更檔案清單不會；有紀錄換成檔案時，視窗現在會寫出來，使用手冊也列出兩者的分別。
+- The last question before an import says what choosing the file leaves only in the backup (Web). For a Session taken from the file, this computer's title, times, test result and Git information are noted with the record, but its work description and list of changed files are not; the dialog now says so when any record is taken from the file, and the user guide says which of them the history shows.
+  匯入前的確認視窗會說明選「檔案」之後哪些內容只留在備份（Web）。換成檔案的工作記錄，這台原本的標題、時間、測試結果與 Git 資訊會隨那一筆留下，工作說明與變更檔案清單不會；有紀錄換成檔案時，視窗現在會寫出來，使用手冊也說明哪些在歷程看得到。
 - A Knowledge page with update requests waiting now tells the Agent how many (`updateRequestsWaiting`) in its reads and in the receipt of a save or a mark, so the number goes down round by round. It takes the place of `updateRequestedAt` there and of `moreUpdateRequests`, also over REST.
   知識頁還有更新請求時，Agent 讀取頁面、儲存或標記的回條會給真正的筆數（`updateRequestsWaiting`），每處理一輪就看得到變少。它取代那裡的 `updateRequestedAt`，以及 `moreUpdateRequests`（REST 也是）。
 - Finalize answers faster when next steps and outstanding items name very many issue numbers: the numbers are compared in one pass instead of every pair. / 下一步與未結項寫了大量 issue 編號時，finalize 回覆更快：編號改成一次掃過，不再逐對比較。
