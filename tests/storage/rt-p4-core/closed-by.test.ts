@@ -1,5 +1,5 @@
-// Red team of 8f9bb93d: "only new" counts the file's "not needed", which a person gave, for a row that only left its
-// list, and keeps the row as it was. The next list that has the item then opens it over that person's status, unasked.
+// Red team of 8f9bb93d: were "only new" to count the file's "not needed", which a person gave, for a row that only left
+// its list and stays, the next list that has the item would open it over that person's status, unasked.
 import { afterAll, describe, expect, it } from "vitest";
 import { importAnswered } from "./chosen.js";
 import { later } from "./seven.js";
@@ -41,9 +41,8 @@ describe("an item a list closed on one computer and a person on the other, then 
   it.each([false, true])("stays closed where the newer version was taken, streamed %s", (streamed) => {
     expect(listedAgain("newer-wins", streamed)).toEqual({ asked: [], status: "not_needed" });
   });
-  // The finding: B ends pending and nothing was asked on either computer. A plain test once it is mended.
-  it.fails.each([false, true])("keeps what the person said where only new rows were taken, streamed %s", (streamed) => {
-    expect(listedAgain("merge", streamed).status).toBe("not_needed");
+  it.each([false, true])("keeps what the person said where only new rows were taken, streamed %s", (streamed) => {
+    expect(listedAgain("merge", streamed)).toEqual({ asked: ["outstanding_items"], status: "not_needed" });
   });
 });
 

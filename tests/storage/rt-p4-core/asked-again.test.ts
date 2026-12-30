@@ -49,7 +49,9 @@ describe("an answer that chose between two rows of the same words", () => {
   });
 
   // Known: B holds nothing A had not seen, as the counts of the Session and of the row A judged say. The Session is
-  // asked about all the same, and so is the item, whose status the list taken on A changed without a count.
+  // asked about all the same, and so is the item, whose status the list taken on A changed without a count. To ask
+  // nothing there leaves two computers with different lists in other histories (seeds 6 and 8 to 10 of
+  // `same-words-random.test.ts`), so both rules are to be decided together, in an issue of their own.
   it.fails("is not asked for again on a computer that holds only what was answered", () => {
     expect(inBothOrders(() => answered(true))).toEqual(both([[], ["sessions"], [], []]));
   });
