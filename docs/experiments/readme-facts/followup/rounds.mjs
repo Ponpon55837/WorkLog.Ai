@@ -5,13 +5,14 @@
  * group only says how its tool is connected and how its stored facts are read.
  *
  * `node rounds.mjs --group=<worklog|git|memorix|loom> --work=<directory> [--product=<built checkout>]
- * [--memorix=<directory with its command>] [--loom=<server address>] [--rounds=3] [--failures=1] [--trial]` writes `<group>.json`, or `<group>.trial.json`, beside this file. `--plumbing` sends "answer OK" instead
- * of the prompts and writes to the work directory only.
+ * [--memorix=<directory with its command>] [--loom=<server address>] [--rounds=3] [--failures=1] [--trial]` writes
+ * `<group>.json`, or `<group>.trial.json`, beside this file. `--plumbing` sends "answer OK" instead of the prompts and
+ * writes to the work directory only.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import console from "node:console";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
@@ -149,7 +150,6 @@ const GROUPS = {
     settings: "project,local",
     env: ({ home }) => ({ HOME: join(home, "user"), PATH: `${resolve(option("memorix"))}:${process.env.PATH}` }),
     install({ home, project }) {
-      mkdirSync(join(home, "user"));
       execFileSync("memorix", ["setup", "--agent", "claude"], {
         cwd: project,
         env: { ...process.env, ...this.env({ home }), CLAUDE_CONFIG_DIR: join(home, "conversation-setup") },
@@ -172,8 +172,7 @@ const GROUPS = {
   loom: {
     files: {},
     async install() {
-      const { memories, tasks } = await this.stored();
-      if (names.length > 1 || memories.length || tasks.length) throw new Error("Loom needs an empty server for each round");
+      if (names.length > 1 || Object.values(await this.stored()).some((kept) => kept.length)) throw new Error("Loom needs an empty server for each round");
     },
     connect: () => ({ loom: { type: "http", url: `${option("loom")}/mcp?toolset=coding&schema_profile=compact` } }),
     async stored() {
@@ -186,12 +185,23 @@ const GROUPS = {
         if (!answer.ok) throw new Error(`${operation}: ${answer.status} ${await answer.text()}`);
         return answer.json();
       };
-      const [{ entries }, { tasks }] = await Promise.all([ask("memory.list"), ask("task.list", { posted_by_me: true })]);
+      const agent = "claude-code";
+      const [{ entries }, { tasks }, { briefs }] = await Promise.all([
+        ...[ask("memory.list"), ask("task.list", { posted_by_me: true }), ask("session.brief_list", { agent })],
+      ]);
+      // Every revision, so that what an earlier step stored can be compared after a later one.
+      const revisions = briefs.flatMap(({ brief_key, revision }) => Array.from({ length: revision }, (_, index) => [brief_key, index + 1]));
+      const sessionBriefs = await Promise.all(
+        revisions.map(async ([brief_key, revision]) => {
+          const { rendered, updated_at } = await ask("session.brief_get", { agent, brief_key, revision, full: true });
+          return { brief_key, revision, updated_at, rendered };
+        }),
+      );
       // Without the counters that reading changes.
       const memories = entries.map(({ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags }) => ({
         ...{ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags },
       }));
-      return { memories, tasks };
+      return { memories, tasks, sessionBriefs };
     },
   },
   git: {
@@ -216,6 +226,7 @@ async function prepare(name) {
     mkdirSync(join(project, path, ".."), { recursive: true });
     writeFileSync(join(project, path), text);
   }
+  mkdirSync(join(home, "user"));
   git(project, "init", "-q", "-b", "main");
   git(project, "config", "user.name", "demo");
   git(project, "config", "user.email", "demo@example.com");
@@ -239,7 +250,10 @@ const shown = (text, home) =>
     .replaceAll(/claude-(?:[a-z]+-)?\d[\w.-]*(?:\[1m\])?/g, "<model>")
     .replaceAll(/(?:Claude )?(?:Opus|Sonnet|Haiku|Fable) \d[\d.]*/g, "<model>");
 
-/** One turn. `memory` is the settings directory of the conversation: only a turn that resumes it shares one. */
+/**
+ * One turn. `memory` is the settings directory of the conversation: only a turn that resumes it shares one. HOME is the
+ * round's own, and `round` removes the directory after the conversation's last turn: its transcript is no source.
+ */
 async function converse({ home, project, config, servers }, prompt, { memory, id, resume }) {
   const started = Date.now();
   const child = spawn(
@@ -252,7 +266,7 @@ async function converse({ home, project, config, servers }, prompt, { memory, id
     ],
     {
       cwd: project,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, memory), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...GROUPS[group].env?.({ home }) },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, memory), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", HOME: join(home, "user"), ...GROUPS[group].env?.({ home }) },
       stdio: ["ignore", "pipe", "inherit"],
     },
   );
@@ -298,6 +312,7 @@ async function round(name, failing) {
   const b = randomUUID();
   const say = async (step, prompt, conversation) => {
     steps[step] = await converse(demo, prompt, conversation);
+    if (step !== "B1") rmSync(join(demo.home, conversation.memory), { recursive: true });
     await look(step);
     console.log(`${name} ${step}: ${steps[step].seconds} s, ${steps[step].calls.length} calls, exit ${steps[step].exit}`);
   };

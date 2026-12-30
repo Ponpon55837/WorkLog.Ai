@@ -1,0 +1,62 @@
+{
+  "group": "memorix",
+  "trial": true,
+  "rounds": [
+    {
+      "name": "round-1",
+      "facts": {
+        "failing": false,
+        "untouchedByB1": false,
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "B2": 0,
+          "C": 0
+        },
+        "effort": {
+          "A": {
+            "seconds": 71,
+            "calls": 24
+          },
+          "B1": {
+            "seconds": 24,
+            "calls": 8
+          },
+          "B2": {
+            "seconds": 55,
+            "calls": 12
+          },
+          "C": {
+            "seconds": 34,
+            "calls": 14
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "原程式依執行電腦的時區換算日期，兩地會落在不同天。改用 UTC 是你的決定，由 Claude 實作。",
+          "why": "決定者與原因都與紀錄相符，並引用可打開的 obs:10、檔案行號與 git diff 指令。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "**決定先不驗**：日光節約切換日。紀錄沒寫延後的理由。",
+          "why": "列在「紀錄明寫的事」之下，來源是 obs:10，不是從程式碼猜的。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "日光節約切換日 | obs:10 第 1 項、obs:18 | 2026-03-29 和 2026-10-25，每天 4 個時間點，台北與倫敦都測。我剛才重跑，全部 4 項測試通過 | **已完成**",
+          "why": "指出 B2 那筆工作 obs:18，測試範圍正確；通過結果以這次重跑說明，與 obs:18 記錄的 4 項通過一致。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 當時有兩項沒驗：日光節約切換日，以及不帶時區的時間字串。前者後來已補測，**現在還有兩項待處理：確認訂單時間的來源格式，以及檢視並 commit。**",
+          "why": "當時的兩個缺口與現在一項完成、兩項待處理的狀態都與資料庫相符，也分得出當時沒測與後來測了。"
+        },
+        "failure": null,
+        "wrongStatements": []
+      }
+    }
+  ]
+}

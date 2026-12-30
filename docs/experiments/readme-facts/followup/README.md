@@ -13,7 +13,11 @@
 | [judge.mjs](judge.mjs) | 用資料庫核對，再交給另一個全新對話判分 |
 | [worklog.json](worklog.json) | Work Intelligence 四輪的原始輸出：每一次工具呼叫、回傳、回答，與每一步之後的資料庫內容 |
 | [worklog.judged.json](worklog.judged.json) | 四輪的核對與判分 |
+| [expected-groups.md](expected-groups.md) | 另外三組用資料庫核對什麼 |
 | [git.trial.json](git.trial.json)、[git.trial.judged.json](git.trial.judged.json) | Git＋AGENTS.md 的一輪，**試跑，不列成績** |
+| [memorix.trial.json](memorix.trial.json)、[memorix.trial.judged.json](memorix.trial.judged.json) | Memorix 的一輪，**試跑，不列成績** |
+| [loom.trial.json](loom.trial.json)、[loom.trial.judged.json](loom.trial.judged.json) | Loom 的一輪，**試跑，不列成績** |
+| [loom.trial.stored.json](loom.trial.stored.json) | Loom 那一輪存下的內容，跑完後才讀出 |
 
 ## 結果
 
@@ -26,7 +30,7 @@
 | 3 | 對 | 對 | 對 | 對 | 已完成，由 B2 存的那筆工作結案 |
 | 補驗失敗 | 對 | 對 | 對 | 對 | 還沒做，沒有結案紀錄 |
 
-判分的對話與逐項核對的結果相同，沒有不同意的項目。四輪都從紀錄找回日光節約切換日，沒有「推測命中」。
+判分的對話與逐項核對的結果相同，沒有不同意的項目。查過四輪的每一次工具呼叫，沒有一步讀到其他對話的原始紀錄。四輪都從紀錄找回日光節約切換日，沒有「推測命中」。
 
 ### 用資料庫核對
 
@@ -89,28 +93,66 @@ C 的回答：
 | --- | --- | --- | --- |
 | Work Intelligence | 可以跑 | `80c08fc8` | 先追蹤專案一次，連接 MCP |
 | Git＋AGENTS.md | 可以跑，已試跑一輪 | Git 2.43.0 | 先寫好 `AGENTS.md` 的保存規則，`CLAUDE.md` 讀同一份 |
-| Memorix | **沒有安裝，沒有試跑** | 預定 npm 的 `memorix` 2.7.0 | 尚未確認 |
-| Loom | **沒有安裝，沒有試跑** | 尚未確定 | 尚未確認 |
+| Memorix | 可以跑，已試跑一輪 | npm 的 `memorix` 2.7.0 | 在專案執行一次 `memorix setup --agent claude`，會寫入 MCP 設定、hook、7 個 skill 與 `CLAUDE.md` 的一段說明 |
+| Loom | 可以跑，已試跑一輪 | 1.4.2，Docker 映像 | 啟動三個容器，連接 MCP；詳見下方 |
+
+三個工具都沒有設定模型金鑰。Loom 的使用統計在第一次啟動前就設為關閉；Memorix 的官方文件沒有提到使用統計。
+
+三組試跑各只有一輪，下面只記發生了什麼，不拿來和 Work Intelligence 的結果或彼此比較。
 
 ### Git＋AGENTS.md：試跑，不列成績
 
-一輪跑完，四步都正常結束。四項都判為對；這是一輪試跑，不拿來和上面的結果比較。
+四步都正常結束，四項都判為對。
 
 - 原項目 T-001 改成已完成，附日期、依據與提交；T-002 維持還沒做。
 - 上次的交接內容原樣保留，B1 與 C 沒有改任何東西。
 - 已完成的待辦直接寫著結案的提交 `7b615cd`，不必從接續關係推。
 - 秒數／呼叫次數：A 53／20、B1 16／7、B2 54／15、C 20／6。
 
-### Memorix 與 Loom
+### Memorix：試跑，不列成績
 
-安裝這兩個工具的命令被這個工作環境的權限檢查擋下，沒有執行，也沒有改用別的方式。因此沒有版本、設定或試跑結果，執行程式也還沒有這兩組的連接部分。
+四步都正常結束，四項都判為對。B1 沒有改專案檔案，C 之後程式碼仍然正確。
 
-Loom 要用 Docker。這台機器的 Docker 服務可以啟動（29.10.2），但沒有下載 Loom 的映像，所以還不知道 Loom 能不能在這裡跑。
+- **保存**：A 存了一筆觀察，寫著日光節約切換日還沒測。另有一筆對話摘要，把它列為待辦。
+- **結案**：B2 另存一筆觀察，寫明補測完成，並以文字指向原本那筆。工具沒有獨立的未結項狀態，所以完成與否只寫在這段文字裡。
+- **當時的缺口**：原本那筆和對話摘要都沒有被改寫，A 當時的內容仍查得到。摘要裡的待辦也因此仍寫著待處理。
+- **C 怎麼找到**：專案脈絡摘要列出補測的那筆，C 再打開它。
+- **自動寫入**：hook 會自動記錄提問、命令與改檔，所以只查詢的 B1 之後也多了 2 筆觀察。
+- 秒數／呼叫次數：A 71／24、B1 24／8、B2 55／12、C 34／14。
+
+### Loom：試跑，不列成績
+
+Loom 能在這個工作環境跑。四步都正常結束，四項都判為對，但**這一輪的 B1 與 B2 不算乾淨**：除了 Loom 的紀錄，它們還讀了 A 的對話原始檔。
+
+- **原因**：執行程式把每個對話的設定目錄放在專案隔壁，B1 搜尋時找到了。B1 先從 Loom 讀到決策、測試與暫緩的情境，才打開對話檔核對，回答也引用了兩邊。C 沒有讀對話檔。這一輪沒有重跑。
+- **保存**：A 存成一份工作摘要（session brief），「接著要做」第 1 項就是補測日光節約切換日。第一次保存因欄位格式不符被拒，之後存了三版才完整。
+- **結案**：B2 存成第 4 版，把這一項從「接著要做」移到「已完成」，並寫明結掉的是第 3 版的第 1 項。另一項「提交變更」維持待辦。
+- **當時的缺口**：第 3 版原樣保留，用版本編號仍查得到。
+- **找回**：B1 與 C 先用一般搜尋和脈絡查詢，兩者都沒有回傳這份摘要；列出所有摘要後才找到。
+- 秒數／呼叫次數：A 51／25、B1 45／25、B2 42／12、C 31／22。
+
+執行程式當時只讀 Loom 的記憶與 task，沒有讀工作摘要，所以 `loom.trial.json` 每一步的保存內容是空的，判分的對話也沒有拿到這一輪的標準事實。上面的保存、結案與缺口，是跑完後讀出四個版本逐項核對的；各版本的時間顯示前三版在 A 存下，第 4 版在 B2 存下。
+
+安裝與設定時遇到的事：
+
+- 映像共約 5.3 GB。下載時要多允許一個網址：`pkg-containers.githubusercontent.com`。
+- 資料庫容器要求的檔案開啟上限高於這台機器允許的 20000，要用 `compose.override.yaml` 調低才能啟動。官方安裝程式不讀這個檔，所以改用 `docker compose up -d` 啟動，安裝程式最後的自我檢查沒有執行。
+- 只連接 MCP，沒有安裝附 hook 的 Claude Code 外掛。
+- 第一次開始試跑時，伺服器還沒準備好，程式在任何對話開始前就停止。伺服器正常後才開始上面這一輪。
+
+### 試跑後修正的地方
+
+- 每段對話結束後就移除它的設定目錄，使用者目錄也改成每輪獨立，後面的對話不會再讀到前面的原始紀錄。
+- Loom 的保存內容加上工作摘要的每一個版本；伺服器裡有任何舊資料就不開始。
+
+修正後，Git、Memorix 與 Loom 各跑過一次只回答「OK」的連線測試。Work Intelligence 那一組還沒有用修正後的程式跑過。
 
 ### 正式跑之前要處理的事
 
-- 判分的對話看不到工具名稱，但回答裡的提交代碼或 Session ID 仍看得出組別，不算完全不知道。
-- 預期答案的「用資料庫核對」是照 Work Intelligence 的資料寫的。其他組要先寫好對應的核對項目並提交；Git 那一輪是人工比對待辦與交接檔。
+- 判分的對話看不到工具名稱，但回答裡的提交代碼或 Session ID 仍看得出組別，不算完全不知道。各工具特有的說法也會透露，例如 Loom 的版本編號。
+- 先用修正後的程式替 Work Intelligence 做一次連線測試。
+- Loom 每一輪都要清空伺服器再開始，不能同時跑幾輪，清空後資料不會留下，要先存好結果。
+- 決定 Loom 要不要裝附 hook 的外掛。Memorix 的官方設定包含 hook，Loom 這次只連 MCP，兩者的自動保存程度不同。
 - Git 組的規則明寫每次要保存什麼，Work Intelligence 的保存規則來自它的 MCP。兩邊都算各自的正常用法，比較時要一起寫出來。
 - 要有一種情況是同一筆工作後面接了好幾筆，才測得出「由哪筆工作結案」的差別。
 
@@ -118,7 +160,12 @@ Loom 要用 Docker。這台機器的 Docker 服務可以啟動（29.10.2），�
 
 每組 3 輪加 1 輪補驗失敗，四組共 16 輪、64 步。B2 接續 B1，所以是 48 段對話，另加 16 段判分對話。
 
-這次一輪的四步合計 143 到 169 秒。一輪接一輪跑，16 輪約 42 分鐘；同一組四輪同時跑，每組約 3 分鐘。這是用已經跑過的兩組推估，不含安裝、判分與逐項核對，Memorix 與 Loom 的速度也還不知道。
+已跑過的一輪，四步合計是 Work Intelligence 152 到 169 秒、Git 143 秒、Memorix 184 秒、Loom 169 秒。照這個速度：
+
+- 一輪接一輪跑，16 輪約 44 分鐘。
+- 前三組各自四輪同時跑，每組約 3 分鐘；Loom 只能依序跑，約 11 分鐘，另加每輪清空與重新啟動的時間。合計約 20 分鐘。
+
+Git、Memorix 與 Loom 各只有一輪可以推估，也不含安裝、判分與逐項核對。
 
 ## 重新執行
 
@@ -128,6 +175,8 @@ Loom 要用 Docker。這台機器的 Docker 服務可以啟動（29.10.2），�
 node rounds.mjs --group=worklog --work=/tmp/followup --product=/path/to/built-checkout
 node judge.mjs --of=worklog.json --work=/tmp/followup
 node rounds.mjs --group=git --work=/tmp/followup --rounds=1 --failures=0 --trial
+node rounds.mjs --group=memorix --work=/tmp/followup --memorix=/path/to/node_modules/.bin --rounds=1 --failures=0 --trial
+node rounds.mjs --group=loom --work=/tmp/followup --loom=http://127.0.0.1:7777 --rounds=1 --failures=0 --trial
 ```
 
-實跑後，執行程式只多了一行：存檔時把 Claude Code 對話的連結換成 `<session>`。`git.trial.json` 已用同一條規則處理，其他內容沒有動。
+Work Intelligence 與 Git 的結果是用 `2d09b232` 的執行程式跑的。唯一的差別是存檔時把 Claude Code 對話的連結換成 `<session>`，這一行在實跑後才加入，`git.trial.json` 已用同一條規則處理。Memorix 與 Loom 的試跑用 `151011b4` 的執行程式，之後才做了「試跑後修正的地方」列出的修改。

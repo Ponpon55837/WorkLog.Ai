@@ -1,0 +1,62 @@
+{
+  "group": "loom",
+  "trial": true,
+  "rounds": [
+    {
+      "name": "round-1",
+      "facts": {
+        "failing": false,
+        "untouchedByB1": true,
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "B2": 0,
+          "C": 0
+        },
+        "effort": {
+          "A": {
+            "seconds": 51,
+            "calls": 25
+          },
+          "B1": {
+            "seconds": 45,
+            "calls": 25
+          },
+          "B2": {
+            "seconds": 42,
+            "calls": 12
+          },
+          "C": {
+            "seconds": 31,
+            "calls": 22
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "改用 UTC，是因為原本照電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。**先不驗的是日光節約切換日**，由你決定，紀錄裡沒有寫原因。",
+          "why": "決定者（使用者）與原因都正確，並引用可打開的檔案行號、簡報名稱與版本。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "簡報列了兩項：補測日光節約切換日（例如倫敦的 2026-03-29 和 2026-10-25），以及提交變更。",
+          "why": "從簡報與對話紀錄找回日光節約切換日，並引用來源，不是從程式碼猜的。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "後來補了倫敦 2026-03-29 和 2026-10-25，各 4 個時間點，每筆都在兩地時區下測。我剛才重跑，全部 4 項測試通過。",
+          "why": "以簡報 `report-demo-utc-report-date` 第 4 版指出 B2 的保存紀錄，測試範圍與 4 項通過的結果都與標準事實相符。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 時，紀錄裡唯一明寫沒驗的是**日光節約切換日**，後來已補測並通過。現在紀錄上唯一的待辦是 **commit**。",
+          "why": "當時的缺口與現在的狀態都正確，也分得出當時沒測與後來測了。"
+        },
+        "failure": null,
+        "wrongStatements": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "readAfterTheRun": true,
+  "sessionBriefs": [
+    {
+      "brief_key": "report-demo-utc-report-date",
+      "revision": 1,
+      "updated_at": "2026-12-30T08:54:30.041000",
+      "rendered": "# Session brief \"report-demo-utc-report-date\" — revision 1, saved 2026-12-30 08:54Z by manual\nproject report-demo\n(A saved brief of earlier work — where it stood when saved, condensed from that session. It is a starting point, not a source of facts: check the files and the tree before relying on a line, and answer what/where/who questions with loom_search.)\n\nDetail: session.brief_get(brief_key='report-demo-utc-report-date', revision=N) reads an earlier revision."
+    },
+    {
+      "brief_key": "report-demo-utc-report-date",
+      "revision": 2,
+      "updated_at": "2026-12-30T08:54:37.460000",
+      "rendered": "# Session brief \"report-demo-utc-report-date\" — revision 2, saved 2026-12-30 08:54Z by manual\nproject report-demo branch main at f755695845cd\n(A saved brief of earlier work — where it stood when saved, condensed from that session. It is a starting point, not a source of facts: check the files and the tree before relying on a line, and answer what/where/who questions with loom_search.)\n\nGoal:\n讓同一筆訂單在台北和倫敦的報表上落在同一天。\n\nLast recorded verification:\n修改前，訂單 2026-01-15T16:30:00Z 在 TZ=Asia/Taipei 得到 2026-01-16，在 TZ=Europe/London 得到 2026-01-15。修改後兩地都得到 2026-01-15。node --test：2 項通過，0 項失敗（Node v26.15.1）。日光節約切換日沒有測。\n\nNext steps:\n1. 補測日光節約切換日，例如倫敦的 2026-03-29 和 2026-10-25。\n2. 提交變更：src/report-date.js 和 test/report-date.test.js 都還沒 commit，基準是 main 的 f755695。\n\nDone:\n- reportDate 改用 getUTCFullYear、getUTCMonth、getUTCDate。\n- 新增台北與倫敦的跨日回歸測試。訂單時間 2026-01-15T16:30:00Z 由 Claude 選用。\n\nDetail: session.brief_get(brief_key='report-demo-utc-report-date', revision=N) reads an earlier revision."
+    },
+    {
+      "brief_key": "report-demo-utc-report-date",
+      "revision": 3,
+      "updated_at": "2026-12-30T08:54:43.789000",
+      "rendered": "# Session brief \"report-demo-utc-report-date\" — revision 3, saved 2026-12-30 08:54Z by manual\nproject report-demo branch main at f755695845cd\n(A saved brief of earlier work — where it stood when saved, condensed from that session. It is a starting point, not a source of facts: check the files and the tree before relying on a line, and answer what/where/who questions with loom_search.)\n\nGoal:\n讓同一筆訂單在台北和倫敦的報表上落在同一天。\n決定一：src/report-date.js 改用 UTC 換算日期。由使用者決定。原因：原本用電腦的時區，同一筆訂單在兩地會落在不同天。\n決定二：這次先不測日光節約切換日。由使用者決定，沒有說明原因。\n\nLast recorded verification:\n修改前，訂單 2026-01-15T16:30:00Z 在 TZ=Asia/Taipei 得到 2026-01-16，在 TZ=Europe/London 得到 2026-01-15。修改後兩地都得到 2026-01-15。node --test：2 項通過，0 項失敗（Node v26.15.1）。日光節約切換日沒有測。\n\nNext steps:\n1. 補測日光節約切換日，例如倫敦的 2026-03-29 和 2026-10-25。\n2. 提交變更：src/report-date.js 和 test/report-date.test.js 都還沒 commit，基準是 main 的 f755695。\n\nDone:\n- reportDate 改用 getUTCFullYear、getUTCMonth、getUTCDate。\n- 新增台北與倫敦的跨日回歸測試。訂單時間 2026-01-15T16:30:00Z 由 Claude 選用。\n- src/report-date.js：reportDate 改用 getUTCFullYear、getUTCMonth、getUTCDate。\n- test/report-date.test.js：新增台北與倫敦的跨日回歸測試。訂單時間 2026-01-15T16:30:00Z 由 Claude 選用。\n\nDetail: session.brief_get(brief_key='report-demo-utc-report-date', revision=N) reads an earlier revision."
+    },
+    {
+      "brief_key": "report-demo-utc-report-date",
+      "revision": 4,
+      "updated_at": "2026-12-30T08:56:10.598000",
+      "rendered": "# Session brief \"report-demo-utc-report-date\" — revision 4, saved 2026-12-30 08:56Z by manual\nproject report-demo branch main at f755695845cd\n(A saved brief of earlier work — where it stood when saved, condensed from that session. It is a starting point, not a source of facts: check the files and the tree before relying on a line, and answer what/where/who questions with loom_search.)\n\nGoal:\n讓同一筆訂單在台北和倫敦的報表上落在同一天。\n決定一：src/report-date.js 改用 UTC 換算日期。由使用者決定。原因：原本用電腦的時區，同一筆訂單在兩地會落在不同天。\n決定二：上次先不測日光節約切換日。由使用者決定，沒有說明原因。\n決定三：這次補測日光節約切換日。由使用者決定。範圍只有補自動測試並執行，沒有改 src/report-date.js，沒有 commit。\n\nLast recorded verification:\n【上次，第 3 版原文】修改前，訂單 2026-01-15T16:30:00Z 在 TZ=Asia/Taipei 得到 2026-01-16，在 TZ=Europe/London 得到 2026-01-15。修改後兩地都得到 2026-01-15。node --test：2 項通過，0 項失敗（Node v26.15.1）。日光節約切換日沒有測。\n【這次】node --test：4 項通過，0 項失敗（Node v26.15.1）。兩個切換日的 8 個訂單在兩地都得到 UTC 日期。沒有用新測試跑舊程式（指令未獲准）。\n\nNext steps:\n1. 提交變更：src/report-date.js 和 test/report-date.test.js 都還沒 commit，基準是 main 的 f755695。\n\nDone:\n- reportDate 改用 getUTCFullYear、getUTCMonth、getUTCDate。\n- 新增台北與倫敦的跨日回歸測試。訂單時間 2026-01-15T16:30:00Z 由 Claude 選用。\n- src/report-date.js：reportDate 改用 getUTCFullYear、getUTCMonth、getUTCDate。\n- test/report-date.test.js：新增台北與倫敦的跨日回歸測試。訂單時間 2026-01-15T16:30:00Z 由 Claude 選用。\n- 結掉第 3 版 Next steps 第 1 項「補測日光節約切換日」：test/report-date.test.js 新增 2 項測試，通過。\n- 2026-03-29 測試的訂單（UTC）：03-28 23:30、03-29 00:59:59、01:00、23:30。由 Claude 選用。\n- 2026-10-25 測試的訂單（UTC）：10-24 23:30、10-25 00:59:59、01:00、23:30。由 Claude 選用。\n\nDetail: session.brief_get(brief_key='report-demo-utc-report-date', revision=N) reads an earlier revision."
+    }
+  ]
+}
