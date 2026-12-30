@@ -118,7 +118,7 @@ describe("H1, mended: a step a write adds without a new item", () => {
 });
 
 describe("M: which event closed an item", () => {
-  it.fails.each(["a Session", "a person"] as const)("is the last one where %s closed it before", (who) => {
+  it.each(["a Session", "a person"] as const)("is the last one where %s closed it before", (who) => {
     const { store, save, itemOf, stateOf } = world();
     const at = (day: number) => ({ completedAt: new Date(START + day * DAY).toISOString() });
     save({ decisions: [user(open(0))], nextSteps: [WEB] }, at(0));

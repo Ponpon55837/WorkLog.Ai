@@ -396,6 +396,25 @@ function appendEvent(
   ).run(randomUUID(), itemId, projectId, fromStatus, toStatus, source, actorSessionId ?? null, createdAt);
 }
 
+/**
+ * Gives an item another status and records who did. The event has the time of the row after the write,
+ * max(`at`, the row's own + 1 ms), so an item's events stand in the order in which they were written, also where a
+ * Session that completed earlier is recorded later. Answers with that time.
+ */
+function moveItem(
+  db: DatabaseSync,
+  item: { id: string; projectId: string; from: OutstandingItemStatus },
+  to: OutstandingItemStatus,
+  { source, actorSessionId, at }: { source: OutstandingItemEventSource; actorSessionId?: string; at: string },
+): string {
+  const { updatedAt } = prepared(
+    db,
+    `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? RETURNING updated_at AS updatedAt`,
+  ).get({ now: at }, to, item.id) as { updatedAt: string };
+  appendEvent(db, item.id, item.projectId, item.from, to, source, actorSessionId, updatedAt);
+  return updatedAt;
+}
+
 type StoredItem = Pick<OutstandingItemRow, "id" | "project_id" | "status"> & Record<string, unknown>;
 
 interface ActorRow {
@@ -784,16 +803,12 @@ export class OutstandingItemService {
       const conflicts =
         expectedStatus === undefined ? [] : rows.filter((row) => row.status !== expectedStatus).map((row) => row.id);
       if (conflicts.length) return { outcome: "rejected", reason: "status_conflict", invalidItemIds: conflicts };
-      const updatedAt = nowIso();
-      const update = this.db.prepare(
-        `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
-      );
+      const at = nowIso();
       const updatedItemIds: string[] = [];
       for (const id of itemIds) {
         const row = byId.get(id)!;
         if (row.status === status) continue;
-        update.run({ now: updatedAt }, status, id);
-        appendEvent(this.db, id, row.project_id, row.status, status, "web", undefined, updatedAt);
+        moveItem(this.db, { id, projectId: row.project_id, from: row.status }, status, { source: "web", at });
         row.status = status;
         updatedItemIds.push(id);
       }
@@ -836,13 +851,8 @@ export class OutstandingItemService {
     return writeAdmitted(this.db, admit, UNDER_LOCK, (row): UpdateOutstandingItemStatusResult => {
       const duplicate = row.status === status;
       if (!duplicate) {
-        const updatedAt = nowIso();
-        this.db
-          .prepare(
-            `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
-          )
-          .run({ now: updatedAt }, status, itemId);
-        appendEvent(this.db, itemId, row.project_id, row.status, status, source, undefined, updatedAt);
+        const item = { id: itemId, projectId: row.project_id, from: row.status };
+        moveItem(this.db, item, status, { source, at: nowIso() });
       }
       const updated = this.getRow(itemId);
       return updated
@@ -933,12 +943,8 @@ export class OutstandingItemService {
       // A status someone already chose keeps a time of its own, so it never reads as closed by leaving.
       retireAt: (row) => (row.status === "not_needed" ? row.createdAt : updatedAt),
     });
-    const setStatus = prepared(
-      this.db,
-      `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? RETURNING updated_at AS at`,
-    );
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
-    const turned: Array<{ id: string; from: OutstandingItemStatus; to: OutstandingItemStatus }> = [];
+    const turned: Array<{ id: string; to: OutstandingItemStatus }> = [];
     for (const row of existing) {
       const placement = place.get(row.id)!;
       // A row behind the list keeps the words it is stored with.
@@ -948,10 +954,14 @@ export class OutstandingItemService {
       const closes = was && !is && row.status === "pending" && !heldIds.has(row.id);
       if (!closes && !(!was && is && closedByLeaving(row))) continue;
       const to = closes ? "not_needed" : "pending";
-      const { at } = setStatus.get({ now: updatedAt }, to, row.id) as { at: string };
+      const at = moveItem(this.db, { id: row.id, projectId, from: row.status }, to, {
+        source,
+        actorSessionId,
+        at: updatedAt,
+      });
       // The row left at the version that closed it: that is how leaving is told from a choice (`closedByLeaving`).
       if (closes) place.set(row.id, { ...next, retiredAt: at });
-      turned.push({ id: row.id, from: row.status, to });
+      turned.push({ id: row.id, to });
     }
     applyMembership(this.db, "outstanding_items", existing, place);
     const insert = prepared(
@@ -964,9 +974,6 @@ export class OutstandingItemService {
       const id = randomUUID();
       insert.run(id, sessionId, projectId, position, text, updatedAt, updatedAt);
       appendEvent(this.db, id, projectId, null, "pending", source, actorSessionId, updatedAt);
-    }
-    for (const { id, from, to } of turned) {
-      appendEvent(this.db, id, projectId, from, to, source, actorSessionId, updatedAt);
     }
     // A closed row that turned is open again, and one behind the list has a place past it.
     const moved = new Set(turned.map(({ id }) => id));
@@ -1248,20 +1255,8 @@ export class OutstandingItemService {
            AND ${laterSql}
            AND i.id IN (${placeholders})`,
     ).all(projectId, ...actor, ...requestedIds) as Array<{ id: string }>;
-    const update = prepared(
-      this.db,
-      `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
-       WHERE id = ? AND status = 'pending' AND project_id = ?
-         AND EXISTS (
-           SELECT 1 FROM sessions s
-           WHERE s.id = outstanding_items.source_session_id
-             AND s.project_id = outstanding_items.project_id
-             AND s.voided_at IS NULL
-         )`,
-    );
     for (const { id } of pending) {
-      update.run({ now: updatedAt }, status, id, projectId);
-      appendEvent(this.db, id, projectId, "pending", status, "agent", actorSessionId, updatedAt);
+      moveItem(this.db, { id, projectId, from: "pending" }, status, { source: "agent", actorSessionId, at: updatedAt });
     }
     const resolvedIds = pending.map(({ id }) => id);
     const resolved = new Set(resolvedIds);

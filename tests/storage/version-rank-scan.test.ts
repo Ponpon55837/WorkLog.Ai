@@ -53,6 +53,8 @@ const LEDGER: Record<string, Classification[]> = {
   "database-redaction.ts ${read.table} $": [MASKING],
   "database-redaction.ts ${table} $": [MASKING],
   "database-redaction.ts sessions redaction_count": [LOCAL],
+  // The part a silent write adds, then what a write says.
+  "decision-left.ts session_decisions left_json": times(2, DECISION_PLACE),
   "deletion-record.ts ${table} $": [exempt("the citation the row had before its target was deleted: the same value")],
   "diagram-service.ts session_diagrams voided_at": [advances("void diagram", "restore diagram")],
   "knowledge-candidates.ts knowledge_candidate_requests status": [
@@ -88,13 +90,7 @@ const LEDGER: Record<string, Classification[]> = {
   // The rows that change move out of the way first, then take their place; the statements are listed per table.
   "outstanding-item-membership.ts outstanding_items position": times(2, ITEM_PLACE),
   "outstanding-item-membership.ts session_decisions position": [DECISION_PLACE, IMPORT],
-  // In order: one item, a batch, an item a handoff dropped, and items a later Session resolved.
-  "outstanding-item-service.ts outstanding_items status": [
-    advances("status"),
-    advances("batch"),
-    advances("finalize in place"),
-    advances("resolve"),
-  ],
+  "outstanding-item-service.ts outstanding_items status": [advances("status", "batch", "finalize in place", "resolve")],
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
   // Who decided follows the list that stays, and that is its Session's version.
   "project-data-decision-sets.ts session_decisions origin": [DECISION_PLACE],
