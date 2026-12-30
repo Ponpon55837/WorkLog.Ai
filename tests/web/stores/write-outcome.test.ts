@@ -1,6 +1,7 @@
 import { useQueryCache } from "@pinia/colada";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectGitSource, ProjectListRecord } from "@work-intelligence/core";
+import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
@@ -40,8 +41,7 @@ function respond({ url, method }: StoreRequest): unknown {
         outcome: "report",
         period: "week",
         range: { from: "2031-01-06", to: "2031-01-12" },
-        sessionTruncation: { currentPeriod: false },
-        evidence: [],
+        ...EMPTY_REPORT_LISTS,
       };
     }
     if (path === "/api/reports/synthesis-state") {
@@ -66,6 +66,7 @@ function respond({ url, method }: StoreRequest): unknown {
   if (path.startsWith("/api/projects/project-1") && method === "DELETE") {
     return { outcome: "project_deleted", projectId: "project-1", backupFileName: "backup.sqlite", fileRewritten: true };
   }
+  if (path === "/api/projects") return { ...project, status: "unregistered" };
   if (path.startsWith("/api/projects")) return project;
   if (path === "/api/reports/synthesis-requests") return { outcome: "report_synthesis_request" };
   if (path.endsWith("/retry")) return { outcome: "report_synthesis_request_retried" };

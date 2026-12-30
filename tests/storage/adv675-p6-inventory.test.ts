@@ -43,7 +43,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
   // re-read (the cleanup), and the copies of a block a write hid (hideSessionCopies: the stretches it was given authorise)
   "database-redaction.ts": { redactStoredColumn: 1, redactStoredDiagramSource: 1 },
   // new: void reason, title and source of a new diagram and of one a rewritten start record replaces
-  "diagram-service.ts": { redactText: 3, redactNewDiagramSource: 2 },
+  "diagram-service.ts": { redactText: 2, redactNewDiagramSource: 1 },
   // new: the print of a finalize request, its text masked as the write stores it (nothing of it is stored or returned)
   "finalize-fingerprint.ts": {
     redactFields: 1,
@@ -97,6 +97,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactChangedFilesProvenance: 1, // new: what the request sends
     redactStoredChangedFilesProvenance: 1, // copy: normalized from what was masked above
   },
+  "void-impact.ts": { redactText: 1 }, // re-read: the title of a citing report, masked as its presentation shows it
 };
 
 it("classifies every masking call of the storage package", () => {

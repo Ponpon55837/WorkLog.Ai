@@ -136,6 +136,11 @@ export function removedLink(stored: LinkRow, now: string): LinkRow {
   return { ...stored, removed_at: at, changed_at: at };
 }
 
+/** The copy a person took over the other of a pair: dated after both, so neither computer's old file turns it back. */
+export function chosenLink(chosen: LinkRow, other: LinkRow, now: string): LinkRow {
+  return { ...chosen, changed_at: laterThan(chosen, laterThan(other, now)) };
+}
+
 /**
  * The candidate of a finalize: automatic and dated after what is stored, so it takes only a pair that has no row. An
  * automatic related link it says more of becomes that row.
@@ -207,6 +212,10 @@ export function linkRowOf(row: ProjectDataRow): LinkRow {
 /** Whether two rows of a pair show one link: from the same Session, of the same kind, and both live or both removed. */
 const saysTheSame = (left: LinkRow, right: LinkRow): boolean =>
   left.session_id === right.session_id && left.relation === right.relation && isLiveLink(left) === isLiveLink(right);
+
+/** Whether two rows of a pair are one content: a link a person or an Agent decided says more than an automatic one. */
+export const sameLink = (left: LinkRow, right: LinkRow): boolean =>
+  saysTheSame(left, right) && isDecidedLink(left) === isDecidedLink(right);
 
 /**
  * What an import does with the file's link of a pair that has a row here. A copy made knowing the other follows it.

@@ -178,14 +178,21 @@ describe("what a word finds", () => {
     expect(search("quince")).toEqual([past, last]);
   });
 
-  it("says that a text past the cap was not compared, as it does without an index", () => {
+  it("compares a text past the cap for the lists on screen, and tells an Agent that it did not", () => {
     const { store, add, write, build } = world();
-    write(add("huge"), "summary", "word ".repeat(900_000));
-    const ask = () => store.listSessionsPage({ query: "nowhere" });
-    const before = ask();
+    const huge = add("huge");
+    write(huge, "summary", "word ".repeat(900_000));
+    const page = () => store.listSessionsPage({ query: "word huge" });
+    const walked = () => store.listSessionsByCursor({ query: "word huge" }, { limit: 10 });
+    const forAgent = () => store.listSessionsForAgent({ q: "word huge", limit: 10 });
+    const before = [page(), walked(), forAgent()];
     build();
-    expect(ask()).toEqual(before);
-    expect(before).toMatchObject({ outcome: "sessions", warnings: [expect.anything()] });
+    expect([page(), walked(), forAgent()]).toEqual(before);
+    expect(before).toMatchObject([
+      { items: [{ id: huge }], pageInfo: { total: 1 } },
+      { items: [{ id: huge }], completeness: { state: "complete" } },
+      { outcome: "sessions", items: [], searchSkippedRecords: 1, warnings: [expect.anything()] },
+    ]);
   });
 });
 
@@ -310,6 +317,7 @@ describe("the weeks the index is read by", () => {
           words: ["pear"],
           source: "sessions s",
           sourceIsNarrow: false,
+          searched: "every",
           completed,
           filter: {
             clauses: ["s.completed_at >= ?", "s.completed_at < ?"],
@@ -424,6 +432,7 @@ describe("the index and the substring test in one snapshot", () => {
           words,
           source: "sessions s",
           sourceIsNarrow: false,
+          searched: "every",
           completed: {},
           filter: { clauses: ["s.voided_at IS NULL"], parameters: [] },
         };

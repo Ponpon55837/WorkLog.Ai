@@ -1,4 +1,9 @@
-import type { AgentReviewContextItem, KnowledgeRecord, MetadataBackfillItem, RowForm } from "@work-intelligence/core";
+import type {
+  AgentReviewContextItem,
+  KnowledgeRecord,
+  AgentMetadataBackfillItem,
+  RowForm,
+} from "@work-intelligence/core";
 
 // How each list answer cuts a row wider than an answer (`fitRow`): the lists it shows a prefix of, in the order they
 // are kept, and the marks its fields already have. Every text of a row can be cut, so none is listed here; a row that
@@ -16,8 +21,10 @@ type AgentKnowledgeItem = Omit<KnowledgeRecord, "projectId" | "projectName"> & C
 /** A row without a list to shorten: only its texts are cut. */
 export const TEXT_ROW = { lists: [] } as const;
 
+export type BackfillRowItem = Omit<AgentMetadataBackfillItem, "projectId">;
+
 /** The row counts its three lists by itself (`changedFilesCount` and the two beside it), so a cut list needs no mark. */
-export const BACKFILL_ROW: RowForm<MetadataBackfillItem> = {
+export const BACKFILL_ROW: RowForm<BackfillRowItem> = {
   lists: [{ key: "changedFiles" }, { key: "changedFileChanges" }, { key: "changedFilesProvenance" }],
 };
 

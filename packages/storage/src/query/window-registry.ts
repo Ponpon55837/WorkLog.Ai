@@ -36,11 +36,11 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/report-service.ts",
     constant: "REPORT_SESSION_LIMIT",
     limit: 200,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 4,
+    signal: "completeness",
+    resumable: true,
+    removedIn: "kept",
     reason:
-      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. Every number, the risks and each project's sources included, counts the whole period, so the total of the list is exact. An Agent reads every source by cursor (`work_get_report`); what remains is reading on over REST and in the Web.",
+      "The first page of a period's Sessions. Every number counts the whole period, so the total beside the page is exact, and both readers go on from it: the Web by `GET /api/reports/lists/:list`, an Agent by the cursor of `work_get_report`. An Agent's one-piece answer (`view=full`) still stops here, which `completeness` says; an export has no such page (#659).",
   },
   {
     id: "page.lateSessions",
@@ -101,29 +101,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: "kept",
     reason:
       "A page of the Sessions list by cursor examines at most that many when a filter tests each row (verification, in progress, start or update day, or words the text index does not answer), so it can be short, even empty (#659).",
-  },
-  {
-    id: "thread.walk",
-    file: "packages/storage/src/query/link-candidates.ts",
-    constant: "LINK_CANDIDATE_METER",
-    limit: 2000,
-    signal: "completeness",
-    resumable: false,
-    removedIn: "kept",
-    reason:
-      "One request follows at most that many links of one thread. A longer thread is answered with `atLeast` and, on its item lists, a partial `work_budget` completeness.",
-  },
-  {
-    id: "voidImpact.reports",
-    file: "packages/storage/src/void-impact.ts",
-    constant: "VOID_IMPACT_ROW_BYTES_BUDGET",
-    limit: 104_857_600,
-    also: [{ constant: "VOID_IMPACT_SOURCE_BUDGET", limit: 40_000 }],
-    signal: "completeness",
-    resumable: false,
-    removedIn: "kept",
-    reason:
-      "The preview before a Session void reads every report of the project; past either budget it answers a lower bound with `work_budget` (#571). It never blocks the void.",
   },
   {
     id: "knowledge.breadth",
@@ -247,9 +224,10 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     constant: "REPORT_IN_PROGRESS_LIMIT",
     limit: 20,
     signal: "legacy-flag",
-    resumable: false,
+    resumable: true,
     removedIn: "kept",
-    reason: "A sample of in-progress Sessions in a report; the exact total is returned next to it.",
+    reason:
+      "The first in-progress Sessions of a report, with the exact total next to them; the Web goes on from them by `GET /api/reports/lists/:list` (#659).",
   },
   {
     id: "sessions.searchRowBytes",
@@ -261,7 +239,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason:
-      "A per-record byte cap of the Sessions text search; only a hand-written record above the write limits is skipped, counted as `searchSkippedRecords`. In `unresumable`, `examined` is the number of skipped records and `limit` the byte cap.",
+      "A per-record byte cap of the Agent's Sessions text search; only a hand-written record above the write limits is skipped, counted as `searchSkippedRecords`. In `unresumable`, `examined` is the number of skipped records and `limit` the byte cap.",
   },
   {
     id: "search.pathRowBytes",

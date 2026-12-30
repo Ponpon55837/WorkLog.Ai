@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, VersionedTable } from "@work-intelligence/core";
+import { NO_PARTS, storedSessionParts } from "./session-content.js";
+import { linkPairKey, linkRowOf } from "./session-link-merge.js";
+import { versionColumns, versionRank } from "./version-rank.js";
 
 interface CountedContent {
   /** What the row says. */
   says: readonly string[];
   /** States kept as a time: only whether there is one. */
   states?: readonly string[];
-  /** The latest of these is when the row last changed: content said again later is another version. */
-  times?: readonly string[];
 }
 
 /**
@@ -16,8 +17,7 @@ interface CountedContent {
  * these tables later does not belong here, and a value that a later version respells only makes an order unknown.
  *
  * Left out are what differs between two computers that hold one row (the project, the address of an imported Session),
- * what a deletion empties, places in lists and derived values. A Session and a page have no time either: theirs also
- * moves for rows that travel on their own (links, evidence, page versions), and that is no change of the row.
+ * what a deletion empties, places in lists and derived values.
  */
 const COUNTED_CONTENT: Readonly<Record<VersionedTable, CountedContent>> = {
   sessions: {
@@ -45,27 +45,22 @@ const COUNTED_CONTENT: Readonly<Record<VersionedTable, CountedContent>> = {
   evidence: {
     says: ["kind", "reference", "summary", "void_reason"],
     states: ["voided_at"],
-    times: ["captured_at", "voided_at", "state_changed_at"],
   },
   session_links: {
     says: ["session_id", "related_session_id", "relation", "source"],
     states: ["removed_at", "changed_at"],
-    times: ["created_at", "removed_at", "changed_at"],
   },
   knowledge: {
     says: ["kind", "title", "body", "tags_json", "references_json", "status", "applies_to_json"],
-    times: ["created_at", "updated_at"],
   },
   session_decisions: {
     says: ["knowledge_id", "origin", "review_status", "reviewed_by", "review_reason"],
     states: ["reviewed_at"],
-    times: ["reviewed_at"],
   },
   knowledge_pages: { says: ["title", "question"] },
   session_diagrams: {
     says: ["title", "kind", "format_version", "source", "void_reason"],
     states: ["voided_at"],
-    times: ["created_at", "voided_at", "state_changed_at"],
   },
   knowledge_candidates: {
     says: [
@@ -81,9 +76,8 @@ const COUNTED_CONTENT: Readonly<Record<VersionedTable, CountedContent>> = {
       "reviewed_by",
       "review_reason",
     ],
-    times: ["created_at", "decided_at"],
   },
-  outstanding_items: { says: ["status"], times: ["created_at", "updated_at"] },
+  outstanding_items: { says: ["status"] },
 };
 
 /** The one list whose order says nothing. */
@@ -113,30 +107,37 @@ function said(row: ProjectDataRow, column: string): string {
 
 /**
  * The vector of a row whose changes were not counted: one change, by a code made from the row itself instead of a
- * computer's. Two copies that say the same are one version on every computer; two that do not share no code, so nothing
- * says which came first. The row's ID keeps a short text from being looked up by its code.
+ * computer's. The time is in it (`versionRank`), so a row changed back to what it said is another version; two copies
+ * that an import brought together have one. Two that do not share a code say nothing of which came first. The row's ID
+ * keeps a short text from being looked up by its code; a link has the pair instead, as two computers that link one pair
+ * give it two IDs. `parts` is what a Session says beside its columns (`sessionParts`).
  */
-export function firstVersion(table: VersionedTable, row: ProjectDataRow): string {
-  const { says, states = [], times = [] } = COUNTED_CONTENT[table];
+export function firstVersion(table: VersionedTable, row: ProjectDataRow, parts = NO_PARTS): string {
+  const { says, states = [] } = COUNTED_CONTENT[table];
   const content = [
     ...says.map((column) => said(row, column)),
     ...states.map((column) => String(Boolean(row[column]))),
-    String(times.reduce((latest, column) => Math.max(latest, Date.parse(String(row[column])) || 0), 0)),
+    ...(table === "sessions" ? [parts] : []),
+    String(versionRank(table, row)),
   ];
-  const digest = createHash("sha256").update(JSON.stringify([table, row.id, ...content]));
-  return JSON.stringify({ [digest.digest().subarray(0, 8).toString("base64url")]: 1 });
+  const identity = table === "session_links" ? linkPairKey(linkRowOf(row)) : row.id;
+  const digest = createHash("sha256").update(JSON.stringify([table, identity, ...content]));
+  return JSON.stringify({ [`~${digest.digest().subarray(0, 8).toString("base64url")}`]: 1 });
 }
 
 /** Gives every stored row its first count, a few at a time. The caller has taken the table's triggers away. */
 export function writeFirstVersions(db: DatabaseSync, table: VersionedTable): void {
-  const { says, states = [], times = [] } = COUNTED_CONTENT[table];
-  const columns = [...new Set(["id", ...says, ...states, ...times])].join(", ");
+  const { says, states = [] } = COUNTED_CONTENT[table];
+  const columns = [...new Set(["id", ...says, ...states, ...versionColumns(table)])].join(", ");
   const read = db.prepare(`SELECT rowid AS at, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`);
   const write = db.prepare(`UPDATE ${table} SET vv = ? WHERE rowid = ?`);
   let at = Number.MIN_SAFE_INTEGER;
   for (;;) {
     const rows = read.all(at, ROWS_AT_ONCE) as Array<ProjectDataRow & { at: number }>;
-    for (const row of rows) write.run(firstVersion(table, row), row.at);
+    for (const row of rows) {
+      const parts = table === "sessions" ? storedSessionParts(db, String(row.id), row) : undefined;
+      write.run(firstVersion(table, row, parts), row.at);
+    }
     if (rows.length < ROWS_AT_ONCE) return;
     at = rows.at(-1)!.at;
   }

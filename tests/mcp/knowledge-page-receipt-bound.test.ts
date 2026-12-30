@@ -50,7 +50,7 @@ const PAGE = {
   status: "has_new_data",
   newSessionCount: MOST,
   needsReview: true,
-  updateRequestedAt: AT,
+  updateRequestsWaiting: MOST,
   sourcedThrough: AT,
 };
 const PAGE_RECEIPT = {
@@ -59,7 +59,7 @@ const PAGE_RECEIPT = {
   status: "has_new_data",
   newSessionCount: MOST,
   needsReview: true,
-  updateRequestedAt: AT,
+  updateRequestsWaiting: MOST,
 };
 const PAGE_NOT_FOUND = { outcome: "not_found", next: "work_request_knowledge_page_update", server: SERVER };
 const heading = (index: number) => `${index} ${"\\".repeat(110)}`;
@@ -75,9 +75,9 @@ describe("static bounds", () => {
   it("every outcome of every operation is within one Agent answer", () => {
     console.info(`Knowledge page receipt bounds (characters): ${JSON.stringify(KNOWLEDGE_PAGE_RECEIPT_BOUNDS)}`);
     expect(KNOWLEDGE_PAGE_RECEIPT_BOUNDS).toEqual({
-      work_request_knowledge_page_update: { knowledge_page_update_requested: 717, invalid_page: 202, skipped: 253 },
+      work_request_knowledge_page_update: { knowledge_page_update_requested: 702, invalid_page: 202, skipped: 253 },
       work_save_knowledge_page: {
-        knowledge_page_saved: 10_944,
+        knowledge_page_saved: 10_929,
         not_found: 209,
         invalid_sources: 9_937,
         invalid_review_token: 202,
@@ -89,7 +89,7 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_mark_knowledge_page_checked: {
-        knowledge_page_checked: 718,
+        knowledge_page_checked: 703,
         not_found: 209,
         invalid_review_token: 202,
         invalid_cursor: 202,
@@ -323,14 +323,12 @@ describe("a requested and a checked page, at their widest", () => {
     const odd = {
       ...PAGE,
       status: IMPORTED,
-      updateRequestedAt: IMPORTED,
       sourcedThrough: IMPORTED,
       checkedThrough: { sessionId: WIDE_ID, completedAt: IMPORTED },
     };
     expect(checked(odd).page).toEqual({
       ...PAGE_RECEIPT,
       status: "other",
-      updateRequestedAt: "other",
       sourcedThrough: "other",
       checkedThrough: { sessionIdOmitted: "too_wide", completedAt: "other" },
     });

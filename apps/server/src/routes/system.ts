@@ -9,11 +9,13 @@ import {
   databaseBackupFileNameSchema,
   deleteDatabaseBackupBodySchema,
   discardStagedImportBodySchema,
+  importDifferencesQuerySchema,
   projectDataImportOptionsSchema,
   projectDataExportRequestSchema,
   flattenInputError,
 } from "@work-intelligence/schema";
-import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { LATEST_SCHEMA_VERSION, reasonInLanguage } from "@work-intelligence/storage";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { inspectDatabaseReadOnlyMetadata, shouldSuggestReclaim } from "../database-inspection.js";
 import {
   MAX_PROJECT_IMPORT_BYTES,
@@ -36,6 +38,15 @@ import {
 
 // Large reads cut the per-chunk overhead: a 25 MB snapshot in about 25 chunks instead of 400.
 const EXPORT_READ_CHUNK_BYTES = 1024 * 1024;
+const IMPORT_OPTIONS_INVALID: Record<DisplayLanguage, string> = {
+  "zh-TW": "匯入選項格式錯誤。",
+  "en-US": "The import options are not valid.",
+};
+
+const IMPORT_DIFFERENCES_CHANGED: Record<DisplayLanguage, string> = {
+  "zh-TW": "預覽之後這台電腦的資料變動了；請重新預覽。",
+  "en-US": "The data on this computer changed after the preview. Preview the file again.",
+};
 
 async function sendDatabaseExport(services: RouteContext["services"], response: ServerResponse): Promise<void> {
   const { backgroundStore } = services;
@@ -99,11 +110,13 @@ async function withImportUpload<T>(
   }
 }
 
-function sendStagedImportError(response: ServerResponse, error: unknown): boolean {
+function sendStagedImportError({ response, language }: RouteContext, error: unknown): boolean {
   if (!(error instanceof StagedImportError)) return false;
-  sendError(response, error.statusCode, error.message);
+  sendError(response, error.statusCode, error.describe(language));
   return true;
 }
+
+const hasLeft = (response: ServerResponse): boolean => response.destroyed || response.closed;
 
 async function stageImport(context: RouteContext): Promise<void> {
   const { response, services, url } = context;
@@ -119,7 +132,7 @@ async function stageImport(context: RouteContext): Promise<void> {
         options: strategy === null ? {} : { strategy },
       });
       // The client left after the body arrived: nobody learns the id, so keeping the file would only hold a slot.
-      if (response.destroyed || response.closed) {
+      if (hasLeft(response)) {
         reservation.discard();
         return;
       }
@@ -134,31 +147,57 @@ async function stageImport(context: RouteContext): Promise<void> {
       throw error;
     }
   } catch (error) {
-    if (!sendStagedImportError(response, error) && !sendProjectDataTransferError(response, error)) throw error;
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
   }
 }
 
 async function useStagedImport(context: RouteContext, apply: boolean): Promise<void> {
   const { response, services, params } = context;
+  const { stagedImports, backgroundStore } = services;
   try {
     const options = await readJsonBody(context.request);
     // The choices are checked before the id, so a wrong field is named even when the file has expired.
     const parsed = parseRequestInput(projectDataImportOptionsSchema, options);
     if (!parsed.success) {
-      sendError(response, 400, "匯入選項格式錯誤。", flattenInputError(parsed.error));
+      sendError(response, 400, IMPORT_OPTIONS_INVALID[context.language], flattenInputError(parsed.error));
       return;
     }
     const id = params.stagingId ?? "";
-    const result = await services.stagedImports.use<unknown>(id, options, (upload) =>
-      apply
-        ? services.backgroundStore.importProjectData(upload)
-        : services.backgroundStore.previewProjectDataImport(upload),
-    );
+    const left = () => hasLeft(response);
+    const result = apply
+      ? await stagedImports.use(id, options, (upload) => backgroundStore.importProjectData(upload))
+      : await stagedImports.preview(id, options, left, (upload) => backgroundStore.previewProjectDataImport(upload));
     // A failed import keeps the file, so the user can change a choice and retry.
-    if (apply) services.stagedImports.remove(id);
-    sendJson(response, 200, result);
+    if (apply) stagedImports.remove(id);
+    if (!left()) sendJson(response, 200, result);
   } catch (error) {
-    if (!sendStagedImportError(response, error) && !sendProjectDataTransferError(response, error)) throw error;
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
+  }
+}
+
+/**
+ * The rows are read from what the preview left beside the file. Where the data here changed since, the file is previewed
+ * once more: another plan is refused, the same one goes on with its rows.
+ */
+async function listImportDifferences(context: RouteContext): Promise<void> {
+  const { request, response, services, store, params, language } = context;
+  try {
+    const parsed = parseRequestInput(importDifferencesQuerySchema, await readJsonBody(request));
+    if (!parsed.success) {
+      sendError(response, 400, IMPORT_OPTIONS_INVALID[language], flattenInputError(parsed.error));
+      return;
+    }
+    const query = parsed.data;
+    const page = await services.stagedImports.use(params.stagingId ?? "", query.options, async (upload) => {
+      const kept = store.listImportDifferences(upload.directory, query);
+      if (kept) return kept;
+      await services.backgroundStore.previewProjectDataImport(upload);
+      return store.listImportDifferences(upload.directory, query);
+    });
+    if (page) sendJson(response, 200, page);
+    else sendError(response, 409, IMPORT_DIFFERENCES_CHANGED[language], undefined, "import_plan_changed");
+  } catch (error) {
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
   }
 }
 
@@ -243,7 +282,7 @@ async function systemStatus({ store, response, services }: RouteContext): Promis
   sendJson(response, 200, status);
 }
 
-async function deleteBackup({ store, request, response, params }: RouteContext): Promise<void> {
+async function deleteBackup({ store, request, response, params, language }: RouteContext): Promise<void> {
   // JSON-only, so a cross-site form cannot trigger a destructive action.
   const body = await readJsonBody(request);
   const parsedBody = parseRequestInput(deleteDatabaseBackupBodySchema, body);
@@ -264,7 +303,7 @@ async function deleteBackup({ store, request, response, params }: RouteContext):
     return;
   }
 
-  const result = store.deleteBackup(parsedFileName.data);
+  const result = reasonInLanguage(store.deleteBackup(parsedFileName.data), language);
   if (result.outcome === "backup_deleted") {
     sendJson(response, 200, result);
   } else if (result.outcome === "backup_not_found") {
@@ -368,10 +407,10 @@ export const systemRoutes: Route[] = [
   {
     method: "POST",
     pattern: "/api/system/pick-folder",
-    handler: async ({ request, response, services }) => {
+    handler: async ({ request, response, services, language }) => {
       // JSON-only like every POST, so a cross-site form cannot pop a dialog on the user's screen.
       await readJsonBody(request);
-      sendJson(response, 200, await services.pickFolder());
+      sendJson(response, 200, await services.pickFolder(language));
     },
   },
   {
@@ -421,6 +460,7 @@ export const systemRoutes: Route[] = [
     pattern: "/api/import/staged/:stagingId/preview",
     handler: (context) => useStagedImport(context, false),
   },
+  { method: "POST", pattern: "/api/import/staged/:stagingId/differences", handler: listImportDifferences },
   { method: "POST", pattern: "/api/import/staged/:stagingId", handler: (context) => useStagedImport(context, true) },
   { method: "DELETE", pattern: "/api/import/staged/:stagingId", handler: discardStagedImport },
 ];

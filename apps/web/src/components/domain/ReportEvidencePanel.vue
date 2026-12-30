@@ -1,35 +1,21 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import UiSelect from "../ui/UiSelect.vue";
 import { PhInfo, PhLinkSimple } from "@phosphor-icons/vue";
-import type { ReportEvidence, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportEvidence, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
 import { changedPaths } from "../../utils/changed-files";
-import type { ListPageSize } from "../../utils/labels";
+import type { ReportList } from "../../composables/useReportLists";
+import { useReportsStore } from "../../stores/reports";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
-import UiPagination from "../ui/UiPagination.vue";
+import ReportListFoot from "./ReportListFoot.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { evidenceKindLabels } from "../../utils/labels";
 import { partiallyVerifiedStatus, sessionVerificationVisual, verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
-const {
-  report,
-  loading,
-  unavailable = false,
-  query = "",
-} = defineProps<{
-  report: WorkReport;
-  loading: boolean;
-  /** No list for the applied filter: neither a count nor "nothing to show" would be true. */
-  unavailable?: boolean;
-  query?: string;
-}>();
-const emit = defineEmits<{
-  page: [page: number];
-  open: [evidence: ReportEvidence];
-}>();
-const pageSize = defineModel<ListPageSize>("pageSize", { required: true });
+const { list, query = "" } = defineProps<{ list: ReportList<ReportSource>; query?: string }>();
+const emit = defineEmits<{ open: [evidence: ReportEvidence] }>();
 const kind = defineModel<ReportEvidence["kind"] | "">("kind", { required: true });
 const evidenceKindItems = [
   { value: "" as const, label: t("reports.allEvidenceKinds") },
@@ -38,29 +24,26 @@ const evidenceKindItems = [
     label: evidenceKindLabels[evidenceKind],
   })),
 ];
-const sessionsById = computed(() => new Map(report.sessions.map((session) => [session.id, session])));
+const reportsStore = useReportsStore();
 
 /**
  * What a row says and, under it, where it can be checked. The server's words for the generated kinds name fields of the
  * record, so the page says them in its own; the export keeps the server's.
  */
 const rows = computed(() =>
-  report.evidence.map((item) => ({
-    item,
-    title: evidenceTitle(item),
-    reference: item.reference ?? "",
-  })),
+  list.items.flatMap(({ session, evidence }) =>
+    evidence.map((item) => ({ item, title: evidenceTitle(item, session), reference: item.reference ?? "" })),
+  ),
 );
 
-function evidenceTitle(item: ReportEvidence): string {
-  const session = sessionsById.value.get(item.sessionId);
+function evidenceTitle(item: ReportEvidence, session: WorkSessionRecord): string {
   if (item.kind === "verification") {
-    const result = session ? resultName(session) : t("common.verification");
-    const told = session?.verification?.summary || session?.verification?.gaps?.join(t("session.comma"));
+    const result = resultName(session);
+    const told = session.verification?.summary || session.verification?.gaps?.join(t("session.comma"));
     return told ? `${result}：${told}` : result;
   }
   if (item.kind === "changed-files") {
-    const count = session && changedPaths(session).length;
+    const count = changedPaths(session).length;
     return count ? t("reports.changedFilesCount", { count }) : t("reports.changedFiles");
   }
   return item.kind === "handoff" ? t("reports.handoffSaved") : item.detail;
@@ -72,6 +55,9 @@ function resultName(session: WorkSessionRecord): string {
   if (label === verificationStatus.failed.label) return t("reports.groupFailed");
   return label === partiallyVerifiedStatus.label ? label : t("reports.notChecked");
 }
+
+onMounted(() => reportsStore.setReportEvidenceActive(true));
+onBeforeUnmount(() => reportsStore.setReportEvidenceActive(false));
 </script>
 
 <template>
@@ -89,15 +75,15 @@ function resultName(session: WorkSessionRecord): string {
         <PhInfo :size="16" aria-hidden="true" />
       </span>
     </div>
-    <UiSkeleton v-if="loading && report.evidence.length === 0" />
+    <UiSkeleton v-if="!list.loaded && !list.error" />
     <UiEmptyState
-      v-else-if="!unavailable && report.evidence.length === 0"
+      v-else-if="list.loaded && list.total === 0"
       compact
       :icon="PhLinkSimple"
       :title="t('reports.noEvidenceToShowYet')"
       :description="t('reports.onceSessionsProvideHandoffsVerification')"
     />
-    <div v-else-if="report.evidence.length > 0" role="list" :aria-label="t('reports.reportEvidenceList')">
+    <div v-else-if="rows.length > 0" role="list" :aria-label="t('reports.reportEvidenceList')">
       <div v-for="({ item, title, reference }, index) in rows" :key="index" role="listitem">
         <UiBoxRow clickable :title="title" @select="emit('open', item)">
           <template v-if="reference" #meta
@@ -109,13 +95,7 @@ function resultName(session: WorkSessionRecord): string {
         </UiBoxRow>
       </div>
     </div>
-    <UiPagination
-      v-if="!unavailable"
-      v-model:page-size="pageSize"
-      :page-info="report.evidencePageInfo"
-      :size-label="t('reports.reportEvidencePerPage')"
-      @page="emit('page', $event)"
-    />
+    <ReportListFoot name="evidence" :list="list" :shown="rows.length" />
   </section>
 </template>
 

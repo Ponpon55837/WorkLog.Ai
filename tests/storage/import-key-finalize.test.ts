@@ -100,6 +100,7 @@ describe("a key only another computer used", () => {
             completedAt: at(2),
             inProgress: true,
             madeHere: false,
+            checkout: "unknown",
           },
         ],
       });
@@ -362,6 +363,26 @@ describe("a request made under one key on each computer", () => {
     expect(keys).toEqual([
       { id: idB, key: KEY },
       { id: idA, key: address(idA) },
+    ]);
+  });
+
+  it("is no change when it comes home from the other computer, under the key it was made with", () => {
+    const [a, b] = pair();
+    const id = requested(a, "one");
+    bringIn(b, exportOf(a));
+    const home = bringIn(a, exportOf(b));
+    const tables = ["agent_review_requests", "agent_review_request_items"] as const;
+    const written = [home.additions, home.updates, home.conflicts].map((counts) =>
+      tables.map((table) => counts[table] ?? 0),
+    );
+    expect(written).toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+    expect([home.keptLocal, home.skipped].map((counts) => counts.agent_review_requests ?? 0)).toEqual([1, 0]);
+    expect(a.f.db.prepare("SELECT id, idempotency_key AS key FROM agent_review_requests").all()).toEqual([
+      { id, key: KEY },
     ]);
   });
 });

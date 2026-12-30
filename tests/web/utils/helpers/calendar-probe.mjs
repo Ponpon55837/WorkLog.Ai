@@ -19,7 +19,14 @@ for (let day = 1; day <= 365 * 11; day += 1) {
   if (noon.getFullYear() !== 2026) continue;
   const from = toDateInputValue(new Date(2020, 0, day - 29, 12));
   const to = toDateInputValue(noon);
-  const days = timelineDayStacks({ outcome: "timeline", from, to, sessions: [], knowledgeEvents: [] });
+  const days = timelineDayStacks({
+    outcome: "timeline",
+    from,
+    to,
+    sessions: [],
+    knowledgeEvents: [],
+    totals: { days: [] },
+  });
   if (days.length !== 30 || days.at(-1).date !== to) wrong.timeline.push(to);
 }
 process.stdout.write(JSON.stringify(wrong));

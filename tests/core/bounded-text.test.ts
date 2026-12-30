@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOUNDED_MESSAGE_UNITS, boundedMessage, boundedText } from "../../packages/core/src/index.js";
+import { BOUNDED_MESSAGE_UNITS, boundedMessage, boundedText, listedIds } from "../../packages/core/src/index.js";
 
 // #659 R L-3: `boundedText` is the one door for a caller's string into an error message. Its output is at most 65 units
 // and holds only characters of a known serialized size, so its size in bytes is at most s·64 + 3, with s = 3 as one JSON
@@ -101,5 +101,19 @@ describe("boundedMessage", () => {
     expect(split).toBe(`${"a".repeat(LIMIT - 2)}${LEFT_OVER}…`);
     expect(wellFormed(split)).toBe(true);
     expect(boundedMessage(`${"a".repeat(LIMIT - 3)}😀tail`)).toBe(`${"a".repeat(LIMIT - 3)}😀…`);
+  });
+});
+
+describe("listedIds", () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`);
+
+  it("names at most twenty ids, and says how many there are when it leaves some out", () => {
+    expect(listedIds([])).toBe("");
+    expect(listedIds(ids(20))).toBe(ids(20).join("、"));
+    expect(listedIds(ids(21))).toBe(`${ids(20).join("、")}…（共 21 個）`);
+  });
+
+  it("bounds each id", () => {
+    expect(listedIds(["x".repeat(500), "p"])).toBe(`${boundedText("x".repeat(500))}、p`);
   });
 });

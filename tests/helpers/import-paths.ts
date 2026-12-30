@@ -4,16 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import type {
-  ProjectDataExport,
-  ProjectDataImportInput,
-  ProjectDataImportResult,
-} from "../../packages/core/src/index.js";
+import type { ProjectDataExport, ProjectDataImportInput } from "../../packages/core/src/index.js";
 import {
   readProjectDataImportBytes,
   type ValidatedProjectDataImport,
   type WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import { importChoosing } from "./import-choices.js";
 
 export const IMPORT_PATHS = ["bundle", "stream"] as const;
 export type ImportPath = (typeof IMPORT_PATHS)[number];
@@ -46,6 +43,6 @@ export function importThrough(
   store: WorkIntelligenceStore,
   bundle: ProjectDataExport,
   options: Omit<ProjectDataImportInput, "bundle"> = {},
-): ProjectDataImportResult {
-  return store.importProjectData(importInputThrough(path, bundle, options));
+) {
+  return importChoosing(store, importInputThrough(path, bundle, options));
 }

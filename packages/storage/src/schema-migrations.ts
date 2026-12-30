@@ -2,10 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   canonicalTimeZone,
   isVersionedTable,
+  RETIRED_TIME_COLUMN_LIST,
   TIME_COLUMN_COPIES,
   TIME_COLUMN_LIST,
   TIME_JSON_FIELDS,
   VERSIONED_TABLES,
+  type ProjectDataRow,
   type VersionedTable,
 } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
@@ -35,6 +37,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { leftActive } from "./knowledge-forks.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { writeFirstVersions } from "./first-versions.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
@@ -43,6 +46,7 @@ import { allowElsewhereStatus } from "./request-status-migration.js";
 import { FIRST_VERSION_SQL, NEXT_VERSION_SQL, renewVersionAuthor, versionChangedSql } from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
+import { rankSuccessor } from "./version-rank.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -234,6 +238,8 @@ const CITED_BY_A_PAGE = (column: string) => (row: "NEW" | "OLD") => `EXISTS (
  * project. `page_inputs`: every page of a project, when a Session some page's position has passed changes. `page_source`:
  * the pages that cite a Session, when it or a link of it changes. A version of a page dates its last save. Frozen, as
  * `MIGRATION_84_CHANGES`.
+ *
+ * @internal test-only
  */
 export const MIGRATION_85_CHANGES = {
   ...MIGRATION_84_CHANGES,
@@ -263,6 +269,12 @@ export const MIGRATION_85_CHANGES = {
     { type: "page_source", id: "related_session_id", when: CITED_BY_A_PAGE("related_session_id") },
   ],
   knowledge_page_versions: [{ type: "knowledge_page", id: "page_id", of: "knowledge_pages" }],
+} as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
+
+/** The map from migration 94 on: an update request is a row, and its page's derived state reads it. */
+export const MIGRATION_94_CHANGES = {
+  ...MIGRATION_85_CHANGES,
+  knowledge_page_update_requests: [{ type: "knowledge_page", id: "page_id", of: "knowledge_pages" }],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
 /**
@@ -683,7 +695,7 @@ function replacedTriggers({ table, previous, changes }: StampedTable): string[] 
         ["data_revision", "stamp", "queue"].map((kind) => `IF EXISTS trg_${kind}_${table}_${operation}`),
       )
     : [`trg_${counting}_${table}_insert`, `trg_${counting}_${table}_update`];
-  return [...guards, ...counters];
+  return [...guards.map((name) => `IF EXISTS ${name}`), ...counters];
 }
 
 /** The AFTER UPDATE triggers of a table that move no counter: they answer a business write. */
@@ -846,7 +858,7 @@ function keysetWalkSeqSql(db: DatabaseSync): string {
  * to the list needs its own migration, with these constants frozen as literals first; a test keeps the triggers equal
  * to the live list.
  */
-const MIGRATION_57_TIME_COLUMNS = TIME_COLUMN_LIST;
+const MIGRATION_57_TIME_COLUMNS = [...TIME_COLUMN_LIST, ...RETIRED_TIME_COLUMN_LIST];
 const MIGRATION_57_TIME_JSON_FIELDS = TIME_JSON_FIELDS;
 const STORED_TIMES_MIGRATION_VERSION = 57;
 
@@ -928,7 +940,7 @@ function tableInstantTriggersSql(db: DatabaseSync, table: string): string {
     presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS).filter((entry) => entry.table === table),
     presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS).filter((field) => field.table === table),
   )
-    .map((trigger) => `DROP TRIGGER ${trigger.name};\n${trigger.sql};`)
+    .map((trigger) => `DROP TRIGGER IF EXISTS ${trigger.name};\n${trigger.sql};`)
     .join("\n");
 }
 
@@ -1073,38 +1085,14 @@ function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   };
 }
 
-/**
- * Archives every active item of a project that an active item not on a cycle replaces, directly or through earlier
- * versions: what `supersession` answers for all of them at once, as one recursive query. `ends` are the items
- * whose chain stops, so only those behind them (`looping`) are walked to tell a cycle from what leads into one. Each is
- * dated 1 ms after its own row: two machines that upgrade the same rows date them alike.
- */
+/** Two machines that upgrade the same rows archive the same items and date them alike (`leftActive`). */
 function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationContext): void {
-  const rows = db
-    .prepare(
-      `WITH RECURSIVE
-        link(id, prev) AS MATERIALIZED (
-          SELECT k.id, p.id FROM knowledge k JOIN knowledge p ON p.id = k.supersedes_id AND p.project_id = k.project_id),
-        ends(id) AS (
-          SELECT k.id FROM knowledge k WHERE NOT EXISTS (SELECT 1 FROM link l WHERE l.id = k.id)
-          UNION SELECT l.id FROM ends e JOIN link l ON l.prev = e.id),
-        looping(id, prev) AS MATERIALIZED (SELECT id, prev FROM link WHERE id NOT IN (SELECT id FROM ends)),
-        walk(start, id) AS (
-          SELECT id, prev FROM looping
-          UNION SELECT w.start, l.prev FROM walk w JOIN looping l ON l.id = w.id),
-        behind(id) AS (
-          SELECT l.prev FROM link l JOIN knowledge k ON k.id = l.id
-          WHERE k.status = 'active' AND NOT EXISTS (SELECT 1 FROM walk w WHERE w.start = l.id AND w.id = l.id)
-          UNION SELECT l.prev FROM behind b JOIN link l ON l.id = b.id)
-      SELECT id, created_at, updated_at FROM knowledge
-      WHERE status = 'active' AND id IN (SELECT id FROM behind) ORDER BY id`,
-    )
-    .all() as Array<{ id: string; created_at: string; updated_at: string }>;
+  const read = db.prepare("SELECT id, project_id, supersedes_id, status, created_at, updated_at FROM knowledge");
+  const rows = leftActive(read.all() as ProjectDataRow[]);
   if (rows.length === 0) return;
   if (!context.archiveKnowledge) throw new Error("Superseded Knowledge is left active and nothing can archive it.");
-  for (const { id, created_at, updated_at } of rows) {
-    const latest = Math.max(...[created_at, updated_at].map((at) => Date.parse(at)).filter(Number.isFinite));
-    context.archiveKnowledge(db, [id], new Date(latest + 1).toISOString());
+  for (const row of rows.sort((left, right) => (String(left.id) < String(right.id) ? -1 : 1))) {
+    context.archiveKnowledge(db, [String(row.id)], rankSuccessor("knowledge", row));
   }
 }
 
@@ -3451,6 +3439,54 @@ const MIGRATIONS: SchemaMigration[] = [
     after: addressImportedSessions,
   },
   {
+    version: 94,
+    name: "knowledge-page-update-requests",
+    // Each update request is a row with an ID of its own, so an answer names the requests it saw and two databases merge
+    // by ID (#609). The one time a page held becomes a row whose ID follows from the page and the time: two machines that
+    // upgrade apart, or import an older file, make the same row. Those rows are written before the new table has
+    // triggers: the page's derived state reads the same time as before, so nothing is queued.
+    // The triggers that name the dropped column go first and are made again from the table without it.
+    sql: `CREATE TABLE knowledge_page_update_requests (
+        id TEXT PRIMARY KEY,
+        page_id TEXT NOT NULL REFERENCES knowledge_pages(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        requested_at TEXT NOT NULL,
+        answered_by TEXT CHECK (answered_by <> '')
+      );
+      INSERT INTO knowledge_page_update_requests (id, page_id, project_id, requested_at)
+        SELECT 'page:' || id || ':' || update_requested_at, id, project_id, update_requested_at
+        FROM knowledge_pages WHERE update_requested_at IS NOT NULL;
+      CREATE INDEX idx_knowledge_page_update_requests_page
+        ON knowledge_page_update_requests(page_id, answered_by, requested_at, id);
+      CREATE INDEX idx_knowledge_page_update_requests_project
+        ON knowledge_page_update_requests(project_id, answered_by, page_id, requested_at);
+      DROP INDEX IF EXISTS idx_knowledge_pages_update_requested;
+      DROP TRIGGER IF EXISTS trg_instant_knowledge_pages_insert;
+      DROP TRIGGER IF EXISTS trg_instant_knowledge_pages_update;
+      DROP TRIGGER IF EXISTS trg_stamp_knowledge_pages_alone;
+      ALTER TABLE knowledge_pages DROP COLUMN update_requested_at;`,
+    after: (db) => {
+      db.exec(
+        stampedTableSql(db, {
+          table: "knowledge_pages",
+          stamps: ["walk_seq"],
+          previous: ["walk_seq"],
+          changes: MIGRATION_94_CHANGES.knowledge_pages,
+        }),
+      );
+      db.exec(
+        stampedTableSql(db, {
+          table: "knowledge_page_update_requests",
+          stamps: [],
+          previous: [],
+          changes: MIGRATION_94_CHANGES.knowledge_page_update_requests,
+        }),
+      );
+      db.exec(tableInstantTriggersSql(db, "knowledge_pages"));
+      db.exec(tableInstantTriggersSql(db, "knowledge_page_update_requests"));
+    },
+  },
+  {
     version: 95,
     name: "knowledge-own-status",
     // Whether an item is shown as archived only while a newer version is active (`knowledge-own-status.ts`). What
@@ -3487,7 +3523,7 @@ function versionedTableSql(db: DatabaseSync, table: VersionedTable): string {
   const previous = (Object.keys(STAMP_COLUMNS) as StampColumn[]).filter(
     (stamp) => stamp !== "vv" && present.includes(stamp),
   );
-  const changes: readonly ChangeEntry[] = MIGRATION_85_CHANGES[table];
+  const changes: readonly ChangeEntry[] = MIGRATION_94_CHANGES[table];
   return stampedTableSql(db, {
     table,
     stamps: [...previous, "vv"],
@@ -3638,10 +3674,7 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
 /** Whether the instant triggers are exactly the set generated from the stored-time list, by name and text. */
 function storedTimeTriggersCurrent(db: DatabaseSync): boolean {
   generatedStoredTimeTriggers ??= new Map(
-    storedTimeTriggers(MIGRATION_57_TIME_COLUMNS, MIGRATION_57_TIME_JSON_FIELDS).map((trigger) => [
-      trigger.name,
-      trigger.sql,
-    ]),
+    storedTimeTriggers(TIME_COLUMN_LIST, MIGRATION_57_TIME_JSON_FIELDS).map((trigger) => [trigger.name, trigger.sql]),
   );
   const stored = db
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, 12) = 'trg_instant_'")

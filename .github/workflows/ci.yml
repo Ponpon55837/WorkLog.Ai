@@ -214,7 +214,10 @@ jobs:
   # Keeps the required status check names stable for branch protection and the release check: each passes only when
   # every Quality leg of its OS passed and Storage (Node 26) passed. That job is the only one that checks VM steps, the
   # read-work baseline and its recorded raises (docs/testing.md, "讀取工作量"); requiring it here makes those gates
-  # required without changing branch protection, and adds no runner time (this job only waits for it).
+  # required without changing branch protection, and adds no runner time (this job only waits for it). The SQLite stress
+  # is here for the same reason, on all three systems for each name: GitHub counts a skipped required check as passed, so
+  # only `success` read from `needs` says that it ran to its end (#703). tests/scripts/check-aggregates.test.ts holds the
+  # jobs that may be skipped, and fails on a job of this file that neither aggregate waits for.
   # `needs` carries each job's latest result, so re-running a failed leg re-runs this job on the new result, and
   # re-running this job alone reads the legs' results as they stand; no API call, nothing to wait for.
   quality:
@@ -227,6 +230,7 @@ jobs:
         quality-part-macos-latest,
         storage-node-next,
         work-cold-stable,
+        sqlite-stress,
       ]
     if: always()
     strategy:
@@ -235,16 +239,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - name: Require this OS's Quality legs, Storage (Node 26) and the cold and stable read work to pass
+      - name: Require this OS's Quality legs, Storage (Node 26), the cold and stable read work and the SQLite stress to pass
         env:
           LEGS: ${{ needs[format('quality-part-{0}', matrix.os)].result }}
           NODE_NEXT: ${{ needs.storage-node-next.result }}
           COLD_STABLE: ${{ needs.work-cold-stable.result }}
+          STRESS: ${{ needs.sqlite-stress.result }}
         run: |
           echo "Quality (${{ matrix.os }}, every leg): $LEGS"
           echo "Storage (Node 26): $NODE_NEXT"
           echo "Read work cold and stable (Node 26.15.1): $COLD_STABLE"
-          [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ] && [ "$COLD_STABLE" = success ]
+          echo "SQLite stress (every OS): $STRESS"
+          [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ] && [ "$COLD_STABLE" = success ] && [ "$STRESS" = success ]
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
   # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()). It is also the leg that checks

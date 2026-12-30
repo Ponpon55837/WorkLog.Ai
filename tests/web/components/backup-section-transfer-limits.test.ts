@@ -59,6 +59,7 @@ function renderPreview(parts: Record<string, unknown>): Promise<string> {
           renumbered: {},
           replacedLocal: {},
           conflictGroups: [],
+          deletedAlone: {},
           autoRemaps: [],
           remappedPaths: [],
           strategy: "newer-wins",
@@ -90,42 +91,56 @@ describe("a file with kinds an import leaves out", () => {
   });
 });
 
+describe("a file whose replacements meet others on this computer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [2, true],
+    [undefined, false],
+  ])("says how many items the user is then asked about: %o", async (knowledgeForks, shown) => {
+    const html = await renderPreview({ additions: { knowledge: 2 }, ...(knowledgeForks ? { knowledgeForks } : {}) });
+    expect(html.includes(t("projects.knowledgeForksOnImport", { count: 2 }))).toBe(shown);
+  });
+});
+
 describe("a file with records deleted on this computer", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  const deleted = (count: number) => ({
-    category: "deleted",
-    table: "sessions",
-    reason: "Fictional reason.",
-    count,
-    sampleIds: ["fictional-1"],
+  it("says how many are left out, apart from the conflicts, when nothing else would be written", async () => {
+    const html = await renderPreview({ writesData: false, deletedAlone: { sessions: 3, work_events: 4 } });
+    const kinds = `${projectDataTableLabels.sessions} 3`;
+    const records = t("importPutBack.recordsOfKinds", { count: 7, kinds });
+    expect(html).toContain(t("importPutBack.aloneOut", { records }));
+    expect(html).toContain(t("projects.nothingToImport"));
+    expect(html).not.toContain(t("projects.blockedByConflicts"));
   });
 
-  it("says how many are left out when nothing else would be written", async () => {
+  it("says on a deleted project's row how many went with it", async () => {
+    const project = { id: "project-1", name: "Orchard", sourceRootPath: "/work/orchard", rootPath: "/work/orchard" };
+    const deletedHere = { projects: 1, sessions: 2, work_events: 5 };
     const html = await renderPreview({
       writesData: false,
-      conflicts: { sessions: 3 },
-      conflictGroups: [deleted(3)],
+      selectedProjects: [{ ...project, resolution: "conflict", deletedHere }],
     });
-    expect(html).toContain(t("projects.deletedHereNote", { count: 3 }));
+    const kinds = `${projectDataTableLabels.sessions} 2`;
+    const records = t("importPutBack.recordsOfKinds", { count: 8, kinds });
+    expect(html).toContain(t("importPutBack.staysOut", { records }));
+  });
+});
+
+describe("a file without records deleted on this computer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it("says how many are left out beside what is written", async () => {
-    const html = await renderPreview({
-      additions: { sessions: 2 },
-      conflicts: { sessions: 3 },
-      conflictGroups: [deleted(3)],
-    });
-    expect(html).toContain(
-      t("projects.conflictGroupMeta", {
-        category: t("projects.conflictCategoryDeleted"),
-        table: projectDataTableLabels.sessions,
-        count: 3,
-        samples: "fictional-1",
-      }),
-    );
+  it("says nothing about putting back", async () => {
+    const html = await renderPreview({ additions: { sessions: 2 } });
+    expect(html).not.toMatch(/import-put-back|import-deleted-alone/);
+    expect(html).toContain(t("projects.conflictsMeaning"));
   });
 });
 
@@ -137,7 +152,7 @@ describe("an export of no project", () => {
   it("cannot be asked for while no project is known, so the page never sends an empty choice", async () => {
     const html = await renderAfter(async () => undefined);
     const buttons = html.match(/<button[^>]*>(?:(?!<\/button>).)*<\/button>/gs) ?? [];
-    const exportButton = buttons.find((button) => button.includes(t("common.exportJson")));
+    const exportButton = buttons.find((button) => button.includes(t("common.export")));
     expect(exportButton).toMatch(/^<button[^>]* disabled/);
   });
 });

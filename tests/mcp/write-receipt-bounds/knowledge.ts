@@ -76,6 +76,13 @@ const fullPage = (world: World, sessions = 20) => {
     sections: sections(ids.slice(0, 20)),
   });
   if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+  // The save above names no request, so the one that made the page is answered here.
+  const { id: pageId, updateRequests = [] } = saved.page;
+  world.store.answerKnowledgePageRequests({
+    pageId,
+    answer: "checked",
+    requestIds: updateRequests.map(({ id }) => id),
+  });
   const read = world.store.getKnowledgePageContext({ projectRoot: world.root, slug: PAGE });
   if (!("reviewToken" in read) || !read.reviewToken) throw new Error("No review token.");
   return { ids, reviewToken: read.reviewToken };

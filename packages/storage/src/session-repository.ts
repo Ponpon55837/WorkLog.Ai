@@ -34,6 +34,9 @@ import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import {
   keyBoundsSql,
   keysetFilterOf,
+  keysetScope,
+  readKeysetCursor,
+  resumeCursor,
   runKeyset,
   runKeysetRows,
   type KeysetRequest,
@@ -42,7 +45,7 @@ import {
 } from "./query/keyset.js";
 import { refusal } from "./policy-helper.js";
 import type { SessionTextMatches, SessionTextQuery } from "./session-text-matches.js";
-import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { withWords, type SearchedText, type SessionConditions } from "./session-text-predicate.js";
 import { indexedTextMatches, sessionTextMatches } from "./session-text-search.js";
 import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
@@ -61,6 +64,7 @@ import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.
 import {
   SESSION_LIVE_KEY_SQL,
   sessionsInOrder,
+  projectIdsOf,
   testedInOrder,
   newestTested,
   type SessionKeys,
@@ -257,7 +261,14 @@ function sessionKeys(options: SessionListOptions, inScope: boolean): SessionKeys
   };
 }
 
-type SessionKey = readonly [string, number];
+/** A Session's place in a list: its completion and its `walk_seq`. */
+export type SessionKey = readonly [string, number];
+
+/** What the pages of one walk of a list read once, all in one snapshot: the projects' names, and those in the list. */
+export interface WalkReads {
+  readonly names: Map<string, string | null>;
+  projects?: readonly string[];
+}
 
 /** A filter as SQL (`buildFilter`), and the words left to find in the text. */
 interface SessionFilter extends SessionConditions {
@@ -287,12 +298,12 @@ function rowTestConditions(options: SessionListOptions) {
 }
 
 /** `filter` with its words as a test on each row: for a read the text index does not answer. */
-function testingWords(filter: SessionFilter): SessionFilter {
+function testingWords(filter: SessionFilter, searched?: SearchedText): SessionFilter {
   if (filter.terms.length === 0) return filter;
   return {
     ...filter,
-    ...withWords(filter, filter.terms),
-    rowTests: withWords(filter.rowTests, filter.terms),
+    ...withWords(filter, filter.terms, searched),
+    rowTests: withWords(filter.rowTests, filter.terms, searched),
     tests: true,
   };
 }
@@ -315,6 +326,8 @@ type ListedSessionRow = SessionRow & SessionKeyRow;
 
 /** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
 const SESSION_SEARCH_ROW_BYTES_ID = "sessions.searchRowBytes";
+/** The ranked search reads its own index, which holds these records whole. */
+const SKIPPED_SESSIONS_NEXT = " Search the same words with work_search, which reads them.";
 
 /** The filters a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
 const KEYSET_RANGE_FILTERS = ["completedIn"] as const;
@@ -359,12 +372,7 @@ export class SessionRepository {
     const filter = this.buildFilter(options);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     // No project join (`withProjectNames`): the rows come in the list's order, so the statement stops at the limit.
-    const { value: rows } = runListSearchScan(
-      this.db,
-      1,
-      () => this.newest(options, filter, limit),
-      SESSION_SEARCH_ROW_BYTES,
-    );
+    const rows = this.newest(options, filter, limit);
     return this.withProjectNames(rows, filter.names).map(this.mapSession);
   }
 
@@ -388,12 +396,11 @@ export class SessionRepository {
    * The newest of a report's Sessions, in one statement. Most Sessions of a period are its Sessions, so the list is read
    * in display order up to the limit (`display`). The ones in progress are few among many: there the projects drive and
    * the matches are sorted, as in `listReportIds`, which costs less than merging past every row that fails. `names`: as
-   * in `buildFilter`.
+   * in `buildFilter`. Without a `limit`, all of them.
    */
   public listForReport(options: SessionListOptions, names = new Map<string, string | null>()): WorkSessionRecord[] {
     const few = options.inProgress === "only";
     const filter = this.buildFilter(options, { names, ...(few ? { tracked: "projects-driven" } : {}) });
-    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const read = few
       ? {
           sql: `FROM ${countSource(options).from} ${whereOf(filter.clauses)} ORDER BY s.completed_at DESC, s.walk_seq DESC`,
@@ -402,7 +409,7 @@ export class SessionRepository {
       : this.display(options, filter);
     const rows = this.db
       .prepare(`SELECT ${sessionColumns("s")} ${read.sql} LIMIT ?`)
-      .all(...read.parameters, limit) as SessionRow[];
+      .all(...read.parameters, options.limit ?? -1) as SessionRow[];
     return this.withProjectNames(rows, filter.names).map(this.mapSession);
   }
 
@@ -436,6 +443,8 @@ export class SessionRepository {
       limit?: number;
       /** @internal test-only: the rows a page examines, instead of `SESSION_EXAMINE_LIMIT` */
       examine?: number;
+      /** `capped`: the Agent's list leaves out a Session over the size cap and says so. */
+      searched?: SearchedText;
       /**
        * The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). `weigh` takes the Session as
        * the list statement read it, without its project's name, and `projectName` to ask for the name: a weight that
@@ -444,11 +453,13 @@ export class SessionRepository {
       budget?: Omit<AnswerBudget<WorkSessionRecord, Omit<SessionListFrame, "project">>, "weigh"> & {
         weigh(session: Omit<WorkSessionRecord, "projectName">, projectName: () => string | undefined): number;
       };
+      /** What the walk this page is of has read. */
+      reads?: WalkReads;
     } = {},
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
     // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side and binds
     // them to the cursor as its range.
-    const parsed = this.buildFilter(options);
+    const parsed = this.buildFilter(options, request.reads);
     const { terms, warnings, completed, names } = parsed;
     const filter = sessionListFilter(options, KEYSET_RANGE_FILTERS);
     // Each row is mapped once, without its project's name: the list statement does not read it. A name is read by need.
@@ -484,7 +495,10 @@ export class SessionRepository {
       capacity:
         budget.capacity -
         budget.frame({
-          warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES)] : [])],
+          warnings: [
+            ...warnings,
+            ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES, SKIPPED_SESSIONS_NEXT)] : []),
+          ],
           windows: terms.length > 0 ? [SESSION_SEARCH_ROW_BYTES_ID] : [],
         }),
       weigh: (row: ListedSessionRow) => budget.weigh(toUnnamed(row), () => nameOf(row)),
@@ -498,7 +512,7 @@ export class SessionRepository {
       ...(keysetBudget ? { budget: keysetBudget } : {}),
     };
     const read = () => {
-      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed));
+      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed, request.searched));
       if (indexed)
         return runKeysetRows<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) =>
           this.readByIds<ListedSessionRow>(
@@ -510,10 +524,10 @@ export class SessionRepository {
             }),
           ),
         );
-      const tested = testingWords(parsed);
+      const tested = testingWords(parsed, request.searched);
       // A commit prefix names its rows; any other filter that tests rows examines a bounded number of them.
       if (tested.tests && !options.commitSha)
-        return this.testedPage(tested, keysetRequest, request.examine ?? SESSION_EXAMINE_LIMIT);
+        return this.testedPage(tested, keysetRequest, request.reads, request.examine);
       return runKeyset<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) => {
         const page = this.display(options, tested, { after: plan.from as SessionKey | undefined });
         return { sql: `SELECT ${SESSION_LIST_COLUMNS} ${page.sql} LIMIT ?`, parameters: page.parameters };
@@ -524,7 +538,7 @@ export class SessionRepository {
         ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
         : { value: read(), scan: undefined };
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    const truncated = scan ? listSearchOverBoundWarning(scan) : undefined;
+    const truncated = scan ? listSearchOverBoundWarning(scan, SKIPPED_SESSIONS_NEXT) : undefined;
     const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "sessions",
@@ -542,11 +556,47 @@ export class SessionRepository {
     };
   }
 
+  /** The Session's place in a list. */
+  public keyOf(sessionId: string): SessionKey {
+    const row = prepared(
+      this.db,
+      `SELECT s.completed_at, s.walk_seq FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
+    ).get(sessionId) as unknown as SessionKeyRow;
+    return [row.completed_at, row.walk_seq];
+  }
+
+  /**
+   * `listByCursor` from a key instead of a cursor, for a list made of these Sessions that writes its own cursors. `next`
+   * is the key to go on after; a page of a filter that tests rows can be short, even empty, and still have one.
+   */
+  public listAfter(
+    options: Pick<SessionListOptions, "completedIn" | "projectId" | "trackedOnly" | "inProgress">,
+    after: SessionKey | undefined,
+    limit: number,
+    reads: WalkReads,
+  ): { items: WorkSessionRecord[]; next?: SessionKey } {
+    const query = {
+      filter: sessionListFilter(options, KEYSET_RANGE_FILTERS),
+      range: this.buildFilter(options, reads).completed,
+    };
+    const scope = keysetScope(this.db);
+    const place = after && { completed_at: after[0], walk_seq: after[1] };
+    const cursor = place && resumeCursor(SESSIONS_BY_COMPLETED, place, undefined, query, scope);
+    const page = this.listByCursor(options, { cursor, limit, reads });
+    if (page.outcome !== "sessions") throw new Error(`A list refused its own cursor: ${page.reason}.`);
+    if (!("nextCursor" in page.completeness) || page.completeness.nextCursor === undefined)
+      return { items: page.items };
+    const next = readKeysetCursor(SESSIONS_BY_COMPLETED, page.completeness.nextCursor, query, scope);
+    if ("outcome" in next) throw new Error(`A list refused its own cursor: ${next.reason}.`);
+    return { items: page.items, next: [String(next[0]), Number(next[1])] };
+  }
+
   /** A page by cursor of a filter that tests each row: it ends as `work_budget` after `examine` rows. */
   private testedPage(
     { sessions, completed, rowTests }: SessionFilter,
     request: KeysetRequest<ListedSessionRow>,
-    examine: number,
+    reads: Partial<WalkReads> = {},
+    examine = SESSION_EXAMINE_LIMIT,
   ) {
     let goesOnAfter: (() => ListedSessionRow | undefined) | undefined;
     return runKeysetRows<ListedSessionRow>(
@@ -561,6 +611,7 @@ export class SessionRepository {
           tests: { sql: rowTests.clauses.join(" AND "), parameters: rowTests.parameters },
           first: plan.fetchLimit,
           examine,
+          projects: (reads.projects ??= projectIdsOf(this.db, sessions)),
         });
         // The key of the last examined row is all a cursor reads of it.
         goesOnAfter = () => tested.goesOnAfter() as ListedSessionRow | undefined;
@@ -583,19 +634,7 @@ export class SessionRepository {
     const countedInIndex = !filter.tests || usesOnly(options, COMPLETION_INDEX_FILTERS);
     // Any other total reads every row of the scope, so the same pass gives the page.
     if (!countedInIndex || filter.terms.length > 0) {
-      const { value, scan } = runListSearchScan(
-        this.db,
-        1,
-        () => this.listMatchesPage(options, filter),
-        SESSION_SEARCH_ROW_BYTES,
-      );
-      const truncated = listSearchOverBoundWarning(scan);
-      const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
-      return {
-        ...value,
-        ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-        ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
-      };
+      return { ...this.listMatchesPage(options, filter), ...(warnings.length > 0 ? { warnings } : {}) };
     }
     const totalRow = this.db
       .prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(filter.clauses)}`)
@@ -664,23 +703,15 @@ export class SessionRepository {
     filter: SessionFilter,
   ): AdjacentSessionsResult {
     const { warnings } = filter;
-    const { value: row, scan } = runListSearchScan(
-      this.db,
-      1,
-      () => this.matches(options, filter).place(current),
-      SESSION_SEARCH_ROW_BYTES,
-    );
+    const row = this.matches(options, filter).place(current);
     if (!row) return { outcome: "not_found" };
-    const truncated = listSearchOverBoundWarning(scan);
-    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "adjacent",
       previousId: row.previous_id,
       nextId: row.next_id,
       position: row.position,
       total: row.total,
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-      ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
 
@@ -870,7 +901,7 @@ export class SessionRepository {
   public distinctCommitShas(options: SessionListOptions, limit: number): string[] {
     const source = countSource(options);
     const filter = this.buildFilter(options, { tracked: source.tracked });
-    const { clauses, parameters } = withWords(filter, filter.terms);
+    const { clauses, parameters } = withWords(filter, filter.terms, "capped");
     const where = whereOf(clauses);
     const { value: rows } = runListSearchScan(
       this.db,
@@ -969,17 +1000,22 @@ export class SessionRepository {
     return { from, filter: this.buildFilter(options, { tracked: options.query ? "row" : tracked }) };
   }
 
-  /** The Sessions that meet the filter and hold its words, when every one of them has to be found. */
+  /** The Sessions that meet the filter and hold its words, when every one of them has to be found, whatever its size. */
   private matches(options: SessionListOptions, filter: SessionFilter): SessionTextMatches {
     return sessionTextMatches(this.db, this.textQuery(options, filter));
   }
 
-  private textQuery(options: SessionListOptions, filter: SessionFilter): SessionTextQuery {
+  private textQuery(
+    options: SessionListOptions,
+    filter: SessionFilter,
+    searched: SearchedText = "every",
+  ): SessionTextQuery {
     return {
       words: filter.terms,
       source: countSource(options).from,
       sourceIsNarrow: options.commitSha !== undefined,
       completed: filter.completed,
+      searched,
       filter,
     };
   }
@@ -1027,8 +1063,9 @@ export class SessionRepository {
     if (names.has(projectId)) return true;
     const project = prepared(this.db, "SELECT name, status FROM projects WHERE id = ?").get(projectId) as
       { name: string; status: string } | undefined;
-    names.set(projectId, project?.name ?? null);
-    return project?.status === "tracked";
+    if (project?.status !== "tracked") return false;
+    names.set(projectId, project.name);
+    return true;
   }
 
   /**

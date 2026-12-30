@@ -362,7 +362,7 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
       const session = db.prepare("SELECT id FROM sessions LIMIT 1").get() as { id: string };
       insert.run(session.id, "gone-project", "path-of-a-project", AT);
 
-      expect(describeMissingParents(db)).toBe("related_work_paths 7 筆（第一筆 ID 無法取得）");
+      expect(describeMissingParents(db)?.["zh-TW"]).toBe("related_work_paths 7 筆（第一筆 ID 無法取得）");
     } finally {
       db.close();
     }
@@ -378,7 +378,9 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
          VALUES (?, 'no-such-session', (SELECT id FROM projects LIMIT 1), 'd', 'Map', 'mermaid', 'graph TD', ?)`,
       ).run(`a\n${"b".repeat(8000)}`, AT);
 
-      expect(describeMissingParents(db)).toBe(`session_diagrams 1 筆（第一筆 ID a\uFFFD${"b".repeat(62)}…）`);
+      expect(describeMissingParents(db)?.["zh-TW"]).toBe(
+        `session_diagrams 1 筆（第一筆 ID a\uFFFD${"b".repeat(62)}…）`,
+      );
     } finally {
       db.close();
     }

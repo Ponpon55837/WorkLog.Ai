@@ -82,15 +82,14 @@ describe("a read of sessions.checkout", () => {
     for (const row of exported) expect(row).not.toHaveProperty("checkout");
   });
 
-  it("is in the selected Git of work_get_session, absent for a record without a source", () => {
+  it("is in the selected Git of work_get_session, unknown for a record without a source", () => {
     const { store, ids } = world();
     const git = (name: string) => {
       const read = store.getSessionDetailForAgent({ sessionId: ids.get(name)!, select: ["session.git"] });
       if (read.outcome !== "session_detail") throw new Error("Expected a Session detail.");
       return read.session;
     };
-    expect("checkout" in git("none")).toBe(false);
-    expect(git("none")).toMatchObject({ commitSha: OID, gitBranch: "main" });
+    expect(git("none")).toMatchObject({ commitSha: OID, gitBranch: "main", checkout: "unknown" });
     expect(git("main")).toMatchObject({ commitSha: OID, gitBranch: "main", checkout: "main" });
     expect(git("linked").checkout).toBe("linked:feature-x");
   });

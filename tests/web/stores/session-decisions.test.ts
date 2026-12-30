@@ -94,50 +94,65 @@ describe("session decisions store batch review", () => {
 });
 
 describe("work knowledge pending store", () => {
-  it("adds pending decisions and proposed candidates across all projects", async () => {
-    harness.setResponder(({ url }) => {
-      if (url.pathname === "/api/session-decisions")
-        return { outcome: "session_decisions", items: [], pendingCount: 7 };
-      // The count is the list's total, not the length of the one row asked for.
-      expect(url.searchParams.get("limit")).toBe("1");
-      return {
-        outcome: "knowledge_candidates",
-        items: [{ id: "c1" }],
-        completeness: { state: "partial", reason: "page_limit", nextCursor: "next" },
-        total: 2,
-        openRequests: [],
-        backlog: [],
-      };
-    });
-    const store = useWorkKnowledgePendingStore();
-    expect(store.pendingTotal).toBeUndefined();
-
-    await new Promise((resolve) => setTimeout(resolve, 30));
-
-    expect(store.pendingTotal).toBe(9);
-    const read = harness.calls.find((call) => call.url.pathname === "/api/session-decisions");
-    expect(read?.url.searchParams.get("status")).toBe("pending");
-    expect(read?.url.searchParams.has("projectRoot")).toBe(false);
+  const path = "/api/knowledge/waiting";
+  const waiting = (total: number, putAway = 0) => ({
+    outcome: "waiting_knowledge",
+    total,
+    decisions: {
+      listed: total,
+      putAway: Array.from({ length: putAway }, (_, n) => ({ id: `d${n}`, state: "hidden" })),
+    },
+    candidates: { listed: 2, putAway: [] },
+    stale: { listed: 1, putAway: [] },
   });
 
-  it("counts a skipped answer as nothing waiting", async () => {
+  it("gives the navigation every project's number and the tab the same one until a project is chosen", async () => {
     harness.setResponder(({ url }) =>
-      url.pathname === "/api/session-decisions"
-        ? { outcome: "skipped", projectRoot: "", projectStatus: "unknown", reason: "off" }
-        : {
-            outcome: "knowledge_candidates",
-            items: [{ id: "c1" }],
-            completeness: { state: "complete" },
-            total: 1,
-            openRequests: [],
-            backlog: [],
-          },
+      url.searchParams.get("projectId") === "project-1" ? waiting(4, 3) : waiting(13),
     );
     const store = useWorkKnowledgePendingStore();
+    expect(store.pendingTotal).toBeUndefined();
+    expect(store.tabTotal).toBeUndefined();
+    expect(store.tabListed).toBeUndefined();
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(store.pendingTotal).toBe(13));
+    expect(store.tabTotal).toBe(13);
+    expect(harness.count(path)).toBe(1);
 
-    expect(store.pendingTotal).toBe(1);
+    store.tabProjectId = "project-1";
+    await vi.waitFor(() => expect(store.tabTotal).toBe(4));
+    expect(store.pendingTotal).toBe(13);
+    expect(store.tabLists?.decisions.putAway).toHaveLength(3);
+    // The reader steps through what is put away too: 4 + 2 + 1.
+    expect(store.tabListed).toBe(7);
+  });
+
+  it("shows no number while it cannot be read", async () => {
+    harness.setResponder(() => jsonResponse({ error: "boom" }, 500));
+    const failed = useWorkKnowledgePendingStore();
+    await vi.waitFor(() => expect(harness.count(path)).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(failed.pendingTotal).toBeUndefined();
+  });
+
+  it("knows the lists that are counted while the total is not", async () => {
+    harness.setResponder(() => ({ ...waiting(5, 2), total: undefined, stale: undefined }));
+    const store = useWorkKnowledgePendingStore();
+    await vi.waitFor(() => expect(store.tabLists?.decisions.putAway).toHaveLength(2));
+    expect(store.pendingTotal).toBeUndefined();
+    expect(store.tabListed).toBeUndefined();
+  });
+
+  it("counts a project that is not tracked as nothing waiting", async () => {
+    harness.setResponder(({ url }) =>
+      url.searchParams.has("projectId")
+        ? { outcome: "skipped", projectId: "project-2", projectStatus: "paused", reason: "paused" }
+        : waiting(1),
+    );
+    const store = useWorkKnowledgePendingStore();
+    store.tabProjectId = "project-2";
+    await vi.waitFor(() => expect(store.tabTotal).toBe(0));
+    expect(store.tabLists).toBeUndefined();
   });
 });
 

@@ -345,6 +345,19 @@ export class Store {
     ]);
   });
 
+  it("counts the questions of an inherited method under its name, for each call", () => {
+    const { observed, keyOf } = seen(
+      ({ store }) => [store.twice("a"), store.twice("a")],
+      `${edited(
+        "    return [this.byTitle(title), this.byTitle(title)];",
+        '    this.db.exec("BEGIN");\n    const read = [this.byTitle(title), this.byTitle(title)];\n    this.db.exec("COMMIT");\n    return read;',
+      ).replace("export class Store", "class Inherited")}
+export class Store extends Inherited {}
+`,
+    );
+    expect(observed.repeats).toEqual({ twice: { [keyOf("Inherited.byTitle")]: 1 } });
+  });
+
   it("counts a question one entry asks again, and is red above and below the listed number", () => {
     const transaction = (run: string) => edited("    return [this.byTitle(title), this.byTitle(title)];", run);
     const { observed, keyOf } = seen(

@@ -146,7 +146,13 @@ export class ProjectPolicyGate {
   }
 
   /**
-   * A folder that is not registered, as a checkout of a repository with registered checkouts Mem(ω) and followers
+   * A folder that is not registered as it is written. Same(ω), the projects registered at the same folder by another
+   * name of it, comes first:
+   *
+   *   |Same| = 1                     that project, as its own status says; ω stays the folder of the request
+   *   |Same| ≥ 2                     refused, `ambiguous_checkout`
+   *
+   * Otherwise it is asked as a checkout of a repository with registered checkouts Mem(ω) and followers
    * Cl(ω) = { p ∈ Mem(ω) : followed(p) }:
    *
    *   |Cl| = 1                       the follower, as its own status says; ω stays the folder of the request
@@ -156,6 +162,7 @@ export class ProjectPolicyGate {
    */
   private checkMember(canonicalRoot: string): PolicyDecision {
     const repository = this.reader.readRepositoryProjects?.(canonicalRoot);
+    const same = repository?.same ?? [];
     const members = repository?.projects ?? [];
     const followers = members.filter(followed);
     const refused = (cause: RefusalCause, reason: string): PolicyDecision => ({
@@ -165,6 +172,15 @@ export class ProjectPolicyGate {
       reason,
       cause,
     });
+    if (same.length === 1) {
+      return { ...this.decide(canonicalRoot, same[0]!), registeredAs: same[0]!.project.rootPath };
+    }
+    if (same.length > 1) {
+      return refused(
+        "ambiguous_checkout",
+        "Several projects are registered at this folder by other names of it. No work data was read or stored.",
+      );
+    }
     if (followers.length === 1) {
       return { ...this.decide(canonicalRoot, followers[0]!), member: repository!.checkouts };
     }

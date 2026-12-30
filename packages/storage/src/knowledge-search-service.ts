@@ -145,7 +145,7 @@ export class KnowledgeSearchService {
       isIndexUnreadable(ranking.completeness)
         ? "No Knowledge contains every word. The search index cannot be read yet (see completeness), so no relaxed matches were looked for; try again later."
         : relaxedMatches.length > 0
-          ? "No Knowledge contains every word; relaxedMatches are digests sharing only their matchedTerms. Read one in full with work_get_knowledge_history (projectRoot, knowledgeId) before relying on it."
+          ? "No Knowledge contains every word; relaxedMatches are digests sharing only their matchedTerms. Read one in full with work_get_knowledge_history (view current) before relying on it."
           : Object.keys(otherStatusFullMatches).length > 0
             ? `No ${status} Knowledge matched.`
             : noWordFound

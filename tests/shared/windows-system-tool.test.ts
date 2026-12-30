@@ -14,10 +14,12 @@ import {
   windowsSystemTool,
 } from "../../packages/shared/src/windows-system-tool.js";
 import { currentUserSid } from "../../scripts/desktop-runtime-spike/secure-directory.mjs";
-import { commands } from "../helpers/process-limit.js";
+import { execBounded } from "../helpers/bounded-process.js";
 
 const REAL_SID = /^S-1-5-21(?:-\d+)+$/;
 const WHOAMI_ARGUMENTS = ["/user", "/fo", "csv", "/nh"];
+/** Only a process that hangs is stopped here: twice the longest cold start of 172 on the Windows runners, 65.8 s. */
+const POWERSHELL_HANG_MS = 132_000;
 const directories: string[] = [];
 
 afterEach(() => {
@@ -113,9 +115,39 @@ describe.skipIf(process.platform !== "win32")("on Windows with a look-alike whoa
   });
 });
 
+/** PowerShell ends a single-quoted string at U+0027 and at the typographic U+2018, U+2019, U+201A and U+201B. */
+const QUOTES = ["'", "\u2018", "\u2019", "\u201a", "\u201b"];
+
+/** The value of a script that is one single-quoted string, as PowerShell's tokenizer reads it; undefined for any other. */
+function decodedString(script: string): string | undefined {
+  if (!QUOTES.includes(script.charAt(0))) return undefined;
+  let value = "";
+  for (let index = 1; index < script.length; index += 1) {
+    if (QUOTES.includes(script.charAt(index))) {
+      // Two quotes in a row, of any two kinds, are one character: the second.
+      index += 1;
+      if (index === script.length) return value;
+      if (!QUOTES.includes(script.charAt(index))) return undefined;
+    }
+    value += script.charAt(index);
+  }
+  return undefined;
+}
+
+/** Every string of up to `length` characters of `alphabet`, the empty one first. */
+function everyString(alphabet: readonly string[], length: number): string[] {
+  const strings = [""];
+  let longest = strings;
+  for (let size = 1; size <= length; size += 1) {
+    longest = longest.flatMap((value) => alphabet.map((character) => value + character));
+    strings.push(...longest);
+  }
+  return strings;
+}
+
 describe("powerShellSingleQuoted", () => {
-  // PowerShell ends a single-quoted string at U+0027 and at the typographic U+2018, U+2019, U+201A and U+201B.
-  const QUOTED_INPUT = "C:\\Users\\John\u2019s ‘a’ ‚b‛ it's $x `y %OS% 中文 (1) & !";
+  // It ends with each two of the five in a row, which is where the tokenizer could differ from `decodedString`.
+  const QUOTED_INPUT = `C:\\Users\\John\u2019s ‘a’ ‚b‛ it's $x \`y %OS% 中文 (1) & ! ${QUOTES.flatMap((first) => QUOTES.map((second) => first + second)).join(" ")}`;
 
   it("doubles each of the five single-quote characters and nothing else", () => {
     expect(powerShellSingleQuoted("a'b")).toBe("'a''b'");
@@ -125,18 +157,21 @@ describe("powerShellSingleQuoted", () => {
     expect(powerShellSingleQuoted("")).toBe("''");
   });
 
+  it("is read back as the same value, for every string of up to four characters of twelve", () => {
+    const values = everyString([...QUOTES, '"', "`", "$", "\\", " ", "\n", "a"], 4);
+    expect(values).toHaveLength(1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4);
+    expect(values.filter((value) => decodedString(powerShellSingleQuoted(value)) !== value)).toEqual([]);
+  });
+
   it.runIf(process.platform === "win32")(
     "round-trips through the real Windows PowerShell unchanged",
-    commands(1),
+    { timeout: POWERSHELL_HANG_MS },
     () => {
       const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Out.Write(${powerShellSingleQuoted(QUOTED_INPUT)})`;
-      const output = execFileSync(
+      const output = execBounded(
         windowsPowerShell(),
         ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-        {
-          encoding: "utf8",
-          windowsHide: true,
-        },
+        { timeoutMs: POWERSHELL_HANG_MS, windowsHide: true },
       );
       expect(output).toBe(QUOTED_INPUT);
     },

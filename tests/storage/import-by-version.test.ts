@@ -13,7 +13,7 @@ import {
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { observeReads } from "../helpers/observe-reads.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
@@ -25,6 +25,8 @@ const TABLES = [
   "session_diagrams",
   "outstanding_items",
 ] as const;
+/** What is taken or kept as one: a diagram the Session was completed with goes with the Session. */
+const WHOLES = TABLES.filter((table) => table !== "session_diagrams");
 const DIAGRAM = JSON.stringify({ version: 1, nodes: [{ id: "valve", label: "Valve" }], edges: [] });
 
 const undo: Array<() => void> = [];
@@ -86,16 +88,16 @@ function bring(
   }: { bundle?: ProjectDataExport; strategy?: ProjectDataImportStrategy } = {},
 ) {
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
-  const result = to.store.importProjectData(importInputThrough(path, bundle, { remap, strategy }));
+  const result = importThrough(path, to.store, bundle, { remap, strategy });
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }
 
 const idOf = (m: Machine, table: VersionedTable) => String(m.db.prepare(`SELECT id FROM ${table}`).get()!.id);
 
-/** What each row says, by table: its content, and whether it is in each state kept as a time. */
+/** What each whole says: the content of its rows, and whether they are in each state kept as a time. */
 function saidBy(m: Machine): Record<string, string> {
-  return Object.fromEntries(
+  const { session_diagrams: diagram, ...said } = Object.fromEntries(
     TABLES.map((table) => {
       const row = m.db.prepare(`SELECT * FROM ${table}`).get()!;
       const fields: Readonly<Record<string, unknown>> = PROJECT_DATA_FIELDS[table];
@@ -112,6 +114,7 @@ function saidBy(m: Machine): Record<string, string> {
       ];
     }),
   );
+  return { ...said, sessions: `${said.sessions}${diagram}` };
 }
 
 /** A change of one row to one of few values, so that two computers at times change it to the same. */
@@ -151,8 +154,8 @@ const covers = (one: History, other: History) => [...other].every((change) => on
 function exchange(to: Machine, from: Machine, path: ImportPath, histories: Map<Machine, Map<string, History>>) {
   const [file, here] = [saidBy(from), saidBy(to)];
   const result = bring(to, from, path);
-  const listed = Object.fromEntries(result.conflictDetails.map(({ table, category }) => [table, category]));
-  const expected = TABLES.map((table) => {
+  const listed = Object.fromEntries(result.asked.map(({ table, origin }) => [table, origin]));
+  const expected = WHOLES.map((table) => {
     const [theirs, ours] = [histories.get(from)!.get(table)!, histories.get(to)!.get(table)!];
     const take = file[table] !== here[table] && covers(theirs, ours);
     if (file[table] === here[table] || take) histories.get(to)!.set(table, new Set([...theirs, ...ours]));
@@ -160,10 +163,11 @@ function exchange(to: Machine, from: Machine, path: ImportPath, histories: Map<M
     return [table, take ? file[table] : here[table], asked ? "both_changed" : undefined];
   });
   const after = saidBy(to);
-  expect(TABLES.map((table) => [table, after[table], listed[table]])).toEqual(expected);
+  expect(WHOLES.map((table) => [table, after[table], listed[table]])).toEqual(expected);
+  expect(listed).not.toHaveProperty("session_diagrams");
   const again = bring(to, from, path);
   expect(again.changed, "the same file again").toBe(false);
-  expect(again.conflictDetails).toEqual(result.conflictDetails);
+  expect([again.asked, again.conflictDetails]).toEqual([result.asked, result.conflictDetails]);
 }
 
 describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) => {
@@ -185,7 +189,7 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
         machines.push(next);
       }
       const histories = new Map(
-        machines.map((m) => [m, new Map(TABLES.map((table) => [table as string, new Set([0]) as History]))]),
+        machines.map((m) => [m, new Map(WHOLES.map((table) => [table as string, new Set([0]) as History]))]),
       );
       let changes = 0;
       let exchanges = 0;
@@ -202,7 +206,7 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
         const before = saidBy(m);
         CHANGES[TABLES[random(TABLES.length)]!](m, random(3));
         const after = saidBy(m);
-        for (const table of TABLES) {
+        for (const table of WHOLES) {
           if (before[table] === after[table]) continue;
           changes += 1;
           histories.get(m)!.set(table, new Set([...histories.get(m)!.get(table)!, changes]));
@@ -227,14 +231,14 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     const bundle = fileOf(a);
     for (const table of VERSIONED_TABLES) for (const row of bundle.tables[table]!) delete row.vv;
     const before = saidBy(b);
-    const { conflictDetails } = bring(b, a, path, { bundle });
-    expect(conflictDetails.map(({ table, category, newer }) => [table, category, newer])).toEqual([
+    const { asked } = bring(b, a, path, { bundle });
+    expect(asked.map(({ table, origin, newer }) => [table, origin, newer])).toEqual([
       ["sessions", "order_unknown", "file"],
       ["evidence", "order_unknown", "local"],
       ["knowledge", "order_unknown", "local"],
     ]);
     expect(saidBy(b)).toEqual(before);
-    expect(bring(b, a, path, { bundle })).toMatchObject({ changed: false, conflictDetails });
+    expect(bring(b, a, path, { bundle })).toMatchObject({ changed: false, asked });
   });
 
   it.each(["the rejection", "the correction"])(
@@ -261,16 +265,14 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
         [last, early],
       ] as const;
       for (const [to, from] of [...turns, ...turns]) {
-        const { conflictDetails } = bring(to, from, path);
-        expect(conflictDetails).toContainEqual(
-          expect.objectContaining({ table: "session_decisions", category: "both_changed" }),
-        );
+        const { asked } = bring(to, from, path);
+        expect(asked).toContainEqual(expect.objectContaining({ table: "session_decisions", origin: "both_changed" }));
       }
       expect([decision(c), decision(o)]).toEqual([rejected, corrected]);
     },
   );
 
-  it("compares many rows with as many statements as few, beside one look for the key of each row it takes", () => {
+  it("compares many rows with as many statements as few, beside one look for the key of each row it takes or offers", () => {
     const statementsFor = (items: number) => {
       const a = first();
       const keys = Array.from({ length: items }, (_, n) => `more-${n}`);
@@ -291,9 +293,10 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
       const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
       const input = importInputThrough(path, fileOf(a), { remap, strategy: "newer-wins" });
       const { result, reads } = observeReads(b.db, () => b.store.previewProjectDataImport(input));
-      expect(result.conflicts.knowledge).toBe(Math.ceil((items + 1) / 3));
+      const offered = Math.ceil((items + 1) / 3);
+      expect(result.differences?.groups).toMatchObject([{ table: "knowledge", count: offered }]);
       const compared = reads.filter(({ sql }) => !sql.endsWith("idempotency_key = +?"));
-      expect(reads.length - compared.length).toBe(result.updates.knowledge);
+      expect(reads.length - compared.length).toBe(result.updates.knowledge! + offered);
       return compared.map(({ sql }) => sql);
     };
     expect(statementsFor(29)).toEqual(statementsFor(5));
@@ -309,25 +312,40 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
     const before = saidBy(b);
     for (const _again of [1, 2]) {
       const { conflictDetails } = bring(b, a, path, { bundle });
-      expect(conflictDetails).toMatchObject([{ table: "knowledge", category: "blocked", newer: "file" }]);
+      expect(conflictDetails).toMatchObject([{ table: "knowledge", category: "blocked" }]);
       expect(saidBy(b)).toEqual(before);
     }
   });
 
-  it("counts a new row it masks as changed here, once", () => {
+  it("keeps the counts of a new row it masks: a mask is nobody's change", () => {
     const a = first();
     const b = machine(a.projectId);
     const bundle = fileOf(a);
     bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
     const version = (m: Machine) => JSON.parse(String(m.db.prepare("SELECT vv FROM knowledge").get()!.vv)) as object;
     bring(b, a, path, { bundle });
-    expect(version(b)).toEqual({
-      ...version(a),
-      [String(b.db.prepare("SELECT author FROM change_revisions").get()!.author)]: 1,
-    });
+    expect(version(b)).toEqual(version(a));
     const stored = version(b);
     expect(bring(b, a, path, { bundle }).changed).toBe(false);
     expect(version(b)).toEqual(stored);
+  });
+
+  it("takes no count of a row that is alike only once masked, so an edit here is still asked about there", () => {
+    const a = first();
+    const b = machine(a.projectId);
+    const bundle = fileOf(a);
+    bundle.tables.knowledge![0]!.body = "Dry. token=ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    bring(b, a, path, { bundle });
+    const version = () => b.db.prepare("SELECT vv FROM knowledge").get()!.vv;
+    const stored = version();
+    CHANGES.knowledge(a, 1);
+    const later = fileOf(a);
+    for (const column of ["title", "body"]) {
+      later.tables.knowledge![0]![column] = bundle.tables.knowledge![0]![column]!;
+    }
+    expect(later.tables.knowledge![0]!.vv).not.toBe(stored);
+    expect(bring(b, a, path, { bundle: later }).conflictDetails).toEqual([]);
+    expect(version()).toBe(stored);
   });
 
   it("adds only what is new under merge: the newer copy is reported, the older one is not", () => {

@@ -44,6 +44,7 @@ import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
+import { sourceBlocksKnowledge } from "./knowledge-candidates.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
   broadChangesSince,
@@ -59,6 +60,7 @@ import {
   type StalenessState,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { runAfterImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import {
   readAuditPage,
@@ -136,12 +138,14 @@ export interface LaterSessions {
 }
 
 /** Where a record comes from, when that is not an Agent's own call. */
-interface RecordOrigin {
+export interface RecordOrigin {
   actor?: KnowledgeConventionActor;
   /** The Agent review verdict this replaces `supersedesId` for, already judged. */
   verdictId?: VerdictId;
   /** That of the input's folder, from a caller whose transaction has asked for it. */
   decision?: PolicyDecision;
+  /** The caller's transaction has found the source Session live. */
+  sourceIsLive?: boolean;
 }
 
 interface AppliedKnowledgeRow {
@@ -900,7 +904,8 @@ export class KnowledgeService {
 
   /** Without `origin` an Agent's own write. */
   public recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin = {}): RecordKnowledgeResult {
-    const { actor = "agent", verdictId, decision = this.dependencies.checkProjectRoot(input.projectRoot) } = origin;
+    const { actor = "agent", verdictId, sourceIsLive } = origin;
+    const { decision = this.dependencies.checkProjectRoot(input.projectRoot) } = origin;
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
@@ -914,6 +919,14 @@ export class KnowledgeService {
       foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
     return writeAdmitted(this.db, admit, replay, ({ read: foreign }): RecordKnowledgeResult => {
       if (foreign !== undefined) return { outcome: "not_found", sessionId: foreign };
+      if (!sourceIsLive && sourceBlocksKnowledge(this.db, project.id, sessionId)) {
+        const refused = {
+          projectStatus: project.status,
+          reason: REASON_ZH.knowledgeSourceVoided,
+          cause: "session_voided",
+        } as const;
+        return refusal(refused, { projectRoot: decision.canonicalRoot });
+      }
       const createdAt = nowIso();
       const knowledge: KnowledgeRecord = {
         id: randomUUID(),
@@ -994,7 +1007,7 @@ export class KnowledgeService {
     if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
       return {
         outcome: "idempotency_conflict",
-        reason: "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+        reason: REASON_ZH.knowledgeKeyTaken,
       };
     }
     return this.trustedOnceCommitted({

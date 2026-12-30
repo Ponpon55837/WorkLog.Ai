@@ -22,6 +22,7 @@ import {
   type Role,
   WRITER_COUNT,
   type CheckpointMode,
+  RESET_MODES,
 } from "./stress-support.js";
 import { checkInvariants, dumpProjections, readProgress, STRESS_PROJECTIONS } from "./stress-projection.js";
 import { deletedRowsLeftWithDisabled, releaseLockIntoSilence } from "./stress-churn.js";
@@ -277,9 +278,12 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       let finalReport: object | undefined;
       /** The acknowledged rows found by each check that followed a rest of the readers. */
       const checkedAfterRest: number[] = [];
+      const waitersOf = (...roles: Role[]): Waiter[] =>
+        handles.filter((handle) => roles.includes(handle.role)).map((handle) => handle.waiter);
       const rests = new ReaderRests(
-        () => handles.filter((handle) => RESTING_ROLES.includes(handle.role)).map((handle) => handle.waiter),
-        () => handles.find((handle) => handle.role === "resetter")!.waiter,
+        () => waitersOf(...RESTING_ROLES),
+        () => waitersOf("resetter")[0]!,
+        () => waitersOf("churner"),
         checkAfterRest,
       );
       const sharedRandom = createRandom(SEED);
@@ -427,8 +431,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             killTasks.push(killAndRespawn(writer, handle, jitter));
           } else handle.waiter.send({ type: "go" });
         };
-        if (think === 0) send();
-        else setTimeout(send, think);
+        void rests.writersTurn.then(() => (think === 0 ? send() : setTimeout(send, think)));
       }
 
       /**
@@ -826,7 +829,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           projection,
           measuredMs: samples.report(),
           checkpoints,
-          walResets: { rests: rests.rests, writesWhileResting: rests.writesWhileResting },
+          walResets: { rests: rests.rests, writesWhileResting: rests.writesWhileResting, heldFor: rests.heldFor },
           snapshots: { count: complete.length, verified: complete.length, restoredAndCompared: restored },
           restoreFingerprintExcludedTables: [...RESTORE_EXCLUDED_TABLES],
           kills: {
@@ -897,6 +900,43 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
     },
     TEST_TIMEOUT_MS,
   );
+
+  it("finishes each mode against a writer that never leaves the lock free, once the writers are held", async () => {
+    const sandbox = new BarrierSandbox();
+    try {
+      await withDatabase(sandbox.databasePath, async (db) => {
+        db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x)");
+        const resetter = spawnRole(sandbox, "resetter", { seed: SEED, advance: false });
+        const rows: Array<Pick<Message, "mode" | "busy">> = [];
+        resetter.child.on("message", ({ type, mode, busy }: Message) => {
+          if (type === "checkpoint") rows.push({ mode, busy });
+        });
+        await resetter.waitFor("ready");
+        const rests = new ReaderRests(
+          () => [],
+          () => resetter,
+          () => [],
+          () => undefined,
+          200,
+        );
+        const takeLock = (): void => db.exec("BEGIN IMMEDIATE; INSERT INTO t VALUES (1)");
+        takeLock();
+        while (!rests.resting) rests.countWrite();
+        for (const [index] of RESET_MODES.entries()) {
+          while (rests.heldFor.length <= index && rests.rests === 0) await sleep(5);
+          db.exec("COMMIT");
+          await rests.writersTurn;
+          takeLock();
+        }
+        db.exec("COMMIT");
+        await rests.close();
+        expect(rows).toEqual(RESET_MODES.flatMap((mode) => [1, 0].map((busy) => ({ mode, busy }))));
+      });
+    } finally {
+      await sandbox.stopAll();
+      removeTree(sandbox.root);
+    }
+  });
 
   it(
     "measures what the projections cost the thread that answers requests, beside a load without them",

@@ -63,3 +63,22 @@ export function heldScrollTop(before: RowLayout, after: RowLayout, top: number):
   const row = sharedRow(before, after, rowAt(before, top));
   return row ? Math.max(0, after.offsets[row.after]! + top - before.offsets[row.before]!) : 0;
 }
+
+/**
+ * How far the rows may stay ahead of an element at `top` that must not be written to: `wanted`, as far as neither spacer
+ * goes below 0 and the rows stay between both ends. With s and e the rows drawn first and after the last at `top`:
+ * shift = clamp(wanted, max(−top, offset(e) − total), min(offset(s), total − height − top)), so it is 0 at both ends.
+ */
+export function spacerShift(
+  layout: RowLayout,
+  { top, height, overscan }: { top: number; height: number; overscan: number },
+  wanted: number,
+): number {
+  const { offsets } = layout;
+  const total = offsets.at(-1)!;
+  const first = Math.max(0, rowAt(layout, top) - overscan);
+  const end = Math.min(offsets.length - 1, rowAt(layout, top + height) + overscan + 1);
+  const most = Math.min(offsets[first]!, total - height - top);
+  const least = Math.max(-top, offsets[end]! - total);
+  return Math.max(least, Math.min(most, wanted));
+}

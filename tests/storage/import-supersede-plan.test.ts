@@ -7,6 +7,7 @@ import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -87,7 +88,7 @@ function inputFor(
 /** An import of everything `from` holds, tracked again, as a second computer sets itself up. */
 function sync(to: Machine, from: Machine, path: ImportPath) {
   tick();
-  to.store.importProjectData(inputFor(to, from, path));
+  importChoosing(to.store, inputFor(to, from, path));
   to.store.updateProject(to.projectId, { status: "tracked" });
 }
 
@@ -135,7 +136,7 @@ function importAsPreviewed(to: Machine, from: Machine, path: ImportPath, bundle?
   const input = inputFor(to, from, path, bundle);
   const preview = to.store.previewProjectDataImport(input);
   const before = rows(to, "knowledge");
-  const result = to.store.importProjectData(input);
+  const result = importChoosing(to.store, input);
   const actual = measure(before, rows(to, "knowledge"));
   to.store.updateProject(to.projectId, { status: "tracked" });
   expect({

@@ -328,6 +328,11 @@ function storeStates(store, refs, controls) {
   const ignore = (/** @type {Array<{ id: string }>} */ ...list) => {
     for (const { id } of list) store.updateProject(id, { status: "ignored" });
   };
+  const pageList = { "knowledgePages.list": tracked["knowledgePages.list"] };
+  const request = (/** @type {string} */ slug, /** @type {number} */ times) => {
+    for (let time = 0; time < times; time += 1)
+      store.requestKnowledgePageUpdate({ projectRoot: controls.largest.root, slug });
+  };
   return [
     { shape: "a few texts withdrawn", change: () => withdraw(controls.few), reads: texts },
     { shape: "the largest texts withdrawn", change: () => withdraw(controls.largest), reads: texts },
@@ -348,6 +353,9 @@ function storeStates(store, refs, controls) {
     },
     // The project left out holds contradicted Knowledge and none in doubt, which every other project has both of.
     { shape: "two control projects", change: () => ignore(controls.paged), reads: tracked },
+    { shape: "a page with one request", change: () => request("architecture", 1), reads: pageList },
+    { shape: "a page with more requests than are shown", change: () => request("architecture", 11), reads: pageList },
+    { shape: "another page with three", change: () => request("pitfalls", 3), reads: pageList },
   ];
 }
 

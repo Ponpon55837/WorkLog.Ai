@@ -12,6 +12,7 @@ import { showSupersession, supersession, type ChainRow } from "../../packages/st
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -53,7 +54,7 @@ const update = (m: Machine, knowledgeId: string, change: { status?: "active" | "
 function bring(to: Machine, from: Machine, path: ImportPath) {
   const bundle = from.store.exportProjectData({ projectIds: [from.projectId] });
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
-  const result = to.store.importProjectData(importInputThrough(path, bundle, { remap, strategy: "newer-wins" }));
+  const result = importChoosing(to.store, importInputThrough(path, bundle, { remap, strategy: "newer-wins" }));
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }
@@ -260,5 +261,26 @@ describe.each(IMPORT_PATHS)("an item a file brings a newer version of (%s path)"
     expect(standsAsArchivedBy(b.db, first, { id: verdict.id, decided_at: null })).toBe(false);
     update(b, first, { title: "Edited while hidden" });
     expect(standsAsArchivedBy(b.db, first, { id: verdict.id, decided_at: null })).toBe(false);
+  });
+});
+
+describe.each(IMPORT_PATHS)("an item that was never archived itself (%s)", (path) => {
+  it("comes to a third computer as it is, hidden by its newer version and not archived", () => {
+    const a = machine();
+    const old = record(a, "Rule");
+    const b = machine(a.projectId);
+    bring(b, a, path);
+    const newer = record(b, "Newer rule", old);
+    update(a, old, { title: "Edited" });
+    bring(a, b, path);
+    const c = machine(a.projectId);
+
+    bring(c, a, path);
+
+    expect(shown(a, old)).toEqual(["archived", 1]);
+    expect(shown(c, old)).toEqual(["archived", 1]);
+    update(c, newer, { status: "archived" });
+    expect(shown(c, old)).toEqual(["active", 0]);
+    expect(rowOf(c, old).at).toBe(rowOf(a, old).at);
   });
 });

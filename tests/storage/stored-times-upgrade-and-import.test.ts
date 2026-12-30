@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
+import { RETIRED_TIME_COLUMN_LIST, TIME_COLUMN_LIST, type ProjectDataExport } from "../../packages/core/src/index.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { columnsOf, exportOf17 } from "../helpers/export-of-17.js";
@@ -89,7 +89,7 @@ describe("one 1.7 file, upgraded in place and imported (B4)", () => {
     let respelled = 0;
     withoutTriggers(raw, () => {
       let next = 0;
-      for (const { table, column } of TIME_COLUMN_LIST) {
+      for (const { table, column } of [...TIME_COLUMN_LIST, ...RETIRED_TIME_COLUMN_LIST]) {
         if (!columnsOf(raw, table).includes(column)) continue;
         const rows = raw
           .prepare(

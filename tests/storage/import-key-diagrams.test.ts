@@ -89,9 +89,8 @@ describe("the diagrams of one record written on two computers", () => {
     expect(kept.conflictGroups).toEqual([]);
     const taken = bringIn(a, files[1]);
     expect([held(a, id), held(b, id)]).toEqual([expected, expected]);
-    expect(taken.replacedLocal.session_diagrams ?? 0).toBe(
-      Math.max(0, ofA.length - 1) + (ofA.length > 0 && ofB.length === 0 ? 1 : 0),
-    );
+    // B drew every place again, so none of A's rows is left.
+    expect(taken.replacedLocal.session_diagrams ?? 0).toBe(ofA.length);
     expect(bringIn(a, exportOf(b)).writesData).toBe(false);
   });
 
@@ -131,10 +130,8 @@ describe("the diagrams of one record written on two computers", () => {
     }
     const sourceOn = (on: Computer) => on.f.db.prepare("SELECT source FROM session_diagrams").all();
     for (const [to, from, here] of [[b, a, "on B"] as const, [a, b, "on A"] as const]) {
-      const { conflictGroups } = bringIn(to, exportOf(from));
-      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([
-        ["session_diagrams", "both_changed"],
-      ]);
+      const { differences } = bringIn(to, exportOf(from));
+      expect(differences!.groups).toMatchObject([{ table: "sessions", origin: "both_changed", count: 1 }]);
       expect(sourceOn(to)).toEqual([{ source: source(here) }]);
     }
   });
@@ -145,8 +142,8 @@ describe("the diagrams of one record written on two computers", () => {
     finalizeWith(b, "on B", ["b1"], "passed", `record:${id}`);
     const files = [exportOf(a), exportOf(b)] as const;
     for (const [on, file] of [[a, files[1]] as const, [b, files[0]] as const]) {
-      const { conflictGroups } = bringIn(on, file);
-      expect(conflictGroups.map(({ table, category }) => [table, category])).toEqual([["sessions", "both_changed"]]);
+      const { differences } = bringIn(on, file);
+      expect(differences!.groups).toMatchObject([{ table: "sessions", origin: "both_changed", count: 1 }]);
       // The history of the other one came along the first time.
       expect(bringIn(on, file).writesData).toBe(false);
     }

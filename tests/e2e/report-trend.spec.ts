@@ -145,7 +145,7 @@ test("the year of activity reads without axis labels, from the left edge @cross-
   expect(await calendar.evaluate(left)).toBe(await page.getByTestId("activity-total").evaluate(left));
 });
 
-test("a section past a hundred rows loads the rest, and the risks say what is missing @cross-browser", async ({
+test("a list past its first page reads on to its last row, and the risks say what is missing @cross-browser", async ({
   page,
   request,
 }) => {
@@ -161,10 +161,13 @@ test("a section past a hundred rows loads the rest, and the risks say what is mi
   await page.goto(`/reports/risks?period=week&date=2026-09-10&project=${projectId}`);
   const panel = page.getByRole("tabpanel");
   const unverified = panel.getByRole("list", { name: tt("reports.notFullyVerified") }).getByRole("listitem");
+  const shown = panel.getByTestId("unverified-shown");
+  const more = panel.getByTestId("unverified-more");
+  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 100, count: 101 }));
   await expect(unverified).toHaveCount(100);
-  const more = panel.getByRole("button", { name: tt("reports.loadMoreRows", { count: 1 }) });
   await more.click();
   await expect(unverified).toHaveCount(101);
+  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 101, count: 101 }));
   await expect(more).toHaveCount(0);
   await expect(unverified.filter({ hasText: "Told why" })).toContainText("Two merges collide.");
   await expect(unverified.filter({ hasText: "Quiet failure 0" })).toContainText(tt("reports.failedWithoutReason"));
@@ -174,7 +177,5 @@ test("a section past a hundred rows loads the rest, and the risks say what is mi
 
   await page.goto(`/reports/work?period=week&date=2026-09-10&project=${projectId}`);
   const rows = panel.getByRole("list", { name: tt("reports.outcomesOfStatus", { status: tt("reports.groupFailed") }) });
-  await expect(rows.getByRole("listitem")).toHaveCount(100);
-  await panel.getByRole("button", { name: tt("reports.loadMoreRows", { count: 1 }) }).click();
   await expect(rows.getByRole("listitem")).toHaveCount(101);
 });

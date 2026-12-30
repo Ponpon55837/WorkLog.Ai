@@ -56,7 +56,6 @@ const EXPECTED_OPERATIONS = {
     "work_get_knowledge_candidate_context",
     "work_request_agent_review",
     "work_get_agent_review_context",
-    "work_request_knowledge_page_update",
     "work_save_knowledge_page",
     "work_mark_knowledge_page_checked",
     "work_get_report_context",
@@ -67,6 +66,7 @@ const EXPECTED_OPERATIONS = {
     "work_import_handoffs",
   ],
   work_write_additive: [
+    "work_request_knowledge_page_update",
     "work_submit_knowledge_candidates",
     "work_request_report_synthesis",
     "work_retry_report_synthesis",

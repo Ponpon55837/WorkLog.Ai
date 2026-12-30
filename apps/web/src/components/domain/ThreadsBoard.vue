@@ -24,6 +24,7 @@ import { useGraphStore } from "../../stores/graph";
 import { useThreadsStore } from "../../stores/threads";
 import { formatShortDay, formatShortDayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
+import { listPosition } from "../../utils/list-position";
 import { verificationVisual } from "../../utils/status";
 import { t } from "../../i18n";
 
@@ -38,6 +39,7 @@ const { graphSearch } = storeToRefs(graphStore);
 const store = useThreadsStore();
 const {
   threads,
+  threadTotal,
   selectedId,
   selectedMember,
   selectedMemberId,
@@ -51,7 +53,6 @@ const {
   member,
   listLoading,
   listHasMore,
-  listCheckedNothing,
   listLoadingMore,
   listError,
   threadError,
@@ -80,6 +81,7 @@ const sought = ref("");
 const split = computed(() => beside.value && threads.value.length > 0);
 
 const position = computed(() => threads.value.findIndex((item) => item.startSessionId === selectedId.value));
+const positionText = computed(() => listPosition(position.value + 1, threadTotal.value));
 const owedShown = computed(() => (owedExpanded.value ? owed.value : owed.value.slice(0, OWED_SHOWN)));
 const setbacks = computed(() => {
   const found = { failed: 0, overturned: 0, folded: 0 };
@@ -95,13 +97,11 @@ const setbacks = computed(() => {
 /** What went wrong on the way. A fold counts failures and overturned decisions as one, and then so does this. */
 const setbackSentences = computed(() => {
   const { failed, overturned, folded } = setbacks.value;
-  if (thread.value?.atLeast || folded > 0) {
+  if (folded > 0) {
     const rows = (thread.value?.rows ?? []).filter(
       (row) => row.kind === "session" && (row.verificationStatus === "failed" || row.rejectedDecisionCount > 0),
     );
-    const count = rows.length + folded;
-    if (count === 0) return [];
-    return [thread.value?.atLeast ? t("threads.setbacksAtLeast", { count }) : t("threads.setbacks", { count })];
+    return [t("threads.setbacks", { count: rows.length + folded })];
   }
   return [
     failed > 0 ? t("threads.failedTimes", { count: failed }) : "",
@@ -118,13 +118,11 @@ const lead = computed(() => {
     title: current.latestTitle,
     status: latest?.kind === "session" ? verificationVisual(latest.verificationStatus).label : "",
   };
-  const owes = { count: current.owedCount };
-  const stillOwes = current.atLeast ? t("threads.stillOwesAtLeast", owes) : t("threads.stillOwes", owes);
   const start = current.rows[0];
   const together = start?.kind === "session" ? start.continuedByCount : 0;
   return [
-    current.atLeast ? t("threads.leadAtLeast", counted) : t("threads.lead", counted),
-    current.owedCount > 0 ? stillOwes : t("threads.owesNothing"),
+    t("threads.lead", counted),
+    current.owedCount > 0 ? t("threads.stillOwes", { count: current.owedCount }) : t("threads.owesNothing"),
     ...setbackSentences.value,
     together > DIRECT_SHOWN ? t("threads.fromStart", { count: together }) : "",
   ]
@@ -143,20 +141,9 @@ const range = computed(() => {
 });
 
 function rowMeta(item: ThreadSummary): string {
-  const sessions = { count: item.sessionCount };
-  const owes = { count: item.owedCount };
-  const parts = [
-    item.projectName,
-    item.atLeast ? t("threads.sessionsAtLeast", sessions) : t("threads.sessions", sessions),
-  ];
-  if (item.owedCount > 0) parts.push(item.atLeast ? t("threads.owesAtLeast", owes) : t("threads.owes", owes));
+  const parts = [item.projectName, t("threads.sessions", { count: item.sessionCount })];
+  if (item.owedCount > 0) parts.push(t("threads.owes", { count: item.owedCount }));
   return parts.join(" · ");
-}
-
-function positionText(): string {
-  if (position.value < 0) return "";
-  const counted = { index: position.value + 1, total: threads.value.length };
-  return listHasMore.value ? t("threads.positionAtLeast", counted) : t("attention.position", counted);
 }
 
 function owedLabel(item: ThreadOwedThing): string {
@@ -239,7 +226,7 @@ onBeforeUnmount(() => store.setActive(false));
       </UiFlash>
       <UiSkeleton v-if="listLoading && threads.length === 0" :count="4" :label="t('threads.loading')" />
       <UiEmptyState
-        v-else-if="threads.length === 0 && !listHasMore && !listError"
+        v-else-if="threads.length === 0 && !listError"
         compact
         :icon="PhPath"
         :title="graphSearch.trim() ? t('threads.noMatch') : t('threads.none')"
@@ -276,7 +263,6 @@ onBeforeUnmount(() => store.setActive(false));
           </GraphRow>
         </li>
       </ul>
-      <p v-if="listCheckedNothing" class="threads__note">{{ t("threads.checkedNothing") }}</p>
       <UiButton v-if="listHasMore" size="sm" :loading="listLoadingMore" @click="store.loadMoreList">{{
         t("threads.loadMore")
       }}</UiButton>
@@ -289,7 +275,7 @@ onBeforeUnmount(() => store.setActive(false));
       <div ref="content" :class="['threads__reader', { 'threads__reader--split': split }]">
         <ReaderBar
           v-if="!split"
-          :position="positionText()"
+          :position="positionText"
           :can-previous="position > 0"
           :can-next="position >= 0 && position < threads.length - 1"
           @back="back"
@@ -341,7 +327,6 @@ onBeforeUnmount(() => store.setActive(false));
             :owed="owed"
             :noted="noted"
             :latest-id="thread.latestSessionId"
-            :at-least="thread.atLeast"
             :selected-id="selectedMemberId"
             @select="store.selectMember"
             @toggle-fold="store.toggleFold"
@@ -367,7 +352,7 @@ onBeforeUnmount(() => store.setActive(false));
     <template v-if="split" #side>
       <div>
         <ReaderBar
-          :position="positionText()"
+          :position="positionText"
           :can-previous="position > 0"
           :can-next="position >= 0 && position < threads.length - 1"
           @back="back"

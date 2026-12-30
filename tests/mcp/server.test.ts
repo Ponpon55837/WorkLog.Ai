@@ -25,6 +25,7 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -44,7 +45,7 @@ const DISPATCHER_EXPECTATIONS = {
       idempotentHint: true,
       openWorldHint: false,
     },
-    operationCount: 19,
+    operationCount: 18,
   },
   work_write_additive: {
     title: "Add Work Intelligence records or proposals",
@@ -55,7 +56,7 @@ const DISPATCHER_EXPECTATIONS = {
       idempotentHint: false,
       openWorldHint: false,
     },
-    operationCount: 4,
+    operationCount: 5,
   },
   work_write_overwrite: {
     title: "Update or void Work Intelligence records",
@@ -918,8 +919,9 @@ describe("Work Intelligence MCP server", () => {
     // Another process has the file for itself while this MCP server starts, and the first call has an upgrade to do.
     const old = new DatabaseSync(databasePath);
     // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
-    // so they are undone first, as are 91, which names a column of 85, and 92, which indexes `updated_at`.
-    for (const version of [96, 95, 93, 92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
+    // so they are undone first, as are 91, which names a column of 85, 92, which indexes `updated_at`, and 94, whose
+    // trigger fills a table of 85.
+    for (const version of [96, 95, 94, 93, 92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
     undoSchemaMigration(old, 76);
     undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);
@@ -2897,7 +2899,7 @@ describe("Work Intelligence MCP server", () => {
     });
 
     it("keeps a Knowledge item open when its write is refused and applies it when resubmitted", async () => {
-      const { client, store, root, ids, request, status } = await knowledgeInDoubt(["hives"]);
+      const { client, root, ids, request, status } = await knowledgeInDoubt(["hives"]);
       const context = await callJson<{ items: Array<{ seen: string }> }>(client, "work_get_agent_review_context", {
         projectRoot: root,
       });
@@ -2909,7 +2911,7 @@ describe("Work Intelligence MCP server", () => {
         reason: "The later Session changed how hives are handled.",
         knowledge: { title: "Orchard hives now", body: "Hives are handled in the new module." },
       };
-      vi.spyOn(store, "recordKnowledge").mockReturnValueOnce(
+      vi.spyOn(KnowledgeService.prototype, "recordKnowledge").mockReturnValueOnce(
         refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: root }),
       );
 
@@ -3131,7 +3133,7 @@ describe("Work Intelligence MCP server", () => {
       sectionChanges: { replaced: [0], added: [1], removed: [0] },
     });
     expect(receipt.page).not.toHaveProperty("sections");
-    expect(receipt.page).toHaveProperty("updateRequestedAt");
+    expect(receipt.page).toMatchObject({ updateRequestsWaiting: 1 });
     expect(receipt).not.toHaveProperty("size");
     expect(receipt).not.toHaveProperty("splitSuggestion");
     expect(JSON.stringify(receipt)).not.toContain("sourcedThrough");
@@ -3243,18 +3245,15 @@ describe("Work Intelligence MCP server", () => {
     store.updateProject(project.id, { status: "tracked" });
     const emptySave = async (target: Record<string, string>, idempotencyKey: string) => {
       await callJson(client, "work_request_knowledge_page_update", target);
-      const read = await callJson<{ reviewToken: string }>(client, "work_get_knowledge_page_context", target);
+      const page = { projectRoot: root, slug: target.slug };
+      const read = await callJson<{ reviewToken: string }>(client, "work_get_knowledge_page_context", page);
       await callJson(client, "work_save_knowledge_page", {
-        projectRoot: root,
-        slug: target.slug,
+        ...page,
         idempotencyKey,
         reviewToken: read.reviewToken,
         sections: [{ heading: "Moorings", content: "資料不足", sourceSessionIds: [] }],
       });
-      return callJson<Record<string, unknown>>(client, "work_get_knowledge_page_context", {
-        projectRoot: root,
-        slug: target.slug,
-      });
+      return callJson<Record<string, unknown>>(client, "work_get_knowledge_page_context", page);
     };
 
     const custom = await emptySave(
@@ -3265,6 +3264,40 @@ describe("Work Intelligence MCP server", () => {
 
     expect(custom.emptyPageHint).toEqual(expect.stringContaining("delete it in the Web UI"));
     expect(builtIn).not.toHaveProperty("emptyPageHint");
+  });
+
+  it("answers the update requests a read showed, by a save or a check, and no later one", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Request project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const target = { projectRoot: root, slug: "pitfalls" };
+    type Read = { reviewToken: string; page: { updateRequests?: Array<{ id: string }> } };
+    const ask = () => callJson(client, "work_request_knowledge_page_update", target);
+    const read = () => callJson<Read>(client, "work_get_knowledge_page_context", target);
+    const ids = ({ page }: Read) => (page.updateRequests ?? []).map(({ id }) => id);
+    const save = (key: string, token?: string) =>
+      callJson(client, "work_save_knowledge_page", {
+        ...target,
+        idempotencyKey: key,
+        ...(token === undefined ? {} : { reviewToken: token }),
+        sections: [{ heading: "Moorings", content: "資料不足", sourceSessionIds: [] }],
+      });
+
+    await ask();
+    await ask();
+    const first = await read();
+    expect(ids(first)).toHaveLength(2);
+    await ask();
+    await save("requests-1", first.reviewToken);
+    const second = await read();
+    expect(ids(second)).toHaveLength(1);
+    expect(ids(first)).not.toContain(ids(second)[0]);
+
+    expect(await save("requests-2")).toMatchObject({ warnings: ["missing_review_token"] });
+    const third = await read();
+    expect(ids(third)).toEqual(ids(second));
+    await callJson(client, "work_mark_knowledge_page_checked", { ...target, reviewToken: third.reviewToken });
+    expect((await read()).page).not.toHaveProperty("updateRequests");
   });
 
   it("orders page-limit guidance as cleanup first, then a custom page, and offers Agents no page deletion", async () => {
@@ -3357,7 +3390,7 @@ describe("Work Intelligence MCP server", () => {
       review: "sections",
       sections: [{ heading: "Build", reasons: ["new_session_shared_files"], newSessionIds: [later.session.id] }],
       otherSections: [{ heading: "Deploy", chars: 4 }, { heading: "Release" }, { heading: "Testing" }],
-      sessions: [{ id: later.session.id, reasons: ["new"] }],
+      sessions: [{ id: later.session.id, checkout: "unknown" }],
       checkedThroughCandidate: later.session.id,
     });
     expect(
@@ -3459,7 +3492,7 @@ describe("Work Intelligence MCP server", () => {
 
     expect(first.sessions).toMatchObject([{ id: fresh.session.id, workSummary: expect.anything() }]);
     expect(second.sessions).toEqual([
-      { id: fresh.session.id, title: expect.any(String), reasons: ["new"], previewSeen: true },
+      { id: fresh.session.id, title: expect.any(String), checkout: "unknown", previewSeen: true },
     ]);
     expect(second.warnings).toBeUndefined();
     expect(ignored.sessions[0]).not.toHaveProperty("previewSeen");
@@ -3520,7 +3553,7 @@ describe("Work Intelligence MCP server", () => {
     });
   });
 
-  it("gives an Agent the recorded status in both graph answers, not the screen's name for a pass with gaps", async () => {
+  it("gives an Agent the recorded status in both graph answers, and marks a pass with gaps", async () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Gaps project", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -3528,20 +3561,21 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-graph-gaps-001", "Pass with a gap"),
       verification: { status: "passed", gaps: ["The import was not tried."] },
     });
-    type Node = { id: string; metadata: { verification?: string } };
+    type Node = { id: string; metadata: { verification?: string; partiallyVerified?: true } };
+    const marked = { verification: "passed", partiallyVerified: true };
     const id = `session:${saved.session.id}`;
     const shown = store.getGraph({});
     if (shown.outcome !== "graph") throw new Error(shown.outcome);
     expect(shown.nodes.find((node) => node.id === id)?.metadata.verification).toBe("partial");
 
     const graph = await callJson<{ nodes: Node[] }>(client, "work_get_graph", { projectRoot: root });
-    expect(graph.nodes.find((node) => node.id === id)?.metadata.verification).toBe("passed");
+    expect(graph.nodes.find((node) => node.id === id)?.metadata).toMatchObject(marked);
     const path = await callJson<{ steps: Array<{ from: Node; to: Node }> }>(client, "work_get_graph_path", {
       from: id,
       to: `project:${project.id}`,
     });
     const nodes = path.steps.flatMap((step) => [step.from, step.to]);
-    expect(nodes.find((node) => node.id === id)?.metadata.verification).toBe("passed");
+    expect(nodes.find((node) => node.id === id)?.metadata).toMatchObject(marked);
   });
 
   it("publishes architecture schema and validates architecture writes through the dispatcher", async () => {

@@ -1,0 +1,184 @@
+import type {
+  ImportDifferenceField,
+  ImportDifferenceRow,
+  ProjectDataRow,
+  VersionedTable,
+} from "@work-intelligence/core";
+import { comparedColumns } from "./project-data-row-verdict.js";
+import { parseWorkSummarySections } from "./session-record-codecs.js";
+import { parseJson, parseVerification } from "./stored-json.js";
+
+/** What a difference of a kind of record is shown as: the columns a field stands for, and how they read as text. */
+interface FieldReader {
+  field: ImportDifferenceField;
+  columns: readonly string[];
+  read: (row: ProjectDataRow) => string | null;
+}
+
+const textOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+const linesOf = (lines: ReadonlyArray<string | null | undefined>): string | null =>
+  textOf(lines.filter((line) => line).join("\n"));
+
+const text = (field: ImportDifferenceField, column: string): FieldReader => ({
+  field,
+  columns: [column],
+  read: (row) => (row[column] === null || row[column] === undefined ? null : textOf(String(row[column]))),
+});
+
+/** One line per entry, whatever an older version stored in it. */
+const list = (field: ImportDifferenceField, column: string): FieldReader => ({
+  field,
+  columns: [column],
+  read: (row) => {
+    const entries = parseJson<unknown>(textOf(row[column]), []);
+    if (!Array.isArray(entries)) return textOf(row[column]);
+    return linesOf(entries.map((entry) => (typeof entry === "string" ? entry : JSON.stringify(entry))));
+  },
+});
+
+/** A code the page has words for on the first line, then what was written with it. */
+const coded = (field: ImportDifferenceField, code: string, ...written: string[]): FieldReader => ({
+  field,
+  columns: [code, ...written],
+  read: (row) => linesOf([code, ...written].map((column) => textOf(row[column]))),
+});
+
+const state = (column: string, says: string, ...written: string[]): FieldReader => ({
+  field: "void_state",
+  columns: [column, ...written],
+  read: (row) => (row[column] ? linesOf([says, ...written.map((reason) => textOf(row[reason]))]) : null),
+});
+
+const summaryPart = (field: ImportDifferenceField, part: "outcomes" | "decisions" | "nextSteps"): FieldReader => ({
+  field,
+  columns: ["work_summary_json"],
+  read: (row) => linesOf(parseWorkSummarySections(textOf(row.work_summary_json))?.[part] ?? []),
+});
+
+const VERIFICATION: FieldReader = {
+  field: "verification",
+  columns: ["verification_json", "work_summary_json"],
+  read: (row) => {
+    const stored = parseVerification(textOf(row.verification_json));
+    const said = parseWorkSummarySections(textOf(row.work_summary_json))?.verification ?? [];
+    return linesOf([stored?.status, stored?.summary, ...(stored?.gaps ?? []), ...said]);
+  },
+};
+
+const SCOPE: FieldReader = {
+  field: "other",
+  columns: ["work_summary_json"],
+  read: (row) => linesOf(parseWorkSummarySections(textOf(row.work_summary_json))?.scope ?? []),
+};
+
+const KNOWLEDGE_TEXT: readonly FieldReader[] = [
+  text("title", "title"),
+  text("body", "body"),
+  text("kind", "kind"),
+  text("status", "status"),
+  list("tags", "tags_json"),
+  list("applies_to", "applies_to_json"),
+  list("references", "references_json"),
+];
+
+const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
+  sessions: [
+    text("title", "title"),
+    text("summary", "summary"),
+    summaryPart("outcomes", "outcomes"),
+    summaryPart("decisions", "decisions"),
+    // The two that a Session says beside its columns (`ImportDifference.beside`).
+    text("decisions", "makers"),
+    text("diagrams", "drawings"),
+    summaryPart("open_items", "nextSteps"),
+    text("status", "execution_status"),
+    VERIFICATION,
+    list("changed_files", "changed_files_json"),
+    text("branch", "git_branch"),
+    text("commit", "commit_sha"),
+    text("started_at", "started_at"),
+    text("completed_at", "completed_at"),
+    state("voided_at", "voided", "void_reason"),
+    SCOPE,
+    text("other", "agent_client"),
+    text("other", "agent_model"),
+  ],
+  evidence: [
+    text("kind", "kind"),
+    text("references", "reference"),
+    text("summary", "summary"),
+    state("voided_at", "voided", "void_reason"),
+  ],
+  // `title` names the two Sessions in the order the link goes, which `differenceRow` fills in.
+  session_links: [text("title", "ends"), text("kind", "relation"), state("removed_at", "removed")],
+  knowledge: KNOWLEDGE_TEXT,
+  session_decisions: [coded("review", "review_status", "reviewed_by", "review_reason"), text("kind", "origin")],
+  knowledge_pages: [text("title", "title"), text("question", "question")],
+  session_diagrams: [
+    text("title", "title"),
+    text("kind", "kind"),
+    text("body", "source"),
+    state("voided_at", "voided", "void_reason"),
+  ],
+  knowledge_candidates: [
+    ...KNOWLEDGE_TEXT,
+    text("summary", "rationale"),
+    coded("review", "reviewed_by", "review_reason"),
+  ],
+  outstanding_items: [text("status", "status")],
+};
+
+const others = new Map<VersionedTable, readonly FieldReader[]>();
+
+/** The compared columns no reader above stands for (keys, how the files were found out), each as it is stored. */
+function otherColumns(table: VersionedTable): readonly FieldReader[] {
+  let readers = others.get(table);
+  if (!readers) {
+    const read = new Set(READERS[table].flatMap(({ columns }) => columns));
+    readers = comparedColumns(table)
+      .filter((column) => !read.has(column))
+      .map((column) => text("other", column));
+    others.set(table, readers);
+  }
+  return readers;
+}
+
+/** The fields the two copies differ in, each once. */
+function fieldsReadBy(readers: readonly FieldReader[], local: ProjectDataRow, file: ProjectDataRow) {
+  const fields = new Map<ImportDifferenceField, { local: string | null; file: string | null }>();
+  for (const { field, read } of readers) {
+    const copies = { local: read(local), file: read(file) };
+    if (copies.local === copies.file) continue;
+    const before = fields.get(field);
+    fields.set(field, {
+      local: linesOf([before?.local, copies.local]),
+      file: linesOf([before?.file, copies.file]),
+    });
+  }
+  return [...fields].map(([field, copies]) => ({ field, ...copies }));
+}
+
+/** What a person is shown of a difference; the columns with no words of their own only where nothing else differs. */
+export function differingFields(
+  table: VersionedTable,
+  local: ProjectDataRow,
+  file: ProjectDataRow,
+): ImportDifferenceRow["fields"] {
+  const named = fieldsReadBy(READERS[table], local, file);
+  return named.length > 0 ? named : fieldsReadBy(otherColumns(table), local, file);
+}
+
+const NAME_COLUMNS: Readonly<Record<VersionedTable, string>> = {
+  sessions: "title",
+  evidence: "reference",
+  session_links: "ends",
+  knowledge: "title",
+  session_decisions: "text",
+  knowledge_pages: "title",
+  session_diagrams: "title",
+  knowledge_candidates: "title",
+  outstanding_items: "text",
+};
+
+export const differenceName = (table: VersionedTable, row: ProjectDataRow): string =>
+  textOf(row[NAME_COLUMNS[table]]) ?? String(row.id);

@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 /**
  * Lives beside the database, not in the system temp directory (often a small system drive on Windows). The sweep
@@ -17,7 +18,11 @@ export const ORPHAN_TRANSFER_AGE_MS = 60 * 60 * 1000;
  * @internal test-only
  */
 export const TRANSFER_FREE_SPACE_FACTOR = 2.5;
-export const TRANSFER_DISK_FULL_MESSAGE = "磁碟空間不足，無法暫存匯入檔；請先釋出空間再試。";
+export const TRANSFER_DISK_FULL_TEXT: Record<DisplayLanguage, string> = {
+  "zh-TW": "磁碟空間不足，無法暫存匯入檔；請先釋出空間再試。",
+  "en-US": "There is not enough disk space for the import file. Free up some space, then try again.",
+};
+export const TRANSFER_DISK_FULL_MESSAGE = TRANSFER_DISK_FULL_TEXT["zh-TW"];
 
 /** @internal test-only */
 export const TRANSFER_ROOT_NAME = ".work-intelligence-transfer";

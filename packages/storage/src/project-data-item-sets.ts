@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { OutstandingItemStatus, ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
+import type { OutstandingItemStatus, ProjectDataRow } from "@work-intelligence/core";
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
@@ -16,8 +16,9 @@ import {
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
+import type { PlannedSession } from "./project-data-decision-sets.js";
 import { hydrateRow } from "./project-data-spill.js";
-import { NON_BLOCKING_CONFLICTS } from "./project-data-row-verdict.js";
+import { staysReadable } from "./project-data-row-verdict.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { versionRank } from "./version-rank.js";
 
@@ -61,12 +62,6 @@ interface SideItem extends MemberRow {
   /** Whether this side won the Session, and whether its own row says where it stands in the list. */
   winner: boolean;
   recorded: boolean;
-}
-
-interface PlannedSession {
-  row: ProjectDataRow;
-  disposition: string;
-  category?: ProjectDataImportConflictCategory;
 }
 
 const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
@@ -239,14 +234,14 @@ function placedSessions(
   const sources = new Map<string, ProjectDataRow | null>();
   const fileSessions = new Map<string, ProjectDataRow>();
   const decided = new Set<string>();
-  for (const { row, disposition, category } of sessions) {
+  for (const session of sessions) {
+    const { row, disposition } = session;
     const id = String(row.id);
     fileSessions.set(id, row);
     const written = disposition === "add" || disposition === "update";
     if (written || disposition === "keep") decided.add(id);
     if (written) sources.set(id, row);
-    else if (disposition === "skip" || disposition === "keep" || (category && NON_BLOCKING_CONFLICTS.has(category)))
-      sources.set(id, null);
+    else if (disposition === "skip" || disposition === "keep" || staysReadable(session)) sources.set(id, null);
     else plan.unplanned.add(id);
   }
   const localSessions = new Map(

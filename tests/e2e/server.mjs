@@ -27,4 +27,6 @@ const handler = createApiHandler(store, {
   }),
 });
 const server = createServer(handler);
+// A test that waits can outlast the idle time after which a kept connection is closed under the next request.
+server.keepAliveTimeout = 0;
 server.listen(Number(process.env.WORK_INTELLIGENCE_PORT), "127.0.0.1");

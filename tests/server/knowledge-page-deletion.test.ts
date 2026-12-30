@@ -100,7 +100,7 @@ describe("DELETE /api/knowledge-pages/:pageId", () => {
       pageId: customPageId,
       projectId,
       slug: "release-process",
-      deletedCounts: { knowledgePageVersions: 0, attentionPreferences: 0 },
+      deletedCounts: { knowledgePageVersions: 0, knowledgePageUpdateRequests: 1, attentionPreferences: 0 },
       fileRewritten: true,
     });
     const listed = store.listKnowledgePages({ projectRoot: root });

@@ -40,9 +40,6 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
   });
   const sessions = computed(() => sessionResult.value?.items ?? []);
   const knowledge = computed(() => knowledgeResult.value?.items ?? []);
-  /** Records too large to search, so one not listed may still match. */
-  const sessionsSkipped = computed(() => sessionResult.value?.searchSkippedRecords ?? 0);
-  const knowledgeSkipped = computed(() => knowledgeResult.value?.searchSkippedRecords ?? 0);
   const sessionsFailed = computed(() => enabled.value && Boolean(sessionQuery.error.value));
   const knowledgeFailed = computed(() => enabled.value && Boolean(knowledgeQuery.error.value));
   /** The term `sessions` and `knowledge` answer; the input can be ahead of it. */
@@ -50,6 +47,8 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
 
   const pageResult = computed(() => (enabled.value && !pageQuery.error.value ? pageQuery.data.value : undefined));
   const knowledgePages = computed(() => pageResult.value?.items ?? []);
+  /** Matching pages beyond those listed; 0 while the search was cut, which cannot say. */
+  const moreKnowledgePages = computed(() => pageResult.value?.morePages ?? 0);
   /** The search stopped at its budget, so a page not listed may still match. */
   const knowledgePagesPartial = computed(() => pageResult.value?.completeness.state === "partial");
   const knowledgePagesFailed = computed(() => enabled.value && Boolean(pageQuery.error.value));
@@ -66,12 +65,11 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
 
   return {
     sessions,
-    sessionsSkipped,
     sessionsFailed,
     knowledge,
-    knowledgeSkipped,
     knowledgeFailed,
     knowledgePages,
+    moreKnowledgePages,
     knowledgePagesPartial,
     knowledgePagesFailed,
     searchingKnowledgePages,

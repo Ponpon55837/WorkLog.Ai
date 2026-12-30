@@ -177,7 +177,13 @@ function recordKnowledge(world: World, random: Random, count: number): void {
 
 const byId = (rows: readonly Json[], key = "id") => new Map(rows.map((row) => [row[key], row]));
 
-/** Compares a whole read, the same read row by row, and what storage returns without a budget. */
+/** The stored fields an answer leaves out because another field of the row says the same. */
+function repeatedFields(operation: string, row: Json): string[] {
+  if (operation.includes("metadata_backfill")) return ["projectId"];
+  return operation === "work_list_outstanding_items" && row.updatedAt === row.createdAt ? ["updatedAt"] : [];
+}
+
+/** Compares a whole read, the same read row by row, and what storage returns without a budget, each row beside where its Session was made (none of these was observed). */
 async function expectRead(
   client: Client,
   [tool, operation, args]: [string, string, Json],
@@ -185,6 +191,8 @@ async function expectRead(
   key = "id",
 ): Promise<void> {
   const stored = JSON.parse(JSON.stringify(storedRows)) as Json[];
+  if (operation !== "work_search_knowledge") for (const row of stored) row.checkout = "unknown";
+  for (const row of stored) for (const repeated of repeatedFields(operation, row)) delete row[repeated];
   const rows = await walk(client, tool, operation, args);
   expect(rows.map((row) => row[key])).toEqual(stored.map((row) => row[key]));
   rows.forEach((row, index) => expectRow(row, stored[index]!));

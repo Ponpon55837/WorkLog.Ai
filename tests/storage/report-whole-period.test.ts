@@ -107,7 +107,8 @@ describe("a report of more Sessions than it lists", () => {
     if (exported.outcome !== "report_export") throw new Error(exported.outcome);
     expect(exported.content).toContain("201 個 Session 沒有可追溯的 raw handoff snapshot。（來源 Session：201）");
     expect(exported.content).toMatch(/\| Repro first \| 160 \| \d+ \|\n/);
-    expect(exported.content).toContain("Session 明細：顯示 200／共 201。");
+    expect(exported.report.sessions).toHaveLength(201);
+    expect(exported.report.sourceSessionIds).toHaveLength(201);
   });
 
   it("gives every derived number what a count over all of the period's Sessions gives", () => {
@@ -193,11 +194,11 @@ describe("a report of more Sessions than it lists", () => {
       requestId: requested.request.id,
       budget: {
         capacity: 24_000,
-        frame: (frame) => agentContextFrameLength(frame, 24_000),
+        frame: (frame) => agentContextFrameLength(frame, 24_000, f.store.sessionSources()),
         weigh: agentSourceWeight,
       },
     });
-    const answer = toAgentReportContext(context, 24_000);
+    const answer = toAgentReportContext(context, 24_000, f.store.sessionSources());
     if (answer.outcome !== "report_context") throw new Error(answer.outcome);
     for (const { sourceSessionIds, sourceSessionIdsOmittedCount, sourceSessionCount } of answer.report!.risks)
       expect(sourceSessionIds.length + sourceSessionIdsOmittedCount!).toBe(sourceSessionCount);

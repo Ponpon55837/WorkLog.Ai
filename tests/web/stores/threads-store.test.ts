@@ -18,7 +18,7 @@ const fold = { kind: "fold", afterSessionId: "s1", beforeSessionId: "s9", count:
 
 function respond({ url }: StoreRequest): unknown {
   if (url.pathname === "/api/threads") {
-    return { outcome: "threads_page", items: [{ startSessionId: "s1" }], completeness: complete };
+    return { outcome: "threads_page", total: 1, items: [{ startSessionId: "s1" }], completeness: complete };
   }
   if (/^\/api\/sessions\/s\d$/u.test(url.pathname)) return { session: { id: url.pathname.split("/").at(-1) } };
   if (url.pathname.endsWith("/segment")) {
@@ -55,6 +55,28 @@ async function openedStore() {
 }
 
 describe("threads store", () => {
+  it("counts every thread of the filter, not the ones loaded, and takes the newest page's count", async () => {
+    harness = createStoreHarness((request) => {
+      if (request.url.pathname !== "/api/threads") return respond(request);
+      const later = request.url.searchParams.has("cursor");
+      return later
+        ? { outcome: "threads_page", total: 41, items: [{ startSessionId: "s2" }], completeness: complete }
+        : {
+            outcome: "threads_page",
+            total: 40,
+            items: [{ startSessionId: "s1" }],
+            completeness: { state: "partial", reason: "page_limit", nextCursor: "c2" },
+          };
+    });
+    const store = useThreadsStore();
+    expect(store.threadTotal).toBeUndefined();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.threadTotal).toBe(40));
+    await store.loadMoreList();
+    expect(store.threads).toHaveLength(2);
+    expect(store.threadTotal).toBe(41);
+  });
+
   it("reads the records the line says something about, and no others", async () => {
     const store = await openedStore();
     await vi.waitFor(() => expect([...store.noted.keys()]).toEqual(["s9"]));

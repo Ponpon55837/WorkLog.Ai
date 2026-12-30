@@ -196,6 +196,8 @@ describe("schema 31 to 33 upgrade", () => {
       "report_summaries.is_current",
       "report_synthesis_requests.status",
       "report_synthesis_requests.failure_reason",
+      // Migration 94: a page's waiting request is a row of its own.
+      "knowledge_pages.update_requested_at",
     ];
     // The search tables are derived: migration 77 makes them again, empty, and the search projection builds them.
     const kept = new Map(
@@ -226,6 +228,7 @@ describe("schema 31 to 33 upgrade", () => {
       "knowledge_page_projects",
       "knowledge_page_sources",
       "knowledge_page_state",
+      "knowledge_page_update_requests",
       "knowledge_waiting",
       "open_sessions",
       "path_stats",
@@ -248,10 +251,12 @@ describe("schema 31 to 33 upgrade", () => {
       "session_texts",
     ]);
     // An empty full-text index holds its version and its structure; `open_sessions` is filled in from the facts, and
-    // `deletion_scope` is one row that names no project.
+    // `deletion_scope` is one row that names no project. The page's `update_requested_at` became one request.
     const holdsNothing = created.filter(
-      (name) => !/^(session_text_fts_(config|data)|open_sessions|deletion_scope)$/.test(name),
+      (name) =>
+        !/^(session_text_fts_(config|data)|open_sessions|deletion_scope|knowledge_page_update_requests)$/.test(name),
     );
+    expect(afterTables.knowledge_page_update_requests!.rows).toBe(1);
     expect(holdsNothing.map((name) => afterTables[name]!.rows)).toEqual(holdsNothing.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     // The search tables are built again, and the related-work ones went with migration 79.

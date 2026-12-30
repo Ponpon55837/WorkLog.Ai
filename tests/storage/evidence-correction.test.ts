@@ -206,11 +206,9 @@ describe("correcting voided evidence", () => {
       [b, a],
       [a, b],
     ] as const)
-      expect(send(from, to, path)).toMatchObject({
-        conflictGroups: expect.arrayContaining([
-          expect.objectContaining({ table: "evidence", category: "both_changed", count: 1 }),
-        ]),
-      });
+      expect(send(from, to, path).asked.filter(({ table }) => table === "evidence")).toMatchObject([
+        { origin: "both_changed" },
+      ]);
     for (const [m, text] of [
       [a, RIGHT],
       [b, "3 FAILED"],

@@ -161,7 +161,10 @@ describe("importing project data with cross-project references", () => {
     const preview = openStore(":memory:").previewProjectDataImport({ bundle });
     expect(preview.conflicts.knowledge).toBeGreaterThan(0);
     expect(preview.conflicts.session_decisions).toBe(1);
-    expect(preview.conflictDetails.map((detail) => detail.reason)).toContain("上層資料屬於另一個專案。");
+    expect(preview.conflictDetails.map((detail) => detail.reason)).toContainEqual(
+      // The decision stays out with the rest of its Session, which says why.
+      expect.stringMatching(/整筆不匯入：上層資料屬於另一個專案。$/),
+    );
   });
 
   /**

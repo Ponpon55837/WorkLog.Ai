@@ -5,7 +5,7 @@ import {
   fileRows,
   type ReadProjectData,
 } from "../../packages/storage/src/project-data-export.js";
-import { rowsOfProjects } from "../../packages/storage/src/project-data-export-rows.js";
+import { rowsOfProjects, withExportSessions } from "../../packages/storage/src/project-data-export-rows.js";
 
 /** The file of a release that did not look whether each row agrees with its parent: an import still reads such files. */
 export function uncheckedExport(db: DatabaseSync, projectIds?: string[]): ProjectDataExport {
@@ -22,8 +22,10 @@ export function uncheckedExport(db: DatabaseSync, projectIds?: string[]): Projec
   // Nor has it the flag of an archive that only a newer item gives.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('knowledge') WHERE name = 'status_overridden'").get())
     db.exec("ALTER TABLE knowledge ADD COLUMN status_overridden INTEGER NOT NULL DEFAULT 0");
-  const rows = Object.fromEntries(
-    PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, rowsOfProjects(table, ids))]]),
+  const rows = withExportSessions(db, ids, () =>
+    Object.fromEntries(
+      PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, rowsOfProjects(table, ids))]]),
+    ),
   ) as ReadProjectData["rows"];
   db.exec("ROLLBACK TO unchecked_export; RELEASE unchecked_export");
   return buildProjectDataExport({ scope: { projectIds: ids }, rows }, (value) => ({

@@ -113,6 +113,8 @@ describe("a Session's links as an embedded page", () => {
       throw new Error("Expected more.");
     const next = f.store.getSessionDetailForAgent({ sessionId: f.hub, linksCursor: first.completeness.nextCursor });
     expect(next).toMatchObject({ outcome: "session_links_page", sessionId: f.hub });
+    if (next?.outcome !== "session_links_page") throw new Error("Expected links.");
+    expect(new Set(next.items.map((link) => link.checkout))).toEqual(new Set(["unknown"]));
     const other = f.store.listSessionLinks({ sessionId: "s-000", cursor: first.completeness.nextCursor });
     expect(other).toMatchObject({ outcome: "invalid_cursor", reason: "other_query" });
     expect(f.store.listSessionLinks({ sessionId: "missing" })).toEqual({ outcome: "not_found", sessionId: "missing" });

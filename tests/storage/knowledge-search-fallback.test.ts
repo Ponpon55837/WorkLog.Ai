@@ -108,7 +108,7 @@ describe("Agent Knowledge search fallback", () => {
       matchedTerms: ["apple", "graft", "union"],
       excerpt: "Seal the graftUnion with wax.",
     });
-    expect(result.hint).toContain("work_get_knowledge_history");
+    expect(result.hint).toContain("work_get_knowledge_history (view current)");
   });
 
   it("bounds a digest's excerpt around the matched terms and its appliesTo list", () => {

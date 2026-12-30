@@ -11,6 +11,7 @@ import {
   type SensitiveDataKind,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
+import { recordedVerification } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
   BOOL,
@@ -18,6 +19,7 @@ import {
   ID,
   INSTANT,
   Receipt,
+  TRUE,
   UNKNOWN_CODE,
   everyCode,
   boundOf,
@@ -84,6 +86,7 @@ export const SESSION = {
   updatedAt: INSTANT,
   writeRevision: REVISION,
   verificationStatus: oneOf(...VERIFICATION_STATUSES),
+  partiallyVerified: TRUE,
   changedFilesCount: COUNT,
   voidedAt: INSTANT,
 } as const satisfies Shape;
@@ -106,6 +109,7 @@ export function putSession(receipt: Holding<{ readonly session: typeof SESSION }
   // What the next private selection of this Session is made against.
   receipt.put("session.writeRevision", within(session.writeRevision, REVISION));
   receipt.put("session.verificationStatus", session.verification?.status);
+  receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
   receipt.put("session.changedFilesCount", count(session.changedFiles.length));
   if (session.voided) receipt.put("session.voidedAt", storedInstant(session.voided.at) ?? UNKNOWN_CODE);
 }

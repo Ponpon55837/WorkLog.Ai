@@ -1,5 +1,6 @@
 /** A stored Knowledge page and its position, in the forms its readers and its writes share. */
 import type { KnowledgePageAuthor, KnowledgePageSection } from "@work-intelligence/core";
+import { NEWEST_REQUEST_SQL, PENDING_REQUESTS_SQL, REQUEST_COUNT_SQL } from "./knowledge-page-requests.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { parseJson } from "./stored-json.js";
 
@@ -12,7 +13,12 @@ export type PageRow = {
   sections_json: string;
   version: number;
   sourced_through: string | null;
+  /** The time of the newest pending update request. */
   update_requested_at: string | null;
+  /** The pending update requests a record shows (`PENDING_REQUESTS_SQL`). */
+  pending_requests_json: string;
+  /** How many update requests are pending, shown or not. */
+  pending_requests: number;
   last_author: KnowledgePageAuthor | null;
   created_at: string;
   updated_at: string;
@@ -35,6 +41,8 @@ export const PAGE_BODY_COLUMNS = [
   "version",
   "sourced_through",
   "update_requested_at",
+  "pending_requests_json",
+  "pending_requests",
   "last_author",
   "created_at",
   "updated_at",
@@ -50,6 +58,19 @@ export const PAGE_COLUMNS = [
   "reviewed_through_revision",
   "review_basis_json",
 ] as const satisfies ReadonlyArray<keyof PageRow>;
+
+const DERIVED_COLUMNS: Partial<Record<keyof PageRow, string>> = {
+  update_requested_at: NEWEST_REQUEST_SQL("k.id"),
+  pending_requests_json: PENDING_REQUESTS_SQL("k.id"),
+  pending_requests: REQUEST_COUNT_SQL("k.id"),
+};
+
+/** `columns` of `knowledge_pages k`: a page and its requests are read in one statement, so they are of one moment. */
+export function pageColumnsSql(columns: ReadonlyArray<keyof PageRow>): string {
+  return columns
+    .map((column) => (column in DERIVED_COLUMNS ? `${DERIVED_COLUMNS[column]} AS ${column}` : `k.${column}`))
+    .join(", ");
+}
 
 export type PageBodyRow = Pick<PageRow, (typeof PAGE_BODY_COLUMNS)[number]>;
 

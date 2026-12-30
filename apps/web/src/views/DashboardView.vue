@@ -238,7 +238,7 @@ async function changePreference(item: AttentionItem, action: UpdateAttentionPref
     });
     showToast(t("attention.preferenceSaved"), "success");
     // The only pointer stays on screen: nothing takes its place, and the reader says when it has left the list.
-    if (next) moveTo(next);
+    if (next && item.id === selectedId.value) moveTo(next);
   } catch (error) {
     actionError.value = errorMessage(error, t("attention.preferenceFailed"));
   }

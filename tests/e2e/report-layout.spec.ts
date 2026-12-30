@@ -336,3 +336,18 @@ test("every chapter has no serious axe violations @accessibility", async ({ page
     expect(violations.filter((violation) => ["critical", "serious"].includes(violation.impact ?? ""))).toEqual([]);
   }
 });
+
+for (const width of [700, 390, 375]) {
+  test(`the bar of report actions stays inside the reader at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(address("/overview", "&section=overview"));
+    await expect(toolbar(page)).toBeVisible();
+    const { scrolls, bar, view } = await reader(page).evaluate((element) => {
+      const box = element.querySelector("[data-reader-bar]")!.getBoundingClientRect();
+      return { scrolls: element.scrollWidth - element.clientWidth, bar: box, view: element.getBoundingClientRect() };
+    });
+    expect(scrolls).toBe(0);
+    expect(bar.left).toBeGreaterThanOrEqual(view.left);
+    expect(bar.right).toBeLessThanOrEqual(view.right);
+  });
+}

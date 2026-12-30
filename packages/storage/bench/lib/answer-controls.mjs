@@ -44,6 +44,8 @@ const BUSY = 20_000;
 const BUSY_WEEK = CROWDED_WEEK + 7 * 86_400_000;
 const HANDOFF_CHARACTERS = 200_000;
 const DAY_MS = 86_400_000;
+/** Sorts after every id a store makes (version 4). */
+const LAST_PROJECT_ID = "ffffffff-ffff-4fff-bfff-ffffffffffff";
 /** @type {FinalizeSessionInput["verification"]} */
 const FAILED = { status: "failed", summary: "synthetic" };
 
@@ -64,6 +66,10 @@ export function addAnswerControls(store, rootOf) {
     store.updateProject(project.id, { status: "tracked" });
     return { id: project.id, root: project.rootPath };
   });
+  // The project with no Session comes last in every index by project: a seek for it finds no row, which costs less than
+  // one that finds the row of the next project. Left to a random id, only some of the tiers would hold such a seek.
+  store.databaseHandle.prepare("UPDATE projects SET id = ? WHERE id = ?").run(LAST_PROJECT_ID, empty.id);
+  empty.id = LAST_PROJECT_ID;
   const { sharing, alone } = addFewSessions(store, few.root);
   const [reported] = addJudgedKnowledge(store, judged.root);
   const [passed, failed, broad] = [0, 1, 2].map((days) => new Date(Date.now() - days * DAY_MS).toISOString());

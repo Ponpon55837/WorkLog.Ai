@@ -24,6 +24,7 @@ export const OUTSIDE: Readonly<Record<string, string>> = {
   "POST /api/import": "imports whole projects by its own policy, in a worker",
   "POST /api/import/staged": "keeps an uploaded file",
   "POST /api/import/staged/:stagingId/preview": "reads",
+  "POST /api/import/staged/:stagingId/differences": "reads",
   "POST /api/import/staged/:stagingId": "imports whole projects by its own policy, in a worker",
   "DELETE /api/import/staged/:stagingId": "removes an uploaded file",
   "DELETE /api/sessions/:sessionId/links": "always refused: it names no other Session",
@@ -198,6 +199,17 @@ export const KNOWLEDGE_WRITES: Readonly<Record<string, RestEntry>> = {
   },
   "POST /api/knowledge-pages/update-requests": {
     input: ({ root }) => ({ body: { projectRoot: root, slug: "sheds", title: "Sheds", question: "Which?" } }),
+  },
+  "POST /api/knowledge-pages/:pageId/request-answers": {
+    given: ({ user, root }) => {
+      const asked = user.requestKnowledgePageUpdate({ projectRoot: root, slug: "gates" });
+      if (!("page" in asked)) throw new Error(asked.outcome);
+      return { request: asked.page.updateRequests![0]!.id };
+    },
+    input: ({ ids, found }) => ({
+      params: { pageId: ids.page },
+      body: { answer: "checked", requestIds: [found.request] },
+    }),
   },
   "PATCH /api/knowledge-pages/:pageId": {
     input: ({ ids }) => ({

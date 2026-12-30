@@ -76,6 +76,7 @@ export const useProjectsStore = defineStore("projects", () => {
   const dashboard = computed(() => dashboardQuery.data.value ?? emptyDashboard);
   const dashboardLoaded = computed(() => dashboardQuery.data.value !== undefined);
   const projectsLoaded = computed(() => projectsQuery.data.value !== undefined);
+  const projectsFailed = computed(() => projectsQuery.error.value !== null);
   const initialDataReady = computed(() => dashboardLoaded.value && projectsLoaded.value);
   const initialDataFailed = computed(() => Boolean(dashboardQuery.error.value || projectsQuery.error.value));
   const trackedProjects = computed(() => projects.value.filter((project) => project.status === "tracked"));
@@ -197,6 +198,11 @@ export const useProjectsStore = defineStore("projects", () => {
     return await queryAnswer(projectsQuery);
   }
 
+  /** Asks for the list again; a failure stays on `projectsFailed`. */
+  function reloadProjects(): void {
+    void loadProjects().catch(() => undefined);
+  }
+
   /**
    * A project an address names, tracked: the cached list can predate a project added or tracked since, so only the
    * server's current list may say it is not; a list that could not load is `unchecked`, not `not_tracked`.
@@ -255,8 +261,10 @@ export const useProjectsStore = defineStore("projects", () => {
     }
 
     try {
-      await addProjectMutation.mutateAsync(input);
-      showToast(t("projects.theProjectWasAddedTo"), "success");
+      const { name, status } = await addProjectMutation.mutateAsync(input);
+      // A project starts out unregistered, so any other status is one the folder already had.
+      if (status === "unregistered") showToast(t("projects.theProjectWasAddedTo"), "success");
+      else showToast(t("projects.projectAlreadyAdded", { name, status: statusLabels[status] }));
       return true;
     } catch (error) {
       showToast(errorMessage(error, t("projects.couldNotAddTheProject")), "danger");
@@ -383,6 +391,7 @@ export const useProjectsStore = defineStore("projects", () => {
     projects,
     dashboardLoaded,
     projectsLoaded,
+    projectsFailed,
     initialDataReady,
     initialDataFailed,
     trackedProjects,
@@ -393,6 +402,7 @@ export const useProjectsStore = defineStore("projects", () => {
     addingProject,
     loadDashboard,
     loadProjects,
+    reloadProjects,
     findTrackedProject,
     loadProjectDeletionAudits,
     setProjectDeletionAuditsActive,

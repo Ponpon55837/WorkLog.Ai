@@ -15,6 +15,7 @@ import {
   widestCompleteness,
   type ScanCompleteness,
   isWorkableStatus,
+  withShownProjectName,
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
@@ -71,7 +72,7 @@ import {
   WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
-  sourceBlocksAcceptance,
+  sourceBlocksKnowledge,
 } from "./knowledge-candidates.js";
 import {
   OVERLAP_WINDOW_ID,
@@ -83,6 +84,7 @@ import {
 import { closedRequestReason, currentRequest, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
@@ -107,11 +109,12 @@ import {
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
 import { lastConfirmationOf } from "./knowledge-feedback.js";
+import { SessionSources, storedSource } from "./session-source.js";
 import { runReadTransaction, supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
-import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
+import type { LaterSessions, RecordOrigin, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
 import { flagsTold, stalenessOnce, WIDEST_LATER_CHANGE_PENDING, type StalenessOnce } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
@@ -141,7 +144,7 @@ interface PendingCountRow {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput, verdictId?: VerdictId): RecordKnowledgeResult;
+  recordKnowledge(input: RecordKnowledgeInput, origin?: RecordOrigin): RecordKnowledgeResult;
   updateKnowledge(input: UpdateKnowledgeInput, actor: "user" | "agent", verdictId?: VerdictId): UpdateKnowledgeResult;
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(
@@ -218,6 +221,7 @@ type SessionRow = {
   summary_start: string;
   completed_at: string;
   voided_at: string | null;
+  checkout: string | null;
   work_summary_json: string | null;
 };
 
@@ -331,6 +335,11 @@ const SEEN_LENGTH = 16;
 const JUDGED_FIELDS = ["text", "title", "body", "tags", "references", "appliesTo"] as const;
 const RATIONALE_LIMIT = 600;
 const KNOWLEDGE_REASON_LIMIT = 200;
+/** The outcomes that write nothing to the item, so it stays open for another verdict. */
+const RESENDABLE_OUTCOMES: ReadonlySet<AgentReviewVerdictResult["outcome"]> = new Set([
+  "not_read",
+  "knowledge_rejected",
+]);
 const LATER_SESSIONS_SHOWN = 5;
 const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
@@ -576,6 +585,11 @@ function itemState(item: ItemRow, rows: CurrentRows): AgentReviewItemState {
   if (!current) return "stale";
   if (!current.pending) return "reviewed";
   return current.fingerprint === item.fingerprint ? "open" : "stale";
+}
+
+/** `complete` closes a request unless this submission has a verdict that a new read, or a corrected draft, can send again. */
+function closesRequest(complete: boolean | undefined, results: readonly AgentReviewVerdictResult[]): boolean {
+  return complete === true && !results.some(({ outcome }) => RESENDABLE_OUTCOMES.has(outcome));
 }
 
 function knowledgeRejected(failure: KnowledgeWriteFailure): Decided {
@@ -1007,9 +1021,7 @@ export class AgentReviewService {
         return {
           outcome: "agent_review_not_needed",
           projectId,
-          reason:
-            "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。" +
-            "你推翻過的項目不再送審，請到「需要處理」自己決定。",
+          reason: REASON_ZH.agentReviewNotNeeded,
         };
       }
       const id = randomUUID();
@@ -1166,11 +1178,12 @@ export class AgentReviewService {
     // without existingKnowledge, which is bounded on its own (E below) and counted beside F, not in F's limit H.
     const frameWidth = (frame: AgentReviewContext) =>
       Math.max(answerFrameLength(frame) + SERVER_STATUS_RESERVE, answer.frame(frame));
+    const shownRequest = withShownProjectName(request);
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
     const framed = (existingKnowledge: Pick<ContextResult, "existingKnowledge" | "existingKnowledgeOmitted">) =>
       ({
         outcome: "agent_review_context",
-        request,
+        request: shownRequest,
         items: [],
         sessions: [],
         ...existingKnowledge,
@@ -1262,6 +1275,7 @@ export class AgentReviewService {
       items,
       sessions: pageSessions,
       truncated:
+        shownRequest.projectNameTruncated === true ||
         omittedTitles(omitted.existingKnowledgeOmitted) > omittedTitles(existing?.omitted) ||
         taken.some((entry) => entry.cut) ||
         items.some(
@@ -1309,6 +1323,8 @@ export class AgentReviewService {
     ].filter((id) => !sessionContexts.has(id));
     const reviewSessionIds = openKnowledge.flatMap((record) => record.review?.sessionId ?? []);
     const sessions = this.sessions(request.projectId, [...new Set([...sessionIds, ...reviewSessionIds])]);
+    const sources = new SessionSources(this.db);
+    sources.of([...rows.later.values()].flatMap(({ shown }) => shown?.sessions.map(({ id }) => id) ?? []));
     const siblings = this.siblingDecisions(request.id, sessionIds);
     for (const id of sessionIds) {
       const context = this.sessionContext(sessions.get(id), siblings.get(id) ?? []);
@@ -1359,7 +1375,7 @@ export class AgentReviewService {
       } else if (item.item_kind === "knowledge") {
         const record = knowledgeById.get(item.item_id)!;
         const scans = record.appliesTo.length > 0 ? rows.scans : [];
-        result = entry(this.knowledgeContext(base, record, rows.later.get(record.id)?.shown, sessions), scans);
+        result = entry(this.knowledgeContext(base, record, rows.later.get(record.id)?.shown, sessions, sources), scans);
       } else {
         const sourceSessionId =
           item.source_session_id && sessionContexts.has(item.source_session_id) ? item.source_session_id : undefined;
@@ -1425,13 +1441,13 @@ export class AgentReviewService {
     record: KnowledgeRecord,
     later: LaterSessions["shown"],
     sessions: Map<string, SessionRow>,
+    sources: SessionSources,
   ): AgentReviewContextItem {
     const review = record.review;
     const reviewSession = review?.sessionId ? sessions.get(review.sessionId) : undefined;
-    const shown = (later?.sessions ?? []).map((session) => ({
-      ...session,
-      title: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text,
-    }));
+    const shown = sources
+      .mark(later?.sessions ?? [], ({ id }) => id)
+      .map((session) => ({ ...session, title: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text }));
     const omitted = Math.max((later?.counts.sessionCount ?? shown.length) - shown.length, 0);
     return {
       ...base,
@@ -1484,6 +1500,7 @@ export class AgentReviewService {
       title: title.text,
       ...(title.truncated ? { titleTruncated: true } : {}),
       completedAt: session.completed_at,
+      checkout: storedSource(session.checkout),
       outcomes: shownOutcomes.map((value) => value.text),
       ...(outcomes.length > shownOutcomes.length || shownOutcomes.some((value) => value.truncated)
         ? { outcomesTruncated: true }
@@ -1579,7 +1596,7 @@ export class AgentReviewService {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results.value), at);
-    if (input.complete === true) this.close(request, "completed", at);
+    if (closesRequest(input.complete, results.value)) this.close(request, "completed", at);
     else this.settle(request.id, at);
     return { applied: { results: results.value, redactions: combineRedactionSummaries(...redactions) } };
   }
@@ -1655,11 +1672,11 @@ export class AgentReviewService {
     let knowledgeId: string | null = null;
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
-      if (sourceBlocksAcceptance(this.db, row.project_id, row.session_id)) {
+      if (sourceBlocksKnowledge(this.db, row.project_id, row.session_id)) {
         return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
       }
       const edits = verdict.edits ?? {};
-      const recorded = this.dependencies.recordKnowledge({
+      const accepted = {
         projectRoot: rootPath,
         idempotencyKey: `agent-review-${request.id}-${row.id}`,
         kind: edits.kind ?? row.kind,
@@ -1669,7 +1686,8 @@ export class AgentReviewService {
         tags: edits.tags ?? parseList(row.tags_json),
         references: edits.references ?? parseList(row.references_json),
         appliesTo: edits.appliesTo ?? parseList(row.applies_to_json),
-      });
+      };
+      const recorded = this.dependencies.recordKnowledge(accepted, { sourceIsLive: true });
       if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
       knowledgeId = recorded.knowledge.id;
       redactions = recorded.redactions;
@@ -1735,7 +1753,7 @@ export class AgentReviewService {
         appliesTo: draft.appliesTo ?? old.appliesTo,
         supersedesId: old.id,
       },
-      item.id,
+      { verdictId: item.id },
     );
     if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
     return {
@@ -2021,7 +2039,7 @@ export class AgentReviewService {
     const rows = this.db
       .prepare(
         `SELECT id, title, substr(summary, 1, ${SESSION_SUMMARY_LIMIT + 1}) AS summary_start, completed_at, voided_at,
-           work_summary_json
+           checkout, work_summary_json
          FROM sessions
          WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))`,
       )

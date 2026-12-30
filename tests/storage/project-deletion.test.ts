@@ -719,6 +719,24 @@ describe("project deletion", () => {
   });
 
   // Gate B26 (permanent project deletion and the scan).
+  it("says for every exported table how many of its rows went, with none left out", () => {
+    const { store, directory } = createDiskStore();
+    const world = seedProjectDataWorld(directory, store);
+    const [pId] = world.projectIds;
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const rowsOf = (table: string) =>
+      (db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get() as { count: number }).count;
+    const before = new Map(PROJECT_DATA_TABLES.map((table) => [table, rowsOf(table)]));
+
+    const { deletedCounts } = store.deleteProject(pId, store.getProjectById(pId)!.name);
+
+    const told = new Map<string, number>(Object.entries(deletedCounts));
+    const keyOf = (table: string) => table.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+    const removed = PROJECT_DATA_TABLES.map((table) => [keyOf(table), before.get(table)! - rowsOf(table)] as const);
+    expect(removed.filter(([, count]) => count === 0)).toEqual([]);
+    expect(removed.map(([key]) => [key, told.get(key)])).toEqual(removed);
+  });
+
   it("removes the project's report records, keeps a global group's record naming a removed version, and leaves no project-data row naming removed project data outside the listed tables", () => {
     const { store, directory, databasePath } = createDiskStore();
     const db = (store as unknown as { db: DatabaseSync }).db;

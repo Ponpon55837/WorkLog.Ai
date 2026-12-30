@@ -15,8 +15,10 @@ import {
   KEYSET_CURSOR_SHAPES,
   listFrameLength,
   serializedLength,
+  shownProject,
   widestCompleteness,
   WIDEST_INTEGER,
+  withShownProjectName,
   type AgentKnowledgeQueryResult,
   type AgentOutstandingItem,
   type CompactKnowledgeItem,
@@ -26,7 +28,8 @@ import {
   type KnowledgeListFrame,
   type KnowledgeRecord,
   type ListFrame,
-  type MetadataBackfillItem,
+  type AgentMetadataBackfillItem,
+  type SessionSource,
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type OutstandingItem,
@@ -148,11 +151,16 @@ import {
   toFullReport,
   StoredValueTooLargeError,
   WIDEST_LATER_CHANGE_PENDING,
-  type WorkIntelligenceStore,
+  agentPageContext,
+  sessionSource,
+  withSource,
+  withoutRepeatedUpdate,
+  type AgentStore,
   type GitObservedChanges,
   type SeenHead,
+  type Sourced,
 } from "@work-intelligence/storage";
-import { BACKFILL_ROW, KNOWLEDGE_ROW, REVIEW_ROW, TEXT_ROW } from "./answer-rows.js";
+import { BACKFILL_ROW, KNOWLEDGE_ROW, REVIEW_ROW, TEXT_ROW, type BackfillRowItem } from "./answer-rows.js";
 import { agentForm } from "./agent-form.js";
 import {
   registerAgentResources,
@@ -254,6 +262,8 @@ interface StoreToolBase<S extends z.ZodType, O extends object> {
    * tool whose store write would otherwise ask Git inside it; it returns an object, so `run` never observes again.
    */
   observe?: (input: z.infer<S>) => O;
+  /** The HEAD `observe` read, for the segment this call may open: a read that observed asks Git once. */
+  seenHead?: (observed: O) => SeenHead | undefined;
   run: (
     input: z.infer<S>,
     context: {
@@ -305,7 +315,8 @@ interface ToolDispatcherDefinition {
 const READ_ONLY: ReadAnnotations = { readOnlyHint: true, openWorldHint: false };
 const COMPACT_KNOWLEDGE_VIEW = {
   view: "compact",
-  readFull: "Items omit body, tags, references, appliesTo and trust signals: read one with work_get_knowledge_history.",
+  readFull:
+    "Items omit body, tags, references, appliesTo and trust signals: read one with work_get_knowledge_history (view current).",
 } as const;
 // work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
 const RECALL_MATCHED_IN_LIMIT = 4;
@@ -377,26 +388,40 @@ export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingIte
     sourceSessionCompletedAt: _completedAt,
     projectId: _projectId,
     projectName: _projectName,
+    updatedAt,
     ...rest
   } = item;
   const boundedText = truncateAtCodeUnitLimit(rest.text, OUTSTANDING_ITEM_TEXT_LENGTH);
-  return { ...rest, text: boundedText.text, ...(boundedText.truncated ? { textTruncated: true as const } : {}) };
+  return {
+    ...rest,
+    ...(updatedAt === rest.createdAt ? {} : { updatedAt }),
+    text: boundedText.text,
+    ...(boundedText.truncated ? { textTruncated: true as const } : {}),
+  };
 }
 
+function isSessionHit(hit: { type: string }): boolean {
+  return hit.type === "session";
+}
+
+/** No source is wider: Git names a worktree by one directory's name, at most 255 characters that JSON writes as they are. */
+const WIDEST_SOURCE: SessionSource = `linked:${"x".repeat(255)}`;
+
 /** What every item of one source Session shares, said once a page under the Session's id. */
-function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean) {
+function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean, checkout: SessionSource) {
   return {
     title: item.sourceSessionTitle,
     completedAt: item.sourceSessionCompletedAt,
+    checkout,
     ...(projectAtTop ? {} : { projectId: item.projectId, projectName: item.projectName }),
   };
 }
 
 /** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
 type SessionDigestForAgent = Omit<SessionDigest, "updatedAt"> & { updatedAt?: string };
-type AgentSessionDigest = (SessionDigestForAgent | Omit<SessionDigestForAgent, "projectId" | "projectName">) & {
-  textTruncated?: true;
-};
+type AgentSessionDigest = (
+  Sourced<SessionDigestForAgent> | Omit<Sourced<SessionDigestForAgent>, "projectId" | "projectName">
+) & { textTruncated?: true };
 
 /**
  * A Session digest as the Agent reads it: without the project fields when the read names its project once at the top,
@@ -405,8 +430,7 @@ type AgentSessionDigest = (SessionDigestForAgent | Omit<SessionDigestForAgent, "
  * @internal test-only: exported for the test that holds it to the lightest digest `limit` is derived from.
  */
 export function agentSessionDigest(digest: SessionDigestForAgent, projectAtTop: boolean): AgentSessionDigest {
-  const { updatedAt, ...rest } = digest;
-  const form = updatedAt !== undefined && updatedAt !== digest.completedAt ? { ...rest, updatedAt } : rest;
+  const form = withSource(withoutRepeatedUpdate(digest));
   return projectAtTop ? withoutProjectFields(form) : form;
 }
 
@@ -491,11 +515,16 @@ function requestsAnswer<Item>(page: { outcome: string; items: Item[]; completene
   return { outcome: page.outcome, items: page.items, completeness: page.completeness };
 }
 
+/** A Session with gaps as the Agent reads it: `projectRoot` names its project, so the project's id is not repeated. */
+function backfillRow({ projectId: _projectId, ...item }: AgentMetadataBackfillItem): BackfillRowItem {
+  return item;
+}
+
 /** The answer of `work_preview_metadata_backfill`, and with no items its frame F. */
 function backfillPreviewAnswer(page: {
   outcome: "backfill_preview";
   project?: { id: string; name: string };
-  items: MetadataBackfillItem[];
+  items: BackfillRowItem[];
   completeness: Completeness;
 }) {
   return {
@@ -513,7 +542,7 @@ function backfillPreviewAnswer(page: {
 function backfillContextAnswer<Request>(page: {
   outcome: "metadata_backfill_context";
   request: Request;
-  items: MetadataBackfillItem[];
+  items: BackfillRowItem[];
   completeness: Completeness;
 }) {
   const { outcome, request, items, completeness } = page;
@@ -531,7 +560,7 @@ function contextAnswer<Context extends { truncated: boolean }>(
 }
 
 type CleanupContext = Extract<
-  ReturnType<WorkIntelligenceStore["getOutstandingCleanupContext"]>,
+  ReturnType<AgentStore["getOutstandingCleanupContextForAgent"]>,
   { outcome: "outstanding_cleanup_context" }
 >;
 
@@ -744,7 +773,7 @@ function failureResponse(error: unknown) {
 }
 
 /** Best-effort read audit: whatever happens here, the tool response stays unchanged. */
-function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntelligenceStore["recordAgentRead"]>[0]): void {
+function auditRead(store: AgentStore, input: Parameters<AgentStore["recordAgentRead"]>[0]): void {
   try {
     store.recordAgentRead(input);
   } catch {
@@ -753,7 +782,7 @@ function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
 }
 
 export function createWorkIntelligenceMcpServer(
-  storeOrAccess: WorkIntelligenceStore | McpStoreAccess | null,
+  storeOrAccess: AgentStore | McpStoreAccess | null,
   version: string,
   schemaVersion: number,
   startupFailure?: McpStartupFailure,
@@ -768,7 +797,7 @@ export function createWorkIntelligenceMcpServer(
   }
 
   const access = storeOrAccess instanceof McpStoreAccess ? storeOrAccess : undefined;
-  let store = (access ? undefined : storeOrAccess) as WorkIntelligenceStore;
+  let store = (access ? undefined : storeOrAccess) as AgentStore;
   const failureInstructions = startupFailure
     ? ` Database startup failed (${startupFailure.code}): ${startupFailure.message} All tools return this startup error until the MCP process is restarted.`
     : "";
@@ -887,10 +916,6 @@ export function createWorkIntelligenceMcpServer(
           const segmentStart = isFinalize && observedRoot ? segmentObserver.peek(observedRoot) : undefined;
           const observedStartedAt =
             segmentStart && !finalizeInput.startedAt && !finalizeInput.completedAt ? segmentStart : undefined;
-          if (observedRoot && !isFinalize && opensSegment(name)) {
-            const root = observedRoot;
-            segmentObserver.record(root, name, () => store.observeHeadAt(root));
-          }
           // The Sessions this call says have just finished: one metadata update, or the updates of a backfill batch (the
           // store writes the first update of each Session and fails the later ones). Each folder is the record's own,
           // read before the write can change what it says of its checkout.
@@ -931,6 +956,11 @@ export function createWorkIntelligenceMcpServer(
           };
           // A tool with no `observe` ignores the argument.
           const observed = definition.observe?.(parsed.data) as O;
+          if (observedRoot && !isFinalize && opensSegment(name)) {
+            const root = observedRoot;
+            const { seenHead } = definition;
+            segmentObserver.record(root, name, () => (seenHead ? seenHead(observed) : store.observeHeadAt(root)));
+          }
           const stored = readOnly
             ? (skipped ?? (await definition.run(parsed.data, context, observed)))
             : await save(deadline, () => definition.run(parsed.data, context, observed));
@@ -1048,7 +1078,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_finalize_session", {
     title: "Finalize a work session",
     description:
-      "Finalize after execution, verification, and closing are complete. An in_progress finalize is a start record; the same idempotencyKey completes it in place. " +
+      "Finalize after execution, verification, and closing are complete. An in_progress finalize is a start record; the same idempotencyKey completes it. " +
       privateSelectionContract +
       " Sensitive values are masked before storage. The receipt has at most 2,000 characters. finalized wrote the Session (duplicate: already stored); rejected, idempotency_conflict (cause content_differs: sessionId is done with other content, use an update tool; unconfirmed: it keeps no request to compare, read it, add what it lacks with an update tool; key_held_elsewhere: a new key) and skipped (untracked project) wrote nothing. matchingProjects counts registered projects possibly meant: read them with work_get_project_status, ask the user, never switch yourself. session.idOmitted, sessionIdOmitted: an id over 64 characters; see work_list_sessions. changedFilesDiffer: read the stored files with work_get_session. unresolved, continued, related, knowledgeToReview, unreportedKnowledge and nextStepsFlags (indexes of transient-looking nextSteps) are lists (omitted: not shown, partial: incomplete). Read a pointer's source with work_get_session and its item with work_list_outstanding_items before work_resolve_outstanding_items; possiblyDone: verify first; possibleDuplicateOf: a nextSteps index; Knowledge that still holds: work_update_knowledge confirm: true; used Knowledge: work_update_session_metadata appliedKnowledgeIds/contradictedKnowledgeIds. " +
       FINALIZE_RECEIPT_GUIDE +
@@ -1068,7 +1098,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeFinalize(input),
     run: (input, context, observed) => store.finalizeSession(input, context, observed),
     receipt: (result, input, around) =>
-      toFinalizeReceipt(input, result as ReturnType<WorkIntelligenceStore["finalizeSession"]>, around),
+      toFinalizeReceipt(input, result as ReturnType<AgentStore["finalizeSession"]>, around),
   });
 
   registerStoreTool("work_get_session", {
@@ -1134,7 +1164,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup request.",
     run: (input) => store.requestOutstandingCleanup(input),
     receipt: (result, _input, around) =>
-      toCleanupRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestOutstandingCleanup"]>, around),
+      toCleanupRequestReceipt(result as ReturnType<AgentStore["requestOutstandingCleanup"]>, around),
   });
 
   registerStoreTool("work_get_outstanding_cleanup_context", {
@@ -1147,7 +1177,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding cleanup context query.",
     run: (input) => {
-      const result = store.getOutstandingCleanupContext(input);
+      const result = store.getOutstandingCleanupContextForAgent(input);
       if (result.outcome === "outstanding_cleanup_context") {
         return contextAnswer(markWideIds(result), ["items", "sessions"]);
       }
@@ -1171,11 +1201,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup proposals.",
     run: (input) => store.submitOutstandingCleanupProposals(input),
     receipt: (result, input, around) =>
-      toCleanupProposalsReceipt(
-        input,
-        result as ReturnType<WorkIntelligenceStore["submitOutstandingCleanupProposals"]>,
-        around,
-      ),
+      toCleanupProposalsReceipt(input, result as ReturnType<AgentStore["submitOutstandingCleanupProposals"]>, around),
   });
 
   registerStoreTool("work_request_agent_review", {
@@ -1189,7 +1215,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid Agent review request.",
     run: (input) => store.requestAgentReview(input),
     receipt: (result, _input, around) =>
-      toReviewRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestAgentReview"]>, around),
+      toReviewRequestReceipt(result as ReturnType<AgentStore["requestAgentReview"]>, around),
   });
 
   registerStoreTool("work_get_agent_review_context", {
@@ -1234,11 +1260,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid Agent review verdicts.",
     run: (input) => store.submitAgentReviewVerdicts(input),
     receipt: (result, input, around) =>
-      toAgentReviewVerdictsReceipt(
-        input,
-        result as ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>,
-        around,
-      ),
+      toAgentReviewVerdictsReceipt(input, result as ReturnType<AgentStore["submitAgentReviewVerdicts"]>, around),
   });
 
   registerStoreTool("work_list_sessions", {
@@ -1325,27 +1347,33 @@ export function createWorkIntelligenceMcpServer(
         frame,
         // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
         rowFrame: ({ project }) => frame({ project, total: WIDEST_INTEGER }),
-        row: (item: OutstandingItem) => ({
+        row: ({ item, checkout }: { item: OutstandingItem; checkout: SessionSource }) => ({
           ...agentOutstandingItem(item),
-          session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop) },
+          session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop, checkout) },
         }),
         form: TEXT_ROW,
       });
-      const parts = (stored: OutstandingItem) => {
-        const { session, ...item } = row(stored);
+      const parts = (stored: OutstandingItem, checkout: SessionSource) => {
+        const { session, ...item } = row({ item: stored, checkout });
         const { id, ...entry } = session;
         return { item, dictionary: { [id]: entry } };
+      };
+      const sources = store.sessionSources();
+      // Every row of a page with its Session's source, which the page reads once.
+      const partsOf = (page: readonly OutstandingItem[]) => {
+        const checkouts = sources.of(page.map((stored) => stored.sourceSessionId));
+        return page.map((stored) => ({ stored, ...parts(stored, checkouts.get(stored.sourceSessionId)!) }));
       };
       const result = store.walkOutstandingItems({
         ...input,
         budget: {
           ...budget,
-          // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings.
-          weigh: (stored) => itemWeight(parts(stored).item),
+          // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings, and
+          // cut as beside the widest source, which is known only once the page is read.
+          weigh: (stored) => itemWeight(parts(stored, WIDEST_SOURCE).item),
           exact: (items) => {
             const seen = new Set<string>();
-            return items.map((stored) => {
-              const { item, dictionary } = parts(stored);
+            return partsOf(items).map(({ stored, item, dictionary }) => {
               const entry = seen.has(stored.sourceSessionId) ? 0 : addedLength(dictionary);
               seen.add(stored.sourceSessionId);
               return itemWeight(item) + entry;
@@ -1357,8 +1385,7 @@ export function createWorkIntelligenceMcpServer(
       const { outcome, project, items, completeness, total } = result;
       // The first item of each Session gives the page's entry, as `exact` counted it.
       const entries = new Map<string, ReturnType<typeof parts>["dictionary"]>();
-      const shown = items.map((stored) => {
-        const { item, dictionary } = parts(stored);
+      const shown = partsOf(items).map(({ stored, item, dictionary }) => {
         if (!entries.has(stored.sourceSessionId)) entries.set(stored.sourceSessionId, dictionary);
         return item;
       });
@@ -1390,7 +1417,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding item resolution payload.",
     run: (input) => store.resolveOutstandingItems(input),
     receipt: (result, input, around) =>
-      toOutstandingItemsReceipt(input, result as ReturnType<WorkIntelligenceStore["resolveOutstandingItems"]>, around),
+      toOutstandingItemsReceipt(input, result as ReturnType<AgentStore["resolveOutstandingItems"]>, around),
   });
 
   registerStoreTool("work_recall", {
@@ -1408,15 +1435,17 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const result = store.recall(input);
       if (result.outcome !== "recall") return result;
+      const sources = store.sessionSources().of(result.hits.filter(isSessionHit).map((hit) => hit.id));
       const hits = result.hits.map((hit) => ({
         ...hit,
         matchedIn: hit.matchedIn.slice(0, RECALL_MATCHED_IN_LIMIT),
         ...(hit.section ? { section: truncateText(hit.section, 24) } : {}),
+        ...(isSessionHit(hit) ? { checkout: sources.get(hit.id)! } : {}),
       }));
       if (!input.projectRoot || !result.project) return { ...result, hits };
       return {
         outcome: result.outcome,
-        project: { id: result.project.id, name: result.project.name },
+        project: shownProject({ id: result.project.id, name: result.project.name }),
         confidence: result.confidence,
         knowledgeConfidence: result.knowledgeConfidence,
         hits: hits.map(withoutProjectFields),
@@ -1451,7 +1480,10 @@ export function createWorkIntelligenceMcpServer(
         return {
           id: session.id,
           ...(!input.projectRoot
-            ? { projectId: session.projectId, ...(session.projectName ? { projectName: session.projectName } : {}) }
+            ? withShownProjectName({
+                projectId: session.projectId,
+                ...(session.projectName ? { projectName: session.projectName } : {}),
+              })
             : {}),
           title: session.title,
           date: session.completedAt,
@@ -1461,6 +1493,8 @@ export function createWorkIntelligenceMcpServer(
           excerpt: compactExcerpt.text,
           ...(compactExcerpt.truncated ? { truncated: true } : {}),
           verificationStatus: session.verificationStatus,
+          ...(session.partiallyVerified ? { partiallyVerified: true } : {}),
+          checkout: sessionSource(session.checkout),
         };
       });
       return {
@@ -1478,19 +1512,17 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_context", {
     title: "Get work context",
     description:
-      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, server clock and MCP build status. pendingRequests.knowledgePages lists at most 10 pages to update, morePagesWaiting: the rest; knowledgePagesCompleteness present means still being organised, not none. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, title, completion time, text capped at 500 characters) with total/omitted/truncation counts; work_list_outstanding_items walks the complete list by cursor, completed and not_needed too. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more become known: Knowledge scoped to files (appliesTo) is matched by paths; without paths, only Knowledge covering files similar Sessions changed is offered as inferred supplements (not evidence). conventions (at most 5: id, title) are user-confirmed: read them with work_get_knowledge_history before planning. relevant.outstandingItems holds at most 5 ranked pointers (id, sourceSessionId, text up to 240 characters) with total/omitted counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low" or "high" by how well results match query or paths; when "none", relevant.knowledge and relevant.sessions are empty and no evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The answer is size-capped: check omitted, whose readWith names the read tool (work_recall types, work_get_session, work_search_knowledge, or work_get_knowledge_page_context; reading-records guide). With projectRoot this is the tracking check: a tracked project returns tracked: true and context; any other root only outcome "skipped", tracked: false, reason and server, no project data (an unregistered root may add matchingProjects).',
+      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, server clock and MCP build status. pendingRequests.knowledgePages lists at most 10 pages to update, morePagesWaiting: the rest; knowledgePagesCompleteness: still being organised, not none. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, text capped at 500 characters) with counts; work_list_outstanding_items walks the complete list by cursor. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more become known: Knowledge scoped to files (appliesTo) is matched by paths; without paths, only Knowledge covering files similar Sessions changed is offered as inferred supplements (not evidence). conventions (at most 5: id, title) are user-confirmed: read them with work_get_knowledge_history (view current) before planning. relevant.outstandingItems holds at most 5 ranked pointers (text up to 240 characters) with counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low" or "high" by how well results match query or paths; when "none", relevant.knowledge and relevant.sessions are empty and no evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The answer is size-capped: check omitted, whose readWith names the read tool (as work_get_session; reading-records guide). position: the checkout projectRoot is in now (main, linked:<name>, none; unconfirmed, why in gitOmitted, is not main), its branch and head. A Session checkout: where it was made, not where you are; unknown: not observed. With projectRoot this is the tracking check: a tracked project returns tracked: true; any other root only outcome "skipped", tracked: false and reason (an unregistered root may add matchingProjects).',
     inputShape: contextQuerySchema.shape,
     schema: contextQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid context query.",
     includeServerStatus: true,
     skippedExtra: { tracked: false },
-    run: (input) =>
-      store.getContext(input.projectRoot, {
-        task: input.task,
-        paths: input.paths,
-        linkedSessionIds: input.linkedSessionIds,
-      }),
+    observe: ({ projectRoot }) => ({ start: projectRoot === undefined ? undefined : store.observeStart(projectRoot) }),
+    seenHead: ({ start }) => start?.head,
+    run: ({ projectRoot, task, paths, linkedSessionIds }, _context, { start }) =>
+      store.getContextForAgent(projectRoot, { task, paths, linkedSessionIds }, start),
   });
 
   registerStoreTool("work_get_file_history", {
@@ -1524,7 +1556,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeSessionMetadata(input),
     run: (input, _context, observed) => store.updateSessionMetadata(input, observed),
     receipt: (result, input, around) =>
-      toSessionMetadataReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>, around),
+      toSessionMetadataReceipt(input, result as ReturnType<AgentStore["updateSessionMetadata"]>, around),
   });
 
   registerStoreTool("work_update_session_summary", {
@@ -1540,7 +1572,7 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     run: (input) => store.updateSessionSummary(input),
     receipt: (result, input, around) =>
-      toSessionSummaryReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionSummary"]>, around),
+      toSessionSummaryReceipt(input, result as ReturnType<AgentStore["updateSessionSummary"]>, around),
   });
 
   registerStoreTool("work_update_session_title", {
@@ -1554,7 +1586,7 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     run: (input) => store.updateSessionTitle(input),
     receipt: (result, input, around) =>
-      toSessionTitleReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionTitle"]>, around),
+      toSessionTitleReceipt(input, result as ReturnType<AgentStore["updateSessionTitle"]>, around),
   });
 
   registerStoreTool("work_update_session_work_summary", {
@@ -1576,11 +1608,7 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     run: (input) => store.updateSessionWorkSummary(input, "agent"),
     receipt: (result, input, around) =>
-      toSessionWorkSummaryReceipt(
-        input,
-        result as ReturnType<WorkIntelligenceStore["updateSessionWorkSummary"]>,
-        around,
-      ),
+      toSessionWorkSummaryReceipt(input, result as ReturnType<AgentStore["updateSessionWorkSummary"]>, around),
   });
 
   registerStoreTool("work_void_session", {
@@ -1594,7 +1622,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid session void payload.",
     run: (input) => store.setSessionVoid(input),
     receipt: (result, _input, around) =>
-      toSessionVoidReceipt(result as ReturnType<WorkIntelligenceStore["setSessionVoid"]>, around),
+      toSessionVoidReceipt(result as ReturnType<AgentStore["setSessionVoid"]>, around),
   });
 
   registerStoreTool("work_link_sessions", {
@@ -1620,7 +1648,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid evidence void payload.",
     run: (input) => store.setEvidenceVoid(input),
     receipt: (result, _input, around) =>
-      toEvidenceVoidReceipt(result as ReturnType<WorkIntelligenceStore["setEvidenceVoid"]>, around),
+      toEvidenceVoidReceipt(result as ReturnType<AgentStore["setEvidenceVoid"]>, around),
   });
 
   registerStoreTool("work_attach_evidence", {
@@ -1632,8 +1660,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid evidence payload.",
     run: (input) => store.attachEvidence(input),
-    receipt: (result, _input, around) =>
-      toEvidenceReceipt(result as ReturnType<WorkIntelligenceStore["attachEvidence"]>, around),
+    receipt: (result, _input, around) => toEvidenceReceipt(result as ReturnType<AgentStore["attachEvidence"]>, around),
   });
 
   registerStoreTool("work_attach_diagram", {
@@ -1645,27 +1672,26 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid diagram payload.",
     run: (input) => store.attachDiagram(input),
-    receipt: (result, _input, around) =>
-      toDiagramReceipt(result as ReturnType<WorkIntelligenceStore["attachDiagram"]>, around),
+    receipt: (result, _input, around) => toDiagramReceipt(result as ReturnType<AgentStore["attachDiagram"]>, around),
   });
 
   registerStoreTool("work_record_knowledge", {
     title: "Record explicit work knowledge",
     description:
-      "Store an explicitly confirmed decision, pattern, gotcha, procedure, or skill for a tracked project, optionally linked to a finalized Session. Set appliesTo to the project-relative paths or globs it is about, so it is flagged possiblyStale when a later Session changes them; set supersedesId to archive the older Knowledge it replaces; one a person confirmed needs review { seen, reason }, seen from work_get_knowledge_history (view current). A rejected result writes nothing and says what to do in fix. A result with appliesTo carries appliesToBreadth { share, sessions, windowLimit } (how much of the project's newest 200 Sessions with 1-20 changed files, or all when fewer, touch appliesTo; by definition not of older ones) and, when the share is above 15% over at least 10 Sessions, the warning applies_to_broad: narrow appliesTo to specific files or subdirectories. Other warnings: supersedes_not_found (nothing was archived), convention_withdrawn (a project convention lost its confirmation: tell the user), breadth_unchecked (too much to compare). knowledge.forked true: other active Knowledge replaced the same item; tell the user, who decides. Knowledge is never extracted from source files or handoffs automatically. Sensitive values are masked and counted; read the record with work_get_knowledge_history. A retry with the same idempotencyKey and content answers for the original record; other content is idempotency_conflict and nothing is written: use another idempotencyKey. Non-tracked projects are skipped quietly.",
+      "Store an explicitly confirmed decision, pattern, gotcha, procedure, or skill for a tracked project, optionally linked to a finalized Session. Set appliesTo to the project-relative paths or globs it is about, so it is flagged possiblyStale when a later Session changes them; set supersedesId to archive the older Knowledge it replaces; one a person confirmed needs review { seen, reason }, seen from work_get_knowledge_history (view current). A rejected result writes nothing and says what to do in fix. A result with appliesTo carries appliesToBreadth { share, sessions, windowLimit } (how much of the project's newest 200 Sessions with 1-20 changed files, or all when fewer, touch appliesTo; by definition not of older ones) and, when the share is above 15% over at least 10 Sessions, the warning applies_to_broad: narrow appliesTo to specific files or subdirectories. Other warnings: supersedes_not_found (nothing was archived), convention_withdrawn (a project convention lost its confirmation: tell the user), breadth_unchecked (too much to compare). knowledge.forked true: other active Knowledge replaced the same item; tell the user, who decides. Knowledge is never extracted from source files or handoffs. Masked values are counted; read it with work_get_knowledge_history (view current). A retry with the same idempotencyKey and content answers for the original record; other content is idempotency_conflict: nothing is written, use another key. Non-tracked projects are skipped quietly; cause session_voided: sessionId is voided.",
     inputShape: recordKnowledgeInputSchema.shape,
     schema: recordKnowledgeInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge payload.",
     run: (input) => store.recordKnowledge(input),
     receipt: (result, input, around) =>
-      toKnowledgeRecordReceipt(input, result as ReturnType<WorkIntelligenceStore["recordKnowledge"]>, around),
+      toKnowledgeRecordReceipt(input, result as ReturnType<AgentStore["recordKnowledge"]>, around),
   });
 
   registerStoreTool("work_search_knowledge", {
     title: "Search recorded work knowledge",
     description:
-      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. There is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty), needsReview and forked, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history. In possiblyStale, appliesToBreadth.share is of the newest windowLimit (200) Sessions with 1-20 changed files by definition, not cut data; sessionCount, directSessions and areaSessions count every later one. forkedWith (forked in short forms): other active Knowledge replaced the same item, ids (up to 3 of total) and sourceId; the user has not decided which holds, so read them and tell the user, never choose or archive one yourself.',
+      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history (view current) before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. There is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty), needsReview and forked, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history (view current). In possiblyStale, appliesToBreadth.share is of the newest windowLimit (200) Sessions with 1-20 changed files by definition, not cut data; sessionCount, directSessions and areaSessions count every later one. forkedWith (forked in short forms): other active Knowledge replaced the same item, ids (up to 3 of total) and sourceId; the user has not decided which holds, so read them and tell the user, never choose or archive one yourself.',
     inputShape: mcpKnowledgeQuerySchema.shape,
     schema: mcpKnowledgeQuerySchema,
     annotations: READ_ONLY,
@@ -1723,7 +1749,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge candidate request.",
     run: (input) => store.requestKnowledgeCandidates(input.projectRoot),
     receipt: (result, _input, around) =>
-      toCandidatesRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestKnowledgeCandidates"]>, around),
+      toCandidatesRequestReceipt(result as ReturnType<AgentStore["requestKnowledgeCandidates"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_candidate_context", {
@@ -1753,7 +1779,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_knowledge_candidates", {
     title: "Submit Knowledge candidates",
     description:
-      "Submit proposed Knowledge for a request and complete it. Candidates are stored for the user to accept or reject on the Knowledge page; they are not Knowledge yet. A candidate whose source Session is void (or no longer in the project) when written is not stored: skippedCandidates lists those positions under skipped_source_voided, and the rest of the batch is stored. Tell the user what was skipped: it is not proposed again, and once its Session is restored work_record_knowledge can store it. The receipt lists candidates by 0-based position with id and status, and advisory overlaps (possible_duplicate, overlaps_archived, or overlaps_rejected, with the matched type, id, status and score; read Knowledge with work_get_knowledge_history) among the same project's Knowledge and earlier candidates; they are stored for the Web review and never reject, merge, or change anything. A partial completeness means some records were not compared. Resubmitting the same payload returns the same receipt with duplicate: true, or request_not_open once a skipped source is restored. When more valuable Sessions remain, the result carries next { requestId, sourceSessions, remaining } for the already opened follow-up request (a replay returns the request still open). Sensitive values are masked and counted by type. " +
+      "Submit proposed Knowledge for a request and complete it. Candidates are stored for the user to accept or reject on the Knowledge page; they are not Knowledge yet. A candidate whose source Session is void (or no longer in the project) when written is not stored: skippedCandidates lists those positions under skipped_source_voided, and the rest of the batch is stored. Tell the user what was skipped: it is not proposed again, and once its Session is restored work_record_knowledge can store it. The receipt lists candidates by 0-based position with id and status, and advisory overlaps (possible_duplicate, overlaps_archived, or overlaps_rejected, with the matched type, id, status and score; read Knowledge with work_get_knowledge_history (view current)) among the same project's Knowledge and earlier candidates; they are stored for the Web review and never reject, merge, or change anything. A partial completeness means some records were not compared. Resubmitting the same payload returns the same receipt with duplicate: true, or request_not_open once a skipped source is restored. When more valuable Sessions remain, the result carries next { requestId, sourceSessions, remaining } for the already opened follow-up request (a replay returns the request still open). Sensitive values are masked and counted by type. " +
       knowledgeCandidateContract,
     inputShape: submitKnowledgeCandidatesInputSchema.shape,
     schema: submitKnowledgeCandidatesInputSchema,
@@ -1761,13 +1787,13 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge candidates payload.",
     run: (input) => store.submitKnowledgeCandidates(input),
     receipt: (result, _input, around) =>
-      toKnowledgeCandidatesReceipt(result as ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>, around),
+      toKnowledgeCandidatesReceipt(result as ReturnType<AgentStore["submitKnowledgeCandidates"]>, around),
   });
 
   registerStoreTool("work_update_knowledge", {
     title: "Update recorded work knowledge",
     description:
-      "Update or archive explicitly recorded Knowledge for a tracked project; projectRoot is required so the policy gate runs first. Set status to archived to hide an item from active searches, or active to restore it (an item that an active Knowledge already supersedes is not restored: the result is outcome rejected, reason superseded_by_active, with successorId). Set appliesTo to change the paths it covers (the result then carries appliesToBreadth; warnings are work_record_knowledge's), or confirm: true after checking that it still holds (clears possiblyStale and needsReview until files change again). On Knowledge a person confirmed, archive or confirm takes review { seen, reason }, seen from work_get_knowledge_history (view current), and title and body do not change: replace it instead. A rejected result writes nothing and says what to do in fix. Every change keeps an immutable before/after snapshot. Sensitive values are masked and counted; read the record with work_get_knowledge_history. Non-tracked projects are skipped quietly.",
+      "Update or archive explicitly recorded Knowledge for a tracked project; projectRoot is required so the policy gate runs first. Set status to archived to hide an item from active searches, or active to restore it (an item that an active Knowledge already supersedes is not restored: the result is outcome rejected, reason superseded_by_active, with successorId). Set appliesTo to change the paths it covers (the result then carries appliesToBreadth; warnings are work_record_knowledge's), or confirm: true after checking that it still holds (clears possiblyStale and needsReview until files change again). On Knowledge a person confirmed, archive or confirm takes review { seen, reason }, seen from work_get_knowledge_history (view current), and title and body do not change: replace it instead. A rejected result writes nothing and says what to do in fix. Every change keeps an immutable before/after snapshot. Sensitive values are masked and counted; read the record with work_get_knowledge_history (view current). Non-tracked projects are skipped quietly.",
     inputShape: updateKnowledgeInputSchemaBase.shape,
     schema: updateKnowledgeInputSchema,
     validationNotes: ["At least one mutable Knowledge field besides knowledgeId and projectRoot must be supplied."],
@@ -1775,7 +1801,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge update payload.",
     run: (input) => store.updateKnowledge(input),
     receipt: (result, _input, around) =>
-      toKnowledgeUpdateReceipt(result as ReturnType<WorkIntelligenceStore["updateKnowledge"]>, around),
+      toKnowledgeUpdateReceipt(result as ReturnType<AgentStore["updateKnowledge"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_history", {
@@ -1792,32 +1818,32 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_knowledge_page_update", {
     title: "Request a Knowledge page update",
     description:
-      `Mark a tracked project's standing Knowledge page as needing an update, creating it if needed. Default pages are ${QUOTED_TEXT.defaultPages[language]()}; a custom page needs a new slug plus title and question. Returns invalid_page for an unknown slug without a title and question. Then get its context and save it. ` +
+      `Mark a tracked project's standing Knowledge page as needing an update, creating it if needed. Default pages are ${QUOTED_TEXT.defaultPages[language]()}; a custom page needs a new slug plus title and question. Returns invalid_page for an unknown slug without a title and question. Each call adds one request, so do not repeat it for the same need. Then get its context and save it. ` +
       implementationDetail,
     inputShape: requestKnowledgePageUpdateInputSchema.shape,
     schema: requestKnowledgePageUpdateInputSchema,
-    annotations: ADDITIVE_IDEMPOTENT,
+    annotations: ADDITIVE,
     invalidMessage: "Invalid knowledge page request.",
     run: (input) => store.requestKnowledgePageUpdate(input),
     receipt: (result, _input, around) =>
-      toKnowledgePageRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestKnowledgePageUpdate"]>, around),
+      toKnowledgePageRequestReceipt(result as ReturnType<AgentStore["requestKnowledgePageUpdate"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_page_context", {
     title: "Get Knowledge page context",
     description:
-      "To answer one topic, pass query (up to 200 characters) and/or headings (up to 12, from relevant.knowledgePages or a previous otherSections): the response is a focused read with only the matching sections in full (heading, content, sourceSessionIds) and page slug, title, version, status, newSessionCount, updatedAt and needsReview flags, plus otherSections (heading and chars of the rest, in page order; needsReview: true on one whose sources need a check) and no Sessions or reviewSections (sessionsOmitted: true). match is \"none\" when nothing matched; choose a heading from otherSections and call again. A focused read also returns reviewToken, which keeps the page's coverage, for a section update. To maintain a written page with section updates, pass reviewOnly: true (not with query or headings: that is rejected as invalid input): review is \"sections\", \"new_sessions\", \"none\" (nothing to review; the response stays small), \"full_rewrite\" (empty or requested page) or \"use_full_read\" (more than half the sections or over 4,000 characters of them need review, or the answer would not be smaller): for these two the response is the plain read without reviewOnly (mode, page, Sessions, reviewToken, same budgets) with reviewOnly and review added, so do not read again; sections holds only the sections whose cited sources changed or to which a new Session maps (each new Session maps to at most its 3 strongest sections: it continues or relates to a cited Session, or changed a file one did; a link or file shared by more than 3 sections does not count), each in full with reasons (source reason codes, new_session_linked, new_session_shared_files), changedSources, newSessionIds and lateSessionIds; otherSections and size (sectionCount, maxSections, contentChars, maxContentChars) give the layout and room left; sessions previews the Sessions behind them, each once with reasons; unmappedSessions lists new and late Sessions that map to no section (id, title, completedAt); checkedThroughCandidate is the newest new Session accounted for, every earlier one included, for work_mark_knowledge_page_checked once they are handled; a partial completeness means read again after that. Its reviewToken keeps the page's coverage. Every read of a page near its limits (11 sections or 7,200 characters) adds size and splitSuggestion (near: sections and/or content; headings: the largest sections; splitWith); nothing is added below them. Remove what no longer answers the page question first; only then offer the user a custom page for those headings. sessionsSeenIn: the first page read's reviewToken; the new Sessions it showed return as previewSeen stubs. Read the whole page, without query, headings and reviewOnly, only to rewrite it. Without them, return one Knowledge page (question, current sections and their sources) plus the Sessions to write it from within a 12,000-character Session budget. Each Session is a preview: id, title, completedAt and the first two workSummary outcomes, decisions and nextSteps, each at most 100 characters (shortened text ends with …, and truncated: true marks a shortened Session); omittedSessionFields names what is left out, which work_get_session with view handoff returns. mode 'full' (an empty page or an explicit update request) gives up to 60 newest non-voided Sessions (in-progress ones excluded) for a complete rewrite; mode 'review' (a written page) gives only Sessions finished after the page's coverage (reasons ['new'], oldest first), late Sessions that reached this machine after the page's last review although they completed before its coverage point (reasons ['late'], listed first, the new ones only once every late one fits, completedAt unchanged; also ones a cited source's later files or links made relevant) and cited sources that changed since it was saved (reasons ['source_changed']); a Session that is both is listed once, among the new ones, with both reasons. Pass the returned reviewToken unchanged to work_save_knowledge_page. The page can include needsReview and reviewSections with affected headings, cited Session ids/titles, and reason codes (source_updated_after_save, source_voided_after_save, source_restored_after_save, source_missing, or source_state_unknown). A restored Session still needs review; saving a new page version clears the warning only after the page has been rechecked. notListed counts the Sessions a read left out: waiting, changedSources and unreadHistory did not fit (completeness is partial; its notes say how to read on), older ones a rewrite does not show, confirmedUnrelated and partialEvidence; readFrom says where the first read started. While a page has never been written and notListed.unreadHistory is present, call again with cursor: that read's reviewToken (also completeness.nextCursor) for the next older Sessions, after any that finished or changed since the first read, in the same form; unreadHistory is then how many are still left, and the page is saved with the last reviewToken. invalid_cursor (reason) reads nothing. Read-only. A missed lookup returns not_found with reasonCode (page_id_as_slug, slug_looks_like_id, slug_near_match, page_not_requested, or page_unknown), the project's existingSlugs (at most 20), and suggestedSlug when the value is a page id or within two edits of a slug; retry with that slug, and request a new page only for page_not_requested or when the user asks for one. The whole answer has no upper bound; a focused read (query or headings) is smaller.",
+      "To answer one topic, pass query (up to 200 characters) and/or headings (up to 12, from relevant.knowledgePages or a previous otherSections): the response is a focused read with only the matching sections in full (heading, content, sourceSessionIds) and page slug, title, version, status, newSessionCount, updatedAt and needsReview flags, plus otherSections (heading and chars of the rest, in page order; needsReview: true on one whose sources need a check) and no Sessions or reviewSections (sessionsOmitted: true). match is \"none\" when nothing matched; choose a heading from otherSections and call again. A focused read also returns reviewToken, which keeps the page's coverage, for a section update. To maintain a written page with section updates, pass reviewOnly: true (not with query or headings: that is rejected as invalid input): review is \"sections\", \"new_sessions\", \"none\" (nothing to review; the response stays small), \"full_rewrite\" (empty or requested page) or \"use_full_read\" (more than half the sections or over 4,000 characters of them need review, or the answer would not be smaller): for these two the response is the plain read without reviewOnly (mode, page, Sessions, reviewToken, same budgets) with reviewOnly and review added, so do not read again; sections holds only the sections whose cited sources changed or to which a new Session maps (each new Session maps to at most its 3 strongest sections: it continues or relates to a cited Session, or changed a file one did; a link or file shared by more than 3 sections does not count), each in full with reasons (source reason codes, new_session_linked, new_session_shared_files), changedSources, newSessionIds and lateSessionIds; otherSections and size (sectionCount, maxSections, contentChars, maxContentChars) give the layout and room left; sessions previews the Sessions behind them, each once with its reasons (none: it is new); unmappedSessions lists new and late Sessions that map to no section; checkedThroughCandidate is the newest new Session accounted for, every earlier one included, for work_mark_knowledge_page_checked once they are handled; a partial completeness means read again after that. Its reviewToken keeps the page's coverage. Every read of a page near its limits (11 sections or 7,200 characters) adds size and splitSuggestion (near: sections and/or content; headings: the largest sections; splitWith); nothing is added below them. Remove what no longer answers the page question first; only then offer the user a custom page for those headings. sessionsSeenIn: the first page read's reviewToken; the new Sessions it showed return as previewSeen stubs. Read the whole page, without query, headings and reviewOnly, only to rewrite it. Without them, return one Knowledge page (question, current sections and their sources) plus the Sessions to write it from within a 12,000-character Session budget. Each Session is a preview: id, title, completedAt and the first two workSummary outcomes, decisions and nextSteps, each at most 100 characters (shortened text ends with …, and truncated: true marks a shortened Session); omittedSessionFields names what is left out, which work_get_session with view handoff returns. mode 'full' (an empty page or an explicit update request) gives up to 60 newest non-voided Sessions (in-progress ones excluded) for a complete rewrite; mode 'review' (a written page) gives only Sessions finished after the page's coverage (no reasons, oldest first), late Sessions that reached this machine after the page's last review although they completed before its coverage point (reasons ['late'], listed first, the new ones only once every late one fits, completedAt unchanged; also ones a cited source's later files or links made relevant) and cited sources that changed since it was saved (reasons ['source_changed']); a Session that is both is listed once, among the new ones, with both reasons. Pass the returned reviewToken unchanged to work_save_knowledge_page. page.updateRequests are the update requests waiting for an answer (id, requestedAt; the 10 oldest; updateRequestsWaiting counts all): a full save or work_mark_knowledge_page_checked with this reviewToken answers exactly these, and one made after this read keeps waiting. A focused read, or a reviewOnly one that returns sections, answers none. The page can include needsReview and reviewSections with affected headings, cited Session ids/titles, and reason codes (source_updated_after_save, source_voided_after_save, source_restored_after_save, source_missing, or source_state_unknown). A restored Session still needs review; saving a new page version clears the warning only after the page has been rechecked. notListed counts the Sessions a read left out: waiting, changedSources and unreadHistory did not fit (completeness is partial; its notes say how to read on), older ones a rewrite does not show, confirmedUnrelated and partialEvidence; readFrom says where the first read started. While a page has never been written and notListed.unreadHistory is present, call again with cursor: that read's reviewToken (also completeness.nextCursor) for the next older Sessions, after any that finished or changed since the first read, in the same form; unreadHistory is then how many are still left, and the page is saved with the last reviewToken. invalid_cursor (reason) reads nothing. Read-only. A missed lookup returns not_found with reasonCode (page_id_as_slug, slug_looks_like_id, slug_near_match, page_not_requested, or page_unknown), the project's existingSlugs (at most 20), and suggestedSlug when the value is a page id or within two edits of a slug; retry with that slug, and request a new page only for page_not_requested or when the user asks for one. The whole answer has no upper bound; a focused read (query or headings) is smaller.",
     inputShape: knowledgePageContextQuerySchemaBase.shape,
     schema: knowledgePageContextQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid knowledge page context query.",
-    run: (input) => store.getKnowledgePageContext(input),
+    run: (input) => agentPageContext(store.getKnowledgePageContext(input)),
   });
 
   registerStoreTool("work_save_knowledge_page", {
     title: "Save a Knowledge page",
     description:
-      "Save a new version of a Knowledge page; earlier versions are kept for the Web UI history. Pass reviewToken from the work_get_knowledge_page_context read the page was written from: the save returns version_conflict (nothing written) when the page was saved since that read, with no new token: redo only your edits with upsertSections from a read of the changed headings as `headings`; a whole-page save needs a read of the whole page again (changed: positions in the lists you sent whose section changed since; changedElsewhere: how many others did, absent when unknown); and Sessions that read did not show (left out for room, or finished after it) stay new: the review position stops before the first one it did not show, so a partial full read can show some again. A token that is not from a read of this page as it is returns invalid_review_token. Without reviewToken the save is unchecked (warning missing_review_token). Written sections count the cited Sessions the read showed as checked as of the read, not the save: a source changed during or after the read still flags the section; a save without reviewToken checks nothing new. Returns invalid_sources when a cited Session is missing, voided, or from another project: sources maps a section's position in the request to positions in its sourceSessionIds, all from 0. Sensitive values are masked and counted. idempotencyKey retries return the saved version; the same key with different content returns idempotency_conflict and writes nothing. To change a few sections, pass upsertSections and/or removeHeadings instead of sections (see the contract); the update returns no reviewToken (next): read the page again before another write or mark, or send every section of one change in one upsertSections call with checkedThroughSessionId. A section citing more than 20 sourceSessionIds keeps the newest 20 (warning sources_dropped; droppedSources, in the form of sources). Other warnings: coverage_not_advanced (new Sessions still wait), progress_stale and returned_not_listed (saved, but the review position stayed: read again), unread_history (how many older Sessions were not read: unreadHistory). " +
+      "Save a new version of a Knowledge page; earlier versions are kept for the Web UI history. Pass reviewToken from the work_get_knowledge_page_context read the page was written from: the save returns version_conflict (nothing written) when the page was saved since that read, with no new token: redo only your edits with upsertSections from a read of the changed headings as `headings`; a whole-page save needs a read of the whole page again (changed: positions in the lists you sent whose section changed since; changedElsewhere: how many others did, absent when unknown); and Sessions that read did not show (left out for room, or finished after it) stay new: the review position stops before the first one it did not show, so a partial full read can show some again. A token that is not from a read of this page as it is returns invalid_review_token. A full save answers the update requests that read showed; page.updateRequestsWaiting counts those still waiting: read again. Without reviewToken the save is unchecked and answers no request (warning missing_review_token). Written sections count the cited Sessions the read showed as checked as of the read, not the save: a source changed during or after the read still flags the section; a save without reviewToken checks nothing new. Returns invalid_sources when a cited Session is missing, voided, or from another project: sources maps a section's position in the request to positions in its sourceSessionIds, all from 0. Sensitive values are masked and counted. idempotencyKey retries return the saved version; the same key with different content returns idempotency_conflict and writes nothing. To change a few sections, pass upsertSections and/or removeHeadings instead of sections (see the contract); the update returns no reviewToken (next): read the page again before another write or mark, or send every section of one change in one upsertSections call with checkedThroughSessionId. A section citing more than 20 sourceSessionIds keeps the newest 20 (warning sources_dropped; droppedSources, in the form of sources). Other warnings: coverage_not_advanced (new Sessions still wait), progress_stale and returned_not_listed (saved, but the review position stayed: read again), unread_history (how many older Sessions were not read: unreadHistory). " +
       knowledgePageContract(language),
     inputShape: saveKnowledgePageInputSchemaBase.shape,
     schema: saveKnowledgePageInputSchema,
@@ -1830,19 +1856,19 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid knowledge page payload.",
     run: (input) => store.saveKnowledgePage(input),
     receipt: (result, input, around) =>
-      toKnowledgePageSaveReceipt(input, result as ReturnType<WorkIntelligenceStore["saveKnowledgePage"]>, around),
+      toKnowledgePageSaveReceipt(input, result as ReturnType<AgentStore["saveKnowledgePage"]>, around),
   });
 
   registerStoreTool("work_mark_knowledge_page_checked", {
     title: "Mark a Knowledge page checked",
-    description: `Record that the Agent assessed Sessions through throughSessionId and found no page rewrite necessary. Needs the reviewToken of the read that returned that Session; throughSessionId is no later than its last new Session, and the cursor only moves forward. Omit throughSessionId when only late Sessions were reviewed; listed ones stop being new. After any save, your own section update included, read again. A warning (progress_stale, returned_not_listed) means nothing moved because the page, its progress or its sources changed since the read: read again, as for invalid_review_token. invalid_cursor codes: not_a_finished_session, past_read, before_position (omit throughSessionId). This does not create a page version, change page content, clear an explicit update request, or clear needsReview (to clear a source check, read that section with headings, then save it). The page's ${QUOTED_TEXT.newDataLabel[language]()} count then includes only Sessions after both its saved-through time and this review cursor.`,
+    description: `Record that the Agent assessed Sessions through throughSessionId and found no page rewrite necessary; it also answers the update requests that read showed (page.updateRequests), and no others. Needs the reviewToken of the read that returned that Session; throughSessionId is no later than its last new Session, and the cursor only moves forward. Omit throughSessionId when only late Sessions were reviewed; listed ones stop being new. After any save, your own section update included, read again. A warning (progress_stale, returned_not_listed) means nothing moved because the page, its progress or its sources changed since the read: read again, as for invalid_review_token. invalid_cursor codes: not_a_finished_session, past_read, before_position (omit throughSessionId). This does not create a page version, change page content, or clear needsReview (to clear a source check, read that section with headings, then save it). The page's ${QUOTED_TEXT.newDataLabel[language]()} count then includes only Sessions after both its saved-through time and this review cursor.`,
     inputShape: markKnowledgePageCheckedInputSchemaBase.shape,
     schema: markKnowledgePageCheckedInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid Knowledge page review cursor.",
     run: (input) => store.markKnowledgePageChecked(input),
     receipt: (result, _input, around) =>
-      toKnowledgePageCheckedReceipt(result as ReturnType<WorkIntelligenceStore["markKnowledgePageChecked"]>, around),
+      toKnowledgePageCheckedReceipt(result as ReturnType<AgentStore["markKnowledgePageChecked"]>, around),
   });
 
   registerStoreTool("work_get_graph", {
@@ -1853,7 +1879,7 @@ export function createWorkIntelligenceMcpServer(
     schema: graphQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph query.",
-    run: (input): AgentGraph => agentGraph(store.getGraph(input)),
+    run: (input): AgentGraph => agentGraph(store.getGraph(input), store.sessionSources()),
   });
 
   registerStoreTool("work_get_graph_path", {
@@ -1864,7 +1890,7 @@ export function createWorkIntelligenceMcpServer(
     schema: graphPathQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph path query.",
-    run: (input): AgentGraphPath => agentGraphPath(store.getGraphPath(input)),
+    run: (input): AgentGraphPath => agentGraphPath(store.getGraphPath(input), store.sessionSources()),
   });
 
   registerStoreTool("work_get_report", {
@@ -1882,8 +1908,9 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       // Text an Agent reads stays in one language, whatever the screen shows.
       const language = "zh-TW";
+      const sources = store.sessionSources();
       if (input.view === "full") {
-        return toFullReport(store.getReport({ ...input, includeAllEvidence: true, language }));
+        return toFullReport(store.getReport({ ...input, language }), sources);
       }
       const result = store.getReportSources({
         ...input,
@@ -1891,11 +1918,11 @@ export function createWorkIntelligenceMcpServer(
         limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
         budget: {
           capacity: input.maxCharacters,
-          frame: (frame) => agentReportFrameLength(frame, input.maxCharacters),
+          frame: (frame) => agentReportFrameLength(frame, input.maxCharacters, sources),
           weigh: agentSourceWeight,
         },
       });
-      return result.outcome === "report_sources" ? toAgentReport(result, input.maxCharacters) : result;
+      return result.outcome === "report_sources" ? toAgentReport(result, input.maxCharacters, sources) : result;
     },
   });
 
@@ -1971,16 +1998,17 @@ export function createWorkIntelligenceMcpServer(
     run: (input, caller) => {
       // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
       const server = caller.serverStatus;
+      const sources = store.sessionSources();
       const context = store.getReportSynthesisContext({
         ...input,
         limit: input.limit ?? REPORT_SOURCES_PAGE_LIMIT,
         budget: {
           capacity: input.maxCharacters,
-          frame: (frame) => agentContextFrameLength(frame, input.maxCharacters, { server }),
+          frame: (frame) => agentContextFrameLength(frame, input.maxCharacters, sources, { server }),
           weigh: agentSourceWeight,
         },
       });
-      return toAgentReportContext(context, input.maxCharacters, { server });
+      return toAgentReportContext(context, input.maxCharacters, sources, { server });
     },
   });
 
@@ -1998,7 +2026,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid report summary payload.",
     run: (input) => store.saveReportSummary(input),
     receipt: (result, _input, around) =>
-      toReportSaveReceipt(result as ReturnType<WorkIntelligenceStore["saveReportSummary"]>, around),
+      toReportSaveReceipt(result as ReturnType<AgentStore["saveReportSummary"]>, around),
   });
 
   registerStoreTool("work_retry_report_synthesis", {
@@ -2013,7 +2041,7 @@ export function createWorkIntelligenceMcpServer(
     run: (input) =>
       store.retryReportSynthesisRequest(input.requestId, input.timeZone ? { timeZone: input.timeZone } : {}),
     receipt: (result, _input, around) =>
-      toReportRetryReceipt(result as ReturnType<WorkIntelligenceStore["retryReportSynthesisRequest"]>, around),
+      toReportRetryReceipt(result as ReturnType<AgentStore["retryReportSynthesisRequest"]>, around),
   });
 
   registerStoreTool("work_cancel_report_synthesis", {
@@ -2027,7 +2055,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid report synthesis cancellation payload.",
     run: (input) => store.cancelReportSynthesisRequest(input.requestId),
     receipt: (result, _input, around) =>
-      toReportCancelReceipt(result as ReturnType<WorkIntelligenceStore["cancelReportSynthesisRequest"]>, around),
+      toReportCancelReceipt(result as ReturnType<AgentStore["cancelReportSynthesisRequest"]>, around),
   });
 
   registerStoreTool("work_preview_metadata_backfill", {
@@ -2050,7 +2078,7 @@ export function createWorkIntelligenceMcpServer(
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillPreview),
             }),
           ),
-        row: (item: MetadataBackfillItem) => item,
+        row: backfillRow,
         form: BACKFILL_ROW,
       });
       const result = store.previewMetadataBackfillByCursor({
@@ -2074,7 +2102,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid metadata backfill request payload.",
     run: (input) => store.requestMetadataBackfill(input),
     receipt: (result, _input, around) =>
-      toBackfillRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestMetadataBackfill"]>, around),
+      toBackfillRequestReceipt(result as ReturnType<AgentStore["requestMetadataBackfill"]>, around),
   });
 
   registerStoreTool("work_list_metadata_backfill_requests", {
@@ -2125,10 +2153,10 @@ export function createWorkIntelligenceMcpServer(
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
             }),
           ) + addedLength({ server }),
-        row: (item: MetadataBackfillItem) => item,
+        row: backfillRow,
         form: BACKFILL_ROW,
       });
-      const result = store.getMetadataBackfillContext({
+      const result = store.getMetadataBackfillContextForAgent({
         ...input,
         limit: input.limit ?? BACKFILL_CONTEXT_PAGE_LIMIT,
         budget,
@@ -2164,7 +2192,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeMetadataBackfill(input),
     run: (input, _context, observed) => store.applyMetadataBackfill(input, observed),
     receipt: (result, input, around) =>
-      toBackfillApplyReceipt(input, result as ReturnType<WorkIntelligenceStore["applyMetadataBackfill"]>, around),
+      toBackfillApplyReceipt(input, result as ReturnType<AgentStore["applyMetadataBackfill"]>, around),
   });
 
   registerStoreTool("work_cancel_metadata_backfill", {
@@ -2178,7 +2206,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid metadata backfill cancellation payload.",
     run: (input) => store.cancelMetadataBackfillRequest(input.requestId),
     receipt: (result, _input, around) =>
-      toBackfillCancelReceipt(result as ReturnType<WorkIntelligenceStore["cancelMetadataBackfillRequest"]>, around),
+      toBackfillCancelReceipt(result as ReturnType<AgentStore["cancelMetadataBackfillRequest"]>, around),
   });
 
   registerStoreTool("work_preview_handoff_import", {
@@ -2203,7 +2231,7 @@ export function createWorkIntelligenceMcpServer(
     observe: (input) => store.observeHandoffImport(input),
     run: (input, _context, observed) => store.importHandoffs(input, observed),
     receipt: (result, _input, around) =>
-      toHandoffImportReceipt(result as ReturnType<WorkIntelligenceStore["importHandoffs"]>, around),
+      toHandoffImportReceipt(result as ReturnType<AgentStore["importHandoffs"]>, around),
   });
 
   registerToolDispatchers(server, registeredStoreTools);

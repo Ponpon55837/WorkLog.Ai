@@ -24,7 +24,6 @@ const props = defineProps<{
   position: { index: number; total: number };
   /** Where this record stands in the list it was opened from, in words. */
   place: string;
-  placeNote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -63,7 +62,7 @@ const moreItems = computed(() => [
       :label="t('session.backToList')"
       @click="emit('close')"
     />
-    <span v-if="place && wide" class="session-toolbar__place" :title="placeNote">{{ place }}</span>
+    <span v-if="place && wide" class="session-toolbar__place">{{ place }}</span>
     <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
     <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
     <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />

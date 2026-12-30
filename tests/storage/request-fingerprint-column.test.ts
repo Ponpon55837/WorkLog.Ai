@@ -28,6 +28,7 @@ describe("the request fingerprint column", () => {
     const f = fixture();
     const { id } = recorded(f, "a");
     undoSchemaMigration(f.db, 96);
+    undoSchemaMigration(f.db, 94);
     undoSchemaMigration(f.db, 91);
     undoSchemaMigration(f.db, 85);
     undoSchemaMigration(f.db, 76);

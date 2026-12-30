@@ -6,6 +6,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import { recordedVerification } from "./session-verification.js";
 import { staleFlags } from "./stale-flags.js";
 
 export const DIGEST_SUMMARY_LENGTH = 400;
@@ -25,10 +26,18 @@ export function toSessionDigest(session: WorkSessionRecord, openItems: readonly 
     updatedAt: session.updatedAt,
     ...(session.gitBranch ? { gitBranch: session.gitBranch } : {}),
     ...(session.checkout ? { checkout: session.checkout } : {}),
-    verificationStatus: session.verification?.status ?? "not_supplied",
+    ...recordedVerification(session.verification),
     changedFilesCount: session.changedFiles.length,
     openItems: openItems.slice(0, DIGEST_OPEN_ITEMS).map((item) => truncateText(item, DIGEST_ITEM_LENGTH)),
   };
+}
+
+/** A digest without the `updatedAt` that repeats its `completedAt`: a reader takes an absent one as `completedAt`. */
+export function withoutRepeatedUpdate<Digest extends { completedAt: string; updatedAt?: string }>(
+  digest: Digest,
+): Omit<Digest, "updatedAt"> & { updatedAt?: string } {
+  const { updatedAt, ...rest } = digest;
+  return updatedAt !== undefined && updatedAt !== digest.completedAt ? { ...rest, updatedAt } : rest;
 }
 
 export function toSessionDigests(

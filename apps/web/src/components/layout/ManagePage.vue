@@ -90,14 +90,14 @@ defineProps<{
 }
 
 /* The page is the frame: boxed groups drop their border and line up with the headings. */
-.manage-page :deep(.ui-box) {
+.manage-page :deep(.ui-box:not(.manage-box)) {
   border: 0;
   border-radius: 0;
 }
 
-.manage-page :deep(.ui-box__header),
-.manage-page :deep(.ui-box__body--padded),
-.manage-page :deep(.ui-box__footer) {
+.manage-page :deep(.ui-box:not(.manage-box) > .ui-box__header),
+.manage-page :deep(.ui-box:not(.manage-box) > .ui-box__body--padded),
+.manage-page :deep(.ui-box:not(.manage-box) > .ui-box__footer) {
   padding-inline: 0;
 }
 

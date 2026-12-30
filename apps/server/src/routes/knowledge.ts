@@ -1,4 +1,5 @@
 import {
+  answerKnowledgePageRequestsInputSchema,
   cancelKnowledgeCandidateRequestInputSchema,
   decideKnowledgeCandidateInputSchema,
   deleteKnowledgePageInputSchema,
@@ -18,6 +19,7 @@ import {
   setKnowledgeConventionInputSchema,
   updateKnowledgeInputSchema,
   updateKnowledgePageInputSchema,
+  waitingKnowledgeQuerySchema,
   flattenInputError,
 } from "@work-intelligence/schema";
 import { KnowledgePageDeletionError } from "@work-intelligence/storage";
@@ -211,6 +213,16 @@ export const knowledgeRoutes: Route[] = [
   },
   {
     method: "GET",
+    pattern: "/api/knowledge/waiting",
+    handler: validatedRoute(
+      waitingKnowledgeQuerySchema,
+      "Invalid waiting Knowledge query.",
+      ({ url }) => ({ projectId: textParam(url, "projectId") }),
+      ({ store }, data) => store.getWaitingKnowledge(data.projectId),
+    ),
+  },
+  {
+    method: "GET",
     pattern: "/api/knowledge/candidates",
     handler: validatedRoute(
       knowledgeCandidateListQuerySchema,
@@ -307,6 +319,16 @@ export const knowledgeRoutes: Route[] = [
       "Invalid knowledge page request.",
       ({ request }) => readJsonBody(request),
       ({ store }, data) => store.requestKnowledgePageUpdate(data),
+    ),
+  },
+  {
+    method: "POST",
+    pattern: "/api/knowledge-pages/:pageId/request-answers",
+    handler: validatedRoute(
+      answerKnowledgePageRequestsInputSchema,
+      "Invalid knowledge page request answer.",
+      async ({ request, params }) => ({ ...(await readJsonObject(request)), pageId: params.pageId }),
+      ({ store }, data) => store.answerKnowledgePageRequests(data),
     ),
   },
   {

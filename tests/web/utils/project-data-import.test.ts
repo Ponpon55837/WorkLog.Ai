@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectDataImportPreview } from "@work-intelligence/core";
 import {
-  deletedOnlyConflictCount,
   importBreakdown,
   needsFolder,
   recordedTotal,
   totalCount,
 } from "../../../apps/web/src/utils/project-data-import.js";
+import { t } from "../../../apps/web/src/i18n/index.js";
+import { leftOutText, tableCountsText } from "../../../apps/web/src/utils/labels.js";
 
 function preview(overrides: Partial<ProjectDataImportPreview>): ProjectDataImportPreview {
   return {
@@ -16,6 +17,7 @@ function preview(overrides: Partial<ProjectDataImportPreview>): ProjectDataImpor
     additions: {},
     skipped: {},
     conflicts: {},
+    deletedAlone: {},
     updates: {},
     keptLocal: {},
     renumbered: {},
@@ -68,26 +70,16 @@ describe("project data import summary", () => {
   });
 });
 
-describe("deleted-only import conflicts", () => {
-  const group = (category: "deleted" | "dependency" | "unique", count: number) => ({
-    category,
-    table: "sessions" as const,
-    reason: "r",
-    count,
-    sampleIds: [],
-  });
-
-  it("counts deleted rows when only deleted and dependency conflicts block the import", () => {
-    expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("deleted", 2), group("dependency", 5)] }))).toBe(
-      2,
+describe("records an import leaves out", () => {
+  it("are all counted, and named where a person knows the kind", () => {
+    const kinds = tableCountsText([
+      { table: "sessions", count: 2 },
+      { table: "knowledge_pages", count: 1 },
+    ]);
+    expect(leftOutText({ work_events: 6, knowledge_pages: 1, sessions: 2 })).toBe(
+      t("importPutBack.recordsOfKinds", { count: 9, kinds }),
     );
-  });
-
-  it("is zero with another conflict kind, with nothing deleted, or when the import writes data", () => {
-    expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("deleted", 2), group("unique", 1)] }))).toBe(0);
-    expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("dependency", 1)] }))).toBe(0);
-    expect(deletedOnlyConflictCount(preview({ writesData: true, conflictGroups: [group("deleted", 1)] }))).toBe(0);
-    expect(deletedOnlyConflictCount(preview({}))).toBe(0);
+    expect(leftOutText({ projects: 1 })).toBe(t("importPutBack.records", { count: 1 }));
   });
 });
 

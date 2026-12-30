@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { withProcessReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -93,6 +94,45 @@ describe("export of one project", () => {
         .filter(({ steps }) => steps.some((step) => /\bSCAN (?!json_each|SUBQUERY|CONSTANT)/.test(step)))
         .map(({ sql }) => sql);
       expect(walks).toEqual([]);
+    }
+  });
+});
+
+/** The query plan of every statement `run` prepares, taken while the export's list of Sessions is there. */
+function plansOf(run: () => void): Array<{ sql: string; steps: string[] }> {
+  const plans: Array<{ sql: string; steps: string[] }> = [];
+  const prepare = DatabaseSync.prototype.prepare;
+  const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql) {
+    const statement = prepare.call(this, sql);
+    if (sql.startsWith("SELECT")) {
+      const bound = Array.from(sql.matchAll(/\?/g), () => "[]");
+      const steps = prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`).all(...bound);
+      plans.push({ sql, steps: steps.map(({ detail }) => String(detail)) });
+    }
+    return statement;
+  });
+  try {
+    run();
+  } finally {
+    spy.mockRestore();
+  }
+  return plans;
+}
+
+describe("the Sessions of an export", () => {
+  it("are looked up by their project only where Sessions themselves are read", () => {
+    const store = new WorkIntelligenceStore(join(directories[0]!, "source.sqlite"));
+    try {
+      const plans = plansOf(() =>
+        store.writeProjectDataExport(everyProject(store), join(directories[0]!, "plans.json")),
+      );
+      const throughSessions = plans.filter(({ steps }) => steps.some((step) => /sessions .*\(project_id=/.test(step)));
+      expect(plans.length).toBeGreaterThan(100);
+      expect(throughSessions.length).toBeGreaterThan(0);
+      const read = throughSessions.map(({ sql }) => /^SELECT .*?\bFROM (?:\(SELECT \* FROM )?(\w+)/s.exec(sql)?.[1]);
+      expect(new Set(read)).toEqual(new Set(["sessions"]));
+    } finally {
+      store.close();
     }
   });
 });

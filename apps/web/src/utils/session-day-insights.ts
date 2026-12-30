@@ -32,7 +32,7 @@ export function sessionDayRange(completedAts: readonly string[]): SessionDayRang
  * are the browser's when both run on one computer.
  */
 export function buildSessionDayInsights(result: TimelineResult | undefined): SessionDayInsights | null {
-  if (!result || result.outcome !== "timeline" || !result.totals) return null;
+  if (!result || result.outcome !== "timeline") return null;
   const days = new Map<string, SessionDaySummary>(
     result.totals.days.map((day) => [
       day.date,

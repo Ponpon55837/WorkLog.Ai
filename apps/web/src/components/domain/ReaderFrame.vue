@@ -4,6 +4,7 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import ReaderTools from "./ReaderTools.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
+import { listPosition } from "../../utils/list-position";
 import { t } from "../../i18n";
 
 /** The reading column of one record: what can be done to it above, the record below. */
@@ -11,7 +12,8 @@ defineProps<{
   toolbarLabel: string;
   /** Where the record stands in the list, from 1; 0 when the list does not hold it. */
   position: number;
-  total: number;
+  /** Every record of the list; undefined while it is not known. */
+  total: number | undefined;
   hasPrevious: boolean;
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
@@ -36,7 +38,7 @@ defineExpose({ focusPrimary });
       <slot name="actions" />
       <ReaderTools>
         <span class="reader-position">
-          <template v-if="position > 0">{{ t("attention.position", { index: position, total }) }}</template>
+          {{ listPosition(position, total) }}
         </span>
         <slot name="tools" />
         <UiStepButtons

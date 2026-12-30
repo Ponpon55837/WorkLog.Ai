@@ -5,7 +5,6 @@ import {
   DISPLAY_LANGUAGE_HEADER,
   EVENT_STREAM_RETRY_SECONDS,
   type ApiErrorCode,
-  type FolderPickResult,
   type SystemAgentConnections,
   type UserServiceStatus,
 } from "@work-intelligence/core";
@@ -52,6 +51,7 @@ import { mcpLeaseDiagnosis, withHostObservations } from "./agent-observations.js
 import { createDesktopRouteServices, type DesktopHandlerOptions } from "./desktop-services.js";
 import { Router, apiRoutes, type BackgroundStoreOperations, type RouteServices } from "./routes/index.js";
 import { resolveWebDirectory } from "./web-directory.js";
+import type { TextTable } from "./text-table.js";
 import { applyProductionSecurityHeaders, createStaticFilesHandler } from "./static-files.js";
 
 const DATABASE_UNAVAILABLE_RESPONSES: Record<DatabaseUnavailableReason, { status: number; code: ApiErrorCode }> = {
@@ -59,9 +59,22 @@ const DATABASE_UNAVAILABLE_RESPONSES: Record<DatabaseUnavailableReason, { status
   read_only: { status: 503, code: "database_read_only" },
   disk_full: { status: 507, code: "database_disk_full" },
 };
-const SERVER_RESTART_REQUIRED_MESSAGE = "資料庫 schema 已更新，請重新啟動 Work Intelligence server。";
-const BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE = "匯入檔太大，背景處理記憶體不足；後端仍正常運作。";
-const BACKUP_WORKER_TIMEOUT_MESSAGE = "背景處理逾時而被停止；後端仍正常運作，請稍後再試。";
+const FAILURE_TEXT = {
+  serverRestartRequired: {
+    "zh-TW": () => "資料庫 schema 已更新，請重新啟動 Work Intelligence server。",
+    "en-US": () => "The database schema was updated. Restart the Work Intelligence server.",
+  },
+  workerOutOfMemory: {
+    "zh-TW": () => "匯入檔太大，背景處理記憶體不足；後端仍正常運作。",
+    "en-US": () =>
+      "The import file is too large: the background process ran out of memory. The backend is still running.",
+  },
+  workerTimeout: {
+    "zh-TW": () => "背景處理逾時而被停止；後端仍正常運作，請稍後再試。",
+    "en-US": () =>
+      "The background process took too long and was stopped. The backend is still running; try again later.",
+  },
+} satisfies TextTable;
 const DEFAULT_MAX_EVENT_CLIENTS = 32;
 const EVENT_HEARTBEAT_INTERVAL_MS = 15_000;
 const DEFAULT_REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -163,7 +176,7 @@ type AnswerCounts = Map<ProjectionDefinition, number>;
 
 /** @internal test-only */
 export interface ApiHandlerOptions {
-  pickFolder?: () => Promise<FolderPickResult>;
+  pickFolder?: RouteServices["pickFolder"];
   eventPollIntervalMs?: number;
   maxEventClients?: number;
   webDirectory?: string;
@@ -204,13 +217,13 @@ function sendFailure(
   response: ServerResponse,
   error: unknown,
 ): void {
+  const language = requestLanguage(request, parseRequestTarget(request.url || "/") ?? new URL(REQUEST_ORIGIN));
   if (error instanceof RequestBodyError) {
-    sendError(response, error.statusCode, error.message);
+    sendError(response, error.statusCode, error.describe(language));
     return;
   }
 
   if (error instanceof StoredValueTooLargeError && !response.headersSent) {
-    const language = requestLanguage(request, parseRequestTarget(request.url || "/")!);
     sendError(response, 413, error.describe(language), undefined, error.code);
     return;
   }
@@ -223,7 +236,7 @@ function sendFailure(
     return;
   }
 
-  const known = knownFailure(store.explainFailure(error));
+  const known = knownFailure(store.explainFailure(error), language);
   if (known) {
     sendError(response, known.status, known.message, undefined, known.code);
     return;
@@ -270,23 +283,26 @@ function createInlineBackgroundStore(store: WorkIntelligenceStore): BackgroundSt
 }
 
 /** The answer to a failure that has a status and a code of its own; any other is a 500. */
-function knownFailure(error: unknown): { status: number; message: string; code: ApiErrorCode } | undefined {
+function knownFailure(
+  error: unknown,
+  language: DisplayLanguage,
+): { status: number; message: string; code: ApiErrorCode } | undefined {
   if (isDatabaseSchemaChangedError(error)) {
-    return { status: 503, message: SERVER_RESTART_REQUIRED_MESSAGE, code: "server_restart_required" };
+    return { status: 503, message: FAILURE_TEXT.serverRestartRequired[language](), code: "server_restart_required" };
   }
   if (error instanceof SessionContentTimeError) return { status: 409, message: error.message, code: error.code };
   // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
   if (error instanceof BackupWorkerOutOfMemoryError) {
-    return { status: 413, message: BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, code: error.code };
+    return { status: 413, message: FAILURE_TEXT.workerOutOfMemory[language](), code: error.code };
   }
   if (error instanceof BackupWorkerTimeoutError) {
-    return { status: 503, message: BACKUP_WORKER_TIMEOUT_MESSAGE, code: "service_unavailable" };
+    return { status: 503, message: FAILURE_TEXT.workerTimeout[language](), code: "service_unavailable" };
   }
   const unavailable = databaseUnavailableReason(error);
   return (
     unavailable && {
       ...DATABASE_UNAVAILABLE_RESPONSES[unavailable],
-      message: databaseUnavailableMessage(unavailable, error),
+      message: databaseUnavailableMessage(unavailable, error, language),
     }
   );
 }

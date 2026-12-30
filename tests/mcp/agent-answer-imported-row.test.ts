@@ -439,8 +439,7 @@ describe("an imported text wider than an answer in the frame", () => {
       "work_write_idempotent",
     );
     expect(rows).toHaveLength(1);
-    expect(pages[0]).toMatchObject({ truncated: true, textTruncated: true });
-    expect((pages[0]!.request as Json).id).toBe(requestId);
+    expect(pages[0]).toMatchObject({ truncated: true, request: { id: requestId, projectNameTruncated: true } });
     const titles = JSON.stringify(pages[0]!.existingKnowledge).length;
     expect(titles).toBeGreaterThan(8_000);
     expect(titles).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS / 2);

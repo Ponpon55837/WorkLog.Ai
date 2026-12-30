@@ -42,7 +42,7 @@ Verdicts apply directly. The user can overturn them in Web, but do not rely on t
 - `applied`: the verdict took effect (`knowledgeIds`: created Knowledge by position). `warnings.convention_withdrawn`: that verdict withdrew a user-confirmed convention: tell the user, who can restore it in Web.
 - `skipped_stale`, `skipped_reviewed`: the item, or the later work a Knowledge was in doubt for, was changed after the snapshot, or someone else reviewed it. It is never overwritten; do not resubmit it.
 - `knowledge_rejected`: the Knowledge write was refused (`knowledgeOutcome`, sometimes `knowledgeReason`). Nothing was applied and the item stays open. Report the refusal and its reason to the user, then fix the draft or leave it pending; resubmit under a new `idempotencyKey`.
-- `not_read`: `seen` is not the item's current one. Nothing was applied: read it again and submit the new one under a new `idempotencyKey`.
+- `not_read`: `seen` is not the item's current one. Nothing was applied: read it again and submit that one under a new `idempotencyKey`.
 - `not_in_request`: the item is not in this request's snapshot.
 
 The request completes when every item is resolved, or when the last submission sets `complete: true`. Use `complete: true` after you have read the whole snapshot and decided everything you can support; items without a verdict then stay pending for the user. A submission with only `complete: true` and no verdicts closes the request.

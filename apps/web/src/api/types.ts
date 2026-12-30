@@ -101,8 +101,6 @@ export type ReportRequest = {
   from?: string;
   to?: string;
   projectId?: string;
-  evidencePage?: number;
-  evidencePageSize?: number | "all";
   evidenceKind?: string;
   evidenceQuery?: string;
   /** Also count what the period did to Knowledge; asked only by the read that shows it. */

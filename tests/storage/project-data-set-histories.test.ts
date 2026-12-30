@@ -9,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countByTime } from "../helpers/row-versions.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 // Every Session of a world is one history of its own: an import plans each Session's lists apart, so one file carries
 // the next step of all of them. Fictional data only; the string a masking rule hides is put together at run time.
@@ -126,7 +127,7 @@ function world(seed: number) {
 function importInto(into: Machine, bundle: ProjectDataExport, strategy: ProjectDataImportStrategy, from: Machine) {
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(into.root) }];
   const preview = into.store.previewProjectDataImport({ bundle: structuredClone(bundle), strategy, remap });
-  const result = into.store.importProjectData({ bundle: structuredClone(bundle), strategy, remap });
+  const result = importChoosing(into.store, { bundle: structuredClone(bundle), strategy, remap });
   return { preview, result };
 }
 
@@ -289,9 +290,10 @@ describe("the lists of two computers over random histories", () => {
       const raw = new Set(ids.filter((id) => (here.get(id)!.json + there.get(id)!.json).includes(TOKEN)));
       const settled = ids.filter((id) => words(here.get(id)!.json) === words(there.get(id)!.json));
       // Every Session that is not one list on both computers is told of on both.
-      for (const { conflictGroups } of last) {
-        const told = conflictGroups!.filter(({ table, category }) => table === "sessions" && category !== "content");
-        expect(told.reduce((sum, { count }) => sum + count, 0)).toBeGreaterThanOrEqual(ids.length - settled.length);
+      for (const { conflictGroups, asked } of last) {
+        const kept = conflictGroups!.filter(({ table, category }) => table === "sessions" && category !== "content");
+        const told = asked.filter(({ table }) => table === "sessions").length;
+        expect(kept.reduce((sum, { count }) => sum + count, told)).toBeGreaterThanOrEqual(ids.length - settled.length);
       }
       if (counted === "time") expect(settled.length).toBeGreaterThan(ids.length * 0.95);
       else expect(ids.length - settled.length).toBeGreaterThan(ids.length * 0.25);

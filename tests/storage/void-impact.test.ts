@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionVoidImpactResult } from "../../packages/core/src/index.js";
+import {
+  ReportPresentationError,
+  ReportPresentationService,
+} from "../../packages/storage/src/report-presentation-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { observeReads } from "../helpers/observe-reads.js";
@@ -87,8 +91,8 @@ function setSources(summaryId: string, json: string): void {
     .run(json, summaryId);
 }
 
-function impact(sessionId = x, budget?: { reportRowBytes: number; reportSources: number }): Impact {
-  const result = store.getSessionVoidImpact(sessionId, budget);
+function impact(sessionId = x): Impact {
+  const result = store.getSessionVoidImpact(sessionId);
   if (result.outcome !== "session_void_impact") throw new Error(`Unexpected ${result.outcome}`);
   return result;
 }
@@ -146,7 +150,6 @@ describe("the preview before a Session is voided", () => {
     expect(reportIds(result)).toEqual([current, everything].sort());
     expect(reportIds(result)).not.toContain(replaced);
     expect(result.reports.count).toBe(2);
-    expect(result.reports.completeness).toEqual({ state: "complete" });
     expect(result.reports.items.find((item) => item.id === everything)).not.toHaveProperty("projectId");
     expect(result.reports.items.find((item) => item.id === current)).toMatchObject({
       projectId,
@@ -161,7 +164,7 @@ describe("the preview before a Session is voided", () => {
       .prepare("UPDATE report_summaries SET themes_json = ? WHERE id = ?")
       .run(JSON.stringify([{ title: "T", detail: "D", sourceSessionIds: ["not-in-the-list"] }]), hidden);
 
-    expect(impact().reports).toEqual({ items: [], count: 0, completeness: { state: "complete" } });
+    expect(impact().reports).toEqual({ items: [], count: 0 });
   });
 
   it("reads the stored list as JSON: an escaped ID counts, a list that is not JSON or holds numbers does not", () => {
@@ -175,38 +178,78 @@ describe("the preview before a Session is voided", () => {
     expect(reportIds(impact())).toEqual([escaped]);
   });
 
-  it("answers a lower bound when the rows read pass the byte budget", () => {
-    report("One", [x]);
-    report("Two", [x], { days: 1 });
-    const bytes = store.databaseHandle
-      .prepare(
-        `SELECT octet_length(title) + octet_length(executive_summary) + octet_length(themes_json)
-           + octet_length(highlights_json) + octet_length(verification_json) + octet_length(comparison_json)
-           + octet_length(risks_json) + octet_length(decisions_json) + octet_length(next_steps_json)
-           + octet_length(source_session_ids_json) AS n FROM report_summaries ORDER BY rowid LIMIT 1`,
-      )
-      .get()!.n as number;
+  it("lists the citing reports the presentation shows, each under the title it shows", () => {
+    const other = addProject("meadow");
+    const foreign = finalize("foreign", other.root);
+    const block = (ids: unknown) => ({ title: "T", detail: "D", sourceSessionIds: ids });
+    const sources: unknown[] = [
+      [x],
+      [x, y],
+      [x, "no-such-session"],
+      [x, foreign],
+      [x, 1],
+      { 0: x },
+      [x, ...Array.from({ length: 10_000 }, (_, index) => `gone-${index}`)],
+      [x, ...Array.from({ length: 9_999 }, (_, index) => `gone-${index}`)],
+    ];
+    const sections = [
+      [],
+      [block([x])],
+      [block([x, y])],
+      [block("x")],
+      [{ title: "T", sourceSessionIds: [x] }],
+      {},
+      null,
+      "not json",
+    ];
+    const ids: string[] = [];
+    for (const [place, list] of sources.entries())
+      for (const [index, section] of sections.entries()) {
+        const all = index % 3 === 2;
+        const id = report(`Range ${place}${index}`, [x], { days: ids.length + 1, all });
+        setSources(id, JSON.stringify(list));
+        store.databaseHandle
+          .prepare(
+            `UPDATE report_summaries SET ${index % 2 ? "risks_json" : "next_steps_json"} = ?, title = ? WHERE id = ?`,
+          )
+          .run(section === "not json" ? "[" : JSON.stringify(section), `password=fictional${place}${index}`, id);
+        ids.push(id);
+      }
+    const list = store.listReportSummaries({ limit: 100 });
+    const listed = "summaries" in list ? list.summaries : [];
+    expect(listed).toHaveLength(ids.length);
+    const presentations = new ReportPresentationService(store.databaseHandle, (id) =>
+      listed.find((summary) => summary.id === id),
+    );
+    const shown = new Map(
+      ids.flatMap((id) => {
+        try {
+          return [[id, presentations.base(id).summary.title] as const];
+        } catch (error) {
+          expect(error).toBeInstanceOf(ReportPresentationError);
+          return [];
+        }
+      }),
+    );
+    expect(shown.size).toBeGreaterThan(10);
+    expect(shown.size).toBeLessThan(ids.length / 2 + 1);
 
-    const result = impact(x, { reportRowBytes: bytes, reportSources: 40_000 });
-    expect(result.reports.count).toBe(1);
-    expect(result.reports.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+    const { items, count } = impact().reports;
+    expect(count).toBe(shown.size);
+    expect(new Map(items.map((item) => [item.id, item.title]))).toEqual(shown);
   });
 
-  it("answers a lower bound when the checked reports pass the source budget", () => {
+  it("counts every citing report, whatever the sources of the others add up to", () => {
     report("One", [x, y]);
     report("Two", [x, y], { days: 1 });
+    // Far more sources than one read used to check: 45,000 names in a report that does not cite the Session.
+    const wide = report("Wide", [y], { days: 2 });
+    setSources(wide, JSON.stringify(Array.from({ length: 45_000 }, (_, index) => `${y}-${index}`)));
+    const last = report("Three", [x], { days: 3 });
 
-    expect(impact(x, { reportRowBytes: 1_000_000, reportSources: 4 }).reports).toMatchObject({
-      count: 2,
-      completeness: { state: "complete" },
-    });
-    const result = impact(x, { reportRowBytes: 1_000_000, reportSources: 3 });
-    expect(result.reports.count).toBe(1);
-    expect(result.reports.completeness).toEqual({
-      state: "partial",
-      reason: "work_budget",
-      unresumable: { window: "voidImpact.reports", examined: 2, limit: 3 },
-    });
+    const result = impact();
+    expect(result.reports.count).toBe(3);
+    expect(reportIds(result)).toContain(last);
   });
 
   it("lists at most 50 of each and counts them all", () => {

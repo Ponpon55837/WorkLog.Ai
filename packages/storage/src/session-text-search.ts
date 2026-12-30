@@ -97,8 +97,8 @@ class IndexedTextMatches implements SessionTextMatches {
     private readonly unsettled: readonly string[],
   ) {
     this.ordered = long.length > 0;
-    this.scanned = withWords(query.filter, query.words);
-    const rows = withWords(query.filter, left);
+    this.scanned = withWords(query.filter, query.words, query.searched);
+    const rows = withWords(query.filter, left, query.searched);
     // The short words that filter the rows; without a longer word the first of them gives the rows.
     const filters = this.ordered ? short : short.slice(1);
     const places = (word: string) => [word, word + LAST_CHARACTERS];

@@ -15,6 +15,7 @@ import {
   type Step,
   type World,
 } from "../helpers/session-link-model.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /** 20 seeds of 100 pairs: 2,000 histories. */
 const SEEDS = Array.from({ length: 20 }, (_, index) => index + 1);
@@ -104,7 +105,7 @@ function transfer(
   const source = machines[on === 0 ? 1 : 0].store;
   const bundle = source.exportProjectData(everyProject(source));
   const { store } = machines[on];
-  if (partial) store.importProjectData({ bundle, strategy: "newer-wins", projectId: projects[0].id });
+  if (partial) importChoosing(store, { bundle, strategy: "newer-wins", projectId: projects[0].id });
   else importThrough(path, store, bundle, { strategy: "newer-wins" });
 }
 

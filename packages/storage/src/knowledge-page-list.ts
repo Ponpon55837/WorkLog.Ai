@@ -16,12 +16,13 @@ import {
   type KnowledgePageSummary,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
+import { HAS_REQUEST_SQL, NEWEST_REQUEST_SQL, REQUESTED_PAGES_SQL } from "./knowledge-page-requests.js";
 import { prepared } from "./prepared-statements.js";
 import { KNOWLEDGE_PAGE_STATE, somePageWaitsNow } from "./projector/knowledge-page-state.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import type { ProjectsAsked } from "./projector/projector.js";
 import { runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
-import { byIdList, idListJson, PROJECT_COLUMN_SQL, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
+import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** How many pages that need an update a context names, beside the total of all of them. */
@@ -82,7 +83,8 @@ const PAGES_BY_SAVED: KeysetSpec<SummaryRow> = {
 };
 
 // The columns before the sections in the row, and the rest from the state: no section text is read.
-const SUMMARY_COLUMNS = "k.id, k.project_id, k.slug, k.title, k.version, k.update_requested_at";
+const PAGE_NAME_COLUMNS = "k.id, k.project_id, k.slug, k.title, k.version";
+const SUMMARY_COLUMNS = `${PAGE_NAME_COLUMNS}, ${NEWEST_REQUEST_SQL("k.id")} AS update_requested_at`;
 const STATE_COLUMNS = "st.saved_at, st.walk_seq, st.seen, st.late, st.stale, r.readable";
 const PAGE_OF = (id: string) => `CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ${id}`;
 /** Outer joins keep the order written: each is one seek of a primary key. */
@@ -255,7 +257,7 @@ export class KnowledgePageList {
   public waitingOf(projectId: string, slugs: readonly string[]): { slugs: Set<string>; state: Completeness } {
     if (slugs.length === 0) return { slugs: new Set(), state: COMPLETE };
     return this.reading([projectId], ({ readable, state }) => {
-      const waits = readable ? WAITS : "k.update_requested_at IS NOT NULL";
+      const waits = readable ? WAITS : HAS_REQUEST_SQL("k.id");
       const rows = this.db
         .prepare(
           `SELECT k.slug FROM ${byIdList("idx_knowledge_pages_project_slug", "k")}
@@ -300,15 +302,13 @@ export class KnowledgePageList {
       .all(idListJson(sessionIds), projectId, limit) as Array<{ slug: string; title: string; waits: number }>;
   }
 
-  /** The requests from their partial index: a seek per project and the requests, sorted. */
+  /** The requested pages from the requests: a seek per project, its pending requests, and each page's row, sorted. */
   private requested(projectId: string | undefined, limit: number): WaitingPage[] {
     const rows = this.db
       .prepare(
-        `SELECT ${SUMMARY_COLUMNS}
-         FROM ${throughIndex("idx_knowledge_pages_update_requested", "k")}
-         WHERE k.update_requested_at IS NOT NULL ${projectId ? "AND k.project_id = ?" : ""}
-           AND ${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'
-         ORDER BY k.update_requested_at, k.walk_seq LIMIT ?`,
+        `SELECT ${PAGE_NAME_COLUMNS}, asked.at AS update_requested_at
+         FROM ${REQUESTED_PAGES_SQL(projectId !== undefined)} asked ${PAGE_OF("asked.page_id")}
+         ORDER BY asked.at, k.walk_seq LIMIT ?`,
       )
       .all(...(projectId ? [projectId] : []), limit) as unknown as PageRow[];
     return rows.map((row) => summary(row));

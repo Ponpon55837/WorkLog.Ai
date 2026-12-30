@@ -405,9 +405,8 @@ function gapReads(): Record<string, Read> {
       "prefix excluded": (store) => store.searchKnowledgeCompactForAgent({ q: "seed rule", limit: 20 }),
     },
     "getReport (decisions, events, evidence)": {
-      "first page": (store) => store.getReport({ language: "zh-TW", period: "month", date: "2026-02-11" }),
-      "deep page": (store) =>
-        store.getReport({ language: "zh-TW", period: "year", date: "2026-02-11", evidencePage: 2 }),
+      "first page": (store) => store.getReportPage({ language: "zh-TW", period: "month", date: "2026-02-11" }),
+      "deep page": (store) => store.getReport({ language: "zh-TW", period: "year", date: "2026-02-11" }),
       "no hit": (store) => store.getReport({ language: "zh-TW", period: "month", date: "2025-06-11" }),
       "prefix excluded": (store) =>
         store.getReport({ language: "zh-TW", period: "month", date: "2026-05-20", projectId: alpha.id }),

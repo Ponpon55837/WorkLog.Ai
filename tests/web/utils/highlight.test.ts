@@ -34,6 +34,13 @@ describe("search highlighting", () => {
     expect(highlightSegments("anything", "")).toEqual([{ text: "anything", match: false }]);
   });
 
+  it.each([199, 200, 201, 50_000])("marks the first 200 of %i matches and keeps the whole text", (matches) => {
+    const text = "word ".repeat(matches);
+    const segments = highlightSegments(text, "word");
+    expect(segments.filter(({ match }) => match)).toHaveLength(Math.min(200, matches));
+    expect(segments.map((segment) => segment.text).join("")).toBe(text);
+  });
+
   it("reads the query like the server: quoted phrases stay whole, terms are lowercased, deduped and capped", () => {
     expect(searchTerms('  Queen "Honey Flow"  queen ')).toEqual(["queen", "honey flow"]);
     expect(searchTerms("a b c d e f g h i j")).toHaveLength(8);

@@ -23,6 +23,12 @@ export const AGENT_ID_WIDTH = 66;
 /** The widest JSON text (quotes included) of a title or a name an answer shows beside its content. */
 export const AGENT_LABEL_WIDTH = 202;
 
+/** The longest project name a write takes; an import can bring a longer one. */
+export const PROJECT_NAME_MAX_LENGTH = 120;
+
+/** The widest JSON text of a name a write takes: every character an escape of six, and the quotes. */
+const PROJECT_NAME_WIDTH = 6 * PROJECT_NAME_MAX_LENGTH + 2;
+
 /** The longest id of a record that an operation takes; an import can bring a longer one. */
 export const RECORD_ID_MAX_LENGTH = 200;
 
@@ -48,6 +54,16 @@ export function answerLabel<Key extends string>(
   return { [key]: shown.text, ...(shown.truncated ? { [`${key}Truncated`]: true } : {}) } as AnswerLabel<Key>;
 }
 export type AnswerLabel<Key extends string> = { [K in Key]?: string } & { [K in `${Key}Truncated`]?: true };
+
+/** A row that names its project, with a name no write takes cut and marked, so that no import widens an answer. */
+export function withShownProjectName<Row extends { projectName?: string }>(row: Row): Row & AnswerLabel<"projectName"> {
+  return { ...row, ...answerLabel("projectName", row.projectName, PROJECT_NAME_WIDTH) };
+}
+
+/** `withShownProjectName` for the project itself. */
+export function shownProject<Project extends { name: string }>(project: Project): Project & AnswerLabel<"name"> {
+  return { ...project, ...answerLabel("name", project.name, PROJECT_NAME_WIDTH) };
+}
 
 /** The length of a value's JSON, which the MCP returns as the text of its answer. */
 export function serializedLength(value: unknown): number {
@@ -333,8 +349,10 @@ export function countedSources<Request extends { sourceSessionIds: string[] }>(
  */
 export type AgentOutstandingItem = Omit<
   OutstandingItem,
-  "status" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "projectId" | "projectName"
+  "status" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "projectId" | "projectName" | "updatedAt"
 > & {
+  /** Absent when it is `createdAt`: the item is as it was made. */
+  updatedAt?: string;
   textTruncated?: true;
 };
 
@@ -349,7 +367,6 @@ export const LIGHTEST_OUTSTANDING_ITEM: AgentOutstandingItem = {
   position: 0,
   text: "",
   createdAt: INSTANT_LAYOUT,
-  updatedAt: INSTANT_LAYOUT,
 };
 
 /**

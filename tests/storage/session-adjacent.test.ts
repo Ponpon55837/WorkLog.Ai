@@ -134,15 +134,14 @@ describe("adjacent Sessions", () => {
       expect(adjacent(f, id, filter)).toMatchObject({ outcome: "skipped", projectId: owner.id });
   });
 
-  it("reports the records a text search left out, so its totals are read as lower bounds", () => {
+  it("counts a record too large for an Agent's search in its place and total", () => {
     const f = fixture();
     const owner = f.project("long");
     const first = f.finalize(owner, "long-1", { completedAt: at(1), files: [] });
     const second = f.finalize(owner, "long-2", { completedAt: at(2), files: [] });
     f.db.prepare("UPDATE sessions SET summary = ? WHERE id = ?").run("x".repeat(5 * 1024 * 1024), first);
-    const result = adjacent(f, second, { query: "long", trackedOnly: true });
-    expect(result).toMatchObject({ outcome: "adjacent", position: 1, total: 1, searchSkippedRecords: 1 });
-    expect(result).toHaveProperty("warnings");
+    const result = adjacent(f, second, { query: "long session", trackedOnly: true });
+    expect(result).toEqual({ outcome: "adjacent", previousId: null, nextId: first, position: 1, total: 2 });
   });
 });
 

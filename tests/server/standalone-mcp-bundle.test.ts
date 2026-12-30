@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
@@ -21,12 +21,24 @@ const NOT_FOR_A_HOOK =
 const HOOK_CEILING_BYTES = 65_000;
 /** Every Agent session starts its own MCP server, and compiling the bundle is most of that start. */
 const MCP_CEILING_BYTES = 4_450_000;
+/** Only the App and the CLI carry projects to and from a file or lay a report out: a server that loads this opened the whole store. */
+const NOT_FOR_THE_MCP_SERVER =
+  /packages\/storage\/src\/(?:project-data-(?:export-preview|item-sets|decision-sets|diagram-sets|completeness|oversize|import-links)|knowledge-page-(?:import|export|transfer)|page-request-import|import-keys|plan-digest|report-(?:presentation-(?:service|export)|works-(?:service|export)))\.ts/;
+/** Sentences no MCP answer says. */
+const TEXT_NOT_FOR_THE_MCP_SERVER = /REASON_EN|COMMAND_STOP/;
 
-/** The source modules a process has loaded once the entry's shell has imported its main: every static import from there. */
-async function loadedAtStart(entry: string): Promise<{ modules: string[]; builtins: string[]; bytes: number }> {
+interface Loaded {
+  modules: string[];
+  builtins: string[];
+  bytes: number;
+  code: string;
+}
+
+/** What a process has loaded once the entry's shell has imported its main: every static import from there. */
+async function loadedAtStart(entry: string): Promise<Loaded> {
   // Built with the entries it ships beside: what they use of a shared module lands in this entry's chunks too.
   const group = bundleGroups(MCP_ENTRIES).find((entries) => entries.includes(entry))!;
-  const { metafile } = await build({
+  const { metafile, outputFiles } = await build({
     ...bundleOptions,
     absWorkingDir: repositoryRoot,
     entryPoints: group.map((name) => `apps/mcp/src/${name}.ts`),
@@ -52,6 +64,10 @@ async function loadedAtStart(entry: string): Promise<{ modules: string[]; builti
     modules: chunks.flatMap((chunk) => Object.keys(chunk.inputs)),
     builtins: chunks.flatMap((chunk) => chunk.imports.filter((next) => next.external).map((next) => next.path)),
     bytes: chunks.reduce((sum, chunk) => sum + chunk.bytes, 0),
+    code: outputFiles
+      .filter(({ path }) => loaded.has(relative(repositoryRoot, path).replaceAll("\\", "/")))
+      .map(({ text }) => text)
+      .join("\n"),
   };
 }
 
@@ -145,9 +161,12 @@ describe("what a started entry has loaded", () => {
     60_000,
   );
 
-  it("the MCP server stays under its ceiling", async () => {
-    const { modules, bytes } = await loadedAtStart("index");
+  it("the MCP server stays under its ceiling, without the code only the App and the CLI use", async () => {
+    const { modules, bytes, code } = await loadedAtStart("index");
     expect(modules).toContain("apps/mcp/src/server.ts");
+    expect(/REASON_ZH/.test(code)).toBe(true);
+    expect(TEXT_NOT_FOR_THE_MCP_SERVER.exec(code)?.[0]).toBeUndefined();
+    expect(modules.filter((module) => NOT_FOR_THE_MCP_SERVER.test(module))).toEqual([]);
     expect(bytes).toBeLessThan(MCP_CEILING_BYTES);
   }, 60_000);
 });

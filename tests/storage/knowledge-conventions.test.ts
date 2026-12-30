@@ -305,7 +305,7 @@ describe("project conventions: context pointers", () => {
 
     const { conventions } = contextOf(store, root);
     expect(conventions).toEqual({
-      readWith: "work_get_knowledge_history",
+      readWith: "work_get_knowledge_history (view current)",
       items: [
         { id: second.id, title: expect.stringMatching(/^Fictional crate stacking rule.{0,40}…$/u) },
         { id: first.id, title: first.title },

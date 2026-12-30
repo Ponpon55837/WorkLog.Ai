@@ -8,6 +8,7 @@ import type { ProjectDataExport, ProjectDataImportStrategy } from "../../package
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importInputThrough, type ImportPath } from "./import-paths.js";
+import { importChoosing } from "./import-choices.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -56,7 +57,7 @@ export function receive(
   path: ImportPath,
   strategy: ProjectDataImportStrategy = "newer-wins",
 ) {
-  const result = to.store.importProjectData(importRequest(from, to, bundle, path, strategy));
+  const result = importChoosing(to.store, importRequest(from, to, bundle, path, strategy));
   to.store.updateProject(to.projectId, { status: "tracked" });
   return result;
 }

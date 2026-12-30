@@ -1,6 +1,7 @@
 import {
   standingOf,
   VERSION_COLUMN,
+  type ImportDifferenceOrigin,
   type ProjectDataImportConflictCategory,
   type ProjectDataImportStrategy,
   type ProjectDataRow,
@@ -10,31 +11,25 @@ import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
 
 /** What an import does with a row that both sides hold with another content. */
 export type RowVerdict =
-  { take: true } | { take: false; category?: ProjectDataImportConflictCategory; reason?: string };
+  | { take: true }
+  | { take: false; category?: ProjectDataImportConflictCategory; reason?: string }
+  /** Nothing proves which copy was made knowing the other: a person decides. */
+  | { ask: ImportDifferenceOrigin };
 
 export const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
-/** Why neither of two copies is taken where nothing proves which one was made knowing the other. */
-export const UNPROVED_REASONS = {
-  both_changed: "兩台電腦各自改過這筆資料，保留本機內容。",
-  order_unknown: "這筆資料在升級到 1.8.0 之前就不同，或是兩台各自建立的，沒有留下先後的依據，保留本機內容。",
-} as const;
 const REWRITTEN_REASON = "匯入檔的內容較新，但含有這台電腦會遮蔽的文字，保留本機內容。";
 
-/** Categories in which both copies stay readable: nothing that belongs to the row is refused for it. */
-export const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set([
+const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set([
   "content",
   "newer_content",
-  "both_changed",
-  "order_unknown",
   "blocked",
 ]);
 
-/** The ones a person decides between two copies of a row. */
-export const DECIDED_BY_PERSON: ReadonlySet<ProjectDataImportConflictCategory> = new Set([
-  "both_changed",
-  "order_unknown",
-  "blocked",
-]);
+/** Whether an import leaves a row as it is here with both copies readable: nothing that belongs to it is refused for it. */
+export function staysReadable(entry: { disposition: string; category?: ProjectDataImportConflictCategory }): boolean {
+  if (entry.disposition === "undecided") return true;
+  return entry.category !== undefined && NON_BLOCKING_CONFLICTS.has(entry.category);
+}
 
 /** What a write counts (`versionChangedSql`) and what never changes: a difference elsewhere is nobody's edit. */
 const COMPARED_KINDS: ReadonlySet<string> = new Set(["project", "parent", "content"]);
@@ -59,6 +54,10 @@ export function uncomparedColumns(table: VersionedTable): readonly string[] {
   }
   return columns;
 }
+
+/** The columns that make another content of a row; a link's ends are told by its title. */
+export const comparedColumns = (table: VersionedTable): readonly string[] =>
+  columnsOf(table, new Set(["content", "choice"]));
 
 /** Whether both copies are, or neither is, in each state that is kept as a time. */
 export function sameStates(table: VersionedTable, here: ProjectDataRow, file: ProjectDataRow): boolean {
@@ -108,8 +107,8 @@ export function verdictOf(
       if (strategy !== "newer-wins") return { take: false, category: "newer_content", reason: NEWER_CONTENT_REASON };
       return masked ? { take: false, category: "blocked", reason: REWRITTEN_REASON } : { take: true };
     case "unknown":
-      return { take: false, category: "order_unknown", reason: UNPROVED_REASONS.order_unknown };
+      return { ask: "order_unknown" };
     default:
-      return { take: false, category: "both_changed", reason: UNPROVED_REASONS.both_changed };
+      return { ask: "both_changed" };
   }
 }

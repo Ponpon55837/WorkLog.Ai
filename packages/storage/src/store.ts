@@ -30,6 +30,9 @@ import type {
   ChangedFileChange,
   RedactionSummary,
   AttachEvidenceResult,
+  AgentContextQueryResult,
+  AgentMetadataBackfillContextQueryResult,
+  AgentOutstandingCleanupResult,
   ContextQueryResult,
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
@@ -108,6 +111,7 @@ import type {
   GraphQueryResult,
   ActivityQuery,
   ActivityResult,
+  Hotspot,
   HotspotQuery,
   HotspotSessionsQuery,
   HotspotSessionsResult,
@@ -165,6 +169,9 @@ import type {
   ReportPeriod,
   ReportEvidenceKind,
   ReportInsight,
+  ReportListName,
+  ReportListResult,
+  ReportPageResult,
   ReportQueryResult,
   WorkReport,
   ReportPageFrame,
@@ -229,6 +236,8 @@ import type {
   RequestKnowledgePageUpdateResult,
   SaveKnowledgePageInput,
   SaveKnowledgePageResult,
+  AnswerKnowledgePageRequestsInput,
+  AnswerKnowledgePageRequestsResult,
   UpdateKnowledgePageInput,
   UpdateKnowledgePageResult,
   SkippedResult,
@@ -244,6 +253,8 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
   VerificationSummary,
+  WaitingKnowledgeResult,
+  WorkPosition,
   WorkSessionRecord,
   WorkSummarySections,
   PrivateSelectionField,
@@ -259,6 +270,8 @@ import type {
   ProjectDataImportHistory,
   ProjectDataImportInput,
   ProjectDataImportPreview,
+  ImportDifferencesPage,
+  ImportDifferencesQuery,
   ProjectDataProjectCounts,
   ProjectDataImportResult,
   ProjectStatusResult,
@@ -307,6 +320,7 @@ import {
   type LeftOutNow,
   type RequestedLink,
 } from "./finalize-first-write.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
@@ -347,11 +361,12 @@ import {
   writeFor,
   type WriteScope,
 } from "./observation-stamp.js";
-import { repositoryProjects } from "./followed-checkout.js";
+import { projectAtFolder, repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
+import { ReportListReader } from "./report-lists.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
@@ -374,6 +389,7 @@ import {
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
+import { DATABASE_STOP } from "./database-error-text.js";
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
@@ -410,8 +426,8 @@ import { SessionDecisionService } from "./session-decision-service.js";
 import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
-import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
-import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
+import { OutstandingCleanupService, SOURCED_SESSIONS, STORED_SESSIONS } from "./outstanding-cleanup-service.js";
+import { readSessionVoidImpact } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
@@ -525,9 +541,12 @@ import {
   type BaselineReattribution,
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
+import { readWaitingKnowledge } from "./waiting-knowledge.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
-import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
+import { SessionSources } from "./session-source.js";
+import { positionOf } from "./work-position.js";
 import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
@@ -574,6 +593,9 @@ type MaskedSessionText = ReturnType<WorkIntelligenceStore["maskSessionText"]>;
 
 /** A HEAD a caller remembers, with the identity (`localIdentityOf`) of the checkout it was read in. */
 export type SeenHead = HeadObservation & { readonly place: string };
+
+/** What one read of a folder's Git gives the start of work: the position its answer names, and the HEAD its segment keeps. */
+export type StartObservation = { readonly position: WorkPosition; readonly head?: SeenHead };
 
 export type FinalizeSessionContext = {
   agentClient?: string;
@@ -834,15 +856,14 @@ function repeatedEvidence(
     return {
       outcome: "evidence_voided",
       evidence: toEvidence(existing),
-      reason:
-        "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
+      reason: REASON_ZH.evidenceVoided,
     };
   }
   // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
   if (summary !== summaryAsCompared(existing.summary)) {
     return {
       outcome: "idempotency_conflict",
-      reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
+      reason: REASON_ZH.evidenceDiffers,
     };
   }
   return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
@@ -859,12 +880,17 @@ function placementOf(standing: Standing, stored: string | undefined) {
   };
 }
 
-export class WorkIntelligenceStore {
-  private readonly db: DatabaseSync;
+/**
+ * Everything an MCP server answers from. It leaves out what no MCP call does, which is carrying projects to and from a
+ * file and laying a report out, so the bundled server does not load that code at every start
+ * (standalone-mcp-bundle.test.ts).
+ */
+export class AgentStore {
+  protected readonly db: DatabaseSync;
   private readonly schemaWriteGate: SchemaWriteGate;
-  private readonly backupOptions: BackupWriteOptions;
+  protected readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
-  private readonly sessions: SessionRepository;
+  protected readonly sessions: SessionRepository;
   private readonly sessionRecords: SessionRecordService;
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
@@ -882,13 +908,12 @@ export class WorkIntelligenceStore {
   private readonly knowledgeSearch: KnowledgeSearchService;
   private readonly graphBuilder: GraphBuilder;
   private readonly handoffImportService = new HandoffImportService();
-  private readonly projectDataTransfer: ProjectDataTransferService;
-  private readonly reportReader: ReportReadService;
-  private readonly reportSynthesis: ReportSynthesisService;
+  protected readonly reportReader: ReportReadService;
+  protected readonly reportSynthesis: ReportSynthesisService;
   private readonly metadataBackfillService: MetadataBackfillService;
   private readonly contextRecallService: ContextRecallService;
   private readonly searchIndex: SearchRepository;
-  private readonly hotspots: HotspotRepository;
+  protected readonly hotspots: HotspotRepository;
   private readonly fileHistory: FileHistoryService;
   private readonly timelines: TimelineRepository;
   private readonly activity: ActivityRepository;
@@ -899,9 +924,10 @@ export class WorkIntelligenceStore {
   private readonly projectGitSources: ProjectGitSourceService;
   private readonly knowledgeCandidates: KnowledgeCandidateService;
   private readonly agentReviews: AgentReviewService;
+  private readonly threadTotals: DataRevisionCache<number>;
   private readonly policyGate: ProjectPolicyGate;
   public readonly insightProvider: InsightProvider;
-  private readonly readOnly: boolean;
+  protected readonly readOnly: boolean;
   private stopSweep: (() => void) | undefined;
 
   public constructor(
@@ -926,10 +952,7 @@ export class WorkIntelligenceStore {
       throw new Error("A read-only or existing-database WorkIntelligenceStore requires an existing database file.");
     }
     if (options.requireExistingDatabase && !existingOnly && databasePath !== ":memory:" && !existsSync(databasePath)) {
-      throw new DatabaseInitializationError(
-        "DATABASE_FILE_MISSING",
-        "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
-      );
+      throw new DatabaseInitializationError("DATABASE_FILE_MISSING", DATABASE_STOP.fileMissing);
     }
     const { lockTimeoutMs, upgradeFence } = options;
     const initialization = { lockTimeoutMs, upgradeFence };
@@ -963,7 +986,6 @@ export class WorkIntelligenceStore {
     if (!readOnly) setImmediateTransactionGate(this.db, () => this.schemaWriteGate.assertCompatible());
     // Before any statement runs: SQLite refuses to define a function while a statement is active.
     registerListSearchFunctions(this.db);
-    this.projectDataTransfer = new ProjectDataTransferService(this.db, databasePath, this.backupOptions);
     this.projects = new ProjectRepository(this.db);
     this.projectLocationService = new ProjectLocationService(this.db, this.projects);
     this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
@@ -1102,13 +1124,13 @@ export class WorkIntelligenceStore {
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, { decision }),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
     });
     this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, verdictId) => this.recordKnowledge(input, "agent", verdictId),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
       updateKnowledge: (input, actor, verdictId) => this.updateKnowledge(input, actor, verdictId),
       pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans, staleness) =>
@@ -1121,6 +1143,7 @@ export class WorkIntelligenceStore {
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince, verdictId) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince, verdictId),
     });
+    this.threadTotals = new DataRevisionCache(this.db);
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
@@ -1315,32 +1338,6 @@ export class WorkIntelligenceStore {
     return exportDatabase(this.db, target, options);
   }
 
-  public listProjectDataCounts(): ProjectDataProjectCounts[] {
-    return projectDataProjectCounts(this.db);
-  }
-
-  public previewProjectDataExport(scope: ProjectDataExportScope): ProjectDataExportPreview {
-    return previewProjectDataExport(this.db, scope);
-  }
-
-  public exportProjectData(scope: ProjectDataExportScope): ProjectDataExport {
-    return this.projectDataTransfer.export(scope);
-  }
-
-  public writeProjectDataExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
-    return this.projectDataTransfer.writeExport(scope, target, maxBytes);
-  }
-
-  public previewProjectDataImport(
-    input: ProjectDataImportInput | ValidatedProjectDataImport,
-  ): ProjectDataImportPreview {
-    return this.projectDataTransfer.preview(ValidatedProjectDataImport.from(input));
-  }
-
-  public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
-    return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
-  }
-
   public listImportHistory(): ProjectDataImportHistory {
     return readImportHistory(this.db);
   }
@@ -1368,7 +1365,7 @@ export class WorkIntelligenceStore {
     return this.projects.readByRootPath(rootPath);
   }
 
-  /** For the policy gate, when a folder is not registered: the registered checkouts of its repository. */
+  /** For the policy gate, when a folder is not registered as it is written: `repositoryProjects`. */
   public readRepositoryProjects(rootPath: string): RepositoryCheckouts {
     return repositoryProjects(this.projects, rootPath);
   }
@@ -1407,11 +1404,11 @@ export class WorkIntelligenceStore {
   }
 
   public matchingProjects(projectRoot: string): MatchingProject[] {
-    const repository = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot)).projects.flatMap(
-      ({ project }) =>
-        project.status === "tracked" || project.status === "paused"
-          ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
-          : [],
+    const { same, projects } = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot));
+    const repository = [...same, ...projects].flatMap(({ project }) =>
+      project.status === "tracked" || project.status === "paused"
+        ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
+        : [],
     );
     return this.projects.matchingAfter(projectRoot, repository);
   }
@@ -1420,8 +1417,9 @@ export class WorkIntelligenceStore {
     return this.projects.count();
   }
 
+  /** Adds the project of a folder, or gives the one it has; the disk is read before the write starts. */
   public addProject(name: string, rootPath: string): ProjectRecord {
-    return this.projects.add(name, rootPath);
+    return projectAtFolder(this.projects.list(), rootPath) ?? this.projects.add(name, rootPath);
   }
 
   public updateProject(projectId: string, update: ProjectUpdate): ProjectRecord | undefined {
@@ -1517,9 +1515,15 @@ export class WorkIntelligenceStore {
   }
 
   public getMetadataBackfillContext(
-    options: MetadataBackfillRequestContextQuery,
+    options: Omit<MetadataBackfillRequestContextQuery, "budget">,
   ): MetadataBackfillRequestContextQueryResult {
     return this.metadataBackfillService.getMetadataBackfillContext(options);
+  }
+
+  public getMetadataBackfillContextForAgent(
+    options: MetadataBackfillRequestContextQuery,
+  ): AgentMetadataBackfillContextQueryResult {
+    return this.metadataBackfillService.getMetadataBackfillContextForAgent(options);
   }
 
   public observeMetadataBackfill(input: MetadataBackfillApplyInput): MetadataBackfillObservation {
@@ -1728,35 +1732,6 @@ export class WorkIntelligenceStore {
     };
   }
 
-  public getReportPresentation(summaryId: string): ReportPresentation {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).get(summaryId);
-  }
-
-  public listReportPresentationHistory(input: {
-    summaryId: string;
-    cursor?: string;
-    limit?: number;
-  }): ReportPresentationHistoryResult {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).history(input);
-  }
-
-  public exportReportPresentation(input: {
-    summaryId: string;
-    revision: number;
-    locale: "zh-TW" | "en-US";
-    sources?: "count" | "list";
-  }): ReportPresentationExport {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).export(input);
-  }
-
-  public updateReportPresentation(input: {
-    summaryId: string;
-    expectedRevision: number;
-    state: ReportPresentationState;
-  }): ReportPresentation {
-    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).update(input);
-  }
-
   public getRelatedWork(sessionId: string): RelatedWorkResult {
     return new RelatedWorkService(this.db, { readOnly: this.readOnly }).get(sessionId);
   }
@@ -1767,6 +1742,23 @@ export class WorkIntelligenceStore {
 
   public getAttention(query: AttentionQuery = {}): AttentionResult {
     return this.attention.list(query);
+  }
+
+  public getWaitingKnowledge(projectId?: string): WaitingKnowledgeResult {
+    if (projectId) {
+      const decision = this.checkProjectById(projectId);
+      if (!decision.allowed) return refusal(decision, { projectId });
+    }
+    catchUpStaleness(this.db, this.readOnly);
+    return readWaitingKnowledge(
+      this.db,
+      {
+        doubt: this.knowledgeDoubt,
+        countPendingDecisions: (id) => this.sessionDecisions.countPending(id),
+        putAway: (kind, id) => this.attention.putAway(kind, id),
+      },
+      projectId,
+    );
   }
 
   public getDashboardSummary(): DashboardSummary {
@@ -1792,18 +1784,15 @@ export class WorkIntelligenceStore {
     return this.readReport(options).report;
   }
 
-  private readReport(options: ReportReadOptions): { report: ReportQueryResult; evidenceRows?: ReportEvidenceRows } {
+  protected readReport(
+    options: ReportReadOptions,
+  ): ReturnType<ReportReadService["readReport"]> & { hotspots?: readonly Hotspot[] } {
     return runReadTransaction(this.db, () => {
-      const { report, range, risks = [], evidenceRows } = this.reportReader.readReport(options);
+      const read = this.reportReader.readReport(options);
+      const { report, range, risks = [] } = read;
       if (report.outcome !== "report") return { report };
       const { language } = options;
-      const answer = this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
-      return {
-        report: options.knowledgeCounts
-          ? { ...answer, knowledge: this.reportReader.knowledgeCounts(range!, report.project?.id) }
-          : answer,
-        evidenceRows,
-      };
+      return { ...read, ...this.withHotspotRisks(reportInLanguage(report, risks, language), range, language) };
     });
   }
 
@@ -1812,8 +1801,12 @@ export class WorkIntelligenceStore {
    * caller's read transaction, after it tried to catch the path index up. While the index is not current the report says
    * so; unreadable, it adds no hotspot risk.
    */
-  private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
-    const hotspots = this.hotspots.hotspots(
+  private withHotspotRisks(
+    report: WorkReport,
+    range: HotspotOptions["range"],
+    language: DisplayLanguage,
+  ): { report: WorkReport; hotspots: readonly Hotspot[] } {
+    const { items, completeness } = this.hotspots.hotspots(
       {
         projectId: report.project?.id,
         range,
@@ -1824,25 +1817,25 @@ export class WorkIntelligenceStore {
       },
       new Map(report.projects.map((project) => [project.projectId, project.projectName])),
     );
-    const risks = hotspots.items
-      .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
-      .map((hotspot): ReportInsight => ({
-        kind: "hotspot",
-        ...REPORT_HOTSPOT_TEXT[language]({
-          path: hotspot.path,
-          sessions: hotspot.sessionCount,
-          failed: hotspot.failedCount,
-          notRun: hotspot.notRunCount,
-        }),
-        sourceSessionCount: hotspot.sessionCount,
-        sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
-      }));
+    const hotspots = items.filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS);
+    const risks = hotspots.map((hotspot): ReportInsight => ({
+      kind: "hotspot",
+      ...REPORT_HOTSPOT_TEXT[language]({
+        path: hotspot.path,
+        sessions: hotspot.sessionCount,
+        failed: hotspot.failedCount,
+        notRun: hotspot.notRunCount,
+      }),
+      sourceSessionCount: hotspot.sessionCount,
+      sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
+    }));
     return {
-      ...report,
-      completeness: combineCompleteness(report.completeness, [
-        hotspots.completeness as ScanCompleteness,
-      ]) as ScanCompleteness,
-      risks: [...report.risks, ...risks],
+      report: {
+        ...report,
+        completeness: combineCompleteness(report.completeness, [completeness as ScanCompleteness]) as ScanCompleteness,
+        risks: [...report.risks, ...risks],
+      },
+      hotspots,
     };
   }
 
@@ -1879,7 +1872,7 @@ export class WorkIntelligenceStore {
     if (options.cursor === undefined) {
       const period = this.reportReader.readReport(options);
       if (period.report.outcome !== "report") return period.report;
-      report = this.withHotspotRisks(period.report, period.range, "zh-TW");
+      ({ report } = this.withHotspotRisks(period.report, period.range, "zh-TW"));
       ({ evidenceRows } = period);
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
@@ -1941,12 +1934,10 @@ export class WorkIntelligenceStore {
     projectId?: string;
     timeZone?: string;
     format: ReportExportFormat;
-    evidencePage?: number;
-    evidencePageSize?: number;
     evidenceKind?: ReportEvidenceKind;
     evidenceQuery?: string;
   }): ReportExportResult {
-    return this.reportReader.exportReport(options);
+    return runReadTransaction(this.db, () => this.reportReader.exportReport(options));
   }
 
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
@@ -2166,7 +2157,7 @@ export class WorkIntelligenceStore {
   public listThreads(
     input: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
   ): ThreadListResult {
-    return readThreads(this.db, input);
+    return readThreads(this.db, this.threadTotals, input);
   }
 
   public getThread(sessionId: string): ThreadResult {
@@ -2256,7 +2247,11 @@ export class WorkIntelligenceStore {
   }
 
   public getOutstandingCleanupContext(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {
-    return this.outstandingCleanup.context(input);
+    return this.outstandingCleanup.context(input, STORED_SESSIONS);
+  }
+
+  public getOutstandingCleanupContextForAgent(input: OutstandingCleanupContextQuery): AgentOutstandingCleanupResult {
+    return this.outstandingCleanup.context(input, SOURCED_SESSIONS);
   }
 
   public listOutstandingCleanupProposals(input: OutstandingCleanupProposalQuery): OutstandingCleanupProposalListResult {
@@ -2353,6 +2348,10 @@ export class WorkIntelligenceStore {
     return this.knowledgePages.markChecked(input);
   }
 
+  public answerKnowledgePageRequests(input: AnswerKnowledgePageRequestsInput): AnswerKnowledgePageRequestsResult {
+    return this.knowledgePages.answerRequests(input);
+  }
+
   public updateKnowledgePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {
     return this.knowledgePages.updatePage(input);
   }
@@ -2380,20 +2379,15 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.setSessionVoid(input);
   }
 
-  public getSessionVoidImpact(sessionId: string, budget?: VoidImpactBudget): SessionVoidImpactResult {
-    const reports = new ReportPresentationService(this.db, (id, current) =>
-      this.reportSynthesis.getReportSummaryById(id, current),
-    );
+  public getSessionVoidImpact(sessionId: string): SessionVoidImpactResult {
     return readSessionVoidImpact(
       this.db,
       {
         writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
-        reportBase: (id, current) => reports.base(id, current),
       },
       sessionId,
-      budget,
     );
   }
 
@@ -2654,7 +2648,7 @@ export class WorkIntelligenceStore {
       if (!current.allowed) return { refused: refusal(current, { sessionId }) };
       const { project } = current;
       if (session.voided_at) {
-        const reason = "已作廢的 Session 不可附加證據；請先還原。";
+        const reason = REASON_ZH.voidedTakesNoEvidence;
         const voided = { projectStatus: project.status, reason, cause: "session_voided" } as const;
         return { refused: refusal(voided, { sessionId }) };
       }
@@ -2678,8 +2672,7 @@ export class WorkIntelligenceStore {
       if (input.correctsVoidedAt !== undefined) {
         return {
           outcome: "idempotency_conflict",
-          reason:
-            "這台電腦沒有這筆證據，這次沒有寫入。要更正請先匯入另一台電腦的資料；若是新的觀察，請拿掉 correctsVoidedAt。",
+          reason: REASON_ZH.evidenceNotHere,
         };
       }
 
@@ -2846,13 +2839,21 @@ export class WorkIntelligenceStore {
 
   /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together), with the identity of that checkout. */
   public observeHeadAt(projectRoot: string): SeenHead | undefined {
+    return this.observeStart(projectRoot)?.head;
+  }
+
+  /** Where a request that starts work in `projectRoot` stands now, and the HEAD seen there; undefined for a folder of no tracked project. */
+  public observeStart(projectRoot: string): StartObservation | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     // A start no record can be made of (an unconfirmed checkout) is not a base for anything.
     const standing = locate(decision);
     const scope = confirmedScope(standing);
     const head = scope && observeHead(scope);
-    return head && { ...head, place: localIdentityOf(this.db, decision.project.id, standing) };
+    return {
+      position: positionOf(standing, head),
+      ...(head ? { head: { ...head, place: localIdentityOf(this.db, decision.project.id, standing) } } : {}),
+    };
   }
 
   public observeFinalize(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeObservation {
@@ -3518,6 +3519,20 @@ export class WorkIntelligenceStore {
     return this.contextRecallService.getContext(projectRoot, focus);
   }
 
+  /** The default argument observes, as `finalizeSession` does; a caller that remembers the HEAD passes the observation it made. */
+  public getContextForAgent(
+    projectRoot?: string,
+    focus: ContextFocus = {},
+    start: StartObservation | undefined = projectRoot === undefined ? undefined : this.observeStart(projectRoot),
+  ): AgentContextQueryResult {
+    return this.contextRecallService.getContextForAgent(projectRoot, focus, start?.position);
+  }
+
+  /** Where each Session was made, for the rows of an answer that hold no more of it than its id. */
+  public sessionSources(): SessionSources {
+    return new SessionSources(this.db);
+  }
+
   public recall(input: RecallInput): RecallQueryResult {
     return this.contextRecallService.recall(input);
   }
@@ -3610,6 +3625,7 @@ export class WorkIntelligenceStore {
     const result = this.sessions.listByCursor(options, {
       cursor: input.cursor,
       limit: input.limit,
+      searched: "capped",
       ...(budget
         ? {
             budget: {
@@ -3690,7 +3706,9 @@ export class WorkIntelligenceStore {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { sessionId });
     }
-    return this.sessionRecords.listSessionLinks({ sessionId, cursor });
+    const page = this.sessionRecords.listSessionLinks({ sessionId, cursor });
+    if (!("items" in page)) return page;
+    return { ...page, items: this.sessionSources().mark(page.items, (link) => link.sessionId) };
   }
 
   private resolveTrackedScope(scope: TrackedScopeInput):
@@ -3932,7 +3950,7 @@ export class WorkIntelligenceStore {
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: input.idempotencyKey,
-        reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
+        reason: REASON_ZH.keyHeldByOtherRecord,
       };
     }
     const { record: existing, entry } = stored;
@@ -3949,9 +3967,7 @@ export class WorkIntelligenceStore {
         sessionId: existing.id,
         existingSummary: existing.summary,
         ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
-        reason: unconfirmed
-          ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
-          : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
+        reason: unconfirmed ? REASON_ZH.finalizeUnconfirmed : REASON_ZH.finalizeDiffers,
         // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
         ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
           ? {}
@@ -4075,5 +4091,115 @@ export class WorkIntelligenceStore {
     if (commit && !commit.ok) return { commit };
     const scope = backfill ? undefined : confirmedScope(standing);
     return { commit, head: scope && observeHead(scope) };
+  }
+}
+
+/** The whole store, for the App and the CLI. */
+export class WorkIntelligenceStore extends AgentStore {
+  private readonly projectDataTransfer = new ProjectDataTransferService(this.db, this.databasePath, this.backupOptions);
+  private readonly reportLists = new ReportListReader(this.db, this.sessions);
+  private readonly reportPresentations = new ReportPresentationService(this.db, (id) =>
+    this.reportSynthesis.getReportSummaryById(id),
+  );
+
+  public listProjectDataCounts(): ProjectDataProjectCounts[] {
+    return projectDataProjectCounts(this.db);
+  }
+
+  public previewProjectDataExport(scope: ProjectDataExportScope): ProjectDataExportPreview {
+    return previewProjectDataExport(this.db, scope);
+  }
+
+  public exportProjectData(scope: ProjectDataExportScope): ProjectDataExport {
+    return this.projectDataTransfer.export(scope);
+  }
+
+  public writeProjectDataExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
+    return this.projectDataTransfer.writeExport(scope, target, maxBytes);
+  }
+
+  public previewProjectDataImport(
+    input: ProjectDataImportInput | ValidatedProjectDataImport,
+    differencesDirectory?: string,
+  ): ProjectDataImportPreview {
+    return this.projectDataTransfer.preview(ValidatedProjectDataImport.from(input), differencesDirectory);
+  }
+
+  /** A page of the differences a preview left in the directory; undefined when the data here changed since. */
+  public listImportDifferences(
+    differencesDirectory: string,
+    query: ImportDifferencesQuery,
+  ): ImportDifferencesPage | undefined {
+    return this.projectDataTransfer.differences(differencesDirectory, query);
+  }
+
+  public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
+    return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
+  }
+
+  /**
+   * The report as the Web reads it: its numbers cover the period, and its lists go on with `getReportList`.
+   * `knowledgeCounts`: also what the period did to Knowledge; only a reader that shows it pays for it.
+   */
+  public getReportPage({
+    knowledgeCounts,
+    ...options
+  }: ReportReadOptions & { knowledgeCounts?: boolean }): ReportPageResult {
+    this.hotspots.catchUp(this.readOnly);
+    return runReadTransaction(this.db, () => {
+      const { report, range, ...read } = this.readReport({ ...options, rows: "page" });
+      if (report.outcome !== "report") return report;
+      const scope = { range: range!, projectId: report.project?.id };
+      const page = this.reportLists.page(report, scope, read);
+      return knowledgeCounts
+        ? { ...page, knowledge: this.reportReader.knowledgeCounts(scope.range, scope.projectId) }
+        : page;
+    });
+  }
+
+  /** The rows of one list of a report after `cursor`, or its first ones with their total. */
+  public getReportList<Name extends ReportListName>(
+    list: Name,
+    options: Omit<ReportReadOptions, "language" | "rows"> & { cursor?: string },
+  ): ReportListResult<Name> {
+    return runReadTransaction(this.db, () => {
+      const scope = this.reportReader.reportScope(options);
+      if ("outcome" in scope) return scope;
+      const { cursor, evidenceKind, evidenceQuery } = options;
+      return this.reportLists.list(
+        list,
+        { range: scope.range, projectId: scope.project?.id },
+        { cursor, evidenceKind, evidenceQuery },
+      );
+    });
+  }
+
+  public getReportPresentation(summaryId: string): ReportPresentation {
+    return this.reportPresentations.get(summaryId);
+  }
+
+  public listReportPresentationHistory(input: {
+    summaryId: string;
+    cursor?: string;
+    limit?: number;
+  }): ReportPresentationHistoryResult {
+    return this.reportPresentations.history(input);
+  }
+
+  public exportReportPresentation(input: {
+    summaryId: string;
+    revision: number;
+    locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
+  }): ReportPresentationExport {
+    return this.reportPresentations.export(input);
+  }
+
+  public updateReportPresentation(input: {
+    summaryId: string;
+    expectedRevision: number;
+    state: ReportPresentationState;
+  }): ReportPresentation {
+    return this.reportPresentations.update(input);
   }
 }

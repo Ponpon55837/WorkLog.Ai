@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeCandidateInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { liveSourceReads } from "../helpers/live-source-reads.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -116,6 +117,17 @@ describe("Knowledge candidates", () => {
       items: [{ id: held!.id, status: "proposed" }],
     });
     expect(store.searchKnowledge({ projectRoot: root })).toMatchObject({ items: [{ title: "Something else" }] });
+  });
+
+  it("asks once whether the source of an accepted candidate is live", () => {
+    const { store, root, finalize, candidate } = setup();
+    const session = finalize("source");
+    const [open] = submitted(store, openRequest(store, root), [candidate(session, "Valve order")]);
+    const accept = () => store.decideKnowledgeCandidate({ candidateId: open!.id, decision: "accept" });
+    expect(liveSourceReads(databaseOf(store), accept)).toMatchObject({
+      value: { outcome: "knowledge_candidate_decided" },
+      reads: 1,
+    });
   });
 
   it("proposes candidates from uncovered Sessions and records only accepted ones as Knowledge", () => {

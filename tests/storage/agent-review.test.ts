@@ -5,11 +5,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { replaceSessionDecisions } from "../../packages/storage/src/session-decision-service.js";
+import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { everyProject } from "../helpers/every-project.js";
+import { liveSourceReads } from "../helpers/live-source-reads.js";
 import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -277,7 +279,14 @@ describe("Agent review context", () => {
     expect(context.items[0]).toMatchObject({ text: "Use the shared crate cache", sourceSessionId: sessionId });
     expect(context.items[0]).not.toHaveProperty("sourceSession");
     expect(context.sessions).toEqual([
-      { id: sessionId, title: "Session a", completedAt: BASE_TIME, outcomes: ["Outcome of a"], otherDecisions: [] },
+      {
+        id: sessionId,
+        title: "Session a",
+        completedAt: BASE_TIME,
+        checkout: "unknown",
+        outcomes: ["Outcome of a"],
+        otherDecisions: [],
+      },
     ]);
     expect(context.items[2]).toMatchObject({ title: "Cache keys include the lockfile", kind: "gotcha" });
     expect(context.existingKnowledge).toEqual({});
@@ -299,7 +308,7 @@ describe("Agent review context", () => {
       const [context] = contextPages(fixture, { projectRoot: fixture.root });
       return { session: context!.sessions[0]!, truncated: context!.truncated };
     };
-    const empty = { outcomes: [], otherDecisions: [] };
+    const empty = { checkout: "unknown", outcomes: [], otherDecisions: [] };
     for (const sections of [{ scope: ["Scope."] }, { verification: ["Checked."] }, { nextSteps: ["Next."] }, {}]) {
       store(sections, "All in here.");
       const { session, truncated } = read();
@@ -685,7 +694,7 @@ describe("Agent review verdicts", () => {
     const request = openReview(fixture);
     const itemId = decisionIds[0]!;
     const failing = vi
-      .spyOn(fixture.store, "recordKnowledge")
+      .spyOn(KnowledgeService.prototype, "recordKnowledge")
       .mockReturnValueOnce(
         refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: fixture.root }),
       );
@@ -968,6 +977,21 @@ describe("Overturning Agent verdicts", () => {
     expect(fixture.store.listSessionDecisions({ projectRoot: fixture.root })).toMatchObject({
       pendingCount: 2,
       items: expect.arrayContaining([expect.objectContaining({ id: decisionIds[0] })]),
+    });
+  });
+
+  it("asks once whether the source of an accepted candidate is live", () => {
+    const fixture = setup();
+    const { sessionId } = finalize(fixture, "a", ["Alpha decision"]);
+    const itemId = proposeCandidate(fixture, sessionId, "Cache keys include the lockfile");
+    const request = openReview(fixture);
+    const accept = () =>
+      submitted(fixture, request.id, [
+        { itemKind: "candidate", itemId, verdict: "accept", reason: "Supported by the handoff." },
+      ]);
+    expect(liveSourceReads(fixture.db, accept)).toMatchObject({
+      value: { results: [{ outcome: "applied" }] },
+      reads: 1,
     });
   });
 
