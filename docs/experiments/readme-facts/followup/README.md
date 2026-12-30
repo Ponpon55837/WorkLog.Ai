@@ -9,7 +9,8 @@
 | 檔案                                                                                             | 內容                                                                                   |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | [expected.md](expected.md)                                                                       | 步驟、測試矩陣、預期答案與判分標準                                                     |
-| [expected-comparison.md](expected-comparison.md)                                                 | 正式四組比較的兩個較難情境、判分、各組安裝方式與遮蔽，**還沒有跑**                     |
+| [expected-six-causes.md](expected-six-causes.md) | 正式比較的六題：材料、標準答案、判分與安裝方式，**還沒有跑** |
+| [expected-comparison.md](expected-comparison.md) | 先前出的兩題，**已作廢，從來沒有跑過** |
 | [rounds.mjs](rounds.mjs)、[cases.mjs](cases.mjs)                                                 | 執行程式，提問原文也在裡面                                                             |
 | [judge.mjs](judge.mjs)、[mask.mjs](mask.mjs)                                                     | 核對保存的資料，遮蔽後交給另一個全新對話判分                                           |
 | [worklog.json](worklog.json)                                                                     | Work Intelligence 四輪的原始輸出：每一次工具呼叫、回傳、回答，與每一步之後的資料庫內容 |
@@ -148,7 +149,9 @@ Loom 能在這個工作環境跑。四步都正常結束，四項都判為對，
 
 ## 正式比較的準備
 
-這一頁的案例四組都全對，分不出差別，所以正式比較改用兩個較難的情境。題目、標準答案、判分、各組裝了什麼，都寫在 [expected-comparison.md](expected-comparison.md)，在任何一組試之前先提交（`56962ce7`）。目前沒有任何一組跑過這兩題。
+這一頁的案例四組都全對，分不出差別。正式比較改用[六種會出錯的情況](expected-six-causes.md)，題目出自 1.8.0 要解的六個問題：主要比 1.7.36 與 1.8.0，其他三組是補充，不排名。題目、標準答案與判分在任何一組試之前先提交，目前沒有任何一組跑過，也還沒有執行程式。
+
+中間出過[兩個較難的情境](expected-comparison.md)（`56962ce7`），還沒有跑就作廢了。
 
 安裝也改成照各組官方給 Claude Code 的建議。上面的結果不是這樣裝的：Work Intelligence 只接了 MCP，沒有保存提醒 hook 與 skill。因此上面的結果不和正式比較放在一起。
 
@@ -169,27 +172,22 @@ Loom 能在這個工作環境跑。四步都正常結束，四項都判為對，
 
 - Loom 的官方外掛要從它的 GitHub 專案安裝，要先取得同意，也要確認外掛版本對得上伺服器的 1.4.2。
 - Loom 每一輪都要清空伺服器再開始，不能同時跑幾輪。
-- 1.8.0 定案後，用正式版本重做 Work Intelligence 的連線測試。
+- 1.8.0 定案後，1.7.36 與 1.8.0 都用正式發行的套件重做連線測試。
+- Loom 的文件網站在這個環境連不到，它的寫入與讀取方式還要核對。
 
-### 需要的對話數與時間
+### 需要的對話數
 
-|                      | 每組對話 | 四組對話 | 四組判分對話 |
-| -------------------- | -------- | -------- | ------------ |
-| 甲：哪一筆結掉原項目 | 20       | 80       | 16           |
-| 乙：決定被推翻       | 17       | 68       | 16           |
-| 合計                 | 37       | 148      | 32           |
-
-乙的第二問接續第一問，所以四組共 164 步。先前每一步平均約 41 秒，照這個速度，依序跑約 1 小時 50 分鐘。前三組各自四輪同時跑、Loom 依序跑，約 50 分鐘，另加 Loom 每輪清空重啟的時間。都不含安裝、判分與逐項核對。
+六題、每題四輪、五組，共 120 個回答的對話與 120 個判分的對話。其中 1.7.36 與 1.8.0 佔 48 個回答。時間等執行程式寫好、量過一輪存入之後再估。
 
 ## 重新執行
 
 > **給開發者**：以下命令在這個資料夾執行。`--work` 要用一個還沒有同組結果的目錄；同名的結果檔會被覆蓋。
 
 ```bash
-node rounds.mjs --group=worklog --case=closing --work=/tmp/followup --product=/path/to/built-checkout
-node judge.mjs --of=closing.worklog.json --work=/tmp/followup
+node rounds.mjs --group=worklog --case=utc --work=/tmp/followup --product=/path/to/built-checkout
+node judge.mjs --of=utc.worklog.json --work=/tmp/followup
 ```
 
-`--group` 是 `worklog`、`git`、`memorix` 或 `loom`，`--case` 是 `utc`（這一頁的案例）、`closing`（甲）或 `overturned`（乙）。Memorix 要加 `--memorix=/path/to/node_modules/.bin`；Loom 要加 `--loom=http://127.0.0.1:7777`，並用 `--only=round-1` 一次跑一輪。加上 `--plumbing` 只測連線，結果留在工作目錄。`judge.mjs` 加上 `--show` 會印出判分對話看到的內容，不進行判分。
+`--group` 是 `worklog`、`git`、`memorix` 或 `loom`，`--case` 用 `utc`，也就是這一頁的案例；`closing` 與 `overturned` 是作廢的兩題。Memorix 要加 `--memorix=/path/to/node_modules/.bin`；Loom 要加 `--loom=http://127.0.0.1:7777`，並用 `--only=round-1` 一次跑一輪。加上 `--plumbing` 只測連線，結果留在工作目錄。`judge.mjs` 加上 `--show` 會印出判分對話看到的內容，不進行判分。
 
 這一頁的結果是用較早的執行程式跑的：Work Intelligence 與 Git 是 `2d09b232`，Memorix 與 Loom 的試跑是 `151011b4`。`2d09b232` 只有一處在實跑後才加入：存檔時把 Claude Code 對話的連結換成 `<session>`；`git.trial.json` 已用同一條規則處理。
