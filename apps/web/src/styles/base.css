@@ -73,10 +73,20 @@ button {
 
 /*
  * What can be pressed never moves because something above it answered late. It is held until that has answered or
- * failed: out of sight and out of reach, with its room kept.
+ * failed: out of sight and out of reach, with its room kept. An answer may never come, so nothing is held for longer
+ * than 5 seconds (`HOLD_LIMIT_MS`).
  */
 [data-held="true"] {
   visibility: hidden;
+  animation: held-let-go 1ms 5s forwards;
+  /* A wait, not a motion: it lasts as long with motion reduced. */
+  animation-delay: 5s !important;
+}
+
+@keyframes held-let-go {
+  to {
+    visibility: visible;
+  }
 }
 
 h1,

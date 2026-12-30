@@ -1,4 +1,4 @@
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import type {
   AgentReviewedKnowledge,
@@ -23,6 +23,9 @@ export type PendingSection = {
   /** Its list was read, or could not be. */
   answered: boolean;
 };
+
+/** The longest anything is kept back for a list still to answer; `base.css` holds what is hidden in place as long. */
+const HOLD_LIMIT_MS = 5_000;
 
 /** The two rows under the list that open a request to the Agent beside it. */
 export const ASK_REVIEW_KEY = "ask-review";
@@ -85,17 +88,33 @@ export function usePendingEntries() {
   });
   /** Every group has answered, so the first row of the list is the one it will stay. */
   const settled = computed(() => sections.value.every((section) => section.answered));
+  /** A group has not answered for so long that the others no longer wait for it. */
+  const overdue = ref(false);
+  /** The list can be used, though a late group may still join it. */
+  const usable = computed(() => settled.value || overdue.value);
   /** The groups with none still to come above them: what is drawn stays where it is when the next one answers. */
   const placedSections = computed(() => {
+    if (overdue.value) return sections.value.filter((section) => section.answered);
     const waiting = sections.value.findIndex((section) => !section.answered);
     return waiting === -1 ? sections.value : sections.value.slice(0, waiting);
   });
   const entries = computed(() => sections.value.flatMap((section) => section.entries));
   const keys = computed(() => {
-    if (!settled.value) return [];
+    if (!usable.value) return [];
     const listed = entries.value.map((entry) => entry.key);
     return agentView.value ? listed : [...listed, ASK_REVIEW_KEY, ASK_CANDIDATES_KEY];
   });
+
+  watch(
+    settled,
+    (all, _before, onCleanup) => {
+      overdue.value = false;
+      if (all) return;
+      const timer = setTimeout(() => (overdue.value = true), HOLD_LIMIT_MS);
+      onCleanup(() => clearTimeout(timer));
+    },
+    { immediate: true },
+  );
 
   function heading(id: PendingSection["id"]): string {
     if (agentView.value) {
@@ -106,5 +125,5 @@ export function usePendingEntries() {
     return id === "candidates" ? t("knowledge.pendingCandidatesGroup") : t("knowledge.pendingStaleGroup");
   }
 
-  return { agentView, settled, placedSections, entries, keys, heading };
+  return { agentView, settled, usable, placedSections, entries, keys, heading };
 }

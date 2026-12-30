@@ -6,6 +6,7 @@ import SessionRow from "./SessionRow.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import type { ListFoot } from "../../composables/useGrowingList";
+import { revealRow } from "../../utils/reveal-row";
 import { t } from "../../i18n";
 
 const { items, loading, foot } = defineProps<{
@@ -26,7 +27,7 @@ const list = useTemplateRef("list");
 function focusRecord(id: string): void {
   const row = list.value?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"] button`);
   row?.focus({ preventScroll: true });
-  row?.scrollIntoView({ block: "nearest" });
+  revealRow(row);
 }
 
 function loadMore(): void {
