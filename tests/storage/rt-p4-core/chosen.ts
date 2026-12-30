@@ -198,8 +198,17 @@ function notHeard(
       faults.push(`${heard === "undecided" ? "沒收的題目計了次" : "收了的答案沒計次"} ${row.table}`);
   }
   const result = taken ?? { file: 0, local: 0, undecided: 0 };
-  const sides = ["file", "local", "undecided"] as const;
-  return [...faults, ...(sides.some((side) => result[side] !== expected[side]) ? ["問了卻不收答案"] : [])];
+  // An item the list of the taken file closes, and that somebody gave another status here: asked by the next import.
+  const late = (copies.local.tables.outstanding_items as unknown as ProjectDataRow[]).filter((here) => {
+    const [there, now] = [copies.file, copies.now].map((copy) => find(copy, "outstanding_items", String(here.id)));
+    const taken = rows.some(({ table, id }) => table === "sessions" && id === here.source_session_id);
+    const listed = rows.some(({ table, id }) => table === "outstanding_items" && id === here.id);
+    const apart = there?.status !== here.status && standingOf(String(there?.vv), String(here.vv)) === "diverged";
+    return taken && !listed && there?.retired_at && apart && now?.vv === here.vv;
+  }).length;
+  const more = result.undecided - expected.undecided;
+  const heard = result.file === expected.file && result.local === expected.local && more >= 0 && more <= late;
+  return [...faults, ...(heard ? [] : ["問了卻不收答案"])];
 }
 
 /** Does it with the file as it was sent, or with its rows read one by one from the bytes. */
@@ -434,7 +443,7 @@ export function playChosen(
           return [key, within(there, here) ? "here" : within(here, there) ? "file" : "none"] as const;
         }),
     );
-    const bundle = fileOf(from);
+    const [held, bundle] = [fileOf(pc), fileOf(from)];
     const {
       rows,
       sides,
@@ -446,6 +455,17 @@ export function playChosen(
     const after = readWhole(pc);
     tally.imports += 1;
     const chosen = new Map(rows.map((row) => [nameOf(row), sides.get(`${row.table} ${row.id}`)!]));
+    /** A decision whose copies name another maker waits for its Session, which is the question. */
+    const waits = (key: string) => {
+      const [here, there] = [held, bundle].map((of) =>
+        of.tables.session_decisions.find(({ id }) => key === `session_decisions|${id}`),
+      );
+      if (!here || !there || here.origin === there.origin) return false;
+      return rows.some(
+        ({ table, id }) =>
+          table === "sessions" && id === here.session_id && chosen.get(`sessions|${id}`) === "undecided",
+      );
+    };
     const told = [...chosen].map(([key, side]) => `${key.replace(/\|.{0,4}.*$/, "")}=${side}`).join(",");
     trail.push(`${from.name}→${pc.name}${strategy === "merge" ? "(只新增)" : ""}${told ? `[${told}]` : ""}`);
     // Two answers can be about one thing: a decision or an item, and the Session that lists it.
@@ -513,7 +533,7 @@ export function playChosen(
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
         if (key.startsWith("sessions|") && now.says === theirs.says && !refused.has(key))
           say("決定者不是選的那邊", `沒問 ${about}`);
-        else if (!refused.has(key) && !(key.startsWith("session_links|") && sameLinked(now, theirs)))
+        else if (!refused.has(key) && !(key.startsWith("session_links|") && sameLinked(now, theirs)) && !waits(key))
           say(
             withSession || refused.has(session(ofSession)) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
             `${about} 所屬工作 ${withSession}`,

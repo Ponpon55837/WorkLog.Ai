@@ -94,3 +94,32 @@ describe.each(["its list", "a person"] as const)("an item that %s closed, and th
     expect([take(a, fileOf(b)), says(a)]).toEqual([[], "completed"]);
   });
 });
+
+/** Known: the question of the item is there only once the list of the file was taken, so it comes with the next import. */
+it.each(["merge", "newer-wins"] as const)(
+  "asks later of an item the list a person took leaves out, by %s",
+  (strategy) => {
+    const a = first("A");
+    const b = twin(a, "B");
+    const session = String(row(a, "sessions", "title = 'Title 0'").id);
+    const list = (pc: Pc, nextSteps: string[]) =>
+      pc.store.updateSessionWorkSummary({
+        ...{ sessionId: session, idempotencyKey: `list-${pc.name}`, mode: "patch", workSummary: { nextSteps } },
+      } as never);
+    list(b, ["Measure the valve.", "Oil it."]);
+    b.store.updateOutstandingItemStatus(
+      String(row(b, "outstanding_items", "text = 'Measure the valve.'").id),
+      "completed",
+    );
+    list(a, []);
+    const file = fileOf(a);
+    const status = () => row(b, "outstanding_items", "text = 'Measure the valve.'").status;
+    const asked = () => {
+      const { rows, result } = importAnswered(b, file, strategy, () => "file");
+      return [rows.map(({ table }) => table), result.taken, status()];
+    };
+    expect(asked()).toEqual([["sessions"], { file: 1, local: 0, undecided: 1 }, "completed"]);
+    expect(asked()).toEqual([["outstanding_items"], { file: 1, local: 0, undecided: 0 }, "not_needed"]);
+    expect(asked()[0]).toEqual([]);
+  },
+);
