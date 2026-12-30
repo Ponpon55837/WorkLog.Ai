@@ -24,11 +24,13 @@ const legal = (from, to) => {
 };
 
 const cards = readFileSync(cardsFile, "utf8");
-const providers = [...cards.matchAll(/^\| (S\d+) \| `([^`]+)`＋新家 \| ([^|]+) \|/gm)].map(([, id, file, names]) => ({
-  id,
-  file,
-  names: names.trim().split(" "),
-}));
+const providers = [...cards.matchAll(/^\| (S\d+) \| `([^`]+)`＋新家 \|[^|]*\| ([^|]+) \|/gm)].map(
+  ([, id, file, names]) => ({
+    id,
+    file,
+    names: names.trim().split(" "),
+  }),
+);
 const readers = new Map(
   [...cards.matchAll(/^\| (R\d+) \| `([^`]+)` \|/gm)].map(([, id, file]) => [posix.basename(file), id]),
 );

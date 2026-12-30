@@ -1,4 +1,4 @@
-// runtime-plants.mjs <tree> --checker=<this file>: the boundary check of the tree in WI_TREE, asked about the toy files.
+// runtime-plants.mjs <tree> --checker=<this file>: the boundary check of that tree, asked about the toy files.
 // It reads the texts from the source. A call the source does not show gets what `run` ran, as ran.json does for the tests
 // (a row has one such call at most); without that it is said as "unwatched".
 import { join, resolve } from "node:path";
@@ -6,7 +6,7 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
-const sql = join(resolve(process.env.WI_TREE), "scripts/storage-boundaries/sql.mjs");
+const sql = join(resolve(process.argv[2]), "scripts/storage-boundaries/sql.mjs");
 const { readSql } = await import(pathToFileURL(sql).href);
 
 export function observe({ scan, root, db, run }) {

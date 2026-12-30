@@ -60,7 +60,7 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | `cards/*.patch` | 四張示範卡，套在搬完的樹上：先 `1-*`，再 `2-*`，用 `git apply` |
 | `test-run.mjs` | 跑一次測試，只信這一輪寫出的完整報告；`redo.mjs` 用它 |
 | `trials/*.patch` | 三項試做與清單裡的檔名，在 `0ffbd3907cd6656b580cecd7159d0fe996822692` 搬完的樹上依編號套。結果在 `before-wave-1.md` |
-| `uncounted.txt` | 不計入總數、但逐筆列名且只減不增的：17 筆 wiring、6 筆 `store.ts` 自己的 SQL、4 個跨領域的觸發器、70 句看不到的 SQL |
+| `uncounted.txt` | 逐筆列名、只減不增的：25 筆共用檔、17 筆 wiring、6 筆 `store.ts` 自己的 SQL、4 個跨領域的觸發器、70 句看不到的 SQL |
 | `prove/stale-report.mjs` | 上一輪留下綠燈報告、這一輪中斷時，會停下而不是讀到舊的（用替身程序，約 1 秒） |
 | `prove/same-code.mjs <搬前> <搬後>` | 搬移沒有改行為。兩棵樹進（資料夾或 `<repo>@<提交>`）、差異清單出。每個檔一對一，程式檔逐個 token 相同；匯入、`package.json`、打包設定、`.json`、`.sql` 指到的檔經對照後要相同，其餘位元組相同（約 9 秒）。不含 `docs`、`scripts`、`tests`、`tools` 與 bench。`redo.mjs` 會跑它 |
 | `review/proof-plants.mjs <建置過的樹>` | 23 種植入差異（獨立審查的 17 種，加上 `import.meta`、`package.json`、`.sql`），都要被上一支或測試報告的判讀抓到；其中 2 個只改路徑的對照要綠（約 20 秒） |
@@ -91,7 +91,7 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 
 ### 看不到的 SQL
 
-原始碼算不出、`ran.json` 也沒有的，現在有 70 句，逐筆列在 `uncounted.txt`，不讓基準變紅；**新增一句就紅**。`ran.json` 的鍵是「組成這句 SQL 的所有原始碼」的雜湊，所以句子一改就查不到，不會拿到舊答案。這時有兩條路：把 SQL 寫成原始碼看得出來的樣子，或重錄：
+原始碼算不出、`ran.json` 也沒有的，現在有 70 句，逐筆列在 `uncounted.txt`，也寫在 `cards.md` 的最前面，附上對應的卡與可能讀到的欄位，不讓基準變紅；**新增一句就紅**。`ran.json` 的鍵是「組成這句 SQL 的所有原始碼」的雜湊，所以句子一改就查不到，不會拿到舊答案。這時有兩條路：把 SQL 寫成原始碼看得出來的樣子，或重錄：
 
 ```
 mkdir <空資料夾>
@@ -101,15 +101,15 @@ node scripts/storage-boundaries/ran.mjs <空資料夾> . <table.tsv>
 
 沒有改到的句子會留著，所以只要跑相關的幾支。實測：三項試做套上後有 10 句要重錄，挑 26 支測試、3 分鐘，剩 2 句還要再挑別的測試。整套 storage 錄一次約 78 分鐘。
 
-`ran.json` 有 1.1 MB，其中約 470 KB 是 `stored-times.ts` 的 3 個呼叫：它逐一檢查每個時間欄位。沒有拿掉，因為拿掉之後，改到那支檔就會紅，而且重錄也不會變綠。
+`ran.json` 是 0.76 MB。同一個呼叫裡只差名字的句子，存成一個樣板加各句的名字（原本 1.13 MB；逐句還原比對過，內容相同）。剩下的句子結構不同，不再硬壓。
 
 ### 現在的筆數
 
-`0ffbd3907cd6656b580cecd7159d0fe996822692` 的搬移提交：兩邊都是 234 筆、273 次使用、116 個欄位、70 句看不到，新增 0。
+`0ffbd3907cd6656b580cecd7159d0fe996822692` 的搬移提交：兩邊都是 209 筆、另列的共用檔 25 筆、70 句看不到，新增 0。209 筆裡有 17 筆是照裁定不必清的 wiring，所以要清的是 192 筆，就是 `cards.md` 裡各卡的合計。
 
 **346 → 315（裁定 2 與展開 `*`）：** 少 31 筆是 `sessions.title`、`knowledge.title` 公開；多 1 筆是寫在 `WITH` 裡、原本漏掉的 `evidence.reference`；少 1 筆是 `raw_snapshots.*` 展開後與原有的重複。
 
-**315 → 234（換成現在的判讀）：** 相同的 161 筆，消失 154 筆，多出 73 筆。
+**315 → 234（換成現在的判讀），再把共用檔 25 筆移到另一行，成為 209：** 相同的 161 筆，消失 154 筆，多出 73 筆。
 
 | 差異 | 筆數 | 原因 |
 | --- | ---: | --- |
@@ -117,13 +117,24 @@ node scripts/storage-boundaries/ran.mjs <空資料夾> . <table.tsv>
 | 少 | 42 | `sessions.*` 這類記法。舊判讀看不出欄位就記整張表；現在是實際的欄位 |
 | 少 | 34 | 舊判讀認錯：同名欄位屬於別的表，或讀的是主人公布的欄位 |
 | 少 | 8 | `session-parts.ts` 讀 Knowledge。欄位清單寫在 `session-record-codecs.ts`，改記在那裡（下面多的 6 筆；另 2 筆是認錯） |
-| 少 | 6 | **仍然存在**，但那幾句現在看不到：`graph-builder.ts` 3、`attention-streams.ts` 3（呼叫在 `attention-sources.ts`）。分卡也因此沒有它們，做到那兩個檔時要自己看 |
+| 少 | 6 | **仍然存在**，但那幾句現在看不到：`graph-builder.ts` 3、`attention-streams.ts` 3（呼叫在 `attention-sources.ts`）。`cards.md` 最前面那張表會列出這幾句與欄位；`attention-sources.ts` 沒有卡，標成「先看要不要開卡」 |
 | 多 | 43 | base 的共用檔讀寫領域的表，原本記成動態表名 |
 | 多 | 11 | `store.ts` 自己的 SQL，原本沒有掃 |
 | 多 | 6 | `session-record-codecs.ts`，見上 |
 | 多 | 13 | 原本漏掉的讀取：`void-impact.ts` 7，另外 6 個檔各 1 |
 
-234 筆裡有 54 筆在 base：`request-lists.ts` 11，與七個共用檔 43（`stored-times`、`stored-value-limits`、`stalled-requests`、`project-data-fields`、`single-candidate`、`sqlite-fts`、`database-open`）。表名寫在 base 自己的檔裡，所以記在 base。這 43 筆要不要比照動態表名「列名、不計」，等裁定；算不算都不影響紅綠。
+### 共用檔 25 筆
+
+職責就是走遍每張表的 base 檔，不算進要清的數，但報表另列一行，而且只減不增。它們自成一組來比：共用檔少一次，不能讓 base 的別的檔多一次。名單與理由寫在 `scan.mjs` 的 `SHARED`。
+
+| 檔 | 筆數 | 為什麼屬於這一類 |
+| --- | ---: | --- |
+| `stored-times.ts` | 19 | 依 core 的清單，讓每張表的每個時間欄位都是同一種寫法 |
+| `project-data-fields.ts` | 4 | 說明專案資料檔帶的每張表、每個欄位是什麼 |
+| `sqlite-fts.ts` | 1 | 清空任何一張交給它的全文索引表，並保留那張表的設定 |
+| `database-open.ts` | 1 | 對檔案裡的第一張普通表試寫，證明真的拿到寫入鎖；哪張表都一樣 |
+
+`stored-value-limits.ts`（13）不在這一類：它只讀 `sessions`，判斷的是一筆 Session 會不會大到匯不出去，寫不出「走遍每張表」的理由，所以照舊計入。`stalled-requests.ts`（4）與 `single-candidate.ts`（1）是放在 base 的領域規則，也照舊計入。
 
 **照設計不判的：**
 
@@ -155,7 +166,9 @@ node scripts/storage-boundaries/ran.mjs <空資料夾> . <table.tsv>
 
 `first-wave.mjs` 接進 `redo.mjs` 之後，在同一個基準不加測試再跑過整趟：263 秒，全過。
 
-SQL 改由 SQLite 判讀、加上 `waves.mjs` 之後，在同一個基準加 `--tests` 又跑一趟：605 秒，以 0 結束。跨領域存取新增 0，紅的測試同樣是那 3 個。整套仍等正式基準。
+SQL 改由 SQLite 判讀、加上 `waves.mjs` 之後，在同一個基準加 `--tests` 又跑一趟：605 秒，以 0 結束。跨領域存取新增 0，紅的測試同樣是那 3 個。
+
+共用檔另列、`ran.json` 去重、看不到的 SQL 寫進 `cards.md` 之後再跑一趟：618 秒，以 0 結束；209 筆加共用檔 25，新增 0，紅的測試仍是那 3 個。整套仍等正式基準。
 
 **更早那趟整套的報告是該輪寫的嗎？** 是。當時的 `redo.mjs` 沒有先刪舊報告，所以事後逐項核對：結果資料夾是那趟開始時（05:10:21 UTC）才建立的，5 份報告都在它之後第一次寫出，報告裡的開始時間接在前一步的結束時間後；四個套件報告的測試檔（698、154、135、26）與測試程式列出的檔名逐一相同；兩份以失敗結束的 storage 報告各有 7 個失敗項目，其餘三份是 0 失敗、正常結束。更早的 `1afae5aa75cc45a6fc1453fc30b20414f407689e` 那趟用過同一個資料夾，但兩份報告裡的開始時間都屬於後一次。
 

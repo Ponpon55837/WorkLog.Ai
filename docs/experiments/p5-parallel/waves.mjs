@@ -142,7 +142,7 @@ for (const [id, names, home, , , fresh] of rows(trialsFile).filter(([id]) => /^S
     if (fresh !== "無") stuck.add(`${id} ${name}`);
   }
 const cardOf = new Map(); // file#symbol -> card
-for (const [id, cell, names] of rows(cardsFile).filter(([id]) => /^S\d+$/.test(id))) {
+for (const [id, cell, , names] of rows(cardsFile).filter(([id]) => /^S\d+$/.test(id))) {
   const file = /`([^`]+)`/.exec(cell)[1];
   for (const symbol of names.split(" ")) {
     const isStuck = stuck.has(`${id} ${symbol}`);
