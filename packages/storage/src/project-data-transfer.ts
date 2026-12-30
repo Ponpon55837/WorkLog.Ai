@@ -1660,7 +1660,13 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
-/** Whether a row that stays holds all that an alike copy of the file says: that somebody decided a link, and its choices. */
+/**
+ * For a row that stays, unasked, beside an alike copy: vv' = vv(here) ∨ vv(file) if D(file) ⊆ D(here), else vv(here),
+ * where D is what a copy says beyond the compared content: that somebody decided a link, and its choices.
+ * Only the file has something: not joined, or the row here would pass for a copy made knowing it.
+ * Only the row here has something: joined, as nothing of the file is lost.
+ * Each has something the other lacks: not joined, as D(file) ⊄ D(here).
+ */
 function holdsAll(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
   if (table === "session_links") return holdsLink(linkRowOf(here), linkRowOf(row));
   return !isVersionedTable(table) || holdsChoices(table, here, row);
@@ -2106,6 +2112,8 @@ class ImportPlanner {
       lists: validated.rewritten.lists,
       sides,
       takesNewer: (table, row) => this.strategy === "newer-wins" && !this.file.isMasked(table, row),
+      verdictOf: (here, row) =>
+        verdictOf(row, here, { masked: this.file.isMasked("session_decisions", row), strategy: this.strategy }),
     });
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
       partsOf: filePartsOf(input.bundle.tables),
@@ -2556,6 +2564,11 @@ class ImportPlanner {
     const key = differenceKey(table, id);
     if (this.sameWords.answerOf(table, id) === "undecided") {
       plan(table, row, "undecided");
+      return;
+    }
+    const refusal = this.sameWords.refusalOf(table, id);
+    if (refusal) {
+      plan(table, row, "conflict", refusal.reason, refusal.category);
       return;
     }
     // A copy closed by leaving a list that lost has no say: both sides are read with the other copy's status. Except

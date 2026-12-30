@@ -325,32 +325,25 @@ export function playChosen(
         }),
     );
     const bundle = fileOf(from);
-    const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
+    const { preview, rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
     tally.imports += 1;
     const chosen = new Map(rows.map((row) => [nameOf(row), sides.get(`${row.table} ${row.id}`)!]));
     const told = [...chosen].map(([key, side]) => `${key.replace(/\|.{0,4}.*$/, "")}=${side}`).join(",");
     trail.push(`${from.name}→${pc.name}${strategy === "merge" ? "(只新增)" : ""}${told ? `[${told}]` : ""}`);
-    // Two answers can be about one thing: a decision or an item, and the Session that lists it.
-    // M, told by makers.test: a merge asks of a decision whose newer Session it leaves out, and takes no answer to it.
-    const untaken = new Set(
-      strategy === "merge" &&
-        (result.taken?.undecided ?? 0) > [...chosen.values()].filter((side) => side === "undecided").length
-        ? rows
-            .filter(({ table }) => table === "session_decisions")
-            .map(nameOf)
-            .filter(
-              (key) =>
-                ordered.get(`sessions|${before.get(key)?.session}`) === "file" && chosen.get(key) !== "undecided",
-            )
-        : [],
+    // Whatever is listed is taken once it is answered; one that waits, once those it waits for are answered too.
+    const open = ({ table, id }: { table: string; id: string }) => sides.get(`${table} ${id}`) === "undecided";
+    const waits = new Set(
+      (preview.differences?.ties ?? [])
+        .filter(({ on }) => on.some(open))
+        .flatMap(({ waiting }) => waiting.map(({ table, id }) => `${table} ${id}`)),
     );
-    for (const key of untaken) {
-      say("只新增問了卻不收", key);
-      chosen.set(key, "undecided");
-    }
-    for (const each of left)
-      if (untaken.size === 0) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
+    const settled = rows.filter((row) => !open(row) && !waits.has(`${row.table} ${row.id}`));
+    // What is asked only once a Session is taken is no question of this list.
+    const took = result.taken ? result.taken.file + result.taken.local : 0;
+    if (took !== settled.length) say("答了卻不收", `${took} / ${settled.length}`);
+    // Two answers can be about one thing: a decision or an item, and the Session that lists it.
+    for (const each of left) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
     if (touched) say("預覽寫入", "預覽改了資料");
     const refused = new Set(result.conflictDetails.map(nameOf));
     const session = (id: string) => `sessions|${id}`;

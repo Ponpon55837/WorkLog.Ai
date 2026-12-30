@@ -5,6 +5,7 @@ import {
   type ImportDifferenceTie,
   type ImportSide,
   type ProjectDataCarriedTable,
+  type ProjectDataImportConflictCategory,
   type ProjectDataRow,
   type SessionDecisionRecord,
   type VersionedTable,
@@ -20,6 +21,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
 import { rowsBy } from "./project-data-file-versions.js";
+import type { RowVerdict } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
 import { listedOrigins } from "./session-content.js";
@@ -35,7 +37,12 @@ export interface PlannedSession {
   /** Whether a person is asked about it, and the copy they took. */
   asked?: boolean;
   taken?: ImportSide;
+  category?: ProjectDataImportConflictCategory;
+  reason?: string;
 }
+
+/** Why an import leaves a newer copy out. */
+type Refusal = Required<Pick<PlannedSession, "category" | "reason">>;
 
 /** Words both sides list in one Session, each under an ID the other does not list. */
 interface Pair {
@@ -55,6 +62,9 @@ interface OpenMakers {
   /** Its decisions whose copies name another maker, but for those that settle theirs. */
   decisions: readonly string[];
 }
+
+const refusedAs = ({ category, reason }: Partial<Refusal>): Refusal | undefined =>
+  category && reason ? { category, reason } : undefined;
 
 const orNull = (value: unknown) => value ?? null;
 
@@ -125,6 +135,7 @@ export class SameWords {
   private readonly openMakers = new Map<string, OpenMakers>();
   /** Every decision of an open group, also one whose own order would settle it. */
   private readonly openDecisions = new Set<string>();
+  private readonly refusals = new Map<string, Refusal>();
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -140,6 +151,8 @@ export class SameWords {
       sides: ReadonlyMap<string, RowSide>;
       /** Whether this import writes a copy that was made knowing the one here. */
       takesNewer: (table: ListedTable | "sessions", row: ProjectDataRow) => boolean;
+      /** What the counts of the two copies of a decision tell this import to do. */
+      verdictOf: (here: ProjectDataRow, file: ProjectDataRow) => RowVerdict;
     },
   ) {
     this.fileSessions = new Map(file.sessions.map((row) => [idOf(row), row]));
@@ -225,6 +238,11 @@ export class SameWords {
     return table === "session_decisions" && this.openDecisions.has(id);
   }
 
+  /** Why a decision is left out with its group, and so is no question. */
+  public refusalOf(table: string, id: string): Refusal | undefined {
+    return table === "session_decisions" ? this.refusals.get(id) : undefined;
+  }
+
   /** What each open group waits for, of the rows `listed` finds among the questions. */
   public ties(listed: (table: VersionedTable, id: string) => ImportDifferenceRecord[]): ImportDifferenceTie[] {
     return [...this.openMakers].flatMap(([sessionId, { sessionStays, decisions }]) => {
@@ -250,7 +268,8 @@ export class SameWords {
     return [...this.pairs.values()].flat().map(({ local, file }) => [local.id, local.vv, file.id]);
   }
 
-  private settleMakers({ row, disposition, asked }: PlannedSession, winner: ImportSide): void {
+  private settleMakers(session: PlannedSession, winner: ImportSide): void {
+    const { row, disposition, asked } = session;
     const id = idOf(row);
     const decisions = (side: ImportSide) => (side === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
     const settle = (decision: string, { origin }: ProjectDataRow) => {
@@ -270,7 +289,20 @@ export class SameWords {
     const alone = other ? apart.filter((mine) => !this.isSettledAlone(mine, theirs.get(idOf(mine))!)) : [];
     if (!sessionStays && alone.length === 0) return;
     this.openMakers.set(id, { sessionStays, decisions: (sessionStays ? apart : alone).map(idOf) });
-    for (const mine of apart) this.openDecisions.add(idOf(mine));
+    const refusal = sessionStays ? refusedAs(session) : this.refusalAmong(alone, theirs);
+    for (const mine of apart) {
+      this.openDecisions.add(idOf(mine));
+      if (refusal) this.refusals.set(idOf(mine), refusal);
+    }
+  }
+
+  /** Why the group is left out where the newer copy of one of its decisions is. */
+  private refusalAmong(
+    decisions: readonly ProjectDataRow[],
+    theirs: ReadonlyMap<string, ProjectDataRow>,
+  ): Refusal | undefined {
+    const verdicts = decisions.map((mine) => this.rules.verdictOf(mine, theirs.get(idOf(mine))!));
+    return verdicts.flatMap((verdict) => ("take" in verdict && !verdict.take && refusedAs(verdict)) || [])[0];
   }
 
   /** Whether an answer or the order of a decision's own two copies tells which of them stays. */
