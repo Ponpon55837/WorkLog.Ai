@@ -46,6 +46,10 @@ const makers = (pc: Pc) =>
     ),
   );
 
+const reviewOf = (pc: Pc, id: string) => {
+  const { reviewed_by: by, review_status: status } = row(pc, "session_decisions", `id = '${id}'`) ?? {};
+  return by ? status : null;
+};
 const versionOf = (pc: Pc) => String(row(pc, "sessions", "title GLOB 'Title*'").vv);
 
 /** What a person is asked, and what is wrong with it or with the same file again. */
@@ -274,6 +278,23 @@ describe("a Session and the decisions of it that another maker is told of on eac
     );
   });
 
+  // One changed only who made it, the other only its review: a merge that left the maker out has settled neither.
+  it.each([false, true])("ask of the review once, also after a merge that took nothing: %s", (looked) => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      list(a, "agent_autonomous");
+      const b = twin(a, "B");
+      list(a, "user_requested");
+      if (looked) importAnswered(b, fileOf(a), "merge", () => "undecided");
+      review(b, "rejected");
+      const asked = take(b, a, "local");
+      return [asked, take(a, b, "local"), ...[a, b].map((pc) => [listed(pc).origin, listed(pc).review_status])];
+    });
+    const end = ["user_requested", "rejected"];
+    const quiet = { asked: [], faults: [] };
+    expect(seen).toEqual(both([{ asked: ["session_decisions"], faults: [] }, quiet, end, end]));
+  });
+
   describe("of which one has an order of its own, while the Sessions are alike and have none", () => {
     /** B changed the first decision knowing A's row of it; of the second, each has a review the other never saw. */
     function ordered(second: boolean): [Pc, Pc] {
@@ -461,12 +482,16 @@ function play(seed: number, computers: number): string | undefined {
   const look = (to: Pc, from: Pc, strategy: "newer-wins" | "merge") => {
     clock(to);
     const [before, sent] = [makers(to), makers(from)];
+    const reviewed = new Map([...before.keys()].map((id) => [id, reviewOf(to, id)]));
     const { rows } = importAnswered(to, fileOf(from), strategy, () => "undecided");
     trail.push(`${from.name}→${to.name}[${rows.map(({ table }) => table).join()} open, ${strategy}]`);
     for (const [id, now] of makers(to)) {
       const [was, mine, others] = [before.get(id), of(to, id), of(from, id)];
       if (was && now !== was && lacks(mine, others)) faults.push(`${to.name} loses who made it, and nobody answered`);
-      if (sent.has(id) && now === sent.get(id) && now !== was) told.get(to)!.set(id, new Set([...mine, ...others]));
+      // What was taken is known, and so is what both already said, the review included.
+      const same = was === sent.get(id) && reviewed.get(id) === reviewOf(from, id);
+      if (sent.has(id) && now === sent.get(id) && (now !== was || same))
+        told.get(to)!.set(id, new Set([...mine, ...others]));
     }
   };
   for (let step = 0; step < 4 + 3 * computers && faults.length === 0; step += 1) {
