@@ -119,7 +119,7 @@ export function readReviewStatus(
 }
 
 /** The review state of a decision nobody judged: only an autonomous one waits for review. */
-function defaultReviewStatus(origin: SessionDecisionRecord["origin"]): SessionDecisionReviewStatus {
+export function defaultReviewStatus(origin: SessionDecisionRecord["origin"]): SessionDecisionReviewStatus {
   return origin === "agent_autonomous" ? "pending" : "confirmed";
 }
 
@@ -194,7 +194,7 @@ function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
 }
 
 /** Among rows of one kind (live or retired) a shorter list keeps those that carry a verdict. */
-const verdictFirst = rankBy<DecisionRow>((row) => !row.verdict);
+export const verdictFirst = rankBy<{ verdict: number | boolean }>((row) => !row.verdict);
 
 /**
  * Which row each decision of a written list was, if any. Rows are sought in the lexicographic order (retired, not the

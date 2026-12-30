@@ -27,8 +27,8 @@ export interface ImportDifference extends Omit<ImportDifferenceGroup, "count"> {
   local: ProjectDataRow;
   file: ProjectDataRow;
   side: RowSide;
-  /** What the two copies of a Session say beside their columns, where that differs (`sessionParts`). */
-  beside?: () => CopiesText<"drawings" | "makers">;
+  /** What the two copies are shown with beside what is stored of them, where that differs. */
+  beside?: () => CopiesText;
 }
 
 /** The text of both copies, by what it tells. */

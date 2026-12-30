@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeDecisions, type SideRow } from "../../packages/storage/src/project-data-decision-sets.js";
+import { placeDecisions, type SideDecision } from "../../packages/storage/src/project-data-decision-sets.js";
 
 // Every history of two machines to a fixed depth: each rewrites its list, retitles, reviews a decision or imports the
 // other's copy. The import is the product's placement; the local rewrite is replaceSessionDecisions's pairing in small.
@@ -62,7 +62,7 @@ function rewrite(name: number, machine: Machine, list: string, time: number): Ma
 function importInto(here: Machine, file: Machine): Machine {
   const fileWins = file.version > here.version;
   const winner = fileWins ? file : here;
-  const merged = new Map<string, SideRow>();
+  const merged = new Map<string, SideDecision>();
   for (const side of fileWins ? [file, here] : [here, file]) {
     for (const row of Object.values(side.rows)) {
       if (merged.has(row.id)) continue;

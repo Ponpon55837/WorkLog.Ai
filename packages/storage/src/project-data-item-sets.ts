@@ -4,14 +4,17 @@ import type { OutstandingItemStatus, ProjectDataRow } from "@work-intelligence/c
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
+  byWinner,
   closedByLeaving,
+  closedOnlyByList,
   listItemsOfSummary,
   membership,
   missingItemEventId,
   missingItemId,
   projectedRows,
-  rankListed,
   readAsStored,
+  swapped,
+  withLeavingTimes,
   type MemberRow,
   type PlacedRow,
   type Placement,
@@ -46,6 +49,8 @@ export interface ItemSetPlan {
   overruled: Map<string, boolean>;
   /** Items both sides hold that leave the list, where the two copies differ: when the file's copy left. */
   leftInFile: Map<string, string>;
+  /** The local rows closed by leaving that somebody chose to keep so, with the time of that choice. */
+  keptClosed: Map<string, string>;
   /** Local Sessions whose list places rows of a file that does not carry them: the preview holds to their version. */
   unfiled: Set<string>;
 }
@@ -64,8 +69,6 @@ interface SideItem extends MemberRow {
   recorded: boolean;
 }
 
-const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
-
 export function emptyItemSets(): ItemSetPlan {
   return {
     place: new Map(),
@@ -76,26 +79,9 @@ export function emptyItemSets(): ItemSetPlan {
     retired: 0,
     overruled: new Map(),
     leftInFile: new Map(),
+    keptClosed: new Map(),
     unfiled: new Set(),
   };
-}
-
-/** Listed rows of the winning side first, then by status, then by place: which rows stay when there are too many. */
-function rankImported(left: SideItem, right: SideItem): number {
-  return (
-    Number(!left.winner) - Number(!right.winner) ||
-    Number(left.retiredAt !== null) - Number(right.retiredAt !== null) ||
-    STATUS_RANK[left.status] - STATUS_RANK[right.status] ||
-    zipImported(left, right)
-  );
-}
-
-function zipImported(left: SideItem, right: SideItem): number {
-  return (
-    Number(!left.winner) - Number(!right.winner) ||
-    left.position - right.position ||
-    (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
-  );
 }
 
 function summaryItems(row: { work_summary_json?: unknown } | undefined): string[] {
@@ -113,12 +99,9 @@ function grouped<T>(entries: readonly T[], key: (entry: T) => string): Map<strin
   return groups;
 }
 
-/**
- * The file's rows of one Session. A row from before rows recorded leaving takes what an upgrade of the file's own
- * database would write: it left at its `updated_at` when the file's list, where it carries one, gives it no place.
- */
+/** The file's rows of one Session; its list says which of them left it where they do not. */
 function fileSide(file: readonly ProjectDataRow[], list: string[] | undefined, fileWins: boolean): SideItem[] {
-  const rows = file.map((row): SideItem => ({
+  return (list ? withLeavingTimes(file, list) : file).map((row, index): SideItem => ({
     id: String(row.id),
     position: Number(row.position),
     retiredAt: typeof row.retired_at === "string" ? row.retired_at : null,
@@ -127,12 +110,8 @@ function fileSide(file: readonly ProjectDataRow[], list: string[] | undefined, f
     updatedAt: String(row.updated_at),
     createdAt: String(row.created_at),
     winner: fileWins,
-    recorded: Object.hasOwn(row, "retired_at"),
+    recorded: Object.hasOwn(file[index]!, "retired_at"),
   }));
-  if (!list) return rows;
-  const unrecorded = rows.filter((row) => !row.recorded);
-  const { place } = membership(list, unrecorded, rankListed, { retireAt: (row) => row.updatedAt });
-  return rows.map((row) => (row.recorded ? row : { ...row, retiredAt: place.get(row.id)!.retiredAt }));
 }
 
 /** The rows of one Session from both sides, one per ID: the winning side's copy where it has one. */
@@ -154,7 +133,7 @@ const keptHere = (placement: Placement, fileWins: boolean): boolean => !fileWins
 /**
  * The items both sides hold. When a copy left its list is part of that copy, as its status and `updated_at` are: the
  * membership rules only say whether the item is listed. Two copies of one write are one copy, closed by leaving when
- * either says so. Where the Session is `decided`, a losing copy closed by leaving has no say.
+ * either says so. Where the Session is `decided`, a losing copy closed by leaving has no say, unless both copies are.
  */
 function settleShared(
   plan: ItemSetPlan,
@@ -170,7 +149,8 @@ function settleShared(
     if (!mine) continue;
     const same = mine.status === theirs.status && mine.updatedAt === theirs.updatedAt;
     const placement = place.get(mine.id)!;
-    if (!same && (decided || keptHere(placement, fileWins)) && closedByLeaving(fileWins ? mine : theirs)) {
+    const onlyLeft = fileWins ? closedOnlyByList(mine, theirs) : closedOnlyByList(theirs, mine);
+    if (!same && (decided || keptHere(placement, fileWins)) && onlyLeft) {
       plan.overruled.set(mine.id, fileWins);
     }
     if (placement.retiredAt === null) continue;
@@ -307,6 +287,7 @@ export function planItemSets(
   importedRows: readonly ProjectDataRow[],
   sessions: readonly PlannedSession[],
   lists: SessionLists,
+  swaps: ReadonlyMap<string, string>,
   issueOf: (row: ProjectDataRow) => string | undefined,
 ): ItemSetPlan {
   const plan = emptyItemSets();
@@ -339,11 +320,11 @@ export function planItemSets(
       fileSession && fileItems,
       source !== null,
     );
-    const { place, create } = membership(target, mergedRows(local, theirs, source !== null), rankImported, {
+    const { place, create } = membership(target, swapped(mergedRows(local, theirs, source !== null), swaps), byWinner, {
       proven: (row) => row.winner && row.recorded,
       // A time of the row's own, so both machines record the same one.
       retireAt: (row) => row.createdAt,
-      zip: zipImported,
+      zip: byWinner,
     });
     settleShared(plan, place, local, theirs, source !== null, decided.has(sessionId));
     addPlaces(plan, place, local);
@@ -380,4 +361,6 @@ export function itemSetsDigest(plan: {
 /** Places the local rows before the imported ones are written, so every place an imported row takes is free. */
 export function applyItemSets(db: DatabaseSync, plan: ItemSetPlan): void {
   for (const local of plan.local) applyMembership(db, "outstanding_items", local, plan.place);
+  const keep = db.prepare("UPDATE outstanding_items SET updated_at = ? WHERE id = ?");
+  for (const [id, at] of plan.keptClosed) keep.run(at, id);
 }

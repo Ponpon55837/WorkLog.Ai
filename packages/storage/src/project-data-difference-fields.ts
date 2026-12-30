@@ -49,10 +49,15 @@ const state = (column: string, says: string, ...written: string[]): FieldReader 
   read: (row) => (row[column] ? linesOf([says, ...written.map((reason) => textOf(row[reason]))]) : null),
 });
 
-const summaryPart = (field: ImportDifferenceField, part: "outcomes" | "decisions" | "nextSteps"): FieldReader => ({
+/** `marked` holds the same lines with what differs behind them, where a Session says more than its words. */
+const summaryPart = (
+  field: ImportDifferenceField,
+  part: "outcomes" | "decisions" | "nextSteps",
+  marked = "",
+): FieldReader => ({
   field,
   columns: ["work_summary_json"],
-  read: (row) => linesOf(parseWorkSummarySections(textOf(row.work_summary_json))?.[part] ?? []),
+  read: (row) => textOf(row[marked]) ?? linesOf(parseWorkSummarySections(textOf(row.work_summary_json))?.[part] ?? []),
 });
 
 const VERIFICATION: FieldReader = {
@@ -86,11 +91,10 @@ const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
     text("title", "title"),
     text("summary", "summary"),
     summaryPart("outcomes", "outcomes"),
-    summaryPart("decisions", "decisions"),
-    // The two that a Session says beside its columns (`ImportDifference.beside`).
-    text("decisions", "makers"),
+    // `makers`, `drawings` and `items` are what a Session says beside its columns (`ImportDifference.beside`).
+    summaryPart("decisions", "decisions", "makers"),
     text("diagrams", "drawings"),
-    summaryPart("open_items", "nextSteps"),
+    summaryPart("open_items", "nextSteps", "items"),
     text("status", "execution_status"),
     VERIFICATION,
     list("changed_files", "changed_files_json"),

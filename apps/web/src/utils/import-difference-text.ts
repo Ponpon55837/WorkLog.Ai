@@ -48,13 +48,13 @@ const leading =
       .map((line, index) => readers[index]?.(line) ?? line)
       .join("\n");
 
-/** The API writes a code after a tab, behind the line it is about. */
+/** The API writes each code after a tab, behind the line it is about. */
 const trailing =
-  (words: Words): Reader =>
+  (...tables: Words[]): Reader =>
   (value) =>
-    value.replace(/\t([a-z_]+)$/gm, (written, code: string) => {
-      const word = ownEntry(words, code, "");
-      return word === "" ? written : ` · ${word}`;
+    value.replace(/\t([a-z_]+)(?=(?:\t[a-z_]+)*$)/gm, (written, code: string) => {
+      const word = tables.map((words) => ownEntry(words, code, "")).find((each) => each !== "");
+      return word === undefined ? written : ` · ${word}`;
     });
 
 const verificationText: Reader = (code) => verificationVisual(code).label;
@@ -69,7 +69,8 @@ const FIELD_READERS: Partial<Record<ImportDifferenceField, Reader>> = {
 const TABLE_READERS: Partial<Record<ImportDifferenceRow["table"], Partial<Record<ImportDifferenceField, Reader>>>> = {
   sessions: {
     status: () => executionStatusVisual.label,
-    decisions: trailing(decisionOrigins),
+    decisions: trailing(decisionOrigins, decisionReviewLabels, reviewerLabels),
+    open_items: trailing(outstandingItemStatusLabels),
     diagrams: trailing(goneLabels),
   },
   evidence: { kind: attachedKindLabel },

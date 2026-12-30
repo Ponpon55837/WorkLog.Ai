@@ -1,0 +1,362 @@
+import type { DatabaseSync } from "node:sqlite";
+import {
+  standingOf,
+  type ImportSide,
+  type ProjectDataCarriedTable,
+  type ProjectDataRow,
+  type SessionDecisionRecord,
+} from "@work-intelligence/core";
+import {
+  closedCopy,
+  closedOnlyByList,
+  listItems,
+  projectedRows,
+  readAsStored,
+  withLeavingTimes,
+  type PlacedRow,
+} from "./outstanding-item-membership.js";
+import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
+import { rowsBy } from "./project-data-file-versions.js";
+import { hydrateRow } from "./project-data-spill.js";
+import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
+import { listedOrigins } from "./session-content.js";
+import { defaultReviewStatus, rowCarriesVerdict } from "./session-decision-service.js";
+import { parseWorkSummarySections } from "./stored-json.js";
+
+type ListedTable = "session_decisions" | "outstanding_items";
+type VersionedRow = ProjectDataRow & { vv: string };
+
+export interface PlannedSession {
+  row: ProjectDataRow;
+  disposition: string;
+  /** Whether a person is asked about it, and the copy they took. */
+  asked?: boolean;
+  taken?: ImportSide;
+}
+
+/** Words both sides list in one Session, each under an ID the other does not list. */
+interface Pair {
+  table: ListedTable;
+  local: ProjectDataRow;
+  file: ProjectDataRow;
+  /** Whether the two say another state, or neither row says theirs any more once its own copies are merged. */
+  apart: boolean;
+  /** Whether the file holds nothing of it that this computer lacks. */
+  known: boolean;
+}
+
+const orNull = (value: unknown) => value ?? null;
+
+const carriesVerdict = (row: ProjectDataRow) => rowCarriesVerdict(row as Parameters<typeof rowCarriesVerdict>[0]);
+
+/** What a person or an Agent gave a decision; its times are no part of it. */
+function reviewOf(row: ProjectDataRow): unknown[] {
+  if (!carriesVerdict({ ...row, review_request_id: null })) return [];
+  const { review_status: status, reviewed_by: by, review_reason: reason, knowledge_id: knowledge } = row;
+  const given = [status === "pending" ? null : status, by, reason, knowledge].map(orNull);
+  return given.some((each) => each !== null) ? given : [];
+}
+
+const NO_REVIEW = "[]";
+
+const KINDS = {
+  session_decisions: {
+    owner: "session_id",
+    section: "decisions",
+    told: "makers",
+    read: `SELECT id, session_id, position, text, origin, retired_at, vv, review_status, reviewed_by, review_reason,
+                  reviewed_at, knowledge_id FROM session_decisions
+            WHERE session_id IN (SELECT value FROM json_each(?))`,
+    stateOf: (row: ProjectDataRow) => JSON.stringify(reviewOf(row)),
+  },
+  outstanding_items: {
+    owner: "source_session_id",
+    section: "nextSteps",
+    told: "items",
+    read: `SELECT id, source_session_id, position, text, status, retired_at, updated_at, vv FROM outstanding_items
+            WHERE source_session_id IN (SELECT value FROM json_each(?))`,
+    stateOf: (row: ProjectDataRow) => String(row.status),
+  },
+} as const;
+const LISTED = Object.keys(KINDS) as ListedTable[];
+
+const idOf = (row: ProjectDataRow) => String(row.id);
+const isListed = (row: ProjectDataRow) => orNull(row.retired_at) === null;
+const covers = (here: ProjectDataRow, file: ProjectDataRow) =>
+  ["same", "older"].includes(standingOf(String(file.vv), String(here.vv)));
+
+/** The codes the page has words for, each after a tab, then what was written. */
+function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
+  if (table === "outstanding_items") return `\t${String(row.status)}`;
+  const [[, , ours, mine], [, , theirs, other]] = [reviewOf(local), reviewOf(file)];
+  const [status, by, reason, knowledge] = reviewOf(row);
+  const written = ours === theirs && mine !== other ? (reason ?? knowledge) : reason;
+  const codes = [status ?? (row.review_status === "pending" ? "pending" : null), by].filter((code) => code);
+  return `${codes.map((code) => `\t${String(code)}`).join("")}${written ? `\n${String(written)}` : ""}`;
+}
+
+/**
+ * The decisions and outstanding items the Sessions of a file list, here and there. Rows of one ID are merged by their
+ * own counts. Which words are listed, in what order and who decided them is the Session's, and so is the choice between
+ * two rows of the same words that say another state: no order is told between them, so a person is asked.
+ */
+export class SameWords {
+  private readonly here: Readonly<Record<ListedTable, ReadonlyMap<string, ProjectDataRow[]>>>;
+  private readonly file: Readonly<Record<ListedTable, ReadonlyMap<string, ProjectDataRow[]>>>;
+  private readonly fileSessions: ReadonlyMap<string, ProjectDataRow>;
+  private readonly pairs = new Map<string, readonly Pair[]>();
+  /** What was answered for the rows of a question, by `differenceKey`. */
+  private readonly answers = new Map<string, RowSide>();
+  /** The rows that stay for an answer: each counts it as a change made here. */
+  private readonly chosen = new Map<string, ImportSide>();
+  private readonly makers = new Map<string, SessionDecisionRecord["origin"]>();
+
+  /** The row that gives its place up, and the one of the same words that takes it. */
+  public readonly swaps = new Map<string, string>();
+  /** The local decisions that go, and the row of the file that stays for each. */
+  public readonly followed: Array<{ from: string; to: string }> = [];
+
+  public constructor(
+    db: DatabaseSync,
+    file: Readonly<Record<ProjectDataCarriedTable, readonly ProjectDataRow[]>>,
+    private readonly rules: {
+      stored: ReadonlyMap<string, ProjectDataRow>;
+      lists: SessionLists;
+      sides: ReadonlyMap<string, RowSide>;
+      /** Whether this import writes a copy that was made knowing the one here. */
+      takesNewer: (table: ListedTable | "sessions", row: ProjectDataRow) => boolean;
+    },
+  ) {
+    this.fileSessions = new Map(file.sessions.map((row) => [idOf(row), row]));
+    const there = (table: ListedTable) => rowsBy(file[table], KINDS[table].owner);
+    this.file = { session_decisions: there("session_decisions"), outstanding_items: there("outstanding_items") };
+    const here = (table: ListedTable, ids: Iterable<string>) =>
+      rowsBy(db.prepare(KINDS[table].read).all(JSON.stringify([...ids])) as ProjectDataRow[], KINDS[table].owner);
+    this.here = {
+      session_decisions: here("session_decisions", this.fileSessions.keys()),
+      outstanding_items: here("outstanding_items", this.file.outstanding_items.keys()),
+    };
+  }
+
+  /** Who made each decision a Session here lists. */
+  public originsHere(sessionId: string): unknown[] {
+    const session = this.rules.stored.get(sessionId);
+    return session ? listedOrigins(session, this.here.session_decisions.get(sessionId) ?? []) : [];
+  }
+
+  /** Whether the Session is a question for what it lists in the same words. */
+  public asks(sessionId: string): boolean {
+    return this.pairsOf(sessionId).some(({ apart, known }) => apart && !known);
+  }
+
+  /** What the two copies of a Session say of the words they list, where makers or states differ. */
+  public differing(sessionId: string): CopiesText<"makers" | "items"> {
+    return Object.fromEntries(
+      LISTED.flatMap((table) => {
+        const lines = this.linesOf(table, sessionId);
+        return lines ? [[KINDS[table].told, lines]] : [];
+      }),
+    );
+  }
+
+  /** Settles every pair once the Sessions are planned, and who made each decision of the list that stays. */
+  public settle(sessions: readonly PlannedSession[]): void {
+    for (const session of sessions) {
+      const id = idOf(session.row);
+      if (!this.rules.stored.has(id)) continue;
+      const winner: ImportSide = session.disposition === "update" ? "file" : "local";
+      for (const pair of this.pairsOf(id)) this.settlePair(pair, session, winner);
+      const listed = (winner === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
+      for (const row of listed.filter(isListed)) {
+        const stays = this.swaps.get(idOf(row)) ?? idOf(row);
+        this.makers.set(stays, row.origin as SessionDecisionRecord["origin"]);
+      }
+    }
+  }
+
+  /** What was answered for a row with its Session; undefined where its own counts settle it. */
+  public answerOf(table: string, id: string): RowSide | undefined {
+    return this.answers.get(`${table} ${id}`);
+  }
+
+  /** The side a row that stays for an answer is of. */
+  public chosenOf(table: string, id: string): ImportSide | undefined {
+    return this.chosen.get(`${table} ${id}`);
+  }
+
+  /** The rows here that stay for an answer and that the file does not hold. */
+  public chosenHere(table: string): VersionedRow[] {
+    return [...this.pairs.values()]
+      .flat()
+      .filter((pair) => pair.table === table && this.chosenOf(table, idOf(pair.local)) === "local")
+      .map(({ local }) => local as VersionedRow)
+      .filter((row) => !this.copyOf(this.file, table as ListedTable, row));
+  }
+
+  /**
+   * A decision as the list that stays has it: decided by whom that list says. One nobody reviewed can be stored as
+   * waiting or as confirmed where its maker asks for no review, which is one state, so both copies are read as one.
+   */
+  public withMaker(row: ProjectDataRow): ProjectDataRow {
+    const origin = this.makers.get(idOf(row));
+    if (origin === undefined) return row;
+    const status = carriesVerdict(row) ? row.review_status! : defaultReviewStatus(origin);
+    return origin === row.origin && status === row.review_status ? row : { ...row, origin, review_status: status };
+  }
+
+  /** The decisions here that another maker is written on. */
+  public remade(): ProjectDataRow[] {
+    return [...this.here.session_decisions.values()].flat().flatMap((row) => {
+      const next = this.withMaker(row);
+      return next.origin === row.origin ? [] : [next];
+    });
+  }
+
+  /** What a preview depends on beside the rows it lists: the rows here that the file knows under another ID. */
+  public digest(): unknown[] {
+    return [...this.pairs.values()].flat().map(({ local, file }) => [local.id, local.vv, file.id]);
+  }
+
+  private settlePair(pair: Pair, { disposition, asked, taken }: PlannedSession, winner: ImportSide): void {
+    const { table, local, file, apart } = pair;
+    const answer = asked ? (taken ?? "undecided") : undefined;
+    if (apart && answer) for (const row of [local, file]) this.answers.set(differenceKey(table, idOf(row)), answer);
+    if (!["update", "skip", "keep"].includes(disposition)) return;
+    const stays = apart ? (taken ?? "local") : this.stillSaid(pair, winner);
+    if (apart && taken) this.chosen.set(differenceKey(table, idOf(pair[taken])), taken);
+    if (stays !== winner) this.swaps.set(idOf(pair[winner]), idOf(pair[stays]));
+    if (table === "session_decisions" && stays === "file") this.followed.push({ from: idOf(local), to: idOf(file) });
+  }
+
+  /** Of two rows whose lists say one state, the one that still says it; the smaller ID where both do. */
+  private stillSaid({ table, local, file }: Pair, winner: ImportSide): ImportSide {
+    const says = (row: ProjectDataRow) => {
+      const [here, there] = this.statesOf(table, row, winner);
+      const side = this.rules.sides.get(differenceKey(table, idOf(row)));
+      return (side === "file" ? (there ?? here) : here) === KINDS[table].stateOf(row);
+    };
+    if (says(local) !== says(file)) return says(local) ? "local" : "file";
+    return idOf(local) < idOf(file) ? "local" : "file";
+  }
+
+  private pairsOf(sessionId: string): readonly Pair[] {
+    let pairs = this.pairs.get(sessionId);
+    if (!pairs) {
+      pairs = LISTED.flatMap((table) => this.pairsIn(table, sessionId));
+      this.pairs.set(sessionId, pairs);
+    }
+    return pairs;
+  }
+
+  /** The k-th place of some words here with the k-th there, of those whose ID the other side does not list. */
+  private pairsIn(table: ListedTable, sessionId: string): Pair[] {
+    const [here, there] = [this.listed("local", table, sessionId), this.listed("file", table, sessionId)];
+    if (!here || !there) return [];
+    const alone = (rows: readonly ProjectDataRow[], others: readonly ProjectDataRow[]) => {
+      const ids = new Set(others.map(idOf));
+      return rowsBy(
+        rows.filter((row) => !ids.has(idOf(row))),
+        "text",
+      );
+    };
+    const theirs = alone(there, here);
+    return [...alone(here, there)].flatMap(([text, rows]) =>
+      rows.flatMap((local, place) => {
+        const file = theirs.get(text)?.[place];
+        return file ? [this.pairOf(table, sessionId, { local, file })] : [];
+      }),
+    );
+  }
+
+  private pairOf(table: ListedTable, sessionId: string, { local, file }: Record<ImportSide, ProjectDataRow>): Pair {
+    const { stateOf } = KINDS[table];
+    const [ours, theirs] = [stateOf(local), stateOf(file)];
+    const lost = (winner: ImportSide) =>
+      ![local, file].some((row) => this.statesOf(table, row, winner).includes(stateOf(row)));
+    const apart = ours !== theirs || this.winnersOf(sessionId).some(lost);
+    // A decision nobody reviewed says no more than its Session does, and is not kept once it leaves the list.
+    const held = this.copyOf(this.here, table, file);
+    const nothingNew = (table === "session_decisions" && theirs === NO_REVIEW) || (!!held && covers(held, file));
+    const known = nothingNew && covers(this.rules.stored.get(sessionId)!, this.fileSessions.get(sessionId)!);
+    return { table, local, file, apart, known };
+  }
+
+  /** The sides whose list the import can leave: both where the counts of the Session do not tell. */
+  private winnersOf(sessionId: string): ImportSide[] {
+    const [here, file] = [this.rules.stored.get(sessionId)!, this.fileSessions.get(sessionId)!];
+    if (covers(here, file)) return ["local"];
+    if (!covers(file, here)) return ["local", "file"];
+    return [this.rules.takesNewer("sessions", file) ? "file" : "local"];
+  }
+
+  /**
+   * What a row says once its own two copies are merged and the list of `winner` stays; both, the one here first, where
+   * a person is asked.
+   */
+  private statesOf(table: ListedTable, row: ProjectDataRow, winner: ImportSide): string[] {
+    const { stateOf } = KINDS[table];
+    const [here, file] = [this.copyOf(this.here, table, row), this.copyOf(this.file, table, row)];
+    if (!here || !file) return [stateOf((here ?? file)!)];
+    const read = importedForm(table, here).row;
+    const states = [stateOf(read), stateOf(hydrateRow(file))];
+    const [won, lost] = winner === "file" ? [file, here] : [here, file];
+    if (table === "outstanding_items" && closedOnlyByList(closedCopy(lost), closedCopy(won)))
+      return [states[winner === "file" ? 1 : 0]!];
+    const standing = standingOf(String(file.vv), String(here.vv));
+    if (standing === "newer") return [states[this.rules.takesNewer(table, file) ? 1 : 0]!];
+    if (standing === "older") return [states[0]!];
+    return states;
+  }
+
+  private copyOf(side: SameWords["here"], table: ListedTable, row: ProjectDataRow): ProjectDataRow | undefined {
+    return side[table].get(String(row[KINDS[table].owner]))?.find(({ id }) => id === row.id);
+  }
+
+  /** The rows a side lists, in the words of today's rules; undefined where the other side lists every one of them. */
+  private listed(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] | undefined {
+    const [here, there] = [this.here[table].get(sessionId) ?? [], this.file[table].get(sessionId) ?? []];
+    const [own, others] = side === "local" ? [here, there] : [there, here];
+    const ids = new Set(others.filter(isListed).map(idOf));
+    if (own.every((row) => !isListed(row) || ids.has(idOf(row)))) return undefined;
+    const rows = [...own].sort((one, other) => Number(one.position) - Number(other.position));
+    const session = (side === "local" ? this.rules.stored : this.fileSessions).get(sessionId)!;
+    const list = this.textsOf(table, session);
+    // A row past the list, as an older release or an edited file left it, is no item of it.
+    const inList = (row: ProjectDataRow) => isListed(row) && Number(row.position) < list.length;
+    if (side === "local") {
+      const read = readAsStored(rows as Array<ProjectDataRow & PlacedRow>, isListed);
+      return read.filter(inList).map((row) => importedForm(table, row).row);
+    }
+    const words = this.rules.lists.get(sessionId)?.[KINDS[table].section] ?? { before: list, after: list };
+    const read = projectedRows(rows.map(hydrateRow), words);
+    return (table === "outstanding_items" ? withLeavingTimes(read, list) : read).filter(inList);
+  }
+
+  private textsOf(table: ListedTable, session: ProjectDataRow): string[] {
+    const { work_summary_json: summary } = hydrateRow(session);
+    return listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.[KINDS[table].section]);
+  }
+
+  /** Each line a side lists, with who made it where only that differs and the state where that does. */
+  private linesOf(table: ListedTable, sessionId: string): Record<ImportSide, string | null> | undefined {
+    const [ours, theirs] = [this.rules.stored.get(sessionId)!, this.fileSessions.get(sessionId)!];
+    const pairs = this.pairsOf(sessionId).filter((pair) => pair.table === table && pair.apart);
+    const texts = { local: this.textsOf(table, ours), file: this.textsOf(table, theirs) };
+    const inFile = this.file[table].get(sessionId) ?? [];
+    const remade =
+      table === "session_decisions" &&
+      JSON.stringify(texts.local) === JSON.stringify(texts.file) &&
+      JSON.stringify(this.originsHere(sessionId)) !== JSON.stringify(listedOrigins(theirs, inFile));
+    if (pairs.length === 0 && !remade) return undefined;
+    const lines = (side: ImportSide) => {
+      const rows = (side === "file" ? inFile : (this.here[table].get(sessionId) ?? [])).filter(isListed);
+      const line = (text: string, place: number) => {
+        const row = rows.find(({ position }) => Number(position) === place);
+        const pair = row && pairs.find((each) => each[side].id === row.id);
+        return `${text}${remade && row ? `\t${String(row.origin)}` : ""}${pair ? stateLine(pair, hydrateRow(row)) : ""}`;
+      };
+      return texts[side].map(line).join("\n");
+    };
+    return { local: lines("local"), file: lines("file") };
+  }
+}

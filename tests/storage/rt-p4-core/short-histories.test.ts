@@ -169,8 +169,8 @@ describe("the shortest histories in which the model says a change went", () => {
 /** Who made a decision is content of its Session too: what the Session has counted says it knows the maker. */
 describe("an import of only what is new, of a Session where only the maker of a decision is newer", () => {
   const session = (pc: Pc) => row(pc, "sessions", `id = '${decision(pc).session_id}'`);
-  const state = (pc: Pc) => [decision(pc).origin, decision(pc).vv, session(pc).title, session(pc).vv];
-  const NEWER = ["sessions:newer_content", "session_decisions:newer_content"];
+  const state = (pc: Pc) => [decision(pc).origin, session(pc).title, session(pc).vv];
+  const NEWER = ["sessions:newer_content"];
   async function made() {
     const a = first("A");
     const [b, c] = [twin(a, "B"), twin(a, "C")];
@@ -186,7 +186,7 @@ describe("an import of only what is new, of a Session where only the maker of a 
     return { a, b, c, file: fileOf(a) };
   }
 
-  it("moves neither the maker nor a count, and tells of both each time the file comes", async () => {
+  it("moves neither the maker nor the count of the Session, and tells of it each time the file comes", async () => {
     const { b, c, file } = await made();
     const before = state(b);
     for (let time = 0; time < 2; time += 1) expect([take(b, file, "merge"), state(b)]).toEqual([NEWER, before]);

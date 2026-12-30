@@ -1,19 +1,25 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ImportSide, ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
+import type { ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
+import { rankBy } from "./outstanding-item-matching.js";
 import {
   applyMembership,
+  byWinner,
   listItems,
   membership,
   projectedRows,
   readAsStored,
+  STANDING,
+  swapped,
   type PlacedRow,
   type Placement,
+  type SideRow,
 } from "./outstanding-item-membership.js";
+import type { PlannedSession as SettledSession, SameWords } from "./project-data-same-words.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
-import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
+import { DECISION_VERDICT_SQL, rowCarriesVerdict, verdictFirst } from "./session-decision-service.js";
 import { versionColumns, versionRank } from "./version-rank.js";
 
 /**
@@ -38,16 +44,12 @@ export interface DecisionSetPlan {
   retiredIds: string[];
   /** Local rows deleted or whose place, listing or words change. */
   writes: number;
-  /** A deleted row's attention preference goes to the row of the same words the file adds in its stead. */
-  repoints: Array<{ from: string; to: string }>;
 }
 
 /** @internal test-only */
-export interface SideRow extends PlacedRow {
+export interface SideDecision extends SideRow {
   /** Whether a review, Knowledge or an open request holds on to the row, on either side. */
   verdict: boolean;
-  /** Whether this copy is of the side that won the Session. */
-  winner: boolean;
   local: boolean;
 }
 
@@ -56,12 +58,8 @@ interface LocalDecision extends PlacedRow {
   verdict: number;
 }
 
-export interface PlannedSession {
-  row: ProjectDataRow;
-  disposition: string;
+export interface PlannedSession extends SettledSession {
   category?: ProjectDataImportConflictCategory;
-  /** The copy a person took, of a Session both sides have with another content. */
-  taken?: ImportSide;
 }
 
 export function emptyDecisionSets(): DecisionSetPlan {
@@ -74,24 +72,7 @@ export function emptyDecisionSets(): DecisionSetPlan {
     removeIds: [],
     retiredIds: [],
     writes: 0,
-    repoints: [],
   };
-}
-
-const byId = (left: PlacedRow, right: PlacedRow) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
-
-/** Which rows stay when the list has fewer places than rows: reviewed, then listed, then by ID. Never by side. */
-function rank(left: SideRow, right: SideRow): number {
-  return (
-    Number(right.verdict) - Number(left.verdict) ||
-    Number(left.retiredAt !== null) - Number(right.retiredAt !== null) ||
-    byId(left, right)
-  );
-}
-
-/** Which of the rows that stay takes which place of the same words. */
-function zip(left: SideRow, right: SideRow): number {
-  return Number(right.winner) - Number(left.winner) || left.position - right.position || byId(left, right);
 }
 
 function grouped<T>(entries: readonly T[], key: (entry: T) => string): Map<string, T[]> {
@@ -104,7 +85,7 @@ function grouped<T>(entries: readonly T[], key: (entry: T) => string): Map<strin
   return groups;
 }
 
-function fileRow(row: ProjectDataRow, fileWins: boolean): SideRow {
+function fileRow(row: ProjectDataRow, fileWins: boolean): SideDecision {
   return {
     id: String(row.id),
     position: Number(row.position),
@@ -116,25 +97,31 @@ function fileRow(row: ProjectDataRow, fileWins: boolean): SideRow {
   };
 }
 
+function localRow({ id, position, retiredAt, text, verdict }: LocalDecision, fileWins: boolean): SideDecision {
+  return { id, position, retiredAt, text, verdict: verdict !== 0, winner: !fileWins, local: true };
+}
+
+/**
+ * A row its own list has no place for, as an older release or an edited file left it, is of no list that lost: both
+ * computers rank it with the rows of the list that stays, so both end with one row for the words.
+ */
+const ranked = (row: SideDecision, places: number): SideDecision =>
+  row.retiredAt === null && row.position >= places ? { ...row, winner: true } : row;
+
 /** The rows of one Session from both sides, one per ID: the winning side's copy, reviewed where either copy is. */
-function mergedRows(local: readonly LocalDecision[], file: readonly SideRow[], fileWins: boolean): SideRow[] {
-  const here = local.map(({ id, position, retiredAt, text, verdict }): SideRow => ({
-    id,
-    position,
-    retiredAt,
-    text,
-    verdict: verdict !== 0,
-    winner: !fileWins,
-    local: true,
-  }));
-  const merged = new Map<string, SideRow>();
-  for (const row of fileWins ? [...file, ...here] : [...here, ...file]) {
+function mergedRows(ours: readonly SideDecision[], theirs: readonly SideDecision[], fileWins: boolean): SideDecision[] {
+  const merged = new Map<string, SideDecision>();
+  for (const row of fileWins ? [...theirs, ...ours] : [...ours, ...theirs]) {
     const taken = merged.get(row.id);
     if (!taken) merged.set(row.id, row);
     else merged.set(row.id, { ...taken, verdict: taken.verdict || row.verdict, local: taken.local || row.local });
   }
   return [...merged.values()];
 }
+
+/** Which rows a list with fewer places than rows keeps: of those of one standing the reviewed ones, as any write does. */
+const reviewedFirst = (left: SideDecision, right: SideDecision): number =>
+  rankBy<SideRow>(...STANDING)(left, right) || verdictFirst(left, right) || byWinner(left, right);
 
 /**
  * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, one with a review
@@ -145,21 +132,21 @@ function mergedRows(local: readonly LocalDecision[], file: readonly SideRow[], f
  */
 export function placeDecisions(
   target: readonly string[],
-  rows: readonly SideRow[],
+  rows: readonly SideDecision[],
   { fileWins, decided, leftAt }: { fileWins: boolean; decided: boolean; leftAt: string },
-): { place: Map<string, Placement>; stays: SideRow[] } | undefined {
-  const options = { zip, retireAt: () => leftAt };
-  const first = membership(target, rows, rank, options);
+): { place: Map<string, Placement>; stays: SideDecision[] } | undefined {
+  const options = { zip: byWinner, retireAt: () => leftAt };
+  const first = membership(target, rows, reviewedFirst, options);
   if (first.create.length > 0) return undefined;
   const ownRows = fileWins ? [] : rows.filter((row) => row.local);
-  const own = membership(target, ownRows, rank, options).place;
+  const own = membership(target, ownRows, reviewedFirst, options).place;
   const stays = rows.filter(
     (row) =>
       first.place.get(row.id)!.retiredAt === null ||
       (row.verdict && (decided || row.local)) ||
       typeof own.get(row.id)?.retiredAt === "string",
   );
-  return { place: membership(target, stays, rank, options).place, stays };
+  return { place: membership(target, stays, reviewedFirst, options).place, stays };
 }
 
 /**
@@ -176,22 +163,15 @@ function standsAlike(theirs: PlacedRow, ours: PlacedRow | undefined): boolean {
   );
 }
 
-/** The k-th deleted row of some words, in place order, gives way to the k-th row of those words the file adds. */
-function repoint(plan: DecisionSetPlan, deleted: readonly LocalDecision[], added: readonly SideRow[]): void {
-  const gone = grouped(deleted, (row) => row.text);
-  const places = added.map((row) => ({ id: row.id, ...plan.place.get(row.id)! }));
-  for (const { id, text } of places.sort((left, right) => left.position - right.position)) {
-    const from = gone.get(text)?.shift();
-    if (from) plan.repoints.push({ from: from.id, to: id });
-  }
-}
-
 /** The listed decisions of a Session row's summary; undefined where it holds none of its sections. */
 function decisionsOf(session: ProjectDataRow): string[] | undefined {
   const json = session.work_summary_json;
   const sections = parseWorkSummarySections(typeof json === "string" ? json : null);
   return sections && listItems(sections.decisions);
 }
+
+/** A summary that cannot be read leaves no row without a place. */
+const placesOf = (session: ProjectDataRow): number => decisionsOf(session)?.length ?? Infinity;
 
 interface PlacedSession {
   row: ProjectDataRow;
@@ -228,6 +208,7 @@ export function planDecisionSets(
   importedRows: readonly ProjectDataRow[],
   sessions: readonly PlannedSession[],
   lists: SessionLists,
+  swaps: ReadonlyMap<string, string>,
   issueOf: (row: ProjectDataRow) => string | undefined,
 ): DecisionSetPlan {
   const plan = emptyDecisionSets();
@@ -291,12 +272,14 @@ export function planDecisionSets(
     const winner = fileWins ? fromFile : here;
     const target = decisionsOf(winner);
     if (!target) continue;
-    const rows = mergedRows(fileWins ? readLocal : local, file, fileWins);
+    const ours = (fileWins ? readLocal : local).map((entry) => ranked(localRow(entry, fileWins), placesOf(here)));
+    const theirs = file.map((entry) => ranked(entry, placesOf(fromFile)));
+    const rows = swapped(mergedRows(ours, theirs, fileWins), swaps);
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();
     const placed = placeDecisions(target, rows, { fileWins, decided, leftAt });
     if (!placed) continue;
-    const { place, stays } = placed;
+    const { place } = placed;
     for (const [id, placement] of place) plan.place.set(id, placement);
     for (const { id } of rows) if (!place.has(id)) plan.keepIds.add(id);
 
@@ -316,25 +299,22 @@ export function planDecisionSets(
       }
       plan.writes += 1;
     }
-    repoint(
-      plan,
-      deleted,
-      stays.filter((entry) => !entry.local && place.get(entry.id)!.retiredAt === null),
-    );
   }
   return plan;
 }
 
-/** Re-points and deletes before the imported rows are written, so every place an imported row takes is free. */
-export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan): void {
+/** Deletes and moves before the imported rows are written, so every place an imported row takes is free. */
+export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan, sameWords: SameWords): void {
   const move = db.prepare(
     "UPDATE OR IGNORE attention_preferences SET source_id = ? WHERE kind = 'decision' AND source_id = ?",
   );
-  for (const { from, to } of plan.repoints) move.run(to, from);
+  for (const { from, to } of sameWords.followed) move.run(to, from);
   if (plan.removeIds.length > 0) {
     db.prepare("DELETE FROM session_decisions WHERE id IN (SELECT value FROM json_each(?))").run(
       JSON.stringify(plan.removeIds),
     );
   }
   for (const local of plan.local) applyMembership(db, "session_decisions", local, plan.place);
+  const decide = db.prepare("UPDATE session_decisions SET origin = ?, review_status = ? WHERE id = ?");
+  for (const { id, origin, review_status: status } of sameWords.remade()) decide.run(origin!, status!, id!);
 }

@@ -269,7 +269,8 @@ describe.each(IMPORT_PATHS)("an import by the counts of changes (%s)", (path) =>
         const { asked } = bring(to, from, path);
         expect(asked).toContainEqual(expect.objectContaining({ table: "session_decisions", origin: "both_changed" }));
       }
-      expect([decision(c), decision(o)]).toEqual([rejected, corrected]);
+      // Who made it is what the newer Session says; the review is what was asked about.
+      expect([decision(c), decision(o)]).toEqual([{ ...rejected, origin: "user_requested" }, corrected]);
     },
   );
 

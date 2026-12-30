@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataImportInput } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { importChoosing } from "../helpers/import-choices.js";
 import { countTablesByTime } from "../helpers/row-versions.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 // Two machines, each write a real one. Fictional data only.
 interface Machine {
@@ -108,6 +110,14 @@ function sync(w: World, from: "a" | "b", to: "a" | "b"): boolean {
   expect(Object.values(result.conflicts).filter(Boolean)).toEqual([]);
   expect(result.changed).toBe(preview.writesData);
   return result.changed;
+}
+
+/** The two list the same words as rows of their own that say another state: the Session is asked about, and taken. */
+function syncAsked(w: World, from: "a" | "b", to: "a" | "b"): void {
+  later();
+  countTablesByTime(["sessions"], [w.a.store, w.b.store]);
+  const { asked } = importChoosing(w[to].store, fileOf(w, from, to), "file");
+  expect(asked.map(({ table, id }) => [table, id])).toEqual([["sessions", w.sessionId]]);
 }
 
 function query<T>(w: World, on: "a" | "b", sql: string): T[] {
@@ -214,7 +224,7 @@ describe("decisions after imports between two machines", () => {
     expect(w.a.store.requestAgentReview({ projectRoot: w.a.root, idempotencyKey: "open-review" }).outcome).toBe(
       "agent_review_request",
     );
-    // The other machine holds the same words under a later ID, reviewed, so the copy takes the place.
+    // The other machine holds the same words under a later ID, reviewed, and that copy is chosen.
     const theirs = "ffffffff-ffff-4fff-bfff-ffffffffffff";
     const db = new DatabaseSync(w.b.store.databasePath);
     db.prepare(
@@ -222,13 +232,37 @@ describe("decisions after imports between two machines", () => {
     ).run(theirs, "2026-10-02T00:00:00.000Z");
     db.close();
     const held = rows(w, "a")[0]!.id;
-    // Both are reviewed or held, both listed: the earlier ID keeps the place.
-    expect(held < theirs).toBe(true);
-    sync(w, "b", "a");
+    syncAsked(w, "b", "a");
     expect(rows(w, "a").map((row) => [row.id, row.retired_at !== null])).toEqual([
-      [held, false],
-      [theirs, true],
+      [theirs, false],
+      [held, true],
     ]);
+  });
+
+  it.each(["an import", "a rewrite"])("lets the review of a row that %s took off the list be finished", (how) => {
+    const w = world(["Q"]);
+    later();
+    const asked = w.a.store.requestAgentReview({ projectRoot: w.a.root, idempotencyKey: "open-review" });
+    if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
+    const held = rows(w, "a")[0]!.id;
+    if (how === "a rewrite") rewrite(w, "a", ["Other"]);
+    else {
+      identify(w, "b", "Q", "ffffffff-ffff-4fff-bfff-ffffffffffff");
+      review(w, "b", "Q");
+      syncAsked(w, "b", "a");
+    }
+    expect(rows(w, "a").find(({ id }) => id === held)!.retired_at).not.toBeNull();
+    later();
+    const done = w.a.store.submitAgentReviewVerdicts(
+      asRead(w.a.store, {
+        requestId: asked.request.id,
+        idempotencyKey: "submit",
+        complete: true,
+        verdicts: [{ itemKind: "decision", itemId: held, verdict: "confirm", reason: "Fictional reason." }],
+      }),
+    );
+    expect(done).toMatchObject({ outcome: "agent_review_verdicts_submitted", request: { status: "completed" } });
+    expect(query(w, "a", "SELECT id FROM agent_review_requests WHERE status <> 'completed'")).toEqual([]);
   });
 
   // Rows are planned in ID order, so each case runs with the two IDs both ways round.
@@ -253,17 +287,20 @@ describe("decisions after imports between two machines", () => {
     expect(sync(w, "a", "b")).toBe(false);
   });
 
-  it.each(orders)("lists the reviewed copy both machines wrote: the %s ID first", (_name, one, two) => {
-    const w = world(["O"]);
-    rewrite(w, "a", ["X", "D"]);
-    identify(w, "a", "D", one);
-    review(w, "a", "D");
-    rewrite(w, "b", ["D"]);
-    identify(w, "b", "D", two);
-    sync(w, "a", "b");
-    expect(listed(w, "b")).toEqual([["D", 0, "confirmed"]]);
-    expect(sync(w, "a", "b")).toBe(false);
-  });
+  it.each(orders)(
+    "lists the reviewed copy both machines wrote once it is chosen: the %s ID first",
+    (_name, one, two) => {
+      const w = world(["O"]);
+      rewrite(w, "a", ["X", "D"]);
+      identify(w, "a", "D", one);
+      review(w, "a", "D");
+      rewrite(w, "b", ["D"]);
+      identify(w, "b", "D", two);
+      syncAsked(w, "a", "b");
+      expect(listed(w, "b")).toContainEqual(["D", 1, "confirmed"]);
+      expect(sync(w, "a", "b")).toBe(false);
+    },
+  );
 
   it("records the same time on both machines when each takes a row off its list itself", () => {
     const w = world(["D1", "D2"]);
