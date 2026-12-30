@@ -1053,6 +1053,12 @@ export interface VoidImpactReport {
   rangeTo: string;
 }
 
+/** The active Knowledge that came from a Session: at most 50 items, `total` holds them all. */
+export interface SourcedKnowledge {
+  items: Array<Pick<KnowledgeRecord, "id" | "title">>;
+  total: number;
+}
+
 /**
  * What cites a Session that can be voided: the answer of the void itself when it would be refused or change nothing.
  * Each list holds at most 50 items; `total` and `count` hold them all.
@@ -1063,8 +1069,13 @@ export type SessionVoidImpactResult =
       sessionId: string;
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
+      knowledge: SourcedKnowledge;
     }
   | SetSessionVoidResult;
+
+export type SessionDeletionImpactResult =
+  | { outcome: "session_deletion_impact"; sessionId: string; knowledge: SourcedKnowledge }
+  | { outcome: "not_found"; sessionId: string };
 
 export type SetEvidenceVoidResult =
   | { outcome: "evidence_void_updated"; duplicate: boolean; evidence: EvidenceRecord; redactions?: RedactionSummary }
@@ -1133,6 +1144,8 @@ export interface KnowledgeRecord {
   lastConfirmedSessionId?: string;
   supersedesId?: string;
   review?: KnowledgeReview;
+  /** Computed on read, never stored; absent while the source is in order, unknown or permanently deleted. */
+  sourceState?: KnowledgeSourceState;
   /** Set only by the user; cleared (and `conventionWithdrawal` written) when the item changes under the Agent's hands. */
   conventionConfirmedAt?: string;
   conventionWithdrawal?: KnowledgeConventionWithdrawal;
@@ -1174,8 +1187,16 @@ export interface KnowledgeFeedbackRecord {
   reversedAt?: string;
 }
 
+/** What is wrong with the Session an item came from; `voided` when both hold. */
+export type KnowledgeSourceState = "voided" | "verification_failed";
+
+/**
+ * `contradicted`: the Session named reported that the item does not hold. `source_voided`: the Session named is the
+ * item's source, it is voided, and neither a counted confirmation nor a convention mark supports the item; this one is
+ * computed on read and never stored.
+ */
 export interface KnowledgeReview {
-  reason: "contradicted";
+  reason: "contradicted" | "source_voided";
   sessionId?: string;
   at: string;
 }
@@ -1504,6 +1525,7 @@ export interface CompactKnowledgeItem {
   updatedAt: string;
   appliesToCount?: number;
   needsReview?: true;
+  sourceState?: KnowledgeSourceState;
   /** Another active item replaced the same one and the user has not decided; work_get_knowledge_history names it. */
   forked?: true;
 }
@@ -1542,6 +1564,7 @@ export interface RelaxedKnowledgeMatch {
   staleReason?: "broad_applies_to";
   forked?: true;
   needsReview?: true;
+  sourceState?: KnowledgeSourceState;
 }
 
 /**
@@ -3479,6 +3502,7 @@ export interface KnowledgeDigest {
   staleReason?: "broad_applies_to";
   forked?: true;
   needsReview?: boolean;
+  sourceState?: KnowledgeSourceState;
 }
 
 export interface DecisionDigest {
@@ -4429,6 +4453,7 @@ export interface ContextOmission {
     staleReason?: "broad_applies_to";
     forked?: true;
     needsReview?: true;
+    sourceState?: KnowledgeSourceState;
   }>;
   readWith: string;
 }
@@ -4488,6 +4513,7 @@ export interface RecallHit {
   staleReason?: "broad_applies_to";
   forked?: true;
   needsReview?: boolean;
+  sourceState?: KnowledgeSourceState;
   evidence?: { confirmed: number; contradicted: number };
 }
 
@@ -4512,6 +4538,7 @@ export type ContextSupplementIndicator =
       staleReason?: "broad_applies_to";
       forked?: true;
       needsReview?: boolean;
+      sourceState?: KnowledgeSourceState;
     };
 
 export interface RecallTermHits {
@@ -4941,6 +4968,8 @@ export interface AgentReviewLaterSession {
 export interface AgentReviewKnowledgeDoubt {
   possiblyStale?: Pick<KnowledgeStaleness, "reason" | "sessionCount" | "directSessions" | "areaSessions">;
   contradicted?: { sessionId?: string; sessionTitle?: string; at: string };
+  /** The item's own source Session, voided with nothing else to support the item; `at` is when it was voided. */
+  sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string };
 }
 
 export interface AgentReviewContextItem {

@@ -46,7 +46,7 @@ import { catchUpForRead, projectionReadState, type BesideRead } from "./projecto
 import type { ProjectionRead } from "./projector/projector.js";
 import { APPLIES_TO_PATHS } from "./projector/session-paths.js";
 import { SEARCH } from "./projector/search.js";
-import { COUNTED_FEEDBACK_SQL, IN_DOUBT_SQL } from "./knowledge-feedback.js";
+import { CONTRADICTED_SQL, COUNTED_FEEDBACK_SQL } from "./knowledge-feedback.js";
 import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import {
@@ -996,7 +996,7 @@ export class SearchRepository {
     }
     const rows = prepared(
       this.db,
-      `SELECT k.id AS knowledge_id, ${IN_DOUBT_SQL("k")} AS disputed,
+      `SELECT k.id AS knowledge_id, ${CONTRADICTED_SQL("k")} AS disputed,
                 (SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
                  WHERE f.knowledge_id = k.id AND f.kind <> 'contradicted' AND ${COUNTED_FEEDBACK_SQL("f")}) AS confirmed
          FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value

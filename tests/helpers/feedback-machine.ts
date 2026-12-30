@@ -84,7 +84,11 @@ export class Machine {
     if (refused.length > 0) throw new Error(`Import conflicts: ${JSON.stringify(refused).slice(0, 400)}`);
   }
 
-  public session({ files = ["docs/other.md"], at }: { files?: string[]; at?: string } = {}): string {
+  public session({
+    files = ["docs/other.md"],
+    at,
+    status = "passed",
+  }: { files?: string[]; at?: string; status?: "passed" | "failed" } = {}): string {
     const time = tick();
     const key = `session-${(keys += 1)}`;
     const result = this.store.finalizeSession({
@@ -94,13 +98,14 @@ export class Machine {
       summary: "Fictional work.",
       completedAt: at ?? time,
       changedFiles: files,
-      verification: { status: "passed" },
+      verification: { status },
     });
     if (!("session" in result)) throw new Error(`Expected a Session: ${result.outcome}`);
     return result.session.id;
   }
 
-  public rule(): string {
+  /** `sessionId`: the Session the rule came from. */
+  public rule({ sessionId }: { sessionId?: string } = {}): string {
     tick();
     const result = this.store.recordKnowledge({
       projectRoot: this.root,
@@ -109,6 +114,7 @@ export class Machine {
       title: "Fictional rule",
       body: "Fictional rule body.",
       appliesTo: ["src/hive/frame.ts"],
+      sessionId,
     });
     if (result.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge: ${result.outcome}`);
     return result.knowledge.id;
@@ -183,6 +189,13 @@ export class Machine {
         }
       ).at,
     );
+  }
+
+  /** How many Knowledge the count of what waits holds. */
+  public waiting(): number {
+    const counted = this.store.getWaitingKnowledge();
+    if (counted.outcome !== "waiting_knowledge" || !counted.stale) throw new Error("Expected a count.");
+    return counted.stale.listed;
   }
 
   /** The reminder of one record, shown or suppressed. */

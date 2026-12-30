@@ -1,0 +1,208 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildProjections } from "../helpers/build-projections.js";
+import { closeMachines, Machine, startClock } from "../helpers/feedback-machine.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
+
+const PATH = "src/hive/frame.ts";
+
+beforeEach(() => startClock());
+afterEach(() => closeMachines());
+
+/** One computer with a rule that came from `source`, and nothing else that speaks for or against it. */
+function world(status: "passed" | "failed" = "passed") {
+  const m = new Machine().addProject();
+  const source = m.session({ status });
+  return { m, source, rule: m.rule({ sessionId: source }) };
+}
+
+/** Everything the row of a rule holds. */
+const stored = (db: DatabaseSync, id: string) => db.prepare("SELECT * FROM knowledge WHERE id = ?").get(id);
+
+/** What the five places say of one rule: the context, a recall, both lists and the opened record. */
+function told(m: Machine, id: string) {
+  const { store, root } = m;
+  const context = store.getContext(root, { task: "fictional rule", paths: [PATH] });
+  const recall = store.recall({ projectRoot: root, q: "fictional rule", types: ["knowledge"] });
+  const compact = store.searchKnowledgeCompactForAgent({ projectRoot: root });
+  const full = store.searchKnowledgeForAgent({ projectRoot: root });
+  if (context.outcome !== "context" || recall.outcome !== "recall") throw new Error("Expected both answers.");
+  if (compact.outcome !== "knowledge" || full.outcome !== "knowledge") throw new Error("Expected both lists.");
+  const brief = [
+    ...[...context.recentKnowledge, ...(context.relevant?.knowledge ?? [])].filter((item) => item.id === id),
+    recall.hits.find((item) => item.id === id)!,
+    compact.items.find((item) => item.id === id)!,
+  ];
+  const whole = [full.items.find((item) => item.id === id)!, m.current(id)];
+  expect(brief.length).toBeGreaterThan(2);
+  const answers = [
+    ...brief.map(({ sourceState, needsReview }) => ({ sourceState, needsReview: needsReview === true })),
+    ...whole.map(({ sourceState, review }) => ({ sourceState, needsReview: review !== undefined })),
+  ];
+  for (const answer of answers) expect(answer).toEqual(answers[0]);
+  return answers[0]!;
+}
+
+const QUIET = { sourceState: undefined, needsReview: false };
+const UNSUPPORTED = { sourceState: "voided", needsReview: true };
+const MARKED = { sourceState: "voided", needsReview: false };
+
+describe("a rule whose source Session is voided", () => {
+  it("waits for a person until the source is restored, and its row is never written", () => {
+    const { m, source, rule } = world();
+    const before = stored(m.db, rule);
+    expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([QUIET, 0, "none"]);
+
+    m.setVoided(source, true);
+    const voidedAt = m.store.getSessionById(source)!.voided!.at;
+    expect(m.current(rule).review).toEqual({ reason: "source_voided", sessionId: source, at: voidedAt });
+    expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([UNSUPPORTED, 1, "review shown"]);
+    expect(stored(m.db, rule)).toEqual(before);
+
+    m.setVoided(source, false);
+    expect(m.current(rule)).not.toHaveProperty("review");
+    expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([QUIET, 0, "none"]);
+    expect(stored(m.db, rule)).toEqual(before);
+  });
+
+  it("is not supported by a use its own source or another voided Session reported", () => {
+    const { m, source, rule } = world();
+    m.report(source, rule, "applied");
+    const other = m.say(rule, "applied");
+    m.setVoided(other, true);
+    m.setVoided(source, true);
+    expect([told(m, rule), m.waiting()]).toEqual([UNSUPPORTED, 1]);
+
+    m.setVoided(other, false);
+    expect([told(m, rule), m.waiting()]).toEqual([MARKED, 0]);
+  });
+
+  it("does not wait once a person confirmed it, and its source is still told", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    m.confirm(rule);
+    expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([MARKED, 0, "none"]);
+  });
+
+  it("keeps the convention a person set, which does not wait", () => {
+    const { m, source, rule } = world();
+    expect(m.mark(rule)).toBe(true);
+    m.setVoided(source, true);
+    expect([told(m, rule), m.waiting(), m.marked(rule)]).toEqual([MARKED, 0, true]);
+    expect(m.current(rule)).not.toHaveProperty("conventionWithdrawal");
+  });
+
+  it("is counted once and listed once when it is contradicted and changed by later work too", () => {
+    const { m, source, rule } = world();
+    m.say(rule, "contradicted");
+    m.session({ files: [PATH] });
+    m.setVoided(source, true);
+    buildProjections(m.store);
+    const list = m.store.searchKnowledge({ possiblyStale: true, pageSize: 50 });
+    expect(list.outcome === "knowledge" && list.items.map(({ id }) => id)).toEqual([rule]);
+    expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([UNSUPPORTED, 1, "review shown"]);
+    expect(m.current(rule).review?.reason).toBe("contradicted");
+  });
+
+  it("is told the same by a computer that imported it, and by one whose Session details were filled in later", () => {
+    const { m, source, rule } = world();
+    const [supported, marked] = [m.rule({ sessionId: source }), m.rule({ sessionId: source })];
+    m.confirm(supported);
+    m.mark(marked);
+    m.setVoided(source, true);
+    const other = m.copy();
+    for (const id of [rule, supported, marked]) expect(told(other, id)).toEqual(told(m, id));
+    expect([other.waiting(), m.waiting()]).toEqual([1, 1]);
+
+    const own = m.session({ files: [] });
+    const late = m.rule({ sessionId: own });
+    const before = m.current(late);
+    const filled = m.store.updateSessionMetadata({ sessionId: own, changedFiles: [PATH, "src/hive/lid.ts"] });
+    expect(filled.outcome).toBe("updated");
+    buildProjections(m.store);
+    expect(m.current(late)).toEqual(before);
+    expect([told(m, late), m.shown(late)]).toEqual([QUIET, "none"]);
+  });
+
+  it("differs after a merge only by the convention, which each computer keeps for itself", () => {
+    const { m, source, rule } = world();
+    const other = m.copy();
+    expect(m.mark(rule)).toBe(true);
+    m.setVoided(source, true);
+    other.receive(m.file());
+    expect([told(m, rule), told(other, rule)]).toEqual([MARKED, UNSUPPORTED]);
+    const unmarked = m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId: rule, confirmed: false });
+    expect(unmarked.outcome).toBe("knowledge_updated");
+    expect(told(m, rule)).toEqual(UNSUPPORTED);
+  });
+
+  it("can be made a convention once a person confirmed it, not while it waits", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    expect(m.mark(rule)).toBe(false);
+    m.confirm(rule);
+    expect(m.mark(rule)).toBe(true);
+    expect(told(m, rule)).toEqual(MARKED);
+  });
+
+  it("is told so while later work cannot be told", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    withholdStaleness(m.db);
+    expect(told(m, rule)).toEqual(UNSUPPORTED);
+    expect(m.current(rule).review?.reason).toBe("source_voided");
+  });
+
+  it("carries no mark once the source is permanently deleted", () => {
+    const { m, source, rule } = world();
+    m.setVoided(source, true);
+    expect(m.store.deleteSession(source).outcome).toBe("session_deleted");
+    expect([told(m, rule), m.waiting()]).toEqual([QUIET, 0]);
+  });
+
+  it("is only marked when the verification of its source failed, and voided goes before failed", () => {
+    const { m, source, rule } = world("failed");
+    expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([
+      { sourceState: "verification_failed", needsReview: false },
+      0,
+      "none",
+    ]);
+    m.setVoided(source, true);
+    expect([told(m, rule), m.waiting()]).toEqual([UNSUPPORTED, 1]);
+  });
+
+  it("does not wait when it is archived, and still tells its source", () => {
+    const { m, source, rule } = world();
+    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, status: "archived" });
+    m.setVoided(source, true);
+    expect(m.current(rule)).toMatchObject({ status: "archived", sourceState: "voided" });
+    expect(m.current(rule)).not.toHaveProperty("review");
+    expect(m.waiting()).toBe(0);
+  });
+
+  it("cannot be moved to another source by an update", () => {
+    const { m, source, rule } = world();
+    const other = m.session();
+    m.setVoided(other, true);
+    const update = { projectRoot: m.root, knowledgeId: rule, title: "Fictional rule, reworded", sessionId: other };
+    m.store.updateKnowledge(update);
+    expect(m.current(rule)).toMatchObject({ title: "Fictional rule, reworded", sessionId: source });
+    expect(told(m, rule)).toEqual(QUIET);
+  });
+});
+
+describe("what a source that is in order leaves alone", () => {
+  it("gives no key about the source and no review in any answer", () => {
+    const { m, rule } = world();
+    const { store, root } = m;
+    const answers = [
+      store.getContext(root, { task: "fictional rule", paths: [PATH] }),
+      store.recall({ projectRoot: root, q: "fictional rule" }),
+      store.searchKnowledgeCompactForAgent({ projectRoot: root }),
+      store.searchKnowledgeForAgent({ projectRoot: root }),
+      store.getKnowledgeHistory({ projectRoot: root, knowledgeId: rule }),
+    ];
+    expect(JSON.stringify(answers)).toContain(rule);
+    expect(JSON.stringify(answers)).not.toMatch(/sourceState|source_voided|needsReview|"review"/);
+  });
+});

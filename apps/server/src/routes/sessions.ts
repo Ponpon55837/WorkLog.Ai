@@ -319,6 +319,16 @@ export const sessionRoutes: Route[] = [
     ),
   },
   {
+    method: "GET",
+    pattern: "/api/sessions/:sessionId/deletion-impact",
+    handler: validatedRoute(
+      sessionVoidImpactInputSchema,
+      "Invalid session deletion impact request.",
+      ({ params }) => ({ sessionId: params.sessionId }),
+      ({ store }, data) => store.getSessionDeletionImpact(data.sessionId),
+    ),
+  },
+  {
     method: "PATCH",
     pattern: "/api/sessions/:sessionId/void",
     handler: validatedRoute(

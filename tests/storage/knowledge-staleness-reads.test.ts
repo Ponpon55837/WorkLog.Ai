@@ -33,7 +33,7 @@ function ids(items: ReadonlyArray<{ id: string }>): string[] {
 }
 
 /** The lists, one opened record and the reminders against the truth found Session by Session. */
-function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: number }): void {
+function checkReads({ store, db }: Opened, seen: Record<"stale" | "contradicted" | "source_voided", number>): void {
   const truths = waitingTruths(db);
   const roots = new Map(
     all<{ id: string; root_path: string }>(db, "SELECT id, root_path FROM projects").map((row) => [row.id, row]),
@@ -46,9 +46,11 @@ function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: 
     for (const item of answer.items) listed.set(item.id, item);
   }
   expect(listed.size).toBe(truths.length);
-  for (const { row, stale } of truths) {
-    const flag = listed.get(row.knowledge_id)!.possiblyStale;
-    const opened = openedKnowledge(store, roots.get(row.project_id)!.root_path, row.knowledge_id).possiblyStale;
+  for (const { row, stale, sourceState, review } of truths) {
+    const item = listed.get(row.knowledge_id)!;
+    const alone = openedKnowledge(store, roots.get(row.project_id)!.root_path, row.knowledge_id);
+    const [flag, opened] = [item.possiblyStale, alone.possiblyStale];
+    for (const read of [item, alone]) expect([read.sourceState, read.review?.reason]).toEqual([sourceState, review]);
     const newest = stale ? [row.latest_session_id, new Date(row.latest_at!).toISOString()] : [undefined, undefined];
     expect([flag?.sessionId, flag?.completedAt]).toEqual(newest);
     expect([opened?.sessionId, opened?.completedAt]).toEqual(newest);
@@ -60,18 +62,20 @@ function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: 
       .map(({ sourceId }) => sourceId)
       .sort(),
   ).toEqual(ids(waiting));
+  const counted = store.getWaitingKnowledge();
+  expect(counted.outcome === "waiting_knowledge" && counted.stale?.listed).toBe(waiting.length);
   const filtered = store.searchKnowledge({ possiblyStale: true, pageSize: 200 });
   if (filtered.outcome !== "knowledge") throw new Error("Expected Knowledge.");
   expect(ids(filtered.items)).toEqual(ids(waiting));
   seen.stale += waiting.filter(({ reason }) => reason === 2).length;
-  seen.contradicted += waiting.filter(({ reason }) => reason === 1).length;
+  for (const { row, review } of truths) if (review && row.reason === 1) seen[review] += 1;
 }
 
 beforeEach(() => holdClock(["performance"]));
 
 describe("what the readers tell of later work", () => {
   it("equals the truth found Session by Session, in random histories", { timeout: 600_000 }, () => {
-    const seen = { stale: 0, contradicted: 0 };
+    const seen = { stale: 0, contradicted: 0, source_voided: 0 };
     for (let seed = FIRST; seed < FIRST + HISTORIES; seed += 1) {
       const history = new WaitingHistory(seed, SESSION_PATHS, (opened) => checkReads(opened, seen));
       try {
@@ -84,6 +88,7 @@ describe("what the readers tell of later work", () => {
     }
     expect(seen.stale).toBeGreaterThan(20);
     expect(seen.contradicted).toBeGreaterThan(0);
+    expect(seen.source_voided).toBeGreaterThan(0);
   });
 });
 

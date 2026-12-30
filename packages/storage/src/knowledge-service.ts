@@ -81,11 +81,14 @@ import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
   insertPersonsReport,
+  KNOWLEDGE_DOUBT_SQL,
+  knowledgeDoubtOf,
   markedInDoubtIds,
   parseReportTotals,
   personsReportTime,
   recordSessionReport,
   REPORT_TOTALS_SQL,
+  type KnowledgeDoubtRow,
   type ReportTotals,
 } from "./knowledge-feedback.js";
 import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -463,14 +466,22 @@ interface KnowledgeAuditInput {
   occurredAt: string;
 }
 
+/** A record as an audit row keeps it: without what each read works out from the state of its source. */
+function storedSnapshot(knowledge: KnowledgeRecord): KnowledgeRecord {
+  const stored = { ...knowledge };
+  delete stored.sourceState;
+  if (stored.review?.reason === "source_voided") delete stored.review;
+  return stored;
+}
+
 function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
   const audit: KnowledgeAuditRecord = {
     id: input.id ?? randomUUID(),
     knowledgeId: input.knowledge.id,
     projectId: input.knowledge.projectId,
     action: input.action,
-    ...(input.before ? { before: input.before } : {}),
-    after: input.knowledge,
+    ...(input.before ? { before: storedSnapshot(input.before) } : {}),
+    after: storedSnapshot(input.knowledge),
     changedFields: [...new Set(input.changedFields)],
     occurredAt: input.occurredAt,
   };
@@ -828,6 +839,19 @@ export class KnowledgeService {
     return { ...knowledge, ...(evidence ? { evidence } : {}), ...(forkedWith ? { forkedWith } : {}) };
   }
 
+  /** With its doubt as the database has it now, for a record the write itself put together. */
+  private withDoubt(knowledge: KnowledgeRecord): KnowledgeRecord {
+    const row = prepared(
+      this.db,
+      `SELECT ${KNOWLEDGE_DOUBT_SQL("k")} FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ?`,
+    ).get(knowledge.id) as KnowledgeDoubtRow;
+    const { review, sourceState } = knowledgeDoubtOf(row);
+    const next = { ...knowledge, review, sourceState };
+    if (!review) delete next.review;
+    if (!sourceState) delete next.sourceState;
+    return next;
+  }
+
   /** A record opened by itself. */
   private withKnowledgeTrust(knowledge: KnowledgeRecord, totals?: ReportTotals): TrustedKnowledge {
     const { completeness, ...signals } = this.stalenessOfOne(knowledge);
@@ -843,7 +867,7 @@ export class KnowledgeService {
    * not tell.
    */
   public trustedOnceCommitted<Answer extends TrustedKnowledge>(answer: Answer): Answer {
-    answer.knowledge = this.withStanding(answer.knowledge);
+    answer.knowledge = this.withStanding(this.withDoubt(answer.knowledge));
     runAfterImmediateTransaction(this.db, () => {
       const scans: PendingCompleteness[] = [];
       try {

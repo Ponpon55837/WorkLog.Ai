@@ -53,7 +53,6 @@ function toRelaxedMatch(record: KnowledgeRecord, hit: KnowledgeRankHit): Relaxed
     excerpt: excerptAround(body, hit.matchedTerms, RELAXED_EXCERPT_CHARS),
     ...(body.length > RELAXED_EXCERPT_CHARS ? { excerptTruncated: true as const } : {}),
     ...staleFlags(record),
-    ...(record.review ? { needsReview: true as const } : {}),
   };
 }
 

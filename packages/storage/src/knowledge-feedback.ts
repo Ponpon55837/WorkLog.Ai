@@ -2,31 +2,46 @@
  * The one rule of Knowledge reports. Only facts are stored (who said a record was right or wrong, and which
  * contradictions a person had seen); what is confirmed and what is in doubt is computed when it is read.
  *
- *   valid(f)    ⟺ f is not withdrawn ∧ its Session is neither voided nor gone (a person's report has no Session)
- *   time(f)     = the completion of its Session, or for a person the stored time
- *   in doubt(k) ⟺ ∃ valid contradiction d: no valid person's confirmation has d's Session in `seen`
- *                 ∧ no other Session used k without a conflict at time(d) or later
+ *   valid(f)        ⟺ f is not withdrawn ∧ its Session is neither voided nor gone (a person's report has no Session)
+ *   time(f)         = the completion of its Session, or for a person the stored time
+ *   contradicted(k) ⟺ ∃ valid contradiction d: no valid person's confirmation has d's Session in `seen`
+ *                     ∧ no other Session used k without a conflict at time(d) or later
+ *   unsupported(k)  ⟺ k is active ∧ the Session it came from is voided ∧ no confirmation of k counts ∧ no convention mark
+ *   in doubt(k)     ⟺ contradicted(k) ∨ unsupported(k)
  *   a person's confirmation from before `seen_json` (NULL) counts as a use at its own time
  *
  * A Session that says both is a conflict: neither row counts, and the contradiction stands until it is settled.
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow, type ProjectDataValue } from "@work-intelligence/core";
+import {
+  PROJECT_DATA_EXPORT_COLUMNS,
+  type KnowledgeReview,
+  type KnowledgeSourceState,
+  type ProjectDataRow,
+  type ProjectDataValue,
+} from "@work-intelligence/core";
 import { readInstant } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
+import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
-/** The answers as a read returns them: `last_confirmation` and `review_json`, or before migration 81 the columns. */
-export type KnowledgeAnswerRow = {
+/** The columns of `KNOWLEDGE_DOUBT_SQL`; before migration 81 there is no `source_state`. */
+export type KnowledgeDoubtRow = {
+  review_json?: string | null;
+  source_state?: KnowledgeSourceState | null;
+};
+
+/** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
+export type KnowledgeAnswerRow = KnowledgeDoubtRow & {
   last_confirmation?: string | null;
   last_confirmed_at?: string | null;
   last_confirmed_session_id?: string | null;
-  review_json?: string | null;
 };
 
 /** What a Session's report changed: `used` ⟺ this kind was already corrected away once, and nothing is written. */
@@ -160,21 +175,37 @@ function ifContradicted(knowledge: string, answer: string, otherwise: string): s
 }
 
 /** The time of the latest contradiction that stands, NULL with none. */
-function latestDoubtSql(knowledge: string): string {
+function latestContradictionSql(knowledge: string): string {
   return `(SELECT MAX(${VALID_TIME_SQL("standing")}) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
+}
+
+/**
+ * `answer` of the voided Session (`source`) an active `knowledge` came from when nothing else supports the record, else
+ * NULL. Voided is asked first, so a record of a live Session costs one seek here.
+ */
+function ifUnsupported(knowledge: string, answer: string): string {
+  return `CASE WHEN ${knowledge}.status = 'active' AND NOT (${CONFIRMED_CONVENTION_SQL(`${knowledge}.`)}) THEN
+    (SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL
+      AND ${lastConfirmationSql(knowledge)} IS NULL) END`;
+}
+
+/** The Session `knowledge` came from, under `source`. Ends in a WHERE clause. */
+function sourceOf(knowledge: string): string {
+  return `${throughIndex("sqlite_autoindex_sessions_1", "source")} WHERE source.id = ${knowledge}.session_id`;
 }
 
 /** `review.at` alone: not NULL <=> in doubt. */
 export function DOUBTED_AT_SQL(knowledge: string): string {
-  return ifContradicted(knowledge, latestDoubtSql(knowledge), "NULL");
+  return `COALESCE(${ifContradicted(knowledge, latestContradictionSql(knowledge), "NULL")},
+    ${ifUnsupported(knowledge, "source.voided_at")})`;
 }
 
 /** The latest contradiction that stands, the least Session id at one time: its time first, then who, and no sort. */
-function reviewSql(knowledge: string): string {
+function contradictionReviewSql(knowledge: string): string {
   return ifContradicted(
     knowledge,
     `(SELECT json_object('reason', 'contradicted', 'sessionId', MIN(standing.session_id), 'at', newest.value)
-      FROM ${onceAs(latestDoubtSql(knowledge), "newest")}
+      FROM ${onceAs(latestContradictionSql(knowledge), "newest")}
       CROSS JOIN ${throughIndex("idx_knowledge_feedback_against", "standing")}
       WHERE ${againstSql(knowledge, "standing")}
         AND ${VALID_TIME_SQL("standing")} = newest.value AND ${unseenSql(knowledge)}
@@ -209,12 +240,28 @@ export function readingStoredAnswers<T>(work: () => T): T {
 /** The select list of the answers of the Knowledge row `knowledge`; `lastConfirmationOf` reads the first. */
 export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   if (columnsHoldAnswers) return DERIVED_KNOWLEDGE_COLUMNS.map((column) => `${knowledge}.${column}`).join(", ");
-  return `${LAST_CONFIRMATION_SQL(knowledge)}, ${REVIEW_SQL(knowledge)}`;
+  return `${LAST_CONFIRMATION_SQL(knowledge)}, ${KNOWLEDGE_DOUBT_SQL(knowledge)}`;
 }
 
-/** The review alone, for a read of a database whose migrations have run. */
+/** The review and the state of the source, for `knowledgeDoubtOf`: every list and read of Knowledge selects these. */
+export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
+  return `${REVIEW_SQL(knowledge)}, (SELECT CASE WHEN source.voided_at IS NOT NULL THEN 'voided'
+      WHEN ${SESSION_VERIFICATION_SQL("source")} = 'failed' THEN 'verification_failed' END
+    FROM ${sourceOf(knowledge)}) AS source_state`;
+}
+
+/** The review alone, for a read of a database whose migrations have run. A contradiction goes before the source. */
 export function REVIEW_SQL(knowledge: string): string {
-  return `${reviewSql(knowledge)} AS review_json`;
+  const unsupported = "json_object('reason', 'source_voided', 'sessionId', source.id, 'at', source.voided_at)";
+  return `COALESCE(${contradictionReviewSql(knowledge)}, ${ifUnsupported(knowledge, unsupported)}) AS review_json`;
+}
+
+export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
+  review?: KnowledgeReview;
+  sourceState?: KnowledgeSourceState;
+} {
+  const review = parseStoredObject<KnowledgeReview>(row.review_json);
+  return { ...(review ? { review } : {}), ...(row.source_state ? { sourceState: row.source_state } : {}) };
 }
 
 export function LAST_CONFIRMATION_SQL(knowledge: string): string {
@@ -232,11 +279,18 @@ export function lastConfirmationOf(row: KnowledgeAnswerRow): { at: string | null
   };
 }
 
-export function IN_DOUBT_SQL(knowledge: string): string {
+export function CONTRADICTED_SQL(knowledge: string): string {
   return `(${ifContradicted(knowledge, `EXISTS (SELECT 1 ${STANDING_CONTRADICTIONS_SQL(knowledge)})`, "0")})`;
 }
 
-/** `IN_DOUBT_SQL` for reports and Sessions in memory: what an import will leave. A test holds the two together. */
+export function IN_DOUBT_SQL(knowledge: string): string {
+  return `(${CONTRADICTED_SQL(knowledge)} OR ${ifUnsupported(knowledge, "1")} IS NOT NULL)`;
+}
+
+/**
+ * `IN_DOUBT_SQL` of a convention, for reports and Sessions in memory: what an import will leave. Its mark supports it, so
+ * only a contradiction puts it in doubt. A test holds the two together.
+ */
 export function standsInDoubt(
   reports: readonly ReportRow[],
   sessionOf: (sessionId: string) => ReportSession | undefined,
@@ -340,6 +394,15 @@ export function recordSessionReport(
     ).run(report.id, report.knowledgeId, report.projectId, report.sessionId, report.kind, report.at);
   }
   return other ? "corrected" : same ? "repeated" : "recorded";
+}
+
+/** The Knowledge whose answers a Session's state is part of: what it reported, and the active ones it is the source of. */
+export function knowledgeOfSession(db: DatabaseSync, sessionId: string): string[] {
+  const own = prepared(
+    db,
+    `SELECT k.id FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`,
+  ).all(sessionId) as Array<{ id: string }>;
+  return [...new Set([...reportedKnowledgeIds(db, [sessionId]), ...own.map(({ id }) => id)])];
 }
 
 /** The Knowledge the listed Sessions have reported. */

@@ -2,13 +2,16 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   REPORT_SECTION_KEYS,
   REPORT_SOURCE_SESSION_LIMIT,
+  type SessionDeletionImpactResult,
   type SessionVoidImpactResult,
+  type SourcedKnowledge,
   type VoidImpactPage,
   type VoidImpactReport,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
+import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
 import { redactText } from "./secret-redaction.js";
@@ -42,8 +45,8 @@ const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, 
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
 /**
- * The published Knowledge pages and the current, visible reports that cite a Session, read from the facts in one read
- * transaction. It writes nothing and takes no part in the void.
+ * The published Knowledge pages and the current, visible reports that cite a Session, and the Knowledge that came from it,
+ * read from the facts in one read transaction. It writes nothing and takes no part in the void.
  */
 export function readSessionVoidImpact(
   db: DatabaseSync,
@@ -64,8 +67,28 @@ export function readSessionVoidImpact(
       sessionId,
       pages: { items: pages.slice(0, VOID_IMPACT_LIST_LIMIT), total: pages.length },
       reports,
+      knowledge: knowledgeFrom(db, sessionId),
     };
   });
+}
+
+/** The Knowledge that a permanent deletion leaves without its source, and so without a mark that the source is voided. */
+export function readSessionDeletionImpact(db: DatabaseSync, sessionId: string): SessionDeletionImpactResult {
+  return runReadTransaction(db, () => {
+    const held = db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(sessionId);
+    if (!held) return { outcome: "not_found", sessionId };
+    return { outcome: "session_deletion_impact", sessionId, knowledge: knowledgeFrom(db, sessionId) };
+  });
+}
+
+/** The active Knowledge a Session is the source of, newest update first, and how many there are. */
+function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
+  const from = `FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`;
+  const items = db
+    .prepare(`SELECT k.id, k.title ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`)
+    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as SourcedKnowledge["items"];
+  const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(sessionId) as { total: number };
+  return { items, total };
 }
 
 /** The current reports that cite the Session and that a reader can open, newest first. */

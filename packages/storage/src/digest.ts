@@ -67,6 +67,5 @@ export function toKnowledgeDigest(knowledge: KnowledgeRecord): KnowledgeDigest {
     tags: knowledge.tags,
     updatedAt: knowledge.updatedAt,
     ...staleFlags(knowledge),
-    ...(knowledge.review ? { needsReview: true } : {}),
   };
 }

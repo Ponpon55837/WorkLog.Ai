@@ -38,6 +38,7 @@ interface SessionFact {
   completed_at: string;
   walk_seq: number;
   voided_at: string | null;
+  verification_json: string | null;
   names: string[];
 }
 
@@ -92,8 +93,16 @@ export function waitingTruth(db: DatabaseSync): Waiting[] {
   return waitingTruths(db).map(({ row }) => row);
 }
 
-/** Each row with whether later work changed what the record covers, which a contradiction or the archive hides in it. */
-export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: boolean }> {
+/** What a read says of the record besides its row, which a doubt or the archive hides in it. */
+export interface WaitingTruth {
+  row: Waiting;
+  /** Later work changed what the record covers. */
+  stale: boolean;
+  sourceState?: "voided" | "verification_failed";
+  review?: "contradicted" | "source_voided";
+}
+
+export function waitingTruths(db: DatabaseSync): WaitingTruth[] {
   const projects = new Map(
     all<{ id: string; name: string; root_path: string }>(db, "SELECT id, name, root_path FROM projects").map((row) => [
       row.id,
@@ -102,7 +111,7 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
   );
   const sessions = all<SessionFact & { files: string }>(
     db,
-    "SELECT id, project_id, completed_at, walk_seq, voided_at, changed_files_json AS files FROM sessions",
+    "SELECT id, project_id, completed_at, walk_seq, voided_at, verification_json, changed_files_json AS files FROM sessions",
   ).map((row) => ({ ...row, names: JSON.parse(row.files) as string[] }));
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const reports = all<ReportFact>(db, "SELECT * FROM knowledge_feedback");
@@ -114,9 +123,11 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
     walk_seq: number;
     status: string;
     created_at: string;
+    marked: string | null;
   }>(
     db,
-    `SELECT id, project_id, session_id, applies_to_json AS patterns, walk_seq, status, created_at
+    `SELECT id, project_id, session_id, applies_to_json AS patterns, walk_seq, status, created_at,
+       convention_confirmed_at AS marked
      FROM knowledge ORDER BY id`,
   ).map((k) => {
     const { name, root_path: root } = projects.get(k.project_id)!;
@@ -138,12 +149,18 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
       .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at) || a.walk_seq - b.walk_seq);
     const latest = touching.at(-1);
     const previous = touching.at(-2);
-    const since = k.status !== "active" ? undefined : (answers.doubtedAt ?? latest?.completed_at);
+    const source = k.session_id === null ? undefined : byId.get(k.session_id);
+    const failed = source !== undefined && /"status":"failed"/.test(source.verification_json ?? "");
+    const sourceState = source?.voided_at ? "voided" : failed ? "verification_failed" : undefined;
+    const unsupported = k.status === "active" && sourceState === "voided" && !answers.confirmedAt && !k.marked;
+    const review = answers.doubtedAt ? "contradicted" : unsupported ? "source_voided" : undefined;
+    const doubtedAt = answers.doubtedAt ?? (unsupported ? source!.voided_at! : undefined);
+    const since = k.status !== "active" ? undefined : (doubtedAt ?? latest?.completed_at);
     const row = {
       knowledge_id: k.id,
       project_id: k.project_id,
       walk_seq: k.walk_seq,
-      reason: since === undefined ? null : answers.doubtedAt ? 1 : 2,
+      reason: since === undefined ? null : doubtedAt ? 1 : 2,
       at: since === undefined ? null : Date.parse(since),
       latest_at: latest ? Date.parse(latest.completed_at) : null,
       latest_walk_seq: latest?.walk_seq ?? null,
@@ -152,7 +169,7 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
       previous_walk_seq: previous?.walk_seq ?? null,
       previous_session_id: previous?.id ?? null,
     };
-    return { row, stale: latest !== undefined };
+    return { row, stale: latest !== undefined, sourceState, review };
   });
 }
 
@@ -334,13 +351,16 @@ export class WaitingHistory {
       summary: "Synthetic.",
       changedFiles: this.files(project),
       completedAt: this.instant(),
+      verification: { status: this.pick(["passed", "failed", "not_run"]) },
     });
     assert.equal(saved.outcome, "finalized");
     return (saved as { session: { id: string } }).session.id;
   }
 
-  private record(): void {
+  private record(supersedes = false): unknown {
     const project = this.pick(this.projects);
+    const replaced = supersedes && this.some("knowledge", "project_id = ? AND status = 'active'", project.id);
+    if (supersedes && !replaced) return false;
     const own = this.next(2) ? this.some("sessions", "project_id = ? AND voided_at IS NULL", project.id) : undefined;
     const saved = this.store.recordKnowledge({
       projectRoot: project.root,
@@ -350,8 +370,11 @@ export class WaitingHistory {
       body: "Synthetic.",
       appliesTo: this.patterns(project),
       ...(own ? { sessionId: own } : {}),
+      ...(replaced ? { supersedesId: replaced } : {}),
     });
-    assert.equal(saved.outcome, "knowledge_recorded");
+    // A replacement of what a person confirmed asks for their verdict first.
+    assert.ok(saved.outcome === "knowledge_recorded" || replaced);
+    return saved.outcome === "knowledge_recorded";
   }
 
   private some(table: "sessions" | "knowledge", where = "1", ...values: string[]): string | undefined {
@@ -381,6 +404,18 @@ export class WaitingHistory {
     const [row] = all<{ project_id: string }>(this.db, "SELECT project_id FROM knowledge WHERE id = ?", id);
     const project = this.projects.find(({ id }) => id === row!.project_id)!;
     return this.store.updateKnowledge({ projectRoot: project.root, knowledgeId: id, ...fields(project) });
+  }
+
+  private convention(confirmed: boolean): unknown {
+    const id = this.some(
+      "knowledge",
+      `convention_confirmed_at IS ${confirmed ? "" : "NOT "}NULL AND status = 'active'`,
+    );
+    if (id === undefined) return false;
+    const [row] = all<{ project_id: string }>(this.db, "SELECT project_id FROM knowledge WHERE id = ?", id);
+    const { root } = this.projects.find((project) => project.id === row!.project_id)!;
+    const set = this.store.setKnowledgeConvention({ projectRoot: root, knowledgeId: id, confirmed });
+    return set.outcome === "knowledge_updated";
   }
 
   private writePatterns(id: string, appliesTo: string[]): unknown {
@@ -466,6 +501,18 @@ export class WaitingHistory {
           const id = this.some("knowledge", "status = 'active'");
           return id === undefined ? false : this.writePatterns(id, this.patterns(this.pick(this.projects)));
         },
+      ],
+      [3, "supersede", () => this.record(true)],
+      [4, "convention", () => this.convention(true)],
+      [2, "convention unset", () => this.convention(false)],
+      [
+        3,
+        "void a source",
+        () =>
+          this.onSession(
+            (id) => voided(id, true),
+            `${live} AND id IN (SELECT session_id FROM knowledge WHERE status = 'active')`,
+          ),
       ],
       [3, "confirm", () => this.onRecord(() => ({ confirm: true }))],
       [

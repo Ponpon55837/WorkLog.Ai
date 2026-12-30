@@ -1884,7 +1884,9 @@ export const mcpKnowledgeQuerySchema = knowledgeQuerySchema
     view: z
       .enum(["full", "compact"])
       .optional()
-      .describe("compact: items carry id, kind, status, title, updatedAt, appliesToCount, needsReview only."),
+      .describe(
+        "compact: items carry id, kind, status, title, updatedAt, appliesToCount, needsReview, sourceState only.",
+      ),
     cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
     limit: z.number().int().min(1).max(KNOWLEDGE_ITEMS_PAGE_LIMIT).optional(),
   })
