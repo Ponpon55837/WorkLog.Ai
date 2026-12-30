@@ -8,6 +8,7 @@ import {
   isWaitingForAgent,
   knowledgeDoubt,
   remindersIn,
+  reminderPlaces,
   waitingInGroup,
 } from "../../../apps/web/src/utils/attention.js";
 import { formatPointerDay } from "../../../apps/web/src/utils/format.js";
@@ -45,6 +46,23 @@ describe("remindersIn", () => {
     expect(remindersIn([item("o1", "outstanding", "p1"), group(200, [3, 2, 1]), item("k1", "knowledge", "p1")])).toBe(
       202,
     );
+  });
+});
+
+describe("reminderPlaces", () => {
+  it("counts every member of a group that stands before, listed or not", () => {
+    const places = reminderPlaces([
+      item("o1", "outstanding", "p1"),
+      group(200, [3, 2, 1]),
+      item("k1", "knowledge", "p1"),
+    ]);
+    expect([...places]).toEqual([
+      ["outstanding:o1", 1],
+      ["decision:d3", 2],
+      ["decision:d2", 3],
+      ["decision:d1", 4],
+      ["knowledge:k1", 202],
+    ]);
   });
 });
 

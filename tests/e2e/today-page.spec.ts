@@ -25,6 +25,7 @@ async function finalize(
   key: string,
   decisions: string[],
   verification: Record<string, unknown> = { status: "passed" },
+  nextSteps: string[] = [],
 ): Promise<void> {
   const response = await request.post("/api/work/finalize", {
     data: {
@@ -39,7 +40,7 @@ async function finalize(
         scope: [],
         decisions: decisions.map((text) => ({ text, origin: "agent_autonomous" })),
         verification: [],
-        nextSteps: [],
+        nextSteps,
       },
     },
   });
@@ -311,13 +312,47 @@ test.describe("with a database of its own", () => {
       await expect(rowButton(page, 0)).toHaveAttribute("aria-current", "true");
       const reader = page.getByTestId("attention-reader");
       await expect(reader.getByRole("heading", { level: 2 })).toHaveText(await rowButton(page, 0).innerText());
-      // The three listed records and today's one finished work.
-      await expect(reader).toContainText(tt("attention.position", { index: 1, total: 4 }));
+      // All four of the merged row, though it lists three, and today's one finished work.
+      await expect(reader).toContainText(tt("attention.position", { index: 1, total: 5 }));
 
       // Folding it by hand stays folded.
       await title.click();
       await expect(title).toHaveAttribute("aria-expanded", "false");
       await expect(rows(page)).toHaveCount(0);
+    },
+  );
+
+  ownTest(
+    "the reader counts what is not loaded yet, as the foot does, and reads on through it @cross-browser",
+    async ({ page, request }) => {
+      const { id, root } = await project(request, "Today Unloaded");
+      await finalize(request, root, "unloaded", decisions("Unloaded", 4), undefined, ["Fictional next step"]);
+      // One row at a time: the merged row of four first, the open item only after more is loaded.
+      await page.route("**/api/attention?*", (route) =>
+        route.continue({ url: route.request().url().replace("rows=50", "rows=1").replace("rows=100", "rows=2") }),
+      );
+      await page.goto(`/dashboard?attentionProject=${id}`);
+      const reader = page.getByTestId("attention-reader");
+      const foot = page.getByTestId("attention-shown");
+      const next = reader.getByRole("button", { name: tt("attention.next") });
+      // Five reminders, as the foot says, and today's one finished work.
+      const at = (index: number) => tt("attention.position", { index, total: 6 });
+      await expect(foot).toHaveText(tt("attention.shownOf", { shown: 4, count: 5 }));
+      await expect(reader).toContainText(at(1));
+      await next.click();
+      await next.click();
+      await expect(reader).toContainText(at(3));
+
+      await next.click();
+      await expect(reader).toContainText(at(5));
+      // Everything is listed now, and the total has not moved.
+      await expect(foot).toHaveCount(0);
+
+      await next.click();
+      const panel = page.locator(".ui-side-panel");
+      await expect(panel).toContainText(at(6));
+      await page.keyboard.press("k");
+      await expect(reader).toContainText(at(5));
     },
   );
 });
