@@ -79,6 +79,7 @@ import {
   toVerificationUpdate,
   toKnowledge,
   getChangedFileChangesFollowUp,
+  evidenceColumns,
 } from "./session-record-codecs.js";
 import type {
   EvidenceRow,
@@ -1849,7 +1850,9 @@ export class SessionRecordService {
   }
 
   public setEvidenceVoid(input: SetEvidenceVoidInput): SetEvidenceVoidResult {
-    const row = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as EvidenceRow | undefined;
+    const row = this.db
+      .prepare(`SELECT ${evidenceColumns("e")} FROM evidence e WHERE e.id = ?`)
+      .get(input.evidenceId) as EvidenceRow | undefined;
     if (!row) {
       return { outcome: "not_found", evidenceId: input.evidenceId };
     }
@@ -1862,8 +1865,9 @@ export class SessionRecordService {
     const reason = reasonResult.value || undefined;
     const asked = { decision, identity: { evidenceId: input.evidenceId } };
     return writeFor(this.db, asked, UNDER_LOCK, (): SetEvidenceVoidResult => {
-      const current = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as
-        EvidenceRow | undefined;
+      const current = this.db
+        .prepare(`SELECT ${evidenceColumns("e")} FROM evidence e WHERE e.id = ?`)
+        .get(input.evidenceId) as EvidenceRow | undefined;
       if (!current) {
         return { outcome: "not_found", evidenceId: input.evidenceId };
       }
@@ -1891,7 +1895,9 @@ export class SessionRecordService {
         this.touchSession(row.session_id, now);
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, projectId);
       }
-      const updated = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as EvidenceRow;
+      const updated = this.db
+        .prepare(`SELECT ${evidenceColumns("e")} FROM evidence e WHERE e.id = ?`)
+        .get(input.evidenceId) as EvidenceRow;
       return {
         outcome: "evidence_void_updated",
         duplicate,
@@ -1912,7 +1918,7 @@ export class SessionRecordService {
     const row = this.db
       .prepare(
         `UPDATE evidence SET summary = @summary, voided_at = NULL, void_reason = NULL,
-           state_changed_at = ${advancedAtSql("evidence", "@now")} WHERE id = @id RETURNING *`,
+           state_changed_at = ${advancedAtSql("evidence", "@now")} WHERE id = @id RETURNING ${evidenceColumns("evidence")}, state_changed_at`,
       )
       .get({ now, summary, id: current.id }) as unknown as EvidenceRow & {
       state_changed_at: string;

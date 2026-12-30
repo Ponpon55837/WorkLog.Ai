@@ -67,6 +67,7 @@ import type {
 import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import {
   CANDIDATE_SELECT,
+  candidateColumns,
   capExistingKnowledge,
   loadExistingKnowledge,
   WIDEST_KNOWLEDGE_OMITTED,
@@ -99,7 +100,7 @@ import {
   readContext,
   TOLD_STATUS_SQL,
 } from "./stalled-requests.js";
-import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
+import { decisionColumns, readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
 import {
@@ -1081,14 +1082,14 @@ export class AgentReviewService {
     const candidateTotal = count(live.candidates);
     const decisions = this.db
       .prepare(
-        `SELECT d.*, s.voided_at AS session_voided_at, s.completed_at AS session_completed_at
+        `SELECT ${decisionColumns("d")}, s.voided_at AS session_voided_at, s.completed_at AS session_completed_at
          ${GIVEN_PROJECT_DECISIONS_SQL}
          ORDER BY s.completed_at ASC, d.session_id ASC, d.position ASC LIMIT ?`,
       )
       .all(projectId, MAX_SNAPSHOT_ITEMS) as DecisionRow[];
     const candidates = this.db
       .prepare(
-        `SELECT c.*, NULL AS project_name, NULL AS session_title ${candidatesOf("?")}
+        `SELECT ${candidateColumns("c")}, NULL AS project_name, NULL AS session_title ${candidatesOf("?")}
          ORDER BY c.created_at ASC, c.id ASC LIMIT ?`,
       )
       .all(projectId, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length, 0)) as CandidateRow[];
@@ -1988,7 +1989,7 @@ export class AgentReviewService {
     const decisions = decisionIds.length
       ? (this.db
           .prepare(
-            `SELECT d.*, s.voided_at AS session_voided_at, s.completed_at AS session_completed_at
+            `SELECT ${decisionColumns("d")}, s.voided_at AS session_voided_at, s.completed_at AS session_completed_at
              FROM session_decisions d JOIN sessions s ON s.id = d.session_id
              WHERE d.project_id = ? AND d.id IN (SELECT value FROM json_each(?))`,
           )
@@ -2077,8 +2078,9 @@ export class AgentReviewService {
   }
 
   private decisionRow(projectId: string, id: string): SessionDecisionRow | undefined {
-    return this.db.prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?").get(id, projectId) as
-      SessionDecisionRow | undefined;
+    return this.db
+      .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ? AND d.project_id = ?`)
+      .get(id, projectId) as SessionDecisionRow | undefined;
   }
 
   private candidateRow(projectId: string, id: string): CandidateRow | undefined {

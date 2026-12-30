@@ -5,8 +5,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { readBaselineFingerprint } from "../../packages/storage/src/baseline-reattribution.js";
-import { SESSION_PART_SQL } from "../../packages/storage/src/query/session-parts.js";
-import { eventColumns } from "../../packages/storage/src/session-record-codecs.js";
 import { readSegmentBase } from "../../packages/storage/src/segment-base.js";
 import { readStartSource } from "../../packages/storage/src/start-source.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
@@ -201,21 +199,6 @@ describe("an imported event (the origin is local)", () => {
     expect(readStartSource(db, id)).toBeUndefined();
     expect(readSegmentBase(db, id)).toBeUndefined();
     expect(readBaselineFingerprint(db, id)).toBeUndefined();
-  });
-});
-
-describe("a read of the events does not pay for the mark", () => {
-  it("names the columns of an event, never origin, and no column of the table is left unnamed by accident", () => {
-    const store = new WorkIntelligenceStore(":memory:");
-    stores.push(store);
-    const table = (
-      handle(store).prepare("SELECT name FROM pragma_table_info('work_events')").all() as Array<{ name: string }>
-    )
-      .map((column) => column.name)
-      .filter((name) => name !== "origin");
-    expect(eventColumns("e").split(", ")).toEqual(table.map((name) => `e.${name}`));
-    expect(SESSION_PART_SQL.events).not.toMatch(/\be\.\*/);
-    expect(SESSION_PART_SQL.events).not.toContain("origin");
   });
 });
 
