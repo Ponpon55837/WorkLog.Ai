@@ -528,7 +528,7 @@
         "reason": "row-to-record mapping of stored JSON columns"
       },
       "toKnowledge": {
-        "count": 5,
+        "count": 4,
         "reason": "row-to-record mapping of stored JSON columns"
       },
       "toKnowledgeAudit": {
@@ -638,6 +638,14 @@
       "parsed": {
         "count": 1,
         "reason": "the seen Session ids and report totals of Knowledge feedback"
+      },
+      "parseReview": {
+        "count": 1,
+        "reason": "the review of one Knowledge row, computed by SQL and cut to the Sessions an answer names"
+      },
+      "knowledgeDoubtOf": {
+        "count": 1,
+        "reason": "the review of one Knowledge row, computed by SQL and cut to the Sessions an answer names"
       }
     },
     "packages/storage/src/knowledge-forks.ts": {
