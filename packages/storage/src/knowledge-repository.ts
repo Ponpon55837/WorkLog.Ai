@@ -29,7 +29,7 @@ import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
-import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
+import { keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -128,6 +128,29 @@ function toCompactKnowledgeItem(row: CompactKnowledgeRow): CompactKnowledgeItem 
     updatedAt: row.updated_at,
     ...(row.applies_to_count > 0 ? { appliesToCount: row.applies_to_count } : {}),
     ...(row.needs_review ? { needsReview: true as const } : {}),
+  };
+}
+
+/** The answer's budget as the page is cut by it: the capacity its frame leaves, and each row weighed as its item. */
+function keysetBudgetOf<Row, Item>(
+  budget: KnowledgeCursorQuery<Item>["budget"],
+  frame: { project?: ProjectRecord; projects: ProjectRecord[]; warnings: string[]; searches: boolean },
+  toItem: (row: Row) => Item,
+): KeysetBudget<Row> | undefined {
+  if (!budget) return undefined;
+  const { project, projects, warnings, searches } = frame;
+  const { exact } = budget;
+  return {
+    // F before the rows are read: a search may still add its skipped-records warning, so it is reserved.
+    capacity:
+      budget.capacity -
+      budget.frame({
+        ...(project ? { project } : {}),
+        projects,
+        warnings: [...warnings, ...(searches ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES)] : [])],
+      }),
+    weigh: (row) => budget.weigh(toItem(row)),
+    ...(exact ? { exact: (rows: readonly Row[]) => exact(rows.map(toItem)) } : {}),
   };
 }
 
@@ -259,24 +282,12 @@ export class KnowledgeRepository {
       items.set(row, item);
       return item;
     };
-    const { budget } = options;
-    // F before the rows are read: a search may still add its skipped-records warning, so it is reserved.
-    const keysetBudget = budget && {
-      capacity:
-        budget.capacity -
-        budget.frame({
-          ...(project ? { project } : {}),
-          projects,
-          warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES)] : [])],
-        }),
-      weigh: (row: ListedRow<Row>) => budget.weigh(toItem(row)),
-      ...(budget.exact ? { exact: (rows: readonly ListedRow<Row>[]) => budget.exact!(rows.map(toItem)) } : {}),
-    };
+    const budget = keysetBudgetOf(options.budget, { project, projects, warnings, searches: terms.length > 0 }, toItem);
     const read = () =>
       runKeysetMerged<ListedRow<Row>, string>(
         this.db,
         KNOWLEDGE_BY_UPDATED,
-        { cursor: options.cursor, limit: options.limit, filter, ...(keysetBudget ? { budget: keysetBudget } : {}) },
+        { cursor: options.cursor, limit: options.limit, filter, ...(budget ? { budget } : {}) },
         projects.map((each) => each.id),
         (plan, partition) => {
           const source = knowledgeSource(partition);

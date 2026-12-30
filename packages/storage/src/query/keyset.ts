@@ -68,7 +68,7 @@ export interface KeysetQuery {
  * checks nor enforces: each reader's row form does (`fitRow`), and `agent-answer-widest-row.test.ts` holds every
  * budgeted read to it with the widest row its write schema allows.
  */
-interface KeysetBudget<Row> {
+export interface KeysetBudget<Row> {
   readonly capacity: number;
   /** A row's size; with `exact`, a lower bound of it (the row without what `exact` reads for the whole page). */
   weigh(row: Row): number;
