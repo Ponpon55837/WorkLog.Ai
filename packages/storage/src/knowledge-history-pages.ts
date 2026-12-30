@@ -8,6 +8,7 @@ import {
   type KnowledgeFeedbackRecord,
   type KnowledgeRecord,
 } from "@work-intelligence/core";
+import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { COUNTED_TIME_SQL, parseReportTotals, REPORT_TOTALS_SQL, type ReportTotals } from "./knowledge-feedback.js";
 import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
@@ -122,7 +123,8 @@ export function readAuditPage(
  */
 function changedValuesSql(snapshot: "a.before_json" | "a.after_json"): string {
   return `(SELECT json_group_object(part.key, ${snapshot} -> part.fullkey)
-           FROM json_each(${snapshot}) AS part WHERE part.key IN (SELECT value FROM json_each(a.changed_fields_json)))`;
+           FROM json_each(${storedListSql(snapshot)}) AS part
+           WHERE part.key IN (SELECT value FROM json_each(${storedListSql("a.changed_fields_json")})))`;
 }
 
 interface ChangeRow extends AuditKeyRow {

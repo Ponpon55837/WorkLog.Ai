@@ -8,6 +8,7 @@ import { sliceWholeCharacters } from "@work-intelligence/shared";
 import type { ReminderFacts } from "./attention-facts.js";
 import { readingKind, type AttentionSources } from "./attention-sources.js";
 import type { AttentionRow } from "./attention-streams.js";
+import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import type { InDoubtKnowledge, KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { UndecidedFork } from "./knowledge-forks.js";
@@ -65,7 +66,7 @@ class PointedRecords implements KindReader {
     const synthesis = this.kind === "synthesis";
     const found = this.db
       .prepare(
-        `SELECT r.id, json_array_length(r.source_session_ids_json) AS count
+        `SELECT r.id, json_array_length(${storedListSql("r.source_session_ids_json")}) AS count
            ${synthesis ? ', r.period, r.range_from AS "from", r.range_to AS "to"' : ""}
          FROM ${byIdList(synthesis ? "sqlite_autoindex_report_synthesis_requests_1" : "sqlite_autoindex_metadata_backfill_requests_1", "r")}
            ON r.id = ids.value`,

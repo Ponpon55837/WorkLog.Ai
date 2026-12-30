@@ -9,6 +9,7 @@
  * one per project, whatever the number of rows stored.
  */
 import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "@work-intelligence/core";
+import { storedListSql } from "./cites-sessions.js";
 import { byRowid, throughIndex, type KeyedTable, type NamedReadIndex } from "./database-schema.js";
 import { MISSING_DETAILS_SQL, OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import { answeredReportRequestSql } from "./report-versions.js";
@@ -118,7 +119,7 @@ function requestStream(
     where: (row) => `${row}status = '${reason}'`,
     unscoped: true,
     holds: `NOT ${answered}
-      AND NOT EXISTS (SELECT 1 FROM json_each(t.source_session_ids_json) j
+      AND NOT EXISTS (SELECT 1 FROM json_each(${storedListSql("t.source_session_ids_json")}) j
         WHERE (SELECT s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
             AND (t.project_id IS NULL OR s.project_id = t.project_id)
           FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = j.value) IS NOT 1)`,
