@@ -480,7 +480,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 
 ## `work_export_report`
 
-以 Markdown（預設）或 JSON 匯出與 `work_get_report` 相同的 deterministic 報告；經 `work_read` 呼叫。參數同 `work_get_report`（`period`、`date`，或成對的 `from`／`to`，以及可選的 `projectId`、evidence 篩選），另加 `format`：`markdown` 或 `json`。匯出一律含全部 evidence，沒有分頁參數。回傳 `outcome: "report_export"`、`format`、`filename`（例如 `work-report-week-2026-09-14-to-2026-09-20-all-projects.md`）、`contentType`、完整文字 `content` 與 `report`。非 tracked 專案範圍回傳 `outcome: "skipped"`，不讀取任何專案檔案。
+以 Markdown（預設）或 JSON 匯出與 `work_get_report` 相同的 deterministic 報告；經 `work_read` 呼叫。參數同 `work_get_report`（`period`、`date`，或成對的 `from`／`to`，以及可選的 `projectId`、evidence 篩選），另加 `format`：`markdown` 或 `json`。匯出一律含全部 evidence，沒有分頁參數。回傳 `outcome: "report_export"`、`format`、`filename`（例如 `work-report-week-2026-09-14-to-2026-09-20-all-projects.md`）、`contentType`、完整文字 `content` 與 `report`。非 tracked 專案範圍回傳 `outcome: "skipped"`，不讀取任何專案檔案。`markdown` 的 `content` 是給人看的，來源只寫總筆數；要查來源，用 `report` 或 `json` 裡的編號。
 
 匯出列出期間的每一個 Session 與它的證據（`work_get_report` 的 `view: "full"` 只列最新 200 筆）。`work_export_report` 的整份回覆沒有上界；日期範圍或專案範圍越小，回覆越小。
 

@@ -424,7 +424,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 - REST：DELETE `/api/projects/:id` 接受 JSON body `{ "confirmationName": "<專案名稱>" }`。名稱必須與 registry 中的專案名稱完全相同；輸入錯誤回 409，不存在回 404，輸入格式錯誤回 400。
 - 刪除前會建立並檢查整份 SQLite 快照，回應 `backupFileName`；這類快照獨立保留，份數與手動備份相同（預設 3 份），不佔用手動備份的額度。備份失敗回 503 並保留專案；交易失敗回 500 並保留已建立的備份。in-memory database 無法建立必要備份，因此會拒絕刪除。
-- 一個 SQLite transaction 會刪除專案、Sessions、events、handoff、Evidence、Knowledge、候選與請求、稽核記錄、verification／summary 修改紀錄、search index，以及任何一端連到目標 Session 的 Session 關聯。共享報告與回補請求只要引用目標 Sessions，也會整筆移除，避免留下相關內容或 ID；刪除筆數會回傳在 `deletedCounts`。
+- 一個 SQLite transaction 會刪除專案、Sessions、events、handoff、Evidence、Knowledge、候選與請求、稽核記錄、verification／summary 修改紀錄、search index，以及任何一端連到目標 Session 的 Session 關聯。共享報告與回補請求只要引用目標 Sessions，也會整筆移除，避免留下相關內容或 ID；刪除筆數會回傳在 `deletedCounts`。資料庫旁有之前還原時留下的舊資料庫（檔名含 `.replaced-`）時，另回 `keptByRestore: { folder, count }`：所在資料夾與組數，裡面可能仍有這個專案的資料；沒有時不帶這個欄位。
 - `project_deletion_audit` 只留下時間、被刪除的 project id 與各類筆數，不保存專案名稱、路徑或被刪資料內容。專案 workspace 資料夾及原始檔案不會被 REST 操作觸及。
 - 刪除提交後會重寫資料庫檔（`DELETE /api/sessions/:id` 與 `DELETE /api/knowledge-pages/:id` 相同），三者的成功回應都帶 `fileRewritten`；`false` 表示刪除已提交但檔案沒有重寫完成。刪除前的備份仍含原內容，由使用者自行刪除。範圍與限制見 [使用手冊](user-guide.md#永久刪除後哪些地方還可能留有資料)。
 - 三種永久刪除都在背景 worker 執行，和匯入、備份、匯出依序進行，所以刪除期間 `/api/health` 與讀取照常回答。worker 中途結束時回 500；資料可能沒刪，也可能已經刪除，重送時回 404 就是已經刪除。
@@ -507,9 +507,9 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 報告呈現 Markdown 預覽
 
-`GET /api/reports/summaries/:id/presentation/export?revision=0&locale=zh-TW` 回傳 `outcome`、`summaryId`、`revision`、`filename` 與純文字 `content`。revision 必填且為非負安全整數；locale 為 zh-TW 或 en-US（省略採 zh-TW）；未知欄位回 400。來源核對與呈現讀取使用同一 SQLite read snapshot，避免不同版本混合。只有報告本身不存在、不可見或格式不符（例如來源屬於別的專案）回 404；來源作廢、不在這台、有變動或無法確認時照常匯出，清單中逐筆註明原因；修訂與請求不同回 409，不偷偷匯出新版。呈現的讀取與 PATCH 同樣只在報告本身不可用時回 404（1.8.0 起；之前任一來源作廢或不可見就回 404）。
+`GET /api/reports/summaries/:id/presentation/export?revision=0&locale=zh-TW` 回傳 `outcome`、`summaryId`、`revision`、`filename` 與純文字 `content`。revision 必填且為非負安全整數；locale 為 zh-TW 或 en-US（省略採 zh-TW）；未知欄位回 400。來源核對與呈現讀取使用同一 SQLite read snapshot，避免不同版本混合。只有報告本身不存在、不可見或格式不符（例如來源屬於別的專案）回 404；來源作廢、不在這台、有變動或無法確認時照常匯出，寫出每種原因各幾筆；修訂與請求不同回 409，不偷偷匯出新版。呈現的讀取與 PATCH 同樣只在報告本身不可用時回 404（1.8.0 起；之前任一來源作廢或不可見就回 404）。
 
-整理版沿用 UI 的投影，隱藏群組不含正文，改稿標示為使用者改稿；保留每段引用及包含隱藏群組的完整原報告來源。Markdown 語法與 HTML 特別字元以純文字逸出。基本版重用既有 `/api/reports/export`，沒有寫入 Session 或新 MCP 工具。前端先取得預覽，再於獨立點擊中立即呼叫剪貼簿；失敗提供可選取文字與下載。
+整理版沿用 UI 的投影，隱藏群組不含正文，改稿標示為使用者改稿；來源只寫總筆數，不列編號：這份 Markdown 是給人看的，編號對方打不開。Markdown 語法與 HTML 特別字元以純文字逸出。基本版重用既有 `/api/reports/export`，沒有寫入 Session 或新 MCP 工具。前端先取得預覽，再於獨立點擊中立即呼叫剪貼簿；失敗提供可選取文字與下載。
 
 ### 提醒顯示偏好
 

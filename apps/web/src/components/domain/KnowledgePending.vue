@@ -86,7 +86,6 @@ const decisionStore = useSessionDecisionsStore();
 const { decisions, decisionsError, decisionsPartial } = storeToRefs(decisionStore);
 const knowledgeStore = useKnowledgeStore();
 const {
-  candidatesLoaded,
   candidateProjectRoot,
   candidatesHasMore,
   candidatesLoadingMore,
@@ -102,7 +101,6 @@ const agentReviewStore = useAgentReviewStore();
 const {
   filter,
   openRequests,
-  reviewedCandidatesLoaded,
   reviewedCandidatesError,
   reviewedCandidatesHasMore,
   reviewedCandidatesLoadingMore,
@@ -123,7 +121,7 @@ const {
   rejectCandidate,
   openCandidateEditor,
 } = useKnowledgeCandidates();
-const { agentView, settled, sections, entries, keys, heading } = usePendingEntries();
+const { agentView, settled, placedSections, entries, keys, heading } = usePendingEntries();
 const { overturn } = useAgentReviewActions();
 const attentionStore = useAttentionStore();
 const { isReviewing, review, reviewMany } = useDecisionReview();
@@ -476,12 +474,7 @@ function isListed(section: PendingSection): boolean {
   if (section.entries.length > 0 || sectionError(section.id)) return true;
   if (section.id === "stale") return false;
   if (section.id !== "candidates" || agentView.value) return true;
-  return !isLoaded(section.id) || candidatesHasMore.value || candidatesCheckedNothing.value;
-}
-
-function isLoaded(section: PendingSection["id"]): boolean {
-  if (section !== "candidates") return settled.value;
-  return agentView.value ? reviewedCandidatesLoaded.value : candidatesLoaded.value;
+  return candidatesHasMore.value || candidatesCheckedNothing.value;
 }
 
 watch([filter, () => props.projectRoot], () => {
@@ -592,7 +585,7 @@ onBeforeUnmount(() => {
       tabindex="-1"
       data-testid="knowledge-pending"
     >
-      <template v-for="section in sections" :key="section.id">
+      <template v-for="section in placedSections" :key="section.id">
         <section v-if="isListed(section)" :data-testid="sectionTestid(section.id)">
           <h2 class="pending__group">
             {{ heading(section.id) }}
@@ -601,7 +594,6 @@ onBeforeUnmount(() => {
             }}</span>
           </h2>
           <UiFlash v-if="sectionError(section.id)" tone="danger">{{ sectionError(section.id) }}</UiFlash>
-          <UiSkeleton v-else-if="!isLoaded(section.id)" :count="2" :label="t('common.loading')" />
           <p v-else-if="section.entries.length === 0" class="pending__empty">{{ emptyText(section.id) }}</p>
           <ul class="pending__rows knowledge-rows">
             <UiBoxRow
@@ -677,7 +669,9 @@ onBeforeUnmount(() => {
           </template>
         </section>
       </template>
-      <template v-if="!agentView">
+      <!-- Under what has its place, so nothing that can be pressed moves when a list answers late. -->
+      <UiSkeleton v-if="!settled" :count="2" :label="t('common.loading')" />
+      <template v-else-if="!agentView">
         <PendingNotice v-if="staleKnowledgePending" :reason="staleKnowledgePending" staleness />
         <button
           v-for="ask in asks"

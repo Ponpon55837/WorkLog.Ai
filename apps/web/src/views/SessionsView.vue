@@ -34,7 +34,7 @@ import { useMediaQuery } from "../composables/useMediaQuery";
 import { openBesideList, watchListPreview } from "../composables/list-preview";
 import { useProjectChip } from "../composables/useProjectChip";
 import { useListReload } from "../composables/useListReload";
-import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
+import { dateQuery, enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../stores/outstanding-items";
@@ -111,8 +111,8 @@ const { reload: reloadOutstandingItems, setListActive: setOutstandingItemsListAc
 useRouteQuery("q", searchTerm, stringQuery());
 useRouteQuery("project", selectedProjectId, stringQuery());
 useRouteQuery("agent", selectedAgent, stringQuery());
-useRouteQuery("from", dateFrom, stringQuery());
-useRouteQuery("to", dateTo, stringQuery());
+useRouteQuery("from", dateFrom, dateQuery());
+useRouteQuery("to", dateTo, dateQuery());
 useRouteQuery(
   "voided",
   voidedFilter,
@@ -136,8 +136,8 @@ useRouteQuery(
   ),
 );
 useRouteQuery("itemProject", outstandingProjectId, stringQuery());
-useRouteQuery("itemFrom", outstandingFrom, stringQuery());
-useRouteQuery("itemTo", outstandingTo, stringQuery());
+useRouteQuery("itemFrom", outstandingFrom, dateQuery());
+useRouteQuery("itemTo", outstandingTo, dateQuery());
 useRouteQuery(
   "itemStatus",
   outstandingStatus,

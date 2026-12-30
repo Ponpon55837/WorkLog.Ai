@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { SessionVoidImpactResult, VoidImpactReport } from "@work-intelligence/core";
 import { formatDateRangeText } from "../../utils/format";
+import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { t } from "../../i18n";
@@ -60,7 +61,7 @@ function reportLocation(report: VoidImpactReport) {
             <RouterLink
               :to="{ name: 'knowledge', params: { tab: 'pages' }, query: { knowledgePage: page.id } }"
               @click="emit('navigate')"
-              >{{ page.title }}</RouterLink
+              >{{ knowledgePageTitle(page.title, page.slug) }}</RouterLink
             >
             <span class="void-impact__meta">{{ page.sections.join(t("common.listSeparator")) }}</span>
           </li>

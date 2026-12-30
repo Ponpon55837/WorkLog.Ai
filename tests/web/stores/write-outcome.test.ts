@@ -119,6 +119,20 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     expect(store.projects).toEqual([{ ...project, gitSource: followed }]);
   });
 
+  it("shows a removed repository URL as removed before the list is read again", async () => {
+    const linked = { ...project, repositoryUrl: "https://example.invalid/alpha" };
+    harness.setResponder((request) =>
+      request.method === "GET" && request.url.pathname === "/api/projects" ? [linked] : respond(request),
+    );
+    const store = useProjectsStore();
+    await store.loadProjects();
+    harness.setResponder((request) => (request.method === "GET" ? new Promise(() => undefined) : respond(request)));
+
+    expect(await store.updateProjectRepository(linked, "")).toBeNull();
+
+    expect(store.projects).toEqual([project]);
+  });
+
   it("does not let a list read that started before the save put the old Git source back", async () => {
     const store = useProjectsStore();
     await store.loadProjects();

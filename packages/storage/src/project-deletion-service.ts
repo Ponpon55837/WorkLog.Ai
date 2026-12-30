@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { citesSessionsSql } from "./cites-sessions.js";
-import type { BackupRetentionOptions } from "./backup.js";
+import { type BackupRetentionOptions, keptBesideDatabase } from "./backup.js";
 import { recordDeletionsWith } from "./deletion-record.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { deletePermanently } from "./projector/maintenance.js";
@@ -423,7 +423,18 @@ export class ProjectDeletionService {
     if (confirmationName !== project.name) {
       throw new ProjectDeletionError("project_name_mismatch");
     }
-    return deletePermanently(this.db, this.projections, () => this.removeProject(projectId, confirmationName));
+    const deleted = deletePermanently(this.db, this.projections, () => this.removeProject(projectId, confirmationName));
+    const keptByRestore = this.keptByRestore();
+    return keptByRestore ? { ...deleted, keptByRestore } : deleted;
+  }
+
+  private keptByRestore(): DeleteProjectResult["keptByRestore"] {
+    try {
+      return keptBesideDatabase(this.databasePath);
+    } catch {
+      // The project is deleted: a folder that cannot be listed must not turn the answer into a failure.
+      return undefined;
+    }
   }
 
   private removeProject(projectId: string, confirmationName: string): Omit<DeleteProjectResult, "fileRewritten"> {

@@ -14,7 +14,7 @@ Location: `apps/web/src/components/ui/` (generic, `Ui*`), `components/layout/` (
 - `UiField` wraps one control. Pass `group` around a SegmentedControl or other button set: it renders a labelled `role="group"` instead of a `<label>`, which would name only the first button.
 - `UiSelectionBar` is the select-all row for bulk actions. Pair it with `useRowSelection` (selection state) and `useFocusRestore` (focus after rows leave the list).
 - Charts: use `UiStackedBarChart` instead of `UiBarChart` whenever series must share one scale. Meter and chart tones are the status tones plus `diagram-5` / `diagram-6`, which are categorical, never status.
-- Layout: `UiStack` for vertical spacing between Boxes instead of a grid/flex container plus `.ui-box + .ui-box { margin-top: 0 }`; `UiSplitLayout` for a main column plus side column; `PageToolbar` is one per page.
+- Layout: `UiStack` for vertical spacing between Boxes instead of a grid/flex container plus `.ui-box + .ui-box { margin-top: 0 }`; `PageToolbar` is one per page.
 - `UiHighlightedText` is for search results; do not highlight fields the server does not search.
 - `UiCommandBlock` holds a copyable natural-language Agent instruction (never tool names, IDs or JSON).
 - Tooltips are the native `title` attribute (icon buttons set it from `label`; timestamps carry the absolute time). There is no custom tooltip component.

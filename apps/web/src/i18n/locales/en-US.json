@@ -345,6 +345,15 @@
     "lastFive": "Last five"
   },
   "knowledge": {
+    "defaultPages": {
+      "architecture": "Architecture and conventions",
+      "architectureQuestion": "What are this project's architecture, module responsibilities and development conventions?",
+      "inProgress": "Work in progress and open items",
+      "inProgressQuestion": "What is not finished or not verified yet, and what are the known limitations?",
+      "inProgressEarlierQuestion": "What work is in progress, what is not finished yet, and what are the known limitations?",
+      "pitfalls": "Common gotchas",
+      "pitfallsQuestion": "What gotchas, mistakes and cautions come up most often when working in this project?"
+    },
     "fork": {
       "title": "{count} rule is in effect|{count} rules are in effect side by side",
       "explain": "These all replaced the same rule and all are in effect now. The order says nothing about which one is right; if they contradict each other, you decide which stay.",
@@ -1320,6 +1329,7 @@
     "theFileIsPreviewedAs": "The file is previewed as soon as you choose it. If a folder is missing, you can pick each new location, or import with the original paths.",
     "theMetadataBackfillDidNot": "Filling in the missing details did not finish.",
     "thePreDeletionBackupOf": "The pre-deletion backup {backupFileName} of “{projectName}” still contains the project data; other existing backups may also keep copies. Delete them yourself once you no longer need them.",
+    "keptByRestoreMayHoldProject": "Earlier databases that a restore set aside ({count}, with “.replaced-” in their file names) are still in “{folder}” and may still hold this project's data. Delete them yourself once you no longer need them.",
     "theProjectWasAddedTo": "The project was added and is not recording yet. To record it, choose Start recording.",
     "theRegistryLivesOnlyIn": "The project list lives only in the central database; nothing is written into project repos. Adding a project does not start recording it.",
     "theScanNeverGuessesFiles": "The scan never guesses files or verification status; once you create a request, the Agent can check and write back in your current conversation.",
@@ -2810,6 +2820,7 @@
     "dropPicks": "Include that {count} too|Include those {count} too",
     "willTake": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer.",
     "willTakeSome": "For the records that differ, this import takes {file} from the file and keeps {local} from this computer. The {undecided} not chosen also keep this computer's copy and are listed again next time.",
+    "onlyInBackup": "For the ones taken from the file, this computer's work description and list of changed files stay only in the backup made before the import. The history does not list them.",
     "took": "Of the records that differed, {file} came from the file and {local} kept this computer's copy.",
     "tookSome": "Of the records that differed, {file} came from the file and {local} kept this computer's copy. The {undecided} not chosen also kept this computer's copy and are listed again next time.",
     "list": "Records that differ on each side",

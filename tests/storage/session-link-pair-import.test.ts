@@ -265,6 +265,29 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     expect(links(a)).toEqual(before);
   });
 
+  // What the user guide says of "add only": the first file imported decides the link of a pair.
+  it.each<[ProjectDataImportStrategy, SessionLinkRelation, SessionLinkRelation]>([
+    ["merge", "continues", "related"],
+    ["newer-wins", "related", "related"],
+  ])("brings two versions of a link in one order or the other: %s", (strategy, olderFirst, newerFirst) => {
+    const { a, b, one, two, send, file } = twoComputers(path);
+    const nothing = file(a);
+    decide(a, one, two, "continues");
+    const older = file(a);
+    send(a, b);
+    decide(b, two, one, "related");
+    const newer = file(b);
+    const importing = (order: Array<typeof older>) => {
+      const c = fixture();
+      send(a, c, strategy, nothing);
+      for (const bundle of order) send(a, c, strategy, bundle);
+      return links(c).map(({ relation }) => relation);
+    };
+
+    expect(importing([older, newer])).toEqual([olderFirst]);
+    expect(importing([newer, older])).toEqual([newerFirst]);
+  });
+
   it("reads the same link of another computer as the same, under a merge", () => {
     const { a, b, one, two, send } = twoComputers(path);
     decide(a, one, two, "continues");

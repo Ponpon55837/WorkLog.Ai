@@ -110,12 +110,7 @@ export class ReportPresentationService {
     });
   }
 
-  public export(input: {
-    summaryId: string;
-    revision: number;
-    locale: "zh-TW" | "en-US";
-    sources?: "count" | "list";
-  }): ReportPresentationExport {
+  public export(input: { summaryId: string; revision: number; locale: "zh-TW" | "en-US" }): ReportPresentationExport {
     const parsed = reportPresentationExportQuerySchema.safeParse(input);
     if (!parsed.success) throw new ReportPresentationError("invalid_input");
     return runReadTransaction(this.db, () => {
@@ -127,14 +122,14 @@ export class ReportPresentationService {
         outcome: "report_presentation_export",
         summaryId: base.id,
         revision: presentation.revision,
-        // A copy without internal ids names its file by the report's days.
-        filename: `report-${(presentation.works && parsed.data.sources === "count"
+        // A report written by work shows no id of its version, so its file is named by its days.
+        filename: `report-${(presentation.works
           ? `${base.range.from.slice(0, 10)}-${base.range.to.slice(0, 10)}`
           : base.id
         )
           .replace(/[^a-zA-Z0-9_-]/g, "-")
           .slice(0, 80)}-r${presentation.revision}.md`,
-        content: reportPresentationMarkdown(base, presentation, parsed.data.locale, parsed.data.sources),
+        content: reportPresentationMarkdown(base, presentation, parsed.data.locale),
       };
     });
   }
@@ -202,8 +197,8 @@ export class ReportPresentationService {
       ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
     });
     if (!forExport) return { works };
-    const notices = reportSourceNotices(this.db, summary.requestId, readReportSourceRows(this.db, ids));
-    return { works: { ...works, requested: { ids, notices } } };
+    const requestedNotices = reportSourceNotices(this.db, summary.requestId, readReportSourceRows(this.db, ids));
+    return { works: { ...works, requestedNotices } };
   }
 
   private read(summaryId: string, sources: ReportSourceNotice[]): ReportPresentation {

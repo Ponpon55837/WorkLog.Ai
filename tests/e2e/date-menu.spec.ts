@@ -44,3 +44,42 @@ test("keeps the date menu inside a short window, scrolling to the rest @cross-br
     await last.click();
   }
 });
+
+for (const [query, shown] of [
+  ["from=abc", undefined],
+  ["from=2026-02-31&to=2026-13-01", undefined],
+  ["from=&to=", undefined],
+  ["to=2026-03-18", "… – 2026/03/18"],
+] as const) {
+  test(`the date menu opens on an address with ${query}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/sessions") asked.push(new URL(request.url()).search);
+    });
+    await page.goto(`/sessions?${query}`);
+    const trigger = page.getByRole("button", { name: shown ?? tt("ui.date"), expanded: false });
+    // A date that is set opens the filters by itself.
+    if (!shown) await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
+    await trigger.click();
+
+    const menu = page.getByRole("dialog", { name: tt("ui.chooseDateRange") });
+    await expect(menu.locator(".ui-date-range__grid button")).toHaveCount(42);
+    await expect(menu.getByText("Invalid Date")).toHaveCount(0);
+    await expect(menu.getByText("NaN")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    expect(asked.filter((search) => /abc|2026-02-31|2026-13-01/.test(search))).toEqual([]);
+  });
+}
+
+test("a report address with a day that does not exist shows today's report", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-03-18T12:00:00"));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/reports");
+  await page.goto("/reports?period=day&date=2026-02-31");
+
+  expect((await answered).url()).toContain("2026-03-18");
+  expect(errors).toEqual([]);
+});

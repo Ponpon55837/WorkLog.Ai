@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { PhFolderOpen } from "@phosphor-icons/vue";
 import type { ProjectListRecord } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../../api/projects";
+import { keepingFocus, useDialogSave } from "../../composables/useDialogSave";
 import { useProjectsStore } from "../../stores/projects";
 import { projectGitFollowText, projectGitSourceText } from "../../utils/session-git";
 import UiButton from "../ui/UiButton.vue";
@@ -17,15 +18,12 @@ const props = defineProps<{ project: ProjectListRecord | null }>();
 const emit = defineEmits<{ close: [] }>();
 
 const projectsStore = useProjectsStore();
+const { saving, closeWanted, error, close, save } = useDialogSave(() => emit("close"), { staysOpen: true });
 
 const folder = ref("");
 /** The checkbox's own value: a native checkbox flips before the server answers, so it is set back from the answer. */
 const following = ref(false);
-const saving = ref(false);
-/** Asked to close while a save runs: it closes once saved, and stays with the reason when the save fails. */
-const closeWanted = ref(false);
 const pickingFolder = ref(false);
-const error = ref("");
 /** Moves on when the dialog closes or turns to another project, so a folder picked before that is dropped. */
 let dialogSession = 0;
 
@@ -38,42 +36,20 @@ const followBlocked = computed(() => {
     : "";
 });
 
-function close(): void {
-  if (saving.value) closeWanted.value = true;
-  else emit("close");
-}
-
-/**
- * A control disabled while its task runs drops focus to the page. The focus trap keeps Esc and Tab working; this puts
- * focus back on the control the user was on.
- */
-async function keepingFocus(task: () => Promise<void>): Promise<void> {
-  const origin = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
-  await task();
-  await nextTick();
-  if (origin?.isConnected && document.activeElement === document.body && !origin.matches(":disabled")) origin.focus();
-}
-
-async function save(change: ProjectGitSourceChange): Promise<void> {
+async function saveChange(change: ProjectGitSourceChange): Promise<void> {
   const project = props.project;
-  if (!project || saving.value) return;
-  await keepingFocus(async () => {
-    saving.value = true;
-    error.value = "";
+  if (!project) return;
+  await save(async () => {
     const failure = await projectsStore.updateProjectGitSource(project, change);
-    error.value = failure ?? "";
     if (failure === null) folder.value = "";
     following.value = source.value?.followWorktrees ?? false;
-    saving.value = false;
+    return failure;
   });
-  const closes = closeWanted.value && !error.value;
-  closeWanted.value = false;
-  if (closes) emit("close");
 }
 
 async function useFolder(): Promise<void> {
   const checkoutRoot = folder.value.trim();
-  if (checkoutRoot) await save({ checkoutRoot });
+  if (checkoutRoot) await saveChange({ checkoutRoot });
 }
 
 async function pickFolder(): Promise<void> {
@@ -146,9 +122,12 @@ watch(
         </UiField>
         <div class="git-source__actions">
           <UiButton type="submit" :disabled="saving || !folder.trim()">{{ t("projects.gitUseFolder") }}</UiButton>
-          <UiButton v-if="source.checkoutRoot !== undefined" :disabled="saving" @click="save({ checkoutRoot: null })">{{
-            t("projects.gitClearFolder")
-          }}</UiButton>
+          <UiButton
+            v-if="source.checkoutRoot !== undefined"
+            :disabled="saving"
+            @click="saveChange({ checkoutRoot: null })"
+            >{{ t("projects.gitClearFolder") }}</UiButton
+          >
         </div>
       </form>
       <div class="git-source__follow">
@@ -157,7 +136,7 @@ watch(
             v-model="following"
             :label="t('projects.gitFollowWorktrees')"
             :disabled="saving || Boolean(followBlocked)"
-            @change="save({ followWorktrees: following })"
+            @change="saveChange({ followWorktrees: following })"
           />
           <span>{{ t("projects.gitFollowWorktrees") }}</span>
         </label>

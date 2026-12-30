@@ -345,6 +345,15 @@
     "lastFive": "最近五次"
   },
   "knowledge": {
+    "defaultPages": {
+      "architecture": "架構與慣例",
+      "architectureQuestion": "這個專案的架構、模組分工與開發慣例是什麼？",
+      "inProgress": "進行中的工作與未結項",
+      "inProgressQuestion": "目前有哪些尚未完成或尚未驗證的事項與已知限制？",
+      "inProgressEarlierQuestion": "目前進行中的工作、尚未完成的事項與已知限制有哪些？",
+      "pitfalls": "常見陷阱",
+      "pitfallsQuestion": "在這個專案工作時，最常遇到的陷阱、錯誤與注意事項是什麼？"
+    },
     "fork": {
       "title": "{count} 條規則同時有效",
       "explain": "這幾條都取代了同一筆規則，現在都有效。排列順序不代表哪一條比較對；如果互相矛盾，由你決定留下哪些。",
@@ -1320,6 +1329,7 @@
     "theFileIsPreviewedAs": "選取檔案後會立即預覽。找不到資料夾時，可逐一選擇新位置；也可以保留原始路徑匯入。",
     "theMetadataBackfillDidNot": "補資料沒有完成。",
     "thePreDeletionBackupOf": "「{projectName}」的刪除前備份 {backupFileName} 仍包含專案資料；其他既有備份也可能保留副本。確認不需要後請自行刪除。",
+    "keptByRestoreMayHoldProject": "之前還原時留下的舊資料庫（{count} 組，檔名含「.replaced-」）還在「{folder}」，裡面可能仍有這個專案的資料。確認不需要後請自行刪除。",
     "theProjectWasAddedTo": "專案已加入，還沒開始記錄。要記錄的話，請按「開始記錄」。",
     "theRegistryLivesOnlyIn": "專案清單只存在中央資料庫，不會把設定檔寫進專案 repo。加入後還不會開始記錄。",
     "theScanNeverGuessesFiles": "掃描結果不會自行猜測檔案或驗證狀態；建立請求後，Agent 才能在目前對話中檢查並回寫。",
@@ -2810,6 +2820,7 @@
     "dropPicks": "這 {count} 筆也照整批",
     "willTake": "內容不同的紀錄，這次匯入會：換成檔案的 {file} 筆、保留本機 {local} 筆。",
     "willTakeSome": "內容不同的紀錄，這次匯入會：換成檔案的 {file} 筆、保留本機 {local} 筆；還沒選的 {undecided} 筆也保留本機，下次匯入會再列出。",
+    "onlyInBackup": "換成檔案的那幾筆，這台原本的工作說明與變更檔案清單只留在匯入前備份，不會列在歷程。",
     "took": "內容不同的紀錄：換成檔案的 {file} 筆、保留本機 {local} 筆。",
     "tookSome": "內容不同的紀錄：換成檔案的 {file} 筆、保留本機 {local} 筆；沒選的 {undecided} 筆也保留本機，下次匯入會再列出。",
     "list": "兩邊內容不同的紀錄",

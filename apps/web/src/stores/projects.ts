@@ -1,7 +1,13 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache, type EntryKey } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { DashboardSummary, ProjectListRecord, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
+import type {
+  DashboardSummary,
+  DeleteProjectResult,
+  ProjectListRecord,
+  ProjectRecord,
+  ProjectStatus,
+} from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { statusLabels } from "../utils/labels";
@@ -15,9 +21,14 @@ import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 type ProjectInput = { name: string; rootPath: string };
-type ProjectDeletionNotice = { projectName: string; backupFileName: string; fileRewritten: boolean };
+type ProjectDeletionNotice = { projectName: string } & Pick<
+  DeleteProjectResult,
+  "backupFileName" | "fileRewritten" | "keptByRestore"
+>;
 type TrackedProjectLookup =
   { outcome: "tracked"; project: ProjectRecord } | { outcome: "not_tracked" } | { outcome: "unchecked" };
+
+const PROJECT_LIST = { key: queryKeys.projects.list, exact: true };
 
 const emptyDashboard: DashboardSummary = {
   trackedProjects: 0,
@@ -89,43 +100,56 @@ export const useProjectsStore = defineStore("projects", () => {
       : null,
   );
 
-  // A failed reload belongs to the views that read it: rejecting here would report a saved write as failed.
+  /**
+   * A write is saved once the server answered it, so nothing waits for these reads; one that fails belongs to the views
+   * that show it.
+   */
+  function reloadAfterSave(...filters: { key: EntryKey; exact?: boolean }[]): void {
+    void Promise.allSettled(filters.map((filter) => queryCache.invalidateQueries(filter)));
+  }
+
+  /** The answer lacks list-only fields, which stay as last read; a field it leaves out was cleared. */
+  function placeProject(updated: ProjectRecord): void {
+    placeAnswer<ProjectListRecord[]>(queryCache, PROJECT_LIST, (list) =>
+      list.map((item) =>
+        item.id === updated.id ? { folderStatus: item.folderStatus, gitSource: item.gitSource, ...updated } : item,
+      ),
+    );
+  }
+
   const addProjectMutation = useMutation({
     mutation: (input: ProjectInput) => useApi().client.createProject(input),
-    onSuccess: async () => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-      ]);
+    onSuccess: () => {
+      reloadAfterSave({ key: queryKeys.attention.list }, PROJECT_LIST, {
+        key: queryKeys.dashboard.summary,
+        exact: true,
+      });
     },
   });
   const updateProjectStatusMutation = useMutation({
     mutation: ({ projectId, status }: { projectId: string; status: ProjectStatus }) =>
       useApi().client.updateProject(projectId, { status }),
-    onSuccess: async () => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.activity }),
-        queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingTotal, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-      ]);
+    onSuccess: (updated) => {
+      placeProject(updated);
+      reloadAfterSave(
+        { key: queryKeys.attention.list },
+        PROJECT_LIST,
+        { key: queryKeys.dashboard.summary, exact: true },
+        { key: queryKeys.dashboard.overview, exact: true },
+        { key: queryKeys.dashboard.activity },
+        { key: queryKeys.views.reports },
+        { key: queryKeys.outstandingItems.pendingTotal, exact: true },
+        { key: queryKeys.outstandingItems.pendingByProject },
+        { key: queryKeys.commandPalette.search },
+      );
     },
   });
   const updateProjectRepositoryMutation = useMutation({
     mutation: ({ projectId, repositoryUrl }: { projectId: string; repositoryUrl: string | null }) =>
       useApi().client.updateProject(projectId, { repositoryUrl }),
-    onSuccess: async () => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-      ]);
+    onSuccess: (updated) => {
+      placeProject(updated);
+      reloadAfterSave({ key: queryKeys.attention.list }, PROJECT_LIST, { key: queryKeys.sessions.detail });
     },
   });
   const updateProjectLocationMutation = useMutation({
@@ -138,47 +162,45 @@ export const useProjectsStore = defineStore("projects", () => {
       rootPath: string;
       confirmedTrackedScope: boolean;
     }) => useApi().client.updateProjectLocation(projectId, { rootPath, confirmedTrackedScope }),
-    onSuccess: async () => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      ]);
+    onSuccess: () => {
+      // Not laid over the row: what is known about the old folder would be shown for the new one.
+      reloadAfterSave(
+        { key: queryKeys.attention.list },
+        PROJECT_LIST,
+        { key: queryKeys.dashboard.summary, exact: true },
+        { key: queryKeys.dashboard.overview, exact: true },
+        { key: queryKeys.projects.handoffImportPreview },
+        { key: queryKeys.views.graph },
+      );
     },
   });
   const updateProjectGitSourceMutation = useMutation({
     mutation: ({ projectId, change }: { projectId: string; change: ProjectGitSourceChange }) =>
       useApi().client.updateProjectGitSource(projectId, change),
-    onSuccess: async (updated) => {
-      const filters = { key: queryKeys.projects.list, exact: true };
-      // The answer lacks list-only fields, so it is laid over the row: a reload that fails must not leave the old one.
-      placeAnswer<ProjectListRecord[]>(queryCache, filters, (list) =>
-        list.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
-      );
-      await queryCache.invalidateQueries(filters);
+    onSuccess: (updated) => {
+      placeProject(updated);
+      reloadAfterSave(PROJECT_LIST);
     },
   });
   const deleteProjectMutation = useMutation({
     mutation: ({ projectId, confirmationName }: { projectId: string; confirmationName: string }) =>
       useApi().client.deleteProject(projectId, confirmationName),
-    onSuccess: async () => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.deletionAudits, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.backups, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.activity }),
-        queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-        queryCache.invalidateQueries({ key: queryKeys.views.systemStatus, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingTotal, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-      ]);
+    onSuccess: (_result, { projectId }) => {
+      placeAnswer<ProjectListRecord[]>(queryCache, PROJECT_LIST, (list) => list.filter(({ id }) => id !== projectId));
+      reloadAfterSave(
+        { key: queryKeys.attention.list },
+        PROJECT_LIST,
+        { key: queryKeys.projects.deletionAudits, exact: true },
+        { key: queryKeys.projects.backups, exact: true },
+        { key: queryKeys.dashboard.summary, exact: true },
+        { key: queryKeys.dashboard.overview, exact: true },
+        { key: queryKeys.dashboard.activity },
+        { key: queryKeys.views.reports },
+        { key: queryKeys.views.systemStatus, exact: true },
+        { key: queryKeys.outstandingItems.pendingTotal, exact: true },
+        { key: queryKeys.outstandingItems.pendingByProject },
+        { key: queryKeys.commandPalette.search },
+      );
     },
   });
 
@@ -299,7 +321,8 @@ export const useProjectsStore = defineStore("projects", () => {
     }
   }
 
-  async function updateProjectRepository(project: ProjectRecord, repositoryUrl: string): Promise<boolean> {
+  /** Answers `null` when saved, otherwise why not, for the dialog to show while it stays open. */
+  async function updateProjectRepository(project: ProjectRecord, repositoryUrl: string): Promise<string | null> {
     const { showToast } = useToast();
     try {
       await updateProjectRepositoryMutation.mutateAsync({
@@ -312,10 +335,9 @@ export const useProjectsStore = defineStore("projects", () => {
           : t("projects.removedTheRepositoryUrlOf", { name: project.name }),
         "success",
       );
-      return true;
+      return null;
     } catch (error) {
-      showToast(errorMessage(error, t("projects.couldNotUpdateTheRepository")), "danger");
-      return false;
+      return errorMessage(error, t("projects.couldNotUpdateTheRepository"));
     }
   }
 
@@ -372,10 +394,10 @@ export const useProjectsStore = defineStore("projects", () => {
     deletionNotice.value = null;
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
-      const { backupFileName, fileRewritten } = result;
+      const { backupFileName, fileRewritten, keptByRestore } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
       showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
-      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten };
+      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten, keptByRestore };
       return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");

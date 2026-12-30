@@ -12,7 +12,7 @@ import {
 } from "@phosphor-icons/vue";
 import type { ReportEvidence, ReportExportFormat, WorkSessionRecord } from "@work-intelligence/core";
 import { useProjectOptions } from "../composables/useProjectOptions";
-import { enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
+import { dateQuery, enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useReportsStore, type ReportViewPeriod } from "../stores/reports";
 import { useSessionsStore } from "../stores/sessions";
@@ -78,15 +78,15 @@ function createReportsViewModel() {
 
   // Read on every use: a date that stops being today has to show up in the address.
   useRouteQuery("date", reportDate, {
-    ...stringQuery(),
+    ...dateQuery(),
     get defaultValue() {
       return todayStore.today;
     },
   });
 
-  useRouteQuery("from", reportFrom, stringQuery());
+  useRouteQuery("from", reportFrom, dateQuery());
 
-  useRouteQuery("to", reportTo, stringQuery());
+  useRouteQuery("to", reportTo, dateQuery());
 
   useRouteQuery("project", reportProjectId, stringQuery());
 

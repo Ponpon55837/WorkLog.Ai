@@ -7,6 +7,7 @@ import {
   type KnowledgeRecord,
   type OutstandingItem,
 } from "@work-intelligence/core";
+import { knowledgePageTitle } from "./knowledge-page-words";
 import { knowledgeRoute } from "./knowledge-route";
 import { calendarDaysSince, formatPointerDay } from "./format";
 import { t, type MessageKey } from "../i18n";
@@ -41,6 +42,12 @@ export function attentionReasonKey(item: Pick<AttentionItem, "kind">, reason: At
   return item.kind === "decision" && reason === "pending"
     ? "attention.reasons.decisionPending"
     : attentionReasonKeys[reason];
+}
+
+/** What a pointer other than a project's open items is called. */
+export function attentionTitle(item: Pick<AttentionItem, "kind" | "title">): string {
+  const title = item.kind === "knowledge_page" ? knowledgePageTitle(item.title) : item.title;
+  return title || t(attentionKindKeys[item.kind]);
 }
 
 /** What a project's open items are called: the one thing left, or how many there are. */

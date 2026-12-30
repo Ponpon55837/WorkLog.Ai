@@ -90,6 +90,26 @@ beforeAll(async () => {
   locale.value = "zh-TW";
 });
 
+describe("KnowledgePageReader's title", () => {
+  it.each([
+    ["zh-TW", "常見陷阱", "常見陷阱"],
+    ["en-US", "常見陷阱", "Common gotchas"],
+    ["en-US", "果園的陷阱", "果園的陷阱"],
+  ] as const)("in %s reads %s as %s", async (language, stored, shown) => {
+    await loadCatalog(language);
+    locale.value = language;
+    try {
+      openPage.value = { ...pageWithSlug("pitfalls"), title: stored };
+      const html = await renderToString(
+        createSSRApp({ render: () => h(KnowledgePageReader, { projects: [], ...listed }) }),
+      );
+      expect(html.match(/<h2[^>]*>([^<]*)<\/h2>/)?.[1]).toBe(shown);
+    } finally {
+      locale.value = "zh-TW";
+    }
+  });
+});
+
 describe("KnowledgePageReader sources to check", () => {
   it.each([
     ["zh-TW", "來源無法存取"],

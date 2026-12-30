@@ -283,6 +283,8 @@ export interface DeleteProjectResult {
   deletedAt: string;
   backupFileName: string;
   deletedCounts: ProjectDeletionCounts;
+  /** The earlier databases a restore kept beside this one, which may still hold the project; absent when there is none. */
+  keptByRestore?: { folder: string; count: number };
   /** False: the deletion is committed, but the file and its `-wal` may still hold fragments of what was removed. */
   fileRewritten: boolean;
 }
@@ -3705,6 +3707,11 @@ export const KNOWLEDGE_PAGE_DEFAULTS = [
     title: "常見陷阱",
     question: "在這個專案工作時，最常遇到的陷阱、錯誤與注意事項是什麼？",
   },
+] as const;
+
+/** Questions a default page had in an earlier version; a page asked for then still holds it. */
+export const KNOWLEDGE_PAGE_EARLIER_QUESTIONS = [
+  { slug: "in-progress", question: "目前進行中的工作、尚未完成的事項與已知限制有哪些？" },
 ] as const;
 
 /** The default pages answer the fixed questions every project has, so they cannot be deleted. */

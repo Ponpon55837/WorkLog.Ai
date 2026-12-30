@@ -300,7 +300,7 @@ export function checkSavedReports(on: StackComputer): void {
       const own = here.get(cited[index]!);
       if (!own) expect(work.state, "a work whose record is gone").not.toBe("done");
     });
-    const { content } = on.store.exportReportPresentation({ summaryId, revision: 0, locale: "en-US", sources: "list" });
+    const { content } = on.store.exportReportPresentation({ summaryId, revision: 0, locale: "en-US" });
     for (const { title } of works!.others) expect(content).toContain(title);
   }
 }

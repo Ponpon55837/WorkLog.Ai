@@ -95,24 +95,56 @@ test("@cross-browser Esc and the close button still close the dialog", async ({ 
   await expect(dialog).toBeHidden();
 });
 
-test("@cross-browser a busy dialog ignores the backdrop", async ({ page }) => {
-  const { dialog, field } = await openDialog(page);
+/** Holds every write to the address until the returned function lets it fail. */
+async function holdWrites(page: Page, address: string): Promise<() => void> {
   let failSave = (): void => undefined;
   const held = new Promise<void>((resolve) => (failSave = resolve));
-  await page.route("**/api/knowledge-pages/**", async (route) => {
+  await page.route(address, async (route) => {
     if (route.request().method() === "GET") return await route.fallback();
     await held;
     await route.fulfill({ status: 500, json: { error: "fixture", code: "internal_error" } });
   });
-  await dialog.getByLabel(tt("knowledge.slug")).fill("fictional-page");
-  await dialog.getByLabel(tt("knowledge.theQuestionThisPageAnswers")).fill("Is it kept?");
-  await dialog.getByRole("button", { name: tt("knowledge.createAndRequestWriting") }).click();
+  return failSave;
+}
+
+test("@cross-browser a busy dialog ignores the backdrop", async ({ page }) => {
+  const failSave = await holdWrites(page, "**/api/projects");
+  await page.goto("/projects");
+  const add = page.getByRole("button", { name: tt("common.addProject") }).first();
+  await add.click();
+  const dialog = page.getByRole("dialog", { name: tt("common.addProject") });
+  const field = dialog.getByLabel(tt("projects.projectName"));
+  const save = dialog.getByRole("button", { name: tt("common.addProject") });
+  await field.fill(TYPED);
+  await dialog.getByLabel(tt("projects.workspaceRoot")).fill("/fictional/backdrop");
+  await save.click();
   await expect(dialog.getByRole("button", { name: tt("ui.closeDialog") })).toBeDisabled();
 
   await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
   await expect(field).toHaveValue(TYPED);
   failSave();
+  await expect(save).toBeEnabled();
+  await expect(field).toHaveValue(TYPED);
+
+  await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
+  await expect(dialog).toBeHidden();
+});
+
+test("@cross-browser a backdrop click while a page request saves waits for the answer and stays when it fails", async ({
+  page,
+}) => {
+  const { dialog, field } = await openDialog(page);
+  const failSave = await holdWrites(page, "**/api/knowledge-pages/**");
+  await dialog.getByLabel(tt("knowledge.slug")).fill("fictional-page");
+  await dialog.getByLabel(tt("knowledge.theQuestionThisPageAnswers")).fill("Is it kept?");
+  await dialog.getByRole("button", { name: tt("knowledge.createAndRequestWriting") }).click();
+
+  await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
+  await expect(dialog.getByRole("button", { name: tt("common.cancel") })).toHaveAttribute("aria-busy", "true");
+  await expect(field).toHaveValue(TYPED);
+  failSave();
   await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(field).toHaveValue(TYPED);
 
   await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
   await expect(dialog).toBeHidden();

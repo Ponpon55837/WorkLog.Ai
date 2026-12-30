@@ -1,7 +1,7 @@
-import type { ReportMetricComparison, WorkReport } from "@work-intelligence/core";
-import { calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
+import type { ReportEvidence, ReportMetricComparison, WorkReport } from "@work-intelligence/core";
+import { REPORT_WORKS_TEXT, calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
-import { REPORT_MARKDOWN_TEXT, sourceIdLines } from "./report-summary-text.js";
+import { REPORT_MARKDOWN_TEXT } from "./report-summary-text.js";
 import { reportInLanguage, type ReportRiskFact } from "./report-wording.js";
 
 function markdownInline(value: string | number | undefined): string {
@@ -18,6 +18,14 @@ function markdownTable(columns: string[], rows: (string | number)[][]): string[]
     `| ${["---", ...columns.slice(1).map(() => "---:")].join(" | ")} |`,
     ...rows.map((row) => `| ${row.join(" | ")} |`),
   ];
+}
+
+function evidenceLine(aside: (text: string) => string) {
+  return ({ kind, label, detail, sessionTitle, reference }: ReportEvidence): string => {
+    // An event's reference is its id, which is of no use to a person the report is given to.
+    const shown = reference && kind !== "event" ? ` · ${markdownInline(reference)}` : "";
+    return `- **${markdownInline(label)}** — ${markdownInline(detail)}${aside(markdownInline(sessionTitle) + shown)}`;
+  };
 }
 
 export class ReportBuilder {
@@ -204,18 +212,9 @@ export class ReportBuilder {
     }
 
     lines.push(`## ${t("evidenceHeading")}`, "", ...(evidenceNote ? [evidenceNote, ""] : []));
-    if (shown.evidence.length === 0) {
-      lines.push(t("noEvidence"), "");
-    } else {
-      for (const evidence of shown.evidence) {
-        const reference = evidence.reference ? ` · ${markdownInline(evidence.reference)}` : "";
-        const source = aside(markdownInline(evidence.sessionTitle) + reference);
-        lines.push(`- **${markdownInline(evidence.label)}** — ${markdownInline(evidence.detail)}${source}`);
-      }
-      lines.push("");
-    }
+    lines.push(...(shown.evidence.length ? shown.evidence.map(evidenceLine(aside)) : [t("noEvidence")]), "");
 
-    lines.push(...sourceIdLines(report.sourceSessionIds, (ids) => ["---", "", t("sourceIds", { ids })]));
+    lines.push("---", "", REPORT_WORKS_TEXT[language].workRecords(report.sourceSessionIds.length));
     return `${lines.join("\n")}\n`;
   }
 }

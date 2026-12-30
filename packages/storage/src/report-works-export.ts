@@ -24,7 +24,7 @@ import {
   type ReportWorksReading,
 } from "@work-intelligence/core";
 
-import { REPORT_PRESENTATION_TEXT, type ReportSourceForm } from "./report-summary-text.js";
+import { REPORT_PRESENTATION_TEXT, reportSourceReasonCounts } from "./report-summary-text.js";
 
 /** The paragraphs a report gives its works; the rest are a line each among the other work. */
 const WORK_PARAGRAPHS = 12;
@@ -36,11 +36,10 @@ interface WorksReportInput {
   readonly presentation: ReportPresentation;
   readonly facts: ReportWorks;
   readonly locale: ReportLocale;
-  readonly form: ReportSourceForm;
 }
 
 /** What every section of the report is written from. */
-interface WorksReport extends ReportWorksReading, Pick<WorksReportInput, "presentation" | "form"> {
+interface WorksReport extends ReportWorksReading, Pick<WorksReportInput, "presentation"> {
   readonly l: (typeof REPORT_PRESENTATION_TEXT)[ReportLocale];
 }
 
@@ -48,13 +47,8 @@ const text = reportMarkdownText;
 const line = (value: string) => text(value.replace(/\s+/g, " ").trim());
 const code = (value: string) => `\`${value.replace(/\s+/g, " ").replaceAll("`", "")}\``;
 
-function sourceIds({ form, l }: WorksReport, ids: readonly string[]): string[] {
-  return form === "list" && ids.length ? ["", `${l.sources}: ${ids.map(text).join(", ")}`] : [];
-}
-
-/** A block as one list item, with its sources under it. */
-function blockItem(report: WorksReport, block: Block): string[] {
-  return [`- ${line(block.title)}${report.t.colon}${line(block.detail)}`, ...sourceIds(report, block.sourceSessionIds)];
+function blockItem({ t }: WorksReport, block: Block): string {
+  return `- ${line(block.title)}${t.colon}${line(block.detail)}`;
 }
 
 function headLines({ summary, presentation, l }: WorksReport): string[] {
@@ -130,19 +124,15 @@ function lastTouchedLines({ t }: WorksReport, work: ReportWork): string[] {
 }
 
 function workLines(report: WorksReport, { block, work }: ReportWorkEntry, heading: string): string[] {
-  const { t, l } = report;
+  const { l } = report;
   return [
     "",
     `${heading} ${line(block.title)} · ${reportWorkLabel(report, work)}${block.edited ? ` (${l.edited})` : ""}`,
     "",
     text(block.detail),
-    ...reportWorkDecisions(report, block).flatMap((decision) => [
-      "",
-      `- ${line(decision.title)}${t.colon}${line(decision.detail)}`,
-    ]),
+    ...reportWorkDecisions(report, block).flatMap((decision) => ["", blockItem(report, decision)]),
     ...reportWorkLeftovers(report, work).flatMap(({ lead, text }) => ["", `${lead}${text}`]),
     ...lastTouchedLines(report, work),
-    ...sourceIds(report, block.sourceSessionIds),
   ];
 }
 
@@ -158,12 +148,12 @@ function paragraphLines(report: WorksReport): string[] {
 function acrossLines(report: WorksReport): string[] {
   const across = reportDecisionsAcross(report, report.works.slice(0, WORK_PARAGRAPHS));
   if (!across.length) return [];
-  return ["", `## ${report.t.decisionsAcross}`, "", ...across.flatMap((decision) => blockItem(report, decision))];
+  return ["", `## ${report.t.decisionsAcross}`, "", ...across.map((decision) => blockItem(report, decision))];
 }
 
 function riskLines(report: WorksReport): string[] {
   const { t, risks } = report;
-  return risks.length ? ["", `## ${t.uncertain}`, "", ...risks.flatMap((risk) => blockItem(report, risk))] : [];
+  return risks.length ? ["", `## ${t.uncertain}`, "", ...risks.map((risk) => blockItem(report, risk))] : [];
 }
 
 /** A work past the paragraphs; it counts the open items its paragraph would have named. */
@@ -174,13 +164,10 @@ function otherWorkLine(report: WorksReport, { block, work }: ReportWorkEntry): s
 }
 
 function otherLines(report: WorksReport): string[] {
-  const { t, facts, works, form } = report;
+  const { t, facts, works } = report;
   const other = [
     ...works.slice(WORK_PARAGRAPHS).map((entry) => otherWorkLine(report, entry)),
-    ...facts.others.map(
-      (source) =>
-        `- ${line(source.title)}${t.aside(reportOtherAbout(report, source))}${form === "list" ? ` ${text(source.sessionId)}` : ""}`,
-    ),
+    ...facts.others.map((source) => `- ${line(source.title)}${t.aside(reportOtherAbout(report, source))}`),
     ...reportUnlistedSources(report).map((counted) => `- ${counted}`),
   ];
   return other.length ? ["", `## ${t.otherWork}`, "", ...other] : [];
@@ -200,37 +187,21 @@ function unhandledLines({ t, facts }: WorksReport): string[] {
   ];
 }
 
-/** What the report was made from: how many records, as of when, what changed in them, and each by id in the list form. */
+/** What the report was made from: how many records, as of when, and what became of them. */
 function sourceLines(report: WorksReport): string[] {
-  const { summary, presentation, facts, form, t, l } = report;
-  // The request's own list: a source the report did not keep is still one it was made from.
-  const requested = facts.requested ?? { ids: summary.sourceSessionIds, notices: presentation.sources };
-  const noted = requested.notices.map(({ sessionId, reason }) => [sessionId, l.reasons[reason]] as const);
-  const counts = new Map<string, number>();
-  for (const [, reason] of noted) counts.set(reason, (counts.get(reason) ?? 0) + 1);
-  const reasonOf = new Map(noted);
+  const { presentation, facts, t, l } = report;
+  // The request's own sources: one the report did not keep is still one it was made from.
+  const changed = reportSourceReasonCounts(facts.requestedNotices ?? presentation.sources, l.reasons);
   return [
     "",
     "---",
     "",
     [
       t.workRecords(facts.sourceCount),
-      // The version's id is an internal one, left out with the sources'.
-      ...(form === "list" ? [`${l.version}: ${text(summary.id)}`] : []),
       ...(presentation.revision ? [t.adjusted(presentation.revision)] : []),
       reportStatusAsOf(report),
     ].join(" · "),
-    ...(counts.size
-      ? ["", `${t.sourceChanges}${t.colon}${[...counts].map(([reason, count]) => `${reason} ${count}`).join(t.list)}`]
-      : []),
-    ...(form === "list"
-      ? [
-          "",
-          `## ${l.allSources}`,
-          "",
-          ...requested.ids.map((id) => `- ${text(id)}${reasonOf.has(id) ? ` — ${reasonOf.get(id)}` : ""}`),
-        ]
-      : []),
+    ...(changed.length ? ["", `${t.sourceChanges}${t.colon}${changed.join(t.list)}`] : []),
   ];
 }
 
@@ -251,11 +222,10 @@ const SECTIONS: ReadonlyArray<(report: WorksReport) => string[]> = [
 ];
 
 /** A report written by work as Markdown: the agent's words for each work, and where the records say it stands. */
-export function reportWorksMarkdown({ presentation, form, ...input }: WorksReportInput): string {
+export function reportWorksMarkdown({ presentation, ...input }: WorksReportInput): string {
   const report: WorksReport = {
     ...reportWorksReading({ ...input, state: presentation.state, line }),
     presentation,
-    form,
     l: REPORT_PRESENTATION_TEXT[input.locale],
   };
   return [...SECTIONS.flatMap((section) => section(report)), ""].join("\n");

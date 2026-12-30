@@ -104,7 +104,7 @@ const EXPECTED = {
       sessionTitle: "Session a",
       projectName: "Apiary",
       kind: "changed-files",
-      label: "Changed files metadata",
+      label: "變更的檔案",
       detail: "記錄 5 個檔案變更；不等同 Git commit。",
       reference: "src/one.ts, src/two.ts, src/three.ts",
     },
@@ -160,9 +160,9 @@ const EXPECTED = {
   markdown: [
     "- **Handoff snapshot** — Closing handoff 已保存為 raw snapshot。（Session a · captured handoff）",
     "- **Verification Passed** — Checks passed. 未驗證範圍 1 項。（Session a）",
-    "- **Changed files metadata** — 記錄 5 個檔案變更；不等同 Git commit。（Session a · src/one.ts, src/two.ts, src/three.ts）",
-    "- **note event** — initial setup marker（Session a · 10000000-0000-4000-8000-000000000004）",
-    "- **closing event** — closed（Session b · 10000000-0000-4000-8000-000000000009）",
+    "- **變更的檔案** — 記錄 5 個檔案變更；不等同 Git commit。（Session a · src/one.ts, src/two.ts, src/three.ts）",
+    "- **note event** — initial setup marker（Session a）",
+    "- **closing event** — closed（Session b）",
     "- **Evidence · test** — Run.（Session a · artifacts/run.txt）",
   ],
   agent: [
@@ -182,7 +182,7 @@ const EXPECTED = {
     {
       sessionId: FIRST,
       kind: "changed-files",
-      label: "Changed files metadata",
+      label: "變更的檔案",
       detail: "記錄 5 個檔案變更；不等同 Git commit。",
       reference: "src/one.ts, src/two.ts, src/three.ts",
     },
