@@ -155,6 +155,7 @@ const OPERATIONS: Record<string, (tables: Tables) => Array<Record<string, unknow
       { sessionId, view: "handoff" },
     ]),
   work_list_sessions: () => [{}, { query: "Fictional" }],
+  work_list_decisions: () => [{}],
   work_list_outstanding_items: () => [{}],
   work_list_outstanding_cleanup_requests: () => [{}],
   work_get_outstanding_cleanup_context: (tables) =>

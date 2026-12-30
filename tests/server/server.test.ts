@@ -1660,7 +1660,15 @@ describe("Work Intelligence REST API", () => {
       baseUrl,
       `/api/session-decisions?projectRoot=${encodeURIComponent(root)}`,
     );
-    expect(pending.body).toEqual({ outcome: "session_decisions", items: [], pendingCount: 0 });
+    expect(pending.body).toEqual({
+      outcome: "session_decisions",
+      project: { id: project.id, name: project.name },
+      items: [],
+      pendingCount: 0,
+      total: 0,
+      unspecifiedOriginCount: 0,
+      completeness: { state: "complete" },
+    });
   });
 
   it("searches the text of tracked projects' Knowledge pages", async () => {

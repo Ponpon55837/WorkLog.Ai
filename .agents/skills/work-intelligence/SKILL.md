@@ -45,6 +45,7 @@ Field definitions: `work-intelligence://agent/work-record-and-report-format.md`.
 - Before planning, read the relevant Knowledge, related Sessions' decisions, and open items of Sessions that changed the same files; search all open items by keyword (`work_list_outstanding_items` with `q`). Read each `conventions` item (the user's rules) with `work_get_knowledge_history` (`view: "current"`) and cite its knowledgeId. Before editing a file with history, call `work_get_file_history` with 1–3 repository-relative `paths`.
 - **Error or unexpected behavior**: recall with the key part of the error message (and the file) before debugging from scratch.
 - **Question about past work**: recall with the user's words (`work_recall`; `work_search` for Session-only history), rephrase if some words matched nothing, and give a named period ("上週") as calendar dates.
+- **What the user decided**: list it with `work_list_decisions`, not Session by Session.
 - A record the user asks for at task start follows the repair-and-backfill guide.
 
 ## Rely only on what a source supports

@@ -11,12 +11,15 @@ import {
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
+  SESSION_DECISION_ORIGINS,
+  SESSION_DECISION_REVIEW_STATUSES,
   VERIFICATION_STATUSES,
   WORK_REPORT_PERIODS,
   answerFrameLength,
   itemWeight,
   listFrameLength,
   type AgentReviewContextItem,
+  type AgentSessionDecision,
   widestCompleteness,
   type CompactKnowledgeItem,
   type OutstandingCleanupItem,
@@ -170,6 +173,28 @@ export const CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT = Math.floor(
   (AGENT_ANSWER_CHARACTERS -
     listFrameLength("outstanding_cleanup_context", KEYSET_CURSOR_SHAPES.cleanupLaterSessions)) /
     itemWeight(LIGHTEST_CLEANUP_CONTEXT_SESSION),
+);
+
+/**
+ * The lightest decision: every free string empty, the shortest origin and review status, its Session's time at the one
+ * stored width and no open item, with the project read once at the top.
+ * @internal test-only: exported for the test that holds the MCP's decision form to it.
+ */
+export const LIGHTEST_SESSION_DECISION: AgentSessionDecision = {
+  id: "",
+  text: "",
+  origin: shortestOf(SESSION_DECISION_ORIGINS) as AgentSessionDecision["origin"],
+  reviewStatus: shortestOf(SESSION_DECISION_REVIEW_STATUSES) as AgentSessionDecision["reviewStatus"],
+  sessionId: "",
+  sessionTitle: "",
+  completedAt: INSTANT_LAYOUT,
+  sessionOpenItemCount: 0,
+};
+
+/** L of `work_list_decisions`: `floor((B - F) / w_min)`, F the smallest frame, w_min the lightest decision. */
+export const AGENT_DECISIONS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("session_decisions", KEYSET_CURSOR_SHAPES.decisionsByCompleted)) /
+    itemWeight(LIGHTEST_SESSION_DECISION),
 );
 
 /** A calendar date as a request stores it: one width, `YYYY-MM-DD`. */

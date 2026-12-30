@@ -99,6 +99,8 @@ describe("keyset callers", () => {
         "CLEANUP_CONTEXT_ITEMS",
         "CLEANUP_LATER_SESSIONS",
         "CLEANUP_REQUESTS_BY_REQUESTED",
+        "DECISIONS_BY_COMPLETED",
+        "DECISIONS_BY_REVIEWED",
         "FILE_HISTORY_SESSIONS",
         "GRAPH_WALK",
         "HOTSPOT_SESSIONS",

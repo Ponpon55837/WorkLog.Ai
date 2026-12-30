@@ -6,7 +6,7 @@
 
 ## tools/list 與 dispatcher
 
-`tools/list` 公告 4 個 MCP tools。每個 tool 接受 `operation` 與 `arguments`；55 個 operation id 可呼叫，MCP resource `work-intelligence://agent/tool-contracts` 是精簡的操作索引（operation 依 dispatcher 分組，每組一個 `## work_read` 之類的小標，每行 `- operation: 必填鍵`，沒有必填鍵的只寫 `- operation`；由已註冊的 operation 產生，dispatcher 與必填鍵直接取自它的 schema，可選鍵不列，完整鍵見單一操作契約。索引開頭有一段完整度通則：沒有 `completeness` 欄位就是完整，`partial` 帶 `nextCursor` 就續讀，帶 `unresumable` 就表示有紀錄沒讀到、空的或否定的答案不能當證據；各視窗沒讀到什麼、Agent 能做什麼，在 resource `work-intelligence://agent/completeness`）；單一操作的完整契約——由完整 Zod schema 產生的 JSON Schema、行為說明、額外驗證規則與原始 annotations——在 resource template `work-intelligence://agent/tool-contracts/{operation}`。Agent 第一次呼叫某個 operation 前讀取它的契約，只讀用得到的操作。dispatcher 會再以原 Zod full schema 驗證參數；任何層級的未知參數鍵都會回傳 `unrecognized_keys` 錯誤，列出未知鍵名與該層物件接受的鍵，不會被靜默丟棄；錯誤回應的大小不隨輸入變大：`details` 最多列 10 筆問題（`fieldErrors` 與 `formErrors` 合計），超過時 `formErrors` 另加一句「N more issue(s) are not listed.」，並點名最多 10 個沒有任何一筆被列出的欄位；10 筆的選法是每個欄位先各取一筆，再讓同一欄位的每種問題各取一筆。一筆未知鍵問題最多點名 10 個鍵名，其餘以「and N more」計數（超過第 10 筆問題的未知鍵改用 REST 措辭，不含「Accepted keys」，計數仍在），dispatcher 最外層多出的鍵也一樣。每個名稱、路徑片段與被引用的原值最多 64 個 UTF-16 單位，超過以 `…` 結尾，其中的控制字元與不成對的代理項顯示為 `�`；每則訊息最多 8,192 個單位；常見的混用鍵（`projectId`、`sessionId`、`id`、`kind`、`verdict`）還會指出這個操作實際用的鍵，例如「use `projectRoot`」或「use `status`」。operation 呼叫到不負責它的 dispatcher 時，錯誤碼 `UNKNOWN_OPERATION` 的訊息會指出正確的 dispatcher，並附 `dispatcher` 欄位；名稱拼錯或不存在時，同樣回 `UNKNOWN_OPERATION`（不超過 400 字元，不列出全部 operation）：若這個 dispatcher 有相近的名稱，附最多 3 個 `suggestions`；若只有別的 dispatcher 有相近的名稱，改指出那一個 operation 與它的 dispatcher；兩者都沒有時只附 `index`（操作索引的 resource URI）。名稱只有在 64 字元內且僅含英數字、底線與連字號時才會回顯。回應離開 dispatcher 前統一整理一次：任何層級中 `state: "complete"` 的 `completeness` 都省略；`outcome: "not_found"` 另帶 `idRule`，說明 ID 要完整比對，不接受前綴或縮寫。下方範例是操作本身的參數，實際 MCP 呼叫時須將 operation id 與其參數包在上面的 dispatcher envelope。
+`tools/list` 公告 4 個 MCP tools。每個 tool 接受 `operation` 與 `arguments`；56 個 operation id 可呼叫，MCP resource `work-intelligence://agent/tool-contracts` 是精簡的操作索引（operation 依 dispatcher 分組，每組一個 `## work_read` 之類的小標，每行 `- operation: 必填鍵`，沒有必填鍵的只寫 `- operation`；由已註冊的 operation 產生，dispatcher 與必填鍵直接取自它的 schema，可選鍵不列，完整鍵見單一操作契約。索引開頭有一段完整度通則：沒有 `completeness` 欄位就是完整，`partial` 帶 `nextCursor` 就續讀，帶 `unresumable` 就表示有紀錄沒讀到、空的或否定的答案不能當證據；各視窗沒讀到什麼、Agent 能做什麼，在 resource `work-intelligence://agent/completeness`）；單一操作的完整契約——由完整 Zod schema 產生的 JSON Schema、行為說明、額外驗證規則與原始 annotations——在 resource template `work-intelligence://agent/tool-contracts/{operation}`。Agent 第一次呼叫某個 operation 前讀取它的契約，只讀用得到的操作。dispatcher 會再以原 Zod full schema 驗證參數；任何層級的未知參數鍵都會回傳 `unrecognized_keys` 錯誤，列出未知鍵名與該層物件接受的鍵，不會被靜默丟棄；錯誤回應的大小不隨輸入變大：`details` 最多列 10 筆問題（`fieldErrors` 與 `formErrors` 合計），超過時 `formErrors` 另加一句「N more issue(s) are not listed.」，並點名最多 10 個沒有任何一筆被列出的欄位；10 筆的選法是每個欄位先各取一筆，再讓同一欄位的每種問題各取一筆。一筆未知鍵問題最多點名 10 個鍵名，其餘以「and N more」計數（超過第 10 筆問題的未知鍵改用 REST 措辭，不含「Accepted keys」，計數仍在），dispatcher 最外層多出的鍵也一樣。每個名稱、路徑片段與被引用的原值最多 64 個 UTF-16 單位，超過以 `…` 結尾，其中的控制字元與不成對的代理項顯示為 `�`；每則訊息最多 8,192 個單位；常見的混用鍵（`projectId`、`sessionId`、`id`、`kind`、`verdict`）還會指出這個操作實際用的鍵，例如「use `projectRoot`」或「use `status`」。operation 呼叫到不負責它的 dispatcher 時，錯誤碼 `UNKNOWN_OPERATION` 的訊息會指出正確的 dispatcher，並附 `dispatcher` 欄位；名稱拼錯或不存在時，同樣回 `UNKNOWN_OPERATION`（不超過 400 字元，不列出全部 operation）：若這個 dispatcher 有相近的名稱，附最多 3 個 `suggestions`；若只有別的 dispatcher 有相近的名稱，改指出那一個 operation 與它的 dispatcher；兩者都沒有時只附 `index`（操作索引的 resource URI）。名稱只有在 64 字元內且僅含英數字、底線與連字號時才會回顯。回應離開 dispatcher 前統一整理一次：任何層級中 `state: "complete"` 的 `completeness` 都省略；`outcome: "not_found"` 另帶 `idRule`，說明 ID 要完整比對，不接受前綴或縮寫。下方範例是操作本身的參數，實際 MCP 呼叫時須將 operation id 與其參數包在上面的 dispatcher envelope。
 
 | MCP tool | Annotation | 用途 |
 |---|---|---|
@@ -360,9 +360,19 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 `work_get_session` 的整份回覆沒有上界（`view`／`select` 也一樣）；只選需要的欄位會比較小。
 
+## `work_list_decisions`
+
+唯讀列出工作記錄裡的決定，工作由新到舊，同一筆工作內照原本的順序。要查使用者決定過什麼，用這份清單（`origin: "user_requested"`），不要逐筆讀工作記錄代替。
+
+篩選（可任意組合）：`projectRoot` 或 `projectId`（擇一，先通過專案政策閘門，未追蹤安靜回 `skipped`）、`origin`（`user_requested` 使用者要求、`agent_autonomous` Agent 自行決定、`unspecified` 沒有記下來源）、`status`（`pending`、`confirmed`、`rejected`、`promoted`，預設 `all`）、`from`／`to`（來源工作的完成日，含首尾，伺服器時區）、`q`（每個詞都要出現在決定自己的文字裡；切詞與 `work_list_sessions` 相同，最多 8 個詞，超過時帶 `warnings`）。`q` 直接比對保存的文字，不經索引，所以沒有索引落後的問題。已從工作摘要改寫掉的決定與已作廢的工作不列出。
+
+每筆有 `id`、`text`（最多 4,000 字元，縮短時帶 `textTruncated: true`）、`origin`、`reviewStatus`、`sessionId`、`sessionTitle`、`completedAt` 與 `sessionOpenItemCount`。指定專案時專案在頂層 `project` 列一次，否則寫在每一筆。`sessionOpenItemCount` 是整筆來源工作目前 pending 的未結項數，未結項不對應到某一個決定：0 不代表這個決定已經做完，大於 0 也不代表它還沒做。沒有任何欄位記錄決定是否做完。
+
+第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定）。之後的頁只用 `cursor` 續讀，沒有這兩個數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
+
 ## `work_list_outstanding_items`
 
-唯讀取得來源 Session 的未結項清單，依項目進入清單的順序列出（舊到新）。可用 `projectRoot` 限定一個 tracked 專案，並以 `status` 篩選 `pending`（預設）、`completed` 或 `not_needed`。
+唯讀取得來源 Session 的未結項清單，依項目進入清單的順序列出（舊到新）。未結項是工作留下的後續事項，不是決定；使用者決定過什麼要讀 `work_list_decisions`，決定常常沒有對應的未結項。可用 `projectRoot` 限定一個 tracked 專案，並以 `status` 篩選 `pending`（預設）、`completed` 或 `not_needed`。
 
 分頁只用游標：`completeness.state` 是 `partial` 時，把 `nextCursor` 當作 `cursor` 再讀，直到 `complete`（完整的一頁不帶 `completeness`）。整條走訪中一直符合篩選的項目恰好列出一次；讀者邊讀邊結案也不會漏項，走訪途中新增的項目會出現在後面的頁。每一頁裝到回應的上限為止（序列化後的 JSON 約 24,000 個 JavaScript 字元），所以一頁的筆數依項目長短而變，此時 `completeness.reason` 是 `response_budget`；`limit` 可以把一頁限制得更少（`page_limit`），上限由一筆最短項目能放幾筆算出。單筆項目本身就放不進一則回應時，由最長的文字開始縮短到放得下，並帶 `textTruncated: true`；同一筆在哪一頁讀到都一樣。`total`（符合篩選的精確筆數）只在第一頁回傳。`cursor` 綁定篩選與資料庫，換了 `status`、`projectRoot`、`sourceSessionId` 或資料庫的 cursor 回傳 `invalid_cursor`。不再接受 `page`、`pageSize`，帶了會被拒絕，錯誤訊息指出改用 `cursor`。
 
@@ -453,7 +463,7 @@ Schema 升為 23 並新增 operation 契約，更新主安裝並建置後，現�
 
 另外提供兩個 MCP prompts：`finalize-work`（把這次工作記錄下來）與 `synthesize-report`（可選 `period`，整理報告）。
 
-Server instructions 只放路由規則；55 項 operation 的長說明與 schema 按需由固定 contract resource 提供，避免初始工具清單被重複描述撐大。
+Server instructions 只放路由規則；56 項 operation 的長說明與 schema 按需由固定 contract resource 提供，避免初始工具清單被重複描述撐大。
 
 ## `work_get_report`
 
