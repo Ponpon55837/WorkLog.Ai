@@ -224,7 +224,7 @@ core 拆後各檔的宣告數：shared 161、work-record 172、reporting 94、kn
 |---|---|
 | storage（693 檔、10,988 項） | 35 紅＝基準原有 18＋**搬移造成 17（12 檔）** |
 | mcp | 全過 |
-| server | 1 紅：`projection-open-while-locked` 在負載下等了 11 秒；單獨跑時基準與搬後都 2/2 通過 |
+| server | 1 紅：`projection-open-while-locked` 等了 11 秒；單跑未重現，基準與搬後都 2/2 通過，原因沒有查 |
 | core | 400/400 |
 | scripts（最後的樹） | 476/478，2 紅是基準原有（`interface-language`、`secret-fixture-guard`） |
 

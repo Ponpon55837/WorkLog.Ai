@@ -19,25 +19,28 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | 搬移 | 搬檔與改寫、核對、修正剩下的、排版、重建 | 約 95 秒 |
 | 檢查 | 型別、lint、格式、未用匯出、邊界、`cards.md`、`first-wave.md`，同時跑 | 約 2 分 |
 | `--tests` | `layout-tests.txt` 的 19 檔，兩棵樹都跑，列出只在搬後紅的 | 約 3 分 |
-| `--all-tests` | 搬後跑整套 storage、mcp、server 與 scripts；紅的檔到 `base` 再跑，只在搬後紅的再單獨跑一次，分出負載造成的 | 約 62 分（storage 50、mcp 6、server 5） |
+| `--all-tests` | 搬後跑整套 storage、mcp、server 與 scripts；紅的檔到 `base` 再跑，只在搬後紅的再單獨跑一次，分出單跑未重現的 | 約 62 分（storage 50、mcp 6、server 5） |
 
-連同 `--tests` 整趟 453 秒，不含測試約 4.5 分。時間在 4 核心、套件已在本機快取的容器量得。結果在 `<資料夾>/logs`，摘要是 `summary.txt`，分卡是 `<資料夾>/cards.md`。
+連同 `--tests` 整趟 475 秒，不含測試約 4.5 分。時間在 4 核心、套件已在本機快取的容器量得。結果在 `<資料夾>/logs`，摘要是 `summary.txt`，分卡是 `<資料夾>/cards.md`。
 
 ## 要人看的地方
 
-腳本遇到要人決定的事會停下並印 `STOP`，要人看一眼的印 `LOOK`。
+**只有每一步都綠才以 0 結束。** 有紅就以非 0 結束，最後列出是哪幾步。兩邊都紅的測試是基準原有的，會列出但不算。遇到要人決定的事會停下，要人看一眼的印 `LOOK`。同一個資料夾一次只能跑一趟，第二趟會直接停下。
 
 | 情況 | 人要做的事 |
 | --- | --- |
 | `every file has a folder` 停下 | 有新檔。`logs/new-files.tsv` 每檔一列，附它讀寫的表、誰用它、它用誰。選好資料夾，把那列加進 `table.tsv`，重跑 |
 | `rows whose file is gone` | 檔案已刪或改名。改名的要改 `table.tsv` 的檔名 |
 | `prepare` 紅 | 量測工具被改過，三方合併有衝突。在 `moved` 看衝突，更新 `prepare.patch` |
-| `verify` 紅 | 看 `verify.log`。只有 `version-rank-scan.test.ts -> row-versions.ts 1 -> 0` 是已知誤報（那是說明文字裡的檔名）；其他都要查 |
+| `verify` 紅 | 有參照指到別的檔，看 `verify.log` |
+| `same code` 紅 | 有產品檔的程式變了，不只是模組路徑。看 `same-code.txt`。真的該不同的，逐檔列進 `prove/same-code.mjs` 的 `EXCEPT` 並寫理由 |
+| `boundaries` 紅 | 搬移提交多出跨領域存取，或有檔沒有分類、有匯入跟不到。看 `boundaries.txt` |
 | `repair` 有 `LOOK … 0` | 那個測試或文件的寫法變了，規則沒對到。改 `after-move.mjs` 的規則 |
 | `LOOK … which is now …` | 有腳本自己組路徑載入建置檔，還指著舊位置。改用 `built-storage.mjs` |
 | 只在搬後紅的測試 | 多半是新寫死的位置。改測試的位置，不改行為的期望值，並把規則加進 `after-move.mjs` |
 | 每次都要看 | `table.tsv` 的分類、`cards.md` 裡 `session-paths.ts` 那張（要先設計）、公開欄位的裁定（`cards.mjs` 的 `PUBLIC`） |
-| `red once after the move, green when run alone` | 負載造成的，不是搬移。同一個測試每次都出現才要查 |
+| `red once after the move, not reproduced alone` | 單跑未重現，原因不明：可能是負載，也可能是測試互相影響。看那個測試的失敗訊息 |
+| `cannot tell which tests of … fail` | 這一輪沒有可信的報告：沒寫出、寫到一半、少了測試檔，或程序失敗但報告裡沒有失敗項目。不能當成綠。看同名的 `.log`，重跑 |
 
 `--tests` 只跑已知跟位置有關的 19 檔。它**不能取代**整套：新的測試也可能寫死位置，合併前要跑一次 `--all-tests`。結果在 `logs/tests.txt`。
 
@@ -47,20 +50,38 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | --- | --- |
 | `table.tsv` | 分類輸入：檔名與資料夾，299 列 |
 | `tools.patch` | 新檔：搬移工具、邊界檢查與它們的測試 |
-| `prepare.patch` | 搬移前就能改的：量測工具依檔名找檔、兩個測試認得子資料夾、呼叫點的鍵、掃描器不收的逗號連接 |
+| `prepare.patch` | 搬移前就能改的：量測工具依檔名找檔、兩個測試認得子資料夾、呼叫點的鍵 |
 | `after-move.mjs` | 搬移後才能改的測試與文件，位置由搬完的樹推出 |
 | `cards.mjs` | 產生分卡：20 張提供者卡、59 張讀取卡、波數與每條的長度 |
 | `first-wave.mjs <搬完的樹> <cards.md>` | 逐個符號量：放進合規的新家會多出什麼違規；另列低層讀高層的欄位（約 10 秒）。`redo.mjs` 會跑它 |
 | `new-files.mjs` | 還沒分類的檔與線索 |
 | `split-core.mjs` | core 的 `index.ts` 拆成 7 個檔；分類輸入是檔頭的 `WORDS`。不在 `redo.mjs` 裡，另外跑：`node …/split-core.mjs <樹>` |
 | `cards/*.patch` | 四張示範卡，套在搬完的樹上：先 `1-*`，再 `2-*`，用 `git apply` |
-| `prove/inverse.mjs <樹> <提交>` | 讀取卡：把公布的欄位代回，每個敘述要跟那個提交相同（0.4 秒） |
-| `prove/call-site-keys.mjs <樹>` | SQL 呼叫點的鍵，兩棵樹各跑一次用 `diff` 比（約 9 秒） |
-| `prove/exports.mjs <樹甲> <樹乙> <core 或 storage>` | 兩份建置的公開介面相同（約 3 秒） |
+| `test-run.mjs` | 跑一次測試，只信這一輪寫出的完整報告；`redo.mjs` 用它 |
+| `trials/*.patch` | 三項試做與清單裡的檔名，在 `0ffbd3907cd6656b580cecd7159d0fe996822692` 搬完的樹上依編號套。結果在 `before-wave-1.md` |
+| `uncounted.txt` | 裁定不計的 53 筆，逐筆列名：17 筆 wiring、36 筆 platform 與 base 的動態表名 |
+| `prove/stale-report.mjs` | 上一輪留下綠燈報告、這一輪中斷時，會停下而不是讀到舊的（用替身程序，約 1 秒） |
+| `prove/same-code.mjs <樹> <搬前提交> <搬後提交>` | 搬移沒有改行為：`packages` 與 `apps` 的每個檔一對一，去掉模組路徑後語法逐字相同，含所有字面值（約 7 秒）。`redo.mjs` 會跑它 |
+| `review/proof-plants.mjs <建置過的樹>` | 獨立審查的 17 種植入差異，都要被上一支或測試報告的判讀抓到；另有 1 個只改路徑的對照要綠（約 20 秒） |
+| `review/boundary-plants.mjs <建置過的樹>` | 獨立審查的 53 種植入，問邊界檢查。還有答錯的，見下 |
 
 ## 17 個紅測試的修法
 
 `prepare.patch` 修 equivalence-endpoint 用的量測工具、`project-data-fields`、`result-reason-text`；`after-move.mjs` 修其餘：backup-identity 資料夾裡每支自己載入建置檔的腳本、`window-registry` 的文件表格、`finalize-drawings` 的鍵、`page-anchors`、`deletion-record`、`search-columns`、`backup-identity` 的兩個路徑，以及 `write-callers`、`row-versions`、`query-contract-inventory` 三份清單的排序。都只改位置與順序，沒有放寬期望。
+
+## 邊界檢查怎麼判斷「新增」
+
+`check.mjs --against <提交> --table table.tsv`，約 9 秒，兩邊各掃一次。
+
+- 一筆＝（領域、用途、敘述的雜湊），計次數。新增＝搬後的多重集合減搬前的；只換檔名、同領域、敘述不變，不算新增。沒有新增，總數就不會上升。
+- 匯入的一筆是一個名字，型別與值分開；目標檔換名字不算新增。
+- 不計的 53 筆也在同一個比較裡，逐筆列名，多一筆就紅。
+- 分類由同一張表決定，搬前搬後都用它。檔案換領域要在表裡有一列。
+- 沒給比較對象、兩邊都是空的：紅。沒有分類的檔、不是 `.ts` 的檔、跟不到的匯入：紅。
+
+`0ffbd3907cd6656b580cecd7159d0fe996822692` 的搬移提交：兩邊都是 315 筆（554 次使用），新增 0。315 是 346 扣掉裁定公開的 `sessions.title` 與 `knowledge.title` 31 筆，其餘逐筆相同。
+
+**還沒換掉的：** SQL 讀寫哪些欄位，目前仍由文字判讀，所以 53 種植入還有 19 種答錯（16 漏、3 誤報）。換成由 SQLite 回報的量測結果在 `before-wave-1.md` 最後一節。
 
 ## 重跑紀錄
 
@@ -68,7 +89,7 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | --- | --- |
 | `c69eb4e8cd85d59cefd1b2cd6eea93ba05acb2b7` | 搬完的樹與報告當時手工修好的樹只差介面示範卡；346 筆、20＋59 張卡都相同；型別、lint、格式、未用匯出全過。這次是在下面那條規則加入之前跑的，沒有加 `--tests` |
 | `1afae5aa75cc45a6fc1453fc30b20414f407689e`（多 78 個提交） | 分類表與補丁不必改。筆數與分卡同上，靜態檢查全過。第一次有 1 個測試只在搬後紅：新檔 `matrix.mjs` 用同樣寫法寫死建置位置，所以把逐檔的補丁改成掃整個 `tests/backup-identity` 的規則。重跑後只在搬後紅的是 0，兩邊都紅的 3 個是基準原有（`call-sites` 1、`query-contract-inventory` 2） |
-| `0ffbd3907cd6656b580cecd7159d0fe996822692`（再多 14 個提交） | 有 4 個新檔，在分類那步停下，全部歸 `platform` 後一次跑完。筆數與分卡同上，靜態檢查全過。`--all-tests` 共 3,968 秒：**只在搬後紅的 0 個**，負載造成的 0 個，兩邊都紅的 7 個（下表） |
+| `0ffbd3907cd6656b580cecd7159d0fe996822692`（再多 14 個提交） | 有 4 個新檔，在分類那步停下，全部歸 `platform` 後一次跑完。筆數與分卡同上，靜態檢查全過。`--all-tests` 共 3,968 秒：**只在搬後紅的 0 個**，單跑未重現的 0 個，兩邊都紅的 7 個（下表） |
 
 `0ffbd3907cd6656b580cecd7159d0fe996822692` 搬後的整套結果：
 
@@ -79,9 +100,13 @@ node docs/experiments/p5-parallel/redo.mjs <提交> [--into <資料夾>] [--test
 | server | 1,918 | 0 | 15 |
 | scripts | 478 | 0 | 0 |
 
-基準本來就紅的 7 個：`call-sites` 1、`query-contract-inventory` 2、`report-agent-bytes` 4。失敗訊息在兩棵樹相同，只差檔案的資料夾；`call-sites` 的 1,293 個呼叫點鍵另外比過，拿掉資料夾後只差 1 個：`missing-parents.ts` 的逗號連接，是 `prepare.patch` 刻意改寫的。略過的都是測試自己的條件（Windows、root 身分、sqlite 編譯選項等），所以搬移對 Windows 專屬測試的影響沒有驗到。
+基準本來就紅的 7 個：`call-sites` 1、`query-contract-inventory` 2、`report-agent-bytes` 4。失敗訊息在兩棵樹相同，只差檔案的資料夾；`call-sites` 的 1,293 個呼叫點鍵另外比過，拿掉資料夾後只差 1 個：`missing-parents.ts` 的逗號連接，是當時的 `prepare.patch` 刻意改寫的（現在已不改這句，產品檔 0 差異）。略過的都是測試自己的條件（Windows、root 身分、sqlite 編譯選項等），所以搬移對 Windows 專屬測試的影響沒有驗到。
 
-`first-wave.mjs` 是在那次整趟之後才接進 `redo.mjs` 的，單獨在那棵搬完的樹上跑過；接好後沒有再跑整趟。
+判定換成現在的做法之後，在同一個基準加 `--tests` 重跑：475 秒，以 0 結束。產品檔 1,301 個（搬了 299 個）0 差異，跨領域存取新增 0，只在搬後紅的測試 0。整套沒有重跑，等正式基準。
+
+`first-wave.mjs` 接進 `redo.mjs` 之後，在同一個基準不加測試再跑過整趟：263 秒，全過。
+
+**更早那趟整套的報告是該輪寫的嗎？** 是。當時的 `redo.mjs` 沒有先刪舊報告，所以事後逐項核對：結果資料夾是那趟開始時（05:10:21 UTC）才建立的，5 份報告都在它之後第一次寫出，報告裡的開始時間接在前一步的結束時間後；四個套件報告的測試檔（698、154、135、26）與測試程式列出的檔名逐一相同；兩份以失敗結束的 storage 報告各有 7 個失敗項目，其餘三份是 0 失敗、正常結束。更早的 `1afae5aa75cc45a6fc1453fc30b20414f407689e` 那趟用過同一個資料夾，但兩份報告裡的開始時間都屬於後一次。
 
 報告之後補驗到的：core 拆檔後建置通過，介面 0 差異，core 測試 400 項全過（報告的「未查」寫當時沒記下通過數）。
 

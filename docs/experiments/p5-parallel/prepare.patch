@@ -255,10 +255,10 @@ index 358d3df51..05775eb78 100644
    pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
  );
 diff --git a/packages/storage/bench/upgrade-scale.bench.mjs b/packages/storage/bench/upgrade-scale.bench.mjs
-index 61f2878d0..d1100e422 100644
+index 003e6de81..d0704ea81 100644
 --- a/packages/storage/bench/upgrade-scale.bench.mjs
 +++ b/packages/storage/bench/upgrade-scale.bench.mjs
-@@ -19,6 +19,7 @@ import process from "node:process";
+@@ -20,6 +20,7 @@ import process from "node:process";
  import { setTimeout } from "node:timers";
  import { DatabaseSync, StatementSync } from "node:sqlite";
  import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -266,7 +266,7 @@ index 61f2878d0..d1100e422 100644
  import { projectionSettler } from "./lib/settle-projections.mjs";
  import {
    FIXTURE_EPOCH_MS,
-@@ -60,7 +61,7 @@ const SCAN_STEP = /^SCAN (\S+)(?: AS (\S+))?(?: (USING (?:COVERING )?INDEX \S+|V
+@@ -63,7 +64,7 @@ const SCAN_STEP = /^SCAN (\S+)(?: AS (\S+))?(?: (USING (?:COVERING )?INDEX \S+|V
  const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
  
  function storageModule(file = "index.js") {
@@ -275,7 +275,7 @@ index 61f2878d0..d1100e422 100644
  }
  
  function coreModule() {
-@@ -352,16 +353,16 @@ async function runChild() {
+@@ -423,16 +424,16 @@ async function runChild() {
      .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
      .get(LATEST_SCHEMA_VERSION);
    // `search` is 1 while the search projection is not built and current: the upgrade leaves it to the sweep.
@@ -296,7 +296,7 @@ index 61f2878d0..d1100e422 100644
      const settle = await projectionSettler(repositoryRoot);
      const writer = new DatabaseSync(databasePath);
      writer.exec("PRAGMA busy_timeout = 60000");
-@@ -740,8 +741,8 @@ async function runDesktop(source, workspace, term) {
+@@ -811,8 +812,8 @@ async function runDesktop(source, workspace, term) {
      const opened = await next("database-opened");
      const ready = await next("ready");
      const projection = {
@@ -307,7 +307,7 @@ index 61f2878d0..d1100e422 100644
      };
      const dirtyAtReady = countDirty(databasePath, projection);
      // A search before the sweep has built the index answers nothing: the wait for it is part of the whole wait.
-@@ -765,8 +766,8 @@ async function runDesktop(source, workspace, term) {
+@@ -836,8 +837,8 @@ async function runDesktop(source, workspace, term) {
  
      // The baseline: the same file with its whole search index rebuilt from the source rows, then the same search.
      const { WorkIntelligenceStore } = await storageModule();
@@ -337,19 +337,6 @@ index 838bb30e9..d8a865fae 100644
  
  const LIMIT = 20;
  const SIZES = [1_000, 20_000];
-diff --git a/packages/storage/src/missing-parents.ts b/packages/storage/src/missing-parents.ts
-index a08625d81..7c1d69297 100644
---- a/packages/storage/src/missing-parents.ts
-+++ b/packages/storage/src/missing-parents.ts
-@@ -30,7 +30,7 @@ function columnNames(db: DatabaseSync, table: string): string[] {
- function projectReferences(db: DatabaseSync): ProjectReference[] {
-   return db
-     .prepare(
--      `SELECT m.name AS "table", f."from" AS "column" FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
-+      `SELECT m.name AS "table", f."from" AS "column" FROM sqlite_schema m JOIN pragma_foreign_key_list(m.name) f
-        WHERE m.type = 'table' AND m.sql NOT LIKE 'CREATE VIRTUAL%' AND f."table" = 'projects'
-          AND COALESCE(f."to", 'id') = 'id'`,
-     )
 diff --git a/scripts/path-search-mutants.mjs b/scripts/path-search-mutants.mjs
 index 93fd39637..f3c888ca6 100644
 --- a/scripts/path-search-mutants.mjs

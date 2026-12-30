@@ -1,0 +1,53 @@
+wiring agent-review-service.ts -> knowledge-service.ts
+wiring attention-service.ts -> knowledge-page-service.ts
+wiring context-recall-service.ts -> knowledge-candidates.ts
+wiring context-recall-service.ts -> knowledge-page-service.ts
+wiring context-recall-service.ts -> knowledge-service.ts
+wiring context-recall-service.ts -> metadata-backfill-service.ts
+wiring context-recall-service.ts -> outstanding-cleanup-service.ts
+wiring context-recall-service.ts -> outstanding-item-service.ts
+wiring context-recall-service.ts -> report-synthesis-service.ts
+wiring context-recall-service.ts -> search-repository.ts
+wiring context-recall-service.ts -> session-decision-service.ts
+wiring knowledge-search-service.ts -> search-repository.ts
+wiring report-synthesis-service.ts -> hotspot-repository.ts
+wiring session-deletion-service.ts -> agent-review-service.ts
+wiring session-deletion-service.ts -> outstanding-cleanup-service.ts
+wiring session-record-service.ts -> knowledge-service.ts
+wiring session-record-service.ts -> outstanding-item-service.ts
+dynamic backup.ts table
+dynamic database-initialization.ts metadata_backfill_requests_legacy
+dynamic database-redaction.ts read.table
+dynamic database-redaction.ts table
+dynamic deletion-record.ts target
+dynamic first-versions.ts table
+dynamic foreign-key-violations.ts quoted(parent)
+dynamic foreign-key-violations.ts quoted(table)
+dynamic missing-parents.ts quoteIdentifier(table)
+dynamic project-data-completeness.ts parentTableOf(parent,rule.through)
+dynamic project-data-completeness.ts reference.parent
+dynamic project-data-completeness.ts reference.table
+dynamic project-data-export-preview.ts throughIndex(index,"link")
+dynamic project-data-export-rows.ts table
+dynamic project-data-export.ts source.table
+dynamic project-data-import-parents.ts table
+dynamic project-data-transfer.ts table
+dynamic project-deletion-service.ts table
+dynamic projector.ts table
+dynamic request-merge.ts table
+dynamic row-versions.ts table
+dynamic schema-migrations.ts of
+dynamic schema-migrations.ts table
+dynamic search-documents.ts source.table
+dynamic search-documents.ts table
+dynamic search-documents.ts throughIndex(index,"r")
+dynamic single-candidate.ts throughIndex(index,alias)
+dynamic sqlite-fts.ts table
+dynamic stalled-requests.ts given?`${ofProject}WHEREr.project_id=?AND`:`${from}WHERE`
+dynamic stalled-requests.ts queue.table
+dynamic stalled-requests.ts table
+dynamic stored-times.ts quoteIdentifier(copy.table)
+dynamic stored-times.ts quoteIdentifier(entry.table)
+dynamic stored-times.ts quoteIdentifier(table)
+dynamic stored-times.ts rows?`${rows}ASrow_,`:""
+dynamic stored-times.ts target

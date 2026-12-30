@@ -1,0 +1,935 @@
+diff --git a/packages/storage/src/follow-up/attention-service.ts b/packages/storage/src/follow-up/attention-service.ts
+index 2cbe389d5..62833776e 100644
+--- a/packages/storage/src/follow-up/attention-service.ts
++++ b/packages/storage/src/follow-up/attention-service.ts
+@@ -18,7 +18,7 @@ import { AttentionWalk, throwIfUpgraded, type AttentionWalkDependencies } from "
+ import { refusal } from "../base/policy-helper.js";
+ import { KNOWLEDGE_PAGE_STATE } from "../knowledge/commands/knowledge-page-state.js";
+ import { catchUpForRead } from "../base/projector/read-gate.js";
+-import { SESSION_PATHS } from "../work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../knowledge/queries/session-paths-projection.js";
+ import { admission, UNDER_LOCK, writeAdmitted } from "../base/observation-stamp.js";
+ 
+ const REQUEST_KINDS = ["synthesis", "backfill"] as const;
+diff --git a/packages/storage/src/insight/file-history-service.ts b/packages/storage/src/insight/file-history-service.ts
+index 459f55e9a..7079135c8 100644
+--- a/packages/storage/src/insight/file-history-service.ts
++++ b/packages/storage/src/insight/file-history-service.ts
+@@ -46,7 +46,8 @@ import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMat
+ import type { ProjectionDefinition } from "../base/projector/projector.js";
+ import { forkMarks } from "../knowledge/queries/knowledge-forks.js";
+ import { catchUpForRead, projectionReadState, type ProjectionReadState } from "../base/projector/read-gate.js";
+-import { CHANGED_PATHS, SESSION_PATHS, pathHash, type PathHash } from "../work-record/queries/session-paths.js";
++import { pathHash, type PathHash } from "../work-record/queries/session-paths.js";
++import { CHANGED_PATHS, SESSION_PATHS } from "../knowledge/queries/session-paths-projection.js";
+ import {
+   FAILED,
+   NEWEST_FIRST_SQL,
+diff --git a/packages/storage/src/insight/graph-builder.ts b/packages/storage/src/insight/graph-builder.ts
+index 0932de71d..a4d80a532 100644
+--- a/packages/storage/src/insight/graph-builder.ts
++++ b/packages/storage/src/insight/graph-builder.ts
+@@ -23,7 +23,7 @@ import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from ".
+ import { GraphPathSearch } from "./graph-path-search.js";
+ import { rebound } from "../base/prepared-statements.js";
+ import { catchUpForRead } from "../base/projector/read-gate.js";
+-import { CHANGED_PATHS } from "../work-record/queries/session-paths.js";
++import { CHANGED_PATHS } from "../knowledge/queries/session-paths-projection.js";
+ import { forkMarks } from "../knowledge/queries/knowledge-forks.js";
+ import type { CursorValue } from "../base/query/cursor-codec.js";
+ import { changedFileEdge, fileNode, graphFileTotals, sessionFiles } from "./graph-files.js";
+diff --git a/packages/storage/src/insight/graph-files.ts b/packages/storage/src/insight/graph-files.ts
+index 33ff59ed7..ab33a46d4 100644
+--- a/packages/storage/src/insight/graph-files.ts
++++ b/packages/storage/src/insight/graph-files.ts
+@@ -8,10 +8,11 @@ import {
+   otherRows,
+   type CountedFile,
+   type FileRows,
+-} from "./graph-file-counts.js";
++} from "../work-record/queries/graph-file-counts.js";
+ import { preparedOnce, type PrepareOnce } from "../base/prepared-statements.js";
+ import { projectionReadState } from "../base/projector/read-gate.js";
+-import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../work-record/queries/session-paths.js";
++import { pathHash } from "../work-record/queries/session-paths.js";
++import { CHANGED_PATHS, SESSION_PATHS } from "../knowledge/queries/session-paths-projection.js";
+ import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../base/session-path-rows.js";
+ import { parseChangedFiles, parseJson } from "../work-record/queries/session-record-codecs.js";
+ import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "../base/query/single-candidate.js";
+diff --git a/packages/storage/src/insight/graph-path-search.ts b/packages/storage/src/insight/graph-path-search.ts
+index fb8f2fc02..4b1ce52b8 100644
+--- a/packages/storage/src/insight/graph-path-search.ts
++++ b/packages/storage/src/insight/graph-path-search.ts
+@@ -17,7 +17,7 @@ import type { DisplayLanguage } from "../../../../scripts/entry/display-language
+ import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
+ import { projectionReadState, type ProjectionReadState } from "../base/projector/read-gate.js";
+ import { preparedOnce, type PrepareOnce } from "../base/prepared-statements.js";
+-import { CHANGED_PATHS } from "../work-record/queries/session-paths.js";
++import { CHANGED_PATHS } from "../knowledge/queries/session-paths-projection.js";
+ import { SESSION_VERIFICATION_SQL } from "../work-record/queries/validity.js";
+ import { parseJson } from "../work-record/queries/session-record-codecs.js";
+ import {
+diff --git a/packages/storage/src/insight/queries/hotspot-repository.ts b/packages/storage/src/insight/queries/hotspot-repository.ts
+index 98cce9031..801ab2af2 100644
+--- a/packages/storage/src/insight/queries/hotspot-repository.ts
++++ b/packages/storage/src/insight/queries/hotspot-repository.ts
+@@ -39,7 +39,8 @@ import { SESSION_VERIFICATION_SQL } from "../../work-record/queries/validity.js"
+ import { byRowid, throughIndex } from "../../base/database-schema.js";
+ import type { ProjectionDefinition, ProjectionRead } from "../../base/projector/projector.js";
+ import { catchUpForRead, projectionReadState, type BesideRead } from "../../base/projector/read-gate.js";
+-import { CHANGED_PATHS, pathHash, renameEnds, SESSION_PATHS } from "../../work-record/queries/session-paths.js";
++import { pathHash, renameEnds } from "../../work-record/queries/session-paths.js";
++import { CHANGED_PATHS, SESSION_PATHS } from "../../knowledge/queries/session-paths-projection.js";
+ import {
+   FAILED,
+   IN_PROGRESS,
+diff --git a/packages/storage/src/work-record/related-work-service.ts b/packages/storage/src/insight/related-work-service.ts
+similarity index 97%
+rename from packages/storage/src/work-record/related-work-service.ts
+rename to packages/storage/src/insight/related-work-service.ts
+index 69dd38066..83f11e3a4 100644
+--- a/packages/storage/src/work-record/related-work-service.ts
++++ b/packages/storage/src/insight/related-work-service.ts
+@@ -17,8 +17,9 @@ import { pathExact, pathKey, type RelatedWorkResult } from "@work-intelligence/c
+ import { truncateText } from "@work-intelligence/shared";
+ import { byRowid, throughIndex } from "../base/database-schema.js";
+ import { catchUpForRead, projectionReadState } from "../base/projector/read-gate.js";
+-import { pathHash, CHANGED_PATHS } from "./queries/session-paths.js";
+-import { linkedSessionRows } from "./queries/link-candidates.js";
++import { pathHash } from "../work-record/queries/session-paths.js";
++import { CHANGED_PATHS } from "../knowledge/queries/session-paths-projection.js";
++import { linkedSessionRows } from "../work-record/queries/link-candidates.js";
+ import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "../base/query/single-candidate.js";
+ import { pathKeys, type PathContext } from "../base/search-text.js";
+ import { compareSqlText } from "../base/sql-text-order.js";
+diff --git a/packages/storage/src/knowledge/knowledge-service.ts b/packages/storage/src/knowledge/knowledge-service.ts
+index 005192aaf..b3b3f1aef 100644
+--- a/packages/storage/src/knowledge/knowledge-service.ts
++++ b/packages/storage/src/knowledge/knowledge-service.ts
+@@ -59,7 +59,7 @@ import {
+   type StalenessOnce,
+   type StalenessState,
+ } from "./queries/knowledge-staleness.js";
+-import { SESSION_PATHS } from "../work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "./queries/session-paths-projection.js";
+ import { REASON_ZH } from "../base/result-reason-text.js";
+ import { runAfterImmediateTransaction, runReadTransaction } from "../base/sqlite-transaction.js";
+ import {
+diff --git a/packages/storage/src/knowledge/queries/applies-to-candidates.ts b/packages/storage/src/knowledge/queries/applies-to-candidates.ts
+index ac5e438cb..9882ee1a3 100644
+--- a/packages/storage/src/knowledge/queries/applies-to-candidates.ts
++++ b/packages/storage/src/knowledge/queries/applies-to-candidates.ts
+@@ -12,7 +12,7 @@ import {
+ import { throughIndex } from "../../base/database-schema.js";
+ import { rowsOf } from "../../base/prepared-statements.js";
+ import { projectionReadState, type ProjectionReadState } from "../../base/projector/read-gate.js";
+-import { APPLIES_TO_PATHS } from "../../work-record/queries/session-paths.js";
++import { APPLIES_TO_PATHS } from "./session-paths-projection.js";
+ import type { PathContext } from "../../base/search-text.js";
+ import { PROJECT_NUMBER_SQL } from "../../base/query/single-candidate.js";
+ import { windowHit } from "../../base/query/scan-window.js";
+diff --git a/packages/storage/src/knowledge/queries/knowledge-staleness.ts b/packages/storage/src/knowledge/queries/knowledge-staleness.ts
+index e1126f4c7..6adc794ae 100644
+--- a/packages/storage/src/knowledge/queries/knowledge-staleness.ts
++++ b/packages/storage/src/knowledge/queries/knowledge-staleness.ts
+@@ -28,7 +28,8 @@ import {
+ } from "../knowledge-waiting.js";
+ import type { ProjectsAsked } from "../../base/projector/projector.js";
+ import { catchUpForRead, projectionReadState } from "../../base/projector/read-gate.js";
+-import { pathHash, SESSION_PATHS } from "../../work-record/queries/session-paths.js";
++import { pathHash } from "../../work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "./session-paths-projection.js";
+ import { byIdList, idListJson, perTrackedProject } from "../../base/query/single-candidate.js";
+ import type { GaveUp } from "../../base/read-upkeep.js";
+ import { pathsOfSession } from "../../base/session-path-rows.js";
+diff --git a/packages/storage/src/knowledge/queries/session-paths-projection.ts b/packages/storage/src/knowledge/queries/session-paths-projection.ts
+new file mode 100644
+index 000000000..f27c71068
+--- /dev/null
++++ b/packages/storage/src/knowledge/queries/session-paths-projection.ts
+@@ -0,0 +1,115 @@
++/*
++ * The path projection as it runs (#659): the paths of the Sessions (`session-paths.ts`) and what each Knowledge applies
++ * to and waits for (`knowledge-applies.ts`, `knowledge-waiting.ts`), kept under one checkpoint. It is here because this
++ * is the lowest domain that sees both.
++ */
++import type { DatabaseSync } from "node:sqlite";
++import { throughIndex } from "../../base/database-schema.js";
++import { rebound } from "../../base/prepared-statements.js";
++import { pathHash, type PathHash } from "../../base/projector/path-hash.js";
++import {
++  deletedIds,
++  PROJECT_OF_RECORD,
++  type EntityRef,
++  type OwnerBatch,
++  type ProjectionDefinition,
++  type ProjectionRead,
++} from "../../base/projector/projector.js";
++import { deriveSessionPaths, forgetSessionPaths, writeSessionPaths } from "../../work-record/queries/session-paths.js";
++import { reportedKnowledgeIds } from "../commands/knowledge-feedback.js";
++import { deriveKnowledge } from "../knowledge-applies.js";
++import { afterSessionPaths, afterWaitingRow, findAgain, LATEST_COLUMNS } from "../knowledge-waiting.js";
++
++/** The Knowledge of one project by `walk_seq`: whose rows hold the project's name and root. */
++function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string | null, limit: number): OwnerBatch {
++  const rows = db
++    .prepare(
++      `SELECT k.id, k.walk_seq FROM ${throughIndex("ux_knowledge_walk_seq", "k")}
++       WHERE k.walk_seq > ? AND k.project_id = ${rebound()} ORDER BY k.walk_seq LIMIT ${rebound()}`,
++    )
++    .all(Number(after ?? -1), project.id, limit) as unknown as Array<{ id: string; walk_seq: number }>;
++  return {
++    owners: rows.map(({ id }) => ({ type: "knowledge", id })),
++    next: rows.length < limit ? null : String(rows.at(-1)!.walk_seq),
++  };
++}
++
++/** Where the Knowledge of the first project after `id` starts, as a position of `owners`; null after the last project. */
++function nextProject(db: DatabaseSync, id: string): string | null {
++  const next = db.prepare("SELECT id FROM projects WHERE id > ? ORDER BY id LIMIT 1").get(id) as
++    { id: string } | undefined;
++  return next ? `k:-1:${next.id}` : null;
++}
++
++/**
++ * The Sessions by id, then the Knowledge project by project, so that a slice finds its latest changes in few walks. A
++ * position is `s:<id>` or `k:<walk_seq>:<project id>`: every owner of a part that exists past a position is in a later
++ * batch, and a Session or Knowledge written meanwhile is queued.
++ */
++function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
++  if (after?.startsWith("k:")) {
++    const [seq, id] = [after.slice(2, after.indexOf(":", 2)), after.slice(after.indexOf(":", 2) + 1)];
++    const batch = knowledgeOfProject(db, { type: "project", id }, seq, limit);
++    return { owners: batch.owners, next: batch.next === null ? nextProject(db, id) : `k:${batch.next}:${id}` };
++  }
++  const ids = db
++    .prepare(`SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ${rebound()}`)
++    .all(after?.slice(2) ?? "", limit) as unknown as Array<{ id: string }>;
++  return {
++    owners: ids.map(({ id }) => ({ type: "session", id })),
++    next: ids.length < limit ? nextProject(db, "") : `s:${ids.at(-1)!.id}`,
++  };
++}
++
++function forgetProject(db: DatabaseSync, project: number): void {
++  forgetSessionPaths(db, project);
++  db.prepare(`DELETE FROM knowledge_applies WHERE knowledge_id IN ${deletedIds("knowledge")}`).run();
++  db.prepare("DELETE FROM knowledge_waiting WHERE project = ?").run(project);
++}
++
++/**
++ * The definition, with the hash a parameter so that a test can force collisions.
++ *
++ * @internal test-only: the product runs `SESSION_PATHS`.
++ */
++export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
++  return {
++    name: "session_paths",
++    version: 5,
++    entityTypes: ["session", "knowledge", "project_path_inputs"],
++    tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
++    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
++    aggregates: ["session_paths", "path_stats", "graph_file_totals"],
++    maintained: { knowledge_waiting: LATEST_COLUMNS },
++    sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
++    derive: (db, owner) =>
++      owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : deriveSessionPaths(db, hash, owner),
++    projectOf: PROJECT_OF_RECORD,
++    // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
++    dependents: (db, { type, id }) =>
++      type === "session"
++        ? reportedKnowledgeIds(db, [id]).map((knowledge) => ({ type: "knowledge", id: knowledge }))
++        : [],
++    enumerate: owners,
++    expand: knowledgeOfProject,
++    onDifference(_db, table, removed, added, prepare) {
++      if (table === "knowledge_waiting") return afterWaitingRow(prepare, removed, added).map(String);
++      if (table !== "session_path_sets") return [];
++      const paths = writeSessionPaths(prepare, removed[0], added[0]);
++      return afterSessionPaths(prepare, paths.removed, paths.added).map(String);
++    },
++    finish: (db, knowledge) => findAgain(db, hash, [...knowledge].map(Number)),
++    forgetProject,
++  };
++}
++
++export const SESSION_PATHS: ProjectionDefinition = sessionPathsProjection();
++
++/** What Sessions changed: `session_paths`, `path_stats` and `graph_file_totals`, each a function of the Sessions alone. */
++export const CHANGED_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["session"] };
++
++/**
++ * `knowledge_applies`, a function of the Knowledge rows alone: what a project is called or where it is changes none. A
++ * reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
++ */
++export const APPLIES_TO_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["knowledge"] };
+diff --git a/packages/storage/src/platform/projector/projections.ts b/packages/storage/src/platform/projector/projections.ts
+index fb9ede6d3..d5f448b5f 100644
+--- a/packages/storage/src/platform/projector/projections.ts
++++ b/packages/storage/src/platform/projector/projections.ts
+@@ -7,7 +7,7 @@
+ import type { ProjectionDefinition } from "../../base/projector/projector.js";
+ import { KNOWLEDGE_PAGE_STATE } from "../../knowledge/commands/knowledge-page-state.js";
+ import { SEARCH } from "./search.js";
+-import { SESSION_PATHS } from "../../work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../knowledge/queries/session-paths-projection.js";
+ import { SESSION_TEXT } from "../../work-record/commands/session-text.js";
+ 
+ export const PROJECTIONS: readonly ProjectionDefinition[] = [KNOWLEDGE_PAGE_STATE, SEARCH, SESSION_PATHS, SESSION_TEXT];
+diff --git a/packages/storage/src/platform/search-repository.ts b/packages/storage/src/platform/search-repository.ts
+index 226c47a4c..b8c418dcb 100644
+--- a/packages/storage/src/platform/search-repository.ts
++++ b/packages/storage/src/platform/search-repository.ts
+@@ -44,7 +44,7 @@ import { readTermHits } from "./search-term-hits.js";
+ import { runReadTransaction } from "../base/sqlite-transaction.js";
+ import { catchUpForRead, projectionReadState, type BesideRead } from "../base/projector/read-gate.js";
+ import type { ProjectionRead } from "../base/projector/projector.js";
+-import { APPLIES_TO_PATHS } from "../work-record/queries/session-paths.js";
++import { APPLIES_TO_PATHS } from "../knowledge/queries/session-paths-projection.js";
+ import { SEARCH } from "./projector/search.js";
+ import { COUNTED_FEEDBACK_SQL, IN_DOUBT_SQL } from "../knowledge/commands/knowledge-feedback.js";
+ import { continuationsAmong } from "../work-record/queries/link-candidates.js";
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index 7a93fd832..5c34abfc3 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -442,7 +442,7 @@ import {
+ } from "./follow-up/outstanding-cleanup-service.js";
+ import { readSessionVoidImpact } from "./app/void-impact.js";
+ import { ReportPresentationService } from "./reporting/report-presentation-service.js";
+-import { RelatedWorkService } from "./work-record/related-work-service.js";
++import { RelatedWorkService } from "./insight/related-work-service.js";
+ import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
+ import { AttentionService } from "./follow-up/attention-service.js";
+ import { searchKnowledgePages } from "./knowledge/knowledge-page-search.js";
+diff --git a/packages/storage/src/insight/graph-file-counts.ts b/packages/storage/src/work-record/queries/graph-file-counts.ts
+similarity index 96%
+rename from packages/storage/src/insight/graph-file-counts.ts
+rename to packages/storage/src/work-record/queries/graph-file-counts.ts
+index 151cc1724..40e209ca9 100644
+--- a/packages/storage/src/insight/graph-file-counts.ts
++++ b/packages/storage/src/work-record/queries/graph-file-counts.ts
+@@ -7,11 +7,11 @@
+  * of `session_paths` tells, so the names themselves are not kept again.
+  */
+ import { pathExact, pathKey } from "@work-intelligence/core";
+-import { throughIndex } from "../base/database-schema.js";
+-import { ofPathRowId, rowsOfSpelling } from "../base/session-path-rows.js";
+-import { rebound, type PrepareOnce } from "../base/prepared-statements.js";
+-import { KeptCountError, signedRows } from "../base/projector/row-difference.js";
+-import type { PathRow } from "../work-record/queries/session-paths.js";
++import { throughIndex } from "../../base/database-schema.js";
++import { ofPathRowId, rowsOfSpelling } from "../../base/session-path-rows.js";
++import { rebound, type PrepareOnce } from "../../base/prepared-statements.js";
++import { KeptCountError, signedRows } from "../../base/projector/row-difference.js";
++import type { PathRow } from "./session-paths.js";
+ 
+ type NamedRow = Pick<PathRow, "path_exact" | "stored_as">;
+ 
+diff --git a/packages/storage/src/work-record/queries/session-paths.ts b/packages/storage/src/work-record/queries/session-paths.ts
+index 946924b88..a4193f913 100644
+--- a/packages/storage/src/work-record/queries/session-paths.ts
++++ b/packages/storage/src/work-record/queries/session-paths.ts
+@@ -27,27 +27,14 @@ import {
+   type VerificationStatus,
+ } from "@work-intelligence/core";
+ import { byRowid, throughIndex } from "../../base/database-schema.js";
+-import { reportedKnowledgeIds } from "../../knowledge/commands/knowledge-feedback.js";
+-import { prepared, rebound, type PrepareOnce } from "../../base/prepared-statements.js";
++import { prepared, type PrepareOnce } from "../../base/prepared-statements.js";
+ import { PROJECT_COLUMN_SQL } from "../../base/query/single-candidate.js";
+ import { SESSION_VERIFICATION_SQL } from "./validity.js";
+ import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../../base/session-path-rows.js";
+ import { compareSqlText } from "../../base/sql-text-order.js";
+-import { maintainGraphFiles, storedAs } from "../../insight/graph-file-counts.js";
+-import { deriveKnowledge } from "../../knowledge/knowledge-applies.js";
+-import { afterSessionPaths, afterWaitingRow, findAgain, LATEST_COLUMNS } from "../../knowledge/knowledge-waiting.js";
++import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
+ import { pathHash, type PathHash } from "../../base/projector/path-hash.js";
+-import {
+-  deletedIds,
+-  PROJECT_OF_RECORD,
+-  type Derived,
+-  type EntityRef,
+-  type OwnerBatch,
+-  type ProjectionDefinition,
+-  type ProjectionRead,
+-  type ProjectionRow,
+-  type SkipReason,
+-} from "../../base/projector/projector.js";
++import { deletedIds, type Derived, type EntityRef, type ProjectionRow, type SkipReason } from "../../base/projector/projector.js";
+ import { KeptCountError, signedRows } from "../../base/projector/row-difference.js";
+ 
+ export { pathHash, type PathHash };
+@@ -93,7 +80,7 @@ export interface PathRow extends Record<(typeof STORED_COLUMNS)[number], string
+   readonly stored_as: string | null;
+ }
+ 
+-/** The rows a derived `session_path_sets` row stands for: `writePaths` gets the row, which holds their hash only. */
++/** The rows a derived `session_path_sets` row stands for: `writeSessionPaths` gets the row, which holds their hash only. */
+ const pathsOfSet = new WeakMap<ProjectionRow, readonly PathRow[]>();
+ 
+ interface SessionRow {
+@@ -188,7 +175,8 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
+   return { paths, fileCount };
+ }
+ 
+-function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
++/** The rows of one Session, from its own row. */
++export function deriveSessionPaths(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
+   const row = prepared(
+     db,
+     `SELECT project_id, ${PROJECT_COLUMN_SQL("s", "walk_seq")} AS project, completed_at, walk_seq, voided_at, changed_files_confirmed,
+@@ -350,7 +338,7 @@ function maintainPathStats(prepare: PrepareOnce, removed: readonly PathRow[], ad
+ }
+ 
+ /** Replaces the rows of one Session that differ, then the counts of their paths. */
+-function writePaths(
++export function writeSessionPaths(
+   prepare: PrepareOnce,
+   oldSet: ProjectionRow | undefined,
+   newSet: ProjectionRow | undefined,
+@@ -379,52 +367,11 @@ function writePaths(
+   return { removed, added };
+ }
+ 
+-/** The Knowledge of one project by `walk_seq`: whose rows hold the project's name and root. */
+-function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string | null, limit: number): OwnerBatch {
+-  const rows = db
+-    .prepare(
+-      `SELECT k.id, k.walk_seq FROM ${throughIndex("ux_knowledge_walk_seq", "k")}
+-       WHERE k.walk_seq > ? AND k.project_id = ${rebound()} ORDER BY k.walk_seq LIMIT ${rebound()}`,
+-    )
+-    .all(Number(after ?? -1), project.id, limit) as unknown as Array<{ id: string; walk_seq: number }>;
+-  return {
+-    owners: rows.map(({ id }) => ({ type: "knowledge", id })),
+-    next: rows.length < limit ? null : String(rows.at(-1)!.walk_seq),
+-  };
+-}
+-
+-/** Where the Knowledge of the first project after `id` starts, as a position of `owners`; null after the last project. */
+-function nextProject(db: DatabaseSync, id: string): string | null {
+-  const next = db.prepare("SELECT id FROM projects WHERE id > ? ORDER BY id LIMIT 1").get(id) as
+-    { id: string } | undefined;
+-  return next ? `k:-1:${next.id}` : null;
+-}
+-
+-/**
+- * The Sessions by id, then the Knowledge project by project, so that a slice finds its latest changes in few walks. A
+- * position is `s:<id>` or `k:<walk_seq>:<project id>`: every owner of a part that exists past a position is in a later
+- * batch, and a Session or Knowledge written meanwhile is queued.
+- */
+-function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
+-  if (after?.startsWith("k:")) {
+-    const [seq, id] = [after.slice(2, after.indexOf(":", 2)), after.slice(after.indexOf(":", 2) + 1)];
+-    const batch = knowledgeOfProject(db, { type: "project", id }, seq, limit);
+-    return { owners: batch.owners, next: batch.next === null ? nextProject(db, id) : `k:${batch.next}:${id}` };
+-  }
+-  const ids = db
+-    .prepare(`SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ${rebound()}`)
+-    .all(after?.slice(2) ?? "", limit) as unknown as Array<{ id: string }>;
+-  return {
+-    owners: ids.map(({ id }) => ({ type: "session", id })),
+-    next: ids.length < limit ? nextProject(db, "") : `s:${ids.at(-1)!.id}`,
+-  };
+-}
+-
+ /**
+  * `session_path_sets` tells which rows are a Session's, so it goes after them, and only for a Session with none left.
+  * With the project's rows gone its counts are zero: a count at zero has no row.
+  */
+-function forgetProject(db: DatabaseSync, project: number): void {
++export function forgetSessionPaths(db: DatabaseSync, project: number): void {
+   const ofDeleted = `st.session_id IN ${deletedIds("session")}`;
+   db.prepare(
+     `DELETE FROM session_paths WHERE id IN (
+@@ -438,52 +385,4 @@ function forgetProject(db: DatabaseSync, project: number): void {
+   ).run();
+   db.prepare("DELETE FROM path_stats WHERE project = ?").run(project);
+   db.prepare("DELETE FROM graph_file_totals WHERE project = ?").run(project);
+-  db.prepare(`DELETE FROM knowledge_applies WHERE knowledge_id IN ${deletedIds("knowledge")}`).run();
+-  db.prepare("DELETE FROM knowledge_waiting WHERE project = ?").run(project);
+ }
+-
+-/**
+- * The definition, with the hash a parameter so that a test can force collisions.
+- *
+- * @internal test-only: the product runs `SESSION_PATHS`.
+- */
+-export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
+-  return {
+-    name: "session_paths",
+-    version: 5,
+-    entityTypes: ["session", "knowledge", "project_path_inputs"],
+-    tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
+-    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
+-    aggregates: ["session_paths", "path_stats", "graph_file_totals"],
+-    maintained: { knowledge_waiting: LATEST_COLUMNS },
+-    sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
+-    derive: (db, owner) => (owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : derive(db, hash, owner)),
+-    projectOf: PROJECT_OF_RECORD,
+-    // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
+-    dependents: (db, { type, id }) =>
+-      type === "session"
+-        ? reportedKnowledgeIds(db, [id]).map((knowledge) => ({ type: "knowledge", id: knowledge }))
+-        : [],
+-    enumerate: owners,
+-    expand: knowledgeOfProject,
+-    onDifference(_db, table, removed, added, prepare) {
+-      if (table === "knowledge_waiting") return afterWaitingRow(prepare, removed, added).map(String);
+-      if (table !== "session_path_sets") return [];
+-      const paths = writePaths(prepare, removed[0], added[0]);
+-      return afterSessionPaths(prepare, paths.removed, paths.added).map(String);
+-    },
+-    finish: (db, knowledge) => findAgain(db, hash, [...knowledge].map(Number)),
+-    forgetProject,
+-  };
+-}
+-
+-export const SESSION_PATHS: ProjectionDefinition = sessionPathsProjection();
+-
+-/** What Sessions changed: `session_paths`, `path_stats` and `graph_file_totals`, each a function of the Sessions alone. */
+-export const CHANGED_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["session"] };
+-
+-/**
+- * `knowledge_applies`, a function of the Knowledge rows alone: what a project is called or where it is changes none. A
+- * reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
+- */
+-export const APPLIES_TO_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["knowledge"] };
+diff --git a/tests/helpers/attention-world.ts b/tests/helpers/attention-world.ts
+index 4028ad846..9ac72f54b 100644
+--- a/tests/helpers/attention-world.ts
++++ b/tests/helpers/attention-world.ts
+@@ -8,7 +8,7 @@ import type { PageReminders } from "../../packages/storage/src/knowledge/queries
+ import { PROJECTIONS } from "../../packages/storage/src/index.js";
+ import { applyDeletions } from "../../packages/storage/src/base/projector/projector.js";
+ import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/knowledge/commands/knowledge-page-state.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { pagesTruth } from "./knowledge-page-truth.js";
+ import { waitingTruth } from "./knowledge-waiting-world.js";
+diff --git a/tests/helpers/build-projections.ts b/tests/helpers/build-projections.ts
+index 2b86d1a71..8cee7bb8b 100644
+--- a/tests/helpers/build-projections.ts
++++ b/tests/helpers/build-projections.ts
+@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
+ import { PROJECTIONS, type WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ import { rebuildProjectionOn } from "../../packages/storage/src/platform/projector/maintenance.js";
+ import { isProjectionCurrent, runProjectionSlice } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { SEARCH } from "../../packages/storage/src/platform/projector/search.js";
+ 
+ export function buildProjections(store: WorkIntelligenceStore): void {
+diff --git a/tests/helpers/file-history-world.ts b/tests/helpers/file-history-world.ts
+index 0c753ee18..6e9504050 100644
+--- a/tests/helpers/file-history-world.ts
++++ b/tests/helpers/file-history-world.ts
+@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
+ import type { FileHistoryQuery, FileHistoryQueryResult, SkippedResult } from "../../packages/core/src/index.js";
+ import type { PolicyDecision } from "../../packages/core/src/index.js";
+ import { FileHistoryService } from "../../packages/storage/src/insight/file-history-service.js";
+-import { sessionPathsProjection } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { sessionPathsProjection } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+ import { hashOf, pathTruth } from "./session-paths-truth.js";
+ import { closeStore, openStore, settle, type Opened } from "./session-paths-world.js";
+diff --git a/tests/helpers/graph-files-worker.ts b/tests/helpers/graph-files-worker.ts
+index 8d437efea..aa71e3d5d 100644
+--- a/tests/helpers/graph-files-worker.ts
++++ b/tests/helpers/graph-files-worker.ts
+@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
+ import type { DatabaseSync } from "node:sqlite";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ import { runProjectionSlice } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ 
+ /** Sessions each writing process records. */
+ export const SESSIONS_PER_WRITER = 60;
+diff --git a/tests/helpers/knowledge-waiting-world.ts b/tests/helpers/knowledge-waiting-world.ts
+index 06480a69c..dc1dd5199 100644
+--- a/tests/helpers/knowledge-waiting-world.ts
++++ b/tests/helpers/knowledge-waiting-world.ts
+@@ -10,7 +10,7 @@ import {
+   resetProjection,
+   type ProjectionDefinition,
+ } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { fileKeyTruth } from "./file-key-truth.js";
+ import { referenceGlobMatches } from "./glob-reference.js";
+diff --git a/tests/helpers/related-work-world.ts b/tests/helpers/related-work-world.ts
+index 632427706..03b3326d0 100644
+--- a/tests/helpers/related-work-world.ts
++++ b/tests/helpers/related-work-world.ts
+@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
+ import { join } from "node:path";
+ import { DatabaseSync } from "node:sqlite";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { randomFrom } from "./random-text.js";
+ import { relatedWorkTruth } from "./related-work-truth.js";
+diff --git a/tests/helpers/session-paths-world.ts b/tests/helpers/session-paths-world.ts
+index 27bafaa66..4368fbb03 100644
+--- a/tests/helpers/session-paths-world.ts
++++ b/tests/helpers/session-paths-world.ts
+@@ -12,7 +12,10 @@ import {
+   runProjectionSlice,
+   type ProjectionDefinition,
+ } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import {
++  SESSION_PATHS,
++  sessionPathsProjection,
++} from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { groupedStats, hashedPathSets, hashOf, pathSets, pathTables, pathTruth } from "./session-paths-truth.js";
+ import { all, run } from "./projector-toy.js";
+diff --git a/tests/helpers/staleness-pending.ts b/tests/helpers/staleness-pending.ts
+index 753afbf7b..96b847cc6 100644
+--- a/tests/helpers/staleness-pending.ts
++++ b/tests/helpers/staleness-pending.ts
+@@ -1,5 +1,5 @@
+ import type { DatabaseSync } from "node:sqlite";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ 
+ /** How an answer says that what later work put in doubt cannot be told now. */
+ export const stalenessPending = (reason: "newer_version" | "rebuilding" | "behind" | "skipped") => ({
+diff --git a/tests/storage/agent-review-knowledge.test.ts b/tests/storage/agent-review-knowledge.test.ts
+index 21f607196..95144536a 100644
+--- a/tests/storage/agent-review-knowledge.test.ts
++++ b/tests/storage/agent-review-knowledge.test.ts
+@@ -25,7 +25,7 @@ import { buildProjections } from "../helpers/build-projections.js";
+ import { holdClock } from "../helpers/held-clock.js";
+ import { openedKnowledge } from "../helpers/opened-knowledge.js";
+ import { shownReminders } from "../helpers/attention-pages.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
+ 
+ const REPOSITORY = resolve(import.meta.dirname, "../..");
+diff --git a/tests/storage/applies-to-candidates.test.ts b/tests/storage/applies-to-candidates.test.ts
+index c8ea8b2e8..72a03123d 100644
+--- a/tests/storage/applies-to-candidates.test.ts
++++ b/tests/storage/applies-to-candidates.test.ts
+@@ -7,7 +7,7 @@ import {
+   setAppliesToBudgetProbe,
+   type AppliesToBudget,
+ } from "../../packages/storage/src/base/applies-to-match.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import {
+   isProjectionCurrent,
+   resetProjection,
+diff --git a/tests/storage/file-history-projection.test.ts b/tests/storage/file-history-projection.test.ts
+index fd0d716a8..637ad4139 100644
+--- a/tests/storage/file-history-projection.test.ts
++++ b/tests/storage/file-history-projection.test.ts
+@@ -11,7 +11,7 @@ import {
+   type ProjectDataExport,
+ } from "../../packages/core/src/index.js";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+diff --git a/tests/storage/graph-file-entries.test.ts b/tests/storage/graph-file-entries.test.ts
+index e42c6ab0d..6c3404b3d 100644
+--- a/tests/storage/graph-file-entries.test.ts
++++ b/tests/storage/graph-file-entries.test.ts
+@@ -7,9 +7,10 @@ import { describe, expect, it } from "vitest";
+ import { pathExact, pathKey } from "../../packages/core/src/index.js";
+ import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/platform/read-probe.js";
+ import { FileEntries, type RowsOfFile, sessionsOfFile } from "../../packages/storage/src/insight/graph-files.js";
+-import { entriesOf } from "../../packages/storage/src/insight/graph-file-counts.js";
++import { entriesOf } from "../../packages/storage/src/work-record/queries/graph-file-counts.js";
+ import { preparedOnce } from "../../packages/storage/src/base/prepared-statements.js";
+-import { pathHash, SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { pathHash } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { spellingTag } from "../../packages/storage/src/base/session-path-rows.js";
+ import { all } from "../helpers/projector-toy.js";
+ import { mulberry32 } from "../helpers/graph-world.js";
+diff --git a/tests/storage/graph-files-lifecycle.test.ts b/tests/storage/graph-files-lifecycle.test.ts
+index 197b451e0..a2e201b94 100644
+--- a/tests/storage/graph-files-lifecycle.test.ts
++++ b/tests/storage/graph-files-lifecycle.test.ts
+@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
+ import { pathToFileURL } from "node:url";
+ import { afterEach, expect, it } from "vitest";
+ import { projectionStanding } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/platform/schema-migrations.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+ import { endChildren } from "../helpers/end-children.js";
+diff --git a/tests/storage/graph-path-reads.test.ts b/tests/storage/graph-path-reads.test.ts
+index 95956cc10..e9546c9ca 100644
+--- a/tests/storage/graph-path-reads.test.ts
++++ b/tests/storage/graph-path-reads.test.ts
+@@ -2,7 +2,7 @@
+ // the same answer to the same question while nothing changed, and an error, never "no path", when a read fails.
+ import { DatabaseSync, type StatementSync } from "node:sqlite";
+ import { describe, expect, it } from "vitest";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { at, type Fixture, fixture } from "../helpers/repro-fixture.js";
+ import { settle } from "../helpers/session-paths-world.js";
+ 
+diff --git a/tests/storage/graph-path.test.ts b/tests/storage/graph-path.test.ts
+index 1c1918e82..a6f69dbc7 100644
+--- a/tests/storage/graph-path.test.ts
++++ b/tests/storage/graph-path.test.ts
+@@ -7,7 +7,7 @@ import {
+   type PathSearchScope,
+ } from "../../packages/storage/src/insight/graph-path-search.js";
+ import { withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/platform/schema-migrations.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+diff --git a/tests/storage/graph-provenance.test.ts b/tests/storage/graph-provenance.test.ts
+index caf644c45..04fab1f05 100644
+--- a/tests/storage/graph-provenance.test.ts
++++ b/tests/storage/graph-provenance.test.ts
+@@ -3,7 +3,7 @@ import { join } from "node:path";
+ import { tmpdir } from "node:os";
+ import { afterEach, describe, expect, it } from "vitest";
+ import { coChangedEdges } from "../../packages/storage/src/insight/graph-derivation.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+ import { settle } from "../helpers/session-paths-world.js";
+ 
+diff --git a/tests/storage/graph-totals.test.ts b/tests/storage/graph-totals.test.ts
+index 9ec8203de..ff753488c 100644
+--- a/tests/storage/graph-totals.test.ts
++++ b/tests/storage/graph-totals.test.ts
+@@ -3,7 +3,7 @@
+ import { describe, expect, it } from "vitest";
+ import { graphFileTotals } from "../../packages/storage/src/insight/graph-files.js";
+ import { withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { totalsOfFacts } from "../helpers/graph-totals-truth.js";
+ import { all } from "../helpers/projector-toy.js";
+ import { at, fixture } from "../helpers/repro-fixture.js";
+diff --git a/tests/storage/hotspot-hints.test.ts b/tests/storage/hotspot-hints.test.ts
+index 1aa99baa0..7e6e7bf4a 100644
+--- a/tests/storage/hotspot-hints.test.ts
++++ b/tests/storage/hotspot-hints.test.ts
+@@ -8,7 +8,7 @@ import type { ContextResult, HotspotHint, VerificationStatus } from "../../packa
+ import type { HotspotRepository } from "../../packages/storage/src/insight/queries/hotspot-repository.js";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+ import { SEARCH } from "../../packages/storage/src/platform/projector/search.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable } from "../../packages/storage/src/platform/read-probe.js";
+ import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { buildProjections } from "../helpers/build-projections.js";
+diff --git a/tests/storage/hotspot-merge.test.ts b/tests/storage/hotspot-merge.test.ts
+index c88d16f5b..7ca72c376 100644
+--- a/tests/storage/hotspot-merge.test.ts
++++ b/tests/storage/hotspot-merge.test.ts
+@@ -3,7 +3,7 @@
+ import { mkdirSync } from "node:fs";
+ import { join } from "node:path";
+ import { afterEach, describe, expect, it } from "vitest";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+ import { all } from "../helpers/projector-toy.js";
+diff --git a/tests/storage/hotspot-projection.test.ts b/tests/storage/hotspot-projection.test.ts
+index 337d928fa..913c3a86d 100644
+--- a/tests/storage/hotspot-projection.test.ts
++++ b/tests/storage/hotspot-projection.test.ts
+@@ -8,7 +8,7 @@ import { hotspotFacts } from "../../packages/storage/bench/lib/answer-facts.mjs"
+ import type { HotspotResult, VerificationStatus } from "../../packages/core/src/index.js";
+ import { HotspotRepository } from "../../packages/storage/src/insight/queries/hotspot-repository.js";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable } from "../../packages/storage/src/platform/read-probe.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { observeReads } from "../helpers/observe-reads.js";
+diff --git a/tests/storage/hotspot-sessions.test.ts b/tests/storage/hotspot-sessions.test.ts
+index 827c55896..ed1ab4348 100644
+--- a/tests/storage/hotspot-sessions.test.ts
++++ b/tests/storage/hotspot-sessions.test.ts
+@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { pathExact, pathKey, type HotspotSessionsQuery } from "../../packages/core/src/index.js";
+ import { HotspotRepository } from "../../packages/storage/src/insight/queries/hotspot-repository.js";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import {
++  SESSION_PATHS,
++  sessionPathsProjection,
++} from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable } from "../../packages/storage/src/platform/read-probe.js";
+ import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { observeReads } from "../helpers/observe-reads.js";
+diff --git a/tests/storage/hotspot-verification.test.ts b/tests/storage/hotspot-verification.test.ts
+index fa5d5e6ec..be3f59f6b 100644
+--- a/tests/storage/hotspot-verification.test.ts
++++ b/tests/storage/hotspot-verification.test.ts
+@@ -5,7 +5,7 @@ import { join } from "node:path";
+ import { afterEach, describe, expect, it } from "vitest";
+ import { hotspotQuerySchema } from "../../packages/schema/src/index.js";
+ import type { HotspotQuery, HotspotResult } from "../../packages/core/src/index.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable } from "../../packages/storage/src/platform/read-probe.js";
+ import { observeReads } from "../helpers/observe-reads.js";
+ import { all, run } from "../helpers/projector-toy.js";
+diff --git a/tests/storage/knowledge-later-count.test.ts b/tests/storage/knowledge-later-count.test.ts
+index 3ba4bc8e0..1df8b083e 100644
+--- a/tests/storage/knowledge-later-count.test.ts
++++ b/tests/storage/knowledge-later-count.test.ts
+@@ -13,7 +13,7 @@ import {
+   type Subject,
+ } from "../../packages/storage/src/knowledge/knowledge-waiting.js";
+ import type { PathHash } from "../../packages/storage/src/base/projector/path-hash.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+ import { WaitingHistory } from "../helpers/knowledge-waiting-world.js";
+ import { all } from "../helpers/projector-toy.js";
+diff --git a/tests/storage/knowledge-staleness-reads.test.ts b/tests/storage/knowledge-staleness-reads.test.ts
+index acf8761d8..9411e0372 100644
+--- a/tests/storage/knowledge-staleness-reads.test.ts
++++ b/tests/storage/knowledge-staleness-reads.test.ts
+@@ -9,7 +9,7 @@ import { BreadthWindows } from "../../packages/storage/src/knowledge/knowledge-b
+ import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge/knowledge-page-reminder.js";
+ import { laterChanges, newestChanges } from "../../packages/storage/src/knowledge/queries/knowledge-staleness.js";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+ import { ReadScope } from "../../packages/storage/src/base/read-scope.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+diff --git a/tests/storage/knowledge-waiting.test.ts b/tests/storage/knowledge-waiting.test.ts
+index 8fb0639f8..8827991bc 100644
+--- a/tests/storage/knowledge-waiting.test.ts
++++ b/tests/storage/knowledge-waiting.test.ts
+@@ -14,7 +14,7 @@ import {
+   APPLIES_TO_PATHS,
+   CHANGED_PATHS,
+   SESSION_PATHS,
+-} from "../../packages/storage/src/work-record/queries/session-paths.js";
++} from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+diff --git a/tests/storage/path-search-bench.test.ts b/tests/storage/path-search-bench.test.ts
+index 472dc61f8..55ecc4288 100644
+--- a/tests/storage/path-search-bench.test.ts
++++ b/tests/storage/path-search-bench.test.ts
+@@ -15,7 +15,7 @@ import {
+ } from "../../packages/storage/bench/lib/path-questions.mjs";
+ import { buildPathModel, readPathModel, truthDistance } from "../../packages/storage/bench/lib/path-truth.mjs";
+ import { identityReport } from "../../packages/storage/bench/lib/path-identity.mjs";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { settle } from "../helpers/session-paths-world.js";
+ 
+ const at = (day: number) => `2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`;
+diff --git a/tests/storage/projection-reads.test.ts b/tests/storage/projection-reads.test.ts
+index 54c5a41a3..2607065a2 100644
+--- a/tests/storage/projection-reads.test.ts
++++ b/tests/storage/projection-reads.test.ts
+@@ -16,7 +16,7 @@ import {
+   APPLIES_TO_PATHS,
+   CHANGED_PATHS,
+   SESSION_PATHS,
+-} from "../../packages/storage/src/work-record/queries/session-paths.js";
++} from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+ import { buildProjections } from "../helpers/build-projections.js";
+ import { mulberry32 } from "../helpers/graph-world.js";
+diff --git a/tests/storage/read-entry-catch-up.test.ts b/tests/storage/read-entry-catch-up.test.ts
+index f2c5f0532..b176449ee 100644
+--- a/tests/storage/read-entry-catch-up.test.ts
++++ b/tests/storage/read-entry-catch-up.test.ts
+@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/knowledge/commands/knowledge-page-state.js";
+ import { isProjectionCurrent, type ProjectionDefinition } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { buildProjections } from "../helpers/build-projections.js";
+ import { asRead } from "../helpers/submit-as-read.js";
+ 
+diff --git a/tests/storage/related-work-edges.test.ts b/tests/storage/related-work-edges.test.ts
+index 2d33990be..25b10f3cb 100644
+--- a/tests/storage/related-work-edges.test.ts
++++ b/tests/storage/related-work-edges.test.ts
+@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
+ import { isDeepStrictEqual } from "node:util";
+ import { afterEach, describe, expect, it } from "vitest";
+ import { resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/platform/read-probe.js";
+ import { runImmediateTransaction } from "../../packages/storage/src/base/sqlite-transaction.js";
+ import { fileOf } from "../helpers/related-work-truth.js";
+diff --git a/tests/storage/session-paths-collisions.test.ts b/tests/storage/session-paths-collisions.test.ts
+index c6366123c..e865bcbe4 100644
+--- a/tests/storage/session-paths-collisions.test.ts
++++ b/tests/storage/session-paths-collisions.test.ts
+@@ -3,7 +3,7 @@
+ import { mkdirSync } from "node:fs";
+ import { join } from "node:path";
+ import { afterEach, describe, expect, it } from "vitest";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { closeStore, openStore, runHistories, settle } from "../helpers/session-paths-world.js";
+ 
+ const zone = process.env.TZ;
+diff --git a/tests/storage/session-paths-status.test.ts b/tests/storage/session-paths-status.test.ts
+index faacb9112..1beb4f381 100644
+--- a/tests/storage/session-paths-status.test.ts
++++ b/tests/storage/session-paths-status.test.ts
+@@ -1,7 +1,7 @@
+ // The path index holds the status of the one definition of a Session's verification state: of repeated keys SQLite reads
+ // the first, which a second reading by JSON.parse would not.
+ import { expect, it } from "vitest";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { STATUS_NAMES } from "../../packages/storage/src/base/session-path-rows.js";
+ import { all, run } from "../helpers/projector-toy.js";
+ import { at, fixture } from "../helpers/repro-fixture.js";
+diff --git a/tests/storage/session-paths.test.ts b/tests/storage/session-paths.test.ts
+index df2ce87ee..97f383d81 100644
+--- a/tests/storage/session-paths.test.ts
++++ b/tests/storage/session-paths.test.ts
+@@ -12,7 +12,7 @@ import { redactDatabase } from "../../packages/storage/src/platform/database-red
+ import { projectionStanding, resetProjection } from "../../packages/storage/src/base/projector/projector.js";
+ import { FileEntries } from "../../packages/storage/src/insight/graph-files.js";
+ import { vmStepsAvailable } from "../../packages/storage/src/platform/read-probe.js";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { observeReads } from "../helpers/observe-reads.js";
+ import { checkPaths, closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+ import { pathTables, pathTruth } from "../helpers/session-paths-truth.js";
+diff --git a/tests/storage/verification-buckets.test.ts b/tests/storage/verification-buckets.test.ts
+index 08671769f..fd88cbc78 100644
+--- a/tests/storage/verification-buckets.test.ts
++++ b/tests/storage/verification-buckets.test.ts
+@@ -4,7 +4,7 @@
+ import { mkdirSync } from "node:fs";
+ import { join } from "node:path";
+ import { afterEach, describe, expect, it } from "vitest";
+-import { SESSION_PATHS } from "../../packages/storage/src/work-record/queries/session-paths.js";
++import { SESSION_PATHS } from "../../packages/storage/src/knowledge/queries/session-paths-projection.js";
+ import { run } from "../helpers/projector-toy.js";
+ import { closeStore, openStore, settle, type Opened } from "../helpers/session-paths-world.js";
+ 

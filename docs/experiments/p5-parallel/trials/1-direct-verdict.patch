@@ -1,0 +1,373 @@
+diff --git a/packages/storage/src/follow-up/agent-review-service.ts b/packages/storage/src/follow-up/agent-review-service.ts
+index 45a3881ab..b67e9eb99 100644
+--- a/packages/storage/src/follow-up/agent-review-service.ts
++++ b/packages/storage/src/follow-up/agent-review-service.ts
+@@ -87,7 +87,7 @@ import { createPageInfo } from "../base/pagination.js";
+ import { REASON_ZH } from "../base/result-reason-text.js";
+ import { combineRedactionSummaries, redactText } from "../base/secret-redaction.js";
+ import { redactStored, redactStoredCopy } from "../base/stored-json-shapes.js";
+-import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
++import { standsAsArchivedBy, takenOver, type VerdictId } from "../knowledge/queries/agent-verdicts.js";
+ import { forkMarks } from "../knowledge/queries/knowledge-forks.js";
+ import {
+   CONVENTION_WITHDRAWN_WARNING,
+@@ -106,12 +106,8 @@ import {
+ import { readReviewStatus, toDecision, type SessionDecisionRow } from "../work-record/session-decision-service.js";
+ import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "../work-record/queries/session-record-codecs.js";
+ import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
+-import {
+-  knowledgeRevision,
+-  nextDecisionSequence,
+-  readEffectiveDecision,
+-  readKnowledgeRevision,
+-} from "./queries/agent-decision-order.js";
++import { nextDecisionSequence, readEffectiveDecision } from "./queries/agent-decision-order.js";
++import { knowledgeRevision, readKnowledgeRevision } from "../knowledge/queries/knowledge-revision.js";
+ import { lastConfirmationOf } from "../knowledge/commands/knowledge-feedback.js";
+ import { SessionSources, storedSource } from "../work-record/queries/session-source.js";
+ import { runReadTransaction, supplement } from "../base/sqlite-transaction.js";
+diff --git a/packages/storage/src/follow-up/commands/direct-verdict.ts b/packages/storage/src/follow-up/commands/direct-verdict.ts
+new file mode 100644
+index 000000000..b211320c9
+--- /dev/null
++++ b/packages/storage/src/follow-up/commands/direct-verdict.ts
+@@ -0,0 +1,37 @@
++import { randomUUID } from "node:crypto";
++import type { DatabaseSync } from "node:sqlite";
++import { recordKeyOf } from "../../base/record-key.js";
++import type { DirectVerdict } from "../../knowledge/queries/agent-verdicts.js";
++import { nextDecisionSequence } from "../queries/agent-decision-order.js";
++
++/**
++ * Stores a general tool's verdict as a review request of one item, born completed, so the list a person overturns from,
++ * its count and the overturn read it like any other. Nobody sent it a key, so its key is its address, as an import gives
++ * a request. In the write's transaction.
++ */
++export function recordDirectVerdict(db: DatabaseSync, verdict: DirectVerdict): void {
++  const requestId = randomUUID();
++  db.prepare(
++    `INSERT INTO agent_review_requests
++       (id, project_id, idempotency_key, status, requested_at, started_at, completed_at, item_count, omitted_count,
++        completion_pages_json)
++     VALUES (?, ?, ?, 'completed', ?, ?, ?, 1, 0, '[]')`,
++  ).run(requestId, verdict.projectId, recordKeyOf(requestId), verdict.at, verdict.at, verdict.at);
++  db.prepare(
++    `INSERT INTO agent_review_request_items
++       (id, request_id, project_id, item_kind, item_id, position, fingerprint, verdict, outcome, reason, knowledge_id,
++        decided_at, decision_sequence)
++     VALUES (?, ?, ?, 'knowledge', ?, 0, ?, ?, 'applied', ?, ?, ?, ?)`,
++  ).run(
++    verdict.id,
++    requestId,
++    verdict.projectId,
++    verdict.knowledgeId,
++    verdict.seen,
++    verdict.verdict,
++    verdict.reason,
++    verdict.successorId ?? null,
++    verdict.at,
++    nextDecisionSequence(db, verdict.projectId, "knowledge", verdict.knowledgeId),
++  );
++}
+diff --git a/packages/storage/src/follow-up/queries/agent-decision-order.ts b/packages/storage/src/follow-up/queries/agent-decision-order.ts
+index cbb0a7a26..a61c3e86c 100644
+--- a/packages/storage/src/follow-up/queries/agent-decision-order.ts
++++ b/packages/storage/src/follow-up/queries/agent-decision-order.ts
+@@ -1,15 +1,7 @@
+-import { createHash } from "node:crypto";
+ import type { DatabaseSync } from "node:sqlite";
+ import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-intelligence/core";
+ import { throughIndex } from "../../base/database-schema.js";
+-import { hashDatabase } from "../../base/query/cursor-codec.js";
+-import { readConnectionDatabaseId } from "../../base/data-revision-cache.js";
+ import { compareSqlText } from "../../base/sql-text-order.js";
+-import {
+-  KNOWLEDGE_ANSWERS_SQL,
+-  lastConfirmationOf,
+-  type KnowledgeAnswerRow,
+-} from "../../knowledge/commands/knowledge-feedback.js";
+ 
+ /**
+  * The one definition of "the Agent decision that stands" on an item, used by the Agent-reviewed list, its count, the
+@@ -80,31 +72,3 @@ export function nextDecisionSequence(
+     .get(projectId, itemKind, itemId) as { next: number };
+   return row.next;
+ }
+-
+-type KnowledgeRevisionRow = { change_seq: number } & KnowledgeAnswerRow;
+-
+-/**
+- * The revision a person saw of a Knowledge record, as the API carries it: the database identity (its hash, as cursors
+- * carry it), the row's `change_seq`, which the row's own trigger moves on every write (migration 53), and a hash of the
+- * answers computed from the reports. The counter
+- * never goes back within one database history, but a restore can bring back a row with a value already handed out
+- * (rows from before 1.8 all start at 0, and another computer's backup has its own counter); a restore writes a new
+- * identity, so a revision listed before it never matches after it. Phase 4 replaces it with the record version.
+- */
+-export function knowledgeRevision(databaseId: string, record: KnowledgeRevisionRow): string {
+-  // What a report, a void or a withdrawal changes moves no row of the record, so the answers name the revision too.
+-  const confirmed = lastConfirmationOf(record);
+-  const answers = createHash("sha256")
+-    .update(JSON.stringify([confirmed.at, confirmed.sessionId, record.review_json ?? null]))
+-    .digest("hex")
+-    .slice(0, 16);
+-  return `${hashDatabase(databaseId)}.${record.change_seq}.${answers}`;
+-}
+-
+-/** The current revision of one Knowledge record (a primary-key seek), or undefined when the record is gone. */
+-export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): string | undefined {
+-  const row = db
+-    .prepare(`SELECT k.change_seq, ${KNOWLEDGE_ANSWERS_SQL("k")} FROM knowledge k WHERE k.id = ?`)
+-    .get(knowledgeId) as KnowledgeRevisionRow | undefined;
+-  return row ? knowledgeRevision(readConnectionDatabaseId(db), row) : undefined;
+-}
+diff --git a/packages/storage/src/knowledge/knowledge-service.ts b/packages/storage/src/knowledge/knowledge-service.ts
+index bb53ac2f3..005192aaf 100644
+--- a/packages/storage/src/knowledge/knowledge-service.ts
++++ b/packages/storage/src/knowledge/knowledge-service.ts
+@@ -80,8 +80,8 @@ import type { KnowledgeRow } from "../work-record/queries/session-record-codecs.
+ import type { ReadScope } from "../base/read-scope.js";
+ import { combineRedactionSummaries, redactFields, redactText } from "../base/secret-redaction.js";
+ import { redactStoredCopy } from "../base/stored-json-shapes.js";
+-import { knowledgeRevision } from "../follow-up/queries/agent-decision-order.js";
+-import { judgeDirectWrite, personStanding, recordDirectVerdict, type VerdictId } from "../follow-up/agent-verdicts.js";
++import { knowledgeRevision } from "./queries/knowledge-revision.js";
++import { judgeDirectWrite, personStanding, type DirectVerdict, type VerdictId } from "./queries/agent-verdicts.js";
+ import {
+   COUNTED_FEEDBACK_SQL,
+   IN_DOUBT_SQL,
+@@ -121,6 +121,8 @@ export interface KnowledgeServiceDependencies {
+   checkProjectById(projectId: string): PolicyDecision;
+   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
+   searchKnowledgeByCursor(options: KnowledgeCursorQuery): KnowledgeCursorQueryResult;
++  /** Stores the verdict a write was, in the write's transaction. */
++  recordDirectVerdict(verdict: DirectVerdict): void;
+ }
+ 
+ export type KnowledgeCursorQueryResult =
+@@ -1331,14 +1333,14 @@ export class KnowledgeService {
+   /** Stores the verdict a general tool's write was, its reason masked; one an Agent review gave is stored by the review. */
+   private recordVerdictOf(
+     judged: JudgedWrite,
+-    write: Omit<Parameters<typeof recordDirectVerdict>[1], "id" | "seen" | "reason"> & {
++    write: Omit<DirectVerdict, "id" | "seen" | "reason"> & {
+       seen: string | undefined;
+       reason: string | undefined;
+     },
+   ): void {
+     if (!judged.direct) return;
+     const { seen = "", reason = "", ...verdict } = write;
+-    recordDirectVerdict(this.db, { ...verdict, id: judged.verdictId!, seen, reason });
++    this.dependencies.recordDirectVerdict({ ...verdict, id: judged.verdictId!, seen, reason });
+   }
+ 
+   /**
+diff --git a/packages/storage/src/follow-up/agent-verdicts.ts b/packages/storage/src/knowledge/queries/agent-verdicts.ts
+similarity index 79%
+rename from packages/storage/src/follow-up/agent-verdicts.ts
+rename to packages/storage/src/knowledge/queries/agent-verdicts.ts
+index f81260828..ba862ca69 100644
+--- a/packages/storage/src/follow-up/agent-verdicts.ts
++++ b/packages/storage/src/knowledge/queries/agent-verdicts.ts
+@@ -1,11 +1,9 @@
+-import { randomUUID } from "node:crypto";
+ import type { DatabaseSync } from "node:sqlite";
+ import type { KnowledgeVerdictRefusal } from "@work-intelligence/core";
+-import { nextDecisionSequence, readKnowledgeRevision } from "./queries/agent-decision-order.js";
+-import { throughIndex } from "../base/database-schema.js";
+-import { ownStatusSql } from "../base/knowledge-own-status.js";
+-import { LIVE_FEEDBACK_SQL } from "../work-record/queries/validity.js";
+-import { recordKeyOf } from "../base/record-key.js";
++import { readKnowledgeRevision } from "./knowledge-revision.js";
++import { throughIndex } from "../../base/database-schema.js";
++import { ownStatusSql } from "../../base/knowledge-own-status.js";
++import { LIVE_FEEDBACK_SQL } from "../../work-record/queries/validity.js";
+ 
+ /**
+  * One Agent verdict is one `agent_review_request_items` row, and the Knowledge audit row (and confirmation report) its
+@@ -160,47 +158,15 @@ export function judgeDirectWrite(
+   return { verdict };
+ }
+ 
+-/**
+- * Stores a general tool's verdict as a review request of one item, born completed, so the list a person overturns from,
+- * its count and the overturn read it like any other. Nobody sent it a key, so its key is its address, as an import gives
+- * a request. In the write's transaction.
+- */
+-export function recordDirectVerdict(
+-  db: DatabaseSync,
+-  verdict: {
+-    id: VerdictId;
+-    projectId: string;
+-    knowledgeId: string;
+-    verdict: "confirm" | "archive" | "supersede";
+-    seen: string;
+-    /** Empty for a confirmation given without one. */
+-    reason: string;
+-    successorId?: string;
+-    at: string;
+-  },
+-): void {
+-  const requestId = randomUUID();
+-  db.prepare(
+-    `INSERT INTO agent_review_requests
+-       (id, project_id, idempotency_key, status, requested_at, started_at, completed_at, item_count, omitted_count,
+-        completion_pages_json)
+-     VALUES (?, ?, ?, 'completed', ?, ?, ?, 1, 0, '[]')`,
+-  ).run(requestId, verdict.projectId, recordKeyOf(requestId), verdict.at, verdict.at, verdict.at);
+-  db.prepare(
+-    `INSERT INTO agent_review_request_items
+-       (id, request_id, project_id, item_kind, item_id, position, fingerprint, verdict, outcome, reason, knowledge_id,
+-        decided_at, decision_sequence)
+-     VALUES (?, ?, ?, 'knowledge', ?, 0, ?, ?, 'applied', ?, ?, ?, ?)`,
+-  ).run(
+-    verdict.id,
+-    requestId,
+-    verdict.projectId,
+-    verdict.knowledgeId,
+-    verdict.seen,
+-    verdict.verdict,
+-    verdict.reason,
+-    verdict.successorId ?? null,
+-    verdict.at,
+-    nextDecisionSequence(db, verdict.projectId, "knowledge", verdict.knowledgeId),
+-  );
++/** The verdict a general Knowledge tool gave, as its caller stores it (`KnowledgeServiceDependencies`). */
++export interface DirectVerdict {
++  id: VerdictId;
++  projectId: string;
++  knowledgeId: string;
++  verdict: "confirm" | "archive" | "supersede";
++  seen: string;
++  /** Empty for a confirmation given without one. */
++  reason: string;
++  successorId?: string;
++  at: string;
+ }
+diff --git a/packages/storage/src/knowledge/queries/knowledge-revision.ts b/packages/storage/src/knowledge/queries/knowledge-revision.ts
+new file mode 100644
+index 000000000..ac5dd9310
+--- /dev/null
++++ b/packages/storage/src/knowledge/queries/knowledge-revision.ts
+@@ -0,0 +1,33 @@
++import { createHash } from "node:crypto";
++import type { DatabaseSync } from "node:sqlite";
++import { hashDatabase } from "../../base/query/cursor-codec.js";
++import { readConnectionDatabaseId } from "../../base/data-revision-cache.js";
++import { KNOWLEDGE_ANSWERS_SQL, lastConfirmationOf, type KnowledgeAnswerRow } from "../commands/knowledge-feedback.js";
++
++type KnowledgeRevisionRow = { change_seq: number } & KnowledgeAnswerRow;
++
++/**
++ * The revision a person saw of a Knowledge record, as the API carries it: the database identity (its hash, as cursors
++ * carry it), the row's `change_seq`, which the row's own trigger moves on every write (migration 53), and a hash of the
++ * answers computed from the reports. The counter
++ * never goes back within one database history, but a restore can bring back a row with a value already handed out
++ * (rows from before 1.8 all start at 0, and another computer's backup has its own counter); a restore writes a new
++ * identity, so a revision listed before it never matches after it. Phase 4 replaces it with the record version.
++ */
++export function knowledgeRevision(databaseId: string, record: KnowledgeRevisionRow): string {
++  // What a report, a void or a withdrawal changes moves no row of the record, so the answers name the revision too.
++  const confirmed = lastConfirmationOf(record);
++  const answers = createHash("sha256")
++    .update(JSON.stringify([confirmed.at, confirmed.sessionId, record.review_json ?? null]))
++    .digest("hex")
++    .slice(0, 16);
++  return `${hashDatabase(databaseId)}.${record.change_seq}.${answers}`;
++}
++
++/** The current revision of one Knowledge record (a primary-key seek), or undefined when the record is gone. */
++export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): string | undefined {
++  const row = db
++    .prepare(`SELECT k.change_seq, ${KNOWLEDGE_ANSWERS_SQL("k")} FROM knowledge k WHERE k.id = ?`)
++    .get(knowledgeId) as KnowledgeRevisionRow | undefined;
++  return row ? knowledgeRevision(readConnectionDatabaseId(db), row) : undefined;
++}
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index 0700e3933..7a93fd832 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -433,7 +433,8 @@ import {
+ import { SessionDecisionService } from "./work-record/session-decision-service.js";
+ import { OutstandingItemService } from "./follow-up/outstanding-item-service.js";
+ import { AgentReviewService } from "./follow-up/agent-review-service.js";
+-import type { VerdictId } from "./follow-up/agent-verdicts.js";
++import type { VerdictId } from "./knowledge/queries/agent-verdicts.js";
++import { recordDirectVerdict } from "./follow-up/commands/direct-verdict.js";
+ import {
+   OutstandingCleanupService,
+   SOURCED_SESSIONS,
+@@ -1064,6 +1065,7 @@ export class AgentStore {
+         checkProjectById: (projectId) => this.checkProjectById(projectId),
+         searchKnowledge: (query) => this.knowledge.search(query),
+         searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
++        recordDirectVerdict: (verdict) => recordDirectVerdict(this.db, verdict),
+       },
+       this.readOnly,
+       this.readScope,
+diff --git a/tests/helpers/agent-review-overturn.ts b/tests/helpers/agent-review-overturn.ts
+index 1840eaac8..e00b169d5 100644
+--- a/tests/helpers/agent-review-overturn.ts
++++ b/tests/helpers/agent-review-overturn.ts
+@@ -1,9 +1,7 @@
+ import type { DatabaseSync } from "node:sqlite";
+ import type { AgentReviewItemKind, OverturnAgentReviewInput } from "../../packages/core/src/index.js";
+-import {
+-  readEffectiveDecision,
+-  readKnowledgeRevision,
+-} from "../../packages/storage/src/follow-up/queries/agent-decision-order.js";
++import { readEffectiveDecision } from "../../packages/storage/src/follow-up/queries/agent-decision-order.js";
++import { readKnowledgeRevision } from "../../packages/storage/src/knowledge/queries/knowledge-revision.js";
+ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ 
+ /**
+diff --git a/tests/helpers/submit-as-read.ts b/tests/helpers/submit-as-read.ts
+index 0d21570b7..d3b2f8892 100644
+--- a/tests/helpers/submit-as-read.ts
++++ b/tests/helpers/submit-as-read.ts
+@@ -2,7 +2,7 @@
+ // else than what the Agent read; the refusals themselves are in agent-verdict-read.test.ts.
+ import type { DatabaseSync } from "node:sqlite";
+ import type { AgentReviewVerdict, SubmitAgentReviewVerdictsInput } from "../../packages/core/src/index.js";
+-import { readKnowledgeRevision } from "../../packages/storage/src/follow-up/queries/agent-decision-order.js";
++import { readKnowledgeRevision } from "../../packages/storage/src/knowledge/queries/knowledge-revision.js";
+ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ 
+ export type UnreadVerdict = AgentReviewVerdict extends infer V ? (V extends unknown ? Omit<V, "seen"> : never) : never;
+diff --git a/tests/storage/knowledge-feedback-histories.test.ts b/tests/storage/knowledge-feedback-histories.test.ts
+index 0ae7fd397..b2b45b96d 100644
+--- a/tests/storage/knowledge-feedback-histories.test.ts
++++ b/tests/storage/knowledge-feedback-histories.test.ts
+@@ -1,7 +1,7 @@
+ import { join } from "node:path";
+ import { afterEach, beforeEach, describe, expect, it } from "vitest";
+ import { readProjectDataImportBytes } from "../../packages/storage/src/index.js";
+-import { readKnowledgeRevision } from "../../packages/storage/src/follow-up/queries/agent-decision-order.js";
++import { readKnowledgeRevision } from "../../packages/storage/src/knowledge/queries/knowledge-revision.js";
+ import { closeMachines, Machine, startClock, tick } from "../helpers/feedback-machine.js";
+ 
+ /**
+diff --git a/tests/storage/knowledge-feedback-rule.test.ts b/tests/storage/knowledge-feedback-rule.test.ts
+index 466f198d1..12e64d769 100644
+--- a/tests/storage/knowledge-feedback-rule.test.ts
++++ b/tests/storage/knowledge-feedback-rule.test.ts
+@@ -1,5 +1,5 @@
+ import { afterEach, beforeEach, describe, expect, it } from "vitest";
+-import { readKnowledgeRevision } from "../../packages/storage/src/follow-up/queries/agent-decision-order.js";
++import { readKnowledgeRevision } from "../../packages/storage/src/knowledge/queries/knowledge-revision.js";
+ import { IN_DOUBT_SQL } from "../../packages/storage/src/knowledge/commands/knowledge-feedback.js";
+ import { closeMachines, Machine, minutesAfter, startClock, tick } from "../helpers/feedback-machine.js";
+ 
+diff --git a/tests/storage/knowledge-own-status.test.ts b/tests/storage/knowledge-own-status.test.ts
+index 2c86763c1..51f11a6ff 100644
+--- a/tests/storage/knowledge-own-status.test.ts
++++ b/tests/storage/knowledge-own-status.test.ts
+@@ -6,7 +6,7 @@ import { join } from "node:path";
+ import { DatabaseSync } from "node:sqlite";
+ import { afterEach, describe, expect, it } from "vitest";
+ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+-import { standsAsArchivedBy } from "../../packages/storage/src/follow-up/agent-verdicts.js";
++import { standsAsArchivedBy } from "../../packages/storage/src/knowledge/queries/agent-verdicts.js";
+ import { ownStatus, ownStatusSql } from "../../packages/storage/src/base/knowledge-own-status.js";
+ import {
+   showSupersession,

@@ -10,8 +10,6 @@ import { basename, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = process.argv[2];
-/** Columns every domain may name as they are; the ruling is a person's. `--none` counts them as entries too. */
-const PUBLIC = new Set(process.argv.includes("--none") ? [] : ["sessions.title", "knowledge.title"]);
 
 const ts = createRequire(join(root, "package.json"))("typescript");
 const { openSchema, scan } = await import(pathToFileURL(join(root, "scripts/storage-boundaries/scan.mjs")).href);
@@ -29,7 +27,7 @@ const entries = [...keys].map((key) => {
   return { ...entry, target: kind === "import" ? pathOf.get(fourth) : third };
 });
 const imports = entries.filter(({ kind }) => kind === "import");
-const sql = entries.filter(({ kind, target }) => kind === "sql" && !PUBLIC.has(target));
+const sql = entries.filter(({ kind }) => kind === "sql");
 
 // ---------------------------------------------------------------- the symbols each refused import takes
 
@@ -148,7 +146,7 @@ const longest = (lanes) => {
 const table = (head, align, rows) => [head, align, ...rows].map((row) => `| ${row.join(" | ")} |`).join("\n");
 console.log(`# 清空跨領域存取的卡
 
-- 全部筆數：${entries.length}；這些卡處理 ${total} 筆，其餘是回呼、動態表名與公開欄位。
+- 全部筆數：${entries.length}；這些卡處理 ${total} 筆，其餘是回呼與動態表名。
 - 拆成兩半：第 1 波 ${producers.size} 張提供者卡與欄位檔，第 2 波 ${queue.length} 張讀取卡，同一波不會寫同一個檔。
 - 不拆半：${whole.size} 張、${collisions} 對互撞，要 ${new Set(colour.values()).size} 波；下界 ${busiest[0]?.[1].size ?? 0}（\`${busiest[0]?.[0] ?? "無"}\`）。
 - 只動欄位的讀取卡：${queue.filter(([, card]) => !(card.star || card.write || card.import)).length} 張。

@@ -1,0 +1,190 @@
+diff --git a/packages/storage/bench/call-sites/ledger.json b/packages/storage/bench/call-sites/ledger.json
+index a08593c31..c3d76316d 100644
+--- a/packages/storage/bench/call-sites/ledger.json
++++ b/packages/storage/bench/call-sites/ledger.json
+@@ -16,7 +16,7 @@
+     "apps/server/src/database-preflight.ts#waitForWriteLock:0d386fbc04": "starting the server or choosing a database: checks before it is opened",
+     "apps/server/src/doctor-core.ts#probeSqlite:1d9d789002": "the doctor command and the start check: a database in memory",
+     "packages/desktop-core/src/runtime/launcher-main.ts#probeSqlite:0dfedfd0b7": "starting the desktop runtime: a database in memory",
+-    "packages/storage/src/follow-up/queries/agent-decision-order.ts#readKnowledgeRevision:4567fca21f": "overturnAgentReview of a Knowledge verdict",
++    "packages/storage/src/knowledge/queries/knowledge-revision.ts#readKnowledgeRevision:4567fca21f": "overturnAgentReview of a Knowledge verdict",
+     "packages/storage/src/follow-up/agent-review-service.ts#AgentReviewService.undoItemVerdict:1d6f0f0002": "overturnAgentReview of a candidate verdict; a write, its triggers unmeasured",
+     "packages/storage/src/follow-up/agent-review-service.ts#AgentReviewService.decide:4d2d944277": "submitAgentReviewVerdicts on a candidate; a write, its triggers unmeasured",
+     "packages/storage/src/follow-up/agent-review-service.ts#AgentReviewService.openItemFingerprints:fc319c427c": "updateSessionMetadata, when the Session has an item in an open review",
+@@ -161,7 +161,7 @@
+     "packages/storage/src/platform/projector/derived-tables.ts#clearOwedDerived:fa27cf0152": "createBackup and exportTo: what the copy does not carry",
+     "packages/storage/src/platform/projector/derived-tables.ts#clearOwedDerived:e6f07d43b5": "createBackup and exportTo: what the copy does not carry",
+     "packages/storage/src/platform/projector/derived-tables.ts#clearOwedDerived:0bd02931e0": "createBackup and exportTo: what the copy does not carry",
+-    "packages/storage/src/insight/graph-file-counts.ts#addToTotals:4825289e35": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#addToTotals:4825289e35": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#followedSources:4e36e5ef53": "the Knowledge page projection, after a source was deleted",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#enumerate:84f0b39e2b": "every projection, at the start of a first build",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#forgetProject:99b2bdd3ed": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+@@ -186,15 +186,15 @@
+     "packages/storage/src/platform/projector/search.ts#forgetProject:05a8182a7b": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+     "packages/storage/src/work-record/queries/session-paths.ts#newestChange:c5b7d1f30e": "the path projection, when a Session loses a file",
+     "packages/storage/src/work-record/queries/session-paths.ts#maintainPathStats:f30074e6b8": "the path projection, when a Session loses a file; a write, its triggers unmeasured",
+-    "packages/storage/src/work-record/queries/session-paths.ts#knowledgeOfProject:19db5dd48f": "every projection, at the start of a first build",
+-    "packages/storage/src/work-record/queries/session-paths.ts#nextProject:c55fa65227": "every projection, at the start of a first build",
+-    "packages/storage/src/work-record/queries/session-paths.ts#owners:0bae164e8b": "every projection, at the start of a first build",
+-    "packages/storage/src/work-record/queries/session-paths.ts#forgetProject:d634dfb66a": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+-    "packages/storage/src/work-record/queries/session-paths.ts#forgetProject:fdb80088f7": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+-    "packages/storage/src/work-record/queries/session-paths.ts#forgetProject:198fe3daa2": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+-    "packages/storage/src/work-record/queries/session-paths.ts#forgetProject:4825289e35": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+-    "packages/storage/src/work-record/queries/session-paths.ts#forgetProject:0ab375c329": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+-    "packages/storage/src/work-record/queries/session-paths.ts#forgetProject:ed6866ebb4": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/knowledge/queries/session-paths-projection.ts#knowledgeOfProject:19db5dd48f": "every projection, at the start of a first build",
++    "packages/storage/src/knowledge/queries/session-paths-projection.ts#nextProject:c55fa65227": "every projection, at the start of a first build",
++    "packages/storage/src/knowledge/queries/session-paths-projection.ts#owners:0bae164e8b": "every projection, at the start of a first build",
++    "packages/storage/src/work-record/queries/session-paths.ts#forgetSessionPaths:d634dfb66a": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/work-record/queries/session-paths.ts#forgetSessionPaths:fdb80088f7": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/work-record/queries/session-paths.ts#forgetSessionPaths:198fe3daa2": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/work-record/queries/session-paths.ts#forgetSessionPaths:4825289e35": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/knowledge/queries/session-paths-projection.ts#forgetProject:0ab375c329": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
++    "packages/storage/src/knowledge/queries/session-paths-projection.ts#forgetProject:ed6866ebb4": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+     "packages/storage/src/work-record/commands/session-text.ts#enumerate:f0810667a8": "every projection, at the start of a first build",
+     "packages/storage/src/work-record/commands/session-text.ts#forgetProject:ff6e49e8b1": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+     "packages/storage/src/work-record/commands/session-text.ts#forgetProject:da5df52cef": "permanent deletion, followed by the projections; a write, its triggers unmeasured",
+diff --git a/packages/storage/bench/call-sites/measured.json b/packages/storage/bench/call-sites/measured.json
+index a745546a5..26024f6ae 100644
+--- a/packages/storage/bench/call-sites/measured.json
++++ b/packages/storage/bench/call-sites/measured.json
+@@ -128,11 +128,11 @@
+     "packages/storage/src/base/project-repository.ts#ProjectRepository.getById:b6acedf26e",
+     "packages/storage/src/base/project-repository.ts#ProjectRepository.listTracked:d59e48f170",
+     "packages/storage/src/base/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e",
+-    "packages/storage/src/insight/graph-file-counts.ts#addToTotals:e3b6b9cf07",
+-    "packages/storage/src/insight/graph-file-counts.ts#countedAsKey:79f410b75b",
+-    "packages/storage/src/insight/graph-file-counts.ts#countedRowsOfKey:961f27342e",
+-    "packages/storage/src/insight/graph-file-counts.ts#plainRows:00e6cca7fc",
+-    "packages/storage/src/insight/graph-file-counts.ts#spelledRows:d2915fea41",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#addToTotals:e3b6b9cf07",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#countedAsKey:79f410b75b",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#countedRowsOfKey:961f27342e",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#plainRows:00e6cca7fc",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#spelledRows:d2915fea41",
+     "packages/storage/src/knowledge/knowledge-applies.ts#deriveKnowledge:6612a79cba",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#somePageWaitsNow:96d1687419",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#somePageWaitsNow:d4b0651411",
+@@ -151,11 +151,11 @@
+     "packages/storage/src/base/projector/projector.ts#replaceRows:429fa7ae44",
+     "packages/storage/src/base/projector/projector.ts#sliceOf.table:59e9a7e8cf",
+     "packages/storage/src/base/projector/projector.ts#stateOf:76a7686cab",
+-    "packages/storage/src/work-record/queries/session-paths.ts#derive:6522f309cf",
++    "packages/storage/src/work-record/queries/session-paths.ts#deriveSessionPaths:6522f309cf",
+     "packages/storage/src/work-record/queries/session-paths.ts#maintainPathStats:ee9a1153c1",
+     "packages/storage/src/work-record/queries/session-paths.ts#maintainPathStats:f7c932162f",
+-    "packages/storage/src/work-record/queries/session-paths.ts#writePaths:030ee00d29",
+-    "packages/storage/src/work-record/queries/session-paths.ts#writePaths:5e24315db8",
++    "packages/storage/src/work-record/queries/session-paths.ts#writeSessionPaths:030ee00d29",
++    "packages/storage/src/work-record/queries/session-paths.ts#writeSessionPaths:5e24315db8",
+     "packages/storage/src/knowledge/queries/applies-to-candidates.ts#AppliesToCandidates.rows:b1731edd52",
+     "packages/storage/src/insight/graph-files.ts#FileEntries.projectNumber:0b8ec9d757",
+     "packages/storage/src/insight/graph-files.ts#keptFileTotals:95d0d0be93",
+@@ -180,11 +180,11 @@
+     "packages/storage/src/follow-up/related-pending.ts#pathContexts:dacd07b1ae",
+     "packages/storage/src/follow-up/related-pending.ts#readItems:a2152771a8",
+     "packages/storage/src/follow-up/related-pending.ts#readSources:265c4ed033",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.focus:67f7b42aff",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.focus:d55a4d52f3",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.nearest:7d272309a3",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.sharedBounds:2e4447b890",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.sharedBounds:2ea3da3577",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.focus:67f7b42aff",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.focus:d55a4d52f3",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.nearest:7d272309a3",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.sharedBounds:2e4447b890",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.sharedBounds:2ea3da3577",
+     "packages/storage/src/reporting/report-service.ts#ReportReadService.getAgentAutonomousDecisions:291e553b90",
+     "packages/storage/src/reporting/report-service.ts#ReportReadService.getAgentAutonomousDecisions:9000e432da",
+     "packages/storage/src/reporting/report-service.ts#ReportReadService.getReportInProgress:c576ffd78d",
+@@ -322,9 +322,9 @@
+     "packages/storage/src/follow-up/agent-review-service.ts#AgentReviewService.undoItemVerdict:ef4381558e",
+     "packages/storage/src/follow-up/agent-reviewed-knowledge-pages.ts#readReviewedKnowledgePage:908ee9225e",
+     "packages/storage/src/follow-up/agent-reviewed-knowledge-pages.ts#readReviewedKnowledgePage:fe33715b81",
+-    "packages/storage/src/follow-up/agent-verdicts.ts#personStanding:c31e8efd32",
+-    "packages/storage/src/follow-up/agent-verdicts.ts#recordDirectVerdict:06292f5fed",
+-    "packages/storage/src/follow-up/agent-verdicts.ts#recordDirectVerdict:c30f924dbe",
++    "packages/storage/src/knowledge/queries/agent-verdicts.ts#personStanding:c31e8efd32",
++    "packages/storage/src/follow-up/commands/direct-verdict.ts#recordDirectVerdict:06292f5fed",
++    "packages/storage/src/follow-up/commands/direct-verdict.ts#recordDirectVerdict:c30f924dbe",
+     "packages/storage/src/follow-up/attention-items.ts#AttentionItems.projectNames:d31cf10a53",
+     "packages/storage/src/follow-up/attention-items.ts#CountedRecords.count:9fb468c6f9",
+     "packages/storage/src/follow-up/attention-items.ts#CountedRecords.facts:aa185f8631",
+@@ -619,11 +619,11 @@
+     "packages/storage/src/base/project-repository.ts#ProjectRepository.listTracked:d59e48f170",
+     "packages/storage/src/base/project-repository.ts#ProjectRepository.matching:b5d459f6b7",
+     "packages/storage/src/base/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e",
+-    "packages/storage/src/insight/graph-file-counts.ts#addToTotals:e3b6b9cf07",
+-    "packages/storage/src/insight/graph-file-counts.ts#countedAsKey:79f410b75b",
+-    "packages/storage/src/insight/graph-file-counts.ts#countedRowsOfKey:961f27342e",
+-    "packages/storage/src/insight/graph-file-counts.ts#plainRows:00e6cca7fc",
+-    "packages/storage/src/insight/graph-file-counts.ts#spelledRows:d2915fea41",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#addToTotals:e3b6b9cf07",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#countedAsKey:79f410b75b",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#countedRowsOfKey:961f27342e",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#plainRows:00e6cca7fc",
++    "packages/storage/src/work-record/queries/graph-file-counts.ts#spelledRows:d2915fea41",
+     "packages/storage/src/knowledge/knowledge-applies.ts#deriveKnowledge:6612a79cba",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#citedSessions:2f112b313b",
+     "packages/storage/src/knowledge/commands/knowledge-page-state.ts#count:e06e233870",
+@@ -676,12 +676,12 @@
+     "packages/storage/src/platform/projector/search.ts#indexChunks:66a86e3da0",
+     "packages/storage/src/platform/projector/search.ts#indexChunks:add3075072",
+     "packages/storage/src/platform/projector/search.ts#owners:a07a0ebf7f",
+-    "packages/storage/src/work-record/queries/session-paths.ts#derive:6522f309cf",
++    "packages/storage/src/work-record/queries/session-paths.ts#deriveSessionPaths:6522f309cf",
+     "packages/storage/src/work-record/queries/session-paths.ts#maintainPathStats:ee9a1153c1",
+     "packages/storage/src/work-record/queries/session-paths.ts#maintainPathStats:f7c932162f",
+-    "packages/storage/src/work-record/queries/session-paths.ts#writePaths:030ee00d29",
+-    "packages/storage/src/work-record/queries/session-paths.ts#writePaths:5e24315db8",
+-    "packages/storage/src/work-record/queries/session-paths.ts#writePaths:b33ed7173f",
++    "packages/storage/src/work-record/queries/session-paths.ts#writeSessionPaths:030ee00d29",
++    "packages/storage/src/work-record/queries/session-paths.ts#writeSessionPaths:5e24315db8",
++    "packages/storage/src/work-record/queries/session-paths.ts#writeSessionPaths:b33ed7173f",
+     "packages/storage/src/work-record/commands/session-text.ts#derive:0df2326b40",
+     "packages/storage/src/work-record/commands/session-text.ts#derive:5fb8885d2b",
+     "packages/storage/src/work-record/commands/session-text.ts#indexTexts:2e2b46d638",
+@@ -713,11 +713,11 @@
+     "packages/storage/src/follow-up/related-pending.ts#pathContexts:dacd07b1ae",
+     "packages/storage/src/follow-up/related-pending.ts#readItems:a2152771a8",
+     "packages/storage/src/follow-up/related-pending.ts#readSources:265c4ed033",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.focus:67f7b42aff",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.focus:d55a4d52f3",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.nearest:7d272309a3",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.sharedBounds:2e4447b890",
+-    "packages/storage/src/work-record/related-work-service.ts#RelatedWorkService.sharedBounds:2ea3da3577",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.focus:67f7b42aff",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.focus:d55a4d52f3",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.nearest:7d272309a3",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.sharedBounds:2e4447b890",
++    "packages/storage/src/insight/related-work-service.ts#RelatedWorkService.sharedBounds:2ea3da3577",
+     "packages/storage/src/reporting/report-presentation-history.ts#readPresentationHistoryPage:e9323c43b1",
+     "packages/storage/src/reporting/report-presentation-service.ts#ReportPresentationService.base:739c4446ea",
+     "packages/storage/src/reporting/report-presentation-service.ts#ReportPresentationService.read:b5088ff7c8",
+diff --git a/scripts/path-search-mutants.mjs b/scripts/path-search-mutants.mjs
+index e92b4bd08..b61e585ab 100644
+--- a/scripts/path-search-mutants.mjs
++++ b/scripts/path-search-mutants.mjs
+@@ -22,7 +22,7 @@ const STORAGE_TESTS = ["--root", ".", "--config", "packages/storage/vitest.confi
+ const DIFFERENTIAL = "under small budgets is complete and equal to the reference, or partial with no path";
+ const SEARCH = "insight/graph-path-search.ts";
+ const WEIGHT = "base/query/end-weight.ts";
+-const COUNTS = "insight/graph-file-counts.ts";
++const COUNTS = "work-record/queries/graph-file-counts.ts";
+ const FILES = "insight/graph-files.ts";
+ 
+ const MUTANTS = [
+diff --git a/tests/storage/fixtures/not-read-window-constants.json b/tests/storage/fixtures/not-read-window-constants.json
+index fbbdf30c5..e9030023e 100644
+--- a/tests/storage/fixtures/not-read-window-constants.json
++++ b/tests/storage/fixtures/not-read-window-constants.json
+@@ -98,7 +98,7 @@
+     "packages/storage/src/platform/projector/search.ts": {
+       "WALK_SEQ_LIMIT": "input-cap"
+     },
+-    "packages/storage/src/work-record/related-work-service.ts": {
++    "packages/storage/src/insight/related-work-service.ts": {
+       "FILE_LIMIT": "input-cap",
+       "ITEM_LIMIT": "ranked-top-n"
+     },

@@ -1,12 +1,23 @@
 // redo.mjs <commit> [--into <folder>] [--tests | --all-tests]: the move of phase 5 on another base, in one command.
 //
 // It works in worktrees of its own (`<folder>/base` and `<folder>/moved`), commits only there and pushes nothing. It stops
-// where a person has to decide, says what, and starts over when run again.
+// where a person has to decide, says what, and starts over when run again. Exit 0 says that every step was green; else the
+// red ones are listed at the end.
 import { Buffer } from "node:buffer";
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { failingTests, Stop } from "./test-run.mjs";
 
 const kit = import.meta.dirname;
 const { values, positionals } = parseArgs({
@@ -25,11 +36,11 @@ const commit = (message) => {
   git(trees.moved, "add", "-A");
   git(trees.moved, "-c", "user.name=p5", "-c", "user.email=p5@localhost", "commit", "-q", "--no-verify", "-m", message);
 };
-class Stop extends Error {}
 
-/** Runs one command into its own log; answers whether it ended well. */
-const run = (name, cwd, [command, ...args], log = `${name}.log`) =>
+/** Runs one command into its own log, without the log of an earlier run; answers its exit code, null after a signal. */
+const exitOf = (name, cwd, [command, ...args], log = `${name}.log`) =>
   new Promise((done) => {
+    rmSync(join(logs, log), { force: true });
     const from = Date.now();
     const out = [];
     const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
@@ -40,18 +51,48 @@ const run = (name, cwd, [command, ...args], log = `${name}.log`) =>
       const line = `${code === 0 ? "ok  " : "RED "} ${name}  ${Math.round((Date.now() - from) / 1000)} s`;
       console.log(line);
       appendFileSync(join(logs, "summary.txt"), `${line}\n`);
-      done(code === 0);
+      done(code);
     });
   });
+/** The steps that were not green: with one of them the whole run is not. */
+const red = [];
+const run = async (...args) => {
+  const green = (await exitOf(...args)) === 0;
+  if (!green) red.push(args[0]);
+  return green;
+};
 const must = async (...args) => {
-  if (!(await run(...args))) throw new Stop(`see ${join(logs, args[3] ?? `${args[0]}.log`)}`);
+  if ((await exitOf(...args)) !== 0) throw new Stop(`${args[0]}, see ${join(logs, args[3] ?? `${args[0]}.log`)}`);
 };
 const kitScript = (name, ...args) => [process.execPath, join(kit, name), ...args];
+
+/** Two runs into one folder would remove each other's trees and read each other's reports. */
+const lock = join(into, "running");
+function takeLock() {
+  mkdirSync(into, { recursive: true });
+  const holder = existsSync(lock) ? Number(readFileSync(lock, "utf8")) : undefined;
+  if (holder !== undefined) {
+    let alive = true;
+    try {
+      process.kill(holder, 0);
+    } catch (error) {
+      alive = error.code !== "ESRCH";
+    }
+    if (alive) throw new Stop(`run ${holder} works in ${into}; wait for it, or give another --into`);
+    rmSync(lock); // of a run that was killed
+  }
+  writeFileSync(lock, String(process.pid), { flag: "wx" });
+  process.on("exit", () => rmSync(lock, { force: true }));
+}
 
 async function prepare() {
   for (const tree of Object.values(trees)) if (existsSync(tree)) git(repository, "worktree", "remove", "--force", tree);
   mkdirSync(logs, { recursive: true });
   writeFileSync(join(logs, "summary.txt"), `${base}\n`);
+  // What an earlier run answered must not stand when this one stops halfway.
+  for (const name of readdirSync(logs).filter((name) => /^tests[-.].*(json|txt|log)$/.test(name)))
+    rmSync(join(logs, name));
+  for (const name of ["cards.md", "first-wave.md"]) rmSync(join(into, name), { force: true });
   for (const tree of Object.values(trees)) git(repository, "worktree", "add", "-q", "--detach", tree, base);
   // The patches were made on an older base; its files are in the history, so git merges the three versions.
   if (!existsSync(join(trees.moved, "scripts/move-modules.mjs"))) git(trees.moved, "apply", join(kit, "tools.patch"));
@@ -92,18 +133,8 @@ async function move() {
   const tool = [process.execPath, "scripts/move-modules.mjs"];
   await must("move", trees.moved, [...tool, "apply", "--table", used]);
   git(trees.moved, "add", "-A");
-  await run(
-    "verify the move (LOOK: names in prose are false alarms)",
-    trees.moved,
-    [...tool, "verify", "--base", "HEAD"],
-    "verify.log",
-  );
-  await run(
-    "repair what the move leaves (LOOK)",
-    trees.moved,
-    kitScript("after-move.mjs", trees.moved),
-    "after-move.log",
-  );
+  await run("verify the move", trees.moved, [...tool, "verify", "--base", "HEAD"], "verify.log");
+  await run("repair what the move leaves", trees.moved, kitScript("after-move.mjs", trees.moved), "after-move.log");
   const changed = git(trees.moved, "diff", "HEAD", "--name-only", "--diff-filter=d").split("\n");
   await must("format", trees.moved, ["node_modules/.bin/prettier", "--write", "--ignore-unknown", ...changed]);
   commit("move the files of storage into the folders of their domains");
@@ -111,14 +142,17 @@ async function move() {
 }
 
 async function check() {
-  const boundaries = [process.execPath, "scripts/storage-boundaries/check.mjs", "--report"];
+  // Both sides are judged by the one table; the commit before the move is the last but one.
+  const sides = ["--against", "HEAD~1", "--table", join(logs, "table.tsv")];
+  const boundaries = [process.execPath, "scripts/storage-boundaries/check.mjs", "--report", ...sides];
   await Promise.all([
+    run("same code", trees.moved, kitScript("prove/same-code.mjs", trees.moved, base, "HEAD"), "same-code.txt"),
     run("typecheck", trees.moved, ["pnpm", "typecheck"]),
     run("lint", trees.moved, ["pnpm", "lint"]),
     (async () => {
       await run("boundaries", trees.moved, boundaries, "boundaries.txt");
-      await run("cards", trees.moved, kitScript("cards.mjs", trees.moved), "cards.md");
-      await run(
+      await must("cards", trees.moved, kitScript("cards.mjs", trees.moved), "cards.md");
+      await must(
         "first wave",
         trees.moved,
         kitScript("first-wave.mjs", trees.moved, join(logs, "cards.md")),
@@ -130,18 +164,6 @@ async function check() {
   ]);
 }
 
-/** The failing tests of one run, by file and title. */
-const failures = (name) =>
-  JSON.parse(readFileSync(join(logs, `${name}.json`), "utf8")).testResults.flatMap(
-    ({ name: file, assertionResults, status }) => {
-      const path = file.slice(file.lastIndexOf("/tests/") + 1);
-      const failed = assertionResults
-        .filter((test) => test.status === "failed")
-        .map((test) => `${path} > ${test.fullName}`);
-      return failed.length === 0 && status === "failed" ? [`${path} (does not load)`] : failed;
-    },
-  );
-
 const SUITES = {
   storage: "packages/storage/vitest.config.ts",
   mcp: "apps/mcp/vitest.config.ts",
@@ -150,25 +172,33 @@ const SUITES = {
 };
 const present = (files) => files.filter((file) => existsSync(join(trees.base, file)));
 const fileOf = (failure) => failure.split(" ")[0];
-/** One run of a suite; answers its failing tests. */
-async function failing(suite, tree, workers, files, again = "") {
+/** One run of a suite; answers its failing tests, or throws `Stop`. */
+function failing(suite, tree, workers, files, again = "") {
   const name = `tests-${suite}-${tree}${again}`;
-  const report = ["--reporter=json", `--outputFile.json=${join(logs, `${name}.json`)}`];
-  await run(name, trees[tree], vitest(SUITES[suite], `--maxWorkers=${workers}`, ...report, ...files));
-  return failures(name);
+  const path = join(logs, `${name}.json`);
+  const cwd = trees[tree];
+  const [command, ...list] = vitest(SUITES[suite], "--filesOnly", ...files);
+  list[0] = "list";
+  const expected = execFileSync(command, list, { cwd, encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line.startsWith("tests/"));
+  const report = ["--reporter=json", `--outputFile.json=${path}`];
+  return failingTests(name, path, expected, () =>
+    exitOf(name, cwd, vitest(SUITES[suite], `--maxWorkers=${workers}`, ...report, ...files)),
+  );
 }
 
 async function compareTests() {
   const both = [];
   const caused = [];
-  const passes = [];
+  const unrepeated = [];
   const compare = async (suite, now, before) => {
     both.push(...now.filter((failure) => before.includes(failure)));
     const only = now.filter((failure) => !before.includes(failure));
     if (only.length === 0) return;
-    // A test that waits can fail beside others: it counts when it is red alone as well.
+    // It counts when it is red alone as well. Green alone does not say why it was red beside the others.
     const alone = await failing(suite, "moved", 1, [...new Set(only.map(fileOf))], "-alone");
-    for (const failure of only) (alone.includes(failure) ? caused : passes).push(failure);
+    for (const failure of only) (alone.includes(failure) ? caused : unrepeated).push(failure);
   };
   if (values["all-tests"])
     for (const suite of Object.keys(SUITES)) {
@@ -181,11 +211,12 @@ async function compareTests() {
     const [now, before] = await Promise.all(["moved", "base"].map((tree) => failing("storage", tree, 2, listed)));
     await compare("storage", now, before);
   }
+  if (caused.length > 0) red.push(`${caused.length} tests that are red only after the move`);
   const answer = [
     `## red only after the move: ${caused.length}`,
     ...caused.map((failure) => `LOOK ${failure}`),
-    `## red once after the move, green when run alone: ${passes.length}`,
-    ...passes,
+    `## red once after the move, not reproduced alone: ${unrepeated.length}`,
+    ...unrepeated,
     `## red on both: ${both.length}`,
     ...both,
   ].join("\n");
@@ -195,6 +226,7 @@ async function compareTests() {
 
 const from = Date.now();
 try {
+  takeLock();
   await prepare();
   await move();
   await check();
@@ -205,6 +237,9 @@ try {
   );
 } catch (error) {
   if (!(error instanceof Stop)) throw error;
-  console.log(`STOP ${error.message}`);
+  red.push(`stopped: ${error.message}`);
+}
+if (red.length > 0) {
+  console.log(`RED, ${red.length}:\n${red.map((step) => `  ${step}`).join("\n")}`);
   process.exitCode = 1;
 }

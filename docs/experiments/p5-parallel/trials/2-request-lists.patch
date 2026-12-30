@@ -1,0 +1,342 @@
+diff --git a/packages/storage/src/base/request-lists.ts b/packages/storage/src/base/request-lists.ts
+index aa1cdc5b7..50925ab4a 100644
+--- a/packages/storage/src/base/request-lists.ts
++++ b/packages/storage/src/base/request-lists.ts
+@@ -1,11 +1,5 @@
+ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+-import {
+-  KEYSET_CURSOR_SHAPES,
+-  METADATA_BACKFILL_REQUEST_STATUSES,
+-  REPORT_SYNTHESIS_STATUSES,
+-} from "@work-intelligence/core";
+-import { BACKFILL_REQUESTS_PAGE_LIMIT, SYNTHESIS_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
+-import { throughIndex } from "./database-schema.js";
++import { throughIndex, type NamedReadIndex } from "./database-schema.js";
+ import type { CursorFilterValue } from "./query/cursor-codec.js";
+ import {
+   keysetFilterOf,
+@@ -22,7 +16,7 @@ import {
+   TRACKED_PROJECT_SQL,
+ } from "./query/single-candidate.js";
+ import { runReadTransaction } from "./sqlite-transaction.js";
+-import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
++import { asMarkedAt, type RequestQueue } from "./stalled-requests.js";
+ 
+ /** The key of a request row: when it was requested and its `walk_seq` (migration 65). */
+ export interface RequestKeyRow {
+@@ -31,68 +25,24 @@ export interface RequestKeyRow {
+   readonly walk_seq: number;
+ }
+ 
+-/**
+- * The report synthesis requests, newest first: `(requested_at, walk_seq)` descending. `requested_at` is written once, at
+- * the insert, and `walk_seq` is unique and never changed (migration 65), so a request's key never moves: a read that
+- * follows the cursor lists every request that stays in its filter exactly once while others start, finish or are
+- * cancelled between its pages. A display list by its first column, a business time nothing rewrites. The largest page
+- * is L (`SYNTHESIS_REQUESTS_PAGE_LIMIT`).
+- */
+-const SYNTHESIS_REQUESTS_BY_REQUESTED: KeysetSpec<RequestKeyRow> = {
+-  ...KEYSET_CURSOR_SHAPES.synthesisRequests,
+-  class: "display",
+-  columns: [
+-    { sql: "r.requested_at", direction: "desc", kind: "timestamp", read: (row) => row.requested_at },
+-    { sql: "r.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
+-  ],
+-  defaultLimit: SYNTHESIS_REQUESTS_PAGE_LIMIT,
+-  maxLimit: SYNTHESIS_REQUESTS_PAGE_LIMIT,
+-};
+-
+-/** The metadata backfill requests, in the same order and for the same reason (`BACKFILL_REQUESTS_PAGE_LIMIT`). */
+-const BACKFILL_REQUESTS_BY_REQUESTED: KeysetSpec<RequestKeyRow> = {
+-  ...KEYSET_CURSOR_SHAPES.backfillRequests,
+-  class: "display",
+-  columns: [
+-    { sql: "r.requested_at", direction: "desc", kind: "timestamp", read: (row) => row.requested_at },
+-    { sql: "r.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
+-  ],
+-  defaultLimit: BACKFILL_REQUESTS_PAGE_LIMIT,
+-  maxLimit: BACKFILL_REQUESTS_PAGE_LIMIT,
+-};
+-
+-/**
+- * Each request table's list: its spec, the columns its rows map from (`counted`: the Agent's read, the count of the
+- * saved source Sessions in place of their JSON list, so no column grows with a request's period; read-budget.ts), its statuses, the index the list reads in key order (`(project_id, status,
+- * requested_at DESC, walk_seq DESC)`), the key index a read of one request seeks, and its queue.
+- */
+-const REQUEST_LISTS = {
+-  report_synthesis_requests: {
+-    queue: SYNTHESIS_REQUESTS,
+-    spec: SYNTHESIS_REQUESTS_BY_REQUESTED,
+-    columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
+-      r.calendar_json, r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
+-      r.source_session_ids_json, r.walk_seq`,
+-    counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
+-      r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
+-      json_array_length(r.source_session_ids_json) AS source_session_count, r.walk_seq`,
+-    statuses: REPORT_SYNTHESIS_STATUSES,
+-    list: "idx_report_synthesis_requests_list",
+-    key: "sqlite_autoindex_report_synthesis_requests_1",
+-  },
+-  metadata_backfill_requests: {
+-    queue: BACKFILL_REQUESTS,
+-    spec: BACKFILL_REQUESTS_BY_REQUESTED,
+-    columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
+-      r.completed_at, r.failure_reason, r.source_session_ids_json, r.walk_seq`,
+-    counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
+-      r.completed_at, r.failure_reason, json_array_length(r.source_session_ids_json) AS source_session_count,
+-      r.walk_seq`,
+-    statuses: METADATA_BACKFILL_REQUEST_STATUSES,
+-    list: "idx_metadata_backfill_requests_scope",
+-    key: "sqlite_autoindex_metadata_backfill_requests_1",
+-  },
+-} as const;
++/** A request table's list: its owner's columns, statuses and indexes. */
++export interface RequestList {
++  /** The marker of its stalled requests. */
++  readonly queue: RequestQueue;
++  readonly spec: KeysetSpec<RequestKeyRow>;
++  /** The columns its rows map from. */
++  readonly columns: string;
++  /**
++   * The Agent's read: the count of the saved source Sessions in place of their JSON list, so no column grows with a
++   * request's period (read-budget.ts).
++   */
++  readonly counted: string;
++  readonly statuses: readonly string[];
++  /** The index the list reads in key order: `(project_id, status, requested_at DESC, walk_seq DESC)`. */
++  readonly list: NamedReadIndex;
++  /** The key index a read of one request seeks. */
++  readonly key: NamedReadIndex;
++}
+ 
+ /** What a request list reads: its project, status and request filters, and the checks on each row it finds. */
+ export interface RequestListScope {
+@@ -104,7 +54,7 @@ export interface RequestListScope {
+   /** In place of `status`: several statuses, one partition each (a context block's open requests). */
+   readonly statuses?: readonly string[];
+   readonly requestId?: string;
+-  /** Read the count of each request's source Sessions in place of their IDs (`REQUEST_LISTS`). */
++  /** Read the count of each request's source Sessions in place of their IDs (`RequestList`). */
+   readonly counted?: boolean;
+   /** Conditions on each row the walk finds (the scope type, a report's period and dates), with their parameters. */
+   readonly checks: readonly string[];
+@@ -148,16 +98,16 @@ type Partition = Partial<StoredStatus> & ({ readonly requestId: string } | { rea
+  */
+ export function readRequestPage<Row extends RequestKeyRow>(
+   db: DatabaseSync,
+-  table: keyof typeof REQUEST_LISTS,
++  list: RequestList,
+   scope: RequestListScope,
+   request: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
+ ): KeysetPage<Row> | KeysetRefusal {
+   return runReadTransaction(db, () => {
+-    const marked = asMarkedAt(db, REQUEST_LISTS[table].queue, {
++    const marked = asMarkedAt(db, list.queue, {
+       projectId: scope.withNoProject ? undefined : scope.projectId,
+     });
+     const { budget } = request;
+-    const page = readMergedPage<Row>(db, table, scope, marked.stalled, {
++    const page = readMergedPage<Row>(db, list, scope, marked.stalled, {
+       ...request,
+       ...(budget ? { budget: { ...budget, weigh: (row: Row) => budget.weigh(marked.row(row)) } } : {}),
+     });
+@@ -168,7 +118,7 @@ export function readRequestPage<Row extends RequestKeyRow>(
+ /** The partitions a list's filter names, each status where its requests are stored. */
+ function partitionsOf(
+   db: DatabaseSync,
+-  table: keyof typeof REQUEST_LISTS,
++  list: RequestList,
+   { projectId, withNoProject, status, statuses, requestId }: RequestListScope,
+   stalled: ReadonlySet<string>,
+ ): Partition[] {
+@@ -180,7 +130,7 @@ function partitionsOf(
+     : withNoProject
+       ? [projectId, null]
+       : [projectId];
+-  const told: readonly string[] = statuses ?? (status ? [status] : REQUEST_LISTS[table].statuses);
++  const told: readonly string[] = statuses ?? (status ? [status] : list.statuses);
+   const stored = told.flatMap((one) => storedAs(one, stalled));
+   return projects.flatMap((project) => stored.map((one) => ({ projectId: project, ...one })));
+ }
+@@ -188,12 +138,11 @@ function partitionsOf(
+ /** The page of the rows as they are stored. */
+ function readMergedPage<Row extends RequestKeyRow>(
+   db: DatabaseSync,
+-  table: keyof typeof REQUEST_LISTS,
++  list: RequestList,
+   scope: RequestListScope,
+   stalled: ReadonlySet<string>,
+   request: Pick<KeysetRequest<Row>, "cursor" | "limit" | "budget">,
+ ): KeysetPage<Row> | KeysetRefusal {
+-  const list = REQUEST_LISTS[table];
+   const stalledIds = idListJson(stalled);
+   const checks = scope.checks.map((check) => `AND ${check}`).join(" ");
+   const filter = keysetFilterOf({
+@@ -204,7 +153,7 @@ function readMergedPage<Row extends RequestKeyRow>(
+     requestId: scope.requestId,
+     ...scope.checkFilter,
+   });
+-  const partitions = partitionsOf(db, table, scope, stalled);
++  const partitions = partitionsOf(db, list, scope, stalled);
+   return runKeysetMerged<Row, Partition>(db, list.spec, { ...request, filter }, partitions, (plan, partition) => {
+     const select = `SELECT ${scope.counted ? list.counted : list.columns}, ${PROJECT_NAME_SQL("r")} AS project_name`;
+     const { status, stalled: ofStalled } = partition;
+diff --git a/packages/storage/src/reporting/report-request-list.ts b/packages/storage/src/reporting/report-request-list.ts
+new file mode 100644
+index 000000000..3970eb42a
+--- /dev/null
++++ b/packages/storage/src/reporting/report-request-list.ts
+@@ -0,0 +1,38 @@
++import { KEYSET_CURSOR_SHAPES, REPORT_SYNTHESIS_STATUSES } from "@work-intelligence/core";
++import { SYNTHESIS_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
++import type { KeysetSpec } from "../base/query/keyset.js";
++import type { RequestKeyRow, RequestList } from "../base/request-lists.js";
++import { SYNTHESIS_REQUESTS } from "../base/stalled-requests.js";
++
++/**
++ * The report synthesis requests, newest first: `(requested_at, walk_seq)` descending. `requested_at` is written once, at
++ * the insert, and `walk_seq` is unique and never changed (migration 65), so a request's key never moves: a read that
++ * follows the cursor lists every request that stays in its filter exactly once while others start, finish or are
++ * cancelled between its pages. A display list by its first column, a business time nothing rewrites. The largest page
++ * is L (`SYNTHESIS_REQUESTS_PAGE_LIMIT`).
++ */
++const SYNTHESIS_REQUESTS_BY_REQUESTED: KeysetSpec<RequestKeyRow> = {
++  ...KEYSET_CURSOR_SHAPES.synthesisRequests,
++  class: "display",
++  columns: [
++    { sql: "r.requested_at", direction: "desc", kind: "timestamp", read: (row) => row.requested_at },
++    { sql: "r.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
++  ],
++  defaultLimit: SYNTHESIS_REQUESTS_PAGE_LIMIT,
++  maxLimit: SYNTHESIS_REQUESTS_PAGE_LIMIT,
++};
++
++/** The report synthesis requests as `readRequestPage` lists them. */
++export const SYNTHESIS_REQUEST_LIST: RequestList = {
++  queue: SYNTHESIS_REQUESTS,
++  spec: SYNTHESIS_REQUESTS_BY_REQUESTED,
++  columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
++    r.calendar_json, r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
++    r.source_session_ids_json, r.walk_seq`,
++  counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
++    r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
++    json_array_length(r.source_session_ids_json) AS source_session_count, r.walk_seq`,
++  statuses: REPORT_SYNTHESIS_STATUSES,
++  list: "idx_report_synthesis_requests_list",
++  key: "sqlite_autoindex_report_synthesis_requests_1",
++};
+diff --git a/packages/storage/src/reporting/report-synthesis-service.ts b/packages/storage/src/reporting/report-synthesis-service.ts
+index 5f8f9fdca..7b6729a28 100644
+--- a/packages/storage/src/reporting/report-synthesis-service.ts
++++ b/packages/storage/src/reporting/report-synthesis-service.ts
+@@ -92,6 +92,7 @@ import {
+   TRACKED_PROJECT_SQL,
+ } from "../base/query/single-candidate.js";
+ import { readRequestPage, type RequestListScope } from "../base/request-lists.js";
++import { SYNTHESIS_REQUEST_LIST } from "./report-request-list.js";
+ import { keysetFilterOf } from "../base/query/keyset.js";
+ import { byRowid, throughIndex } from "../base/database-schema.js";
+ import {
+@@ -803,7 +804,7 @@ export class ReportSynthesisService {
+     if (skipped) return skipped;
+     const page = readRequestPage<ReportSynthesisRequestRow>(
+       this.db,
+-      "report_synthesis_requests",
++      SYNTHESIS_REQUEST_LIST,
+       this.requestListScope(options),
+       { limit: options.limit ?? 20 },
+     );
+@@ -820,7 +821,7 @@ export class ReportSynthesisService {
+     failStalledRequests(this.db, SYNTHESIS_REQUESTS);
+     const page = readRequestPage<ReportSynthesisRequestRow>(
+       this.db,
+-      "report_synthesis_requests",
++      SYNTHESIS_REQUEST_LIST,
+       {
+         projectId,
+         withNoProject: true,
+@@ -850,7 +851,7 @@ export class ReportSynthesisService {
+     const answer = options.budget;
+     const page = readRequestPage<CountedReportSynthesisRequestRow>(
+       this.db,
+-      "report_synthesis_requests",
++      SYNTHESIS_REQUEST_LIST,
+       { ...this.requestListScope(options), counted: true },
+       {
+         cursor: options.cursor,
+diff --git a/packages/storage/src/work-record/metadata-backfill-request-list.ts b/packages/storage/src/work-record/metadata-backfill-request-list.ts
+new file mode 100644
+index 000000000..c6c52f17b
+--- /dev/null
++++ b/packages/storage/src/work-record/metadata-backfill-request-list.ts
+@@ -0,0 +1,31 @@
++import { KEYSET_CURSOR_SHAPES, METADATA_BACKFILL_REQUEST_STATUSES } from "@work-intelligence/core";
++import { BACKFILL_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
++import type { KeysetSpec } from "../base/query/keyset.js";
++import type { RequestKeyRow, RequestList } from "../base/request-lists.js";
++import { BACKFILL_REQUESTS } from "../base/stalled-requests.js";
++
++/** The metadata backfill requests, ordered as the report synthesis requests and for the same reason (`BACKFILL_REQUESTS_PAGE_LIMIT`). */
++const BACKFILL_REQUESTS_BY_REQUESTED: KeysetSpec<RequestKeyRow> = {
++  ...KEYSET_CURSOR_SHAPES.backfillRequests,
++  class: "display",
++  columns: [
++    { sql: "r.requested_at", direction: "desc", kind: "timestamp", read: (row) => row.requested_at },
++    { sql: "r.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
++  ],
++  defaultLimit: BACKFILL_REQUESTS_PAGE_LIMIT,
++  maxLimit: BACKFILL_REQUESTS_PAGE_LIMIT,
++};
++
++/** The metadata backfill requests as `readRequestPage` lists them. */
++export const BACKFILL_REQUEST_LIST: RequestList = {
++  queue: BACKFILL_REQUESTS,
++  spec: BACKFILL_REQUESTS_BY_REQUESTED,
++  columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
++    r.completed_at, r.failure_reason, r.source_session_ids_json, r.walk_seq`,
++  counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
++    r.completed_at, r.failure_reason, json_array_length(r.source_session_ids_json) AS source_session_count,
++    r.walk_seq`,
++  statuses: METADATA_BACKFILL_REQUEST_STATUSES,
++  list: "idx_metadata_backfill_requests_scope",
++  key: "sqlite_autoindex_metadata_backfill_requests_1",
++};
+diff --git a/packages/storage/src/work-record/metadata-backfill-service.ts b/packages/storage/src/work-record/metadata-backfill-service.ts
+index 9fc37b033..4de695844 100644
+--- a/packages/storage/src/work-record/metadata-backfill-service.ts
++++ b/packages/storage/src/work-record/metadata-backfill-service.ts
+@@ -56,6 +56,7 @@ import { throughIndex, type NamedReadIndex } from "../base/database-schema.js";
+ import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
+ import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "../base/query/keyset.js";
+ import { readRequestPage, type RequestListScope } from "../base/request-lists.js";
++import { BACKFILL_REQUEST_LIST } from "./metadata-backfill-request-list.js";
+ import {
+   perTrackedProject,
+   PROJECT_COLUMN_SQL,
+@@ -558,7 +559,7 @@ export class MetadataBackfillService {
+     if (skipped) return skipped;
+     const page = readRequestPage<MetadataBackfillRequestRow>(
+       this.db,
+-      "metadata_backfill_requests",
++      BACKFILL_REQUEST_LIST,
+       requestListScope(options),
+       { limit: options.limit ?? 20 },
+     );
+@@ -574,7 +575,7 @@ export class MetadataBackfillService {
+     failStalledRequests(this.db, BACKFILL_REQUESTS);
+     const page = readRequestPage<MetadataBackfillRequestRow>(
+       this.db,
+-      "metadata_backfill_requests",
++      BACKFILL_REQUEST_LIST,
+       {
+         projectId,
+         withNoProject: true,
+@@ -603,7 +604,7 @@ export class MetadataBackfillService {
+     const answer = options.budget;
+     const page = readRequestPage<CountedMetadataBackfillRequestRow>(
+       this.db,
+-      "metadata_backfill_requests",
++      BACKFILL_REQUEST_LIST,
+       { ...requestListScope(options), counted: true },
+       {
+         cursor: options.cursor,

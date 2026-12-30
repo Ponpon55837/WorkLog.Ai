@@ -1,6 +1,6 @@
 // split-core.mjs <root>: packages/core/src/index.ts into one contracts file per domain, with an index that re-exports
 // them. The domain of a declaration is the first word of its name that WORDS knows, or `shared`. That list is the input a
-// person reads; the split itself follows from the names. Compare the builds with prove/exports.mjs.
+// person reads; the split itself follows from the names. Nothing here compares the two builds.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";

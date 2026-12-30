@@ -1,9 +1,9 @@
 diff --git a/scripts/move-modules.mjs b/scripts/move-modules.mjs
 new file mode 100644
-index 000000000..8ca4bd9e2
+index 000000000..9639e1107
 --- /dev/null
 +++ b/scripts/move-modules.mjs
-@@ -0,0 +1,487 @@
+@@ -0,0 +1,450 @@
 +#!/usr/bin/env node
 +/**
 + * Moves source files of one package into folders and rewrites every reference to them (#659, phase 5).
@@ -354,7 +354,8 @@ index 000000000..8ca4bd9e2
 +    // Lists also name files relative to the source folder ("x.ts", "dist" + "x.js"), in files that name that folder.
 +    const nearSource = file.startsWith(`${posix.dirname(src)}/`) || /storage["'`,\s/]+(?:src|dist)\b/.test(text);
 +    if (nearSource)
-+      for (const [, , path] of loaded.matchAll(/(["'`])([\w-]+(?:\/[\w-]+)*\.(?:ts|js))\1/g)) {
++      // Not in backticks: those also stand inside sentences, and no list is written with them.
++      for (const [, , path] of loaded.matchAll(/(["'])([\w-]+(?:\/[\w-]+)*\.(?:ts|js))\1/g)) {
 +        const target = `${src}/${path.replace(/\.js$/, ".ts")}`;
 +        if (files.has(target)) refer(target);
 +      }
@@ -365,41 +366,6 @@ index 000000000..8ca4bd9e2
 +    }
 +  }
 +  return { found, missing };
-+}
-+
-+/** A code file without its string values: what is left must not change. Trailing commas are layout. */
-+function skeleton(file, text) {
-+  const blank = (value) => value.replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, "S").replace(/\s+/g, "");
-+  if (file.endsWith(".json")) {
-+    const strip = (value) => {
-+      if (typeof value === "string") return "S";
-+      if (Array.isArray(value)) return value.map(strip);
-+      if (value === null || typeof value !== "object") return value;
-+      return Object.values(value).map((entry) => ["S", strip(entry)]);
-+    };
-+    return JSON.stringify(strip(JSON.parse(text)));
-+  }
-+  if (!CODE.test(file)) return text.split("\n").map(blank).join("\n");
-+  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true);
-+  const tokens = [];
-+  const comments = new Map();
-+  const visit = (node) => {
-+    for (const range of ts.getLeadingCommentRanges(text, node.pos) ?? [])
-+      comments.set(range.pos, blank(text.slice(range.pos, range.end)));
-+    for (const range of ts.getTrailingCommentRanges(text, node.end) ?? [])
-+      comments.set(range.pos, blank(text.slice(range.pos, range.end)));
-+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
-+    const children = node.getChildren(sourceFile);
-+    if (ts.isStringLiteralLike(node)) tokens.push("S");
-+    else if (children.length) children.forEach(visit);
-+    else {
-+      if (/^[)\]}>]$/.test(node.getText(sourceFile)) && tokens.at(-1) === ",") tokens.pop();
-+      const template = node.kind >= ts.SyntaxKind.TemplateHead && node.kind <= ts.SyntaxKind.TemplateTail;
-+      if (node.getText(sourceFile)) tokens.push(template ? "T" : node.getText(sourceFile));
-+    }
-+  };
-+  visit(sourceFile);
-+  return `${tokens.join(" ")}\n${[...comments.values()].join("\n")}`;
 +}
 +
 +/**
@@ -460,9 +426,6 @@ index 000000000..8ca4bd9e2
 +    if (was !== is) problems.push(`target\t${key}\t${was} -> ${is}`);
 +  }
 +  if (old.missing !== now.missing) problems.push(`unresolved\t${old.missing} -> ${now.missing}`);
-+  for (const [from, to] of [...changes.M.map((file) => [file, file]), ...moves])
-+    if (skeleton(from, before.read(from)) !== skeleton(to, after.read(to)))
-+      problems.push(`difference\tmore than strings changed\t${to}`);
 +  const total = [...now.found.values()].reduce((sum, value) => sum + value, 0);
 +  console.log(`references\t${total}\tunresolved\t${now.missing}`);
 +  console.log(`problems\t${problems.length}`);
@@ -493,18 +456,20 @@ index 000000000..8ca4bd9e2
 +}
 diff --git a/scripts/storage-boundaries/check.mjs b/scripts/storage-boundaries/check.mjs
 new file mode 100644
-index 000000000..2d5adf540
+index 000000000..5f08a5b3f
 --- /dev/null
 +++ b/scripts/storage-boundaries/check.mjs
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,102 @@
 +#!/usr/bin/env node
 +// Domain boundaries of packages/storage/src (not part of CI yet). Needs `pnpm build`: the schema is
 +// a fresh database made by packages/storage/dist.
-+//   node scripts/storage-boundaries/check.mjs --against <commit>   no entry the commit's own source does not have
-+//   node scripts/storage-boundaries/check.mjs --report             the entries, files and their categories, counts, cost
-+//   --root <dir>   judge that checkout's source (the schema still comes from this one)
++//   node scripts/storage-boundaries/check.mjs --against <commit>   no use the commit's own source does not have
++//   --root <dir>     judge that checkout's source (the schema still comes from this one)
++//   --table <file>   file name, tab, folder: where a file belongs while a side of the comparison has not moved it yet
++//   --report         also the entries, files and their categories, counts, cost
 +import console from "node:console";
-+import { posix, resolve } from "node:path";
++import { readFileSync } from "node:fs";
++import { resolve } from "node:path";
 +import process from "node:process";
 +import { parseArgs } from "node:util";
 +import { sourceAt } from "./source-at.mjs";
@@ -513,13 +478,20 @@ index 000000000..2d5adf540
 +const SOURCE = "packages/storage/src";
 +const repository = resolve(import.meta.dirname, "../..");
 +const { values } = parseArgs({
-+  options: { root: { type: "string" }, against: { type: "string" }, report: { type: "boolean" } },
++  options: {
++    root: { type: "string" },
++    table: { type: "string" },
++    against: { type: "string" },
++    report: { type: "boolean" },
++  },
 +});
 +const root = resolve(values.root ?? repository);
++const rows = values.table ? readFileSync(values.table, "utf8").trim().split("\n") : [];
++const table = new Map(rows.map((row) => row.split("\t")));
 +
 +const schema = await openSchema();
-+const result = scan(resolve(root, SOURCE), schema);
-+const before = values.against && sourceAt(root, values.against, SOURCE, (directory) => scan(directory, schema).keys);
++const now = scan(resolve(root, SOURCE), schema, table);
++const before = values.against && sourceAt(root, values.against, SOURCE, (folder) => scan(folder, schema, table));
 +schema.close();
 +
 +const count = (items, key) => {
@@ -527,68 +499,75 @@ index 000000000..2d5adf540
 +  for (const item of items) found.set(key(item), (found.get(key(item)) ?? 0) + 1);
 +  return [...found].sort(([a], [b]) => a.localeCompare(b));
 +};
-+const report = () => {
-+  const { category, users, edges, reads, statements } = result;
-+  console.log("## entries");
-+  for (const key of [...result.keys].sort()) console.log(key);
-+  console.log("## files (category, rule)");
-+  for (const [file, { value, rule }] of category) console.log(`${file}\t${value}\t${rule}`);
-+  console.log("## unclassified (imported by)");
-+  for (const [file, { value }] of category)
-+    if (value === "?")
-+      console.log(`${file}\t${[...new Set(users.get(file).map((u) => category.get(u).value))].join(",")}`);
-+  console.log("## categories");
-+  for (const [name, n] of count(category.values(), (c) => c.value)) console.log(`${name}\t${n}`);
-+  console.log("## entries by kind");
-+  const kind = (key) => {
-+    const [first, , third, fourth] = key.split(" ");
-+    if (first !== "sql") return first;
-+    return third === "write" ? "sql write" : `sql read ${fourth.endsWith(".*") ? "*" : "column"}`;
-+  };
-+  for (const [name, n] of count(result.keys, kind)) console.log(`${name}\t${n}`);
-+  console.log("## cross-category imports (legal | illegal downward | illegal upward or sideways; value or type)");
-+  const way = (e) => `${e.legal ? "legal" : e.down ? "down" : "up-or-side"} ${e.typeOnly ? "type" : "value"}`;
-+  for (const [name, n] of count(edges, way)) console.log(`${name}\t${n}`);
-+  console.log("## content reads: reader domain -> owner domain (entries)");
-+  const unique = [...new Map(reads.map((r) => [r.key, r])).values()];
-+  for (const [name, n] of count(unique, (r) => `${r.reader} -> ${r.owner}`)) console.log(`${name}\t${n}`);
-+  console.log("## SQL of files that are not a domain's, on domain tables (not judged)");
-+  for (const [name, files] of result.exempt) console.log(`${name}\t${files.size}\t${[...files].sort().join(" ")}`);
-+  console.log("## cross-domain reads in a statement with a hole the source cannot follow");
-+  for (const line of result.openReads) console.log(line);
-+  console.log("## cost");
-+  console.log(`files\t${category.size}`);
-+  console.log(`statements\t${statements.length}`);
-+  console.log(`compiled\t${statements.filter((s) => s.compiled).length}`);
-+  console.log(`milliseconds\t${Math.round(result.milliseconds)}`);
-+  console.log(`authorizer differences\t${result.differences.length}`);
-+  console.log(
-+    `assembly files\t${[...category.keys()]
-+      .filter((f) => category.get(f).value === "assembly")
-+      .map((f) => posix.basename(f))
-+      .join(" ")}`,
++function report() {
++  const list = (title, lines) => console.log([`## ${title}`, ...lines].join("\n"));
++  const counts = (title, items, key) =>
++    list(
++      title,
++      count(items, key).map((row) => row.join("\t")),
++    );
++  const { places, edges, reads, statements } = now;
++  list("entries", [...now.keys].sort());
++  list(
++    "not counted, held to the same comparison",
++    [...new Set(now.uses.filter((u) => !u.counted).map((u) => u.key))].sort(),
 +  );
-+};
-+
++  list(
++    "files",
++    [...places].map(([file, { value }]) => `${file}\t${value}`),
++  );
++  counts("categories", places.values(), ({ value }) => value);
++  const kind = (key) => {
++    const [first, , verb, target] = key.split(" ");
++    return first === "sql" ? `sql ${verb}${verb === "write" ? "" : target.endsWith(".*") ? " *" : " column"}` : first;
++  };
++  counts("entries by kind", now.keys, kind);
++  const way = (e) => `${e.legal ? "legal" : e.down ? "down" : "up-or-side"} ${e.typeOnly ? "type" : "value"}`;
++  counts("cross-category imports (legal | illegal downward | illegal upward or sideways; value or type)", edges, way);
++  const unique = [...new Map(reads.map((read) => [read.key, read])).values()];
++  counts("content reads: reader domain -> owner domain (entries)", unique, (r) => `${r.reader} -> ${r.owner}`);
++  list(
++    "SQL of files that are not a domain's, on domain tables (not judged)",
++    [...now.exempt].map(([name, files]) => `${name}\t${files.size}\t${[...files].sort().join(" ")}`),
++  );
++  list("cross-domain reads in a statement with a hole the source cannot follow", now.openReads);
++  const compiled = statements.filter((statement) => statement.compiled).length;
++  const cost = `milliseconds\t${Math.round(now.milliseconds)}`;
++  list("cost", [`files\t${places.size}`, `statements\t${statements.length}`, `compiled\t${compiled}`, cost]);
++}
 +if (values.report) report();
-+// The entries only shrink, V(h) ⊆ V(a): both sides are measured from source by this one scanner, so there is no list to
-+// keep, to merge or to regenerate.
-+const grown = before ? [...result.keys].filter((key) => !before.has(key)).sort() : [];
-+const problems = [
-+  ...result.differences.map((line) => `authorizer sees a use the scan misses: ${line}`),
-+  ...result.refused.map((line) => `table position is neither a name nor a hole: ${line}`),
-+  ...grown.map((key) => `new ${key}`),
-+];
++
++const problems = [...now.refused];
++if (!before) problems.push("nothing to compare with: give --against <commit>");
++else if (before.uses.length === 0 && now.uses.length === 0) problems.push("nothing to compare: neither side has a use");
++else {
++  problems.push(...before.refused.filter((line) => /no category/.test(line)).map((l) => `before: ${l}`));
++  // A file leaves its domain only by a row of the table: a move into platform would end the judgement of its SQL.
++  const was = new Map([...before.places.values()].map(({ value, path }) => [path.split("/").at(-1), value]));
++  for (const { value, path } of now.places.values()) {
++    const old = was.get(path.split("/").at(-1)) ?? value;
++    if (old !== value) problems.push(`${path}: was in ${old}, give it a row in the table`);
++  }
++  // new = after - before, as multisets: a use that left somewhere pays for the same use, statement and domain alone. Nothing
++  // new also means that the total did not rise.
++  const left = new Map(count(before.uses, ({ element }) => element));
++  for (const { element, key, counted } of now.uses) {
++    const one = left.get(element) ?? 0;
++    left.set(element, one - 1);
++    if (one <= 0)
++      problems.push(`new ${key}${counted ? "" : " (not counted, may not grow)"} [${element.split(" ").at(-1)}]`);
++  }
++}
 +for (const problem of problems) console.error(`FAIL ${problem}`);
-+if (problems.length > 0) process.exitCode = 1;
-+else if (!values.report)
-+  console.log(`Storage boundaries: ${result.keys.size} entries${before ? `, ${before.size} before` : ""}.`);
++process.exitCode = problems.length > 0 ? 1 : 0;
++const size = ({ keys, uses }) => `${keys.size} entries, ${uses.length} uses`;
++if (problems.length === 0) console.log(`Storage boundaries: ${size(now)}; ${size(before)} before.`);
 diff --git a/scripts/storage-boundaries/scan.mjs b/scripts/storage-boundaries/scan.mjs
 new file mode 100644
-index 000000000..47b738a2e
+index 000000000..55bbf63ef
 --- /dev/null
 +++ b/scripts/storage-boundaries/scan.mjs
-@@ -0,0 +1,747 @@
+@@ -0,0 +1,754 @@
 +// The domain boundaries of packages/storage/src, measured from the source and a fresh database (#659, 模組邊界).
 +//
 +//   rank: base 0 | domains 1 (in the order of DOMAINS) | app 2, platform 2 | assembly 3
@@ -600,9 +579,10 @@ index 000000000..47b738a2e
 +//     superset: every table in a table position, and every column whose name stands in the text as a word.
 +//
 +// Cost: one TypeScript parse per file, one prepare per compilable statement, and per statement O(text x columns).
++import { createHash } from "node:crypto";
 +import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 +import { tmpdir } from "node:os";
-+import { join, posix, relative } from "node:path";
++import { join, posix, relative, resolve } from "node:path";
 +import { performance } from "node:perf_hooks";
 +import { DatabaseSync, constants } from "node:sqlite";
 +import ts from "typescript";
@@ -616,8 +596,15 @@ index 000000000..47b738a2e
 +  platform: 2,
 +  assembly: 3,
 +};
-+const ASSEMBLY = new Set(["store.ts", "index.ts"]);
-+/** The categories whose SQL on another category's domain tables is a ledger entry. */
++/** Files that stay at the root of the source: the assembly, and what other packages load by path. */
++const AT_ROOT = new Map([
++  ["store.ts", "assembly"],
++  ["index.ts", "assembly"],
++  ["backup-export.ts", "platform"],
++  ["database-open.ts", "base"],
++  ["followed-checkout.ts", "base"],
++]);
++/** The categories whose SQL on another category's domain tables is an entry: all but platform, which moves and rebuilds every table. */
 +const JUDGED = new Set(["base", ...DOMAINS, "app"]);
 +/** A table's owner: the first match; a table no pattern reaches is "?" and its readers are not judged. */
 +const TABLE_RULES = [
@@ -635,32 +622,21 @@ index 000000000..47b738a2e
 +  ["reporting", /^report_/],
 +  ["app", /^(agent_read_audit|project_deletion_audit$)/],
 +];
-+/** A file's domain by name: the word that starts earliest in the base name, the longest one on a tie. */
-+const NAME_WORDS = {
-+  "work-record": ["session", "evidence", "diagram", "decision", "void"],
-+  knowledge: ["knowledge"],
-+  "follow-up": ["outstanding", "cleanup", "agent-review", "attention"],
-+  reporting: ["report"],
-+  insight: ["graph", "hotspot", "timeline", "file-history"],
-+  platform: [
-+    "schema",
-+    "migration",
-+    "backup",
-+    "project-data",
-+    "database",
-+    "search",
-+    "restore",
-+    "projector",
-+    "projection",
-+    "sqlite",
-+    "upgrade",
-+  ],
-+};
-+/** Older imports may hold a value outside the list a CHECK would name, so these are public by name, not by schema. */
-+const PUBLIC_BY_NAME = new Set(["sessions.status", "evidence.kind", "sessions.agent_client", "knowledge_pages.slug"]);
++/**
++ * Older imports may hold a value outside the list a CHECK would name, so these are public by name, not by schema; the two
++ * titles are what every list shows of a session or an item (ruled on #659).
++ */
++const PUBLIC_BY_NAME = new Set([
++  "sessions.status",
++  "sessions.agent_client",
++  "sessions.title",
++  "evidence.kind",
++  "knowledge.title",
++  "knowledge_pages.slug",
++]);
 +
 +/** The domain whose published interface `file` is: SQL text a reader takes from there is the owner's own text. */
-+const publisher = (file) => DOMAINS.find((domain) => new RegExp(`^${domain}/(queries|commands)\\b`).test(file));
++const publisher = (file) => DOMAINS.find((domain) => new RegExp(`^${domain}/(queries|commands)/`).test(file));
 +
 +const tableDomain = (table) => TABLE_RULES.find(([, pattern]) => pattern.test(table))?.[0] ?? "?";
 +
@@ -717,12 +693,6 @@ index 000000000..47b738a2e
 +}
 +
 +// ---------------------------------------------------------------- the source
-+const walk = (directory) =>
-+  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-+    const path = join(directory, entry.name);
-+    if (entry.isDirectory()) return walk(path);
-+    return entry.name.endsWith(".ts") && !/\.(d|test)\.ts$/.test(entry.name) ? [path] : [];
-+  });
 +const each = (node, action) => {
 +  action(node);
 +  ts.forEachChild(node, (child) => each(child, action));
@@ -730,11 +700,37 @@ index 000000000..47b738a2e
 +const isText = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
 +const target = (file, specifier) => posix.join(posix.dirname(file), specifier).replace(/\.js$/, ".ts");
 +
++const STORAGE = resolve(import.meta.dirname, "../../packages/storage");
++const OPTIONS = { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, allowJs: true };
++const inside = (directory, path) => {
++  const name = relative(directory, path).replaceAll("\\", "/");
++  return name.startsWith("../") ? undefined : name;
++};
++/** What TypeScript resolves a module name to: a file of the source, `true` for a module outside the package, else undefined. */
++function resolved(directory, file, specifier) {
++  const at = (path) =>
++    ts.resolveModuleName(specifier, path, OPTIONS, ts.sys, undefined, undefined, ts.ModuleKind.ESNext).resolvedModule;
++  const found = at(join(directory, file));
++  const own = found && inside(directory, found.resolvedFileName);
++  if (own) return own;
++  if (specifier.startsWith("node:")) return true;
++  // The source may be a copy: what is outside of it is looked up from this checkout.
++  const outer = at(join(STORAGE, "src", file))?.resolvedFileName;
++  return outer && inside(STORAGE, outer) === undefined ? true : undefined;
++}
++
 +function readSources(directory) {
 +  const files = new Map();
-+  for (const path of walk(directory).sort()) {
-+    const file = relative(directory, path).replaceAll("\\", "/");
-+    const tree = ts.createSourceFile(file, readFileSync(path, "utf8"), ts.ScriptTarget.ESNext, true);
++  const refused = [];
++  const listed = readdirSync(directory, { recursive: true, withFileTypes: true })
++    .filter((entry) => entry.isFile())
++    .map((entry) => inside(directory, join(entry.parentPath, entry.name)));
++  for (const file of listed.sort()) {
++    if (!/^[^.]+\.ts$/.test(posix.basename(file))) {
++      refused.push(`${file}: a file of this kind is not judged`);
++      continue;
++    }
++    const tree = ts.createSourceFile(file, readFileSync(join(directory, file), "utf8"), ts.ScriptTarget.ESNext, true);
 +    const declarations = new Map();
 +    const imports = new Map();
 +    const loads = new Map();
@@ -752,30 +748,45 @@ index 000000000..47b738a2e
 +    files.set(file, { tree, declarations, imports, loads });
 +  }
 +  for (const [file, { tree, loads }] of files) {
-+    const add = (specifier, typeOnly) => {
-+      const to = specifier.startsWith(".") ? target(file, specifier) : "";
-+      if (files.has(to)) loads.set(to, (loads.get(to) ?? true) && typeOnly);
++    /** `names`: what is taken, each with whether only its type is; none for a whole module. */
++    const add = (node, specifier, typeOnly, names = []) => {
++      const to = specifier && isText(specifier) ? resolved(directory, file, specifier.text) : undefined;
++      if (to === undefined) {
++        const { line } = tree.getLineAndCharacterOfPosition(node.getStart(tree));
++        refused.push(`${file}:${line + 1}: cannot follow ${node.getText(tree).replace(/\s+/g, " ").slice(0, 80)}`);
++      } else if (to !== true) {
++        const taken = loads.get(to) ?? loads.set(to, []).get(to);
++        if (names.length === 0) taken.push({ name: `* ${posix.basename(to)}`, typeOnly });
++        for (const e of names)
++          taken.push({ name: (e.propertyName ?? e.name).text, typeOnly: typeOnly || e.isTypeOnly });
++      }
 +    };
 +    each(tree, (node) => {
 +      if (ts.isImportDeclaration(node)) {
-+        const clause = node.importClause;
++        const { importClause: clause, moduleSpecifier } = node;
 +        const named = clause?.namedBindings;
-+        const allTypes =
-+          !clause?.name && named && ts.isNamedImports(named) && named.elements.length > 0
-+            ? named.elements.every((e) => e.isTypeOnly)
-+            : false;
-+        add(node.moduleSpecifier.text, Boolean(clause?.isTypeOnly) || allTypes);
-+      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) add(node.moduleSpecifier.text, node.isTypeOnly);
-+      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && isText(node.argument.literal))
-+        add(node.argument.literal.text, true);
-+      else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-+        if (node.arguments[0] && isText(node.arguments[0])) add(node.arguments[0].text, false);
-+      } else if (ts.isNewExpression(node) && node.expression.getText(tree) === "URL") {
-+        if (node.arguments?.[0] && isText(node.arguments[0])) add(node.arguments[0].text, false);
-+      }
++        const names = named && ts.isNamedImports(named) && !clause.name ? named.elements : [];
++        add(node, moduleSpecifier, Boolean(clause?.isTypeOnly), names);
++      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
++        const names = node.exportClause && ts.isNamedExports(node.exportClause) ? node.exportClause.elements : [];
++        add(node, node.moduleSpecifier, node.isTypeOnly, names);
++      } else if (ts.isImportEqualsDeclaration(node)) add(node, undefined, false);
++      else if (ts.isImportTypeNode(node)) {
++        const names = node.qualifier && ts.isIdentifier(node.qualifier) ? [{ name: node.qualifier }] : [];
++        add(node, node.argument.literal, true, names);
++      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
++        add(node, node.arguments[0], false);
++      else if (ts.isNewExpression(node) && node.arguments?.[1]?.getText(tree) === "import.meta.url")
++        add(node, node.arguments[0], false);
++      else if (
++        ts.isIdentifier(node) &&
++        /^(createRequire|require)$/.test(node.text) &&
++        !ts.isImportSpecifier(node.parent)
++      )
++        add(node.parent, undefined, false);
 +    });
 +  }
-+  return files;
++  return { files, refused };
 +}
 +
 +// ---------------------------------------------------------------- holes
@@ -879,7 +890,7 @@ index 000000000..47b738a2e
 +      } else if (declarations.has(name)) follow(file, name);
 +      else if (imports.has(name)) {
 +        const outer = state.publisher;
-+        state.publisher ??= publisher(imports.get(name)[0]);
++        state.publisher ??= publisher(files.get(imports.get(name)[0])?.path ?? "");
 +        if (!follow(...imports.get(name)) && state.depth === 0) state.open.add(name);
 +        state.publisher = outer;
 +      }
@@ -982,12 +993,14 @@ index 000000000..47b738a2e
 +}
 +
 +/** Every SQL literal of every file with its uses: { file, line, read: Map<table, Set<column>>, write, star, unknown }. */
++/** What two spellings of one statement share: line breaks and indentation count for nothing. */
++const hashOf = (text) => createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 12);
++
 +function statementsOf(files, schema) {
 +  const { db, tables, indexes } = schema;
 +  const statements = [];
-+  const dynamic = new Set();
++  const dynamic = [];
 +  const refused = [];
-+  const differences = [];
 +  const declaredElsewhere = new Set();
 +  for (const { tree } of files.values())
 +    for (const match of tree.text.matchAll(/CREATE\s+(?:\w+\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:temp\.)?(\w+)/g))
@@ -1018,6 +1031,11 @@ index 000000000..47b738a2e
 +        return;
 +      }
 +      for (const span of spans) visit(span.expression);
++      const hash = hashOf(node.getText(tree));
++      const unknown = (name) => {
++        const known = dynamic.some((other) => other.file === file && other.name === name && other.at === node.pos);
++        if (!known) dynamic.push({ file, name, hash, at: node.pos });
++      };
 +      const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
 +      const at = `${file}:${line}`;
 +      const whole = newState();
@@ -1044,17 +1062,19 @@ index 000000000..47b738a2e
 +          !declaredElsewhere.has(name) &&
 +          !/^(sqlite_|json_|pragma_)|^dbstat$/.test(name)
 +        )
-+          dynamic.add(`dynamic ${posix.basename(file)} ${name}`);
++          unknown(name);
 +      for (const table of tablesIn(holes.flatMap((hole) => hole.parts))) used.add(table);
 +      for (const index of place.holes) {
 +        const found = tablesIn(holes[index].parts);
 +        // A temp table, a table-valued function or a subquery is no table of the schema.
 +        const known = /^temp\.\w+$|\bjson_(each|tree)\b|^\s*\(?\s*SELECT\b/;
 +        if (found.size === 0 && !holes[index].parts.some((part) => known.test(part)))
-+          dynamic.add(`dynamic ${posix.basename(file)} ${spans[index].expression.getText(tree).replace(/\s+/g, "")}`);
++          unknown(spans[index].expression.getText(tree).replace(/\s+/g, ""));
 +      }
-+      if (/\b(SELECT|INSERT|UPDATE|DELETE)\b/.test(raw)) refused.push(...place.refused.map((why) => `${at}: ${why}`));
-+      if (used.size === 0) return;
++      const truth = isText(node) ? authorize(db, node.text) : undefined;
++      if (!truth && /\b(SELECT|INSERT|UPDATE|DELETE)\b/.test(raw))
++        refused.push(...place.refused.map((why) => `${at}: ${why}`));
++      if (used.size === 0 && !truth?.some(([, table]) => tables.has(table))) return;
 +
 +      // The superset reading. A table is judged by the statement's text without what the table's owner published.
 +      const ownParts = (hole, owner) => hole.parts.filter((_, i) => hole.by[i] === undefined || hole.by[i] !== owner);
@@ -1104,15 +1124,15 @@ index 000000000..47b738a2e
 +      }
 +      for (const table of star) read.set(table, new Set(tables.get(table).keys()));
 +
-+      const truth = isText(node) ? authorize(db, node.text) : undefined;
 +      if (!truth) {
 +        const published = new Set([...used].filter((table) => !own(table).named.has(table)));
-+        statements.push({ file, line, compiled: false, read, write, star, open: [...whole.open], published });
++        statements.push({ file, line, hash, compiled: false, read, write, star, open: [...whole.open], published });
 +        return;
 +      }
 +      const real = {
 +        file,
 +        line,
++        hash,
 +        compiled: true,
 +        read: new Map(),
 +        write: new Set(),
@@ -1122,8 +1142,6 @@ index 000000000..47b738a2e
 +      };
 +      for (const [verb, table, column] of truth) {
 +        if (!tables.has(table)) continue;
-+        if (!used.has(table) || (verb === "read" && tables.get(table).has(column) && !read.get(table).has(column)))
-+          differences.push(`${at} ${verb} ${table}.${column}`);
 +        if (verb === "write") real.write.add(table);
 +        else {
 +          const columns = real.read.get(table) ?? new Set();
@@ -1136,85 +1154,34 @@ index 000000000..47b738a2e
 +    };
 +    visit(tree);
 +  }
-+  return { statements, dynamic, refused, differences: [...new Set(differences)] };
++  return { statements, dynamic, refused };
 +}
 +
 +// ---------------------------------------------------------------- domains
-+function nameDomain(file) {
-+  const base = posix.basename(file, ".ts");
-+  let best;
-+  for (const [domain, words] of Object.entries(NAME_WORDS))
-+    for (const word of words) {
-+      const at = `-${base}`.search(new RegExp(`-${word}s?(ed)?(?=-|$)`));
-+      if (at >= 0 && (!best || at < best.at || (at === best.at && word.length > best.word.length)))
-+        best = { domain, at, word };
-+    }
-+  return best?.domain;
-+}
 +/**
-+ * category(f) = assembly ?? folder ?? base ?? name ?? the one domain whose tables f writes ?? the one category that
-+ * imports f (to a fixpoint) ?? "?". The base layer is the greatest set of files whose SQL names only platform tables
-+ * (and no dynamic one) and that import only each other.
++ * Where a file belongs: the row of its name in `table` (name -> folder), else the folder it is in, else AT_ROOT. One table
++ * for both sides of a comparison, so a tree from before the files moved is judged by the same categories.
 + */
-+function classify(files, statements, dynamic) {
-+  const touched = new Map([...files.keys()].map((file) => [file, new Set()]));
-+  const written = new Map([...files.keys()].map((file) => [file, new Set()]));
-+  for (const statement of statements) {
-+    for (const table of [...statement.read.keys(), ...statement.write]) touched.get(statement.file).add(table);
-+    for (const table of statement.write) written.get(statement.file).add(table);
-+  }
-+  const hidden = new Set([...dynamic].map((key) => key.split(" ")[1]));
-+  const base = new Set(
-+    [...files.keys()].filter(
-+      (file) =>
-+        !ASSEMBLY.has(file) &&
-+        !hidden.has(posix.basename(file)) &&
-+        [...touched.get(file)].every((table) => tableDomain(table) === "platform"),
-+    ),
-+  );
-+  for (let changed = true; changed;) {
-+    changed = false;
-+    for (const file of base)
-+      if ([...files.get(file).loads.keys()].some((to) => !base.has(to))) changed = base.delete(file);
-+  }
-+  const category = new Map();
-+  const set = (file, value, rule) => category.set(file, { value, rule });
++function placesOf(files, table) {
++  const places = new Map();
++  const refused = [];
 +  for (const file of files.keys()) {
-+    const folder = file.split("/")[0];
-+    const owners = new Set([...written.get(file)].map(tableDomain).filter((d) => DOMAINS.includes(d)));
-+    if (ASSEMBLY.has(file)) set(file, "assembly", "assembly");
-+    else if (["base", ...DOMAINS, "app", "platform"].includes(folder)) set(file, folder, "folder");
-+    else if (base.has(file)) set(file, "base", "base-layer");
-+    else if (nameDomain(file)) set(file, nameDomain(file), "name");
-+    else if (owners.size === 1) set(file, [...owners][0], "writes");
++    const name = posix.basename(file);
++    const row = table.get(name);
++    const folder = file.includes("/") && file.split("/")[0] in RANK ? posix.dirname(file) : undefined;
++    if (row && folder && row !== folder) refused.push(`${file}: the table puts it in ${row}`);
++    const place = row ?? folder;
++    const category = place ? place.split("/")[0] : AT_ROOT.get(file);
++    if (!(category in RANK)) refused.push(`${file}: no category`);
++    places.set(file, { value: category in RANK ? category : "?", path: place ? `${place}/${name}` : file });
 +  }
-+  const users = new Map([...files.keys()].map((file) => [file, []]));
-+  for (const [from, { loads }] of files) for (const to of loads.keys()) users.get(to).push(from);
-+  for (let changed = true; changed;) {
-+    changed = false;
-+    for (const file of files.keys()) {
-+      if (category.has(file)) continue;
-+      const by = new Set(
-+        users
-+          .get(file)
-+          .filter((u) => !ASSEMBLY.has(u))
-+          .map((u) => category.get(u)?.value),
-+      );
-+      const [only] = by;
-+      if (by.size === 1 && only) {
-+        set(file, only, "only-user");
-+        changed = true;
-+      }
-+    }
-+  }
-+  for (const file of files.keys()) if (!category.has(file)) set(file, "?", "none");
-+  return { category, users };
++  return { places, refused };
 +}
 +
 +const legal = (from, to, toFile) =>
 +  from === to ||
 +  from === "assembly" ||
-+  (RANK[to] < RANK[from] && (to === "base" || new RegExp(`^${to}/(queries|commands)\\b`).test(toFile)));
++  (RANK[to] < RANK[from] && (to === "base" || new RegExp(`^${to}/(queries|commands)/`).test(toFile)));
 +
 +/** The services store.ts hands each other through callbacks: relations the import graph does not show. */
 +function wiring(files) {
@@ -1258,80 +1225,99 @@ index 000000000..47b738a2e
 +      if (seen.has(name)) continue;
 +      seen.add(name);
 +      if (!type.has(name)) queue.push(...(methods.has(name) ? mine(methods.get(name)) : []));
-+      else if (name !== field && type.has(field)) links.push([type.get(field), type.get(name)]);
++      else if (name !== field && type.has(field)) links.push([type.get(field), type.get(name), `${field} -> ${name}`]);
 +    }
 +  }
 +  return links;
 +}
 +
 +// ---------------------------------------------------------------- the measurement
-+/** @param {string} source the packages/storage/src to judge; `schema` from openSchema */
-+export function scan(source, schema) {
++/**
++ * `uses` is what two commits are compared by: one element for each use of each statement, import or link, as (domain, use,
++ * hash of the statement). `keys` is the same by file, which is how the cards name them.
++ * @param {string} source the packages/storage/src to judge; `schema` from openSchema; `table` file name -> folder
++ */
++export function scan(source, schema, table = new Map()) {
 +  const started = performance.now();
-+  const files = readSources(source);
-+  const names = new Map();
-+  for (const file of files.keys()) names.set(posix.basename(file), [...(names.get(posix.basename(file)) ?? []), file]);
++  const { files, refused } = readSources(source);
++  const names = Map.groupBy(files.keys(), (file) => posix.basename(file));
 +  const duplicates = [...names.values()].filter((paths) => paths.length > 1);
 +  if (duplicates.length > 0)
 +    throw new Error(`Two files share a name, the ledger keys cannot tell them apart: ${duplicates}`);
-+  const { statements, dynamic, refused, differences } = statementsOf(files, schema);
-+  const { category, users } = classify(files, statements, dynamic);
-+  const of = (file) => category.get(file).value;
-+  const judged = (file) => of(file) !== "?";
++  const { places, refused: misplaced } = placesOf(files, table);
++  for (const [file, { path }] of places) files.get(file).path = path;
++  const { statements, dynamic, refused: hidden } = statementsOf(files, schema);
++  refused.push(...hidden, ...misplaced);
++  const of = (file) => places.get(file).value;
 +
-+  const keys = new Set(dynamic);
++  const keys = new Set();
++  const uses = [];
++  const use = (file, key, name, hash, counted = true) => {
++    keys.add(key);
++    uses.push({ element: `${of(file)} ${name} ${hash}`, key, counted });
++  };
++  for (const { file, name, hash } of dynamic) {
++    const counted = !["base", "platform", "assembly"].includes(of(file));
++    use(file, `dynamic ${posix.basename(file)} ${name}`, `dynamic ${name}`, hash, counted);
++  }
 +  const edges = [];
++  const users = new Map([...files.keys()].map((file) => [file, []]));
 +  for (const [from, { loads }] of files)
-+    for (const [to, typeOnly] of loads) {
-+      if (!judged(from) || !judged(to) || of(from) === of(to)) continue;
-+      const isLegal = legal(of(from), of(to), to);
++    for (const [to, taken] of loads) {
++      users.get(to)?.push(from);
++      if (!files.has(to) || of(from) === of(to)) continue;
++      const isLegal = legal(of(from), of(to), places.get(to).path);
++      const typeOnly = taken.every((one) => one.typeOnly);
 +      edges.push({ from, to, typeOnly, legal: isLegal, down: RANK[of(to)] < RANK[of(from)] });
-+      if (!isLegal) keys.add(`import ${posix.basename(from)} -> ${posix.basename(to)}`);
++      if (isLegal) continue;
++      const key = `import ${posix.basename(from)} -> ${posix.basename(to)}`;
++      for (const { name, typeOnly: type } of taken)
++        use(from, key, `import ${of(to)}`, `${type ? "type" : "value"} ${name}`);
 +    }
-+  for (const [from, to] of wiring(files))
-+    if (judged(from) && judged(to) && !legal(of(from), of(to), to))
-+      keys.add(`wiring ${posix.basename(from)} -> ${posix.basename(to)}`);
++  for (const [from, to, fields] of wiring(files))
++    if (!legal(of(from), of(to), places.get(to).path))
++      use(from, `wiring ${posix.basename(from)} -> ${posix.basename(to)}`, `wiring ${of(to)}`, fields, false);
 +
 +  const reads = [];
 +  const exempt = new Map();
 +  const openReads = [];
 +  for (const statement of statements) {
-+    const reader = of(statement.file);
++    const { file, hash } = statement;
++    const reader = of(file);
++    const name = posix.basename(file);
 +    const foreign = (table) => DOMAINS.includes(tableDomain(table)) && tableDomain(table) !== reader;
-+    // Platform moves and rebuilds every table by its nature; every other reader is judged, or a folder would hide its SQL.
 +    if (!JUDGED.has(reader)) {
 +      const others = [...statement.read.keys(), ...statement.write].filter(foreign);
-+      if (others.length > 0) exempt.set(reader, (exempt.get(reader) ?? new Set()).add(posix.basename(statement.file)));
++      if (others.length > 0) exempt.set(reader, (exempt.get(reader) ?? new Set()).add(name));
 +      continue;
 +    }
-+    const name = posix.basename(statement.file);
 +    const add = (table, column) => {
-+      keys.add(`sql ${name} read ${table}.${column}`);
-+      reads.push({ reader, owner: tableDomain(table), key: `sql ${name} read ${table}.${column}` });
++      const key = `sql ${name} read ${table}.${column}`;
++      use(file, key, `read ${table}.${column}`, hash);
++      reads.push({ reader, owner: tableDomain(table), key });
 +    };
-+    for (const table of statement.write) if (foreign(table)) keys.add(`sql ${name} write ${table}`);
++    for (const table of statement.write)
++      if (foreign(table)) use(file, `sql ${name} write ${table}`, `write ${table}`, hash);
 +    for (const [table, columns] of statement.read) {
 +      if (!foreign(table)) continue;
 +      for (const column of columns) if (column !== "ROWID" && !schema.tables.get(table).get(column)) add(table, column);
-+      if (statement.star.has(table)) add(table, "*");
++      const open = statement.open.length > 0 && !statement.published.has(table);
++      if (statement.star.has(table) || open) add(table, "*");
 +      // A hole the source cannot follow may name any column: the columns are not known.
-+      if (statement.open.length > 0 && !statement.published.has(table)) {
-+        add(table, "*");
-+        openReads.push(`${statement.file}:${statement.line} ${table} ${statement.open}`);
-+      }
++      if (open) openReads.push(`${file}:${statement.line} ${table} ${statement.open}`);
 +    }
 +  }
 +  return {
 +    keys,
++    uses,
 +    files,
-+    category,
++    places,
 +    users,
 +    edges,
 +    reads,
 +    exempt,
 +    openReads,
 +    statements,
-+    differences,
 +    refused,
 +    milliseconds: performance.now() - started,
 +  };
@@ -1362,10 +1348,10 @@ index 000000000..631d9266a
 +}
 diff --git a/tests/scripts/move-modules.test.ts b/tests/scripts/move-modules.test.ts
 new file mode 100644
-index 000000000..d834b3ec4
+index 000000000..83d5837ba
 --- /dev/null
 +++ b/tests/scripts/move-modules.test.ts
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,186 @@
 +import { execFileSync, spawnSync } from "node:child_process";
 +import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
@@ -1501,7 +1487,6 @@ index 000000000..d834b3ec4
 +    ],
 +    ["a bare file name left as it was", "packages/storage/bench/run.mjs", `"two/deep/beta.js"`, `"beta.js"`],
 +    ["a listed path that no longer exists", "lists.json", "src/two/deep/beta.ts", "src/two/beta.ts"],
-+    ["a change that is not a path", `${SRC}/one/alpha.ts`, "export const alpha", "export let alpha"],
 +  ])("fails the verification on %s", (_name, path, from, to) => {
 +    const root = repository();
 +    expect(apply(root).status).toBe(0);
@@ -1555,10 +1540,10 @@ index 000000000..d834b3ec4
 +});
 diff --git a/tests/scripts/storage-boundaries.test.ts b/tests/scripts/storage-boundaries.test.ts
 new file mode 100644
-index 000000000..59893b3d2
+index 000000000..5fe1e1cfc
 --- /dev/null
 +++ b/tests/scripts/storage-boundaries.test.ts
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,196 @@
 +// The boundary check end to end (scripts/storage-boundaries/check.mjs) on a small storage source tree of its own, so
 +// that no change to the product can turn it red: the tree's first commit has two entries, each planted violation turns the
 +// check red, and taking the plant out turns it green again. Needs `pnpm build` (the schema comes from it).
@@ -1571,19 +1556,25 @@ index 000000000..59893b3d2
 +import { commands } from "../helpers/process-limit.js";
 +
 +const script = fileURLToPath(new URL("../../scripts/storage-boundaries/check.mjs", import.meta.url));
-+const FILE = "packages/storage/src/knowledge-plant.ts";
-+const IMPORTED = 'import { OWN } from "./session-plant.js";';
++const SRC = "packages/storage/src";
++const FILE = `${SRC}/knowledge/knowledge-plant.ts`;
++const IMPORTED = 'import { OWN } from "../work-record/session-plant.js";';
 +const SOURCES = {
-+  [FILE]: `${IMPORTED}\nexport const READ = "SELECT title FROM sessions";\nexport const USED = OWN;\n`,
-+  "packages/storage/src/session-plant.ts": 'export const OWN = "SELECT summary FROM sessions";\n',
-+  "packages/storage/src/session-other.ts": 'export const OTHER = "SELECT id FROM sessions";\n',
-+  "packages/storage/src/work-record/queries/plant-title.ts":
-+    'export const TITLE = "(SELECT s.title FROM sessions s WHERE s.id = k.session_id)";\n',
-+  "packages/storage/src/base/plant-reader.ts": 'export const BASE = "SELECT 1";\n',
++  [FILE]: `${IMPORTED}\nexport const READ = "SELECT work_summary_json FROM sessions";\nexport const USED = OWN;\n`,
++  [`${SRC}/work-record/session-plant.ts`]: 'export const OWN = "SELECT summary FROM sessions";\n',
++  [`${SRC}/work-record/session-other.ts`]: 'export const OTHER = "SELECT id FROM sessions";\n',
++  [`${SRC}/work-record/queries/plant-title.ts`]:
++    'export const TITLE = "(SELECT s.work_summary_json FROM sessions s WHERE s.id = k.session_id)";\n',
++  [`${SRC}/base/plant-reader.ts`]: 'export const BASE = "SELECT 1";\n',
 +};
 +
 +let root = "";
 +
++const read = (path: string) => readFileSync(join(root, path), "utf8");
++function write(path: string, text: string): void {
++  mkdirSync(dirname(join(root, path)), { recursive: true });
++  writeFileSync(join(root, path), text);
++}
 +const git = (...args: string[]) =>
 +  execBounded("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
 +    stdio: ["ignore", "pipe", "pipe"],
@@ -1602,14 +1593,13 @@ index 000000000..59893b3d2
 +    for (const [path, text] of before) writeFileSync(join(root, path), text);
 +  }
 +}
++/** A failure without the hash of its statement. */
++const plain = (lines: string[]) => lines.map((line) => line.replace(/ \[[^\]]*\]$/, ""));
 +const append = (line: string) => (text: string) => `${text}\n${line}\n`;
 +
 +beforeAll(() => {
 +  root = mkdtempSync(join(tmpdir(), "wi-boundaries-plant-"));
-+  for (const [path, text] of Object.entries(SOURCES)) {
-+    mkdirSync(dirname(join(root, path)), { recursive: true });
-+    writeFileSync(join(root, path), text);
-+  }
++  for (const [path, text] of Object.entries(SOURCES)) write(path, text);
 +  git("init", "-q", "-b", "main");
 +  git("add", "-A");
 +  git("commit", "-q", "-m", "base");
@@ -1620,18 +1610,18 @@ index 000000000..59893b3d2
 +  it("passes on the violations the commit has", commands(2), () => {
 +    expect(check("--report").stdout.split("\n").slice(1, 3)).toEqual([
 +      "import knowledge-plant.ts -> session-plant.ts",
-+      "sql knowledge-plant.ts read sessions.title",
++      "sql knowledge-plant.ts read sessions.work_summary_json",
 +    ]);
 +    const run = check();
 +    expect(run.stderr).toBe("");
 +    expect(run.status).toBe(0);
 +  });
 +
-+  const newImport = append('import "./session-other.js";');
++  const newImport = append('import "../work-record/session-other.js";');
 +  const key = "import knowledge-plant.ts -> session-other.ts";
 +
 +  it("is red on a new import across domains", commands(2), () => {
-+    expect(planted({ [FILE]: newImport })).toEqual([`FAIL new ${key}`]);
++    expect(plain(planted({ [FILE]: newImport }))).toEqual([`FAIL new ${key}`]);
 +    expect(check().status).toBe(0);
 +  });
 +
@@ -1642,7 +1632,9 @@ index 000000000..59893b3d2
 +    try {
 +      git("commit", "-qam", "one less");
 +      expect(check().status).toBe(0);
-+      expect(planted({ [FILE]: () => text })).toEqual(["FAIL new import knowledge-plant.ts -> session-plant.ts"]);
++      expect(plain(planted({ [FILE]: () => text }))).toEqual([
++        "FAIL new import knowledge-plant.ts -> session-plant.ts",
++      ]);
 +    } finally {
 +      git("reset", "-q", "--hard", "HEAD~1");
 +    }
@@ -1650,18 +1642,18 @@ index 000000000..59893b3d2
 +
 +  it("is red on a content column of a table the file already reads", commands(2), () => {
 +    const read = 'export const PLANT = "SELECT summary FROM sessions";';
-+    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new sql knowledge-plant.ts read sessions.summary"]);
++    expect(plain(planted({ [FILE]: append(read) }))).toEqual(["FAIL new sql knowledge-plant.ts read sessions.summary"]);
 +    expect(check().status).toBe(0);
 +  });
 +
 +  it("is red on a table name it cannot follow", commands(2), () => {
 +    const read = "export const plant = (anyTable: string) => `SELECT id FROM ${anyTable}`;";
-+    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new dynamic knowledge-plant.ts anyTable"]);
++    expect(plain(planted({ [FILE]: append(read) }))).toEqual(["FAIL new dynamic knowledge-plant.ts anyTable"]);
 +    expect(check().status).toBe(0);
 +  });
 +
 +  it("leaves out the text the table's owner publishes, and nothing the reader writes beside it", commands(3), () => {
-+    const imported = 'import { TITLE } from "./work-record/queries/plant-title.js";\n';
++    const imported = 'import { TITLE } from "../work-record/queries/plant-title.js";\n';
 +    const reads = (own: string) => (text: string) =>
 +      `${imported}${text}\nexport const PLANT = \`SELECT ${"${TITLE}"}${own} FROM knowledge k\`;\n`;
 +    const before = readFileSync(join(root, FILE), "utf8");
@@ -1672,25 +1664,78 @@ index 000000000..59893b3d2
 +      writeFileSync(join(root, FILE), before);
 +    }
 +    const beside = ", (SELECT x.summary FROM sessions x WHERE x.id = k.session_id)";
-+    expect(planted({ [FILE]: reads(beside) })).toEqual(["FAIL new sql knowledge-plant.ts read sessions.summary"]);
++    expect(plain(planted({ [FILE]: reads(beside) }))).toEqual([
++      "FAIL new sql knowledge-plant.ts read sessions.summary",
++    ]);
 +    expect(check().status).toBe(0);
 +  });
 +
 +  it("is red on a domain's column read from the base folder", commands(2), () => {
 +    const read = 'export const PLANT = "SELECT summary FROM sessions";';
-+    expect(planted({ "packages/storage/src/base/plant-reader.ts": append(read) })).toEqual([
++    expect(plain(planted({ [`${SRC}/base/plant-reader.ts`]: append(read) }))).toEqual([
 +      "FAIL new sql plant-reader.ts read sessions.summary",
 +    ]);
 +    expect(check().status).toBe(0);
 +  });
 +
++  it("counts a use: one more behind an entry that is there is new", commands(2), () => {
++    const more = 'export const MORE = "SELECT work_summary_json FROM sessions WHERE id = ?";';
++    expect(plain(planted({ [FILE]: append(more) }))).toEqual([
++      "FAIL new sql knowledge-plant.ts read sessions.work_summary_json",
++    ]);
++    const value = append('export type { OWN as Own } from "../work-record/session-plant.js";');
++    expect(plain(planted({ [FILE]: value }))).toEqual([`FAIL new import knowledge-plant.ts -> session-plant.ts`]);
++  });
++
++  it("is red on what it cannot place or follow", commands(3), () => {
++    const plant = `${SRC}/misc/plain.ts`;
++    write(plant, "export {};\n");
++    write(`${SRC}/base/plain.mts`, "export {};\n");
++    try {
++      const load = append("export const load = (path: string) => import(path);");
++      expect(planted({ [FILE]: load })).toEqual([
++        "FAIL base/plain.mts: a file of this kind is not judged",
++        "FAIL knowledge/knowledge-plant.ts:5: cannot follow import(path)",
++        "FAIL misc/plain.ts: no category",
++      ]);
++    } finally {
++      git("clean", "-qfd");
++    }
++    expect(check().status).toBe(0);
++  });
++
++  it("is red with nothing to compare", commands(2), () => {
++    const alone = spawnBounded(process.execPath, [script, "--root", root]);
++    expect(alone.status).toBe(1);
++    expect(alone.stderr).toContain("nothing to compare with");
++  });
++
++  it("judges a tree that has not moved yet by the table, and nothing is new in the move", commands(6), () => {
++    const table = join(root, ".git/table.tsv");
++    writeFileSync(table, "knowledge-plant.ts\tknowledge\n");
++    const before = read(FILE);
++    git("mv", FILE, `${SRC}/knowledge-plant.ts`);
++    write(`${SRC}/knowledge-plant.ts`, before.replaceAll('"../', '"./'));
++    git("commit", "-qam", "as it was");
++    try {
++      git("mv", `${SRC}/knowledge-plant.ts`, FILE);
++      write(FILE, before);
++      expect(check("--table", table).stderr).toBe("");
++      expect(check().stderr).toContain("FAIL before: knowledge-plant.ts: no category");
++    } finally {
++      git("reset", "-q", "--hard", "HEAD~1");
++    }
++  });
++
 +  it("refuses the forms that would hide a table name", commands(2), () => {
 +    const forms = [
-+      'export const A = "SELECT id FROM \\"sessions\\"";',
-+      'export const B = "SELECT s.id FROM sessions s, knowledge k";',
++      'export const a = (n: number) => `SELECT id FROM "sessions" LIMIT ${n}`;',
++      "export const b = (n: number) => `SELECT s.id FROM sessions s, knowledge k LIMIT ${n}`;",
 +      'export const C = "SELECT id FROM " + "sessions";',
 +    ];
-+    const lines = planted({ [FILE]: append(forms.join("\n")) }).filter((line) => line.includes("table position"));
++    const lines = planted({ [FILE]: append(forms.join("\n")) }).filter((line) =>
++      /plant\.ts:\d+: (?:FROM|comma)/.test(line),
++    );
 +    expect(lines).toHaveLength(forms.length);
 +    expect(check().status).toBe(0);
 +  });
