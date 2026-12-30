@@ -22,18 +22,20 @@ export interface WriteStep {
   decisions: Array<{ id: string; says?: Says | undefined }>;
   nextSteps: string[];
   closes: Array<{ item: string; status: "completed" | "not_needed" }>;
+  /** Which of the steps it writes in other words than before. */
+  reworded: string[];
 }
 export type Step =
   | WriteStep
   | { kind: "byHand"; computer: string; item: string; status: "pending" | "completed" | "not_needed" }
   | { kind: "void" | "purge"; computer: string; session: string }
   | { kind: "oldFile"; computer: string }
-  | { kind: "sync" };
+  | { kind: "sync"; between: [string, string] };
 
-/** Words no two items share, so that none reads as another one reworded. */
-const wordsOf = (item: string): string => {
+/** Words no two items share, so that none reads as another one reworded; an item keeps them where it is reworded. */
+const wordsOf = (item: string, times: number): string => {
   const hash = createHash("sha256").update(item).digest("hex");
-  return `${hash.slice(0, 9)} ${hash.slice(9, 18)} ${hash.slice(18, 27)}`;
+  return `${hash.slice(0, 9)} ${hash.slice(9, 18)} ${hash.slice(18, 27)}${times ? ` reworded ${times}` : ""}`;
 };
 const decisionText = (id: string): string => `Fictional decision ${id}.`;
 
@@ -47,6 +49,8 @@ class Machine {
   public readonly store: WorkIntelligenceStore;
   public projectId = "";
   private writes = 0;
+  /** How often this computer has written each item in other words. */
+  private readonly reworded = new Map<string, number>();
 
   public constructor(
     private readonly name: string,
@@ -58,7 +62,10 @@ class Machine {
     this.store.databaseHandle.prepare("UPDATE change_revisions SET author = ?").run(newVersionAuthor());
   }
 
+  private wordsOf = (item: string) => wordsOf(item, this.reworded.get(item) ?? 0);
+
   public write(step: WriteStep): void {
+    for (const item of step.reworded) this.reworded.set(item, (this.reworded.get(item) ?? 0) + 1);
     const known = this.names.get(step.session);
     const decisions = step.decisions.map(({ id, says }) => ({
       text: decisionText(id),
@@ -76,7 +83,7 @@ class Machine {
           }
         : {}),
     }));
-    const workSummary = { decisions, nextSteps: step.nextSteps.map(wordsOf) };
+    const workSummary = { decisions, nextSteps: step.nextSteps.map((item) => this.wordsOf(item)) };
     if (known === undefined || step.closes.length > 0) this.finalize(step, workSummary);
     else this.rewrite(known, workSummary, step);
     this.learnItems(step.nextSteps);
@@ -125,7 +132,7 @@ class Machine {
   private learnItems(items: readonly string[]): void {
     const read = this.store.databaseHandle.prepare("SELECT id FROM outstanding_items WHERE text = ?");
     for (const item of items) {
-      if (!this.names.has(item)) this.names.set(item, String(read.get(wordsOf(item))!.id));
+      if (!this.names.has(item)) this.names.set(item, String(read.get(this.wordsOf(item))!.id));
     }
   }
 
@@ -174,7 +181,7 @@ class Machine {
   }
 }
 
-/** Two computers with the same project, `step` by `step`. */
+/** Computers with the same project, `step` by `step`. */
 export class FollowUpWorld {
   private readonly directory = mkdtempSync(join(tmpdir(), "follow-up-"));
   private readonly names = new Map<string, string>();
@@ -208,7 +215,7 @@ export class FollowUpWorld {
   public take(step: Step): void {
     this.tick();
     if (step.kind !== "sync") return this.machines[step.computer]!.take(step);
-    const [one, other] = Object.values(this.machines) as [Machine, Machine];
+    const [one, other] = step.between.map((name) => this.machines[name]!) as [Machine, Machine];
     const file = one.file();
     one.import(other.file());
     this.tick();

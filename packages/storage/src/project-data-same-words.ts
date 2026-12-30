@@ -18,7 +18,7 @@ import {
   withLeavingTimes,
   type PlacedRow,
 } from "./outstanding-item-membership.js";
-import { storedLeft, withUnsaidPart } from "./decision-left.js";
+import { gainsOpenWork, storedLeft, withUnsaidPart } from "./decision-left.js";
 import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
 import { rowsBy } from "./project-data-file-versions.js";
 import type { RowVerdict } from "./project-data-row-verdict.js";
@@ -334,19 +334,23 @@ export class SameWords {
 
   /**
    * What a side says of its decision. A file from before a decision could say what is left is a write that says nothing
-   * of it: an item it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
+   * of it: open work it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
    */
   private saidBy(row: ProjectDataRow, side: ImportSide): Said {
     const left = this.leftOf(row);
-    const silent = side === "file" && row.left_json === undefined && this.bringsItems(String(row.session_id));
-    return { origin: row.origin as Said["origin"], left: silent ? withUnsaidPart(left) : left };
+    const silent = side === "file" && row.left_json === undefined;
+    const doubted = left && silent && this.bringsOpenWork(String(row.session_id));
+    return { origin: row.origin as Said["origin"], left: doubted ? withUnsaidPart(left) : left };
   }
 
-  /** Whether the file lists an item that is not here under any ID. */
-  private bringsItems(sessionId: string): boolean {
-    const [here, file] = [this.here, this.file].map((side) => side.outstanding_items.get(sessionId) ?? []);
-    const known = new Set([...here!, ...this.pairsOf(sessionId).map((pair) => pair.file)].map(idOf));
-    return file!.some((row) => isListed(row) && !known.has(idOf(row)));
+  /** Whether the list of the file has more open work than the one here, once each item's own copies are merged. */
+  private bringsOpenWork(sessionId: string): boolean {
+    const [here, file] = (["local", "file"] as const).map((side) => this.listed(side, "outstanding_items", sessionId));
+    const texts = (rows: readonly ProjectDataRow[]) => rows.map(({ text }) => String(text));
+    return gainsOpenWork(
+      texts(here!.filter(({ status }) => status === "pending")),
+      texts(file!.filter((row) => this.statesOf("outstanding_items", row, "file").includes("pending"))),
+    );
   }
 
   /** What a copy of a decision says is left, with each item under the ID that stands for it. */

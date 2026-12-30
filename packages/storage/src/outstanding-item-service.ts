@@ -53,6 +53,7 @@ import { itemTextFilter, type ItemTextFilter } from "./outstanding-item-text.js"
 import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
+import { gainsOpenWork } from "./decision-left.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
@@ -158,6 +159,13 @@ type RejectionRow = {
   source_completed_at: string | null;
   held_request_id: string | null;
 };
+
+/** What a write made of the list of its Session. */
+export interface OutstandingItemSync {
+  summary: OutstandingItemSyncSummary;
+  /** Whether the list has open work it did not have before the write (`gainsOpenWork`). */
+  gained: boolean;
+}
 
 interface OutstandingItemDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -879,7 +887,7 @@ export class OutstandingItemService {
      * list's length.
      */
     asSent: readonly string[] = nextSteps,
-  ): OutstandingItemSyncSummary {
+  ): OutstandingItemSync {
     const existing = prepared(
       this.db,
       `SELECT id, position, text, status, retired_at AS retiredAt, updated_at AS updatedAt,
@@ -952,11 +960,21 @@ export class OutstandingItemService {
     for (const { id, from, to } of turned) {
       appendEvent(this.db, id, projectId, from, to, source, actorSessionId, updatedAt);
     }
+    // A closed row that turned is open again, and one behind the list has a place past it.
+    const moved = new Set(turned.map(({ id }) => id));
+    const closed = known.filter((row) => row.status !== "pending" && !moved.has(row.id));
+    const closedPlaces = new Set(closed.map((row) => place.get(row.id)!.position));
     return {
-      created: create.length,
-      retained: words.length - create.length - adopted.size,
-      reworded: adopted.size,
-      closed: turned.filter(({ to }) => to === "not_needed").length,
+      summary: {
+        created: create.length,
+        retained: words.length - create.length - adopted.size,
+        reworded: adopted.size,
+        closed: turned.filter(({ to }) => to === "not_needed").length,
+      },
+      gained: gainsOpenWork(
+        known.filter((row) => row.retiredAt === null && row.status === "pending").map(({ text }) => text),
+        words.filter((_, position) => !closedPlaces.has(position)),
+      ),
     };
   }
 

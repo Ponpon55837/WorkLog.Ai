@@ -178,6 +178,31 @@ describe("a file from before a decision could say what is left", () => {
     expect(written(a)).toEqual(once);
   });
 
+  it.each<[string, string[][]]>([
+    ["words a step as another one", [[AGENT]]],
+    ["puts a step back that it had let go", [[], [WEB]]],
+  ])("doubts it too where its Session %s", (_what, lists) => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    if (lists.length > 1) save(a, { nextSteps: lists[0]! });
+    take(b, fileOf(a));
+    save(b, { nextSteps: lists.at(-1)! });
+    expect(says(a)).toEqual(["done"]);
+    expect(take(a, withoutLeft(fileOf(b)))).toEqual([]);
+    expect(says(a)).toEqual(["unknown: unsaid"]);
+  });
+
+  it("keeps what is said here where it only has a step open that was closed here", () => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    retitle(b);
+    const id = String(a.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(WEB)!.id);
+    a.store.updateOutstandingItemStatus(id, "completed");
+    expect(take(a, withoutLeft(fileOf(b)))).toEqual([]);
+    expect(says(a)).toEqual(["done"]);
+  });
+
   it("says nothing of a decision that is new here", () => {
     const [a, b] = pair();
     save(b, { decisions: [user(DONE)], nextSteps: [] });

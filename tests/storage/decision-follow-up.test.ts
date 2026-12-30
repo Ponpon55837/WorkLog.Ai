@@ -2,6 +2,7 @@
 // test an entry that can change it; the histories of `decision-follow-up-model.test.ts` mix them.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import type { DecisionFollowUp, WorkSummaryDecisionInput } from "../../packages/core/src/index.js";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
@@ -211,7 +212,62 @@ describe("a later write of the same Session", () => {
     const { save, patch, followUpOf } = world();
     const id = save([user(TOTALS, { places: [open(1)] })], [WEB, AGENT]);
     patch(id, { nextSteps: [`${AGENT} again`, WEB] });
-    expect(followUpOf()!.parts).toMatchObject([{ state: "open", text: `${AGENT} again` }]);
+    const unsaid = { state: "unknown", reason: "unsaid" };
+    expect(followUpOf()!.parts).toMatchObject([{ state: "open", text: `${AGENT} again` }, unsaid]);
+  });
+
+  it.each<[string, string[][]]>([
+    ["puts a step back that it had let go", [[WEB], [], [WEB]]],
+    ["words a step as another one", [[WEB], [AGENT]]],
+    ["adds a step in the words of one it has", [[WEB], [WEB, WEB]]],
+  ])("doubts it where a write %s, until it is said again", (_what, lists) => {
+    const { save, patch, followUpOf, stateOf } = world();
+    const session = save([user(TOTALS, FINISHED)], lists[0]!);
+    for (const nextSteps of lists.slice(1)) patch(session, { nextSteps });
+    expect(followUpOf()).toEqual({ state: "unknown", parts: [{ state: "unknown", reason: "unsaid" }] });
+    patch(session, { decisions: [user(TOTALS, FINISHED)], nextSteps: lists.at(-1)! });
+    expect(stateOf()).toBe("done");
+  });
+
+  it.each<[string, string[]]>([
+    ["sends the same steps", [WEB, AGENT]],
+    ["lets one go", [AGENT]],
+    ["writes them in another order", [AGENT, WEB]],
+  ])("keeps what was said where a write only %s", (_what, nextSteps) => {
+    const { save, patch, stateOf } = world();
+    const session = save([user(TOTALS, FINISHED)], [WEB, AGENT]);
+    patch(session, { nextSteps });
+    expect(stateOf()).toBe("done");
+  });
+
+  it("keeps what was said where a write only hides a block of a step", () => {
+    const { store, db, save, stateOf } = world();
+    const nextSteps = [`${WEB} <private>by hand</private>`, AGENT];
+    const session = save([user(TOTALS)], []);
+    const write = (decisions: WorkSummaryDecisionInput[] | undefined, hidden: { start: number; end: number }[]) => {
+      const baseVersion = store.getSessionDetail(session)!.session.writeRevision!;
+      const blocks = hidden.map((block) => ({ field: "workSummary.nextSteps" as const, ...block }));
+      const workSummary = { ...(decisions ? { decisions } : {}), nextSteps };
+      const privateSelection = { baseVersion, blocks };
+      const idempotencyKey = `hide-${blocks.length}`;
+      const update = { sessionId: session, idempotencyKey, mode: "patch" as const, workSummary, privateSelection };
+      expect(store.updateSessionWorkSummary(update).outcome).toBe("work_summary_updated");
+    };
+    const words = () => db.prepare("SELECT text FROM outstanding_items ORDER BY position").all();
+    write([user(TOTALS, FINISHED)], []);
+    expect(words()).toMatchObject(nextSteps.map((text) => ({ text })));
+    write(undefined, privateBlocksOf(listTextOf(nextSteps)));
+    expect(words()).toMatchObject([{ text: `${WEB} [REDACTED:private_block]` }, { text: AGENT }]);
+    expect(stateOf()).toBe("done");
+  });
+
+  it("keeps what was said where a step a person has closed is put back", () => {
+    const { store, save, patch, itemOf, stateOf } = world();
+    const session = save([user(TOTALS, FINISHED)], [WEB]);
+    store.updateOutstandingItemStatus(itemOf(WEB), "completed");
+    patch(session, { nextSteps: [] });
+    patch(session, { nextSteps: [WEB] });
+    expect(stateOf()).toBe("done");
   });
 
   it("asks again for a decision whose words changed", () => {
