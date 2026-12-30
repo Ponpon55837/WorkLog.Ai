@@ -250,17 +250,24 @@ for (const [when, told] of [
         await route.continue().catch(() => undefined);
       },
     );
+    const projectsRead = () => page.waitForResponse((response) => new URL(response.url()).pathname === "/api/projects");
+    const projects = projectsRead();
     const connected = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
     const firstPage = page.waitForResponse((response) => /[?&]page=1&pageSize=100/.test(response.url()));
     await page.goto(`${server.url}/sessions?rows=150`);
-    await Promise.all([connected, (await firstPage).finished()]);
+    await Promise.all([connected, projects, (await firstPage).finished()]);
     await expect.poll(() => asked).toBe(1);
 
+    const projectsAgain = projectsRead();
     // Another process writes, as an Agent does, and the server finds it by looking.
     const store = new WorkIntelligenceStore(server.database, { backup: { directory: `${server.database}-backups` } });
     store.setSessionVoid({ sessionId: before[9]!, voided: true, reason: "Fictional." });
     store.close();
-    if (told) await expect.poll(() => asked).toBeGreaterThan(1);
+    if (told) {
+      // The rest of the page is read again at once; the list lets its read finish first.
+      await projectsAgain;
+      expect(asked).toBe(1);
+    }
     letGo();
 
     const shown = () =>
