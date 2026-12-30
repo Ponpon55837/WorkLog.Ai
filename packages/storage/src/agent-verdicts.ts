@@ -95,7 +95,7 @@ export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): With
       `SELECT json_extract(before_json, '$.conventionConfirmedAt') AS confirmedAt,
               json_extract(before_json, '$.title') AS title, json_extract(before_json, '$.body') AS body
        FROM knowledge_audit
-       WHERE id = ? AND json_valid(changed_fields_json)
+       WHERE id = ? AND json_valid(before_json) AND json_valid(changed_fields_json)
          AND EXISTS (SELECT 1 FROM json_each(changed_fields_json) WHERE value = 'convention')`,
     )
     .get(archive.id) as WithdrawnMark | undefined;
