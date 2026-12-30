@@ -2197,11 +2197,9 @@ class ImportPlanner {
    */
   private settleVersion(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): void {
     const here = this.stored(table, row);
-    // A link kept by its rule rather than by the counts has answered the file's copy too.
-    const settled =
-      disposition === "update" ||
-      disposition === "skip" ||
-      (disposition === "keep" && (taken !== undefined || table === "session_links"));
+    // A link kept by its rule rather than by the counts has answered the file's copy too, as has a drawing with its set.
+    const known = taken !== undefined || table === "session_links" || this.diagramSets.answered.has(String(row.id));
+    const settled = disposition === "update" || disposition === "skip" || (disposition === "keep" && known);
     if (!settled || !here || !hasVersion(here) || !hasVersion(row)) return;
     const joined = this.file.isMasked(table, row) && !taken ? here.vv : joinVersions(here.vv, row.vv);
     const version = taken || countsChoice(table, here, row) ? this.countedHere(joined) : joined;

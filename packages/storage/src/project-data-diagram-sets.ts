@@ -13,13 +13,21 @@ import { sessionParts } from "./session-content.js";
 export interface DiagramSetPlan {
   /** Rows of the file that are not written: the local set stays. */
   keepIds: ReadonlySet<string>;
+  /** Those of them a person chose the local set over: what is here was kept knowing them. */
+  answered: ReadonlySet<string>;
   /** Rows of the file that are written whatever their own counts say. */
   taken: ReadonlySet<string>;
   /** Local rows of a set that lost: they are deleted before the file's are written. */
   removed: ReadonlySet<string>;
 }
 
-export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), taken: new Set(), removed: new Set() };
+const noSets = () => ({
+  keepIds: new Set<string>(),
+  answered: new Set<string>(),
+  taken: new Set<string>(),
+  removed: new Set<string>(),
+});
+export const NO_DIAGRAM_SETS: DiagramSetPlan = noSets();
 
 type Drawings = ReadonlyMap<string, ProjectDataRow>;
 const NONE: Drawings = new Map();
@@ -133,8 +141,8 @@ export class DiagramSets {
     sessions: readonly PlannedSession[],
     issueOf: (row: ProjectDataRow) => string | undefined,
   ): DiagramSetPlan {
-    const plan = { keepIds: new Set<string>(), taken: new Set<string>(), removed: new Set<string>() };
-    for (const { row: session, disposition } of sessions) {
+    const plan = noSets();
+    for (const { row: session, disposition, taken } of sessions) {
       const sessionId = String(session.id);
       const [file, here] = [this.file.get(sessionId) ?? NONE, this.here.get(sessionId) ?? NONE];
       const [theirs, ours] = [idsOf(file), idsOf(here)];
@@ -145,6 +153,7 @@ export class DiagramSets {
       for (const id of theirs) {
         if (comes) plan.taken.add(id);
         else if (!alike || !ours.includes(id)) plan.keepIds.add(id);
+        if (taken === "local") plan.answered.add(id);
       }
       for (const id of ours) if (comes && !theirs.includes(id)) plan.removed.add(id);
     }

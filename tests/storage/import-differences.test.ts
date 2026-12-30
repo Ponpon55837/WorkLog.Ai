@@ -60,6 +60,15 @@ function pair(): { a: Computer; b: Computer } {
   };
   const [one, other] = [session("one"), session("other")];
   a.store.linkSessions({ sessionId: one, relatedSessionId: other, linked: true }, "web");
+  // One drawn apart from the finalize of its Session is a record of its own.
+  a.store.attachDiagram({
+    sessionId: one,
+    idempotencyKey: "apart",
+    kind: "architecture",
+    formatVersion: 1,
+    title: "Valve apart",
+    source: drawing("Valve"),
+  });
   a.store.attachEvidence({ sessionId: one, kind: "test", reference: "run", summary: "Passed." });
   a.store.recordKnowledge({ projectRoot: a.root, idempotencyKey: "k", kind: "gotcha", title: "Rule", body: "Dry." });
   const b = computer(a.projectId);
