@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildProjections } from "../helpers/build-projections.js";
-import { closeMachines, Machine, startClock } from "../helpers/feedback-machine.js";
+import { closeMachines, Machine, startClock, tick } from "../helpers/feedback-machine.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 
 const PATH = "src/hive/frame.ts";
@@ -86,6 +86,7 @@ describe("a rule whose source Session is voided", () => {
 
   it("keeps the convention a person set, which does not wait", () => {
     const { m, source, rule } = world();
+    m.report(source, rule, "applied");
     expect(m.mark(rule)).toBe(true);
     m.setVoided(source, true);
     expect([told(m, rule), m.waiting(), m.marked(rule)]).toEqual([MARKED, 0, true]);
@@ -102,6 +103,8 @@ describe("a rule whose source Session is voided", () => {
     expect(list.outcome === "knowledge" && list.items.map(({ id }) => id)).toEqual([rule]);
     expect([told(m, rule), m.waiting(), m.shown(rule)]).toEqual([UNSUPPORTED, 1, "review shown"]);
     expect(m.current(rule).review?.reason).toBe("contradicted");
+    const counted = m.store.listAgentReviewPending();
+    expect(counted.outcome === "agent_review_pending" && counted.projects.map((it) => it.knowledgeCount)).toEqual([1]);
   });
 
   it("is told the same by a computer that imported it, and by one whose Session details were filled in later", () => {
@@ -143,6 +146,16 @@ describe("a rule whose source Session is voided", () => {
     m.confirm(rule);
     expect(m.mark(rule)).toBe(true);
     expect(told(m, rule)).toEqual(MARKED);
+  });
+
+  it("waits whatever the clocks say, when the rule is dated after the void", () => {
+    const { m, source } = world();
+    tick(1_440);
+    const ahead = m.rule({ sessionId: source });
+    tick(-2_880);
+    m.setVoided(source, true);
+    expect(m.store.getSessionById(source)!.voided!.at < m.current(ahead).createdAt).toBe(true);
+    expect(told(m, ahead)).toEqual(UNSUPPORTED);
   });
 
   it("is told so while later work cannot be told", () => {
