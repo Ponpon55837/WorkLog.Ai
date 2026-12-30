@@ -2513,7 +2513,8 @@
       "leftDaysAgo": "Left when the work was closed {count} day ago|Left when the work was closed {count} days ago",
       "latest": "Latest left: {day}"
     },
-    "putAway": "{count} put away"
+    "putAway": "{count} put away",
+    "relatedUndeterminedCount": "{count} more record may or may not be related; it does not bring this reminder back|{count} more records may or may not be related; they do not bring this reminder back"
   },
   "related": {
     "title": "Possibly related",

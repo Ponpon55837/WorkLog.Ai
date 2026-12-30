@@ -2513,7 +2513,8 @@
       "leftDaysAgo": "結案時留下，已經 {count} 天",
       "latest": "最近留下：{day}"
     },
-    "putAway": "已收起 {count}"
+    "putAway": "已收起 {count}",
+    "relatedUndeterminedCount": "另有 {count} 筆紀錄無法判定是否相關，不會讓這則提醒再次出現"
   },
   "related": {
     "title": "可能相關",
