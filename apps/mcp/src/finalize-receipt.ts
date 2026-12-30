@@ -113,9 +113,9 @@ const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
 
 /** What each code of `timestampWarnings` says of the time, for the same table. */
 const TIME_WARNINGS = {
-  completed_long_ago: "kept; backfills only",
+  completed_long_ago: "kept",
   started_after_completed: "not applied",
-  long_segment: "kept; check startedAt",
+  long_segment: "kept",
 } as const satisfies Record<FinalizeTimeWarningCode, string>;
 const TIME_WARNING_CODES = Object.keys(TIME_WARNINGS) as FinalizeTimeWarningCode[];
 
@@ -413,8 +413,8 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...NEXT_CODES.map((code) => `- ${code}: ${NEXT_ACTIONS[code]}`),
   "`counts`:",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
-  "`timestampWarnings` (fix: work_update_session_metadata):",
-  ...TIME_WARNING_CODES.map((code) => `- ${code}: ${TIME_WARNINGS[code]}`),
+  "`timestampWarnings` (fix as started_at_missing):",
+  ...actionLines(TIME_WARNINGS),
   `\`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
