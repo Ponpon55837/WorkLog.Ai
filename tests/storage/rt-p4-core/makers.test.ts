@@ -302,9 +302,14 @@ describe("a Session and the decisions of it that another maker is told of on eac
       for (const pc of [a, b]) say(pc, []);
       return [a, b];
     }
-    /** The history of a Session may grow; what it and its decisions say and count may not. */
+    /** The history of a Session may grow, and the time a row left be the later one; what they say and count stays. */
     const stored = (pc: Pc) =>
-      JSON.stringify([versionOf(pc), pc.db.prepare("SELECT * FROM session_decisions ORDER BY id").all()]);
+      JSON.stringify([
+        versionOf(pc),
+        pc.db
+          .prepare("SELECT id, vv, origin, review_status, retired_at IS NULL FROM session_decisions ORDER BY id")
+          .all(),
+      ]);
     const madeBy = (pc: Pc) =>
       ["Oil it.", "Dry it."].map((text) => row(pc, "session_decisions", `text = '${text}'`)?.origin);
     const USERS = ["user_requested", "user_requested"];
