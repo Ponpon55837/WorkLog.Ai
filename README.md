@@ -25,29 +25,26 @@ We ran this case in a synthetic demo project, as two separate Claude Code conver
 
 **In all three runs, the new conversation found the same unverified case: the daylight-saving changeover day. The question does not mention it.**
 
-The three answers were not identical, and each also listed other things that were unverified or had no automated test. This excerpt is from run 2, which found the earlier work first, then checked the current code and tests (translated from Traditional Chinese):
+The three answers were not identical, and each also listed other things that were unverified or had no automated test. This excerpt is from run 2, which found the earlier work first, then checked the current code and tests:
 
-> **Why we switched to UTC**
+> **Why UTC:** `reportDate` used the computer's time zone, so the same order could land on different days in different offices. For example, `2026-03-10T18:00:00Z` showed as 2026-03-11 in Taipei but 2026-03-10 in London. With UTC, both show 2026-03-10. The record lists this as a decision you requested and confirmed.
 >
-> `reportDate` used the computer’s time zone, so the same order fell on different days in the Taipei and London reports. With UTC, the result no longer depends on the computer’s time zone. The record marks this as a decision you asked for, and it is confirmed.
-> - Source: the “Decisions” field of the work record “Report dates now use UTC”
+> **Still unverified:** how `reportDate` behaves on a **daylight-saving changeover day**. You chose to defer that test, and it's still an open item. The only automated test checks a single ordinary timestamp (`test/report-date.test.js:6`).
 >
 > (part omitted)
 >
-> **Still unverified: the daylight-saving changeover day**
->
-> The report date on the changeover day has not been tested. The record says you decided to “leave it untested for now”, and it is still listed as an open item.
-> - Source: the “Decisions”, “Verification gaps” and “Open items” fields of the same record
+> **Sources**
+> - **Work Intelligence session:** "Switch report dates to UTC", completed 2026-12-30 07:00 UTC, ID `b40d1fe7-5bfe-4205-bd5a-124f32edec70`. The reason is under outcomes and decisions, and the untested cases are under verification gaps and next steps.
 >
 > (rest omitted)
 
 This is the record the answer cites. You can open it and check for yourself:
 
-<img src="docs/images/en-US/handoff-record.png" width="600" alt="The work record “Report dates now use UTC” in the Dashboard. Decisions gives the reason for UTC, marked “Requested by you”. “Not checked (at completion)” lists the daylight-saving changeover day as untested. “Next” has one unticked item: the report date on the changeover day is not tested yet.">
+<img src="docs/images/en-US/handoff-record.png" width="600" alt="The work record “Switch report dates to UTC” in the Dashboard, partially verified, with parts left out. Decisions gives the reason for UTC, marked “Requested by you”. “Not checked (at completion)” lists the daylight-saving changeover day as not tested. “Next” has one unticked item: test reportDate on a daylight-saving changeover day. Dashed lines mark where the summary, what was done, the scope and what was checked are left out.">
 
-*The content is what run 2 saved, put into a new demo database and shown in the pre-release 1.8.0 Dashboard. The interface is in English; the record stays in its original Traditional Chinese.*
+*The content is what run 2 saved, put into a new demo database and shown in the pre-release 1.8.0 Dashboard. Parts are left out at the dashed lines, and the spacing is tighter; see [the whole picture](docs/experiments/readme-facts/handoff-record.en-US.png).*
 
-Two names differ between the answer and the screen. “Verification gaps” is “Not checked (at completion)” in the picture, and keeps what was unverified when that work was finished. “Open items” are listed under “Next” in the picture; they are left for later, and are marked completed once dealt with. [Full answers and tool calls of both conversations (Traditional Chinese)](docs/experiments/readme-facts/handoff.md)
+“Verification gaps” in the answer is “Not checked (at completion)” in the picture, and the open item is what “Next” leaves for later. [Full answers and tool calls of both conversations](docs/experiments/readme-facts/handoff.en.md)
 
 Both sides were Claude Code, so this shows a new conversation taking over; we have not run it from Codex to Claude Code.
 <!-- To add: the answer and screenshot of a handoff from Codex to Claude Code, once it has run on a computer with Codex; then reword the sentence above. -->
@@ -58,7 +55,7 @@ If your commit messages already explain the reasons and the test results, Git ca
 
 WorkLog.Ai is for details like these: Who decided to use UTC? Which tests passed that day? Which case was left for later on purpose? Did anyone verify it afterwards? Who decided, what was tested and what was left out on purpose are all in the same work record, as written at the time.
 
-To see whether anyone verified it, check the **Open items** list. If later work closes the item when it is saved, the list marks it completed and says that later work closed it. From the list you can open the work that first left the item; there is no direct link to the work that verified it, so look for that one under **History**.
+To see whether anyone verified it, check the **Open items** list: once later work finishes the item and closes it, the list marks it completed.
 
 ## Download and install
 

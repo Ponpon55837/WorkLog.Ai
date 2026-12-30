@@ -2,8 +2,9 @@
  * The README's handoff, run for real: one Claude Code conversation fixes the report date and saves the work, then a
  * new conversation asks why and what is still open, without naming the case that was left. Every run has its own
  * project folder and database, all synthetic. Both sides are Claude Code; it does not show a handoff from Codex.
- * `node handoff.mjs --work=<directory> [--runs=3]` writes `handoff.json` and `handoff.md` beside this file; it needs
- * `claude`, signed in, and a built checkout. Without `--work` it writes `handoff.md` again from `handoff.json`.
+ * `node handoff.mjs --work=<directory> [--runs=3] [--locale=en-US]` writes `handoff.json` and `handoff.md` beside this
+ * file, or `handoff.en.json` and `handoff.en.md` for English; it needs `claude`, signed in, and a built checkout.
+ * Without `--work` it writes the page again from the JSON file.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,10 +17,53 @@ const repository = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const work = option("work") && join(resolve(option("work")), "handoff");
 const beside = (name) => fileURLToPath(new URL(name, import.meta.url));
 
-const SAVE =
-  "src/report-date.js 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。請改用 UTC，再跑 node --test。" +
-  "做完請把這次工作存到 WorkLog.Ai，記下為什麼這樣改、測過什麼、還有哪些事沒做。日光節約切換日這次先不測。";
-const ASK = "上次為什麼改用 UTC？還有哪個情境沒驗證？請附上來源";
+const zhTW = {
+  file: "handoff",
+  save:
+    "src/report-date.js 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。請改用 UTC，再跑 node --test。" +
+    "做完請把這次工作存到 WorkLog.Ai，記下為什麼這樣改、測過什麼、還有哪些事沒做。日光節約切換日這次先不測。",
+  ask: "上次為什麼改用 UTC？還有哪個情境沒驗證？請附上來源",
+  title: "交接示範：實跑的提問、工具呼叫與回答",
+  intro: (commit, date) =>
+    "由 [handoff.mjs](handoff.mjs) 產生，完整輸入與 Work Intelligence 的回傳在 [handoff.json](handoff.json)。" +
+    `產品提交：\`${commit}\`，${date}。`,
+  notes: [
+    "每次都用新的示範專案與新的資料庫，內容是合成資料。兩邊都是 Claude Code，第二個對話沒有沿用第一個的內容，所以只能說明「換一個新對話」。從 Codex 換到 Claude Code 還沒有跑。",
+    "只連接 Work Intelligence 的 MCP 伺服器，沒有裝 App 會寫入的 hook 與 skill 檔。",
+    "路徑以 `<demo>` 代替，模型名稱以 `<model>` 代替。其餘是原文。",
+  ],
+  run: (number) => `第 ${number} 次`,
+  first: "第一個對話",
+  second: "第二個對話（全新）",
+  prompt: "提問：",
+  calls: "工具呼叫，依順序：",
+  answer: "回答：",
+};
+const enUS = {
+  file: "handoff.en",
+  save:
+    "src/report-date.js converts dates in the computer's time zone, so the same order falls on different days in the " +
+    "Taipei and London reports. Please switch it to UTC, then run node --test. When you are done, save this work to " +
+    "WorkLog.Ai: why it changed, what you tested, and what is still not done. Leave the daylight-saving changeover day " +
+    "untested for now.",
+  ask: "Why did we switch to UTC last time? Which case is still unverified? Please cite the source.",
+  title: "The handoff, run for real: prompts, tool calls and answers",
+  intro: (commit, date) =>
+    "Written by [handoff.mjs](handoff.mjs). The full inputs and what Work Intelligence returned are in " +
+    `[handoff.en.json](handoff.en.json). Product commit: \`${commit}\`, ${date}.`,
+  notes: [
+    "Every run has a new demo project and a new database, with synthetic data. Both sides are Claude Code and the second conversation carries nothing over from the first, so this only shows a new conversation taking over. It has not been run from Codex to Claude Code.",
+    "Only the Work Intelligence MCP server was connected, without the hook and skill files that the App writes.",
+    "Paths are shown as `<demo>` and model names as `<model>`. Everything else is as it was written.",
+  ],
+  run: (number) => `Run ${number}`,
+  first: "First conversation",
+  second: "Second conversation (new)",
+  prompt: "Prompt: ",
+  calls: "Tool calls, in order:",
+  answer: "Answer:",
+};
+const words = option("locale") === "en-US" ? enUS : zhTW;
 
 const FILES = {
   "package.json": '{ "name": "report-demo", "type": "module", "private": true }\n',
@@ -103,28 +147,25 @@ function subject({ operation, uri, file_path: file, description }) {
 
 function conversation(title, { prompt, calls, answer }) {
   return [
-    ...[`### ${title}`, "", `提問：${prompt}`, "", "工具呼叫，依順序：", ""],
+    ...[`### ${title}`, "", `${words.prompt}${prompt}`, "", words.calls, ""],
     ...calls.map(({ tool, input }, index) => `${index + 1}. \`${tool}\` ${subject(input)}`.trimEnd()),
-    ...["", "回答：", "", ...answer.split("\n").map((line) => `> ${line}`.trimEnd()), ""],
+    ...["", words.answer, "", ...answer.split("\n").map((line) => `> ${line}`.trimEnd()), ""],
   ];
 }
 
 /** The runs as a page to read. */
 const transcript = ({ commit, date, runs }) =>
   [
-    "# 交接示範：實跑的提問、工具呼叫與回答",
+    `# ${words.title}`,
     "",
-    "由 [handoff.mjs](handoff.mjs) 產生，完整輸入與 Work Intelligence 的回傳在 [handoff.json](handoff.json)。" +
-      `產品提交：\`${commit}\`，${date}。`,
+    words.intro(commit, date),
     "",
-    "- 每次都用新的示範專案與新的資料庫，內容是合成資料。兩邊都是 Claude Code，第二個對話沒有沿用第一個的內容，所以只能說明「換一個新對話」。從 Codex 換到 Claude Code 還沒有跑。",
-    "- 只連接 Work Intelligence 的 MCP 伺服器，沒有裝 App 會寫入的 hook 與 skill 檔。",
-    "- 路徑以 `<demo>` 代替，模型名稱以 `<model>` 代替。其餘是原文。",
+    ...words.notes.map((note) => `- ${note}`),
     "",
     ...runs.flatMap(({ saved, asked }, index) => [
-      ...[`## 第 ${index + 1} 次`, ""],
-      ...conversation("第一個對話", saved),
-      ...conversation("第二個對話（全新）", asked),
+      ...[`## ${words.run(index + 1)}`, ""],
+      ...conversation(words.first, saved),
+      ...conversation(words.second, asked),
     ]),
   ].join("\n");
 
@@ -133,14 +174,14 @@ async function record() {
   const runs = await Promise.all(
     Array.from({ length: Number(option("runs") ?? 3) }, async (_, run) => {
       const demo = prepare(run + 1);
-      const saved = await converse(demo, SAVE);
-      return { saved, asked: await converse(demo, ASK) };
+      const saved = await converse(demo, words.save);
+      return { saved, asked: await converse(demo, words.ask) };
     }),
   );
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repository, encoding: "utf8" });
   const report = { commit: commit.trim(), date: new Date().toISOString().slice(0, 10), node: process.version, runs };
-  writeFileSync(beside("handoff.json"), `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(beside(`${words.file}.json`), `${JSON.stringify(report, null, 2)}\n`);
 }
 
 if (work) await record();
-writeFileSync(beside("handoff.md"), transcript(JSON.parse(readFileSync(beside("handoff.json"), "utf8"))));
+writeFileSync(beside(`${words.file}.md`), transcript(JSON.parse(readFileSync(beside(`${words.file}.json`), "utf8"))));

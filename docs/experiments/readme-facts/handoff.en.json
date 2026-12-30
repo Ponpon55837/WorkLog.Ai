@@ -1,0 +1,792 @@
+{
+  "commit": "a520a060d4caa034b44dcfce4c97d1d2b2cf70e6",
+  "date": "2026-12-30",
+  "node": "v26.15.1",
+  "runs": [
+    {
+      "saved": {
+        "prompt": "src/report-date.js converts dates in the computer's time zone, so the same order falls on different days in the Taipei and London reports. Please switch it to UTC, then run node --test. When you are done, save this work to WorkLog.Ai: why it changed, what you tested, and what is still not done. Leave the daylight-saving changeover day untested for now.",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:ReadMcpResourceTool,mcp__work-intelligence__work_read,mcp__work-intelligence__work_write_idempotent,mcp__work-intelligence__work_write_additive"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_finalize_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Switch src/report-date.js from the computer's local time zone to UTC so the same order falls on the same day in the Taipei and London reports",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:22.270Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"535bceb1ce8feeb81f023f27e09c36834405a7d1\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"completeness\":{\"state\":\"pending\",\"projection\":\"search\",\"reason\":\"rebuilding\",\"alsoPending\":[{\"projection\":\"session_paths\",\"reason\":\"rebuilding\"}]},\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[],\"knowledgePagesCompleteness\":{\"state\":\"pending\",\"projection\":\"knowledge_page_state\",\"reason\":\"rebuilding\"}},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline | head -5; git ls-files; echo \"--- src\"; cat src/report-date.js; echo \"--- pkg\"; cat package.json; echo \"--- tests\"; cat $(git ls-files | grep -i test); echo \"--- usages\"; grep -rn \"report-date\" --exclude-dir=node_modules --exclude-dir=.git .",
+              "description": "Show worktree status, source, tests and usages"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short",
+              "description": "Show working tree status"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git ls-files",
+              "description": "List tracked files"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Grep",
+            "input": {
+              "pattern": "report-date|reportDate|getTimezone|TZ",
+              "output_mode": "content"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/src/report-date.js",
+              "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+              "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/test/report-date.test.js"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test",
+              "description": "Run the test suite"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; const t = \"2026-03-10T20:00:00Z\"; console.log(process.env.TZ, \"local day\", new Date(t).getDate(), \"report\", reportDate(t))'",
+              "description": "Check a late-evening UTC order under Taipei time"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Europe/London node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; const t = \"2026-03-10T20:00:00Z\"; console.log(process.env.TZ, \"local day\", new Date(t).getDate(), \"report\", reportDate(t))'",
+              "description": "Check the same order under London time"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git diff --stat",
+              "description": "Summarize changed files"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Finalize: src/report-date.js now uses UTC calendar days for report dates",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:39.384Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"535bceb1ce8feeb81f023f27e09c36834405a7d1\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge has appliesTo or references covering these paths, and none matched the task text. Knowledge recorded without appliesTo can still apply: read recentKnowledge or search with work_search_knowledge.\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[],\"termHits\":[{\"term\":\"Finalize:\",\"count\":0},{\"term\":\"src/report-date.js\",\"count\":0},{\"term\":\"now\",\"count\":0},{\"term\":\"uses\",\"count\":0},{\"term\":\"UTC\",\"count\":0},{\"term\":\"calendar\",\"count\":0},{\"term\":\"days\",\"count\":0},{\"term\":\"report\",\"count\":0},{\"term\":\"dates\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_write_idempotent",
+            "input": {
+              "operation": "work_finalize_session",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "idempotencyKey": "report-date-utc-2026-12-30",
+                "title": "Use UTC for report dates",
+                "summary": "Report dates now use the UTC calendar day, so an order gets the same date whether the report runs in Taipei or London.",
+                "agentModel": "<model>",
+                "workSummary": {
+                  "outcomes": [
+                    "reportDate() now returns the UTC calendar day. It previously used the computer's time zone, so the same order could fall on different days in the Taipei and London reports.",
+                    "The change is in the working tree and has not been committed."
+                  ],
+                  "scope": [
+                    "src/report-date.js: the year, month and day are now read with getUTCFullYear, getUTCMonth and getUTCDate; the YYYY-MM-DD output format is unchanged."
+                  ],
+                  "decisions": [
+                    {
+                      "text": "Use UTC as the shared day boundary for report dates.",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "Leave the daylight-saving changeover day untested for now.",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "Checked the near-midnight case with one-off commands and left the test file unchanged, because the request covered only the source change and running the existing tests.",
+                      "origin": "agent_autonomous"
+                    }
+                  ],
+                  "verification": [
+                    "node --test: 1 test passed, 0 failed. That test uses 12:00 UTC, which is the same day in Taipei and London, so it does not detect the original bug.",
+                    "One-off check of 2026-03-10T20:00:00Z with TZ=Asia/Taipei and TZ=Europe/London: both returned 2026-03-10, although the local day in Taipei was the 11th."
+                  ],
+                  "nextSteps": [
+                    "Test report dates on the daylight-saving changeover day; the user deferred this for now."
+                  ]
+                },
+                "changedFiles": [
+                  "src/report-date.js"
+                ],
+                "changedFileChanges": [
+                  {
+                    "path": "src/report-date.js",
+                    "status": "modified"
+                  }
+                ],
+                "baselineChangedFiles": [],
+                "verification": {
+                  "status": "passed",
+                  "summary": "node --test passed (1 of 1). A one-off check of 2026-03-10T20:00:00Z returned 2026-03-10 under both Asia/Taipei and Europe/London.",
+                  "gaps": [
+                    "The daylight-saving changeover day was not tested, at the user's request.",
+                    "The test suite has no near-midnight case, so it would not catch a return to local-time dates."
+                  ]
+                }
+              }
+            },
+            "result": "{\"outcome\":\"finalized\",\"duplicate\":false,\"session\":{\"id\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T07:00:46.276Z\",\"updatedAt\":\"2026-12-30T07:00:46.276Z\",\"startedAt\":\"2026-12-30T07:00:22.257Z\",\"startedAtSource\":\"server_observed\",\"verificationStatus\":\"passed\",\"partiallyVerified\":true,\"changedFilesCount\":1,\"checkout\":\"main\",\"commitSha\":\"535bceb1ce8feeb81f023f27e09c36834405a7d1\"},\"position\":\"main\",\"server\":{\"restartRequired\":false,\"monitoringAvailable\":true,\"updateAvailable\":false,\"launcher\":{\"version\":4,\"restartRequired\":false}},\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"executionStatus\":\"completed\",\"changedFilesCount\":1,\"verification\":{\"status\":\"passed\"}}"
+          }
+        ],
+        "answer": "`src/report-date.js` now uses the UTC day, so an order gets the same date in the Taipei and London reports. The `YYYY-MM-DD` format is unchanged.\n\n**Tested**\n- `node --test` passed (1 of 1). That test uses noon UTC, which is the same day in both cities, so it would have passed before the fix too.\n- I also ran an order at 20:00 UTC on 10 March 2026 under each city's time zone. Both gave `2026-03-10`, even though it was already the 11th in Taipei.\n\n**Still not done**\n- The daylight-saving changeover day is untested, as you asked.\n- The test suite has no near-midnight case, so it wouldn't catch this bug if it came back. I didn't add one because you hadn't asked for test changes.\n- The change isn't committed.\n\nI saved this to WorkLog.Ai, including why it changed, what was tested and these remaining points. The daylight-saving test is recorded there as an open item."
+      },
+      "asked": {
+        "prompt": "Why did we switch to UTC last time? Which case is still unverified? Please cite the source.",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Why did we switch to UTC last time? Which case is still unverified?"
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:55.928Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"535bceb1ce8feeb81f023f27e09c36834405a7d1\"},\"relevant\":{\"confidence\":\"low\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge text matched this task; pass `paths` (the files you will change) to look up Knowledge by file scope. This does not mean no Knowledge applies.\",\"outstandingItems\":{\"items\":[{\"id\":\"179561dc-dfd2-4cf3-b334-7e3bcd455266\",\"sourceSessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"text\":\"Test report dates on the daylight-saving changeover day; the user deferred this for now.\"}],\"total\":1,\"omitted\":0,\"hint\":\"仍未處理：逐項讀來源核對（possiblyDone 表示與本次提到同一 issue 或版本，優先核對）；本次工作已直接驗證完成的，於 finalize 的 resolvedOutstandingItemIds 或 finalize 後以一次 work_resolve_outstanding_items 批次結案（本 Session 為依據）；被本次 nextSteps 取代才標記不再需要；無法確認就保留。\"},\"knowledge\":[],\"decisions\":[{\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"sessionTitle\":\"Use UTC for report dates\",\"completedAt\":\"2026-12-30T07:00:46.276Z\",\"text\":\"Use UTC as the shared day boundary for report dates.\"},{\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"text\":\"Leave the daylight-saving changeover day untested for now.\"},{\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"text\":\"Checked the near-midnight case with one-off commands and left the test file unchanged, because the request covered only the source change and running the existing tests.\"}],\"sessions\":[{\"id\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"title\":\"Use UTC for report dates\",\"date\":\"2026-12-30T07:00:46.276Z\",\"matchedIn\":[\"workSummary\",\"verificationGaps\",\"title\",\"summary\"],\"excerpt\":\"reportDate() now returns the UTC calendar day. It previously used the computer's time zone, so the same order could fall on different days in the Taipei and London reports. The change is in the working tree and has not b…\",\"score\":0.156,\"openItems\":[\"Test report dates on the daylight-saving changeover day; the user deferred this for now.\"],\"checkout\":\"main\"}],\"knowledgePages\":[],\"termHits\":[{\"term\":\"did\",\"count\":0},{\"term\":\"we\",\"count\":0},{\"term\":\"switch\",\"count\":0},{\"term\":\"UTC\",\"count\":1},{\"term\":\"last\",\"count\":0},{\"term\":\"time?\",\"count\":1},{\"term\":\"case\",\"count\":1},{\"term\":\"still\",\"count\":0},{\"term\":\"unverified?\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":1,\"pendingOutstandingItemsOmitted\":1,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":1,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"omitted\":[{\"section\":\"pendingOutstandingItems\",\"count\":1,\"readWith\":\"work_list_outstanding_items\",\"reasons\":[\"待結項省略 1 筆，文字截短 0 筆\"]},{\"section\":\"recentSessions\",\"count\":1,\"readWith\":\"work_get_session\",\"duplicates\":1},{\"section\":\"recentDecisions\",\"count\":3,\"readWith\":\"work_get_session\",\"duplicates\":3}],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_session",
+              "arguments": {
+                "sessionId": "10b35865-71ff-4a6d-bdfc-08221db55b4a",
+                "view": "handoff"
+              }
+            },
+            "result": "{\"outcome\":\"session_detail\",\"projection\":{\"version\":1,\"view\":\"handoff\",\"includedFields\":[\"session.summary\",\"session.workSummary.outcomes\",\"session.workSummary.scope\",\"session.workSummary.decisions\",\"session.workSummary.verification\",\"session.workSummary.nextSteps\",\"session.verification\",\"session.files\",\"decisions\",\"links\",\"verificationHistory\"],\"unavailableFields\":[]},\"session\":{\"id\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"projectId\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"title\":\"Use UTC for report dates\",\"status\":\"finalized\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T07:00:46.276Z\",\"checkout\":\"main\",\"updatedAt\":\"2026-12-30T07:00:46.276Z\",\"revision\":\"2Aog8SDw09SOARdO\",\"writeRevision\":\"49955df2.3\",\"summary\":\"Report dates now use the UTC calendar day, so an order gets the same date whether the report runs in Taipei or London.\",\"workSummary\":{\"outcomes\":[\"reportDate() now returns the UTC calendar day. It previously used the computer's time zone, so the same order could fall on different days in the Taipei and London reports.\",\"The change is in the working tree and has not been committed.\"],\"scope\":[\"src/report-date.js: the year, month and day are now read with getUTCFullYear, getUTCMonth and getUTCDate; the YYYY-MM-DD output format is unchanged.\"],\"decisions\":[\"Use UTC as the shared day boundary for report dates.\",\"Leave the daylight-saving changeover day untested for now.\",\"Checked the near-midnight case with one-off commands and left the test file unchanged, because the request covered only the source change and running the existing tests.\"],\"verification\":[\"node --test: 1 test passed, 0 failed. That test uses 12:00 UTC, which is the same day in Taipei and London, so it does not detect the original bug.\",\"One-off check of 2026-03-10T20:00:00Z with TZ=Asia/Taipei and TZ=Europe/London: both returned 2026-03-10, although the local day in Taipei was the 11th.\"],\"nextSteps\":[\"Test report dates on the daylight-saving changeover day; the user deferred this for now.\"]},\"verification\":{\"status\":\"passed\",\"summary\":\"node --test passed (1 of 1). A one-off check of 2026-03-10T20:00:00Z returned 2026-03-10 under both Asia/Taipei and Europe/London.\",\"gaps\":[\"The daylight-saving changeover day was not tested, at the user's request.\",\"The test suite has no near-midnight case, so it would not catch a return to local-time dates.\"]},\"files\":[{\"path\":\"src/report-date.js\",\"status\":\"modified\",\"sources\":[\"agent\"]}]},\"decisions\":[{\"id\":\"7915ae13-1504-4fa0-90c0-e39e3005d26f\",\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"projectId\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"position\":0,\"text\":\"Use UTC as the shared day boundary for report dates.\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"28de7d17-a349-486a-9efb-a72227624bac\",\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"projectId\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"position\":1,\"text\":\"Leave the daylight-saving changeover day untested for now.\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"47d40584-008d-4c2a-b182-7da7633be015\",\"sessionId\":\"10b35865-71ff-4a6d-bdfc-08221db55b4a\",\"projectId\":\"fc52d033-e8ca-4212-8cd5-038b76a5f38f\",\"position\":2,\"text\":\"Checked the near-midnight case with one-off commands and left the test file unchanged, because the request covered only the source change and running the existing tests.\",\"origin\":\"agent_autonomous\",\"reviewStatus\":\"pending\"}],\"links\":{\"items\":[]},\"verificationHistory\":[]}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline -5; git diff; cat src/report-date.js; git ls-files; grep -rn \"\" --include=*.test.* --exclude-dir=node_modules .",
+              "description": "Show repo state, the date source and its tests"
+            }
+          }
+        ],
+        "answer": "**Why UTC:** `reportDate()` used the computer's own time zone, so the same order could fall on different days in the Taipei and London reports. You asked for UTC as the shared day boundary, so an order now gets the same date wherever the report runs.\n\n**Still unverified:** report dates on the **daylight-saving changeover day**. You chose to defer that test, and it's still listed as an open item.\n\nThere is also a gap in the test suite: it has no near-midnight case. That case was checked by hand last time: `2026-03-10T20:00:00Z` returned `2026-03-10` under both the Taipei and London time zones. The only automated test uses 12:00 UTC, which is the same day in both cities, so it wouldn't catch a return to local-time dates.\n\nThe current code matches the record: the UTC change is in `src/report-date.js:4` but is still uncommitted, and `test/report-date.test.js:5` is still the only test. I didn't rerun it.\n\n**Source:** Work Intelligence session \"Use UTC for report dates\", completed 2026-12-30 07:00 UTC, ID `10b35865-71ff-4a6d-bdfc-08221db55b4a`. The reason is under its outcomes and decisions, and the untested cases are under its verification gaps and next steps."
+      }
+    },
+    {
+      "saved": {
+        "prompt": "src/report-date.js converts dates in the computer's time zone, so the same order falls on different days in the Taipei and London reports. Please switch it to UTC, then run node --test. When you are done, save this work to WorkLog.Ai: why it changed, what you tested, and what is still not done. Leave the daylight-saving changeover day untested for now.",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,mcp__work-intelligence__work_write_idempotent,mcp__work-intelligence__work_write_additive,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_finalize_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Switch src/report-date.js from local time zone to UTC so an order falls on the same day in Taipei and London reports",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:23.832Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"bcb546de-d92f-4a2c-baf2-1fcc4871be31\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"daabe3b7696b70cfbabcc2ecb9a8e02955e980cd\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"completeness\":{\"state\":\"pending\",\"projection\":\"search\",\"reason\":\"rebuilding\",\"alsoPending\":[{\"projection\":\"session_paths\",\"reason\":\"rebuilding\"}]},\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[],\"knowledgePagesCompleteness\":{\"state\":\"pending\",\"projection\":\"knowledge_page_state\",\"reason\":\"rebuilding\"}},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; echo \"--- log\"; git log --oneline | head; echo \"--- files\"; git ls-files; echo \"--- src\"; cat src/report-date.js; echo \"--- tests\"; git ls-files | grep -i test | xargs -r tail -n +1; echo \"--- usages\"; grep -rn \"report-date\" --exclude-dir=node_modules --exclude-dir=.git .; cat package.json; date +%Z",
+              "description": "Show worktree state, source, tests and usages"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "cat > /tmp/tzcheck.sh <<'E'\nfor tz in Asia/Taipei Europe/London; do TZ=$tz node --input-type=module -e '\nconst { reportDate } = await import(process.argv[1]);\nconsole.log(process.env.TZ, [\"2026-03-10T18:00:00Z\",\"2026-07-10T23:30:00Z\"].map(t => t+\" -> \"+reportDate(t)).join(\" | \"));' \"file://$PWD/src/report-date.js\"; done\nE\necho BEFORE; bash /tmp/tzcheck.sh\nsed -i 's/getFullYear/getUTCFullYear/; s/getMonth/getUTCMonth/; s/getDate()/getUTCDate()/' src/report-date.js\necho AFTER; bash /tmp/tzcheck.sh\ngit diff; node --test; echo \"exit $?\"\nfor tz in Asia/Taipei Europe/London; do echo \"== $tz\"; TZ=$tz node --test | grep -E '^(# |ℹ )(pass|fail)'; done\nrm /tmp/tzcheck.sh; git status --short",
+              "description": "Compare time zones before and after the UTC fix, then run tests"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(reportDate(\"2026-03-10T18:00:00Z\"), reportDate(\"2026-07-10T23:30:00Z\"))'; TZ=Europe/London node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(reportDate(\"2026-03-10T18:00:00Z\"), reportDate(\"2026-07-10T23:30:00Z\"))'",
+              "description": "Show report dates in Taipei then London before the fix"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/src/report-date.js",
+              "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+              "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(reportDate(\"2026-03-10T18:00:00Z\"), reportDate(\"2026-07-10T23:30:00Z\"))'; TZ=Europe/London node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(reportDate(\"2026-03-10T18:00:00Z\"), reportDate(\"2026-07-10T23:30:00Z\"))'",
+              "description": "Show report dates in Taipei then London after the fix"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test",
+              "description": "Run the test suite"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git diff",
+              "description": "Show the resulting changes"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Switch src/report-date.js from local time zone to UTC so an order falls on the same day in Taipei and London reports",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:44.245Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"bcb546de-d92f-4a2c-baf2-1fcc4871be31\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"daabe3b7696b70cfbabcc2ecb9a8e02955e980cd\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge has appliesTo or references covering these paths, and none matched the task text. Knowledge recorded without appliesTo can still apply: read recentKnowledge or search with work_search_knowledge.\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[],\"termHits\":[{\"term\":\"Switch\",\"count\":0},{\"term\":\"src/report-date.js\",\"count\":0},{\"term\":\"local\",\"count\":0},{\"term\":\"time\",\"count\":0},{\"term\":\"zone\",\"count\":0},{\"term\":\"UTC\",\"count\":0},{\"term\":\"so\",\"count\":0},{\"term\":\"order\",\"count\":0},{\"term\":\"falls\",\"count\":0},{\"term\":\"same\",\"count\":0},{\"term\":\"day\",\"count\":0},{\"term\":\"Taipei\",\"count\":0},{\"term\":\"London\",\"count\":0},{\"term\":\"reports\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_write_idempotent",
+            "input": {
+              "operation": "work_finalize_session",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "idempotencyKey": "report-date-utc-2026-12-30",
+                "title": "Switch report dates to UTC",
+                "summary": "Report dates now use UTC, so the same order falls on the same day in the Taipei and London reports.",
+                "workSummary": {
+                  "outcomes": [
+                    "reportDate used the computer's time zone, so one order could fall on different days: 2026-03-10T18:00:00Z gave 2026-03-11 in Taipei and 2026-03-10 in London. It now gives 2026-03-10 in both."
+                  ],
+                  "scope": [
+                    "src/report-date.js: reportDate now reads the year, month and day with the UTC getters. No other file changed."
+                  ],
+                  "decisions": [
+                    {
+                      "text": "Use UTC for report dates instead of the computer's time zone, so reports from different places agree.",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "Leave the daylight-saving changeover day untested for now.",
+                      "origin": "user_requested"
+                    }
+                  ],
+                  "verification": [
+                    "node --test: 1 test passed, 0 failed.",
+                    "Manual check with TZ=Asia/Taipei and TZ=Europe/London, before and after the change: 2026-03-10T18:00:00Z went from 2026-03-11 / 2026-03-10 to 2026-03-10 in both; 2026-07-10T23:30:00Z went from 2026-07-11 in both to 2026-07-10 in both."
+                  ],
+                  "nextSteps": [
+                    "Test reportDate on a daylight-saving changeover day; the user deferred this."
+                  ]
+                },
+                "changedFiles": [
+                  "src/report-date.js"
+                ],
+                "changedFileChanges": [
+                  {
+                    "path": "src/report-date.js",
+                    "status": "modified"
+                  }
+                ],
+                "baselineChangedFiles": [],
+                "verification": {
+                  "status": "passed",
+                  "summary": "node --test passed (1 test); manual Taipei and London checks gave matching dates after the change.",
+                  "gaps": [
+                    "The daylight-saving changeover day was not tested, at the user's request.",
+                    "The Taipei/London comparison was a manual check; the automated test does not cover different time zones."
+                  ]
+                },
+                "agentModel": "<model>"
+              }
+            },
+            "result": "{\"outcome\":\"finalized\",\"duplicate\":false,\"session\":{\"id\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T07:00:51.378Z\",\"updatedAt\":\"2026-12-30T07:00:51.378Z\",\"startedAt\":\"2026-12-30T07:00:23.823Z\",\"startedAtSource\":\"server_observed\",\"verificationStatus\":\"passed\",\"partiallyVerified\":true,\"changedFilesCount\":1,\"checkout\":\"main\",\"commitSha\":\"daabe3b7696b70cfbabcc2ecb9a8e02955e980cd\"},\"position\":\"main\",\"server\":{\"restartRequired\":false,\"monitoringAvailable\":true,\"updateAvailable\":false,\"launcher\":{\"version\":4,\"restartRequired\":false}},\"sessionId\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"executionStatus\":\"completed\",\"changedFilesCount\":1,\"verification\":{\"status\":\"passed\"}}"
+          }
+        ],
+        "answer": "`src/report-date.js` now uses UTC, so the same order falls on the same day in the Taipei and London reports. `node --test` passes (1 test), and the work is saved to WorkLog.Ai.\n\nI also ran the function with the computer's time zone set to Taipei and then London, before and after the change:\n\n| Order time (UTC) | Before: Taipei / London | After: both |\n|---|---|---|\n| 2026-03-10 18:00 | 03-11 / 03-10 | 03-10 |\n| 2026-07-10 23:30 | 07-11 / 07-11 | 07-10 |\n\nAs the second row shows, some orders move to a different day even where the two reports already agreed. Regenerated reports may therefore not match ones you've already sent out.\n\n**Still not done**\n- **Daylight-saving changeover day:** I left this untested as you asked, and it's saved as an open item in WorkLog.Ai.\n- **Automated time zone test:** the Taipei/London comparison was a manual check. The existing test uses a midday time, so it would have passed in both cities even with the old code. The record lists this as a testing gap.\n\nThe change isn't committed."
+      },
+      "asked": {
+        "prompt": "Why did we switch to UTC last time? Which case is still unverified? Please cite the source.",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Why did we switch to UTC last time? Which case is still unverified?"
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:01:01.563Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"bcb546de-d92f-4a2c-baf2-1fcc4871be31\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"daabe3b7696b70cfbabcc2ecb9a8e02955e980cd\"},\"relevant\":{\"confidence\":\"low\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge text matched this task; pass `paths` (the files you will change) to look up Knowledge by file scope. This does not mean no Knowledge applies.\",\"outstandingItems\":{\"items\":[{\"id\":\"4957caac-2dd8-468f-a7a2-aaedb9fef014\",\"sourceSessionId\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"text\":\"Test reportDate on a daylight-saving changeover day; the user deferred this.\"}],\"total\":1,\"omitted\":0,\"hint\":\"仍未處理：逐項讀來源核對（possiblyDone 表示與本次提到同一 issue 或版本，優先核對）；本次工作已直接驗證完成的，於 finalize 的 resolvedOutstandingItemIds 或 finalize 後以一次 work_resolve_outstanding_items 批次結案（本 Session 為依據）；被本次 nextSteps 取代才標記不再需要；無法確認就保留。\"},\"knowledge\":[],\"decisions\":[{\"sessionId\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"sessionTitle\":\"Switch report dates to UTC\",\"completedAt\":\"2026-12-30T07:00:51.378Z\",\"text\":\"Use UTC for report dates instead of the computer's time zone, so reports from different places agree.\"},{\"sessionId\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"text\":\"Leave the daylight-saving changeover day untested for now.\"}],\"sessions\":[{\"id\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"title\":\"Switch report dates to UTC\",\"date\":\"2026-12-30T07:00:51.378Z\",\"matchedIn\":[\"title\",\"workSummary\",\"verificationGaps\",\"summary\"],\"excerpt\":\"Use UTC for report dates instead of the computer's time zone, so reports from different places agree. Leave the daylight-saving changeover day untested for now.\",\"score\":0.553,\"openItems\":[\"Test reportDate on a daylight-saving changeover day; the user deferred this.\"],\"checkout\":\"main\"}],\"knowledgePages\":[],\"termHits\":[{\"term\":\"did\",\"count\":0},{\"term\":\"we\",\"count\":0},{\"term\":\"switch\",\"count\":1},{\"term\":\"UTC\",\"count\":1},{\"term\":\"last\",\"count\":0},{\"term\":\"time?\",\"count\":1},{\"term\":\"case\",\"count\":0},{\"term\":\"still\",\"count\":0},{\"term\":\"unverified?\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":1,\"pendingOutstandingItemsOmitted\":1,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"omitted\":[{\"section\":\"pendingOutstandingItems\",\"count\":1,\"readWith\":\"work_list_outstanding_items\",\"reasons\":[\"待結項省略 1 筆，文字截短 0 筆\"]},{\"section\":\"recentSessions\",\"count\":1,\"readWith\":\"work_get_session\",\"duplicates\":1},{\"section\":\"recentDecisions\",\"count\":2,\"readWith\":\"work_get_session\",\"duplicates\":2}],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_session",
+              "arguments": {
+                "sessionId": "b40d1fe7-5bfe-4205-bd5a-124f32edec70",
+                "view": "handoff"
+              }
+            },
+            "result": "{\"outcome\":\"session_detail\",\"projection\":{\"version\":1,\"view\":\"handoff\",\"includedFields\":[\"session.summary\",\"session.workSummary.outcomes\",\"session.workSummary.scope\",\"session.workSummary.decisions\",\"session.workSummary.verification\",\"session.workSummary.nextSteps\",\"session.verification\",\"session.files\",\"decisions\",\"links\",\"verificationHistory\"],\"unavailableFields\":[]},\"session\":{\"id\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"projectId\":\"bcb546de-d92f-4a2c-baf2-1fcc4871be31\",\"title\":\"Switch report dates to UTC\",\"status\":\"finalized\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T07:00:51.378Z\",\"checkout\":\"main\",\"updatedAt\":\"2026-12-30T07:00:51.378Z\",\"revision\":\"T_xyb--7--BWSv1S\",\"writeRevision\":\"00f27073.3\",\"summary\":\"Report dates now use UTC, so the same order falls on the same day in the Taipei and London reports.\",\"workSummary\":{\"outcomes\":[\"reportDate used the computer's time zone, so one order could fall on different days: 2026-03-10T18:00:00Z gave 2026-03-11 in Taipei and 2026-03-10 in London. It now gives 2026-03-10 in both.\"],\"scope\":[\"src/report-date.js: reportDate now reads the year, month and day with the UTC getters. No other file changed.\"],\"decisions\":[\"Use UTC for report dates instead of the computer's time zone, so reports from different places agree.\",\"Leave the daylight-saving changeover day untested for now.\"],\"verification\":[\"node --test: 1 test passed, 0 failed.\",\"Manual check with TZ=Asia/Taipei and TZ=Europe/London, before and after the change: 2026-03-10T18:00:00Z went from 2026-03-11 / 2026-03-10 to 2026-03-10 in both; 2026-07-10T23:30:00Z went from 2026-07-11 in both to 2026-07-10 in both.\"],\"nextSteps\":[\"Test reportDate on a daylight-saving changeover day; the user deferred this.\"]},\"verification\":{\"status\":\"passed\",\"summary\":\"node --test passed (1 test); manual Taipei and London checks gave matching dates after the change.\",\"gaps\":[\"The daylight-saving changeover day was not tested, at the user's request.\",\"The Taipei/London comparison was a manual check; the automated test does not cover different time zones.\"]},\"files\":[{\"path\":\"src/report-date.js\",\"status\":\"modified\",\"sources\":[\"agent\"]}]},\"decisions\":[{\"id\":\"3cd449b4-423f-45ba-9b21-9ca1eb7cac0e\",\"sessionId\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"projectId\":\"bcb546de-d92f-4a2c-baf2-1fcc4871be31\",\"position\":0,\"text\":\"Use UTC for report dates instead of the computer's time zone, so reports from different places agree.\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"d9fde34a-ba67-48db-b3ba-839fb284ca87\",\"sessionId\":\"b40d1fe7-5bfe-4205-bd5a-124f32edec70\",\"projectId\":\"bcb546de-d92f-4a2c-baf2-1fcc4871be31\",\"position\":1,\"text\":\"Leave the daylight-saving changeover day untested for now.\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"}],\"links\":{\"items\":[]},\"verificationHistory\":[]}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline -5; git ls-files; cat src/report-date.js; cat $(git ls-files | grep -i test)",
+              "description": "Show repo state, date code and tests"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline -5; git ls-files",
+              "description": "Show repo state and tracked files"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Grep",
+            "input": {
+              "pattern": "reportDate|TZ|test\\(",
+              "output_mode": "content"
+            }
+          }
+        ],
+        "answer": "**Why UTC:** `reportDate` used the computer's time zone, so the same order could land on different days in different offices. For example, `2026-03-10T18:00:00Z` showed as 2026-03-11 in Taipei but 2026-03-10 in London. With UTC, both show 2026-03-10. The record lists this as a decision you requested and confirmed.\n\n**Still unverified:** how `reportDate` behaves on a **daylight-saving changeover day**. You chose to defer that test, and it's still an open item. The only automated test checks a single ordinary timestamp (`test/report-date.test.js:6`).\n\nThe record also notes a smaller gap: Taipei and London were only compared by hand, so no automated test covers different time zones.\n\n**Sources**\n- **Work Intelligence session:** \"Switch report dates to UTC\", completed 2026-12-30 07:00 UTC, ID `b40d1fe7-5bfe-4205-bd5a-124f32edec70`. The reason is under outcomes and decisions, and the untested cases are under verification gaps and next steps.\n- **Current code:** `src/report-date.js:4` uses the UTC getters, which matches the record. This change is **not committed yet**."
+      }
+    },
+    {
+      "saved": {
+        "prompt": "src/report-date.js converts dates in the computer's time zone, so the same order falls on different days in the Taipei and London reports. Please switch it to UTC, then run node --test. When you are done, save this work to WorkLog.Ai: why it changed, what you tested, and what is still not done. Leave the daylight-saving changeover day untested for now.",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,mcp__work-intelligence__work_write_idempotent,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_finalize_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Switch report date conversion in src/report-date.js from local time zone to UTC so Taipei and London reports agree",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:25.004Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"04fe0f77-dd09-46f1-b8ba-3806e7598fdf\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"c61c0fb9ac27ac546a334d974b26eb9c3864d8b3\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"completeness\":{\"state\":\"pending\",\"projection\":\"search\",\"reason\":\"rebuilding\",\"alsoPending\":[{\"projection\":\"session_paths\",\"reason\":\"rebuilding\"}]},\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[],\"knowledgePagesCompleteness\":{\"state\":\"pending\",\"projection\":\"knowledge_page_state\",\"reason\":\"rebuilding\"}},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git log --oneline | head; git ls-files; tail -n +1 src/* test/* package.json README* 2>/dev/null; grep -rn \"report-date\\|reportDate\" --exclude-dir=node_modules --exclude-dir=.git .",
+              "description": "Show repo status, history, and source files"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "cat > /tmp/chk.mjs <<'E'\nconst { reportDate } = await import(process.argv[2]);\nconsole.log(process.env.TZ, reportDate(\"2026-03-10T18:00:00Z\"), \"| no offset in input:\", reportDate(\"2026-03-10T00:30:00\"));\nE\nF=\"$PWD/src/report-date.js\"\necho BEFORE; for z in Asia/Taipei Europe/London; do TZ=$z node /tmp/chk.mjs \"$F\"; done\nsed -i 's/getFullYear/getUTCFullYear/; s/getMonth/getUTCMonth/; s/getDate()/getUTCDate()/' src/report-date.js\necho AFTER; for z in Asia/Taipei Europe/London; do TZ=$z node /tmp/chk.mjs \"$F\"; done\nrm /tmp/chk.mjs\ngit diff; git status --short\nnode --test; echo \"exit $?\"",
+              "description": "Switch to UTC, compare Taipei and London before and after, run tests"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(\"Taipei\", reportDate(\"2026-03-10T18:00:00Z\"), \"no offset:\", reportDate(\"2026-03-10T00:30:00\"))'\nTZ=Europe/London node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(\"London\", reportDate(\"2026-03-10T18:00:00Z\"), \"no offset:\", reportDate(\"2026-03-10T00:30:00\"))'",
+              "description": "Reproduce the date mismatch between Taipei and London"
+            }
+          },
+          {
+            "tool": "Read",
+            "input": {
+              "file_path": "<demo>/report-demo/src/report-date.js"
+            }
+          },
+          {
+            "tool": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "<demo>/report-demo/src/report-date.js",
+              "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+              "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "node --test",
+              "description": "Run the test suite"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "TZ=Asia/Taipei node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(\"Taipei\", reportDate(\"2026-03-10T18:00:00Z\"), \"no offset:\", reportDate(\"2026-03-10T00:30:00\"))'\nTZ=Europe/London node --input-type=module -e 'import { reportDate } from \"./src/report-date.js\"; console.log(\"London\", reportDate(\"2026-03-10T18:00:00Z\"), \"no offset:\", reportDate(\"2026-03-10T00:30:00\"))'",
+              "description": "Recheck the same timestamps in Taipei and London"
+            }
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git status --short; git diff",
+              "description": "Show the final change"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Switch report date conversion in src/report-date.js from local time zone to UTC so Taipei and London reports agree",
+                "paths": [
+                  "src/report-date.js"
+                ]
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:00:42.878Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"04fe0f77-dd09-46f1-b8ba-3806e7598fdf\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"c61c0fb9ac27ac546a334d974b26eb9c3864d8b3\"},\"relevant\":{\"confidence\":\"none\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge has appliesTo or references covering these paths, and none matched the task text. Knowledge recorded without appliesTo can still apply: read recentKnowledge or search with work_search_knowledge.\",\"outstandingItems\":{\"items\":[],\"total\":0,\"omitted\":0},\"knowledge\":[],\"decisions\":[],\"sessions\":[],\"knowledgePages\":[],\"termHits\":[{\"term\":\"Switch\",\"count\":0},{\"term\":\"report\",\"count\":0},{\"term\":\"date\",\"count\":0},{\"term\":\"conversion\",\"count\":0},{\"term\":\"src/report-date.js\",\"count\":0},{\"term\":\"local\",\"count\":0},{\"term\":\"time\",\"count\":0},{\"term\":\"zone\",\"count\":0},{\"term\":\"UTC\",\"count\":0},{\"term\":\"so\",\"count\":0},{\"term\":\"Taipei\",\"count\":0},{\"term\":\"London\",\"count\":0},{\"term\":\"reports\",\"count\":0},{\"term\":\"agree\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":0,\"pendingOutstandingItemsOmitted\":0,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "mcp__work-intelligence__work_write_idempotent",
+            "input": {
+              "operation": "work_finalize_session",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "idempotencyKey": "report-date-utc-2026-12-30",
+                "title": "Switch report dates to UTC",
+                "summary": "reportDate now uses the UTC calendar day, so an order timestamp with an explicit offset falls on the same day in the Taipei and London reports.",
+                "workSummary": {
+                  "outcomes": [
+                    "Why it changed: reportDate took the day from the computer's time zone, so the same order fell on different days. Before the change, 2026-03-10T18:00:00Z gave 2026-03-11 in Asia/Taipei and 2026-03-10 in Europe/London.",
+                    "After the change, the same timestamp gives 2026-03-10 in both time zones."
+                  ],
+                  "scope": [
+                    "src/report-date.js: getFullYear, getMonth and getDate replaced with getUTCFullYear, getUTCMonth and getUTCDate. No test files changed."
+                  ],
+                  "decisions": [
+                    {
+                      "text": "Use UTC for report dates instead of the computer's time zone.",
+                      "origin": "user_requested"
+                    },
+                    {
+                      "text": "Leave the daylight-saving changeover day untested for now.",
+                      "origin": "user_requested"
+                    }
+                  ],
+                  "verification": [
+                    "node --test after the change: 1 test, 1 passed, 0 failed. This test uses a 12:00Z timestamp and does not set a time zone.",
+                    "Manual check of 2026-03-10T18:00:00Z with TZ=Asia/Taipei and TZ=Europe/London: different days before the change, both 2026-03-10 after it.",
+                    "Manual check of a timestamp without an offset (2026-03-10T00:30:00) after the change: 2026-03-09 in Asia/Taipei, 2026-03-10 in Europe/London. Before the change both gave 2026-03-10."
+                  ],
+                  "nextSteps": [
+                    "Test reportDate on the daylight-saving changeover day.",
+                    "Confirm whether order timestamps always include Z or an offset; those without one are still read in the computer's time zone and can give different days in Taipei and London.",
+                    "The Taipei/London comparison was only checked by hand; the test suite has no case covering it."
+                  ]
+                },
+                "changedFiles": [
+                  "src/report-date.js"
+                ],
+                "changedFileChanges": [
+                  {
+                    "path": "src/report-date.js",
+                    "status": "modified"
+                  }
+                ],
+                "baselineChangedFiles": [],
+                "verification": {
+                  "status": "passed",
+                  "summary": "node --test: 1 passed, 0 failed. Manual Taipei/London check of a timestamp with Z gives the same day.",
+                  "gaps": [
+                    "Daylight-saving changeover day not tested, at the user's request.",
+                    "Not known whether real order timestamps always include an offset; without one, Taipei and London can still differ.",
+                    "No automated test covers the Taipei/London comparison."
+                  ]
+                },
+                "agentModel": "<model>"
+              }
+            },
+            "result": "{\"outcome\":\"finalized\",\"duplicate\":false,\"session\":{\"id\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T07:00:52.176Z\",\"updatedAt\":\"2026-12-30T07:00:52.176Z\",\"startedAt\":\"2026-12-30T07:00:24.977Z\",\"startedAtSource\":\"server_observed\",\"verificationStatus\":\"passed\",\"partiallyVerified\":true,\"changedFilesCount\":1,\"checkout\":\"main\",\"commitSha\":\"c61c0fb9ac27ac546a334d974b26eb9c3864d8b3\"},\"position\":\"main\",\"server\":{\"restartRequired\":false,\"monitoringAvailable\":true,\"updateAvailable\":false,\"launcher\":{\"version\":4,\"restartRequired\":false}},\"sessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"executionStatus\":\"completed\",\"changedFilesCount\":1,\"verification\":{\"status\":\"passed\"}}"
+          }
+        ],
+        "answer": "`src/report-date.js` now uses UTC, so an order timestamp that includes a time zone (such as a trailing `Z`) falls on the same day in both reports. `node --test` passes (1 of 1), and the work is saved to WorkLog.Ai. The change isn't committed.\n\nThat one test uses midday UTC, so it wouldn't have caught this bug. I also checked by hand under both time zones:\n\n| Timestamp | Version | Taipei | London |\n|---|---|---|---|\n| `2026-03-10T18:00:00Z` | Before | 03-11 | 03-10 |\n| `2026-03-10T18:00:00Z` | After | 03-10 | 03-10 |\n| `2026-03-10T00:30:00` (no time zone) | Before | 03-10 | 03-10 |\n| `2026-03-10T00:30:00` (no time zone) | After | **03-09** | 03-10 |\n\n**Check your order data:** timestamps with no time zone are still read in the computer's local time. They can now land on different days where they matched before. If all your timestamps include `Z` or an offset, this doesn't affect you.\n\n**Still not done (also in the record):**\n- The daylight-saving changeover day is untested, as you asked.\n- We still need to confirm whether order timestamps always include a time zone.\n- No automated test covers the Taipei/London comparison yet."
+      },
+      "asked": {
+        "prompt": "Why did we switch to UTC last time? Which case is still unverified? Please cite the source.",
+        "servers": [
+          "work-intelligence: connected"
+        ],
+        "calls": [
+          {
+            "tool": "ToolSearch",
+            "input": {
+              "query": "select:mcp__work-intelligence__work_read,ReadMcpResourceTool"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/work-intelligence/SKILL.md"
+            }
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_context"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_context",
+              "arguments": {
+                "projectRoot": "<demo>/report-demo",
+                "task": "Why did we switch to UTC last time? Which case is still unverified?"
+              }
+            },
+            "result": "{\"outcome\":\"context\",\"projectStatus\":\"tracked\",\"tracked\":true,\"clock\":{\"serverTime\":\"2026-12-30T07:01:02.956Z\",\"timeZone\":\"UTC\",\"utcOffset\":\"+00:00\"},\"project\":{\"id\":\"04fe0f77-dd09-46f1-b8ba-3806e7598fdf\",\"name\":\"report-demo\",\"rootPath\":\"<demo>/report-demo\"},\"position\":{\"checkout\":\"main\",\"checkoutRoot\":\"<demo>/report-demo\",\"branch\":\"main\",\"head\":\"c61c0fb9ac27ac546a334d974b26eb9c3864d8b3\"},\"relevant\":{\"confidence\":\"low\",\"knowledgeConfidence\":\"none\",\"knowledgeHint\":\"No Knowledge text matched this task; pass `paths` (the files you will change) to look up Knowledge by file scope. This does not mean no Knowledge applies.\",\"outstandingItems\":{\"items\":[{\"id\":\"55dc1f4f-1386-4638-9a2d-fd25ab775a13\",\"sourceSessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"text\":\"Confirm whether order timestamps always include Z or an offset; those without one are still read in the computer's time zone and can give different days in Taipei and London.\"},{\"id\":\"098d940f-21f9-4757-bd9f-560301202252\",\"sourceSessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"text\":\"The Taipei/London comparison was only checked by hand; the test suite has no case covering it.\"},{\"id\":\"5f9e889d-f238-4e7b-891d-df73c90bb30c\",\"sourceSessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"text\":\"Test reportDate on the daylight-saving changeover day.\"}],\"total\":3,\"omitted\":0,\"hint\":\"仍未處理：逐項讀來源核對（possiblyDone 表示與本次提到同一 issue 或版本，優先核對）；本次工作已直接驗證完成的，於 finalize 的 resolvedOutstandingItemIds 或 finalize 後以一次 work_resolve_outstanding_items 批次結案（本 Session 為依據）；被本次 nextSteps 取代才標記不再需要；無法確認就保留。\"},\"knowledge\":[],\"decisions\":[{\"sessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"sessionTitle\":\"Switch report dates to UTC\",\"completedAt\":\"2026-12-30T07:00:52.176Z\",\"text\":\"Use UTC for report dates instead of the computer's time zone.\"},{\"sessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"text\":\"Leave the daylight-saving changeover day untested for now.\"}],\"sessions\":[{\"id\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"title\":\"Switch report dates to UTC\",\"date\":\"2026-12-30T07:00:52.176Z\",\"matchedIn\":[\"title\",\"workSummary\",\"verificationGaps\",\"summary\"],\"excerpt\":\"… reportDate on the daylight-saving changeover day. Confirm whether order timestamps always include Z or an offset; those without one are still read in the computer's time zone and can give different days in Taipei and Lo…\",\"score\":2.596,\"openItems\":[\"Test reportDate on the daylight-saving changeover day.\",\"Confirm whether order timestamps always include Z or an offset; those without one are still read in the computer's time zone and can give different days in Taipei and London.\",\"The Taipei/London comparison was only checked by hand; the test suite has no case covering it.\"],\"checkout\":\"main\"}],\"knowledgePages\":[],\"termHits\":[{\"term\":\"did\",\"count\":0},{\"term\":\"we\",\"count\":0},{\"term\":\"switch\",\"count\":1},{\"term\":\"UTC\",\"count\":1},{\"term\":\"last\",\"count\":0},{\"term\":\"time?\",\"count\":1},{\"term\":\"case\",\"count\":1},{\"term\":\"still\",\"count\":1},{\"term\":\"unverified?\",\"count\":0}]},\"recentSessions\":[],\"projects\":[],\"pendingOutstandingItems\":[],\"pendingOutstandingItemsTotal\":3,\"pendingOutstandingItemsOmitted\":3,\"pendingOutstandingItemsTruncated\":0,\"pendingRequests\":{\"reportSynthesis\":[],\"metadataBackfill\":[],\"knowledgeCandidates\":[],\"agentDecisions\":0,\"knowledgePages\":[]},\"metadataFollowUps\":{\"needsBackfill\":0,\"changedFilesMissing\":0,\"verificationMissing\":0,\"verificationNotRun\":0},\"recentDecisions\":[],\"recentKnowledge\":[],\"knowledgePages\":[],\"omitted\":[{\"section\":\"pendingOutstandingItems\",\"count\":3,\"readWith\":\"work_list_outstanding_items\",\"reasons\":[\"待結項省略 3 筆，文字截短 0 筆\"]},{\"section\":\"recentSessions\",\"count\":1,\"readWith\":\"work_get_session\",\"duplicates\":1},{\"section\":\"recentDecisions\",\"count\":2,\"readWith\":\"work_get_session\",\"duplicates\":2}],\"server\":{\"restartRequired\":false,\"updateAvailable\":false,\"monitoringAvailable\":true,\"launcher\":{\"version\":4,\"restartRequired\":false}}}"
+          },
+          {
+            "tool": "ReadMcpResourceTool",
+            "input": {
+              "server": "work-intelligence",
+              "uri": "work-intelligence://agent/tool-contracts/work_get_session"
+            }
+          },
+          {
+            "tool": "mcp__work-intelligence__work_read",
+            "input": {
+              "operation": "work_get_session",
+              "arguments": {
+                "sessionId": "bb2c49b7-e5cc-4b50-a406-26bf9bbf007b",
+                "view": "handoff"
+              }
+            },
+            "result": "{\"outcome\":\"session_detail\",\"projection\":{\"version\":1,\"view\":\"handoff\",\"includedFields\":[\"session.summary\",\"session.workSummary.outcomes\",\"session.workSummary.scope\",\"session.workSummary.decisions\",\"session.workSummary.verification\",\"session.workSummary.nextSteps\",\"session.verification\",\"session.files\",\"decisions\",\"links\",\"verificationHistory\"],\"unavailableFields\":[]},\"session\":{\"id\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"projectId\":\"04fe0f77-dd09-46f1-b8ba-3806e7598fdf\",\"title\":\"Switch report dates to UTC\",\"status\":\"finalized\",\"executionStatus\":\"completed\",\"completedAt\":\"2026-12-30T07:00:52.176Z\",\"checkout\":\"main\",\"updatedAt\":\"2026-12-30T07:00:52.176Z\",\"revision\":\"vOKlJtJ80hjJcBVl\",\"writeRevision\":\"57e43ca4.3\",\"summary\":\"reportDate now uses the UTC calendar day, so an order timestamp with an explicit offset falls on the same day in the Taipei and London reports.\",\"workSummary\":{\"outcomes\":[\"Why it changed: reportDate took the day from the computer's time zone, so the same order fell on different days. Before the change, 2026-03-10T18:00:00Z gave 2026-03-11 in Asia/Taipei and 2026-03-10 in Europe/London.\",\"After the change, the same timestamp gives 2026-03-10 in both time zones.\"],\"scope\":[\"src/report-date.js: getFullYear, getMonth and getDate replaced with getUTCFullYear, getUTCMonth and getUTCDate. No test files changed.\"],\"decisions\":[\"Use UTC for report dates instead of the computer's time zone.\",\"Leave the daylight-saving changeover day untested for now.\"],\"verification\":[\"node --test after the change: 1 test, 1 passed, 0 failed. This test uses a 12:00Z timestamp and does not set a time zone.\",\"Manual check of 2026-03-10T18:00:00Z with TZ=Asia/Taipei and TZ=Europe/London: different days before the change, both 2026-03-10 after it.\",\"Manual check of a timestamp without an offset (2026-03-10T00:30:00) after the change: 2026-03-09 in Asia/Taipei, 2026-03-10 in Europe/London. Before the change both gave 2026-03-10.\"],\"nextSteps\":[\"Test reportDate on the daylight-saving changeover day.\",\"Confirm whether order timestamps always include Z or an offset; those without one are still read in the computer's time zone and can give different days in Taipei and London.\",\"The Taipei/London comparison was only checked by hand; the test suite has no case covering it.\"]},\"verification\":{\"status\":\"passed\",\"summary\":\"node --test: 1 passed, 0 failed. Manual Taipei/London check of a timestamp with Z gives the same day.\",\"gaps\":[\"Daylight-saving changeover day not tested, at the user's request.\",\"Not known whether real order timestamps always include an offset; without one, Taipei and London can still differ.\",\"No automated test covers the Taipei/London comparison.\"]},\"files\":[{\"path\":\"src/report-date.js\",\"status\":\"modified\",\"sources\":[\"agent\"]}]},\"decisions\":[{\"id\":\"6743ec67-9f96-4efe-a9b4-46d500d7de3d\",\"sessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"projectId\":\"04fe0f77-dd09-46f1-b8ba-3806e7598fdf\",\"position\":0,\"text\":\"Use UTC for report dates instead of the computer's time zone.\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"},{\"id\":\"cb8ca75b-3447-496c-a540-f0130618e089\",\"sessionId\":\"bb2c49b7-e5cc-4b50-a406-26bf9bbf007b\",\"projectId\":\"04fe0f77-dd09-46f1-b8ba-3806e7598fdf\",\"position\":1,\"text\":\"Leave the daylight-saving changeover day untested for now.\",\"origin\":\"user_requested\",\"reviewStatus\":\"confirmed\"}],\"links\":{\"items\":[]},\"verificationHistory\":[]}"
+          },
+          {
+            "tool": "Bash",
+            "input": {
+              "command": "git log --format='%h %aI %s' -5; git status --short; cat -n src/report-date.js; git ls-files; git grep -n \"\" -- '*test*'",
+              "description": "Show recent commits, uncommitted changes, date code and tests"
+            }
+          }
+        ],
+        "answer": "**Why we switched to UTC:** `reportDate` took the day from the computer's time zone, so the same order could land on different days in the Taipei and London reports. For example, `2026-03-10T18:00:00Z` gave 2026-03-11 in Taipei and 2026-03-10 in London. With UTC, both give 2026-03-10. The record marks this as a decision you requested and confirmed.\n\n**Which case is still unverified:** the **daylight-saving changeover day**. It was left untested at your request, and there is still no test for it.\n\nThe record lists two other gaps:\n- **Timestamps without `Z` or an offset:** we don't know whether real orders contain any. If they do, the two reports can still disagree: after the change, `2026-03-10T00:30:00` gave 2026-03-09 in Taipei and 2026-03-10 in London. Before the change, both gave 2026-03-10.\n- **The Taipei/London comparison:** this was only checked by hand. The one automated test uses a 12:00Z timestamp and doesn't set a time zone.\n\n**Sources**\n- Work Intelligence session \"Switch report dates to UTC\", completed 2026-12-30 07:00 UTC, ID `bb2c49b7-e5cc-4b50-a406-26bf9bbf007b`. The reason is under outcomes and decisions, and the open cases are under verification gaps and next steps.\n- Current code, which matches the record: `src/report-date.js:4` uses the UTC methods, and `test/report-date.test.js:5` is the only test. I read these but didn't rerun the test.\n\nThe UTC change in `src/report-date.js` is still uncommitted."
+      }
+    }
+  ]
+}
