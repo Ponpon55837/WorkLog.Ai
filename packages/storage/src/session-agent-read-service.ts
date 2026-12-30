@@ -23,6 +23,7 @@ import { parseJson, parseVerification } from "./session-record-codecs.js";
 import {
   toDecision as toSessionDecision,
   type SessionDecisionRow as SessionDecisionDbRow,
+  decisionColumns,
 } from "./session-decision-service.js";
 import { SessionSources, storedSource, withSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -328,7 +329,7 @@ export class SessionAgentReadService {
       result.decisions = (
         this.db
           .prepare(
-            `SELECT d.* FROM ${throughIndex("idx_session_decisions_session_position", "d")}
+            `SELECT ${decisionColumns("d")} FROM ${throughIndex("idx_session_decisions_session_position", "d")}
              WHERE d.session_id = ? AND ${LIVE_DECISION_SQL("d")}
              ORDER BY d.position ASC, d.id ASC`,
           )

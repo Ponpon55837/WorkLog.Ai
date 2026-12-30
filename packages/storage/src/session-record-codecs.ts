@@ -15,6 +15,7 @@ import type {
   KnowledgeReview,
   KnowledgeStatus,
   RawSnapshotRecord,
+  SessionDiagramKind,
   VerificationFollowUp,
   VerificationSummary,
   VerificationUpdateRecord,
@@ -56,6 +57,14 @@ export type EventRow = {
   occurred_at: string;
 };
 
+/**
+ * The select list of a read, by its table's alias: the columns the row's mapper uses, named so that a column added to
+ * the table later does not widen the read.
+ */
+export function selectList(columns: readonly string[]): (alias: string) => string {
+  return (alias) => columns.map((column) => `${alias}.${column}`).join(", ");
+}
+
 const EVENT_COLUMNS = [
   "id",
   "session_id",
@@ -69,9 +78,7 @@ const EVENT_COLUMNS = [
  * The select list of an event read: the columns of `EventRow`. `work_events.origin` (a server mark, never exported) is
  * not one of them, so a read of the events pays nothing for it (`SELECT e.*` would read it for every row).
  */
-export function eventColumns(alias: string): string {
-  return EVENT_COLUMNS.map((column) => `${alias}.${column}`).join(", ");
-}
+export const eventColumns = selectList(EVENT_COLUMNS);
 
 export type SnapshotRow = {
   id: string;
@@ -82,6 +89,18 @@ export type SnapshotRow = {
   content: string;
   captured_at: string;
 };
+
+const SNAPSHOT_COLUMNS = [
+  "id",
+  "session_id",
+  "project_id",
+  "kind",
+  "source_path",
+  "content",
+  "captured_at",
+] as const satisfies readonly (keyof SnapshotRow)[];
+
+export const snapshotColumns = selectList(SNAPSHOT_COLUMNS);
 
 export type EvidenceRow = {
   id: string;
@@ -94,6 +113,48 @@ export type EvidenceRow = {
   voided_at?: string | null;
   void_reason?: string | null;
 };
+
+const EVIDENCE_COLUMNS = [
+  "id",
+  "session_id",
+  "project_id",
+  "kind",
+  "reference",
+  "summary",
+  "captured_at",
+  "voided_at",
+  "void_reason",
+] as const satisfies readonly (keyof EvidenceRow)[];
+
+export const evidenceColumns = selectList(EVIDENCE_COLUMNS);
+
+export type DiagramRow = {
+  id: string;
+  session_id: string;
+  project_id: string;
+  title: string;
+  kind: SessionDiagramKind;
+  format_version: number;
+  source: string;
+  created_at: string;
+  voided_at: string | null;
+  void_reason: string | null;
+};
+
+const DIAGRAM_COLUMNS = [
+  "id",
+  "session_id",
+  "project_id",
+  "title",
+  "kind",
+  "format_version",
+  "source",
+  "created_at",
+  "voided_at",
+  "void_reason",
+] as const satisfies readonly (keyof DiagramRow)[];
+
+export const diagramColumns = selectList(DIAGRAM_COLUMNS);
 
 export type KnowledgeRow = KnowledgeAnswerRow & {
   id: string;
@@ -117,7 +178,7 @@ export type KnowledgeRow = KnowledgeAnswerRow & {
   change_seq?: number;
 };
 
-/** The Knowledge columns a row maps (`KnowledgeRow` less its project's name and its stamps), named so that a column added later does not widen any read. */
+/** The Knowledge columns a row maps (`KnowledgeRow` less its project's name and its stamps). */
 const KNOWLEDGE_COLUMNS = [
   "id",
   "project_id",
@@ -139,8 +200,7 @@ const KNOWLEDGE_COLUMNS = [
 
 /** The select list of a Knowledge read: the columns the mapper uses and the computed answers, plus the reader's own stamps (`knowledgeColumns("k", ["walk_seq"])`). */
 export function knowledgeColumns(alias: string, stamps: readonly ("change_seq" | "walk_seq")[] = []): string {
-  const stored = [...KNOWLEDGE_COLUMNS, ...stamps].map((column) => `${alias}.${column}`);
-  return [...stored, KNOWLEDGE_ANSWERS_SQL(alias)].join(", ");
+  return `${selectList([...KNOWLEDGE_COLUMNS, ...stamps])(alias)}, ${KNOWLEDGE_ANSWERS_SQL(alias)}`;
 }
 
 export type KnowledgeAuditRow = {
@@ -653,6 +713,17 @@ export type VoidAuditRow = {
   occurred_at: string;
 };
 
+const VOID_AUDIT_COLUMNS = [
+  "id",
+  "target_type",
+  "target_id",
+  "action",
+  "reason",
+  "occurred_at",
+] as const satisfies readonly (keyof VoidAuditRow)[];
+
+export const voidAuditColumns = selectList(VOID_AUDIT_COLUMNS);
+
 export function toVoidAudit(row: VoidAuditRow): VoidAuditRecord {
   return {
     id: row.id,
@@ -671,6 +742,16 @@ export type VerificationUpdateRow = {
   resulting_json: string;
   created_at: string;
 };
+
+const VERIFICATION_UPDATE_COLUMNS = [
+  "id",
+  "source",
+  "previous_json",
+  "resulting_json",
+  "created_at",
+] as const satisfies readonly (keyof VerificationUpdateRow)[];
+
+export const verificationUpdateColumns = selectList(VERIFICATION_UPDATE_COLUMNS);
 
 export function toVerificationUpdate(row: VerificationUpdateRow): VerificationUpdateRecord {
   const previous = parseVerification(row.previous_json);

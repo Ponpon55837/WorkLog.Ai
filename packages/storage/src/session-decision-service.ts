@@ -22,6 +22,7 @@ import { refusal } from "./policy-helper.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 import { openStatusSql } from "./request-statuses.js";
+import { selectList } from "./session-record-codecs.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -47,6 +48,24 @@ export type SessionDecisionRow = {
   session_title?: string;
   session_completed_at?: string;
 };
+
+const DECISION_COLUMNS = [
+  "id",
+  "session_id",
+  "project_id",
+  "position",
+  "text",
+  "origin",
+  "review_status",
+  "reviewed_at",
+  "knowledge_id",
+  "reviewed_by",
+  "review_reason",
+  "review_request_id",
+  "retired_at",
+] as const satisfies readonly (keyof SessionDecisionRow)[];
+
+export const decisionColumns = selectList(DECISION_COLUMNS);
 
 /**
  * A decision carries a verdict when someone reviewed it, it became Knowledge, an Agent review applied to it, or it is
@@ -331,7 +350,7 @@ export class SessionDecisionService {
     const status = input.status ?? "pending";
     const rows = this.db
       .prepare(
-        `SELECT d.*, s.title AS session_title, s.completed_at AS session_completed_at
+        `SELECT ${decisionColumns("d")}, s.title AS session_title, s.completed_at AS session_completed_at
          FROM ${DECISION_LIST_FROM[status](projectId !== undefined)}
          WHERE s.voided_at IS NULL
            ${retiredFilter}
@@ -363,7 +382,7 @@ export class SessionDecisionService {
     const asked = { decision: policy, identity: { decisionId: input.decisionId } };
     return writeFor(this.db, asked, UNDER_LOCK, () => {
       const row = this.db
-        .prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?")
+        .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ? AND d.project_id = ?`)
         .get(input.decisionId, projectId) as SessionDecisionRow | undefined;
       if (!row || row.origin !== "agent_autonomous") {
         return { outcome: "not_found", decisionId: input.decisionId };
@@ -393,8 +412,9 @@ export class SessionDecisionService {
          WHERE id = ?`,
         )
         .run(input.reviewStatus, reviewedAt, nextKnowledgeId ?? null, input.decisionId);
-      const updated = this.db.prepare("SELECT * FROM session_decisions WHERE id = ?").get(input.decisionId) as
-        SessionDecisionRow | undefined;
+      const updated = this.db
+        .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ?`)
+        .get(input.decisionId) as SessionDecisionRow | undefined;
       if (!updated) return { outcome: "not_found", decisionId: input.decisionId };
       return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
     });
