@@ -138,14 +138,17 @@ function syntheticStore(): { store: WorkIntelligenceStore; root: string; otherRo
 }
 
 function recordScoped(store: WorkIntelligenceStore, projectRoot: string, key: string, appliesTo: string[]): string {
-  const result = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: `glob-${key}`,
-    kind: "gotcha",
-    title: `Fictional ${key} scope`,
-    body: `Synthetic Knowledge scoped by ${key} globs.`,
-    appliesTo,
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: `glob-${key}`,
+      kind: "gotcha",
+      title: `Fictional ${key} scope`,
+      body: `Synthetic Knowledge scoped by ${key} globs.`,
+      appliesTo,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Expected Knowledge ${key}.`);
   return result.knowledge.id;
 }
@@ -296,14 +299,17 @@ describe("appliesTo glob matching", () => {
     const project = store.addProject("Synthetic Glob", root);
     store.updateProject(project.id, { status: "tracked" });
     expect(
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: "star-heavy-applies-to",
-        kind: "gotcha",
-        title: "Fictional star-heavy scope",
-        body: "Synthetic Knowledge whose appliesTo is all stars.",
-        appliesTo: [ADVERSARIAL_PATTERN],
-      }).outcome,
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: "star-heavy-applies-to",
+          kind: "gotcha",
+          title: "Fictional star-heavy scope",
+          body: "Synthetic Knowledge whose appliesTo is all stars.",
+          appliesTo: [ADVERSARIAL_PATTERN],
+        },
+        "agent",
+      ).outcome,
     ).toBe("knowledge_recorded");
     const db = (store as unknown as { db: DatabaseSync }).db;
     const read = (path: string) => {
@@ -501,25 +507,31 @@ describe("stored appliesTo above the wildcard bound", () => {
     const { store, root } = syntheticStore();
     const overComplex = "*a".repeat(17);
     const id = recordScoped(store, root, "over-complex-update", ["src/a.ts", overComplex]);
-    const renamed = store.updateKnowledge({ projectRoot: root, knowledgeId: id, title: "Renamed fictional scope" });
+    const renamed = store.updateKnowledge(
+      { projectRoot: root, knowledgeId: id, title: "Renamed fictional scope" },
+      "agent",
+    );
     expect(renamed).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: { appliesTo: ["src/a.ts", overComplex] },
     });
     expect(renamed).not.toHaveProperty("warnings");
-    const resent = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: id,
-      body: "Edited synthetic body.",
-      appliesTo: ["src/a.ts", overComplex],
-    });
+    const resent = store.updateKnowledge(
+      {
+        projectRoot: root,
+        knowledgeId: id,
+        body: "Edited synthetic body.",
+        appliesTo: ["src/a.ts", overComplex],
+      },
+      "agent",
+    );
     expect(resent).toMatchObject({ outcome: "knowledge_updated" });
     expect(resent).not.toHaveProperty("warnings");
-    expect(store.updateKnowledge({ projectRoot: root, knowledgeId: id, status: "archived" })).toMatchObject({
+    expect(store.updateKnowledge({ projectRoot: root, knowledgeId: id, status: "archived" }, "agent")).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: { status: "archived" },
     });
-    const fixed = store.updateKnowledge({ projectRoot: root, knowledgeId: id, appliesTo: ["src/a.ts"] });
+    const fixed = store.updateKnowledge({ projectRoot: root, knowledgeId: id, appliesTo: ["src/a.ts"] }, "agent");
     expect(fixed).not.toHaveProperty("warnings");
   });
 });

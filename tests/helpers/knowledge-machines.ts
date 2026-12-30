@@ -44,21 +44,24 @@ export function record(
   supersedesId?: string,
   extra: { appliesTo?: string[]; sessionId?: string } = {},
 ): string {
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `rule-${(sequence += 1)}`,
-    kind: "decision",
-    title,
-    body: `${title}: pruning in winter`,
-    ...(supersedesId ? { supersedesId } : {}),
-    ...extra,
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `rule-${(sequence += 1)}`,
+      kind: "decision",
+      title,
+      body: `${title}: pruning in winter`,
+      ...(supersedesId ? { supersedesId } : {}),
+      ...extra,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }
 
 export function setStatus(m: Machine, knowledgeId: string, status: "active" | "archived"): void {
-  const result = m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, status });
+  const result = m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, status }, "agent");
   if (result.outcome !== "knowledge_updated") throw new Error(JSON.stringify(result));
 }
 

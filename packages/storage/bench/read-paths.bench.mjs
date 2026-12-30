@@ -446,14 +446,17 @@ function seed() {
 
 function seedStaleKnowledge(targetStore, project) {
   for (let index = 0; index < 20; index += 1) {
-    targetStore.recordKnowledge({
-      projectRoot: alphaRoot,
-      idempotencyKey: `bench-knowledge-${index}`,
-      kind: "gotcha",
-      title: `Synthetic knowledge ${index}`,
-      body: "Synthetic knowledge body used to measure the staleness check.",
-      appliesTo: [`src/module-${index}.ts`, "src/feature-*/index.ts"],
-    });
+    targetStore.recordKnowledge(
+      {
+        projectRoot: alphaRoot,
+        idempotencyKey: `bench-knowledge-${index}`,
+        kind: "gotcha",
+        title: `Synthetic knowledge ${index}`,
+        body: "Synthetic knowledge body used to measure the staleness check.",
+        appliesTo: [`src/module-${index}.ts`, "src/feature-*/index.ts"],
+      },
+      "agent",
+    );
   }
   const database = new DatabaseSync(databasePath);
   try {
@@ -668,14 +671,17 @@ function seedStoredTextWorstCases(baseRoot) {
   worstStore.updateProject(project.id, { status: "tracked" });
   worstStore.updateProject(worstStore.addProject("worst-list", listRoot).id, { status: "tracked" });
   const record = (key, appliesTo, kind = "gotcha", projectRoot = worstRoot) => {
-    const recorded = worstStore.recordKnowledge({
-      projectRoot,
-      idempotencyKey: key,
-      kind,
-      title: `Synthetic worst-case rule ${key}`,
-      body: "Synthetic body.",
-      appliesTo,
-    });
+    const recorded = worstStore.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: key,
+        kind,
+        title: `Synthetic worst-case rule ${key}`,
+        body: "Synthetic body.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed ${key}`);
     return recorded.knowledge.id;
   };
@@ -759,14 +765,17 @@ function seedStoredTextWorstCases(baseRoot) {
       project: { name: "worst-text", rootPath: worstRoot },
     };
   })();
-  reopened.recordKnowledge({
-    projectRoot: worstRoot,
-    idempotencyKey: "recent-wide",
-    kind: "gotcha",
-    title: "Synthetic recent wide knowledge",
-    body: "Synthetic recent knowledge body.",
-    appliesTo: ["src/other/**"],
-  });
+  reopened.recordKnowledge(
+    {
+      projectRoot: worstRoot,
+      idempotencyKey: "recent-wide",
+      kind: "gotcha",
+      title: "Synthetic recent wide knowledge",
+      body: "Synthetic recent knowledge body.",
+      appliesTo: ["src/other/**"],
+    },
+    "agent",
+  );
   const recentDatabase = new DatabaseSync(path);
   try {
     recentDatabase
@@ -844,14 +853,17 @@ function seedDistinctPathStaleness(baseRoot) {
     return project;
   });
   const record = (projectRoot, key, appliesTo) => {
-    const recorded = seedStore.recordKnowledge({
-      projectRoot,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Synthetic staleness rule ${key}`,
-      body: "Synthetic body.",
-      appliesTo,
-    });
+    const recorded = seedStore.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Synthetic staleness rule ${key}`,
+        body: "Synthetic body.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed ${key}`);
   };
   for (let index = 0; index < 200; index += 1) {
@@ -945,14 +957,17 @@ function seedGraphNeighbours(baseRoot) {
       completedAt: "2026-01-02T00:00:00.000Z",
     });
     if (finalized.outcome !== "finalized") throw new Error(`Could not seed the ${name} Session.`);
-    const recorded = seedStore.recordKnowledge({
-      projectRoot,
-      sessionId: finalized.session.id,
-      idempotencyKey: `${name}-knowledge`,
-      kind: "gotcha",
-      title: `Synthetic ${name} rule`,
-      body: "Synthetic body.",
-    });
+    const recorded = seedStore.recordKnowledge(
+      {
+        projectRoot,
+        sessionId: finalized.session.id,
+        idempotencyKey: `${name}-knowledge`,
+        kind: "gotcha",
+        title: `Synthetic ${name} rule`,
+        body: "Synthetic body.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed the ${name} Knowledge.`);
     return { id: project.id, sessionId: finalized.session.id };
   });
@@ -1017,14 +1032,17 @@ function seedGraphManyProjects(baseRoot) {
     completedAt: "2026-01-02T00:00:00.000Z",
   });
   if (finalized.outcome !== "finalized") throw new Error("Could not seed the many-projects Session.");
-  const recorded = seedStore.recordKnowledge({
-    projectRoot: first.projectRoot,
-    sessionId: finalized.session.id,
-    idempotencyKey: "graph-many-knowledge",
-    kind: "gotcha",
-    title: "Synthetic many-projects rule",
-    body: "Synthetic body.",
-  });
+  const recorded = seedStore.recordKnowledge(
+    {
+      projectRoot: first.projectRoot,
+      sessionId: finalized.session.id,
+      idempotencyKey: "graph-many-knowledge",
+      kind: "gotcha",
+      title: "Synthetic many-projects rule",
+      body: "Synthetic body.",
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not seed the many-projects Knowledge.");
   seedStore.close();
   const database = new DatabaseSync(path);
@@ -1065,14 +1083,17 @@ function seedAttentionKnowledge(baseRoot) {
   const project = seedStore.addProject("attention-knowledge", attentionRoot);
   seedStore.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < 600; index += 1) {
-    const recorded = seedStore.recordKnowledge({
-      projectRoot: attentionRoot,
-      idempotencyKey: `attention-${index}`,
-      kind: "gotcha",
-      title: `Synthetic attention rule ${index}`,
-      body: "Synthetic body.",
-      appliesTo: [`src/area-${index}/*.ts`, `docs/area-${index}.md`],
-    });
+    const recorded = seedStore.recordKnowledge(
+      {
+        projectRoot: attentionRoot,
+        idempotencyKey: `attention-${index}`,
+        kind: "gotcha",
+        title: `Synthetic attention rule ${index}`,
+        body: "Synthetic body.",
+        appliesTo: [`src/area-${index}/*.ts`, `docs/area-${index}.md`],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed attention rule ${index}`);
   }
   const template = seedStore.finalizeSession({
@@ -1247,14 +1268,17 @@ try {
   const seedFreshReviewKnowledge = () => {
     freshReviewIndex += 1;
     freshReviewKnowledge.path = `src/fresh-review-${freshReviewIndex}.ts`;
-    const recorded = benchStore.recordKnowledge({
-      projectRoot: alphaRoot,
-      idempotencyKey: `bench-fresh-review-${freshReviewIndex}`,
-      kind: "gotcha",
-      title: `Synthetic fresh review rule ${freshReviewIndex}`,
-      body: "Synthetic Knowledge that a benchmark finalize puts in doubt for the first time.",
-      appliesTo: [freshReviewKnowledge.path],
-    });
+    const recorded = benchStore.recordKnowledge(
+      {
+        projectRoot: alphaRoot,
+        idempotencyKey: `bench-fresh-review-${freshReviewIndex}`,
+        kind: "gotcha",
+        title: `Synthetic fresh review rule ${freshReviewIndex}`,
+        body: "Synthetic Knowledge that a benchmark finalize puts in doubt for the first time.",
+        appliesTo: [freshReviewKnowledge.path],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not seed the fresh review Knowledge.");
     freshReviewKnowledge.id = recorded.knowledge.id;
     const database = new DatabaseSync(databasePath);
@@ -1624,15 +1648,18 @@ try {
   const overlapProject = overlapSeed.addProject("overlap", overlapRoot);
   overlapSeed.updateProject(overlapProject.id, { status: "tracked" });
   for (let index = 0; index < 500; index += 1)
-    overlapSeed.recordKnowledge({
-      projectRoot: overlapRoot,
-      idempotencyKey: `bench-overlap-${index}`,
-      kind: "gotcha",
-      title: `Synthetic module ${index} cache keeps stale entries after reload ${index % 7}`,
-      body: `Synthetic module ${index} keeps stale cache entries after a reload; clear the cache in the reload handler. `.repeat(
-        3,
-      ),
-    });
+    overlapSeed.recordKnowledge(
+      {
+        projectRoot: overlapRoot,
+        idempotencyKey: `bench-overlap-${index}`,
+        kind: "gotcha",
+        title: `Synthetic module ${index} cache keeps stale entries after reload ${index % 7}`,
+        body: `Synthetic module ${index} keeps stale cache entries after a reload; clear the cache in the reload handler. `.repeat(
+          3,
+        ),
+      },
+      "agent",
+    );
   overlapSeed.close();
   const overlapDatabase = new DatabaseSync(overlapPath, { readOnly: true });
   const overlapCandidates = Array.from({ length: 30 }, (_, index) => ({
@@ -1697,14 +1724,17 @@ try {
   const knowledgeReviewProject = knowledgeReviewStore.addProject("review-knowledge", knowledgeReviewRoot);
   knowledgeReviewStore.updateProject(knowledgeReviewProject.id, { status: "tracked" });
   for (let index = 0; index < 200; index += 1)
-    knowledgeReviewStore.recordKnowledge({
-      projectRoot: knowledgeReviewRoot,
-      idempotencyKey: `bench-review-knowledge-${index}`,
-      kind: "gotcha",
-      title: `Synthetic area ${index} rule`,
-      body: `Synthetic area ${index} keeps its cache in a module-level map.`,
-      appliesTo: [`src/area-${index}/**`],
-    });
+    knowledgeReviewStore.recordKnowledge(
+      {
+        projectRoot: knowledgeReviewRoot,
+        idempotencyKey: `bench-review-knowledge-${index}`,
+        kind: "gotcha",
+        title: `Synthetic area ${index} rule`,
+        body: `Synthetic area ${index} keeps its cache in a module-level map.`,
+        appliesTo: [`src/area-${index}/**`],
+      },
+      "agent",
+    );
   for (let index = 0; index < 200; index += 1)
     knowledgeReviewStore.finalizeSession({
       projectRoot: knowledgeReviewRoot,
@@ -2784,7 +2814,7 @@ try {
       );
       const opened = checked.filter(([, pair]) => (pair.advanced.connections ?? 0) > 0).map(([name]) => name);
       console.log(
-        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it on the new instance, never more than the connections they newly opened (K <= N); ${opened.length} cases open a connection on the advanced instance too${opened.length ? ` (${opened.join(", ")})` : ""}.`,
+        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it on the new instance, at most once on each connection they newly opened; ${opened.length} cases open a connection on the advanced instance too${opened.length ? ` (${opened.join(", ")})` : ""}.`,
       );
       for (const [name, executions, connections] of identityReads)
         console.log(`  identity ${executions} of ${connections} new connection(s): ${name}`);

@@ -15,13 +15,16 @@ async function startFixture() {
   const project = store.addProject("Convention API fixture", root);
   store.updateProject(project.id, { status: "tracked" });
   const ids = Array.from({ length: KNOWLEDGE_CONVENTION_LIMIT + 1 }, (_, index) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `rule-${index}`,
-      kind: "pattern",
-      title: `Rule ${index}`,
-      body: `Rule body ${index}.`,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `rule-${index}`,
+        kind: "pattern",
+        title: `Rule ${index}`,
+        body: `Rule body ${index}.`,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge.id;
   });

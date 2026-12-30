@@ -109,7 +109,7 @@ function computers() {
 const title = (store: WorkIntelligenceStore, sessionId: string, text: string) =>
   store.updateSessionTitle({ sessionId, title: text });
 const link = (store: WorkIntelligenceStore, sessionId: string, relatedSessionId: string, linked = true) =>
-  store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked });
+  store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked }, "agent");
 
 describe.each(IMPORT_PATHS)("the order of three copies of a Session (%s path)", (path) => {
   const take = (to: WorkIntelligenceStore, from: WorkIntelligenceStore) =>

@@ -188,6 +188,34 @@ describe.each(KINDS)("an open %s request whose items are deleted with their Sess
     expect(request(id)).toEqual(completed);
   });
 
+  it("counts its items and the concluded ones over the same rows, after it completed too", () => {
+    const { store, session, open, decide, remove } = project(kind);
+    const sessions = [session(), session(), session()] as const;
+    const id = open();
+    const counted = () => {
+      if (kind === "cleanup") {
+        const listed = store.listOutstandingCleanupRequests({});
+        if (listed.outcome !== "outstanding_cleanup_requests") throw new Error(listed.outcome);
+        const { itemCount, examinedCount } = listed.requests.find((request) => request.id === id)!;
+        return [itemCount, examinedCount];
+      }
+      const listed = store.listAgentReviewRequests({});
+      if (listed.outcome !== "agent_review_requests") throw new Error(listed.outcome);
+      const { itemCount, decisionCount, appliedCount } = listed.requests.find((request) => request.id === id)!;
+      expect(itemCount).toBe(decisionCount);
+      return [itemCount, appliedCount];
+    };
+    decide(id, sessions[0]);
+    expect(counted()).toEqual([3, 1]);
+    remove(sessions[0]);
+    expect(counted()).toEqual([2, 0]);
+    decide(id, sessions[1]);
+    decide(id, sessions[2]);
+    expect(counted()).toEqual([2, 2]);
+    remove(sessions[1]);
+    expect(counted()).toEqual([1, 1]);
+  });
+
   it("is not touched by a Session that holds none of its items", () => {
     const { session, open, remove, request } = project(kind);
     const other = session(false);

@@ -59,14 +59,17 @@ function session(store: WorkIntelligenceStore, key: string, changedFiles: string
 }
 
 function knowledge(store: WorkIntelligenceStore, key: string, references: string[] = []) {
-  const result = store.recordKnowledge({
-    projectRoot: base,
-    idempotencyKey: key,
-    kind: "decision",
-    title: "Wax moth",
-    body: "Routine work.",
-    references,
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot: base,
+      idempotencyKey: key,
+      kind: "decision",
+      title: "Wax moth",
+      body: "Routine work.",
+      references,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }

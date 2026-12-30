@@ -358,13 +358,15 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
   });
 
   it.each([["keep"], ["discard"], ["close"]] as const)(
-    "11: each ranked-out backup is held exactly once until %s, and nothing is held after",
+    "11: the pending backup and each one it ranks out are held exactly once until %s, and nothing is held after",
     (end) => {
       const target = place();
       const db = connection(target.databasePath);
       const older = [new Date(0), new Date(1000)].map((now) => leftDeletion(target, now));
       const pending = pendingUnderLock(db, target);
-      expect([...held.values()].sort()).toEqual(older.map((fileName) => join(target.directory, fileName)).sort());
+      expect([...held.values()].sort()).toEqual(
+        [...older, pending.fileName].map((fileName) => join(target.directory, fileName)).sort(),
+      );
 
       db.exec("COMMIT");
       if (end === "keep") pending.keep();
@@ -391,11 +393,31 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
             db.prepare("DELETE FROM projects").run();
           },
         );
-        expect(held.size).toBe(1);
+        expect(held.size).toBe(2);
         throw new Error("the outer write failed");
       }),
     ).toThrow(/the outer write failed/);
     expect(held.size).toBe(0);
     expect(listDatabaseBackups(target.databasePath, target.directory)).toHaveLength(2);
+  });
+
+  it("12: discarding a pending backup leaves another file that took its name, and removes its own", () => {
+    const target = place();
+    const db = connection(target.databasePath);
+    const taken = pendingUnderLock(db, target);
+    const path = join(target.directory, taken.fileName);
+    const other = join(target.root, "other.sqlite");
+    fs.writeFileSync(other, "keep this file");
+    fs.renameSync(other, path);
+    taken.discard();
+    expect(fs.readFileSync(path, "utf8")).toBe("keep this file");
+
+    db.exec("ROLLBACK");
+    const own = pendingUnderLock(db, target);
+    expect(files(target.directory)).toContain(own.fileName);
+    own.discard();
+    expect(files(target.directory)).toEqual([taken.fileName]);
+    db.exec("ROLLBACK");
+    expect(held.size).toBe(0);
   });
 });

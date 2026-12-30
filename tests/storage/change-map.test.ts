@@ -6,25 +6,19 @@ import { CHANGE_MAP, NO_CHANGES, type ChangeEntry } from "../../packages/storage
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import { changeTriggersSql } from "../../packages/storage/src/schema-migrations.js";
+import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 
 /** The entity type each table owns; an entry naming the table's primary key is the owner of exactly these. */
 const OWNING_TABLE: Readonly<Record<string, string>> = {
   session: "sessions",
-  session_link: "session_links",
   knowledge: "knowledge",
   knowledge_page: "knowledge_pages",
-  feedback: "knowledge_feedback",
-  candidate: "knowledge_candidates",
-  report: "report_summaries",
-  outstanding_item: "outstanding_items",
-  item_event: "outstanding_item_events",
-  cleanup_evidence: "outstanding_cleanup_proposal_evidence",
   page_project: "projects",
 };
 
 /** The types that are an input of others, not a record: no table owns them. */
-const INPUT_TYPES = ["project_status", "project_path_inputs", "session_link_inputs", "page_inputs", "page_source"];
+const INPUT_TYPES = ["project_path_inputs", "page_inputs", "page_source"];
 
 /** The table whose row an input entry on a foreign key names. */
 const NAMED_BY_INPUT: Readonly<Record<string, string>> = { page_inputs: "projects", page_source: "sessions" };
@@ -39,7 +33,7 @@ const POINTERS_OF_76 = ["work_events.session_id", "raw_snapshots.session_id"];
 
 /** SHA-256 of the `trg_queue_*` names and text a database migrated through each version holds. */
 const QUEUE_TRIGGERS_AT: Readonly<Record<number, string>> = {
-  76: "2fc48c10c2b61adf84ebd911bdf9c09f312df9a25b055b0dc988d589a1710304",
+  76: "eedbed35b7ffba43ee0dfac0456b754503403e3a51051e3c91cf81b1dfa41364",
 };
 
 function database(): DatabaseSync {
@@ -105,6 +99,12 @@ describe("the change map", () => {
         expect((entry.columns?.length ?? 0) > 0 || entry.when !== undefined).toBe(true);
       }
     }
+  });
+
+  it("queues only what a projection reads", () => {
+    const queued = new Set(entries.flatMap(([, list]) => list.map((entry) => entry.type)));
+    const read = new Set(PROJECTIONS.flatMap(({ entityTypes }) => entityTypes));
+    expect([...queued].sort()).toEqual([...read].sort());
   });
 
   it("names no entity by the empty type, which is the walk over all owners of a projection", () => {

@@ -216,7 +216,7 @@ describe("a rule whose source Session is voided", () => {
 
   it("does not wait when it is archived, and still tells its source", () => {
     const { m, source, rule } = world();
-    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, status: "archived" });
+    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, status: "archived" }, "agent");
     m.setVoided(source, true);
     expect(m.current(rule)).toMatchObject({ status: "archived", sourceState: "voided" });
     expect(m.current(rule)).not.toHaveProperty("review");
@@ -228,7 +228,7 @@ describe("a rule whose source Session is voided", () => {
     const other = m.session();
     m.setVoided(other, true);
     const update = { projectRoot: m.root, knowledgeId: rule, title: "Fictional rule, reworded", sessionId: other };
-    m.store.updateKnowledge(update);
+    m.store.updateKnowledge(update, "agent");
     expect(m.current(rule)).toMatchObject({ title: "Fictional rule, reworded", sessionId: source });
     expect(told(m, rule)).toEqual(QUIET);
   });

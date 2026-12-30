@@ -56,26 +56,32 @@ describe("timeline", () => {
     const voided = finalize("voided", { completedAt: "2031-03-11T09:00:00.000Z" });
     store.setSessionVoid({ sessionId: voided, voided: true, reason: "Recorded by mistake." });
 
-    const old = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "old",
-      kind: "gotcha",
-      title: "Old hive rule",
-      body: "Old.",
-    });
+    const old = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "old",
+        kind: "gotcha",
+        title: "Old hive rule",
+        body: "Old.",
+      },
+      "agent",
+    );
     if (old.outcome !== "knowledge_recorded") throw new Error("Expected knowledge");
     finalize("contradicts", {
       completedAt: "2031-03-12T09:00:00.000Z",
       contradictedKnowledgeIds: [old.knowledge.id],
     });
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "new",
-      kind: "gotcha",
-      title: "New hive rule",
-      body: "New.",
-      supersedesId: old.knowledge.id,
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: "new",
+        kind: "gotcha",
+        title: "New hive rule",
+        body: "New.",
+        supersedesId: old.knowledge.id,
+      },
+      "agent",
+    );
 
     const result = store.getTimeline({ projectRoot: root, from: "2031-03-01", to: "2031-03-20" });
     if (result.outcome !== "timeline") throw new Error("Expected timeline");

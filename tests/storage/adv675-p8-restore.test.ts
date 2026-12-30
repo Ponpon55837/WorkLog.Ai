@@ -76,12 +76,15 @@ it("after backup, write and restore, a save or a selection against the version r
   expect(after).not.toBe(before);
   const stored = JSON.stringify(read());
 
-  const save = (store as Any).saveSessionEdits({
-    sessionId,
-    idempotencyKey: "stale-save",
-    baseVersion: before,
-    title: "Saved over",
-  }) as Any;
+  const save = (store as Any).saveSessionEdits(
+    {
+      sessionId,
+      idempotencyKey: "stale-save",
+      baseVersion: before,
+      title: "Saved over",
+    },
+    "web",
+  ) as Any;
   expect(save.outcome).toBe("session_edits_stale");
   expect(save.currentVersion).toBe(after);
   const text = "Replaced <private>x</private>.";
@@ -95,11 +98,14 @@ it("after backup, write and restore, a save or a selection against the version r
   expect(selection).toMatchObject({ outcome: "private_selection_rejected", reason: "stale_version" });
   expect(JSON.stringify(read())).toBe(stored);
   // Read again and the same keys write.
-  const again = (store as Any).saveSessionEdits({
-    sessionId,
-    idempotencyKey: "stale-save",
-    baseVersion: after,
-    title: "Saved",
-  }) as Any;
+  const again = (store as Any).saveSessionEdits(
+    {
+      sessionId,
+      idempotencyKey: "stale-save",
+      baseVersion: after,
+      title: "Saved",
+    },
+    "web",
+  ) as Any;
   expect(again.outcome).toBe("session_edits_saved");
 });

@@ -23,14 +23,17 @@ function seeded(largeFirst: boolean) {
   vi.setSystemTime(Date.UTC(2031, 2, 1));
   const record = (key: string, appliesTo: string[]) => {
     vi.setSystemTime(Date.now() + 60_000);
-    const recorded = f.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Synthetic rule ${key}`,
-      body: "Synthetic.",
-      appliesTo,
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Synthetic rule ${key}`,
+        body: "Synthetic.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not record ${key}.`);
     return recorded.knowledge.id;
   };

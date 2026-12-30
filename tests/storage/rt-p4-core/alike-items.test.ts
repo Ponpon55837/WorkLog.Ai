@@ -15,7 +15,7 @@ let made = 0;
 function list(pc: Pc, nextSteps: string[]): void {
   const sessionId = String(row(pc, "sessions", "title = 'Title 0'").id);
   const input = { sessionId, idempotencyKey: `alike-${(made += 1)}`, mode: "patch", workSummary: { nextSteps } };
-  pc.store.updateSessionWorkSummary(input as never);
+  pc.store.updateSessionWorkSummary(input as never, "web");
   later();
 }
 

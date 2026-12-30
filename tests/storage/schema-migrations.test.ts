@@ -1756,8 +1756,9 @@ describe("agent review knowledge items migration", () => {
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
       // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it;
-      // with it 94, which drops a column 81 indexes, and 96, which reads the table 94 leaves.
-      const held = [81, 94, 96];
+      // with it 84, which renames report triggers 81 replaces, 94, which drops a column 81 indexes, and 96, which reads the
+      // table 94 leaves.
+      const held = [81, 84, 94, 96];
       for (const version of held) {
         db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held', '')").run(version);
       }

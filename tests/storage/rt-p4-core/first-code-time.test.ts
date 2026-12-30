@@ -72,14 +72,17 @@ describe("a row the upgrade itself changes", () => {
   it("M: superseded Knowledge that 1.7 left active is one row in the file and after the upgrade", () => {
     const a = first("A");
     const old = String(row(a, "knowledge").id);
-    a.store.recordKnowledge({
-      projectRoot: a.root,
-      idempotencyKey: "k2",
-      kind: "gotcha",
-      title: "K 1",
-      body: "Wet.",
-      supersedesId: old,
-    } as never);
+    a.store.recordKnowledge(
+      {
+        projectRoot: a.root,
+        idempotencyKey: "k2",
+        kind: "gotcha",
+        title: "K 1",
+        body: "Wet.",
+        supersedesId: old,
+      } as never,
+      "agent",
+    );
     const b = twin(a, "B");
     const leftActive = (pc: Pc) => pc.db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(old);
     leftActive(a);

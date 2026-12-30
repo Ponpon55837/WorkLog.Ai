@@ -310,10 +310,11 @@ export function sortChangedFileSources(sources: ChangedFileSource[]): ChangedFil
 /** A changed-file path of the request that cannot be stored as one of the project's files. */
 export class InvalidChangedPathError extends Error {}
 
-export function normalizeChangedFilePath(
+/** One reading of a written path: trimmed, resolved in the project, with `/` as the separator. */
+function readChangedFilePath(
   projectRoot: string,
   value: string,
-  pathResolver = createProjectPathResolver(projectRoot),
+  pathResolver: ReturnType<typeof createProjectPathResolver>,
 ): string {
   const candidate = value.trim();
   if (!candidate) {
@@ -336,6 +337,26 @@ export function normalizeChangedFilePath(
     );
   }
   return normalized;
+}
+
+/**
+ * The path a changed file is stored under: the fixed point p = g(p) of `readChangedFilePath` from `value`, so normalizing
+ * a stored path gives it back. A `\` the platform does not separate by becomes `/` and may leave `..` to resolve, and a
+ * dropped `./` may leave a space to trim; from the second reading on each one that changes the path shortens it. The
+ * result is a `pathExact` spelling, the one form the readers and the queries compare.
+ */
+export function normalizeChangedFilePath(
+  projectRoot: string,
+  value: string,
+  pathResolver = createProjectPathResolver(projectRoot),
+): string {
+  let path = value;
+  let next = readChangedFilePath(projectRoot, path, pathResolver);
+  while (next !== path) {
+    path = next;
+    next = readChangedFilePath(projectRoot, path, pathResolver);
+  }
+  return path;
 }
 
 export function normalizeChangedFileChanges(

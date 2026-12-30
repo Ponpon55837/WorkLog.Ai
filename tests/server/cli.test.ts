@@ -452,6 +452,42 @@ describe("database maintenance CLI", () => {
     expect(existsSync(newRoot)).toBe(false);
   });
 
+  it("lists every time of the file an import cannot store, however many there are", async () => {
+    const root = createRoot();
+    const source = createStore();
+    const { project, finalized } = createPortableProject(source, root);
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
+    const session = bundle.tables.sessions.find(({ id }) => id === finalized.session.id)!;
+    const copies = Array.from({ length: 11 }, (_unused, index) => ({
+      ...session,
+      id: `${String(session.id)}-${index}`,
+      completed_at: `day ${index}`,
+      started_at: `start ${index % 6}`,
+    }));
+    bundle.tables.sessions.push(...copies);
+    writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
+
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps = dependencies(createStore(), root, messages, async () => true);
+    expect(await runDatabaseCli(["import", "portable.json"], deps)).toBe(1);
+    const said = messages.error.join("\n").split("\n");
+    expect(said[0]).toContain(
+      "匯入檔格式錯誤：22 stored time value(s) in the file are not valid times for this version",
+    );
+    const listed = said.filter((line) => line.startsWith("  sessions."));
+    expect(listed.sort()).toEqual(
+      [
+        ...copies.map(({ completed_at }) => `  sessions.completed_at "${completed_at}" ×1 — unreadable: not a time`),
+        ...[2, 2, 2, 2, 2, 1].map(
+          (count, index) => `  sessions.started_at "start ${index}" ×${count} — unreadable: not a time`,
+        ),
+      ].sort(),
+    );
+    expect(said.some((line) => line.startsWith("Give each text its time in the database the file came from"))).toBe(
+      true,
+    );
+  });
+
   it("names a project deleted here and puts it back with --take-back, by name or id", async () => {
     const root = createRoot();
     const source = createStore();

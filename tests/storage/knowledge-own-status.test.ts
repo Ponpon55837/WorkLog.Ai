@@ -36,20 +36,23 @@ function machine(projectId?: string) {
 type Machine = ReturnType<typeof machine>;
 
 function record(m: Machine, title: string, supersedesId?: string): string {
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `own-${(keys += 1)}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-    ...(supersedesId ? { supersedesId } : {}),
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `own-${(keys += 1)}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+      ...(supersedesId ? { supersedesId } : {}),
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }
 
 const update = (m: Machine, knowledgeId: string, change: { status?: "active" | "archived"; title?: string }) =>
-  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...change });
+  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...change }, "agent");
 
 function bring(to: Machine, from: Machine, path: ImportPath) {
   const bundle = from.store.exportProjectData({ projectIds: [from.projectId] });

@@ -278,15 +278,18 @@ function history(seed: number) {
       const known = idsOf(at.db, "SELECT id FROM knowledge WHERE project_id = ? AND status = 'active'", project.id);
       const sessions = idsOf(at.db, "SELECT id FROM sessions WHERE project_id = ?", project.id);
       const key = `knowledge-${seed}-${(keys += 1)}`;
-      const recorded = at.store.recordKnowledge({
-        projectRoot: project.root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: `Fictional ${key}`,
-        body: `Fictional body of ${key}.`,
-        ...(sessions.length > 0 ? { sessionId: pick(sessions) } : {}),
-        ...(known.length > 0 ? { supersedesId: pick(known) } : {}),
-      });
+      const recorded = at.store.recordKnowledge(
+        {
+          projectRoot: project.root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: `Fictional ${key}`,
+          body: `Fictional body of ${key}.`,
+          ...(sessions.length > 0 ? { sessionId: pick(sessions) } : {}),
+          ...(known.length > 0 ? { supersedesId: pick(known) } : {}),
+        },
+        "agent",
+      );
       expect(recorded.outcome).toBe("knowledge_recorded");
       tell(at, "replace");
     },

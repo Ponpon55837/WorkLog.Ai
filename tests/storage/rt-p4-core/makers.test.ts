@@ -27,7 +27,7 @@ function list(pc: Pc, ...makers: Maker[]): void {
     mode: "patch",
     workSummary: { decisions },
   };
-  const result = listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never));
+  const result = listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never, "web"));
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 }
 function review(pc: Pc, reviewStatus: "confirmed" | "rejected"): void {
@@ -339,12 +339,15 @@ describe("a Session and the decisions of it that another maker is told of on eac
       const all = (origin: Maker) => ["Oil it.", ...(second ? ["Dry it."] : [])].map((text) => ({ text, origin }));
       const say = (pc: Pc, decisions: unknown[]) =>
         listing(pc.name, () =>
-          pc.store.updateSessionWorkSummary({
-            sessionId: session(pc),
-            idempotencyKey: `m${(sent += 1)}`,
-            mode: "patch",
-            workSummary: { decisions },
-          } as never),
+          pc.store.updateSessionWorkSummary(
+            {
+              sessionId: session(pc),
+              idempotencyKey: `m${(sent += 1)}`,
+              mode: "patch",
+              workSummary: { decisions },
+            } as never,
+            "web",
+          ),
         );
       const reject = (pc: Pc, text: string) =>
         pc.store.reviewSessionDecision({

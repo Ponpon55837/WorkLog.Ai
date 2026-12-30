@@ -118,10 +118,13 @@ export function testRandomConventions(first: number, count: number): void {
       const record = () => {
         const number = truths[0]!.size;
         const text = `Body ${number}, version 0.`;
-        const result = computers[0]!.store.recordKnowledge({
-          ...{ projectRoot, idempotencyKey: `yard-${sequence}-${number}`, kind: "pattern" },
-          ...{ title: `Yard ${sequence} rule ${number}`, body: text },
-        });
+        const result = computers[0]!.store.recordKnowledge(
+          {
+            ...{ projectRoot, idempotencyKey: `yard-${sequence}-${number}`, kind: "pattern" },
+            ...{ title: `Yard ${sequence} rule ${number}`, body: text },
+          },
+          "agent",
+        );
         if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
         const truth = { word: undefined, had: false, mark: undefined, text, active: true, changes: 1 };
         truths[0]!.set(result.knowledge.id, truth);

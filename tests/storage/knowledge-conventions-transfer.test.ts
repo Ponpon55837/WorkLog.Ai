@@ -26,13 +26,16 @@ function createSource(count: number) {
   const project = store.addProject("Yard", directory);
   store.updateProject(project.id, { status: "tracked" });
   const ids = Array.from({ length: count }, (_, index) => {
-    const result = store.recordKnowledge({
-      projectRoot: directory,
-      idempotencyKey: `yard-${index}`,
-      kind: "pattern",
-      title: `Yard rule ${index}`,
-      body: `Yard rule body ${index}.`,
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: directory,
+        idempotencyKey: `yard-${index}`,
+        kind: "pattern",
+        title: `Yard rule ${index}`,
+        body: `Yard rule body ${index}.`,
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge.id;
   });
@@ -219,14 +222,20 @@ describe("the marks of a file on rules that are here already", () => {
     const { directory, ids, first, others, mark, carry, marks } = computers(1, ["second"]);
     const second = others[0]!;
     mark(first, 0);
-    second.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "The Agent changed the yard rule." });
+    second.updateKnowledge(
+      { projectRoot: directory, knowledgeId: ids[0]!, body: "The Agent changed the yard rule." },
+      "agent",
+    );
     expect(carry(first, second)).toEqual([0, 1]);
     expect(marks(second)).toEqual([]);
   });
 
   it("brings the mark with the newer text it was given to", () => {
     const { directory, ids, first, others, mark, carry, rows } = computers(1, ["second"]);
-    first.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "The Agent changed the yard rule." });
+    first.updateKnowledge(
+      { projectRoot: directory, knowledgeId: ids[0]!, body: "The Agent changed the yard rule." },
+      "agent",
+    );
     mark(first, 0);
     expect(carry(first, others[0]!)).toEqual([1, 0]);
     expect(rows(others[0]!)[0]).toMatchObject({
@@ -285,13 +294,16 @@ describe("the marks of a file on rules that are here already", () => {
     const { directory, first, others, mark, carry, marks, ids } = computers(5, ["second"]);
     const second = others[0]!;
     for (const index of [0, 1, 2, 3, 4]) mark(second, index);
-    const added = first.recordKnowledge({
-      projectRoot: directory,
-      idempotencyKey: "sixth",
-      kind: "pattern",
-      title: "Sixth yard rule",
-      body: "Sixth yard rule body.",
-    });
+    const added = first.recordKnowledge(
+      {
+        projectRoot: directory,
+        idempotencyKey: "sixth",
+        kind: "pattern",
+        title: "Sixth yard rule",
+        body: "Sixth yard rule body.",
+      },
+      "agent",
+    );
     if (added.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     ids.push(added.knowledge.id);
     mark(first, 5);
@@ -378,7 +390,10 @@ describe("project conventions when an import updates an existing row", () => {
 
   it("withdraws the flag when the newer imported row has another body", () => {
     const { directory, store, other, ids, newerImport, preview } = importedPair();
-    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "Agent rewrote the yard rule." });
+    store.updateKnowledge(
+      { projectRoot: directory, knowledgeId: ids[0]!, body: "Agent rewrote the yard rule." },
+      "agent",
+    );
     expect(preview().conventionsWithdrawn).toBe(1);
     newerImport();
     const row = localRow(other, ids[0]!);
@@ -399,7 +414,7 @@ describe("project conventions when an import updates an existing row", () => {
 
   it("keeps the flag when the newer imported row only changes tags", () => {
     const { directory, store, other, ids, newerImport, preview } = importedPair();
-    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, tags: ["yard"] });
+    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, tags: ["yard"] }, "agent");
     expect(preview().conventionsWithdrawn).toBeUndefined();
     newerImport();
     expect(localRow(other, ids[0]!).flag).toEqual(expect.any(String));
@@ -456,12 +471,15 @@ describe("overturning here what an Agent archived on another computer", () => {
     other.setKnowledgeConvention({ projectRoot: directory, knowledgeId: id, confirmed: true });
     const read = other.getKnowledgeHistory({ projectRoot: directory, knowledgeId: id, view: "current" });
     if (read.outcome !== "knowledge_current") throw new Error("Expected the Knowledge.");
-    const archived = other.updateKnowledge({
-      projectRoot: directory,
-      knowledgeId: id,
-      status: "archived",
-      review: { seen: read.seen, reason: "Fictional: outdated." },
-    });
+    const archived = other.updateKnowledge(
+      {
+        projectRoot: directory,
+        knowledgeId: id,
+        status: "archived",
+        review: { seen: read.seen, reason: "Fictional: outdated." },
+      },
+      "agent",
+    );
     expect(archived.outcome).toBe("knowledge_updated");
     carry(other, store);
 
@@ -517,7 +535,7 @@ describe("project conventions when the import is a streamed file", () => {
 
   it.each(reads)("keeps the flag when the newer row has the same title and body, from %s", (_, read) => {
     const { directory, store, other, ids, bundle } = pair();
-    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, tags: ["yard"] });
+    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, tags: ["yard"] }, "agent");
     const input = read(bundle(), directory);
     expect(other.previewProjectDataImport(input).conventionsWithdrawn).toBeUndefined();
     other.importProjectData(read(bundle(), directory));
@@ -526,7 +544,7 @@ describe("project conventions when the import is a streamed file", () => {
 
   it.each(reads)("withdraws the flag when the newer row has another body, from %s", (_, read) => {
     const { directory, store, other, ids, bundle } = pair();
-    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "Agent rewrote it." });
+    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "Agent rewrote it." }, "agent");
     expect(other.previewProjectDataImport(read(bundle(), directory)).conventionsWithdrawn).toBe(1);
     other.importProjectData(read(bundle(), directory));
     const result = row(other, ids[0]!);
@@ -574,13 +592,16 @@ describe("project conventions when the import is a streamed file", () => {
     other.updateProject(project.id, { status: "tracked" });
     vi.setSystemTime(Date.now() + 60_000);
     store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, status: "archived" }, "user");
-    const added = store.recordKnowledge({
-      projectRoot: directory,
-      idempotencyKey: "extra",
-      kind: "pattern",
-      title: "Extra rule",
-      body: "Extra body.",
-    });
+    const added = store.recordKnowledge(
+      {
+        projectRoot: directory,
+        idempotencyKey: "extra",
+        kind: "pattern",
+        title: "Extra rule",
+        body: "Extra body.",
+      },
+      "agent",
+    );
     if (added.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     flagDirectly(store, [added.knowledge.id]);
     other.importProjectData({

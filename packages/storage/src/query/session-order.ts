@@ -156,7 +156,7 @@ export interface SessionKey {
 }
 
 /** Newest first: `completed_at` as SQLite compares it (the stored texts are ASCII), then `walk_seq`. */
-function newerFirst(left: SessionKey, right: SessionKey): number {
+export function newerFirst(left: SessionKey, right: SessionKey): number {
   if (left.completed_at !== right.completed_at) return left.completed_at < right.completed_at ? 1 : -1;
   return right.walk_seq - left.walk_seq;
 }

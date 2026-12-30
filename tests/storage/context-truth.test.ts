@@ -130,18 +130,21 @@ function corpus(seed: number) {
       });
       if (saved.outcome !== "finalized") throw new Error("Expected a saved Session.");
       if (index % 11 === 5) store.setSessionVoid({ sessionId: saved.session.id, voided: true, reason: "test" });
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `knowledge-${projectIndex}-${index}`,
-        kind: "pattern",
-        title: index % 6 === 0 ? "Gate 閘門 rule" : `Rule ${index} ${words(2)}`,
-        body: index % 6 === 0 ? "Same body." : words(5),
-        ...(some(0.3) ? { tags: [pick(random, VOCABULARY)] } : {}),
-        ...(some(0.3) ? { references: [`src/${pick(random, VOCABULARY)}.ts`] } : {}),
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `knowledge-${projectIndex}-${index}`,
+          kind: "pattern",
+          title: index % 6 === 0 ? "Gate 閘門 rule" : `Rule ${index} ${words(2)}`,
+          body: index % 6 === 0 ? "Same body." : words(5),
+          ...(some(0.3) ? { tags: [pick(random, VOCABULARY)] } : {}),
+          ...(some(0.3) ? { references: [`src/${pick(random, VOCABULARY)}.ts`] } : {}),
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
       if (index % 9 === 4)
-        store.updateKnowledge({ projectRoot: root, knowledgeId: recorded.knowledge.id, status: "archived" });
+        store.updateKnowledge({ projectRoot: root, knowledgeId: recorded.knowledge.id, status: "archived" }, "agent");
     }
   }
   return { store, projects, task: () => words(1 + Math.floor(random() * 5)) };

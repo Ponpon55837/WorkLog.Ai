@@ -147,7 +147,7 @@ interface PendingCountRow {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput, origin?: RecordOrigin): RecordKnowledgeResult;
+  recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult;
   updateKnowledge(input: UpdateKnowledgeInput, actor: "user" | "agent", verdictId?: VerdictId): UpdateKnowledgeResult;
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(
@@ -183,13 +183,13 @@ type RequestRow = {
   started_at: string | null;
   completed_at: string | null;
   failure_reason: string | null;
-  item_count: number;
   omitted_count: number;
   completion_pages_json: string | null;
 };
 
 type RequestCountRow = {
   request_id: string;
+  item_count: number;
   decision_count: number;
   candidate_count: number;
   knowledge_count: number;
@@ -1652,7 +1652,7 @@ export class AgentReviewService {
       if (verdict.verdict === "promote") {
         const draft = verdict.knowledge;
         if (!draft) return { outcome: "skipped_stale" };
-        const recorded = this.dependencies.recordKnowledge({
+        const promoted = {
           projectRoot: rootPath,
           idempotencyKey: `agent-review-${request.id}-${item.item_id}`,
           sessionId: row.session_id,
@@ -1662,7 +1662,8 @@ export class AgentReviewService {
           ...(draft.tags ? { tags: draft.tags } : {}),
           ...(draft.references ? { references: draft.references } : {}),
           ...(draft.appliesTo ? { appliesTo: draft.appliesTo } : {}),
-        });
+        };
+        const recorded = this.dependencies.recordKnowledge(promoted, { actor: "agent" });
         if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
         status = "promoted";
         knowledgeId = recorded.knowledge.id;
@@ -1697,7 +1698,7 @@ export class AgentReviewService {
         references: edits.references ?? parseList(row.references_json),
         appliesTo: edits.appliesTo ?? parseList(row.applies_to_json),
       };
-      const recorded = this.dependencies.recordKnowledge(accepted, { sourceIsLive: true });
+      const recorded = this.dependencies.recordKnowledge(accepted, { actor: "agent", sourceIsLive: true });
       if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
       knowledgeId = recorded.knowledge.id;
       redactions = recorded.redactions;
@@ -1763,7 +1764,7 @@ export class AgentReviewService {
         appliesTo: draft.appliesTo ?? old.appliesTo,
         supersedesId: old.id,
       },
-      { verdictId: item.id },
+      { actor: "agent", verdictId: item.id },
     );
     if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
     return {
@@ -2158,7 +2159,7 @@ export class AgentReviewService {
       (
         this.db
           .prepare(
-            `SELECT request_id,
+            `SELECT request_id, COUNT(*) AS item_count,
                     SUM(item_kind = 'decision') AS decision_count,
                     SUM(item_kind = 'candidate') AS candidate_count,
                     SUM(item_kind = 'knowledge') AS knowledge_count,
@@ -2182,7 +2183,7 @@ export class AgentReviewService {
         ...(row.started_at ? { startedAt: row.started_at } : {}),
         ...(row.completed_at ? { completedAt: row.completed_at } : {}),
         ...(row.failure_reason ? { failureReason: row.failure_reason } : {}),
-        itemCount: row.item_count,
+        itemCount: count?.item_count ?? 0,
         omittedCount: row.omitted_count,
         decisionCount: count?.decision_count ?? 0,
         candidateCount: count?.candidate_count ?? 0,

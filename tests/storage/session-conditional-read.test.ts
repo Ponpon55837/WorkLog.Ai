@@ -179,7 +179,9 @@ describe("work_get_session knownRevision", () => {
     step(() =>
       store.updateSessionSummary({ sessionId: id, idempotencyKey: "summary", summary: "Fictional revision." }),
     );
-    step(() => store.linkSessions({ sessionId: other.id, relatedSessionId: id, relation: "related", linked: true }));
+    step(() =>
+      store.linkSessions({ sessionId: other.id, relatedSessionId: id, relation: "related", linked: true }, "agent"),
+    );
     step(() => store.updateSessionTitle({ sessionId: other.id, title: "Fictional renamed neighbour" }));
     let diagramId = "";
     step(() => {
@@ -204,15 +206,18 @@ describe("work_get_session knownRevision", () => {
     step(() => store.reviewSessionDecision({ decisionId, projectRoot: root, reviewStatus: "confirmed" }));
     let knowledgeId = "";
     step(() => {
-      const recorded = store.recordKnowledge({
-        projectRoot: root,
-        sessionId: id,
-        idempotencyKey: "fictional-gotcha",
-        kind: "gotcha",
-        title: "Fictional gotcha",
-        body: "Fictional body",
-        appliesTo: ["src/fiction.ts"],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot: root,
+          sessionId: id,
+          idempotencyKey: "fictional-gotcha",
+          kind: "gotcha",
+          title: "Fictional gotcha",
+          body: "Fictional body",
+          appliesTo: ["src/fiction.ts"],
+        },
+        "agent",
+      );
       if (recorded.outcome === "knowledge_recorded") knowledgeId = recorded.knowledge.id;
     });
     if (!knowledgeId) throw new Error("Expected fictional Knowledge");

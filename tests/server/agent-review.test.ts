@@ -93,14 +93,17 @@ function finalizeDecisions(store: WorkIntelligenceStore, root: string, key: stri
 function createStaleKnowledge(store: WorkIntelligenceStore, root: string, key: string): string {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-01T08:00:00.000Z"));
-  const recorded = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: `${key}-knowledge`,
-    kind: "gotcha",
-    title: `Fictional rule for ${key}`,
-    body: "Keep the fictional lease file in step with its docs.",
-    appliesTo: ["packages/fictional/lease.ts"],
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: `${key}-knowledge`,
+      kind: "gotcha",
+      title: `Fictional rule for ${key}`,
+      body: "Keep the fictional lease file in step with its docs.",
+      appliesTo: ["packages/fictional/lease.ts"],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
   vi.setSystemTime(new Date("2026-10-03T08:00:00.000Z"));
   const finalized = store.finalizeSession({
@@ -377,7 +380,10 @@ describe("Agent review REST routes", () => {
     }>(handler, "/api/agent-review-knowledge");
     const item = listed.body.items[0]!;
     const created = item.successor;
-    store.updateKnowledge({ projectRoot: root, knowledgeId: created.id, body: "A person rewrote the newer rule." });
+    store.updateKnowledge(
+      { projectRoot: root, knowledgeId: created.id, body: "A person rewrote the newer rule." },
+      "agent",
+    );
 
     const kept = await requestJson<unknown>(handler, `/api/knowledge/${knowledgeId}/overturn`, {
       method: "POST",

@@ -38,14 +38,17 @@ function seed(store: WorkIntelligenceStore, root: string): string[] {
   const sessions: string[] = [];
   const knowledge: string[] = [];
   for (let i = 0; i < RECORDS; i += 1) {
-    const noted = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `rule-${i}`,
-      kind: "gotcha",
-      title: `Rule ${i}`,
-      body: "A synthetic rule.",
-      appliesTo: [`src/part-${i}/**`],
-    });
+    const noted = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `rule-${i}`,
+        kind: "gotcha",
+        title: `Rule ${i}`,
+        body: "A synthetic rule.",
+        appliesTo: [`src/part-${i}/**`],
+      },
+      "agent",
+    );
     if (noted.outcome !== "knowledge_recorded") throw new Error(noted.outcome);
     knowledge.push(noted.knowledge.id);
   }

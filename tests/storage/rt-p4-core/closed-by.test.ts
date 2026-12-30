@@ -13,7 +13,7 @@ const item = (pc: Pc) => row(pc, "outstanding_items", `text = '${VALVE}'`);
 function list(pc: Pc, nextSteps: string[]): void {
   const sessionId = String(row(pc, "sessions", "title <> 'Other'").id);
   const input = { sessionId, idempotencyKey: `closed-${(made += 1)}`, mode: "patch", workSummary: { nextSteps } };
-  expect(pc.store.updateSessionWorkSummary(input as never).outcome).toBe("work_summary_updated");
+  expect(pc.store.updateSessionWorkSummary(input as never, "web").outcome).toBe("work_summary_updated");
   later();
 }
 function take(to: Pc, from: Pc, strategy: "merge" | "newer-wins", streamed = false): string[] {
@@ -27,7 +27,7 @@ function listedAgain(first_: "merge" | "newer-wins" | "nothing", streamed = fals
   const a = first("A");
   const b = twin(a, "B");
   list(a, []);
-  b.store.updateOutstandingItemStatus(String(item(b).id), "not_needed");
+  b.store.updateOutstandingItemStatus(String(item(b).id), "not_needed", "web");
   later();
   if (first_ !== "nothing") expect(take(a, b, first_, streamed)).toEqual([]);
   list(a, [VALVE]);
@@ -53,9 +53,9 @@ function openedAgain(how: "merge" | "newer-wins" | "nothing", closedByA: boolean
   if (closedByA) {
     list(a, []);
     take(b, a, "newer-wins");
-  } else b.store.updateOutstandingItemStatus(String(item(b).id), "completed");
+  } else b.store.updateOutstandingItemStatus(String(item(b).id), "completed", "web");
   later();
-  b.store.updateOutstandingItemStatus(String(item(b).id), "pending");
+  b.store.updateOutstandingItemStatus(String(item(b).id), "pending", "web");
   later();
   if (closedByA) list(a, [VALVE]);
   expect([item(a).status, item(b).status]).toEqual(["pending", "pending"]);

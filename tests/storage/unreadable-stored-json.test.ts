@@ -46,7 +46,7 @@ describe.each(BROKEN)("a stored text that is not JSON: %j", (text) => {
       const { root, store, finalize, db } = setup();
       const [damaged, recovered] = ["damaged", "recovered"].map((key) => {
         const id = finalize(key, "failed");
-        store.updateSessionVerification(id, { status: "passed" });
+        store.updateSessionVerification(id, { status: "passed" }, "agent");
         return id;
       });
       const update = db.prepare(`UPDATE session_verification_updates SET ${column} = ? WHERE session_id = ?`);
@@ -63,7 +63,7 @@ describe.each(BROKEN)("a stored text that is not JSON: %j", (text) => {
   it("covers no Session through a candidate request whose source list it is", () => {
     const { root, store, finalize, db } = setup();
     const id = finalize("one", "failed");
-    store.updateSessionVerification(id, { status: "passed" });
+    store.updateSessionVerification(id, { status: "passed" }, "agent");
     store.requestKnowledgeCandidates(root);
     db.prepare("UPDATE knowledge_candidate_requests SET status = 'completed', source_session_ids_json = ?").run(text);
     expect(store.listKnowledgeCandidates({ projectRoot: root })).toMatchObject({

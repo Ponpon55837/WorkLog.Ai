@@ -123,14 +123,17 @@ describe("write bounds: an old value kept in a new row", () => {
     ({ columns, path }) => {
       const source = fixture();
       const { root } = source.project("knowledge");
-      source.store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: "rule",
-        kind: "gotcha",
-        title: "Rule",
-        body: "Body.",
-        appliesTo: ["src/a.ts"],
-      });
+      source.store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: "rule",
+          kind: "gotcha",
+          title: "Rule",
+          body: "Body.",
+          appliesTo: ["src/a.ts"],
+        },
+        "agent",
+      );
       const bundle = source.store.exportProjectData(everyProject(source.store));
       Object.assign(bundle.tables.knowledge[0]!, columns);
       const store = new WorkIntelligenceStore(":memory:");
@@ -141,7 +144,7 @@ describe("write bounds: an old value kept in a new row", () => {
         const { id: knowledgeId } = f.db.prepare("SELECT id FROM knowledge").get() as { id: string };
         store.updateProject(projectId, { status: "tracked" });
         roundTrip(f);
-        const edited = store.updateKnowledge({ projectRoot: root, knowledgeId, title: "Renamed rule" });
+        const edited = store.updateKnowledge({ projectRoot: root, knowledgeId, title: "Renamed rule" }, "agent");
         expect(edited.outcome).toBe("knowledge_updated");
         expect(oracle(store.exportProjectData(everyProject(store))), path).toEqual([]);
         const stored = f.db.prepare("SELECT title, body, tags_json FROM knowledge").get();
@@ -150,7 +153,7 @@ describe("write bounds: an old value kept in a new row", () => {
         const [change] = read.history.items;
         expect([change!.before!.title, change!.after.title]).toEqual(["Rule", "Renamed rule"]);
         const since = new Date(Date.now() - 1_000).toISOString();
-        store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true } as never);
+        store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true } as never, "agent");
         const { knowledgeService } = store as unknown as { knowledgeService: KnowledgeService };
         expect(knowledgeService.withdrawConfirmation(projectId, knowledgeId, since)).toMatchObject({ withdrawn: true });
         roundTrip(f);

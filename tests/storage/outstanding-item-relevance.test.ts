@@ -157,7 +157,7 @@ function setup() {
     if (listed.outcome !== "outstanding_items") throw new Error("Expected the fixture items.");
     for (const item of listed.items) items.set(item.text, item);
   }
-  store.updateOutstandingItemStatus(items.get("Completed lease follow-up")!.id, "completed");
+  store.updateOutstandingItemStatus(items.get("Completed lease follow-up")!.id, "completed", "web");
 
   const service = (
     store as unknown as {

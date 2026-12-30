@@ -323,6 +323,8 @@ describe("outstanding cleanup requests", () => {
     const { store, root, projectId } = createTrackedProject("Cleanup bounded context fixture");
     const sourceTitle = `Long source title ${"bounded title detail ".repeat(14)}`;
     const longItem = `Verify bounded cleanup evidence ${"supporting context ".repeat(40)}`;
+    // Recorded before the source, so of the two in one millisecond it is the earlier.
+    const equal = finalize(store, root, "cleanup-context-equal", [], SOURCE_TIME);
     const source = finalize(
       store,
       root,
@@ -332,7 +334,6 @@ describe("outstanding cleanup requests", () => {
       { title: sourceTitle },
     );
     const older = finalize(store, root, "cleanup-context-older", [], "2026-08-31T12:00:00.000Z");
-    const equal = finalize(store, root, "cleanup-context-equal", [], SOURCE_TIME);
     for (let index = 0; index < 12; index += 1) {
       const session = finalize(
         store,
@@ -492,10 +493,10 @@ describe("outstanding cleanup requests", () => {
   it("rejects cross-project, voided, equal-or-earlier, and future-dated evidence", () => {
     const { store, root, projectId } = createTrackedProject("Cleanup evidence scope fixture");
     const otherProject = addTrackedProject(store, "Cleanup evidence other project");
+    const equal = finalize(store, root, "cleanup-evidence-equal", [], SOURCE_TIME);
     const source = finalize(store, root, "cleanup-evidence-source", ["Require a strictly later citation"], SOURCE_TIME);
     const item = pendingItems(store, projectId)[0]!;
     const earlier = finalize(store, root, "cleanup-evidence-earlier", [], "2026-08-31T12:00:00.000Z");
-    const equal = finalize(store, root, "cleanup-evidence-equal", [], SOURCE_TIME);
     const voided = finalize(store, root, "cleanup-evidence-voided", [], "2026-09-03T12:00:00.000Z");
     store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "Synthetic evidence correction." });
     const crossProject = finalize(store, otherProject.root, "cleanup-evidence-cross-project", [], EVIDENCE_TIME);
@@ -558,16 +559,20 @@ describe("outstanding cleanup requests", () => {
     const otherProject = store.addProject("Cleanup evidence issues other project", otherRoot);
     store.updateProject(otherProject.id, { status: "tracked" });
 
-    finalize(store, root, "cleanup-issues-source", ["Valid item", "Voided item", "Unfinished item", "Other item"]);
+    const equal = finalize(store, root, "cleanup-issues-equal", [], SOURCE_TIME);
+    const source = finalize(store, root, "cleanup-issues-source", [
+      "Valid item",
+      "Voided item",
+      "Unfinished item",
+      "Other item",
+    ]);
     const items = pendingItems(store, project.id);
     const [validItem, voidedItem, unfinishedItem, otherItem] = items;
-    const sourceCompletedAt = SOURCE_TIME;
     const good = finalize(store, root, "cleanup-issues-good", [], EVIDENCE_TIME);
     const voided = finalize(store, root, "cleanup-issues-voided", [], EVIDENCE_TIME);
     store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "Synthetic evidence correction." });
     const notFinalized = finalize(store, root, "cleanup-issues-not-finalized", [], EVIDENCE_TIME);
     const notCompleted = finalize(store, root, "cleanup-issues-not-completed", [], EVIDENCE_TIME);
-    const equal = finalize(store, root, "cleanup-issues-equal", [], sourceCompletedAt);
     const future = finalize(store, root, "cleanup-issues-future", [], "2026-09-23T12:00:00.000Z");
     const foreign = finalize(store, otherRoot, "cleanup-issues-foreign", [], EVIDENCE_TIME);
     const database = new DatabaseSync(store.databasePath);
@@ -595,7 +600,7 @@ describe("outstanding cleanup requests", () => {
         verdict(validItem!.id, [good.id]),
         verdict(voidedItem!.id, [voided.id, foreign.id]),
         verdict(unfinishedItem!.id, [notFinalized.id, notCompleted.id]),
-        verdict(otherItem!.id, [equal.id, future.id, "missing-session-id"]),
+        verdict(otherItem!.id, [equal.id, source.id, future.id, "missing-session-id"]),
       ],
     });
     expect(rejected).toMatchObject({ outcome: "rejected", reason: "invalid_evidence" });
@@ -609,12 +614,38 @@ describe("outstanding cleanup requests", () => {
         `${unfinishedItem!.id}:${notFinalized.id}:not_finalized`,
         `${unfinishedItem!.id}:${notCompleted.id}:not_completed`,
         `${otherItem!.id}:${equal.id}:not_later_than_source`,
+        `${otherItem!.id}:${source.id}:not_later_than_source`,
         `${otherItem!.id}:${future.id}:completed_in_future`,
         `${otherItem!.id}:missing-session-id:not_found_or_other_project`,
       ].sort(),
     );
     expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
     expect(pendingItems(store, project.id)).toHaveLength(4);
+  });
+
+  it("takes a Session recorded after the source in the same millisecond as evidence, and lists it", () => {
+    const { store, root, projectId } = createTrackedProject("Cleanup same millisecond fixture");
+    const before = finalize(store, root, "cleanup-tie-before", [], SOURCE_TIME);
+    const source = finalize(store, root, "cleanup-tie-source", ["Settled at once"]);
+    const after = finalize(store, root, "cleanup-tie-after", [], SOURCE_TIME);
+    const [item] = pendingItems(store, projectId);
+    const request = createRequest(store, projectId, "cleanup-tie-request");
+    const context = store.getOutstandingCleanupContext({ requestId: request.id });
+    if (context.outcome !== "outstanding_cleanup_context") throw new Error(context.outcome);
+    const listed = context.sessions.map(({ id }) => id);
+    expect(listed).toContain(after.id);
+    expect(listed).not.toContain(before.id);
+    expect(listed).not.toContain(source.id);
+    expect(
+      store.submitOutstandingCleanupProposals({
+        requestId: request.id,
+        idempotencyKey: "cleanup-tie-submit",
+        examinedItemIds: [item!.id],
+        proposals: [
+          { itemId: item!.id, status: "completed", reason: "The later work did it.", evidenceSessionIds: [after.id] },
+        ],
+      }),
+    ).toMatchObject({ outcome: "outstanding_cleanup_proposals_submitted" });
   });
 
   it("lists Sessions completed after the request on the first page, without changing the evidence Sessions", () => {

@@ -102,11 +102,14 @@ const WRITERS: Array<[name: string, counted: string, act: (pc: Pc) => unknown]> 
     "sessions + session_decisions",
     (pc) =>
       done(
-        pc.store.updateSessionWorkSummary({
-          sessionId: String(session(pc).id),
-          idempotencyKey: "save",
-          workSummary: { ...START, decisions: [{ ...DRY, origin: "user_requested" }, COLD] },
-        } as never),
+        pc.store.updateSessionWorkSummary(
+          {
+            sessionId: String(session(pc).id),
+            idempotencyKey: "save",
+            workSummary: { ...START, decisions: [{ ...DRY, origin: "user_requested" }, COLD] },
+          } as never,
+          "web",
+        ),
       ),
   ],
   [
@@ -126,7 +129,7 @@ const WRITERS: Array<[name: string, counted: string, act: (pc: Pc) => unknown]> 
   [
     "a status of an item",
     "outstanding_items",
-    (pc) => done(pc.store.updateOutstandingItemStatus(String(item(pc).id), "completed") as never),
+    (pc) => done(pc.store.updateOutstandingItemStatus(String(item(pc).id), "completed", "web") as never),
   ],
   [
     "a status of several items",

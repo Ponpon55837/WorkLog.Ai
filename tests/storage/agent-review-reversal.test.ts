@@ -75,15 +75,18 @@ function setup() {
   const doubtful = (key: string) => {
     const sessionId = finalize([`src/${key}/seed.ts`]);
     tick();
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      sessionId,
-      kind: "gotcha",
-      title: `Orchard ${key}`,
-      body: `${key} body.`,
-      appliesTo: [`src/${key}/**`],
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        sessionId,
+        kind: "gotcha",
+        title: `Orchard ${key}`,
+        body: `${key} body.`,
+        appliesTo: [`src/${key}/**`],
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
     finalize([`src/${key}/file.ts`]);
     return { knowledgeId: result.knowledge.id, sessionId };
@@ -340,7 +343,7 @@ describe("one effective Agent decision", () => {
       const { knowledgeId } = f.doubtful("edited");
       f.decide(knowledgeId, "confirm");
       const seen = f.reviewed()[0]!;
-      f.store.updateKnowledge({ projectRoot: f.root, knowledgeId, title: "Orchard edited by a person" });
+      f.store.updateKnowledge({ projectRoot: f.root, knowledgeId, title: "Orchard edited by a person" }, "agent");
       const before = f.writes();
       expect(f.overturn(seen)).toMatchObject({ outcome: "rejected", reason: "knowledge_changed" });
       expect(f.writes()).toEqual(before);

@@ -90,39 +90,49 @@ export function seedProjectDataWorld(
   });
   const beta2 = finalize(store, roots[1], "beta-2", "2026-09-23T10:00:00.000Z");
   expect(
-    store.linkSessions({ sessionId: alpha2, relatedSessionId: beta2, relation: "related", linked: true }).outcome,
+    store.linkSessions({ sessionId: alpha2, relatedSessionId: beta2, relation: "related", linked: true }, "agent")
+      .outcome,
   ).toBe("session_link_updated");
 
-  const oldKnowledge = store.recordKnowledge({
-    projectRoot: roots[0],
-    sessionId: alpha1,
-    idempotencyKey: "alpha-knowledge-old",
-    kind: "pattern",
-    title: "Fictional old pattern",
-    body: "Fictional body.",
-  });
+  const oldKnowledge = store.recordKnowledge(
+    {
+      projectRoot: roots[0],
+      sessionId: alpha1,
+      idempotencyKey: "alpha-knowledge-old",
+      kind: "pattern",
+      title: "Fictional old pattern",
+      body: "Fictional body.",
+    },
+    "agent",
+  );
   if (oldKnowledge.outcome !== "knowledge_recorded") throw new Error("Knowledge should be recorded.");
-  const newKnowledge = store.recordKnowledge({
-    projectRoot: roots[0],
-    sessionId: alpha1,
-    idempotencyKey: "alpha-knowledge-new",
-    kind: "pattern",
-    title: "Fictional new pattern",
-    body: "Fictional replacement body.",
-    supersedesId: oldKnowledge.knowledge.id,
-  });
+  const newKnowledge = store.recordKnowledge(
+    {
+      projectRoot: roots[0],
+      sessionId: alpha1,
+      idempotencyKey: "alpha-knowledge-new",
+      kind: "pattern",
+      title: "Fictional new pattern",
+      body: "Fictional replacement body.",
+      supersedesId: oldKnowledge.knowledge.id,
+    },
+    "agent",
+  );
   if (newKnowledge.outcome !== "knowledge_recorded") throw new Error("Knowledge should be recorded.");
   const alpha3 = finalize(store, roots[0], "alpha-3", "2026-09-24T10:00:00.000Z", {
     appliedKnowledgeIds: [newKnowledge.knowledge.id],
   });
-  const betaKnowledge = store.recordKnowledge({
-    projectRoot: roots[1],
-    sessionId: beta1,
-    idempotencyKey: "beta-knowledge",
-    kind: "gotcha",
-    title: "Fictional beta gotcha",
-    body: "Fictional beta body.",
-  });
+  const betaKnowledge = store.recordKnowledge(
+    {
+      projectRoot: roots[1],
+      sessionId: beta1,
+      idempotencyKey: "beta-knowledge",
+      kind: "gotcha",
+      title: "Fictional beta gotcha",
+      body: "Fictional beta body.",
+    },
+    "agent",
+  );
   if (betaKnowledge.outcome !== "knowledge_recorded") throw new Error("Knowledge should be recorded.");
   const diagram = store.attachDiagram({
     sessionId: alpha1,

@@ -144,9 +144,11 @@ describe("portMessages", () => {
     expect(portMessages("en").importPreviewDiscarded).toBe(
       "The unfinished import preview was discarded. Choose the file again in Manage → Backup and restore.",
     );
-    expect(portMessages("zh-TW").busyActivity).toBe("Dashboard 正在匯入、備份或匯出資料，請等它完成後再變更連接埠。");
+    expect(portMessages("zh-TW").busyActivity).toBe(
+      "Dashboard 正在匯入、備份、匯出或刪除資料，請等它完成後再變更連接埠。",
+    );
     expect(portMessages("en").busyActivity).toBe(
-      "The Dashboard is importing, backing up or exporting. Change the port after it finishes.",
+      "The Dashboard is importing, backing up, exporting or deleting data. Change the port after it finishes.",
     );
   });
 });

@@ -53,13 +53,16 @@ function createRecallFixtures(
     verification: { status: "passed" },
   });
   if (session.outcome !== "finalized") throw new Error("Expected the synthetic Session to finalize.");
-  const knowledge = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "recall-evaluation-knowledge",
-    kind: "gotcha",
-    title: "Aurora moss relay restart drift",
-    body: "After restart, verify the aurora moss relay before repeating calibration.",
-  });
+  const knowledge = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "recall-evaluation-knowledge",
+      kind: "gotcha",
+      title: "Aurora moss relay restart drift",
+      body: "After restart, verify the aurora moss relay before repeating calibration.",
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge to be recorded.");
   return { sessionId: session.session.id, knowledgeId: knowledge.knowledge.id };
 }

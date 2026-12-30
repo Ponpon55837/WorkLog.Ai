@@ -113,14 +113,17 @@ function world() {
   let count = 0;
   const rule = (appliesTo: string[]): string => {
     const key = `rule-${(count += 1)}`;
-    const saved = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: key,
-      kind: "gotcha",
-      title: `Orchard ${key}`,
-      body: "Orchard ladder.",
-      appliesTo,
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Orchard ${key}`,
+        body: "Orchard ladder.",
+        appliesTo,
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return saved.knowledge.id;
   };
@@ -594,7 +597,7 @@ describe("the answer of a write to Knowledge", () => {
   it("tells the newest change alone, and that it could not when the read after the commit fails", () => {
     const w = world();
     const retitle = (title: string) => {
-      const saved = w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: w.stale, title });
+      const saved = w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: w.stale, title }, "agent");
       if (saved.outcome !== "knowledge_updated") throw new Error(saved.outcome);
       return saved;
     };
@@ -789,14 +792,17 @@ describe("the breadth of what an answer flags", () => {
     mkdirSync(other);
     const { id } = w.store.addProject("other", other);
     w.store.updateProject(id, { status: "tracked" });
-    const saved = w.store.recordKnowledge({
-      projectRoot: other,
-      idempotencyKey: "other-rule",
-      kind: "gotcha",
-      title: "Meadow gate",
-      body: "Meadow gate.",
-      appliesTo: ["lib/0/**"],
-    });
+    const saved = w.store.recordKnowledge(
+      {
+        projectRoot: other,
+        idempotencyKey: "other-rule",
+        kind: "gotcha",
+        title: "Meadow gate",
+        body: "Meadow gate.",
+        appliesTo: ["lib/0/**"],
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     w.store.finalizeSession({
       projectRoot: other,
@@ -823,14 +829,17 @@ describe("the breadth of what an answer flags", () => {
     const w = flaggedWorld();
     expect(broadOf(w)).toHaveLength(3);
     for (let i = 0; i < 30; i += 1) w.session(["elsewhere.ts"]);
-    const saved = w.store.recordKnowledge({
-      projectRoot: w.root,
-      idempotencyKey: "after",
-      kind: "gotcha",
-      title: "Orchard after",
-      body: "Orchard ladder.",
-      appliesTo: ["elsewhere.ts"],
-    });
+    const saved = w.store.recordKnowledge(
+      {
+        projectRoot: w.root,
+        idempotencyKey: "after",
+        kind: "gotcha",
+        title: "Orchard after",
+        body: "Orchard ladder.",
+        appliesTo: ["elsewhere.ts"],
+      },
+      "agent",
+    );
     expect(saved).toMatchObject({
       warnings: [expect.stringContaining("70% of this project's newest Sessions (43 compared")],
     });

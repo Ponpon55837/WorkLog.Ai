@@ -23,7 +23,7 @@ describe("every process that keeps a store open runs the projection sweep", () =
     store.close();
     const db = new DatabaseSync(sandbox.databasePath);
     cleanups.push(() => db.close());
-    db.exec("UPDATE projects SET status = 'tracked'");
+    db.exec("UPDATE projects SET name = 'Synthetic renamed'");
     expect(reclaimable(db)).toBeGreaterThan(0);
     return { sandbox, db };
   }

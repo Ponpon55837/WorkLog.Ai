@@ -93,14 +93,17 @@ export function prepareFinalizeReferences(store, root, index) {
    * @param {string} appliesTo
    */
   const knowledge = (role, appliesTo) => {
-    const result = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `scale-finalize-${role}-${index}`,
-      kind: "gotcha",
-      title: `Synthetic ${role} rule ${index}`,
-      body: `Synthetic Knowledge the write benchmark marks ${role}.`,
-      appliesTo: [appliesTo],
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `scale-finalize-${role}-${index}`,
+        kind: "gotcha",
+        title: `Synthetic ${role} rule ${index}`,
+        body: `Synthetic Knowledge the write benchmark marks ${role}.`,
+        appliesTo: [appliesTo],
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(`Could not record the ${role} Knowledge.`);
     return result.knowledge.id;
   };

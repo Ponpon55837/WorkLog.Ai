@@ -55,7 +55,9 @@ export const SUBJECTS: Record<string, Subject & { table: VersionedTable }> = {
     says: J("body"),
     edit: (pc, p, k) =>
       void need(
-        pc.store.updateKnowledge({ projectRoot: p.root, knowledgeId: p.row, body: `B${k}` }) as { outcome: string },
+        pc.store.updateKnowledge({ projectRoot: p.root, knowledgeId: p.row, body: `B${k}` }, "agent") as {
+          outcome: string;
+        },
         "knowledge_updated",
       ),
   },
@@ -120,6 +122,7 @@ export const SUBJECTS: Record<string, Subject & { table: VersionedTable }> = {
         pc.store.updateOutstandingItemStatus(
           p.row,
           STATUSES[(STATUSES.indexOf(JSON.parse(now)[0]) + 1 + (k % 2)) % 3]!,
+          "web",
         ) as { outcome: string },
         "outstanding_item_updated",
         "updated",
@@ -199,7 +202,10 @@ export function seed(subject: Subject & { table: VersionedTable }, pc: Pc, n: nu
     });
     if (t === "evidence") store.attachEvidence({ sessionId: session, kind: "test", reference: "r", summary: "s" });
     if (t === "knowledge")
-      store.recordKnowledge({ projectRoot: root, idempotencyKey: `k-${i}`, kind: "gotcha", title: "K", body: "B" });
+      store.recordKnowledge(
+        { projectRoot: root, idempotencyKey: `k-${i}`, kind: "gotcha", title: "K", body: "B" },
+        "agent",
+      );
     if (t === "knowledge_pages") {
       store.requestKnowledgePageUpdate({ projectRoot: root, slug: "p", title: "P", question: "Q?" });
       store.updateKnowledgePage({
@@ -210,14 +216,17 @@ export function seed(subject: Subject & { table: VersionedTable }, pc: Pc, n: nu
     }
     if (subject === SUBJECTS.promotions)
       for (const key of ["K1", "K2"])
-        store.recordKnowledge({
-          projectRoot: root,
-          idempotencyKey: `${key}-${i}`,
-          kind: "gotcha",
-          title: key,
-          body: key,
-          sessionId: session,
-        });
+        store.recordKnowledge(
+          {
+            projectRoot: root,
+            idempotencyKey: `${key}-${i}`,
+            kind: "gotcha",
+            title: key,
+            body: key,
+            sessionId: session,
+          },
+          "agent",
+        );
     if (t === "session_links")
       store.linkSessions({ sessionId: session, relatedSessionId: other, relation: "related", linked: true }, "web");
     if (t === "knowledge_candidates") {

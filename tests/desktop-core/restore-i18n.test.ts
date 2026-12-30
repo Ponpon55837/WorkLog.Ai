@@ -11,9 +11,24 @@ import {
 } from "../../packages/desktop-core/src/shell/restore-i18n.js";
 import { maintenanceFailureText, maintenanceMessages } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
 import type { RestoreFailureReason } from "../../packages/desktop-core/src/shell/restore-types.js";
-import { formatMessage } from "../../packages/desktop-core/src/shell/i18n.js";
+import { formatMessage, shellMessages } from "../../packages/desktop-core/src/shell/i18n.js";
+import { portMessages } from "../../packages/desktop-core/src/shell/port-i18n.js";
 
 const LOCALES = ["zh-TW", "en"] as const;
+
+describe("the Dashboard's running work", () => {
+  it.each([
+    ["zh-TW", ["匯入", "備份", "匯出", "刪除"]],
+    ["en", ["importing", "backing up", "exporting", "deleting"]],
+  ] as const)("is named in full by every busy sentence, a deletion too (%s)", (locale, kinds) => {
+    const sentences = [
+      shellMessages(locale).repairBusyActivity,
+      restoreMessages(locale).busyActivity,
+      portMessages(locale).busyActivity,
+    ];
+    for (const sentence of sentences) for (const kind of kinds) expect(sentence).toContain(kind);
+  });
+});
 
 describe("restoreMessages", () => {
   it("has a non-empty string for every key in both languages and no command or terminal wording", () => {

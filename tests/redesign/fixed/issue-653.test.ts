@@ -18,7 +18,7 @@ describe("#653", () => {
     let injected: string | undefined;
     const complete = (firstId: string | undefined) => {
       injected = firstId;
-      f.store.updateOutstandingItemStatus(firstId!, "completed");
+      f.store.updateOutstandingItemStatus(firstId!, "completed", "web");
     };
     // Select-all reads the whole list: through the ID walk when the build has one, otherwise page by page as the base did.
     const walk = (f.store as unknown as { listOutstandingItemIds?: (input: object) => unknown }).listOutstandingItemIds;

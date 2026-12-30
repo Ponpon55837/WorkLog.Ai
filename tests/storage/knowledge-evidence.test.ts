@@ -49,13 +49,16 @@ function setup() {
   };
   const record = (key: string, title: string, body = "Smoke the hive before opening the brood box.") => {
     tick();
-    const result = store.recordKnowledge({ projectRoot: root, idempotencyKey: key, kind: "gotcha", title, body });
+    const result = store.recordKnowledge(
+      { projectRoot: root, idempotencyKey: key, kind: "gotcha", title, body },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected knowledge");
     return result.knowledge.id;
   };
   const confirm = (knowledgeId: string) => {
     tick();
-    return store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true });
+    return store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true }, "agent");
   };
   return { store, root, project, databasePath, open, tick, finalize, record, confirm };
 }
@@ -104,7 +107,7 @@ describe("Knowledge evidence strength", () => {
     finalize("contradicted", { contradictedKnowledgeIds: [knowledgeId] });
     confirm(knowledgeId);
     tick();
-    store.updateKnowledge({ projectRoot: root, knowledgeId, title: "Smoke the hive before opening it" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId, title: "Smoke the hive before opening it" }, "agent");
     stores.splice(stores.indexOf(store), 1);
     store.close();
 

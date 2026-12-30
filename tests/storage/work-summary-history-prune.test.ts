@@ -62,8 +62,8 @@ function setup() {
 describe("work summary update history prune", () => {
   it("empties only rows older than the retention window and keeps the request", () => {
     const { store, input, ageRow, readRow, databasePath } = setup();
-    store.updateSessionWorkSummary(input("old-key", "舊更新"));
-    store.updateSessionWorkSummary(input("new-key", "新更新"));
+    store.updateSessionWorkSummary(input("old-key", "舊更新"), "web");
+    store.updateSessionWorkSummary(input("new-key", "新更新"), "web");
     ageRow("old-key", "2030-01-01T00:00:00.000Z");
     ageRow("new-key", "2030-01-09T00:00:00.000Z");
 
@@ -117,11 +117,11 @@ describe("work summary update history prune", () => {
 
   it("replays a pruned key from the current work summary and still detects conflicts", () => {
     const { store, input, ageRow } = setup();
-    store.updateSessionWorkSummary(input("old-key", "舊更新"));
+    store.updateSessionWorkSummary(input("old-key", "舊更新"), "web");
     ageRow("old-key", "2030-01-01T00:00:00.000Z");
     store.pruneWorkSummaryUpdateHistory(new Date("2030-01-10T00:00:00.000Z"));
 
-    const replay = store.updateSessionWorkSummary(input("old-key", "舊更新"));
+    const replay = store.updateSessionWorkSummary(input("old-key", "舊更新"), "web");
     expect(replay).toMatchObject({
       outcome: "work_summary_updated",
       duplicate: true,
@@ -129,7 +129,7 @@ describe("work summary update history prune", () => {
     });
     expect(replay).not.toHaveProperty("previousWorkSummary");
 
-    expect(store.updateSessionWorkSummary(input("old-key", "不同內容"))).toMatchObject({
+    expect(store.updateSessionWorkSummary(input("old-key", "不同內容"), "web")).toMatchObject({
       outcome: "work_summary_update_idempotency_conflict",
     });
   });

@@ -142,7 +142,7 @@ function setup() {
     };
     const link = (sessionId: string, relatedSessionId: string, linked = true) => {
       tick();
-      store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked });
+      store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked }, "agent");
     };
     const remove = (sessionId: string) => {
       tick();
@@ -293,7 +293,7 @@ describe("a Knowledge page's progress through a file", () => {
     else {
       // The link alone: linking also stamps both Session rows, which would leave x out of the file's vouching anyway.
       const stamps = left.db.prepare("SELECT id, updated_at FROM sessions").all() as Array<Record<string, string>>;
-      left.store.linkSessions({ sessionId: x, relatedSessionId: a, relation: "related", linked: true });
+      left.store.linkSessions({ sessionId: x, relatedSessionId: a, relation: "related", linked: true }, "agent");
       const restore = left.db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?");
       for (const stamp of stamps) restore.run(stamp.updated_at!, stamp.id!);
     }

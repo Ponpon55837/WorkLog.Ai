@@ -225,13 +225,16 @@ describe("what else the write asks", () => {
 
   it("does not let one project rewrite, archive, confirm or read the history of another's Knowledge", async () => {
     const w = await world();
-    const recorded = w.store.recordKnowledge({
-      projectRoot: w.other,
-      idempotencyKey: "theirs",
-      kind: "gotcha",
-      title: "Orchard ladder limit",
-      body: "The orchard ladder holds one picker.",
-    });
+    const recorded = w.store.recordKnowledge(
+      {
+        projectRoot: w.other,
+        idempotencyKey: "theirs",
+        kind: "gotcha",
+        title: "Orchard ladder limit",
+        body: "The orchard ladder holds one picker.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     const knowledgeId = recorded.knowledge.id;
     const stored = () => w.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(knowledgeId);

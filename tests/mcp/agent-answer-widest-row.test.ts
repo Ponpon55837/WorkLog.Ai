@@ -101,11 +101,14 @@ const knowledgeTexts = (index: number, fill: Fill) => ({
 /** Two records of the widest texts, in doubt: six later Sessions changed the widest paths they apply to. */
 function knowledge(world: World, fill: Fill) {
   for (const index of times(2, (value) => value)) {
-    const recorded = world.store.recordKnowledge({
-      projectRoot: world.root,
-      idempotencyKey: `knowledge-${index}`,
-      ...knowledgeTexts(index, fill),
-    });
+    const recorded = world.store.recordKnowledge(
+      {
+        projectRoot: world.root,
+        idempotencyKey: `knowledge-${index}`,
+        ...knowledgeTexts(index, fill),
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   }
   for (const index of times(6, (value) => value)) {

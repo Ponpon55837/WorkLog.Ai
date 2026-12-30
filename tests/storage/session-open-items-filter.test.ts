@@ -135,7 +135,7 @@ function many(f: Fixture, count: number, open: (index: number) => boolean, agent
   const seed = f.finalize(project, "seed", { completedAt: dayOf(-400), files: [], nextSteps: ["Seed step"] });
   const session = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(seed) as Row;
   const item = f.db.prepare("SELECT * FROM outstanding_items WHERE source_session_id = ?").get(seed) as Row;
-  f.store.updateOutstandingItemStatus(String(item.id), "completed");
+  f.store.updateOutstandingItemStatus(String(item.id), "completed", "web");
   const addSession = copyRows(f.db, "sessions", session);
   const addItem = copyRows(f.db, "outstanding_items", { ...item, status: "pending" });
   f.db.exec("BEGIN");
@@ -196,7 +196,11 @@ describe("the Sessions with a next step still open", () => {
           if (saved.outcome !== "finalized") throw new Error(`Could not finalize: ${saved.outcome}.`);
           sessions.push(saved.session.id);
         } else if (action < 6) {
-          f.store.updateOutstandingItemStatus(item.id, (["pending", "completed", "not_needed"] as const)[next(3)]!);
+          f.store.updateOutstandingItemStatus(
+            item.id,
+            (["pending", "completed", "not_needed"] as const)[next(3)]!,
+            "web",
+          );
         } else {
           f.store.setSessionVoid({ sessionId: session, voided: next(3) > 0, reason: "Synthetic." });
         }

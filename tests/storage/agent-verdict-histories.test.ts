@@ -256,14 +256,17 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
   };
 
   for (const title of ["One", "Two", "Three"]) {
-    const result = a.store.recordKnowledge({
-      projectRoot: a.root,
-      idempotencyKey: key(),
-      kind: "gotcha",
-      title: `${title} ${seed}`,
-      body: long().slice(0, 20_000),
-      appliesTo: [],
-    });
+    const result = a.store.recordKnowledge(
+      {
+        projectRoot: a.root,
+        idempotencyKey: key(),
+        kind: "gotcha",
+        title: `${title} ${seed}`,
+        body: long().slice(0, 20_000),
+        appliesTo: [],
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   }
   finalize(a, { decisions: [`Decision one ${seed}`, `Decision two ${seed} ${"y ".repeat(1_200)}`] });
@@ -416,16 +419,19 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       const held = heldSeen.get(`${c.name}/${id}`);
       const review = held && chance(0.7) ? { review: { seen: held.seen, reason: "Evidence." } } : {};
       const earlier = new Set(verdicts(c).map((row) => row.id));
-      const result = c.store.recordKnowledge({
-        projectRoot: c.root,
-        idempotencyKey: key(),
-        kind: "gotcha",
-        title: `Replacement ${key()}`,
-        body: "Replacement.",
-        appliesTo: [],
-        supersedesId: id,
-        ...review,
-      } as never);
+      const result = c.store.recordKnowledge(
+        {
+          projectRoot: c.root,
+          idempotencyKey: key(),
+          kind: "gotcha",
+          title: `Replacement ${key()}`,
+          body: "Replacement.",
+          appliesTo: [],
+          supersedesId: id,
+          ...review,
+        } as never,
+        "agent",
+      );
       const made = verdicts(c).find((row) => !earlier.has(row.id));
       if (made) c.verdictStep.set(`${made.request_id}/${id}`, step);
       return {
@@ -459,16 +465,19 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       ]);
       const result =
         change === "replace"
-          ? c.store.recordKnowledge({
-              projectRoot: c.root,
-              idempotencyKey: key(),
-              kind: "gotcha",
-              title: `Replacement ${key()}`,
-              body: "Replacement.",
-              appliesTo: [],
-              supersedesId: id,
-              review,
-            }).outcome
+          ? c.store.recordKnowledge(
+              {
+                projectRoot: c.root,
+                idempotencyKey: key(),
+                kind: "gotcha",
+                title: `Replacement ${key()}`,
+                body: "Replacement.",
+                appliesTo: [],
+                supersedesId: id,
+                review,
+              },
+              "agent",
+            ).outcome
           : general(c, id, { ...change, review }, "agent");
       const made = verdicts(c).find((row) => !earlier.has(row.id));
       if (made) c.verdictStep.set(`${made.request_id}/${id}`, step);

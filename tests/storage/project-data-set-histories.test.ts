@@ -144,19 +144,26 @@ function change(on: Machine, sessionId: string, projectId: string, random: Rando
       position: number;
     }>;
   if (kind <= 1) {
-    on.store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: `change-${(keys += 1)}`,
-      mode: "patch",
-      workSummary: {
-        decisions: someWords(random).map((text) => ({ text, origin: "agent_autonomous" as const })),
-        nextSteps: someWords(random),
+    on.store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: `change-${(keys += 1)}`,
+        mode: "patch",
+        workSummary: {
+          decisions: someWords(random).map((text) => ({ text, origin: "agent_autonomous" as const })),
+          nextSteps: someWords(random),
+        },
       },
-    });
+      "web",
+    );
   } else if (kind === 2) {
     const items = rows("outstanding_items", "source_session_id");
     if (items.length > 0)
-      on.store.updateOutstandingItemStatus(pick(random, items).id, pick(random, ["completed", "pending"] as const));
+      on.store.updateOutstandingItemStatus(
+        pick(random, items).id,
+        pick(random, ["completed", "pending"] as const),
+        "web",
+      );
   } else if (kind === 3) {
     const decisions = rows("session_decisions", "session_id");
     if (decisions.length > 0)

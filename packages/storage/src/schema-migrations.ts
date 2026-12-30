@@ -171,43 +171,37 @@ function projectDataRevisionTriggersSql(tables: readonly string[]): string {
  * @internal test-only (exported)
  */
 export const MIGRATION_76_CHANGES = {
-  projects: [
-    { type: "project_status", id: "id", columns: ["status"] },
-    { type: "project_path_inputs", id: "id", columns: ["name", "root_path"] },
-  ],
-  sessions: [
-    { type: "session", id: "id" },
-    { type: "session_link_inputs", id: "id", columns: ["voided_at", "completed_at", "started_at", "project_id"] },
-  ],
+  projects: [{ type: "project_path_inputs", id: "id", columns: ["name", "root_path"] }],
+  sessions: [{ type: "session", id: "id" }],
   work_events: [{ type: "session", id: "session_id" }],
   raw_snapshots: [{ type: "session", id: "session_id" }],
   evidence: [],
   void_audit: [],
   session_verification_updates: [],
-  session_links: [{ type: "session_link", id: "id" }],
+  session_links: [],
   knowledge: [{ type: "knowledge", id: "id" }],
   session_decisions: [],
   knowledge_pages: [{ type: "knowledge_page", id: "id" }],
   knowledge_page_versions: [],
   session_diagrams: [],
   knowledge_audit: [],
-  knowledge_feedback: [{ type: "feedback", id: "id" }],
+  knowledge_feedback: [],
   knowledge_candidate_requests: [],
-  knowledge_candidates: [{ type: "candidate", id: "id" }],
+  knowledge_candidates: [],
   report_synthesis_requests: [],
-  report_summaries: [{ type: "report", id: "id" }],
+  report_summaries: [],
   report_presentations: [],
   attention_preferences: [],
   metadata_backfill_requests: [],
   session_summary_updates: [],
   session_work_summary_updates: [],
-  outstanding_items: [{ type: "outstanding_item", id: "id" }],
-  outstanding_item_events: [{ type: "item_event", id: "id" }],
+  outstanding_items: [],
+  outstanding_item_events: [],
   outstanding_cleanup_requests: [],
   outstanding_cleanup_submissions: [],
   outstanding_cleanup_request_items: [],
   outstanding_cleanup_proposals: [],
-  outstanding_cleanup_proposal_evidence: [{ type: "cleanup_evidence", id: "id" }],
+  outstanding_cleanup_proposal_evidence: [],
   agent_review_requests: [],
   agent_review_submissions: [],
   agent_review_request_items: [],
@@ -217,10 +211,7 @@ export const MIGRATION_76_CHANGES = {
 /** The map from migration 84 on: a report also changes the Knowledge it is on, whose stored reason to wait reads it. */
 const MIGRATION_84_CHANGES = {
   ...MIGRATION_76_CHANGES,
-  knowledge_feedback: [
-    { type: "feedback", id: "id" },
-    { type: "knowledge", id: "knowledge_id", of: "knowledge" },
-  ],
+  knowledge_feedback: [{ type: "knowledge", id: "knowledge_id", of: "knowledge" }],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
 /** A page of the row's project has a position at or after the row's completion, so the row is or was in its past. */
@@ -264,7 +255,6 @@ export const MIGRATION_85_CHANGES = {
     { type: "page_source", id: "id", when: CITED_BY_A_PAGE("id") },
   ],
   session_links: [
-    ...MIGRATION_84_CHANGES.session_links,
     { type: "page_source", id: "session_id", when: CITED_BY_A_PAGE("session_id") },
     { type: "page_source", id: "related_session_id", when: CITED_BY_A_PAGE("related_session_id") },
   ],
@@ -3582,7 +3572,6 @@ function deriveKnowledgeAnswers(db: DatabaseSync): void {
       table: "knowledge_feedback",
       stamps: ["walk_seq"],
       previous: ["walk_seq"],
-      changes: MIGRATION_76_CHANGES.knowledge_feedback,
     }),
   );
   convertStoredReports(db);

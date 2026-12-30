@@ -76,6 +76,7 @@ import {
   boundedText,
   readInstant,
   readStoredJsonTimes,
+  storedTimeFindingLine,
   storedTimeGroupLine,
   StoredTimeFindings,
   KNOWLEDGE_PAGE_REQUEST_ANSWERS,
@@ -2858,6 +2859,17 @@ const TIME_GROUP_POSITION = new Map(
   ),
 );
 
+/** A finding's column comes from the same lists as TIME_GROUP_POSITION, so it has a position. */
+const timeGroupPlace = ({ table, column, kind }: StoredTimeFinding): number =>
+  TIME_GROUP_POSITION.get(`${table}.${column}`)! * 2 + (kind === "outside" ? 0 : 1);
+
+const timeRefusal = (findings: readonly StoredTimeFinding[], lines: readonly string[]): string =>
+  [
+    `${findings.reduce((total, finding) => total + finding.count, 0)} stored time value(s) in the file are not valid times for this version; nothing was imported:`,
+    ...lines,
+    "Give each text its time in the database the file came from (an upgrade there lists them and takes the readings), then export again.",
+  ].join("\n");
+
 interface TimeGroup {
   /** The first distinct value met, which the line quotes. */
   first: StoredTimeFinding;
@@ -2867,8 +2879,8 @@ interface TimeGroup {
 
 /**
  * The stored times of a file's rows that import must refuse, collected over the whole file: every distinct (column,
- * value) is kept with its count, so a tool that must list them all can. The refusal is a summary, because it travels in
- * a response whose size does not follow the file's: one line per group of a column and a kind (`outside` or
+ * value) is kept with its count, and `every` lists them all for a terminal. The refusal is a summary, because it travels
+ * in a response whose size does not follow the file's: one line per group of a column and a kind (`outside` or
  * `unreadable`), at most NAMED_KEY_LIMIT lines, the groups after them named by column (at most NAMED_KEY_LIMIT) and
  * counted. A group of one value reads as the upgrade's line for it; a group of several adds how many other values and
  * rows it holds. The quoted value is a `boundedText`. There are at most two groups per column, so the lines depend on
@@ -2887,16 +2899,12 @@ export class ProjectDataTimeFindings extends StoredTimeFindings {
         group.rows += finding.count;
       } else groups.set(key, { first: finding, distinct: 1, rows: finding.count });
     }
-    // A finding's column comes from the same lists as TIME_GROUP_POSITION, so it has a position.
-    const place = ({ first }: TimeGroup) =>
-      TIME_GROUP_POSITION.get(`${first.table}.${first.column}`)! * 2 + (first.kind === "outside" ? 0 : 1);
-    const ordered = [...groups.values()].sort((a, b) => place(a) - place(b));
+    const ordered = [...groups.values()].sort((a, b) => timeGroupPlace(a.first) - timeGroupPlace(b.first));
     const rest = ordered.slice(NAMED_KEY_LIMIT);
     const restColumns = [...new Set(rest.map(({ first }) => `${first.table}.${first.column}`))];
     return {
       path: ["tables"],
-      message: [
-        `${findings.reduce((total, finding) => total + finding.count, 0)} stored time value(s) in the file are not valid times for this version; nothing was imported:`,
+      message: timeRefusal(findings, [
         ...ordered
           .slice(0, NAMED_KEY_LIMIT)
           .map(({ first, distinct, rows }) =>
@@ -2910,9 +2918,14 @@ export class ProjectDataTimeFindings extends StoredTimeFindings {
               `  and ${rest.length} more group(s) in: ${restColumns.slice(0, NAMED_KEY_LIMIT).join(", ")}${restColumns.length > NAMED_KEY_LIMIT ? ` and ${restColumns.length - NAMED_KEY_LIMIT} more column(s)` : ""}`,
             ]
           : []),
-        "Give each text its time in the database the file came from (an upgrade there lists them and takes the readings), then export again.",
-      ].join("\n"),
+      ]),
     };
+  }
+
+  /** The refusal with a line for every distinct value, as long as the file makes it: only for a terminal. */
+  public every(): string {
+    const findings = this.list.sort((a, b) => timeGroupPlace(a) - timeGroupPlace(b));
+    return timeRefusal(findings, findings.map(storedTimeFindingLine));
   }
 }
 

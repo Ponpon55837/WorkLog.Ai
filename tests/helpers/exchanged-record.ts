@@ -113,13 +113,16 @@ export class ExchangedRecord {
   /** Saves the title as an editor does, its blocks hidden or left as text. */
   retitle(on: Computer, title: string, hide = false): void {
     this.tick();
-    const saved = on.store.saveSessionEdits({
-      sessionId: this.sessionId,
-      idempotencyKey: this.key(),
-      baseVersion: this.session(on).writeRevision!,
-      title,
-      privateBlocks: hide ? blocksOf(title) : [],
-    });
+    const saved = on.store.saveSessionEdits(
+      {
+        sessionId: this.sessionId,
+        idempotencyKey: this.key(),
+        baseVersion: this.session(on).writeRevision!,
+        title,
+        privateBlocks: hide ? blocksOf(title) : [],
+      },
+      "web",
+    );
     if (saved.outcome !== "session_edits_saved") throw new Error(JSON.stringify(saved));
   }
 

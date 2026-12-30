@@ -1228,14 +1228,17 @@ describe("Work Intelligence REST API", () => {
     store.finalizeSession({ ...base, idempotencyKey: "c2", title: "Without Knowledge" });
     if (source.outcome !== "finalized") throw new Error("Expected a Session.");
     for (const key of ["k1", "k2"]) {
-      store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: `Fictional ${key}`,
-        body: "Fictional body.",
-        sessionId: source.session.id,
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: `Fictional ${key}`,
+          body: "Fictional body.",
+          sessionId: source.session.id,
+        },
+        "agent",
+      );
     }
     const expected = { [source.session.id]: 2 };
     const byPage = await requestJson<{ createdKnowledge: Record<string, number> }>(baseUrl, "/api/sessions");

@@ -48,18 +48,21 @@ describe("importing a Session's redaction count", () => {
     there.updateProject(bundle.tables.projects[0]!.id as string, { status: "tracked" });
     const write = (store: WorkIntelligenceStore, letters: string[]) => {
       vi.setSystemTime(Date.now() + 60_000);
-      store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: "fictional-secrets",
-        mode: "replace",
-        workSummary: {
-          outcomes: ["Fictional outcome.", ...letters.map(secret)],
-          scope: [],
-          decisions: [],
-          verification: [],
-          nextSteps: [],
+      store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: "fictional-secrets",
+          mode: "replace",
+          workSummary: {
+            outcomes: ["Fictional outcome.", ...letters.map(secret)],
+            scope: [],
+            decisions: [],
+            verification: [],
+            nextSteps: [],
+          },
         },
-      });
+        "web",
+      );
     };
     write(here, localSecrets);
     write(there, fileSecrets);

@@ -31,12 +31,12 @@ import { resultHash } from "./work-result.mjs";
  * @typedef {import("./work-gates.mjs").WorkClock} WorkClock
  * @typedef {import("./work-gates.mjs").Fixture} Fixture
  * @typedef {import("./work-gates.mjs").Tolerance} Tolerance
- * @typedef {{ executions: number, rows: number, bytes: number, vmSteps?: number, lockExecutions?: number, lockVmSteps?: number }} IdentityWork the work of the statement that reads a connection's identity
+ * @typedef {{ executions: number, rows: number, bytes: number, vmSteps?: number, lockExecutions?: number, lockVmSteps?: number, beyond?: number }} IdentityWork the work of the statement that reads a connection's identity; `beyond`, where `connectionMark` was given: its executions beyond one on each newly opened connection
  * @typedef {WorkValues & { result: string, identity?: IdentityWork, connections?: number }} CaseWork one case's measured work, with the hash of what it returned, where `identitySql` was given and the run executed it, the work of that statement (already inside the values), and, where `connectionMark` was given, the number of connections the run used that were opened after the mark
  * @typedef {{
  *   run: () => unknown,
  *   before?: () => void,
- *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, writeLock?: { transactions: number, executions: number, vmSteps?: number }, changes: number, writers: any[], used: object[], forSql(sql: string): IdentityWork | undefined } }>,
+ *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, writeLock?: { transactions: number, executions: number, vmSteps?: number }, changes: number, writers: any[], used: object[], forSql(sql: string): (IdentityWork & { on: Map<object, number> }) | undefined } }>,
  *   setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void,
  *   clearAppliesToCaches: () => void,
  *   advance: () => void,
@@ -313,10 +313,11 @@ export async function measureColdPair(options) {
  * The work of the statement that reads the connection's identity (`K`, `CaseWork.identity`) is taken out of both sides
  * first: `W_new - K_new = W_adv - K_adv`. Taking it from both keeps a data cache that saves a read and rereads the
  * identity in its place visible in the data's own work. One more rule keeps the constant a constant, the same on both
- * sides and for every case: `K.executions <= N`, where N is the number of connections the run used that were opened
- * after the advance (`connectionMark`, read-probe.ts). An advanced instance that reuses its old connections has N = 0,
- * so it reads the identity 0 times; a new instance has one per connection it uses, so a case that binds cursors on two
- * stores may read it twice, and one that opens a connection on every call (the recall evaluator) has N of its own.
+ * sides, for every case and for each connection c the run used: `K_c <= 1` when c was opened after the advance
+ * (`connectionMark`, read-probe.ts), and `K_c = 0` when it was not. It is judged connection by connection: in a total, a
+ * connection that reads twice hides behind one that does not read. So an advanced instance that reuses its old
+ * connections reads the identity 0 times, a new one that binds cursors on two stores may read it twice, once on each, and
+ * a case that opens a connection on every call (the recall evaluator) once on each of those.
  * What the judgment cannot see: a process-level cache keyed by something that is the same before and after the swap of
  * instances (the same file, the same identity). Both sides read it from the same place, so the two values are equal with
  * or without it.
@@ -346,11 +347,11 @@ export function coldDifferences(name, { advanced, renewed }, tolerance = reposit
     ["new", renewed],
   ];
   for (const [side, work] of sides) {
-    const reads = work.identity?.executions ?? 0;
+    const { executions: reads = 0, beyond = 0 } = work.identity ?? {};
     if (work.connections === undefined) lines.push(`${name}: the ${side} instance's new connections were not counted`);
-    else if (reads > work.connections)
+    else if (beyond > 0)
       lines.push(
-        `${name}: the ${side} instance read its connection's identity ${reads} time(s) on ${work.connections} newly opened connection(s); a connection reads it at most once, when it is new`,
+        `${name}: the ${side} instance read its connection's identity ${reads} time(s), ${beyond} more than once on each of ${work.connections} newly opened connection(s); a connection reads it at most once, when it is new`,
       );
   }
   if (advanced.result !== renewed.result) lines.push(`${name}: result ${advanced.result} against ${renewed.result}`);
@@ -369,6 +370,16 @@ function withoutIdentity(work, measure) {
   );
   const share = /** @type {Record<string, number | undefined> | undefined} */ (work.identity)?.[measure];
   return value === undefined || share === undefined ? value : value - share;
+}
+
+/**
+ * The executions beyond one on each connection that `opened` says is new, and beyond none on each other one.
+ * @param {Map<object, number>} on
+ * @param {(db: any) => boolean} opened
+ * @returns {number}
+ */
+function readsBeyondOnce(on, opened) {
+  return [...on].reduce((sum, [db, reads]) => sum + Math.max(0, reads - (opened(db) ? 1 : 0)), 0);
 }
 
 /**
@@ -395,6 +406,7 @@ async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders
               ...(identity.vmSteps === undefined ? {} : { vmSteps: identity.vmSteps }),
               ...(identity.lockExecutions === undefined ? {} : { lockExecutions: identity.lockExecutions }),
               ...(identity.lockVmSteps === undefined ? {} : { lockVmSteps: identity.lockVmSteps }),
+              ...(opened === undefined ? {} : { beyond: readsBeyondOnce(identity.on, opened) }),
             },
           }),
       ...(opened === undefined ? {} : { connections: totals.used.filter(opened).length }),

@@ -79,7 +79,7 @@ it("an item two computers add for one listed step is one version, so the first e
   }
   const item = row(b, "outstanding_items");
   expect(row(c, "outstanding_items")).toMatchObject({ id: item.id, vv: item.vv });
-  b.store.updateOutstandingItemStatus(String(item.id), "completed");
+  b.store.updateOutstandingItemStatus(String(item.id), "completed", "web");
   expect(conflicts(bring(c, fileOf(b)))).toEqual([]);
   expect(row(c, "outstanding_items").status).toBe("completed");
 });

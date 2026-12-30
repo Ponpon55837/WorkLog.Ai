@@ -193,20 +193,23 @@ function world(seed: number, path: ImportPath) {
     (m) => {
       const previous = random(2) ? pick(m, "SELECT id FROM knowledge WHERE status = 'active'") : undefined;
       const text = key();
-      m.store.recordKnowledge({
-        projectRoot: m.root,
-        idempotencyKey: text,
-        kind: "gotcha",
-        title: text,
-        body: text,
-        ...(previous ? { supersedesId: previous } : {}),
-      });
+      m.store.recordKnowledge(
+        {
+          projectRoot: m.root,
+          idempotencyKey: text,
+          kind: "gotcha",
+          title: text,
+          body: text,
+          ...(previous ? { supersedesId: previous } : {}),
+        },
+        "agent",
+      );
     },
     // An item archived by hand, or restored.
     (m) => {
       const knowledgeId = pick(m, "SELECT id FROM knowledge");
       if (!knowledgeId) return;
-      m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, status: random(2) ? "active" : "archived" });
+      m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, status: random(2) ? "active" : "archived" }, "agent");
     },
     (m, other) => void bring(other, m, path),
     (m, other) => void bring(other, m, path),

@@ -475,7 +475,7 @@ function randomWorld(seed: number) {
         appliesTo: covers ? ["src/gate/**"] : [],
       });
       if (chance(0.08)) {
-        made.store.updateKnowledge({ knowledgeId: id, projectRoot: project.root, status: "archived" });
+        made.store.updateKnowledge({ knowledgeId: id, projectRoot: project.root, status: "archived" }, "agent");
       } else {
         if (project !== paused) truth.knowledge.set(id, entry);
         if (project === main && chance(0.06)) {

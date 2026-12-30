@@ -74,18 +74,21 @@ describe("#675 X: a secret split across the parts of one stored field", () => {
 
   it("#675 X2: a private block opened in one outcome and closed in the next is not stored without a warning", () => {
     const f = seeded("x2");
-    const result = f.store.updateSessionWorkSummary({
-      sessionId: f.sessionId,
-      idempotencyKey: "x2",
-      mode: "replace",
-      workSummary: {
-        outcomes: [`<private>${PRIVATE_NOTE}`, "and the rest of the private note.</private>", "Shipped."],
-        scope: ["src"],
-        decisions: [],
-        verification: [],
-        nextSteps: [],
+    const result = f.store.updateSessionWorkSummary(
+      {
+        sessionId: f.sessionId,
+        idempotencyKey: "x2",
+        mode: "replace",
+        workSummary: {
+          outcomes: [`<private>${PRIVATE_NOTE}`, "and the rest of the private note.</private>", "Shipped."],
+          scope: ["src"],
+          decisions: [],
+          verification: [],
+          nextSteps: [],
+        },
       },
-    });
+      "web",
+    );
     const storedAsWritten = f.stored("work_summary_json").includes(PRIVATE_NOTE);
     const warned = "privateTagWarnings" in result && result.privateTagWarnings !== undefined;
     expect({ storedAsWritten, warned }).not.toEqual({ storedAsWritten: true, warned: false });

@@ -44,13 +44,16 @@ type Machine = ReturnType<typeof machine>;
 
 function record(m: Machine, title: string): string {
   tick();
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `convention-${(keys += 1)}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `convention-${(keys += 1)}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Got ${result.outcome}.`);
   return result.knowledge.id;
 }
@@ -116,7 +119,7 @@ describe("a preview made stale by a convention set after it", () => {
     const b = machine(a.projectId);
     load(b, a, path);
     tick();
-    a.store.updateKnowledge({ projectRoot: a.root, knowledgeId: item, body: "changed on a" });
+    a.store.updateKnowledge({ projectRoot: a.root, knowledgeId: item, body: "changed on a" }, "agent");
     const preview = confirmAfter(b, a, path, () => convention(b, item));
     expect(preview.conventionsWithdrawn).toBeUndefined();
   });

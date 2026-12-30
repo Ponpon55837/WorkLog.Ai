@@ -60,7 +60,7 @@ beforeAll(async () => {
       nextSteps: ["n"],
     },
   });
-  store.recordKnowledge({ projectRoot, idempotencyKey: "k", kind: "decision", title: "t", body: "body" });
+  store.recordKnowledge({ projectRoot, idempotencyKey: "k", kind: "decision", title: "t", body: "body" }, "agent");
   store.requestMetadataBackfill({ projectId, idempotencyKey: "b" });
   store.requestReportSynthesis({ period: "day", date: "2026-01-01", projectRoot });
   store.requestKnowledgeCandidates(projectRoot);

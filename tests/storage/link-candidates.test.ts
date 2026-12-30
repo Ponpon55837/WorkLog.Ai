@@ -275,12 +275,15 @@ describe("the candidate statements", () => {
       Array.from({ length: 60 }, (_, index) => (["live", "voided", "paused", "removed"] as const)[index % 4]!),
     );
     // Links of other Sessions in the same indexes, outside the hub's ranges.
-    f.store.linkSessions({
-      sessionId: f.others[0]!,
-      relatedSessionId: f.others[4]!,
-      relation: "related",
-      linked: true,
-    });
+    f.store.linkSessions(
+      {
+        sessionId: f.others[0]!,
+        relatedSessionId: f.others[4]!,
+        relation: "related",
+        linked: true,
+      },
+      "agent",
+    );
     const count = (side: string, relation: string, after: number) =>
       (
         f.db

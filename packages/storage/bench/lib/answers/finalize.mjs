@@ -79,14 +79,17 @@ export function finalizeFacts(db, { sessionId, projectId }) {
  */
 function addUntouchedRules(store, projectRoot, path) {
   for (let index = 0; index < UNTOUCHED_RULES; index += 1) {
-    const { outcome } = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `untouched-control-${index}`,
-      kind: "gotcha",
-      title: `Untouched control ${index}`,
-      body: "Synthetic Knowledge of a file nobody changed.",
-      appliesTo: [path],
-    });
+    const { outcome } = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `untouched-control-${index}`,
+        kind: "gotcha",
+        title: `Untouched control ${index}`,
+        body: "Synthetic Knowledge of a file nobody changed.",
+        appliesTo: [path],
+      },
+      "agent",
+    );
     if (outcome !== "knowledge_recorded") throw new Error(`Could not record the untouched rule (${outcome}).`);
   }
 }

@@ -44,12 +44,15 @@ describe("search.continuation window (signal exact)", () => {
       [ids[50]!, ids[0]!],
       [ids[100]!, ids[1]!],
     ] as const) {
-      const linked = store.linkSessions({
-        sessionId: later,
-        relatedSessionId: earlier,
-        relation: "continues",
-        linked: true,
-      });
+      const linked = store.linkSessions(
+        {
+          sessionId: later,
+          relatedSessionId: earlier,
+          relation: "continues",
+          linked: true,
+        },
+        "agent",
+      );
       expect(linked.outcome).toBe("session_link_updated");
     }
     const ranked: Ranked[] = ids.map((id, index) => ({ doc: { type: "session", id }, score: 1000 - index }));

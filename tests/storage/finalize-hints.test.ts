@@ -201,6 +201,38 @@ describe("outstandingItemWarnings reasons", () => {
     expect(result.outstandingItemWarnings?.hint).toContain("work_submit_outstanding_cleanup_proposals");
   });
 
+  it("takes the order Sessions were recorded in for two completed in the same millisecond", () => {
+    const { fixture } = seed();
+    const first = finalize(fixture, "tie-first", ["First step", "First other step"], { completedAt: MIDDAY });
+    const second = finalize(fixture, "tie-second", ["Second step", "Second other step"], { completedAt: MIDDAY });
+    const [firstStep, firstOther] = [pendingId(fixture, "First step"), pendingId(fixture, "First other step")];
+    const [secondStep, secondOther] = [pendingId(fixture, "Second step"), pendingId(fixture, "Second other step")];
+    const resolve = (sessionId: string, resolved: string[], superseded: string[]) => {
+      const result = fixture.store.resolveOutstandingItems({
+        sessionId,
+        resolvedOutstandingItemIds: resolved,
+        supersededOutstandingItemIds: superseded,
+      });
+      if (result.outcome !== "outstanding_items_resolved") throw new Error("Expected a resolve result.");
+      return result;
+    };
+
+    const backwards = resolve(first.session.id, [secondStep], [secondOther]);
+    expect(backwards.resolvedOutstandingItemIds).toEqual([]);
+    expect(backwards.outstandingItemWarnings?.reasons).toEqual([
+      { id: secondStep, list: "resolvedOutstandingItemIds", code: "not_earlier" },
+      { id: secondOther, list: "supersededOutstandingItemIds", code: "not_earlier" },
+    ]);
+    // Its own item is no earlier than itself: it does not supersede it.
+    expect(resolve(second.session.id, [], [secondOther]).outstandingItemWarnings?.reasons).toEqual([
+      { id: secondOther, list: "supersededOutstandingItemIds", code: "not_earlier" },
+    ]);
+    const forwards = resolve(second.session.id, [firstStep], [firstOther]);
+    expect(forwards).not.toHaveProperty("outstandingItemWarnings");
+    expect(forwards.resolvedOutstandingItemIds).toEqual([firstStep]);
+    expect(forwards.supersededOutstandingItemIds).toEqual([firstOther]);
+  });
+
   it("lets a Session resolve its own items and adds not_earlier for later sources", () => {
     const { fixture } = seed();
     const earlyActor = finalize(fixture, "reason-early-actor", ["Own step"], { completedAt: MIDDAY });

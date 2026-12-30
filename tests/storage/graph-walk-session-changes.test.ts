@@ -9,14 +9,17 @@ import { at, type Fixture, fixture } from "../helpers/repro-fixture.js";
 // Synthetic data only.
 
 function knowledgeOn(f: Fixture, root: string, key: string, sessionId?: string): string {
-  const recorded = f.store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: key,
-    body: "Synthetic.",
-    ...(sessionId ? { sessionId } : {}),
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: key,
+      body: "Synthetic.",
+      ...(sessionId ? { sessionId } : {}),
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   return `knowledge:${recorded.knowledge.id}`;
 }

@@ -212,17 +212,23 @@ function syntheticWorld() {
   }
   for (let index = 0; index < 40; index += 1) {
     const project = pick(projects);
-    const saved = store.recordKnowledge({
-      projectRoot: project.root,
-      idempotencyKey: `walk-k-${index}`,
-      kind: "gotcha",
-      title: `Synthetic rule ${index}`,
-      body: "Fictional body.",
-      references: Array.from({ length: 1 + next(4) }, () => stored(project)),
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: project.root,
+        idempotencyKey: `walk-k-${index}`,
+        kind: "gotcha",
+        title: `Synthetic rule ${index}`,
+        body: "Fictional body.",
+        references: Array.from({ length: 1 + next(4) }, () => stored(project)),
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     if (index % 7 === 0) {
-      store.updateKnowledge({ projectRoot: project.root, knowledgeId: saved.knowledge.id, status: "archived" });
+      store.updateKnowledge(
+        { projectRoot: project.root, knowledgeId: saved.knowledge.id, status: "archived" },
+        "agent",
+      );
     }
   }
   for (const sessionId of sessions.filter((_, index) => index % 11 === 0)) {
@@ -347,14 +353,17 @@ function besideAnother(others: number) {
     store.updateProject(project.id, { status: "tracked" });
     return project;
   });
-  const knowledge = store.recordKnowledge({
-    projectRoot: searched!.rootPath,
-    idempotencyKey: "beside-k",
-    kind: "gotcha",
-    title: "Synthetic rule",
-    body: "Fictional body.",
-    references: ["src/wanted.ts"],
-  });
+  const knowledge = store.recordKnowledge(
+    {
+      projectRoot: searched!.rootPath,
+      idempotencyKey: "beside-k",
+      kind: "gotcha",
+      title: "Synthetic rule",
+      body: "Fictional body.",
+      references: ["src/wanted.ts"],
+    },
+    "agent",
+  );
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   buildProjections(store);
   const long = `src/${"y".repeat(PATH_SEARCH_ROW_BYTES)}/long.ts`;

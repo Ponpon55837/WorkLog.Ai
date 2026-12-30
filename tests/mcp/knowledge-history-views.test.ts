@@ -53,18 +53,21 @@ const CASES = {
 
 function record(f: Fixture, changes: ReadonlyArray<Partial<UpdateKnowledgeInput>>, name = "history") {
   const owner = f.project(name);
-  const recorded = f.store.recordKnowledge({
-    projectRoot: owner.root,
-    idempotencyKey: `${name}-knowledge`,
-    kind: "decision",
-    title: "Synthetic convention",
-    body: BODY,
-    appliesTo: ["src/**"],
-  });
+  const recorded = f.store.recordKnowledge(
+    {
+      projectRoot: owner.root,
+      idempotencyKey: `${name}-knowledge`,
+      kind: "decision",
+      title: "Synthetic convention",
+      body: BODY,
+      appliesTo: ["src/**"],
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   const knowledgeId = recorded.knowledge.id;
   for (const change of changes) {
-    const updated = f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId, ...change });
+    const updated = f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId, ...change }, "agent");
     if (updated.outcome !== "knowledge_updated") throw new Error(updated.outcome);
   }
   return { ...owner, knowledgeId };

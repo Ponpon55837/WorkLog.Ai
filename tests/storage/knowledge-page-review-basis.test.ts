@@ -233,7 +233,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     const x = env.finalize(["src/z.ts"], at(1));
     env.mark(env.read().reviewToken);
     const context = env.read();
-    env.store.linkSessions({ sessionId: a, relatedSessionId: x, relation: "related", linked: true });
+    env.store.linkSessions({ sessionId: a, relatedSessionId: x, relation: "related", linked: true }, "agent");
     const before = env.stored();
 
     const marked = env.mark(context.reviewToken);
@@ -313,7 +313,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     });
     if (finished.outcome !== "finalized") throw new Error(finished.outcome);
     const linked = finished.session.id;
-    env.store.linkSessions({ sessionId: a, relatedSessionId: linked, relation: "related", linked: true });
+    env.store.linkSessions({ sessionId: a, relatedSessionId: linked, relation: "related", linked: true }, "agent");
     env.save({ reviewToken: env.read().reviewToken, sections: [section("A", [a])] });
 
     expect(env.stored().w).not.toContain(linked);

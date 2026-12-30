@@ -55,7 +55,10 @@ function setup() {
 }
 
 function recorded(store: WorkIntelligenceStore, root: string, key: string, title: string, body = `${title}.`): string {
-  const result = store.recordKnowledge({ projectRoot: root, idempotencyKey: key, kind: "gotcha", title, body });
+  const result = store.recordKnowledge(
+    { projectRoot: root, idempotencyKey: key, kind: "gotcha", title, body },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge");
   return result.knowledge.id;
 }
@@ -244,7 +247,7 @@ describe("Knowledge candidates", () => {
     const first = finalize("first");
     const active = recorded(store, root, "active", "Meadow gate opens inward");
     const archived = recorded(store, root, "archived", "Meadow pump needs priming");
-    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" }, "agent");
     const firstRequest = openRequest(store, root);
     store.getKnowledgeCandidateContext({ requestId: firstRequest });
     const rejected = submitted(store, firstRequest, [candidate(first, "Meadow fence posts lean north")])[0]!;
@@ -286,7 +289,7 @@ describe("Knowledge candidates", () => {
       "Valve timer drifts after restart",
       "The valve timer drifts by a minute after each controller restart.",
     );
-    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" }, "agent");
     const firstRequest = openRequest(store, root);
     store.getKnowledgeCandidateContext({ requestId: firstRequest });
     const rejected = submitted(store, firstRequest, [
@@ -329,7 +332,7 @@ describe("Knowledge candidates", () => {
     const { store, root, finalize, candidate } = setup();
     const first = finalize("first");
     const archived = recorded(store, root, "archived", "Meadow pump needs priming");
-    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: archived, status: "archived" }, "agent");
     for (let index = 0; index < 200; index += 1) {
       recorded(store, root, `long-${index}`, `Orchard rule ${String(index).padStart(3, "0")} ${"title ".repeat(14)}`);
     }
@@ -459,7 +462,7 @@ describe("stored Knowledge candidate overlap advisories", () => {
   it("replays the stored advisory after the matched record's status changed", () => {
     const fixture = submitOverlappingCandidate(setup());
     const { store, root, request, payload, knowledgeId, result } = fixture;
-    store.updateKnowledge({ projectRoot: root, knowledgeId, status: "archived" });
+    store.updateKnowledge({ projectRoot: root, knowledgeId, status: "archived" }, "agent");
 
     const again = store.submitKnowledgeCandidates({ requestId: request, candidates: payload });
     if (again.outcome !== "knowledge_candidates_submitted") throw new Error("Expected the replay");

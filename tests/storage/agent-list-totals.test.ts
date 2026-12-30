@@ -110,14 +110,17 @@ const LISTS: Record<string, List> = {
   },
   work_search_knowledge: {
     seed: (f) => {
-      const recorded = f.store.recordKnowledge({
-        projectRoot: f.project("template").root,
-        idempotencyKey: "template",
-        kind: "gotcha",
-        title: "Orchard rule",
-        body: "Orchard rule body.",
-        appliesTo: [],
-      });
+      const recorded = f.store.recordKnowledge(
+        {
+          projectRoot: f.project("template").root,
+          idempotencyKey: "template",
+          kind: "gotcha",
+          title: "Orchard rule",
+          body: "Orchard rule body.",
+          appliesTo: [],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
       const { id } = recorded.knowledge;
       const add = copyRows(f.db, "knowledge", f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(id) as Row);

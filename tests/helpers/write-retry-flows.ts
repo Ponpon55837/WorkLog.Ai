@@ -110,7 +110,7 @@ export const rule = (world: World, key: string, rest: { sessionId?: string; supe
 });
 
 export const recorded = (world: World, key: string, rest: { sessionId?: string } = {}) =>
-  expectOutcome(world.store.recordKnowledge(rule(world, key, rest)), "knowledge_recorded").knowledge.id;
+  expectOutcome(world.store.recordKnowledge(rule(world, key, rest), "agent"), "knowledge_recorded").knowledge.id;
 
 export const candidateOf = (sourceSessionId: string, title: string) => ({
   sourceSessionId,
@@ -162,11 +162,11 @@ export const WRITE_FLOWS: readonly Flow[] = [
       const old = recorded(world, "old");
       const input = rule(world, "new", { sessionId: source.id, supersedesId: old });
       return {
-        send: (store) => store.recordKnowledge(input),
+        send: (store) => store.recordKnowledge(input, "agent"),
         stored: { outcome: "knowledge_recorded", duplicate: false },
         again: { outcome: "knowledge_recorded", duplicate: true },
         conflict: {
-          send: (store) => store.recordKnowledge({ ...input, body: "Other fictional rule." }),
+          send: (store) => store.recordKnowledge({ ...input, body: "Other fictional rule." }, "agent"),
           answers: { outcome: "idempotency_conflict" },
         },
       };
@@ -184,7 +184,7 @@ export const WRITE_FLOWS: readonly Flow[] = [
         confirm: true as const,
       };
       return {
-        send: (store) => store.updateKnowledge(input),
+        send: (store) => store.updateKnowledge(input, "agent"),
         stored: { outcome: "knowledge_updated" },
         again: { outcome: "knowledge_updated" },
         againWrites: [
@@ -429,11 +429,11 @@ export const WRITE_FLOWS: readonly Flow[] = [
         verification: { status: "failed" as const },
       };
       return {
-        send: (store) => store.saveSessionEdits(input),
+        send: (store) => store.saveSessionEdits(input, "web"),
         stored: { outcome: "session_edits_saved", duplicate: false },
         again: { outcome: "session_edits_saved", duplicate: true },
         conflict: {
-          send: (store) => store.saveSessionEdits({ ...input, title: "Other title" }),
+          send: (store) => store.saveSessionEdits({ ...input, title: "Other title" }, "web"),
           answers: { outcome: "session_edits_idempotency_conflict" },
         },
       };
@@ -474,7 +474,7 @@ export const WRITE_FLOWS: readonly Flow[] = [
     prepare: (world) => {
       const { id } = session(world, "source");
       return {
-        send: (store) => store.updateSessionVerification(id, { status: "failed" }),
+        send: (store) => store.updateSessionVerification(id, { status: "failed" }, "agent"),
         stored: { outcome: "updated" },
         again: { outcome: "updated" },
       };

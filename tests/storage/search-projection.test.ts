@@ -63,14 +63,17 @@ function finalize(store: WorkIntelligenceStore, root: string, extra: Record<stri
 }
 
 function record(store: WorkIntelligenceStore, root: string, extra: Record<string, unknown> = {}) {
-  const result = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: `k${(serial += 1)}`,
-    kind: "decision",
-    title: "Alpha decision",
-    body: "Synthetic body.",
-    ...extra,
-  } as never);
+  const result = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: `k${(serial += 1)}`,
+      kind: "decision",
+      title: "Alpha decision",
+      body: "Synthetic body.",
+      ...extra,
+    } as never,
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
   return result.knowledge.id;
 }

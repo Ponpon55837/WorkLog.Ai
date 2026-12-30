@@ -92,7 +92,7 @@ describe("skipped response scope contracts", () => {
       reference: "scope-contract",
       summary: "Must not be written while the project is paused.",
     });
-    const verification = store.updateSessionVerification(finalized.session.id, { status: "failed" });
+    const verification = store.updateSessionVerification(finalized.session.id, { status: "failed" }, "agent");
     const summary = store.updateSessionSummary({
       sessionId: finalized.session.id,
       idempotencyKey: "scope-session-summary",

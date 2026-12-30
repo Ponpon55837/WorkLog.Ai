@@ -161,16 +161,19 @@ function seedSessions(world: World, random: Random, count: number, verification:
 
 function recordKnowledge(world: World, random: Random, count: number): void {
   for (const index of times(count, (value) => value)) {
-    const recorded = world.store.recordKnowledge({
-      projectRoot: world.root,
-      idempotencyKey: `k${index}`,
-      kind: "decision",
-      title: `${index}${sized(random, 290)}`,
-      body: sized(random, 20_000),
-      tags: listOf(random, 30, 80),
-      references: listOf(random, 30, 1_000),
-      appliesTo: ["src/**"],
-    });
+    const recorded = world.store.recordKnowledge(
+      {
+        projectRoot: world.root,
+        idempotencyKey: `k${index}`,
+        kind: "decision",
+        title: `${index}${sized(random, 290)}`,
+        body: sized(random, 20_000),
+        tags: listOf(random, 30, 80),
+        references: listOf(random, 30, 1_000),
+        appliesTo: ["src/**"],
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   }
 }

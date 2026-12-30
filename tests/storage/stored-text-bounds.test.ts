@@ -63,14 +63,17 @@ function probe(maxRowBytes?: number): ListSearchScanProbe {
 }
 
 function recordKnowledge(store: WorkIntelligenceStore, root: string, key: string, appliesTo: string[] = []): string {
-  const result = store.recordKnowledge({
-    projectRoot: root,
-    idempotencyKey: key,
-    kind: "gotcha",
-    title: `Synthetic rule ${key}`,
-    body: `Synthetic body ${key}.`,
-    appliesTo,
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot: root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: `Synthetic rule ${key}`,
+      body: `Synthetic body ${key}.`,
+      appliesTo,
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Could not record ${key}`);
   return result.knowledge.id;
 }

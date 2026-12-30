@@ -125,13 +125,16 @@ describe("an item is the row it was by its text as sent", () => {
     const before = (w.store.listOutstandingItems({} as never) as Any).items;
     expect(before).toHaveLength(2);
     const blocks = privateBlocksOf(listTextOf(s.workSummary.nextSteps));
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w",
-      baseVersion: s.writeRevision,
-      workSummary: { nextSteps: s.workSummary.nextSteps },
-      privateBlocks: blocks.map((block) => ({ field: "workSummary.nextSteps", ...block })),
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w",
+        baseVersion: s.writeRevision,
+        workSummary: { nextSteps: s.workSummary.nextSteps },
+        privateBlocks: blocks.map((block) => ({ field: "workSummary.nextSteps", ...block })),
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const after = (w.store.listOutstandingItems({} as never) as Any).items;
     expect(after.map((i: Any) => [i.id, i.text])).toEqual(before.map((i: Any) => [i.id, `same ${MARK}`]));
@@ -143,13 +146,16 @@ describe("an item is the row it was by its text as sent", () => {
     const s = w.complete("e", { workSummary: { nextSteps: ["do <private>A</private> then <private>B</private>"] } });
     const [item] = (w.store.listOutstandingItems({} as never) as Any).items;
     const [first] = privateBlocksOf(s.workSummary.nextSteps[0]);
-    w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w",
-      baseVersion: s.writeRevision,
-      workSummary: { nextSteps: s.workSummary.nextSteps },
-      privateBlocks: [{ field: "workSummary.nextSteps", ...first }],
-    } as never);
+    w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w",
+        baseVersion: s.writeRevision,
+        workSummary: { nextSteps: s.workSummary.nextSteps },
+        privateBlocks: [{ field: "workSummary.nextSteps", ...first }],
+      } as never,
+      "web",
+    );
     const after = (w.store.listOutstandingItems({} as never) as Any).items;
     expect(after.map((i: Any) => [i.id, i.text])).toEqual([[item.id, `do ${MARK} then <private>B</private>`]]);
     w.store.close();
@@ -163,13 +169,16 @@ describe("an item is the row it was by its text as sent", () => {
     const [item] = (w.store.listOutstandingItems({} as never) as Any).items;
     const sent = ["deploy the service to <private>HOST</private> tomorrow"];
     const [block] = privateBlocksOf(sent[0]!);
-    w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "w",
-      baseVersion: s.writeRevision,
-      workSummary: { nextSteps: sent },
-      privateBlocks: [{ field: "workSummary.nextSteps", ...block }],
-    } as never);
+    w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "w",
+        baseVersion: s.writeRevision,
+        workSummary: { nextSteps: sent },
+        privateBlocks: [{ field: "workSummary.nextSteps", ...block }],
+      } as never,
+      "web",
+    );
     const db = new DatabaseSync(w.dbPath, { readOnly: true });
     const rows = db.prepare("SELECT id, text, status FROM outstanding_items").all() as Any[];
     db.close();
@@ -200,14 +209,17 @@ describe("a block that runs across items of a list is the stretch of the list's 
         .slice(0, 1)
         .map((b) => ({ field: "verification.gaps", ...b })),
     ];
-    w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      baseVersion: s.writeRevision,
-      workSummary: { nextSteps: s.workSummary.nextSteps },
-      verification: s.verification,
-      privateBlocks: blocks,
-    } as never);
+    w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        baseVersion: s.writeRevision,
+        workSummary: { nextSteps: s.workSummary.nextSteps },
+        verification: s.verification,
+        privateBlocks: blocks,
+      } as never,
+      "web",
+    );
     const after = w.store.getSessionById(s.id) as Any;
     expect(after.workSummary.nextSteps).toEqual([`n1 ${MARK}`, MARK, `${MARK} n2`]);
     expect(after.verification.gaps).toEqual([`g1 ${MARK}`, `${MARK} g2`, "<private>kept</private>"]);
@@ -294,12 +306,15 @@ describe("a part of a block is no copy of it (red team, design round 1, M-1)", (
       verification: { status: "partial", summary: "v", gaps: ["<private>", "KEEPOLD-3", "</private>"] },
     });
     // The verification changes without a selection: the gaps it held go into the verification history.
-    const changed = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "v2",
-      baseVersion: s.writeRevision,
-      verification: { status: "passed", summary: "v", gaps: [] },
-    } as never) as Any;
+    const changed = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "v2",
+        baseVersion: s.writeRevision,
+        verification: { status: "passed", summary: "v", gaps: [] },
+      } as never,
+      "web",
+    ) as Any;
     expect(changed.outcome).toBe("session_edits_saved");
     const now = w.store.getSessionById(s.id) as Any;
     const blocks = privateBlocksOf(listTextOf(now.workSummary.nextSteps)).map((block) => ({
@@ -307,13 +322,16 @@ describe("a part of a block is no copy of it (red team, design round 1, M-1)", (
       ...block,
     }));
     expect(blocks).toHaveLength(1);
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      baseVersion: now.writeRevision,
-      workSummary: { nextSteps: now.workSummary.nextSteps },
-      privateBlocks: blocks,
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        baseVersion: now.writeRevision,
+        workSummary: { nextSteps: now.workSummary.nextSteps },
+        privateBlocks: blocks,
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const db = new DatabaseSync(w.dbPath, { readOnly: true });
     const history = (
@@ -335,25 +353,31 @@ describe("a part of a block is no copy of it (red team, design round 1, M-1)", (
     const s = w.complete("k", {
       workSummary: { nextSteps: ["a <private>secret starts", "title", "secret ends</private> b"] },
     });
-    const renamed = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "t2",
-      baseVersion: s.writeRevision,
-      title: "T2",
-    } as never) as Any;
+    const renamed = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "t2",
+        baseVersion: s.writeRevision,
+        title: "T2",
+      } as never,
+      "web",
+    ) as Any;
     expect(renamed.outcome).toBe("session_edits_saved");
     const now = w.store.getSessionById(s.id) as Any;
     const blocks = privateBlocksOf(listTextOf(now.workSummary.nextSteps)).map((block) => ({
       field: "workSummary.nextSteps",
       ...block,
     }));
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "hide",
-      baseVersion: now.writeRevision,
-      workSummary: { nextSteps: now.workSummary.nextSteps },
-      privateBlocks: blocks,
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "hide",
+        baseVersion: now.writeRevision,
+        workSummary: { nextSteps: now.workSummary.nextSteps },
+        privateBlocks: blocks,
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     const db = new DatabaseSync(w.dbPath, { readOnly: true });
     const notes = (
@@ -429,15 +453,18 @@ describe("two items of the same words keep their rows by position (red team, des
     expect(reviewed.outcome).toBe("session_decision_reviewed");
     const now = w.store.getSessionById(s.id) as Any;
     const [first] = privateBlocksOf(listTextOf(now.workSummary.decisions));
-    const saved = w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "h",
-      baseVersion: now.writeRevision,
-      workSummary: {
-        decisions: now.workSummary.decisions.map((entry: string) => ({ text: entry, origin: "agent_autonomous" })),
-      },
-      privateBlocks: [{ field: "workSummary.decisions", ...first }],
-    } as never) as Any;
+    const saved = w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "h",
+        baseVersion: now.writeRevision,
+        workSummary: {
+          decisions: now.workSummary.decisions.map((entry: string) => ({ text: entry, origin: "agent_autonomous" })),
+        },
+        privateBlocks: [{ field: "workSummary.decisions", ...first }],
+      } as never,
+      "web",
+    ) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
     expect(rows().map((row) => [row.id, row.position, row.text, row.review_status, row.retired_at])).toEqual([
       [before[0]!.id, 0, `dup ${MARK}`, "pending", null],
@@ -459,16 +486,19 @@ describe("two items of the same words keep their rows by position (red team, des
       return found;
     };
     const before = read();
-    w.store.updateOutstandingItemStatus(before[0]!.id, "completed");
+    w.store.updateOutstandingItemStatus(before[0]!.id, "completed", "web");
     const now = w.store.getSessionById(s.id) as Any;
     const blocks = privateBlocksOf(listTextOf(now.workSummary.nextSteps));
-    w.store.saveSessionEdits({
-      sessionId: s.id,
-      idempotencyKey: "h",
-      baseVersion: now.writeRevision,
-      workSummary: { nextSteps: now.workSummary.nextSteps },
-      privateBlocks: [{ field: "workSummary.nextSteps", ...blocks[1]! }],
-    } as never);
+    w.store.saveSessionEdits(
+      {
+        sessionId: s.id,
+        idempotencyKey: "h",
+        baseVersion: now.writeRevision,
+        workSummary: { nextSteps: now.workSummary.nextSteps },
+        privateBlocks: [{ field: "workSummary.nextSteps", ...blocks[1]! }],
+      } as never,
+      "web",
+    );
     expect(read().map((row) => [row.id, row.status, row.text])).toEqual([
       [before[0]!.id, "completed", text],
       [before[1]!.id, "pending", `dup ${MARK}`],

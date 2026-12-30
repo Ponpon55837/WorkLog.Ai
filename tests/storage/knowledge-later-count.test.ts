@@ -143,15 +143,18 @@ function crowd({ store, db, directory }: Opened, seed: number): void {
   });
   for (let n = 0; n < 8; n += 1) {
     const own = pick(sessions);
-    const saved = store.recordKnowledge({
-      projectRoot: own.root,
-      idempotencyKey: `r${n}`,
-      kind: "gotcha",
-      title: `R${n}`,
-      body: "R.",
-      appliesTo: Array.from({ length: 1 + next(2) }, () => pick(PATTERNS)),
-      ...(next(2) ? { sessionId: own.id } : {}),
-    });
+    const saved = store.recordKnowledge(
+      {
+        projectRoot: own.root,
+        idempotencyKey: `r${n}`,
+        kind: "gotcha",
+        title: `R${n}`,
+        body: "R.",
+        appliesTo: Array.from({ length: 1 + next(2) }, () => pick(PATTERNS)),
+        ...(next(2) ? { sessionId: own.id } : {}),
+      },
+      "agent",
+    );
     if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
   }
   settle(db, SESSION_PATHS);
@@ -195,15 +198,18 @@ function world() {
       return saved.session.id;
     },
     rule(appliesTo: string[], body = "R.", sessionId?: string): string {
-      const saved = o.store.recordKnowledge({
-        projectRoot: root,
-        idempotencyKey: `r${(count += 1)}`,
-        kind: "gotcha",
-        title: `R${count}`,
-        body,
-        appliesTo,
-        ...(sessionId ? { sessionId } : {}),
-      });
+      const saved = o.store.recordKnowledge(
+        {
+          projectRoot: root,
+          idempotencyKey: `r${(count += 1)}`,
+          kind: "gotcha",
+          title: `R${count}`,
+          body,
+          appliesTo,
+          ...(sessionId ? { sessionId } : {}),
+        },
+        "agent",
+      );
       if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
       return saved.knowledge.id;
     },

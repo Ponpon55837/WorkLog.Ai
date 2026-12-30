@@ -1681,7 +1681,7 @@ export function createWorkIntelligenceMcpServer(
     schema: linkSessionsInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session link payload.",
-    run: (input) => store.linkSessions(input),
+    run: (input) => store.linkSessions(input, "agent"),
     receipt: (result, _input, around) => toSessionLinkReceipt(result as ReturnType<typeof store.linkSessions>, around),
   });
 
@@ -1731,7 +1731,7 @@ export function createWorkIntelligenceMcpServer(
     schema: recordKnowledgeInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge payload.",
-    run: (input) => store.recordKnowledge(input),
+    run: (input) => store.recordKnowledge(input, "agent"),
     receipt: (result, input, around) =>
       toKnowledgeRecordReceipt(input, result as ReturnType<AgentStore["recordKnowledge"]>, around),
   });
@@ -1852,7 +1852,7 @@ export function createWorkIntelligenceMcpServer(
     validationNotes: ["At least one mutable Knowledge field besides knowledgeId and projectRoot must be supplied."],
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge update payload.",
-    run: (input) => store.updateKnowledge(input),
+    run: (input) => store.updateKnowledge(input, "agent"),
     receipt: (result, _input, around) =>
       toKnowledgeUpdateReceipt(result as ReturnType<AgentStore["updateKnowledge"]>, around),
   });

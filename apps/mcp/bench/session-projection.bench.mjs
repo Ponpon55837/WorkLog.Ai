@@ -66,15 +66,18 @@ try {
           summary: "Synthetic evidence ".repeat(150),
         });
       for (let i = 0; i < 10; i++)
-        store.recordKnowledge({
-          projectRoot: root,
-          sessionId: result.session.id,
-          idempotencyKey: `cost-knowledge-${i}`,
-          kind: "gotcha",
-          title: `Synthetic gotcha ${i}`,
-          body: "Synthetic Knowledge detail ".repeat(100),
-          appliesTo: ["src/example.ts"],
-        });
+        store.recordKnowledge(
+          {
+            projectRoot: root,
+            sessionId: result.session.id,
+            idempotencyKey: `cost-knowledge-${i}`,
+            kind: "gotcha",
+            title: `Synthetic gotcha ${i}`,
+            body: "Synthetic Knowledge detail ".repeat(100),
+            appliesTo: ["src/example.ts"],
+          },
+          "agent",
+        );
       store.attachDiagram({
         sessionId: result.session.id,
         idempotencyKey: "cost-native",

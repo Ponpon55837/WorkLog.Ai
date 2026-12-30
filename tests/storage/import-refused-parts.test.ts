@@ -66,7 +66,7 @@ function computers(isNew: boolean) {
   const a = early ?? nextComputer(b);
   send(b, 2);
   const { id: itemId } = b.f.db.prepare("SELECT id FROM outstanding_items WHERE text = 'two'").get()!;
-  b.f.store.updateOutstandingItemStatus(String(itemId), "completed");
+  b.f.store.updateOutstandingItemStatus(String(itemId), "completed", "web");
   return { a, b, id };
 }
 

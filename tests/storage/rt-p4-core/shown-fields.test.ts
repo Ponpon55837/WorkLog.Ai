@@ -12,12 +12,15 @@ const set = (assignment: string, table = "sessions", where = SESSION) => {
 };
 let sent = 0;
 const summary = (part: Record<string, unknown>) => (pc: Pc) => {
-  const result = pc.store.updateSessionWorkSummary({
-    sessionId: sessionId(pc),
-    idempotencyKey: `shown-${(sent += 1)}`,
-    mode: "patch",
-    workSummary: part,
-  } as never);
+  const result = pc.store.updateSessionWorkSummary(
+    {
+      sessionId: sessionId(pc),
+      idempotencyKey: `shown-${(sent += 1)}`,
+      mode: "patch",
+      workSummary: part,
+    } as never,
+    "web",
+  );
   if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
 };
 const voidDrawing = (pc: Pc) =>

@@ -56,15 +56,18 @@ function source() {
   const earlier = finalize("earlier", "2026-03-01T00:00:00.000Z");
   // Linked by the finalize: a link a person set has a `changed_at`, which a version 1 file cannot carry.
   finalize("later", "2026-03-02T00:00:00.000Z", earlier);
-  const recorded = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: "format-rule",
-    kind: "gotcha",
-    title: "Format rule",
-    body: "Format rule body.",
-  });
+  const recorded = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: "format-rule",
+      kind: "gotcha",
+      title: "Format rule",
+      body: "Format rule body.",
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
-  store.updateKnowledge({ projectRoot, knowledgeId: recorded.knowledge.id, confirm: true });
+  store.updateKnowledge({ projectRoot, knowledgeId: recorded.knowledge.id, confirm: true }, "agent");
   return { store, root, projectRoot, projectId: project.id };
 }
 

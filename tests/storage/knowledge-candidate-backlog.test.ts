@@ -137,7 +137,7 @@ describe("value ranking of uncovered Sessions", () => {
   it("ranks a Session whose verification recovered from failed to passed", () => {
     oldestWithSignalSelected(({ finalize, store }) => {
       const id = finalize("fixed", { verification: "failed" });
-      store.updateSessionVerification(id, { status: "passed" });
+      store.updateSessionVerification(id, { status: "passed" }, "agent");
       return id;
     });
   });
@@ -146,7 +146,10 @@ describe("value ranking of uncovered Sessions", () => {
     const fixture = setup();
     const failed = fixture.finalize("broken", { verification: "failed" });
     const fix = fixture.finalize("follow-up", { verification: "passed" });
-    fixture.store.linkSessions({ sessionId: fix, relatedSessionId: failed, relation: "continues", linked: true });
+    fixture.store.linkSessions(
+      { sessionId: fix, relatedSessionId: failed, relation: "continues", linked: true },
+      "agent",
+    );
     fixture.plain(10);
     expect(fixture.request().request.sourceSessionIds).toEqual([fix, failed]);
   });
@@ -155,7 +158,7 @@ describe("value ranking of uncovered Sessions", () => {
     oldestWithSignalSelected(({ finalize, plain, store }) => {
       const base = finalize("base");
       const [later] = plain(1, "later");
-      store.linkSessions({ sessionId: later!, relatedSessionId: base, relation: "continues", linked: true });
+      store.linkSessions({ sessionId: later!, relatedSessionId: base, relation: "continues", linked: true }, "agent");
       return base;
     });
   });
@@ -201,7 +204,10 @@ describe("value ranking of uncovered Sessions", () => {
     const [liveLater, voidedLater] = fixture.plain(2, "later");
     fixture.plain(9);
     for (const later of [liveLater!, voidedLater!]) {
-      fixture.store.linkSessions({ sessionId: later, relatedSessionId: base, relation: "continues", linked: true });
+      fixture.store.linkSessions(
+        { sessionId: later, relatedSessionId: base, relation: "continues", linked: true },
+        "agent",
+      );
     }
     databaseOf(fixture.store)
       .prepare("UPDATE sessions SET voided_at = '2026-02-01T00:00:00.000Z' WHERE id = ?")
@@ -225,14 +231,17 @@ describe("value ranking of uncovered Sessions", () => {
       fixture.plain(10);
       return fixture.finalize("cited");
     })();
-    const recorded = fixture.store.recordKnowledge({
-      projectRoot: fixture.root,
-      idempotencyKey: "cites",
-      kind: "gotcha",
-      title: "Hose splits in frost",
-      body: "Drain the hose before frost.",
-      sessionId: newestCited,
-    });
+    const recorded = fixture.store.recordKnowledge(
+      {
+        projectRoot: fixture.root,
+        idempotencyKey: "cites",
+        kind: "gotcha",
+        title: "Hose splits in frost",
+        body: "Drain the hose before frost.",
+        sessionId: newestCited,
+      },
+      "agent",
+    );
     expect(recorded.outcome).toBe("knowledge_recorded");
     expect(fixture.request().request.sourceSessionIds).not.toContain(newestCited);
   });

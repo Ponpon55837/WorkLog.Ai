@@ -93,13 +93,16 @@ export function buildWorld(seed: number, shape: WorldShape): World {
       verification: { status: "passed" },
     });
     if (done.outcome !== "finalized") throw new Error("Expected a template Session.");
-    const knowledge = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `tk-${index}`,
-      kind: "gotcha",
-      title: "T",
-      body: "T body.",
-    });
+    const knowledge = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `tk-${index}`,
+        kind: "gotcha",
+        title: "T",
+        body: "T body.",
+      },
+      "agent",
+    );
     if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected a template Knowledge item.");
     const evidence = store.attachEvidence({
       sessionId: done.session.id,

@@ -57,20 +57,23 @@ function machine(name: string, projectId?: string): Machine {
 }
 
 function record(m: Machine, title = "Shared rule"): string {
-  const recorded = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `record-${title}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-  });
+  const recorded = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `record-${title}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+    },
+    "agent",
+  );
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
   return recorded.knowledge.id;
 }
 
 function confirm(m: Machine, knowledgeId: string): string {
   const at = tick();
-  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, confirm: true });
+  m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, confirm: true }, "agent");
   return at;
 }
 
@@ -237,7 +240,10 @@ describe("a withdrawn confirmation across computers", () => {
   it.each(IMPORT_PATHS)("withdraws on B even when B's Knowledge row is the newer one (%s path)", (path) => {
     const { a, b, knowledgeId } = withdrawnOnA(path);
     tick();
-    b.store.updateKnowledge({ projectRoot: b.root, knowledgeId, body: "Edited on B after the withdrawal on A." });
+    b.store.updateKnowledge(
+      { projectRoot: b.root, knowledgeId, body: "Edited on B after the withdrawal on A." },
+      "agent",
+    );
     tick();
 
     importThrough(path, b.store, exportOf(a), { remap: remap(a, b), strategy: "newer-wins" });
@@ -255,7 +261,10 @@ describe("a withdrawn confirmation across computers", () => {
     (path) => {
       const { a, b, knowledgeId } = withdrawnOnA(path);
       tick();
-      b.store.updateKnowledge({ projectRoot: b.root, knowledgeId, body: "Edited on B after the withdrawal on A." });
+      b.store.updateKnowledge(
+        { projectRoot: b.root, knowledgeId, body: "Edited on B after the withdrawal on A." },
+        "agent",
+      );
       tick();
 
       importThrough(path, a.store, exportOf(b), { remap: remap(b, a), strategy: "newer-wins" });

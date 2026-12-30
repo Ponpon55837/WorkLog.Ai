@@ -89,14 +89,17 @@ export function seedLongHistory(
     store.updateProject(hidden.id, { status: "paused" });
 
     for (let at = 0; at < 3; at += 1)
-      store.recordKnowledge({
-        projectRoot: shown.root,
-        idempotencyKey: `long-history-stale-${at}`,
-        kind: "pattern",
-        title: `Fictional habit ${at}`,
-        body: "A made-up habit about the pier.",
-        appliesTo: [`docks/habit-${at}.md`],
-      });
+      store.recordKnowledge(
+        {
+          projectRoot: shown.root,
+          idempotencyKey: `long-history-stale-${at}`,
+          kind: "pattern",
+          title: `Fictional habit ${at}`,
+          body: "A made-up habit about the pier.",
+          appliesTo: [`docks/habit-${at}.md`],
+        },
+        "agent",
+      );
     const source = record("Pier rules", 4, { decisions: 5 });
     const asked = store.requestKnowledgeCandidates(shown.root);
     if (asked.outcome !== "knowledge_candidate_request") throw new Error("Expected a candidate request.");

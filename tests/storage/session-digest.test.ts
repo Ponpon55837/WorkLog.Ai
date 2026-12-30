@@ -63,8 +63,8 @@ describe("Session digest open items", () => {
     const completed = itemByText.get(completedText);
     const notNeeded = itemByText.get(notNeededText);
     if (!completed || !notNeeded) throw new Error("Expected terminal-state fixtures.");
-    store.updateOutstandingItemStatus(completed.id, "completed");
-    store.updateOutstandingItemStatus(notNeeded.id, "not_needed");
+    store.updateOutstandingItemStatus(completed.id, "completed", "web");
+    store.updateOutstandingItemStatus(notNeeded.id, "not_needed", "web");
     store.setSessionVoid({ sessionId: voidedSource.id, voided: true, reason: "Synthetic source correction." });
 
     const sessions = store.listSessions({ voided: "include" });
@@ -94,8 +94,8 @@ describe("Session digest open items", () => {
     const completed = itemByText.get(completedText);
     const notNeeded = itemByText.get(notNeededText);
     if (!completed || !notNeeded) throw new Error("Expected terminal-state fixtures.");
-    store.updateOutstandingItemStatus(completed.id, "completed");
-    store.updateOutstandingItemStatus(notNeeded.id, "not_needed");
+    store.updateOutstandingItemStatus(completed.id, "completed", "web");
+    store.updateOutstandingItemStatus(notNeeded.id, "not_needed", "web");
 
     const pendingBatch = vi.spyOn(OutstandingItemService.prototype, "pendingForSessions");
     const result = store.searchForAgent("openitemdigest", root);

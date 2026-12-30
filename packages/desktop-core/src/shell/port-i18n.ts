@@ -43,7 +43,7 @@ const zhTW: PortMessages = {
   occupied: "這個連接埠已被其他程式使用，沒有變更任何設定。請換一個連接埠。",
   notPermitted: "作業系統不允許使用這個連接埠（例如 Windows 保留的範圍），沒有變更任何設定。請換一個連接埠。",
   busyOperation: "App 正在處理另一項操作，請稍後再試。",
-  busyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再變更連接埠。",
+  busyActivity: "Dashboard 正在匯入、備份、匯出或刪除資料，請等它完成後再變更連接埠。",
   busyUnknown: "暫時無法確認 Dashboard 是否正在處理資料，請稍後再試。",
   failedRolledBack: "無法改用新的連接埠，已回到原來的連接埠 {port}，設定沒有變更。",
   failedNotRunning: "無法改用新的連接埠，原來的連接埠也沒能啟動。請在這裡選另一個連接埠，或按「重試」。",
@@ -78,7 +78,8 @@ const en: PortMessages = {
   notPermitted:
     "The operating system does not allow this port (for example a range Windows reserves). Nothing was changed. Pick another port.",
   busyOperation: "The App is busy with another operation. Try again in a moment.",
-  busyActivity: "The Dashboard is importing, backing up or exporting. Change the port after it finishes.",
+  busyActivity:
+    "The Dashboard is importing, backing up, exporting or deleting data. Change the port after it finishes.",
   busyUnknown: "Could not tell whether the Dashboard is busy with your data. Try again in a moment.",
   failedRolledBack: "The new port could not be used; the service is back on the old port {port} and nothing changed.",
   failedNotRunning:

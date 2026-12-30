@@ -99,12 +99,15 @@ describe("one file, its projects imported one by one", () => {
     const [alpha] = world.projectIds;
     const [[, second], [, other]] = world.sessionIds;
     for (const projectId of world.projectIds) store.updateProject(projectId, { status: "tracked" });
-    const unlinked = store.linkSessions({
-      sessionId: second,
-      relatedSessionId: other,
-      relation: "related",
-      linked: false,
-    });
+    const unlinked = store.linkSessions(
+      {
+        sessionId: second,
+        relatedSessionId: other,
+        relation: "related",
+        linked: false,
+      },
+      "agent",
+    );
     expect(unlinked.outcome).toBe("session_link_updated");
     const removed = () =>
       store.databaseHandle

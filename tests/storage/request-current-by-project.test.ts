@@ -240,9 +240,10 @@ describe.each(Object.entries(KINDS))("the %s request a read by project takes", (
     grow(2, 1_000);
     for (let n = 0; n < 40; n += 1) kind.make(store, addProject(store, `other-${n}`).root);
 
-    // One step more or less: whether the project's rows end the index, which its random id decides.
+    // One step more or less for each walk whose rows end their index, which a random id decides. The two counts of a
+    // cleanup request's items walk one index, so theirs come together.
     const added = seeks().map((steps, at) => Math.abs((steps ?? 0) - (short[at] ?? 0)));
-    expect(Math.max(...added)).toBeLessThanOrEqual(1);
+    expect(Math.max(...added)).toBeLessThanOrEqual(2);
   });
 });
 

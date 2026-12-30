@@ -440,7 +440,10 @@ function world(seed: number) {
         tick();
         const [left, right] = [chance(0.6) ? one(existing(cited()).concat(any())) : any(), any()];
         if (left !== right)
-          store.linkSessions({ sessionId: left, relatedSessionId: right, relation: "related", linked: chance(0.8) });
+          store.linkSessions(
+            { sessionId: left, relatedSessionId: right, relation: "related", linked: chance(0.8) },
+            "agent",
+          );
       },
     ],
     ["change files by update", 5, () => setFiles(any(), false)],

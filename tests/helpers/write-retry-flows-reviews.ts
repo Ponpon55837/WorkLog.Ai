@@ -170,7 +170,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
       const { source, input } = cleanup(world);
       expectOutcome(world.store.submitOutstandingCleanupProposals(input), "outstanding_cleanup_proposals_submitted");
       return {
-        send: (store) => store.updateOutstandingItemStatus(source.itemIds[0]!, "pending"),
+        send: (store) => store.updateOutstandingItemStatus(source.itemIds[0]!, "pending", "web"),
         stored: { outcome: "outstanding_item_updated", duplicate: false },
         again: { outcome: "outstanding_item_updated", duplicate: true },
       };
@@ -181,7 +181,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
     prepare: (world) => {
       const source = session(world, "source");
       return {
-        send: (store) => store.updateOutstandingItemStatus(source.itemIds[0]!, "completed"),
+        send: (store) => store.updateOutstandingItemStatus(source.itemIds[0]!, "completed", "web"),
         stored: { outcome: "outstanding_item_updated", duplicate: false },
         again: { outcome: "outstanding_item_updated", duplicate: true },
       };

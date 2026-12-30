@@ -142,13 +142,16 @@ const CASES: Array<{
     statement: /SELECT k\.id, k\.title FROM knowledge k .*convention_confirmed_at/,
     read: (w) => context(w),
     prepare: (w) => {
-      const { outcome } = w.f.store.recordKnowledge({
-        projectRoot: w.owner.root,
-        idempotencyKey: "rule",
-        kind: "gotcha",
-        title: "Rule",
-        body: "Rule body.",
-      });
+      const { outcome } = w.f.store.recordKnowledge(
+        {
+          projectRoot: w.owner.root,
+          idempotencyKey: "rule",
+          kind: "gotcha",
+          title: "Rule",
+          body: "Rule body.",
+        },
+        "agent",
+      );
       expect(outcome).toBe("knowledge_recorded");
     },
     unrelated: (w, index) => {

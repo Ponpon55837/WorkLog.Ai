@@ -51,21 +51,24 @@ type Machine = ReturnType<typeof machine>;
 
 function record(m: Machine, title: string, supersedesId?: string): string {
   tick();
-  const result = m.store.recordKnowledge({
-    projectRoot: m.root,
-    idempotencyKey: `tail-${(keys += 1)}`,
-    kind: "gotcha",
-    title,
-    body: `${title} body.`,
-    ...(supersedesId ? { supersedesId } : {}),
-  });
+  const result = m.store.recordKnowledge(
+    {
+      projectRoot: m.root,
+      idempotencyKey: `tail-${(keys += 1)}`,
+      kind: "gotcha",
+      title,
+      body: `${title} body.`,
+      ...(supersedesId ? { supersedesId } : {}),
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Got ${result.outcome}.`);
   return result.knowledge.id;
 }
 
 function update(m: Machine, knowledgeId: string, input: { status?: "active" | "archived"; confirm?: boolean }) {
   tick();
-  return m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input });
+  return m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, ...input }, "agent");
 }
 
 function convention(m: Machine, knowledgeId: string) {

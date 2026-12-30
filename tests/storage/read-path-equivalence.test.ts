@@ -130,15 +130,18 @@ function seedCorpus(): { store: WorkIntelligenceStore; databasePath: string; roo
   for (let index = 0; index < 12; index += 1) {
     const root = roots[index % 2]!;
     const word = WORDS[index % WORDS.length]!;
-    store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `knowledge-${index}`,
-      kind: index % 2 === 0 ? "gotcha" : "pattern",
-      title: `${word} ${WORDS[(index + 2) % WORDS.length]} rule ${index}`,
-      body: `When the ${word} test runs, check the ${WORDS[(index + 5) % WORDS.length]} config first.`,
-      tags: [word],
-      appliesTo: [`src/${word}/**`],
-    });
+    store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `knowledge-${index}`,
+        kind: index % 2 === 0 ? "gotcha" : "pattern",
+        title: `${word} ${WORDS[(index + 2) % WORDS.length]} rule ${index}`,
+        body: `When the ${word} test runs, check the ${WORDS[(index + 5) % WORDS.length]} config first.`,
+        tags: [word],
+        appliesTo: [`src/${word}/**`],
+      },
+      "agent",
+    );
   }
   vi.useFakeTimers({ now: FIXED_NOW, toFake: ["Date"] });
   return { store, databasePath, roots };

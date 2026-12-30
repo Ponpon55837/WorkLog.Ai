@@ -68,23 +68,29 @@ const CALLS = {
   },
   "a Session's work summary": {
     send: (w, sent) =>
-      w.store.updateSessionWorkSummary({
-        sessionId: w.ids.first!,
-        idempotencyKey: keyOf(sent),
-        mode: "patch",
-        workSummary: { outcomes: [words(sent)] },
-      }),
+      w.store.updateSessionWorkSummary(
+        {
+          sessionId: w.ids.first!,
+          idempotencyKey: keyOf(sent),
+          mode: "patch",
+          workSummary: { outcomes: [words(sent)] },
+        },
+        "web",
+      ),
     conflict: { outcome: "work_summary_update_idempotency_conflict" },
   },
   "an editor's save": {
     given: (w) => ({ version: versionOf(w, w.ids.first!) }),
     send: (w, sent) =>
-      w.store.saveSessionEdits({
-        sessionId: w.ids.first!,
-        idempotencyKey: keyOf(sent),
-        baseVersion: w.found.version!,
-        title: words(sent),
-      }),
+      w.store.saveSessionEdits(
+        {
+          sessionId: w.ids.first!,
+          idempotencyKey: keyOf(sent),
+          baseVersion: w.found.version!,
+          title: words(sent),
+        },
+        "web",
+      ),
     conflict: { outcome: "session_edits_idempotency_conflict" },
   },
   "a piece of evidence": {
@@ -99,15 +105,18 @@ const CALLS = {
   },
   "a Knowledge record": {
     send: (w, sent) =>
-      w.store.recordKnowledge({
-        projectRoot: w.root,
-        idempotencyKey: keyOf(sent),
-        kind: "pattern",
-        title: "Again",
-        body: words(sent),
-        sessionId: w.ids.first!,
-        appliesTo: ["src/first.ts"],
-      }),
+      w.store.recordKnowledge(
+        {
+          projectRoot: w.root,
+          idempotencyKey: keyOf(sent),
+          kind: "pattern",
+          title: "Again",
+          body: words(sent),
+          sessionId: w.ids.first!,
+          appliesTo: ["src/first.ts"],
+        },
+        "agent",
+      ),
     conflict: { outcome: "idempotency_conflict" },
   },
   "a Knowledge page": {

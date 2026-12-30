@@ -257,7 +257,10 @@ describe("recall without links, links read from the Session (A2.4)", () => {
     ];
     for (const title of titles) {
       const parent = f.finalize(home.root, title);
-      f.store.linkSessions({ sessionId: source, relatedSessionId: parent, relation: "continues", linked: true });
+      f.store.linkSessions(
+        { sessionId: source, relatedSessionId: parent, relation: "continues", linked: true },
+        "agent",
+      );
       if (title.startsWith("Withdrawn")) f.store.setSessionVoid({ sessionId: parent, voided: true, reason: "test" });
     }
     const served = await f.read("work_get_context", { projectRoot: home.root, task: QUERY });

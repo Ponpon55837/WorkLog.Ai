@@ -93,13 +93,16 @@ function conventionSetup() {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 12), toFake: ["Date"] });
   for (let index = 0; index < 5; index += 1) {
     vi.setSystemTime(Date.now() + 60_000);
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: `osprey-${index}`,
-      kind: "decision",
-      title: `Osprey lantern beacon rule ${index} ${"o".repeat(900)}`,
-      body: "The fictional osprey lantern beacon rule body. ".repeat(20),
-    });
+    const recorded = store.recordKnowledge(
+      {
+        projectRoot: root,
+        idempotencyKey: `osprey-${index}`,
+        kind: "decision",
+        title: `Osprey lantern beacon rule ${index} ${"o".repeat(900)}`,
+        body: "The fictional osprey lantern beacon rule body. ".repeat(20),
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   }
   const input = { root, task: "osprey lantern beacon rule" };

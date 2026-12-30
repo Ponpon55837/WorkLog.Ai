@@ -16,8 +16,8 @@ function answeredApart(close: (b: Pc, session: string, item: string) => void, st
   const session = String(row(a, "sessions", "title = 'Title 0'").id);
   const item = String(row(a, "outstanding_items", "text = 'Measure the valve.'").id);
   close(b, session, item);
-  a.store.updateOutstandingItemStatus(item, "completed");
-  if (status === "pending") a.store.updateOutstandingItemStatus(item, "pending");
+  a.store.updateOutstandingItemStatus(item, "completed", "web");
+  if (status === "pending") a.store.updateOutstandingItemStatus(item, "pending", "web");
   const [ofA, ofB] = [fileOf(a), fileOf(b)];
   expect([take(b, ofA), take(a, ofB)]).toEqual([["outstanding_items"], ["outstanding_items"]]);
   const says = (pc: Pc) => row(pc, "outstanding_items", `id = '${item}'`).status;
@@ -29,19 +29,23 @@ function answeredApart(close: (b: Pc, session: string, item: string) => void, st
 describe.each(["completed", "pending"] as const)("an item kept closed here and %s there", (status) => {
   it("M: is not changed unasked where the list had closed it", () => {
     const leave = (b: Pc, sessionId: string) => {
-      const result = b.store.updateSessionWorkSummary({
-        sessionId,
-        idempotencyKey: "leave",
-        mode: "patch",
-        workSummary: { nextSteps: [] },
-      } as never);
+      const result = b.store.updateSessionWorkSummary(
+        {
+          sessionId,
+          idempotencyKey: "leave",
+          mode: "patch",
+          workSummary: { nextSteps: [] },
+        } as never,
+        "web",
+      );
       if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
     };
     expect(answeredApart(leave, status)).toEqual({ asked: ["outstanding_items"], says: "not_needed" });
   });
 
   it("is not changed unasked where a person had closed it", () => {
-    const close = (b: Pc, _: string, item: string) => void b.store.updateOutstandingItemStatus(item, "not_needed");
+    const close = (b: Pc, _: string, item: string) =>
+      void b.store.updateOutstandingItemStatus(item, "not_needed", "web");
     expect(answeredApart(close, status)).toEqual({ asked: ["outstanding_items"], says: "not_needed" });
   });
 });
@@ -53,16 +57,19 @@ describe.each(["its list", "a person"] as const)("an item that %s closed, and th
     const session = String(row(a, "sessions", "title = 'Title 0'").id);
     const item = String(row(a, "outstanding_items", "text = 'Measure the valve.'").id);
     const b = twin(a, "B");
-    if (by === "a person") a.store.updateOutstandingItemStatus(item, "not_needed");
+    if (by === "a person") a.store.updateOutstandingItemStatus(item, "not_needed", "web");
     else
-      a.store.updateSessionWorkSummary({
-        sessionId: session,
-        idempotencyKey: "leave",
-        mode: "patch",
-        workSummary: { nextSteps: [] },
-      } as never);
-    b.store.updateOutstandingItemStatus(item, "completed");
-    b.store.updateOutstandingItemStatus(item, "pending");
+      a.store.updateSessionWorkSummary(
+        {
+          sessionId: session,
+          idempotencyKey: "leave",
+          mode: "patch",
+          workSummary: { nextSteps: [] },
+        } as never,
+        "web",
+      );
+    b.store.updateOutstandingItemStatus(item, "completed", "web");
+    b.store.updateOutstandingItemStatus(item, "pending", "web");
     const file = fileOf(b);
     expect(take(a, file)).toEqual(["outstanding_items"]);
     const says = (pc: Pc) => row(pc, "outstanding_items", `id = '${item}'`).status;
@@ -82,7 +89,7 @@ describe.each(["its list", "a person"] as const)("an item that %s closed, and th
 
   it("is asked of again where the other computer changed it without knowing the answer", () => {
     const { a, b, item, says } = kept();
-    b.store.updateOutstandingItemStatus(item, "completed");
+    b.store.updateOutstandingItemStatus(item, "completed", "web");
     const { rows } = importAnswered(a, fileOf(b), "newer-wins", () => "file");
     expect([rows.map(({ table }) => table), says(a)]).toEqual([["outstanding_items"], "completed"]);
   });
@@ -90,7 +97,7 @@ describe.each(["its list", "a person"] as const)("an item that %s closed, and th
   it("takes a change that was made knowing the answer, unasked", () => {
     const { a, b, item, says } = kept();
     expect([take(b, fileOf(a)), says(b)]).toEqual([[], "not_needed"]);
-    b.store.updateOutstandingItemStatus(item, "completed");
+    b.store.updateOutstandingItemStatus(item, "completed", "web");
     expect([take(a, fileOf(b)), says(a)]).toEqual([[], "completed"]);
   });
 });
@@ -103,13 +110,17 @@ it.each(["merge", "newer-wins"] as const)(
     const b = twin(a, "B");
     const session = String(row(a, "sessions", "title = 'Title 0'").id);
     const list = (pc: Pc, nextSteps: string[]) =>
-      pc.store.updateSessionWorkSummary({
-        ...{ sessionId: session, idempotencyKey: `list-${pc.name}`, mode: "patch", workSummary: { nextSteps } },
-      } as never);
+      pc.store.updateSessionWorkSummary(
+        {
+          ...{ sessionId: session, idempotencyKey: `list-${pc.name}`, mode: "patch", workSummary: { nextSteps } },
+        } as never,
+        "web",
+      );
     list(b, ["Measure the valve.", "Oil it."]);
     b.store.updateOutstandingItemStatus(
       String(row(b, "outstanding_items", "text = 'Measure the valve.'").id),
       "completed",
+      "web",
     );
     list(a, []);
     const file = fileOf(a);

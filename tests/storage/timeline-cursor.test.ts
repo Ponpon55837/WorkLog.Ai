@@ -27,13 +27,16 @@ function seeded(perProject: number) {
       completedAt: "2030-01-01T00:00:00.000Z",
       files: ["src/a.ts"],
     });
-    const recorded = f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: `template-knowledge-${projectIndex}`,
-      kind: "gotcha",
-      title: `Template ${projectIndex}`,
-      body: "Template body.",
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: `template-knowledge-${projectIndex}`,
+        kind: "gotcha",
+        title: `Template ${projectIndex}`,
+        body: "Template body.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const session = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(templateId) as Record<string, unknown>;
     const knowledge = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
@@ -290,12 +293,15 @@ describe("timeline stream (timeline.stream)", () => {
     const { f, sessionIds } = seeded(120);
     const newest = sessionIds[0]![119]!;
     const oldest = sessionIds[0]![1]!;
-    const linked = f.store.linkSessions({
-      sessionId: newest,
-      relatedSessionId: oldest,
-      relation: "related",
-      linked: true,
-    });
+    const linked = f.store.linkSessions(
+      {
+        sessionId: newest,
+        relatedSessionId: oldest,
+        relation: "related",
+        linked: true,
+      },
+      "agent",
+    );
     expect(linked.outcome).toBe("session_link_updated");
     const pages = walk(f, { from: FROM, to: TO, limit: 40 });
     const holding = (id: string) => pages.findIndex((page) => page.sessions.some((session) => session.id === id));

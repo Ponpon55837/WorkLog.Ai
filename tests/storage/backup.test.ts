@@ -43,7 +43,7 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const fileSystemFailures = vi.hoisted(() => ({
   link: undefined as { code: string; message: string } | undefined,
-  rename: undefined as { code: string; message: string } | undefined,
+  rename: undefined as { code: string; message: string; before?: () => void } | undefined,
 }));
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -60,6 +60,7 @@ vi.mock("node:fs", async (importOriginal) => {
     renameSync: vi.fn((...args: Parameters<typeof actual.renameSync>) => {
       const failure = fileSystemFailures.rename;
       fileSystemFailures.rename = undefined;
+      failure?.before?.();
       if (failure) throw Object.assign(new Error(failure.message), { code: failure.code });
       return actual.renameSync(...args);
     }),
@@ -237,14 +238,41 @@ describe("database backups", () => {
     const target = join(root, "rename-failure.sqlite");
     fileSystemFailures.link = { code: "EPERM", message: "Injected unsupported hard-link error." };
     fileSystemFailures.rename = { code: "EIO", message: "Injected rename failure." };
-    // Count only the snapshot's own descriptor: opening the store already closed the one that created the file private.
+    // Count only the snapshot's own descriptors, the reservation and the look at it before it is removed: opening the
+    // store already closed the one that created the file private.
     vi.mocked(closeSync).mockClear();
 
     try {
       expect(() => writeSnapshot(database, target)).toThrow("Injected rename failure.");
-      expect(closeSync).toHaveBeenCalledTimes(1);
+      expect(closeSync).toHaveBeenCalledTimes(2);
       expect(existsSync(target)).toBe(false);
       expect(readdirSync(root).filter((name) => /^\.wi-\d+-[0-9a-f-]+\.tmp$/i.test(name))).toEqual([]);
+    } finally {
+      database.close();
+      store.close();
+      stores.splice(stores.indexOf(store), 1);
+    }
+  });
+
+  it.each([
+    ["with content", "keep this file"],
+    ["that is empty too", ""],
+  ])("leaves another file %s that took the reserved name before the fallback rename failed", (_case, content) => {
+    const { databasePath, root, store } = setup();
+    const database = new DatabaseSync(databasePath);
+    const target = join(root, "taken-over.sqlite");
+    const other = join(root, "other.sqlite");
+    writeFileSync(other, content);
+    fileSystemFailures.link = { code: "EPERM", message: "Injected unsupported hard-link error." };
+    fileSystemFailures.rename = {
+      code: "EIO",
+      message: "Injected rename failure.",
+      before: () => renameSync(other, target),
+    };
+
+    try {
+      expect(() => writeSnapshot(database, target)).toThrow("Injected rename failure.");
+      expect(readFileSync(target, "utf8")).toBe(content);
     } finally {
       database.close();
       store.close();

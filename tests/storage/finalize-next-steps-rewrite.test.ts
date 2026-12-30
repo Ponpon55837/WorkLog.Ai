@@ -228,12 +228,15 @@ describe("finalize completing a start record whose nextSteps are removed", () =>
     const finalized = save(store, root, "rewrite-summary", ["Keep this step", "Remove this step"]);
     const removed = itemByText(store, projectId, "Remove this step");
 
-    const updated = store.updateSessionWorkSummary({
-      sessionId: finalized.session.id,
-      idempotencyKey: "rewrite-summary-update",
-      mode: "patch",
-      workSummary: { nextSteps: ["Keep this step"] },
-    });
+    const updated = store.updateSessionWorkSummary(
+      {
+        sessionId: finalized.session.id,
+        idempotencyKey: "rewrite-summary-update",
+        mode: "patch",
+        workSummary: { nextSteps: ["Keep this step"] },
+      },
+      "web",
+    );
 
     expect(updated).toMatchObject({
       outcome: "work_summary_updated",

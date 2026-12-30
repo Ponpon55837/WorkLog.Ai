@@ -136,7 +136,11 @@ describe("verification gaps storage", () => {
     expect(stored).not.toContain(token);
     expect(result.redactions?.total).toBeGreaterThan(0);
 
-    const updated = store.updateSessionVerification(result.session.id, { status: "passed", gaps: [`again ${token}`] });
+    const updated = store.updateSessionVerification(
+      result.session.id,
+      { status: "passed", gaps: [`again ${token}`] },
+      "agent",
+    );
     expect(JSON.stringify(updated)).not.toContain(token);
     expect(JSON.stringify(store.getSessionDetail(result.session.id)?.verificationHistory)).not.toContain(token);
   });

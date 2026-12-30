@@ -130,12 +130,15 @@ async function connectWithSyntheticHistory(
 
   for (let index = 0; index < 4; index += 1) {
     for (let relatedIndex = 4; relatedIndex < 7; relatedIndex += 1) {
-      const linked = store.linkSessions({
-        sessionId: sessionIds[index]!,
-        relatedSessionId: sessionIds[relatedIndex]!,
-        relation: "related",
-        linked: true,
-      });
+      const linked = store.linkSessions(
+        {
+          sessionId: sessionIds[index]!,
+          relatedSessionId: sessionIds[relatedIndex]!,
+          relation: "related",
+          linked: true,
+        },
+        "agent",
+      );
       if (linked.outcome !== "session_link_updated") {
         throw new Error(`Expected a synthetic Session link; received ${linked.outcome}.`);
       }
@@ -143,14 +146,17 @@ async function connectWithSyntheticHistory(
   }
 
   for (let index = 0; index < 4; index += 1) {
-    const result = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `response-size-knowledge-${index}`,
-      kind: index % 2 === 0 ? "pattern" : "gotcha",
-      title: `Agent context retrieval budget ${index % 2 === 0 ? "pattern" : "gotcha"} ${index}`,
-      body: `${longDecision} Trap: do not let repeated old handoff plans outrank the verified implementation. ${"Synthetic Knowledge detail retained for the response-size fixture. ".repeat(8)}`,
-      tags: ["agent", "context", "retrieval", "budget"],
-    });
+    const result = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: `response-size-knowledge-${index}`,
+        kind: index % 2 === 0 ? "pattern" : "gotcha",
+        title: `Agent context retrieval budget ${index % 2 === 0 ? "pattern" : "gotcha"} ${index}`,
+        body: `${longDecision} Trap: do not let repeated old handoff plans outrank the verified implementation. ${"Synthetic Knowledge detail retained for the response-size fixture. ".repeat(8)}`,
+        tags: ["agent", "context", "retrieval", "budget"],
+      },
+      "agent",
+    );
     if (result.outcome !== "knowledge_recorded") {
       throw new Error(`Expected synthetic Knowledge ${index} to record; received ${result.outcome}.`);
     }
@@ -281,15 +287,18 @@ describe("synthetic MCP response-size baseline", () => {
     const taskArgs = { projectRoot, task: query };
     const record = (key: string, extra: Record<string, unknown>) => {
       vi.setSystemTime(Date.now() + 60_000);
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: key,
-        kind: "pattern",
-        title: `Agent context retrieval budget ${key}`,
-        body: `${longDecision} ${"Filler detail that keeps the context near its limit. ".repeat(20)}`,
-        tags: ["agent", "context", "retrieval", "budget"],
-        ...extra,
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: key,
+          kind: "pattern",
+          title: `Agent context retrieval budget ${key}`,
+          body: `${longDecision} ${"Filler detail that keeps the context near its limit. ".repeat(20)}`,
+          tags: ["agent", "context", "retrieval", "budget"],
+          ...extra,
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return recorded.knowledge.id;
     };
@@ -804,14 +813,17 @@ describe("synthetic MCP response-size baseline", () => {
     const { client, projectRoot, store } = await connectWithSyntheticHistory();
     const guidance = "Synthetic guidance for the fictional tidal gate retains its calibration notes. ".repeat(8);
     for (let index = 0; index < 14; index += 1) {
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `response-size-applies-to-${index}`,
-        kind: index % 2 === 0 ? "pattern" : "gotcha",
-        title: `Tidal gate calibration rule ${index}`,
-        body: `${guidance}${index}`,
-        appliesTo: ["packages/example-3/**", "packages/example-3/src/context.ts"],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `response-size-applies-to-${index}`,
+          kind: index % 2 === 0 ? "pattern" : "gotcha",
+          title: `Tidal gate calibration rule ${index}`,
+          body: `${guidance}${index}`,
+          appliesTo: ["packages/example-3/**", "packages/example-3/src/context.ts"],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected synthetic appliesTo Knowledge.");
     }
     const paths = ["packages/example-3/src/context.ts"];
@@ -841,14 +853,17 @@ describe("synthetic MCP response-size baseline", () => {
     const guidance = "Synthetic guidance for the fictional weir keeps its sluice calibration notes. ".repeat(8);
     const ids: string[] = [];
     for (let index = 0; index < 10; index += 1) {
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `response-size-stale-path-${index}`,
-        kind: "gotcha",
-        title: `Weir sluice calibration rule ${index} that applies to every file under the weir directory`,
-        body: `${guidance}${index}`,
-        appliesTo: ["packages/weir/**"],
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `response-size-stale-path-${index}`,
+          kind: "gotcha",
+          title: `Weir sluice calibration rule ${index} that applies to every file under the weir directory`,
+          body: `${guidance}${index}`,
+          appliesTo: ["packages/weir/**"],
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected synthetic path Knowledge.");
       ids.push(recorded.knowledge.id);
     }
@@ -932,14 +947,17 @@ describe("synthetic MCP response-size baseline", () => {
       ["packages/ledger/src/settlement-0.ts"],
       ["apps/console/src/views/**"],
     ].entries()) {
-      const recorded = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `response-size-receipt-knowledge-${index}`,
-        kind: "gotcha",
-        title: `Fictional ledger rule ${index}`,
-        body: "Synthetic Knowledge for the finalize receipt budget.",
-        appliesTo,
-      });
+      const recorded = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `response-size-receipt-knowledge-${index}`,
+          kind: "gotcha",
+          title: `Fictional ledger rule ${index}`,
+          body: "Synthetic Knowledge for the finalize receipt budget.",
+          appliesTo,
+        },
+        "agent",
+      );
       if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected receipt Knowledge.");
       knowledgeIds.push(recorded.knowledge.id);
     }
@@ -1058,13 +1076,16 @@ describe("synthetic MCP response-size baseline", () => {
     const startedAt = new Date(Date.now()).toISOString();
     for (let index = 0; index < 6; index += 1) {
       vi.setSystemTime(Date.now() + 60_000);
-      store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `response-size-unreported-${index}`,
-        kind: "gotcha",
-        title: `Fictional orchard settlement reminder ${index} `.padEnd(300, "x"),
-        body: "Synthetic Knowledge returned to the Agent before the save.",
-      });
+      store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `response-size-unreported-${index}`,
+          kind: "gotcha",
+          title: `Fictional orchard settlement reminder ${index} `.padEnd(300, "x"),
+          body: "Synthetic Knowledge returned to the Agent before the save.",
+        },
+        "agent",
+      );
     }
     vi.setSystemTime(Date.now() + 60_000);
     await client.callTool({
@@ -1478,16 +1499,19 @@ describe("synthetic MCP response-size baseline", () => {
     const long = (label: string) => `${label} `.repeat(1_500).trim();
     const record = (key: string, title: string, body: string, appliesTo: string[]) => {
       tick();
-      const result = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: key,
-        kind: "gotcha",
-        title: title.slice(0, 300),
-        body,
-        tags: ["synthetic", "review"],
-        references: ["docs/synthetic-reference.md"],
-        appliesTo,
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: key,
+          kind: "gotcha",
+          title: title.slice(0, 300),
+          body,
+          tags: ["synthetic", "review"],
+          references: ["docs/synthetic-reference.md"],
+          appliesTo,
+        },
+        "agent",
+      );
       if (result.outcome !== "knowledge_recorded")
         throw new Error(`Expected recorded Knowledge; got ${result.outcome}.`);
     };
@@ -2263,16 +2287,19 @@ describe("synthetic MCP response-size baseline", () => {
     const { client, projectRoot, store } = await connectWithSyntheticHistory();
     for (let index = 0; index < 46; index += 1) {
       vi.setSystemTime(Date.now() + 60_000);
-      const result = store.recordKnowledge({
-        projectRoot,
-        idempotencyKey: `response-size-compact-knowledge-${index}`,
-        kind: "procedure",
-        title: `Synthetic maintenance procedure ${index.toString().padStart(2, "0")} for the release checklist`,
-        body: `${longDecision} ${"Synthetic procedure step kept to measure the compact view. ".repeat(20)}`,
-        tags: ["release", "maintenance", "synthetic"],
-        references: [`docs/synthetic/procedure-${index}.md`],
-        appliesTo: [`packages/example-${index % 20}/src/**`, "docs/synthetic/**"],
-      });
+      const result = store.recordKnowledge(
+        {
+          projectRoot,
+          idempotencyKey: `response-size-compact-knowledge-${index}`,
+          kind: "procedure",
+          title: `Synthetic maintenance procedure ${index.toString().padStart(2, "0")} for the release checklist`,
+          body: `${longDecision} ${"Synthetic procedure step kept to measure the compact view. ".repeat(20)}`,
+          tags: ["release", "maintenance", "synthetic"],
+          references: [`docs/synthetic/procedure-${index}.md`],
+          appliesTo: [`packages/example-${index % 20}/src/**`, "docs/synthetic/**"],
+        },
+        "agent",
+      );
       expect(result.outcome).toBe("knowledge_recorded");
     }
 
@@ -2447,15 +2474,18 @@ describe("synthetic MCP response-size baseline", () => {
     });
     if (contradiction.outcome !== "finalized") throw new Error("Expected the contradiction Session to finalize.");
 
-    const staleKnowledge = store.recordKnowledge({
-      projectRoot,
-      idempotencyKey: "response-size-stale-knowledge",
-      kind: "gotcha",
-      title: "Agent context retrieval budget stale path",
-      body: "Review this retrieval budget rule after the source file changes.",
-      tags: ["agent", "context", "retrieval", "budget"],
-      appliesTo: ["packages/context-budget-fixture.ts"],
-    });
+    const staleKnowledge = store.recordKnowledge(
+      {
+        projectRoot,
+        idempotencyKey: "response-size-stale-knowledge",
+        kind: "gotcha",
+        title: "Agent context retrieval budget stale path",
+        body: "Review this retrieval budget rule after the source file changes.",
+        tags: ["agent", "context", "retrieval", "budget"],
+        appliesTo: ["packages/context-budget-fixture.ts"],
+      },
+      "agent",
+    );
     if (staleKnowledge.outcome !== "knowledge_recorded") throw new Error("Expected stale-marker Knowledge to record.");
 
     vi.setSystemTime(Date.now() + 60_000);

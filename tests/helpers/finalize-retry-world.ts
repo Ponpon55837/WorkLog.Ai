@@ -35,14 +35,17 @@ function finalized(store: WorkIntelligenceStore, input: FinalizeSessionInput): s
 }
 
 function rule(store: WorkIntelligenceStore, projectRoot: string, name: string): string {
-  const result = store.recordKnowledge({
-    projectRoot,
-    idempotencyKey: name,
-    kind: "gotcha",
-    title: `Rule ${name}`,
-    body: `Fictional rule ${name}.`,
-    appliesTo: [`src/${name}.ts`],
-  });
+  const result = store.recordKnowledge(
+    {
+      projectRoot,
+      idempotencyKey: name,
+      kind: "gotcha",
+      title: `Rule ${name}`,
+      body: `Fictional rule ${name}.`,
+      appliesTo: [`src/${name}.ts`],
+    },
+    "agent",
+  );
   if (result.outcome !== "knowledge_recorded") throw new Error(`Could not record ${name}: ${result.outcome}`);
   return result.knowledge.id;
 }

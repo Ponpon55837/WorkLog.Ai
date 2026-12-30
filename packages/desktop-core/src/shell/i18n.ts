@@ -308,7 +308,7 @@ const zhTW: ShellMessages = {
     "backup-directory": "更換備份位置",
   },
   repairBusyNamed: "App 正在{what}，請等它完成後再試。沒有變更任何資料。",
-  repairBusyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再試。沒有變更任何資料。",
+  repairBusyActivity: "Dashboard 正在匯入、備份、匯出或刪除資料，請等它完成後再試。沒有變更任何資料。",
   repairBusyUnknown: "暫時無法確認 Dashboard 是否正在處理資料，請稍後再試。沒有變更任何資料。",
   repairConfirmMigrate: "同意更新資料庫結構，使用這個資料庫並重試",
   repairMigrationNote: "這個資料庫需要更新結構才能使用；更新前會先備份。",
@@ -711,7 +711,7 @@ const en: ShellMessages = {
   },
   repairBusyNamed: "The App is busy: {what}. Wait for it to finish, then try again. Nothing was changed.",
   repairBusyActivity:
-    "The Dashboard is importing, backing up or exporting data. Wait for it to finish, then try again. Nothing was changed.",
+    "The Dashboard is importing, backing up, exporting or deleting data. Wait for it to finish, then try again. Nothing was changed.",
   repairBusyUnknown:
     "The App could not confirm whether the Dashboard is working on data right now. Try again in a moment. Nothing was changed.",
   repairConfirmMigrate: "Allow a schema update, use this database and retry",

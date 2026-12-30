@@ -72,11 +72,14 @@ describe("nextSteps warnings on workSummary update", () => {
   it("warns in replace mode and keeps the item", () => {
     const { store, workSummary, baseSession } = setup();
     const sessionId = baseSession();
-    const result = store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "replace-warn",
-      workSummary: workSummary([LASTING_STEP, "PR 待合併"]),
-    });
+    const result = store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "replace-warn",
+        workSummary: workSummary([LASTING_STEP, "PR 待合併"]),
+      },
+      "web",
+    );
     if (result.outcome !== "work_summary_updated") throw new Error("Expected an updated workSummary.");
     expect(result.nextStepsWarnings?.items).toEqual([{ index: 1, category: "pending_merge" }]);
     expect(result.appliedWorkSummary.nextSteps).toEqual([LASTING_STEP, "PR 待合併"]);
@@ -85,20 +88,26 @@ describe("nextSteps warnings on workSummary update", () => {
   it("warns in merge mode only when the patch supplies nextSteps", () => {
     const { store, baseSession } = setup();
     const sessionId = baseSession();
-    const patched = store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "patch-next-steps",
-      mode: "patch",
-      workSummary: { nextSteps: ["CI 執行中"] },
-    });
+    const patched = store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "patch-next-steps",
+        mode: "patch",
+        workSummary: { nextSteps: ["CI 執行中"] },
+      },
+      "web",
+    );
     expect(patched).toMatchObject({ nextStepsWarnings: { items: [{ index: 0, category: "ci_running" }] } });
 
-    const untouched = store.updateSessionWorkSummary({
-      sessionId,
-      idempotencyKey: "patch-outcomes",
-      mode: "patch",
-      workSummary: { outcomes: ["新的成果"] },
-    });
+    const untouched = store.updateSessionWorkSummary(
+      {
+        sessionId,
+        idempotencyKey: "patch-outcomes",
+        mode: "patch",
+        workSummary: { outcomes: ["新的成果"] },
+      },
+      "web",
+    );
     expect(untouched).toMatchObject({ outcome: "work_summary_updated", duplicate: false });
     expect(untouched).not.toHaveProperty("nextStepsWarnings");
   });
@@ -111,8 +120,8 @@ describe("nextSteps warnings on workSummary update", () => {
       mode: "patch" as const,
       workSummary: { nextSteps: [TRANSIENT_STEP] },
     };
-    expect(store.updateSessionWorkSummary(input)).toHaveProperty("nextStepsWarnings");
-    const replay = store.updateSessionWorkSummary(input);
+    expect(store.updateSessionWorkSummary(input, "web")).toHaveProperty("nextStepsWarnings");
+    const replay = store.updateSessionWorkSummary(input, "web");
     expect(replay).toMatchObject({ duplicate: true });
     expect(replay).not.toHaveProperty("nextStepsWarnings");
   });

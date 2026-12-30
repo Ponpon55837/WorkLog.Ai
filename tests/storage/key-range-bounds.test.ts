@@ -34,13 +34,16 @@ function seeded() {
       completedAt: "2025-01-01T00:00:00.000Z",
       files: ["src/a.ts"],
     });
-    const recorded = f.store.recordKnowledge({
-      projectRoot: owner.root,
-      idempotencyKey: `template-knowledge-${projectIndex}`,
-      kind: "gotcha",
-      title: `Template ${projectIndex}`,
-      body: "Template body.",
-    });
+    const recorded = f.store.recordKnowledge(
+      {
+        projectRoot: owner.root,
+        idempotencyKey: `template-knowledge-${projectIndex}`,
+        kind: "gotcha",
+        title: `Template ${projectIndex}`,
+        body: "Template body.",
+      },
+      "agent",
+    );
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const session = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(templateId) as Record<string, unknown>;
     const knowledge = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
@@ -258,7 +261,8 @@ describe("a walk list's one-column cursor condition plans as the one-value row i
     const hub = sessions[0]!;
     for (const other of sessions.filter((_, index) => index % 2 === 0).slice(1))
       expect(
-        f.store.linkSessions({ sessionId: hub, relatedSessionId: other, relation: "related", linked: true }).outcome,
+        f.store.linkSessions({ sessionId: hub, relatedSessionId: other, relation: "related", linked: true }, "agent")
+          .outcome,
       ).toBe("session_link_updated");
 
     const calls = (): Array<[string, Captured]> => {
