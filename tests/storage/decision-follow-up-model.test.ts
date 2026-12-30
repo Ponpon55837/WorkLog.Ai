@@ -23,8 +23,10 @@ interface Item {
   status: "pending" | "completed" | "not_needed";
   /** Who gave it that status: a person, its own Session's list, or another Session. */
   by: "person" | "list" | "session";
-  closer?: string;
+  closer?: string | undefined;
   at: number;
+  /** Every change this copy knows of, by its time. */
+  changes: number[];
 }
 interface Session {
   computer: string;
@@ -42,12 +44,18 @@ class Model {
   public take(step: Exclude<Step, { kind: "sync" }>, at: number): void {
     if (step.kind === "write") this.write(step, at);
     else if (step.kind === "byHand") {
-      Object.assign(this.items.get(step.item)!, { status: step.status, by: "person", closer: undefined, at });
+      this.change(step.item, { status: step.status, by: "person" }, at);
     } else if (step.kind === "void") this.sessions.get(step.session)!.voided = true;
     else if (step.kind === "purge") {
       this.sessions.delete(step.session);
       for (const [id, { session }] of this.items) if (session === step.session) this.items.delete(id);
     }
+  }
+
+  /** An item is its first Session's; `closer` is told anew with every status. */
+  private change(id: string, { closer, ...to }: Partial<Item>, at: number): void {
+    const item = this.items.get(id);
+    this.items.set(id, { ...item, ...to, closer, at, changes: [...(item?.changes ?? []), at] } as Item);
   }
 
   private write({ computer, session, decisions, nextSteps, closes, reworded }: WriteStep, at: number): void {
@@ -57,16 +65,15 @@ class Model {
     for (const id of nextSteps) {
       const item = this.items.get(id);
       const putBack = !before?.nextSteps.includes(id) && item?.status === "not_needed" && item.by === "list";
-      if (!item || putBack) this.items.set(id, { session, status: "pending", by: "list", at });
+      if (!item || putBack) this.change(id, { session, status: "pending", by: "list" }, at);
     }
     const gained = nextSteps.some((id) => isOpen(id) && (!wereOpen.has(id) || reworded.includes(id)));
     for (const id of before?.nextSteps ?? []) {
       const item = this.items.get(id)!;
       if (!nextSteps.includes(id) && item.status === "pending")
-        Object.assign(item, { status: "not_needed", by: "list", closer: session, at });
+        this.change(id, { status: "not_needed", by: "list", closer: session }, at);
     }
-    for (const { item, status } of closes)
-      Object.assign(this.items.get(item)!, { status, by: "session", closer: session, at });
+    for (const { item, status } of closes) this.change(item, { status, by: "session", closer: session }, at);
     const said = decisions.map(({ id, says }) => {
       const kept = before?.decisions.find((decision) => decision.id === id) ?? { rule: false, left: [null] };
       const doubt = gained && !kept.left.includes(null) ? [null] : [];
@@ -75,13 +82,19 @@ class Model {
     this.sessions.set(session, { computer, at, nextSteps, decisions: said, voided: false });
   }
 
-  /** A Session comes whole by its own time, an item's status by the item's. */
+  /**
+   * A Session comes whole by its own time, an item's status by the item's. Where neither copy of an item knows of the
+   * other's change, a person is asked: a copy closed by leaving its list is closed by them once they choose it.
+   */
   public import(other: Model): void {
-    for (const [from, into] of [
-      [other.sessions, this.sessions],
-      [other.items, this.items],
-    ] as Array<[Map<string, { at: number }>, Map<string, { at: number }>]>) {
-      for (const [id, row] of from) if ((into.get(id)?.at ?? 0) < row.at) into.set(id, structuredClone(row));
+    for (const [id, session] of other.sessions)
+      if ((this.sessions.get(id)?.at ?? 0) < session.at) this.sessions.set(id, structuredClone(session));
+    for (const [id, theirs] of other.items) {
+      const mine = this.items.get(id) ?? theirs;
+      const stays = mine.at < theirs.at ? theirs : mine;
+      const chosen = !mine.changes.includes(theirs.at) && !theirs.changes.includes(mine.at) && stays.by === "list";
+      const changes = [...new Set([...mine.changes, ...theirs.changes])];
+      this.items.set(id, { ...stays, changes, ...(chosen ? { by: "person", closer: undefined } : {}) });
     }
   }
 
