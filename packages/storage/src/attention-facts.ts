@@ -9,12 +9,13 @@
  * text holds a digest per record: a permanent deletion leaves no id of the deleted record in it.
  */
 import { hash } from "node:crypto";
+import type { UndeterminedCount } from "@work-intelligence/core";
 
 export interface ReminderFacts {
   own: unknown;
   related: readonly string[];
   /** Records nobody can tell are about it. Not compared, so they never bring a hidden reminder back. */
-  undetermined?: number;
+  undetermined?: UndeterminedCount;
 }
 
 /** The start of a stored revision of this form; one without it is of a release before 1.8. */

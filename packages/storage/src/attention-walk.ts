@@ -26,6 +26,7 @@ import {
   type AttentionPreference,
   type AttentionQuery,
   type PutAwayRecord,
+  type UndeterminedCount,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import {
@@ -196,7 +197,7 @@ function walkKeyOf([priority, at, kind, seq, position]: readonly CursorValue[]):
 /** Everything put away, and how many records nobody can tell are about it each reminder with a choice has. */
 interface PutAway {
   readonly rows: ReadonlyMap<string, AttentionRow>;
-  readonly undetermined: ReadonlyMap<string, number>;
+  readonly undetermined: ReadonlyMap<string, UndeterminedCount>;
 }
 
 /** What is the same for every page of a walk: it follows from the scope, the kinds left out, the revision and the instant. */

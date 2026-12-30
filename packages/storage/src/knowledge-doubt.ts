@@ -4,7 +4,7 @@
  * only while that may be told, so an answer that lacks some never lists a guess (`pending` says why).
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeRecord, KnowledgeReview, PendingCompleteness } from "@work-intelligence/core";
+import type { KnowledgeRecord, KnowledgeReview, PendingCompleteness, UndeterminedCount } from "@work-intelligence/core";
 import type { ReminderFacts } from "./attention-facts.js";
 import { throughIndex } from "./database-schema.js";
 import { DOUBTED_AT_SQL, IN_DOUBT_SQL, REVIEW_SQL, STANDING_CONTRADICTIONS_SQL } from "./knowledge-feedback.js";
@@ -14,9 +14,12 @@ import {
   readStaleness,
   STALE_SQL,
   stalenessOnce,
+  type LaterSessions,
   type StalenessOnce,
   type StalenessState,
 } from "./knowledge-staleness.js";
+import { countUndetermined } from "./knowledge-undetermined.js";
+import { isIndexUnreadable } from "./projector/read-gate.js";
 import {
   byIdList,
   idListJson,
@@ -94,6 +97,8 @@ export const IN_DOUBT_COUNTS_SQL = `
       AND NOT EXISTS (SELECT 1 FROM ${OVERTURNED} WHERE i.project_id = k.project_id AND i.item_kind = 'knowledge'
         AND i.item_id = k.id AND i.overturned_at IS NOT NULL)
     GROUP BY k.project_id`;
+
+const NONE_LATER: LaterSessions = { sessions: new Map(), of: new Map() };
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
   const review = parseStoredObject<KnowledgeReview>(row.review_json);
@@ -202,8 +207,7 @@ export class KnowledgeDoubtReader {
   }
 
   /** What each reminder names its later Sessions by: one text per Session, whatever the number of reminders about it. */
-  private laterRecords(ids: readonly string[]): Map<string, string[]> {
-    const { sessions, of } = laterSessions(this.db, ids);
+  private laterRecords({ sessions, of }: LaterSessions): Map<string, string[]> {
     const named = new Map([...sessions].map(([seq, { id, completedAt }]) => [seq, `changed:${id}@${completedAt}`]));
     return new Map([...of].map(([id, seqs]) => [id, [...seqs].map((seq) => named.get(seq)!)]));
   }
@@ -219,6 +223,26 @@ export class KnowledgeDoubtReader {
       )
       .all(idListJson(reviewed.map((item) => item.id))) as Array<{ id: string; sessions: string }>;
     return new Map(rows.map(({ id, sessions }) => [id, (JSON.parse(sessions) as string[]).sort(compareSqlText)]));
+  }
+
+  /** How many Sessions nobody can tell are about each reminder: 0 or absent for none. One without paths has none. */
+  private undetermined(
+    items: readonly InDoubtKnowledge[],
+    pending: PendingCompleteness | undefined,
+    { later, conflicts }: { later: LaterSessions; conflicts: ReadonlyMap<string, readonly string[]> },
+  ): ReadonlyMap<string, UndeterminedCount> {
+    const about = items.filter((item) => item.appliesTo.length > 0);
+    if (!pending || about.length === 0) return new Map();
+    if (isIndexUnreadable(pending)) return new Map(about.map(({ id }) => [id, "pending"]));
+    return countUndetermined(
+      this.db,
+      about.map(({ id, projectId }) => ({
+        id,
+        projectId,
+        later: later.of.get(id) ?? [],
+        conflicts: conflicts.get(id) ?? [],
+      })),
+    );
   }
 
   /**
@@ -244,7 +268,8 @@ export class KnowledgeDoubtReader {
     const list = items.map((item) => item.id);
     const projects = [...new Set(items.map((item) => item.projectId))];
     return readStaleness(this.db, projects, ({ pending, told }) => {
-      const changed = told ? this.laterRecords(list) : new Map<string, never>();
+      const later = told ? laterSessions(this.db, list) : NONE_LATER;
+      const changed = this.laterRecords(later);
       const bodies = new Map(
         (
           this.db
@@ -253,11 +278,12 @@ export class KnowledgeDoubtReader {
         ).map(({ id, body }) => [id, body]),
       );
       const conflicts = this.standingContradictions(items);
+      const undetermined = this.undetermined(items, pending, { later, conflicts });
       return new Map(
         items.map((item) => [
           item.id,
           {
-            ...(pending && item.appliesTo.length > 0 ? { undetermined: 1 } : {}),
+            ...(undetermined.get(item.id) ? { undetermined: undetermined.get(item.id) } : {}),
             own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
             related: [...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`), ...(changed.get(item.id) ?? [])],
           },

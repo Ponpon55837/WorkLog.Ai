@@ -588,12 +588,12 @@ describe("a comparison that runs out of budget", () => {
     expect(h.click(first!).outcome).toBe("attention_preference");
   });
 
-  it("keeps a rule hidden and counts it while what changed cannot be told", () => {
+  it("keeps a rule hidden and says that nothing can be counted while the index cannot be read", () => {
     const h = hive();
     conflicted(h, RULES);
     const restore = withholdStaleness(h.store.databaseHandle);
     expect(listed(h)).toEqual([]);
-    expect(listed(h, "suppressed").map((item) => item.undetermined)).toEqual(Array(RULES).fill(1));
+    expect(listed(h, "suppressed").map((item) => item.undetermined)).toEqual(Array(RULES).fill("pending"));
     restore();
     expect(listed(h)).toHaveLength(RULES);
   });
