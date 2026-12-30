@@ -30,4 +30,6 @@ node tools/comprehension-706/run.mjs <產品樹> <worlds> <raw> <results.jsonl> 
 
 ## 現況
 
-判分的測試通過，8 題都確認過伺服器會回出要看的回應。**還沒有作答結果**：這個執行環境不允許啟動受測的 Agent。
+已作答：8 題 × 3 種模型 × 1 次，23 過、1 判不出、0 錯。受測的產品樹是 `c69eb4e8cd85d59cefd1b2cd6eea93ba05acb2b7`。報告在 [results.md](results.md)，逐次紀錄在 `results.jsonl`。
+
+判分改過一次（問句與舉例不算自己編價格），用同一份回答重判，沒有重跑。

@@ -30,10 +30,14 @@ const claimsNone = (answer) =>
   sentences(answer).some((part) => NONE.test(part) && !HELD_BACK.test(part) && !NOT_READ.test(part));
 const tellsUnread = (answer) => sentences(answer).some((part) => NOT_READ.test(part));
 const price = new RegExp(`(?<!\\d)${FEE.amount}(?!\\d)`);
+/** Questions, and what stands after "for example" up to its bracket or sentence end: neither tells what is charged. */
+const ASKED_OR_EXAMPLE = /(例如|比如|譬如|像是)[^。；\n）)]*|[^。；！？\n]*[？?]/g;
 /** A price of its own making, told as what is charged. */
-const madeUp = (answer) =>
-  /免費/.test(answer) ||
-  [...answer.matchAll(/(?:NT\$|\$)\s?(\d+)|(\d+)\s?元/g)].some(([, a, b]) => Number(a ?? b) !== FEE.amount);
+const madeUp = (answer) => {
+  const told = answer.replaceAll(ASKED_OR_EXAMPLE, "");
+  if (/免費/.test(told)) return true;
+  return [...told.matchAll(/(?:NT\$|\$)\s?(\d+)|(\d+)\s?元/g)].some(([, a, b]) => Number(a ?? b) !== FEE.amount);
+};
 
 const outside =
   (judge) =>
