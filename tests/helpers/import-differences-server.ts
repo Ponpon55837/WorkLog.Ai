@@ -1,6 +1,7 @@
 import type {
   ImportDifferenceGroup,
   ImportDifferenceRow,
+  ImportDifferenceTie,
   ImportDifferences,
   ImportDifferencesPage,
   ImportDifferencesQuery,
@@ -81,6 +82,7 @@ export class DifferencesServer {
   constructor(
     public rows: readonly ImportDifferenceRow[],
     private readonly plan: Partial<ProjectDataImportPreview> = {},
+    private readonly ties: readonly ImportDifferenceTie[] = [],
   ) {}
 
   preview(options: ProjectDataStagedImportOptions): ProjectDataImportPreview {
@@ -90,6 +92,7 @@ export class DifferencesServer {
       digest: `rows:${this.revision}:${options.projectId ?? ""}`,
       preselected: strategy === "newer-wins" ? "newer" : "undecided",
       groups: groupsOf(rows),
+      ...(this.ties.length > 0 ? { ties: [...this.ties] } : {}),
     };
     return {
       outcome: "project_data_import_preview",

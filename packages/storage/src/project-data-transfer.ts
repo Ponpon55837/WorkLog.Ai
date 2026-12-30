@@ -16,6 +16,7 @@ import {
   VERSIONED_TABLES,
   type VersionedTable,
   type ImportDifferenceOrigin,
+  type ImportDifferenceTie,
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
   type ImportSide,
@@ -102,7 +103,7 @@ import {
   staysReadable,
   uncomparedColumns,
   verdictOf,
-  choicesOf,
+  holdsChoices,
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
@@ -133,6 +134,7 @@ import {
   linkPairKey,
   linkRowOf,
   readVersionedPairLink,
+  holdsLink,
   sameLink,
   settleLinks,
   writeLink,
@@ -576,6 +578,7 @@ interface TransferPlan {
   autoRemaps: ProjectDataAutoRemap[];
   /** The rows a person decides, with what each takes. */
   differences: readonly ImportDifference[];
+  ties: readonly ImportDifferenceTie[];
   conflicts: ProjectDataImportConflict[];
   conflictDetailsTruncated: boolean;
   conflictGroups: ProjectDataImportConflictGroup[];
@@ -1657,10 +1660,16 @@ const sameContent = (
   sameChoices(table, current, full) &&
   equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
 
-/** Whether a row that stays holds all that the file's copy says, a link's maker and the choices of a row included. */
-function saysSame(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
-  if (table === "session_links") return sameLink(linkRowOf(here), linkRowOf(row));
-  return !isVersionedTable(table) || choicesOf(table, here) === choicesOf(table, row);
+/**
+ * For a row that stays, unasked, beside an alike copy: vv' = vv(here) ∨ vv(file) if D(file) ⊆ D(here), else vv(here),
+ * where D is what a copy says beyond the compared content: that somebody decided a link, and its choices.
+ * Only the file has something: not joined, or the row here would pass for a copy made knowing it.
+ * Only the row here has something: joined, as nothing of the file is lost.
+ * Each has something the other lacks: not joined, as D(file) ⊄ D(here).
+ */
+function holdsAll(table: ProjectDataTable, here: ProjectDataRow, row: ProjectDataRow): boolean {
+  if (table === "session_links") return holdsLink(linkRowOf(here), linkRowOf(row));
+  return !isVersionedTable(table) || holdsChoices(table, here, row);
 }
 
 /** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
@@ -2103,6 +2112,8 @@ class ImportPlanner {
       lists: validated.rewritten.lists,
       sides,
       takesNewer: (table, row) => this.strategy === "newer-wins" && !this.file.isMasked(table, row),
+      verdictOf: (here, row) =>
+        verdictOf(row, here, { masked: this.file.isMasked("session_decisions", row), strategy: this.strategy }),
     });
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
       partsOf: filePartsOf(input.bundle.tables),
@@ -2224,7 +2235,7 @@ class ImportPlanner {
     }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition">,
   ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
-    const leftOut = disposition === "skip" && !answered && !saysSame(table, here, row);
+    const leftOut = disposition === "skip" && !answered && !holdsAll(table, here, row);
     if (leftOut || this.sameWords.isOpen(table, String(row.id))) return here.vv;
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };
@@ -2555,6 +2566,11 @@ class ImportPlanner {
       plan(table, row, "undecided");
       return;
     }
+    const refusal = this.sameWords.refusalOf(table, id);
+    if (refusal) {
+      plan(table, row, "conflict", refusal.reason, refusal.category);
+      return;
+    }
     // A copy closed by leaving a list that lost has no say: both sides are read with the other copy's status. Except
     // where a person was shown both copies as they are.
     const overruled = table === "outstanding_items" && !sides.has(key) ? this.itemSets.overruled.get(id) : undefined;
@@ -2737,6 +2753,10 @@ class ImportPlanner {
       remappedPaths: this.file.remappedPaths,
       autoRemaps: this.autoRemaps,
       differences: this.listedDifferences(),
+      ties: this.sameWords.ties((table, id) => {
+        const difference = this.differences.get(differenceKey(table, id));
+        return difference ? [{ projectId: difference.projectId, table, id, newer: difference.newer }] : [];
+      }),
       ...conflictReport(this.reported),
       pageVersionRenumbers: renumbering.localRenumbers,
       requestEffects,
@@ -3304,7 +3324,8 @@ export class ProjectDataTransferService {
       writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences);
     }
     const differences = describeDifferences(plan.differences, validated.contentDigest(), plan.strategy);
-    return { ...previewFromPlan(plan), ...(differences ? { differences } : {}) };
+    const ties = plan.ties.length > 0 ? { ties: [...plan.ties] } : {};
+    return { ...previewFromPlan(plan), ...(differences ? { differences: { ...differences, ...ties } } : {}) };
   }
 
   /** One page of the rows a preview put in the directory; undefined when it was made on other data than is here now. */

@@ -295,17 +295,41 @@ describe("a Session and the decisions of it that another maker is told of on eac
     expect(seen).toEqual(both([{ asked: ["session_decisions"], faults: [] }, quiet, end, end]));
   });
 
-  // M: a merge leaves the newer Session out, whose order is known: the decision is asked of, and no answer is ever taken.
-  it.fails.each(["file", "local"] as const)("ask by a merge only what an answer settles, answered %s", (side) => {
-    const a = first("A");
-    list(a, "agent_autonomous");
-    const b = twin(a, "B");
-    list(a, "user_requested");
-    review(b, "rejected");
-    expect(standingOf(versionOf(a), versionOf(b))).toBe("newer");
-    const { rows, result } = importAnswered(b, fileOf(a), "merge", () => side);
-    const taken = result.taken ?? { file: 0, local: 0 };
-    expect(taken.file + taken.local).toBe(rows.length);
+  // A merge leaves the newer Session out, and with it what the file says of a decision that another maker is told of.
+  it.each(["file", "local"] as const)("are left out whole by a merge, and asked of once they are taken: %s", (side) => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      list(a, "agent_autonomous");
+      const b = twin(a, "B");
+      list(a, "user_requested");
+      review(b, "rejected");
+      const order = standingOf(versionOf(a), versionOf(b));
+      const held = JSON.stringify(counts(b));
+      const { rows, result } = importAnswered(b, fileOf(a), "merge", () => side);
+      const told = result.conflictDetails.map(({ table, category }) => `${table} ${category}`).sort();
+      const kept = [order, rows, result.taken, told, JSON.stringify(counts(b)) === held];
+      return [...kept, take(b, a, side), listed(b).origin, listed(b).review_status === "rejected"];
+    });
+    const left = ["session_decisions newer_content", "sessions newer_content"];
+    const asked = { asked: ["session_decisions"], faults: [] };
+    expect(seen).toEqual(both(["newer", [], undefined, left, true, asked, "user_requested", side === "local"]));
+  });
+
+  it.each(["file", "local"] as const)("leave a decision of the same maker to its own answer by a merge: %s", (side) => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      list(a, "agent_autonomous");
+      const b = twin(a, "B");
+      retitle(a);
+      review(a, "confirmed");
+      review(b, "rejected");
+      const { rows, result } = importAnswered(b, fileOf(a), "merge", () => side);
+      const told = result.conflictDetails.map(({ table, category }) => `${table} ${category}`);
+      return [rows.map(({ table }) => table), result.taken, told, listed(b).review_status];
+    });
+    const taken = { file: 0, local: 0, undecided: 0, [side]: 1 };
+    const end = side === "file" ? "confirmed" : "rejected";
+    expect(seen).toEqual(both([["session_decisions"], taken, ["sessions newer_content"], end]));
   });
 
   describe("of which one has an order of its own, while the Sessions are alike and have none", () => {
@@ -380,12 +404,12 @@ describe("a Session and the decisions of it that another maker is told of on eac
       const seen = inBothOrders(() => {
         const [a, b] = ordered(true);
         const held = stored(a);
-        importAnswered(a, fileOf(b), "merge", () => "undecided");
+        const { rows } = importAnswered(a, fileOf(b), "merge", () => "file");
         const same = stored(a) === held;
         const { asked } = take(b, a, "local");
-        return [same, asked, madeBy(b)];
+        return [rows, same, asked, madeBy(b)];
       });
-      expect(seen).toEqual(both([true, ["session_decisions"], USERS]));
+      expect(seen).toEqual(both([[], true, ["session_decisions"], USERS]));
     });
   });
 

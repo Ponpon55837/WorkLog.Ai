@@ -2,6 +2,7 @@
 import { computed, useId } from "vue";
 import type { ImportDifferenceRow, ImportSide } from "@work-intelligence/core";
 import { formatDate } from "../../utils/format";
+import type { DifferenceWait } from "../../utils/import-differences";
 import { importDifferenceFieldLabels, projectDataTableLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -14,6 +15,8 @@ const props = defineProps<{
   row: ImportDifferenceRow;
   projectName: string;
   side: ImportSide | "undecided";
+  /** What is to be answered too before `side` is taken. */
+  waitsFor?: DifferenceWait | undefined;
   /** Chosen by the user on this row, not by time or for all. */
   picked: boolean;
   disabled: boolean;
@@ -38,6 +41,8 @@ const times = computed(() => [
   changedAt("file", props.row.fileChangedAt),
 ]);
 const standing = computed(() => {
+  if (props.waitsFor === "session") return t("importDifferences.why.session");
+  if (props.waitsFor === "decisions") return t("importDifferences.why.decisions");
   if (props.side === "undecided") return t("importDifferences.why.undecided");
   return props.picked ? t("importDifferences.why.picked") : "";
 });
@@ -95,7 +100,7 @@ function changedAt(side: ImportSide, at: string | null): string {
         :key="entry.field"
         :table="row.table"
         :entry="entry"
-        :side="side"
+        :side="waitsFor ? 'undecided' : side"
       />
     </div>
   </article>

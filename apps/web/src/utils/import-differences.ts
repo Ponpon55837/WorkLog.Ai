@@ -1,7 +1,7 @@
 import type {
   ImportChoices,
   ImportDifferenceGroup,
-  ImportDifferenceRow,
+  ImportDifferenceRecord,
   ImportDifferences,
   ImportSide,
   ImportTake,
@@ -10,11 +10,11 @@ import type {
 
 type Cell = Pick<ImportDifferenceGroup, "projectId" | "table">;
 
-/** What a choice needs to know of a row, so that it still counts when the row is no longer listed. */
-export type DifferenceRecord = Pick<ImportDifferenceRow, "projectId" | "table" | "id" | "newer">;
+/** What is to be answered with a row before its own answer is taken. */
+export type DifferenceWait = "session" | "decisions";
 
 interface DifferencePick {
-  record: DifferenceRecord;
+  record: ImportDifferenceRecord;
   side: ImportSide;
 }
 
@@ -34,7 +34,7 @@ export const NO_DIFFERENCE_CHOICES: DifferenceChoices = { rules: new Map(), pick
 
 const cellKey = ({ projectId, table }: Cell): string => JSON.stringify([projectId, table]);
 
-export const differenceKey = ({ table, id }: Pick<DifferenceRecord, "table" | "id">): string =>
+export const differenceKey = ({ table, id }: Pick<ImportDifferenceRecord, "table" | "id">): string =>
   JSON.stringify([table, id]);
 
 const covers = (scope: DifferenceScope, { projectId, table }: Cell): boolean =>
@@ -47,14 +47,29 @@ function sideOf(take: ImportTake, newer: ImportSide | null): ImportSide | "undec
   return take === "newer" ? (newer ?? "undecided") : take;
 }
 
-/** side(r) = pick(r) ?? side(rule(project(r), table(r)), newer(r)) */
-export function takenSide(
+/** side(r) = pick(r) ?? side(rule(project(r), table(r)), newer(r)); a row that waits takes none all the same (`waitingRows`). */
+export function chosenSide(
   differences: ImportDifferences,
   choices: DifferenceChoices,
-  record: DifferenceRecord,
+  record: ImportDifferenceRecord,
 ): ImportSide | "undecided" {
   const pick = choices.picks.get(differenceKey(record));
   return pick?.side ?? sideOf(ruleOf(differences, choices, record), record.newer);
+}
+
+/** The rows whose answer is not taken yet, by `differenceKey`, with the kind of record that is to be answered too. */
+export function waitingRows(
+  differences: ImportDifferences,
+  choices: DifferenceChoices,
+): ReadonlyMap<string, DifferenceWait> {
+  const open = (record: ImportDifferenceRecord) => chosenSide(differences, choices, record) === "undecided";
+  const ties = (differences.ties ?? []).filter(({ on }) => on.length === 0 || on.some(open));
+  return new Map(
+    ties.flatMap(({ waiting, on }) => {
+      const wait = on.some(({ table }) => table === "session_decisions") ? "decisions" : "session";
+      return waiting.map((record) => [differenceKey(record), wait] as const);
+    }),
+  );
 }
 
 export function countDifferences(
@@ -64,7 +79,10 @@ export function countDifferences(
   return differences.groups.reduce((total, group) => total + (covers(scope, group) ? group.count : 0), 0);
 }
 
-/** taken(s) = Σ_groups count·[side(rule) = s] + Σ_picks ([side(pick) = s] − [side(rule) = s]) */
+/**
+ * taken(s) = Σ_groups count·[side(rule) = s] + Σ_picks ([side(pick) = s] − [side(rule) = s]), where each row that waits
+ * moves from the side chosen for it to none.
+ */
 export function takenCounts(differences: ImportDifferences, choices: DifferenceChoices): ImportTakenCounts {
   const taken: ImportTakenCounts = { file: 0, local: 0, undecided: 0 };
   for (const group of differences.groups) {
@@ -73,6 +91,12 @@ export function takenCounts(differences: ImportDifferences, choices: DifferenceC
   for (const { record, side } of choices.picks.values()) {
     taken[sideOf(ruleOf(differences, choices, record), record.newer)] -= 1;
     taken[side] += 1;
+  }
+  const waits = waitingRows(differences, choices);
+  for (const record of (differences.ties ?? []).flatMap(({ waiting }) => waiting)) {
+    if (!waits.has(differenceKey(record))) continue;
+    taken[chosenSide(differences, choices, record)] -= 1;
+    taken.undecided += 1;
   }
   return taken;
 }
@@ -102,7 +126,11 @@ export function withRule(
   return { ...choices, rules };
 }
 
-export function withPick(choices: DifferenceChoices, record: DifferenceRecord, side: ImportSide): DifferenceChoices {
+export function withPick(
+  choices: DifferenceChoices,
+  record: ImportDifferenceRecord,
+  side: ImportSide,
+): DifferenceChoices {
   return { ...choices, picks: new Map(choices.picks).set(differenceKey(record), { record, side }) };
 }
 

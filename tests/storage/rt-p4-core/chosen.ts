@@ -10,6 +10,7 @@ import {
   standingOf,
   type ImportChoices,
   type ImportDifferenceRow,
+  type ImportDifferenceTie,
   type ProjectDataExport,
   type ProjectDataImportInput,
   type ProjectDataRow,
@@ -136,8 +137,19 @@ function notHeard(
   rows: readonly ImportDifferenceRow[],
   sideOf: (row: ImportDifferenceRow) => Side,
   copies: Record<"local" | "file" | "now", ProjectDataExport>,
-  { strategy, taken }: { strategy: Strategy; taken: Record<Side, number> | undefined },
+  {
+    strategy,
+    taken,
+    ties = [],
+  }: { strategy: Strategy; taken: Record<Side, number> | undefined; ties?: readonly ImportDifferenceTie[] | undefined },
 ): string[] {
+  const nameOf = ({ table, id }: { table: string; id: string }) => `${table} ${id}`;
+  const open = new Set(rows.filter((row) => sideOf(row) === "undecided").map(nameOf));
+  const waiting = new Set(
+    ties
+      .filter(({ on }) => on.length === 0 || on.some((row) => open.has(nameOf(row))))
+      .flatMap((tie) => tie.waiting.map(nameOf)),
+  );
   const endsOf = (row: ProjectDataRow) => [row.session_id, row.related_session_id].map(String).sort().join();
   const find = (of: ProjectDataExport, table: string, id: string) => {
     const all = (each: ProjectDataExport) => each.tables[table as VersionedTable] as unknown as ProjectDataRow[];
@@ -154,6 +166,14 @@ function notHeard(
   };
   const orderOf = (id: string) =>
     standingOf(String(find(copies.file, "sessions", id)?.vv), String(find(copies.local, "sessions", id)?.vv));
+  /** Whether the file has a newer copy of a decision of it that another maker is told of. */
+  const hasNewer = (session: string) =>
+    (copies.local.tables.session_decisions as unknown as ProjectDataRow[])
+      .filter((here) => here.session_id === session)
+      .some((here) => {
+        const there = find(copies.file, "session_decisions", String(here.id));
+        return there && there.origin !== here.origin && standingOf(String(there.vv), String(here.vv)) === "newer";
+      });
   const expected = { file: 0, local: 0, undecided: 0 };
   const faults: string[] = [];
   for (const row of rows) {
@@ -165,7 +185,9 @@ function notHeard(
       : alike && rows.some((each) => remade(each) === id && sideOf(each) === "undecided");
     const heard = waits ? "undecided" : sideOf(row);
     expected[heard] += 1;
-    if (id && !ofSession && strategy === "merge" && orderOf(id) === "newer")
+    if (sideOf(row) !== "undecided" && waiting.has(nameOf(row)) !== Boolean(waits))
+      faults.push("預覽說錯哪一題還要等別題");
+    if (id && !ofSession && strategy === "merge" && (orderOf(id) === "newer" || (alike && hasNewer(id))))
       faults.push("只新增問了不收的工作底下的決策");
     const [here, there, now] = (["local", "file", "now"] as const).map((copy) => find(copies[copy], row.table, row.id));
     if (!here || !there || !now) continue;
@@ -224,7 +246,11 @@ export function importAnswered(
   const sideOf = ({ table, id }: ImportDifferenceRow) => sides.get(`${table} ${id}`)!;
   const copies = { local, file: bundle, now: fileOf(pc) };
   const left = unheeded(rows, sideOf, copies);
-  const unheard = notHeard(rows, sideOf, copies, { strategy, taken: result.taken });
+  const unheard = notHeard(rows, sideOf, copies, {
+    strategy,
+    taken: result.taken,
+    ties: preview.differences?.ties,
+  });
   return { preview, rows, sides, result, touched, unheeded: left, unheard };
 }
 

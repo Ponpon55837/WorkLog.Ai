@@ -3,7 +3,7 @@ import { nextTick } from "vue";
 import type { ImportDifferencesQuery, ProjectDataStagedImportOptions } from "@work-intelligence/core";
 import { useImportDifferencesStore } from "../../../apps/web/src/stores/import-differences.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
-import { takenSide } from "../../../apps/web/src/utils/import-differences.js";
+import { chosenSide } from "../../../apps/web/src/utils/import-differences.js";
 import {
   DIFFERENCE_PROJECTS,
   DifferencesServer,
@@ -81,7 +81,7 @@ describe("differences between this computer and the file", () => {
     differences.chooseScope({ projectId: "orchard", table: "knowledge" });
     differences.chooseAll("file");
     differences.chooseOne(second!, "file");
-    const shown = server.rows.map((row) => takenSide(differences.differences!, differences.choices, row));
+    const shown = server.rows.map((row) => chosenSide(differences.differences!, differences.choices, row));
     const taken = differences.taken!;
     await transfer.applyProjectDataImport();
     const [sent] = imports();

@@ -7,7 +7,8 @@ import {
   sentChoices,
   sharedRule,
   takenCounts,
-  takenSide,
+  waitingRows,
+  chosenSide,
   withPick,
   withRule,
   withoutPicks,
@@ -51,12 +52,12 @@ describe("the side a row takes", () => {
   ])("newer %s with the rule %s is %s", (newer, take, side) => {
     const { listed, differences } = differencesOf([{ newer }]);
     const choices = withRule(differences, NO_DIFFERENCE_CHOICES, ALL, take);
-    expect(takenSide(differences, choices, listed[0]!)).toBe(side);
+    expect(chosenSide(differences, choices, listed[0]!)).toBe(side);
   });
 
   it("starts from what the API preselected", () => {
     const { listed, differences } = differencesOf([{ newer: "file" }], "merge");
-    expect(takenSide(differences, NO_DIFFERENCE_CHOICES, listed[0]!)).toBe("undecided");
+    expect(chosenSide(differences, NO_DIFFERENCE_CHOICES, listed[0]!)).toBe("undecided");
   });
 });
 
@@ -71,11 +72,49 @@ describe("a choice for many rows", () => {
     const scope: DifferenceScope = { projectId: "orchard", table: "sessions" };
     const picked = withPick(NO_DIFFERENCE_CHOICES, listed[3]!, "file");
     const choices = withRule(differences, picked, scope, "local");
-    expect(listed.map((row) => takenSide(differences, choices, row))).toEqual(["file", "local", "file", "file"]);
+    expect(listed.map((row) => chosenSide(differences, choices, row))).toEqual(["file", "local", "file", "file"]);
     expect([sharedRule(differences, choices, scope), sharedRule(differences, choices, ALL)]).toEqual(["local", null]);
     expect([pickedIn(choices, scope), pickedIn(choices, { projectId: "hive", table: "" })]).toEqual([1, 0]);
     const followed = withoutPicks(choices, scope);
-    expect(takenSide(differences, followed, listed[3]!)).toBe("local");
+    expect(chosenSide(differences, followed, listed[3]!)).toBe("local");
+  });
+});
+
+describe("rows whose answer is taken only with that of others", () => {
+  function tied(on: readonly number[]) {
+    const rows = [
+      differenceRow(0, { newer: null }),
+      differenceRow(1, { newer: "file", table: "session_decisions" }),
+      differenceRow(2, { newer: null, table: "session_decisions" }),
+    ];
+    const tie = { waiting: rows.slice(1), on: on.map((index) => rows[index]!) };
+    const { differences } = new DifferencesServer(rows, {}, [tie]).preview({ strategy: "newer-wins" });
+    const told = (choices: DifferenceChoices) => [
+      takenCounts(differences!, choices),
+      [...waitingRows(differences!, choices).values()],
+    ];
+    return { rows, told };
+  }
+
+  it("count as not chosen until the Session has a side", () => {
+    const { rows, told } = tied([0]);
+    expect(told(NO_DIFFERENCE_CHOICES)).toEqual([{ file: 0, local: 0, undecided: 3 }, ["session", "session"]]);
+    const one = withPick(NO_DIFFERENCE_CHOICES, rows[2]!, "local");
+    expect(told(one)).toEqual([{ file: 0, local: 0, undecided: 3 }, ["session", "session"]]);
+    expect(told(withPick(one, rows[0]!, "file"))).toEqual([{ file: 2, local: 1, undecided: 0 }, []]);
+  });
+
+  it("count as not chosen until each decision has a side, where the Session is no question", () => {
+    const { rows, told } = tied([1, 2]);
+    expect(told(NO_DIFFERENCE_CHOICES)).toEqual([{ file: 0, local: 0, undecided: 3 }, ["decisions", "decisions"]]);
+    const all = withPick(NO_DIFFERENCE_CHOICES, rows[2]!, "local");
+    expect(told(all)).toEqual([{ file: 1, local: 1, undecided: 1 }, []]);
+  });
+
+  it("count as not chosen whatever is answered, where nobody is asked about the Session", () => {
+    const { rows, told } = tied([]);
+    const all = rows.reduce((choices, row) => withPick(choices, row, "file"), NO_DIFFERENCE_CHOICES);
+    expect(told(all)).toEqual([{ file: 1, local: 0, undecided: 2 }, ["session", "session"]]);
   });
 });
 
@@ -102,7 +141,7 @@ describe("the counts and what is sent", () => {
       for (const each of rows) {
         const side = sideTaken(each, sent);
         taken[side] += 1;
-        if (side !== takenSide(differences, choices, each)) throw new Error(`Step ${step}: ${each.id} differs`);
+        if (side !== chosenSide(differences, choices, each)) throw new Error(`Step ${step}: ${each.id} differs`);
       }
       expect(takenCounts(differences, choices)).toEqual(taken);
       expect(taken.file + taken.local + taken.undecided).toBe(countDifferences(differences));

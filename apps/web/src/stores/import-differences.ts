@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
 import type {
   ImportChoices,
+  ImportDifferenceRecord,
   ImportDifferenceRow,
   ImportDifferences,
   ImportDifferencesPage,
@@ -23,9 +24,9 @@ import {
   takenCounts,
   withPick,
   withRule,
+  waitingRows,
   withoutPicks,
   type DifferenceChoices,
-  type DifferenceRecord,
   type DifferenceScope,
 } from "../utils/import-differences";
 import { queryKeys } from "./query-keys";
@@ -84,6 +85,7 @@ export const useImportDifferencesStore = defineStore("import-differences", () =>
   const total = computed(() => (differences.value ? countDifferences(differences.value) : 0));
   const inScope = computed(() => (differences.value ? countDifferences(differences.value, scope.value) : 0));
   const taken = computed(() => (differences.value ? takenCounts(differences.value, choices.value) : null));
+  const waits = computed(() => (differences.value ? waitingRows(differences.value, choices.value) : null));
   const rule = computed(() => (differences.value ? sharedRule(differences.value, choices.value, scope.value) : null));
   const picked = computed(() => pickedIn(choices.value, scope.value));
   const rowsRead = computed(() => pages.first.value !== undefined);
@@ -129,7 +131,7 @@ export const useImportDifferencesStore = defineStore("import-differences", () =>
     if (differences.value) change(withRule(differences.value, choices.value, scope.value, take));
   }
 
-  function chooseOne(record: DifferenceRecord, side: ImportSide): void {
+  function chooseOne(record: ImportDifferenceRecord, side: ImportSide): void {
     change(withPick(choices.value, record, side));
   }
 
@@ -157,6 +159,7 @@ export const useImportDifferencesStore = defineStore("import-differences", () =>
     total,
     inScope,
     taken,
+    waits,
     rule,
     picked,
     rows: pages.items,
