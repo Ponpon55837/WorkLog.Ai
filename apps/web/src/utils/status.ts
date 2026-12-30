@@ -467,7 +467,7 @@ export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVi
   not_needed: visual("neutral", PhMinusCircle, "common.noLongerNeeded"),
 };
 
-/** A replaced item reads as the Open items page shows it: no longer needed, closed by a later Session. */
+/** A replaced item reads as the Open items page shows it: no longer needed, closed by later work. */
 export const nextStepStatusVisual: Record<NextStepStatus, StatusVisual> = {
   ...outstandingItemStatusVisual,
   superseded: outstandingItemStatusVisual.not_needed,

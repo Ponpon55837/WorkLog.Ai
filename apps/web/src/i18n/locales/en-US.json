@@ -1009,7 +1009,7 @@
     "checkedItemsToReview": "Checked {examinedCount} / {itemCount} {itemCount:item|items} · {proposalCount} closed by the Agent",
     "closeOpenItemCleanup": "Close open item cleanup",
     "closedByAgent": "Closed by Agent",
-    "closedByLaterSession": "Closed by a later Session",
+    "closedByLaterSession": "Closed by later work",
     "closedBySourceSession": "Removed when the source Session was updated",
     "closedFilterAll": "Show all",
     "closedFilterHideSource": "Hide items removed by source Session updates",

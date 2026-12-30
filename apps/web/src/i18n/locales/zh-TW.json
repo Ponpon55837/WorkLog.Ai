@@ -1009,7 +1009,7 @@
     "checkedItemsToReview": "已核對 {examinedCount} / {itemCount} 項 · Agent 已結案 {proposalCount} 項",
     "closeOpenItemCleanup": "關閉整理未結項",
     "closedByAgent": "Agent 已結案",
-    "closedByLaterSession": "由後續 Session 結案",
+    "closedByLaterSession": "由後來的工作結案",
     "closedBySourceSession": "來源 Session 更新時移除",
     "closedFilterAll": "顯示全部",
     "closedFilterHideSource": "隱藏來源 Session 更新時移除的項目",
