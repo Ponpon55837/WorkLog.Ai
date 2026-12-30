@@ -2197,14 +2197,18 @@ class ImportPlanner {
    */
   private settleVersion(table: ProjectDataTable, { row, disposition, taken }: PlannedRow): void {
     const here = this.stored(table, row);
-    // A link kept by its rule rather than by the counts has answered the file's copy too, as has a drawing with its set.
-    const known = taken !== undefined || table === "session_links" || this.diagramSets.answered.has(String(row.id));
-    const settled = disposition === "update" || disposition === "skip" || (disposition === "keep" && known);
+    const answers = taken !== undefined || this.isKeptByRule(table, row);
+    const settled = disposition === "update" || disposition === "skip" || (disposition === "keep" && answers);
     if (!settled || !here || !hasVersion(here) || !hasVersion(row)) return;
     const joined = this.file.isMasked(table, row) && !taken ? here.vv : joinVersions(here.vv, row.vv);
     const version = taken || countsChoice(table, here, row) ? this.countedHere(joined) : joined;
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
+  }
+
+  /** Whether a row that stays has answered the file's copy though its own counts did not say so. */
+  private isKeptByRule(table: ProjectDataTable, row: ProjectDataRow): boolean {
+    return table === "session_links" || this.diagramSets.answered.has(String(row.id));
   }
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {

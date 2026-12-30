@@ -31,6 +31,7 @@ export const NO_DIAGRAM_SETS: DiagramSetPlan = noSets();
 
 type Drawings = ReadonlyMap<string, ProjectDataRow>;
 const NONE: Drawings = new Map();
+const without = (ids: readonly string[], others: readonly string[]) => ids.filter((id) => !others.includes(id));
 const idsOf = (drawings: Drawings) => [...drawings.values()].map(({ id }) => String(id));
 
 /** Its title, after a tab that it is voided, and why on a line of its own. */
@@ -150,12 +151,10 @@ export class DiagramSets {
       if ([...file.values()].some((row) => issueOf({ ...row }) !== undefined)) continue;
       const alike = this.alike(sessionId);
       const comes = !alike && (disposition === "add" || disposition === "update");
-      for (const id of theirs) {
-        if (comes) plan.taken.add(id);
-        else if (!alike || !ours.includes(id)) plan.keepIds.add(id);
-        if (taken === "local") plan.answered.add(id);
-      }
-      for (const id of ours) if (comes && !theirs.includes(id)) plan.removed.add(id);
+      const apart = alike ? without(theirs, ours) : theirs;
+      for (const id of apart) (comes ? plan.taken : plan.keepIds).add(id);
+      if (comes) for (const id of without(ours, theirs)) plan.removed.add(id);
+      if (taken === "local") for (const id of theirs) plan.answered.add(id);
     }
     return plan;
   }
