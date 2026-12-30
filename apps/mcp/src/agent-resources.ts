@@ -182,7 +182,7 @@ function buildOperationContract(operation: AgentToolContractOperation): string {
     "",
     "Use and limits: " + operation.description,
     "",
-    "Input schema (JSON Schema; unknown keys are rejected; custom refinements may not appear here):",
+    "Input schema (JSON Schema; unknown keys rejected; custom refinements may be missing):",
     "```json",
     JSON.stringify(toJsonSchema(operation.schema)),
     "```",
