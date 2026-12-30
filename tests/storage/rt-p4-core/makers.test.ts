@@ -242,6 +242,39 @@ describe("a Session and the decisions of it that another maker is told of on eac
     expect(seen).toEqual(both([["session_decisions"], taken, true, true, "user_requested"]));
   });
 
+  // The order of the Sessions says who made it, so an open review holds back its own row and nothing else.
+  it("are told of by the newer Session, which is taken and counted while a review is open", () => {
+    const seen = inBothOrders(() => {
+      const a = first("A");
+      list(a, "agent_autonomous");
+      const b = twin(a, "B");
+      list(b, "user_requested");
+      review(a, "confirmed");
+      review(b, "rejected");
+      const of = (pc: Pc) => row(pc, "session_decisions", "text = 'Oil it.'");
+      const open = () => importAnswered(a, fileOf(b), "newer-wins", () => "undecided");
+      const { rows, result } = open();
+      return {
+        asked: rows.map(({ table, fields }) => [table, ...fields.map(({ field }) => field)]),
+        taken: result.taken,
+        session: standingOf(versionOf(b), versionOf(a)),
+        decision: standingOf(String(of(b).vv), String(of(a).vv)),
+        says: [of(a).origin, of(a).review_status],
+        again: open().rows.map(({ table }) => table),
+      };
+    });
+    expect(seen).toEqual(
+      both({
+        asked: [["session_decisions", "review"]],
+        taken: { file: 0, local: 0, undecided: 1 },
+        session: "same",
+        decision: "diverged",
+        says: ["user_requested", "confirmed"],
+        again: ["session_decisions"],
+      }),
+    );
+  });
+
   // Only the review was answered, but its row then counts what the file says of the maker too.
   it.fails.each(["file", "local"] as const)(
     "take no answer that was given to a decision alone while the Session is open, answered %s",
