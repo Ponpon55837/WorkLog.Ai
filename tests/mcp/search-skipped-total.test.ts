@@ -170,3 +170,34 @@ it("reserves the longest form of the warning", () => {
   const lengths = forms.map((counted) => listSearchOverBoundWarning(scan, " Next.", counted)!.length);
   expect(widestOverBoundWarning(scan.maxRowBytes, " Next.")).toHaveLength(Math.max(...lengths));
 });
+
+describe.each(["full", "compact"] as const)("the %s Knowledge list's page and its counts", (view) => {
+  it("are of one snapshot, whatever another process writes between them", () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-skipped-snapshot-"));
+    const stores = [0, 1].map(() => new WorkIntelligenceStore(join(root, "work.db")));
+    const [reader, writer] = stores as [WorkIntelligenceStore, WorkIntelligenceStore];
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }), ...stores.map((store) => () => store.close()));
+    writer.updateProject(writer.addProject("Synthetic Orchard", root).id, { status: "tracked" });
+    const record = (index: number) =>
+      writer.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: `record-${index}`,
+        kind: "gotcha",
+        title: `Synthetic ${index}`,
+        body: "Fictional work.",
+      });
+    for (let index = 0; index < 3; index += 1) record(index);
+    let written = false;
+    const weigh = () => {
+      if (!written) record(3);
+      written = true;
+      return 1;
+    };
+    const budget = { capacity: 1_000, frame: () => 0, weigh };
+    const request = { projectRoot: root, q: "Synthetic", limit: 1, budget };
+    const answer =
+      view === "full" ? reader.searchKnowledgeForAgent(request) : reader.searchKnowledgeCompactForAgent(request);
+    expect(written).toBe(true);
+    expect(answer).toMatchObject({ outcome: "knowledge", total: 3 });
+  });
+});
