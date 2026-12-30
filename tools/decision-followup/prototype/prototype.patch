@@ -47,13 +47,13 @@ index b69c83dcb..c19c4f053 100644
      </p>
 diff --git a/apps/web/src/components/domain/DecisionFollowUp.vue b/apps/web/src/components/domain/DecisionFollowUp.vue
 new file mode 100644
-index 000000000..b66b3f3b5
+index 000000000..f33ef0865
 --- /dev/null
 +++ b/apps/web/src/components/domain/DecisionFollowUp.vue
 @@ -0,0 +1,31 @@
 +<script setup lang="ts">
 +import { computed } from "vue";
-+import { followUpNote, followUpVisual, type DecisionFollowUp } from "../../utils/decision-follow-up";
++import { decisionVisual, followUpNote, type DecisionFollowUp } from "../../utils/decision-follow-up";
 +import StatusLabel from "./StatusLabel.vue";
 +
 +/** What became of a decision the user asked for, in one line. */
@@ -63,7 +63,7 @@ index 000000000..b66b3f3b5
 +
 +<template>
 +  <span class="decision-follow-up" data-testid="decision-follow-up">
-+    <StatusLabel :status="followUpVisual(followUp.state)" />
++    <StatusLabel :status="decisionVisual(followUp)" />
 +    <span v-if="note" class="decision-follow-up__note">{{ note }}</span>
 +  </span>
 +</template>
@@ -128,13 +128,14 @@ index 1a5d0ca84..b611a10ad 100644
          </p>
 diff --git a/apps/web/src/components/domain/UserDecisionReader.vue b/apps/web/src/components/domain/UserDecisionReader.vue
 new file mode 100644
-index 000000000..66a49cd2c
+index 000000000..850c205de
 --- /dev/null
 +++ b/apps/web/src/components/domain/UserDecisionReader.vue
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,115 @@
 +<script setup lang="ts">
 +import { computed } from "vue";
-+import { PhCheckSquare, PhSquare } from "@phosphor-icons/vue";
++import { PhCheckSquare, PhMinusSquare, PhSquare } from "@phosphor-icons/vue";
++import type { NextStepStatus } from "@work-intelligence/core";
 +import { useMediaQuery } from "../../composables/useMediaQuery";
 +import type { UserDecision } from "../../utils/decision-follow-up";
 +import { formatDayTime, formatShortDate } from "../../utils/format";
@@ -152,6 +153,16 @@ index 000000000..66a49cd2c
 +const wide = useMediaQuery("(min-width: 768px)");
 +const decidedAt = computed(() => props.decision.sessionCompletedAt ?? "");
 +const parts = computed(() => props.decision.followUp?.parts ?? []);
++
++/** What replaced an item is already told above, so the item itself only reads as no longer needed. */
++function statusOf(status: NextStepStatus): NextStepStatus {
++  return status === "superseded" ? "not_needed" : status;
++}
++
++function iconOf(status: NextStepStatus) {
++  if (status === "completed") return PhCheckSquare;
++  return status === "pending" ? PhSquare : PhMinusSquare;
++}
 +</script>
 +
 +<template>
@@ -174,9 +185,7 @@ index 000000000..66a49cd2c
 +        <h3 class="user-decision-reader__heading">{{ t("followUp.parts") }}</h3>
 +        <ul class="reader-points">
 +          <li v-for="part in parts" :key="part.text">
-+            <WorkPoint :icon="part.status === 'completed' ? PhCheckSquare : PhSquare" :status="part.status">{{
-+              part.text
-+            }}</WorkPoint>
++            <WorkPoint :icon="iconOf(part.status)" :status="statusOf(part.status)">{{ part.text }}</WorkPoint>
 +          </li>
 +        </ul>
 +      </template>
@@ -240,10 +249,10 @@ index 000000000..66a49cd2c
 +</style>
 diff --git a/apps/web/src/components/domain/UserDecisionsBox.vue b/apps/web/src/components/domain/UserDecisionsBox.vue
 new file mode 100644
-index 000000000..bc52e5e32
+index 000000000..6e6f7bb69
 --- /dev/null
 +++ b/apps/web/src/components/domain/UserDecisionsBox.vue
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,232 @@
 +<script setup lang="ts">
 +import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 +import { storeToRefs } from "pinia";
@@ -253,9 +262,10 @@ index 000000000..bc52e5e32
 +import { useUserDecisionsStore } from "../../stores/user-decisions";
 +import {
 +  FOLLOW_UP_STATES,
++  decisionVisual,
 +  followUpNote,
 +  followUpVisual,
-+  type FollowUpState,
++  type DecisionCounts,
 +  type UserDecision,
 +} from "../../utils/decision-follow-up";
 +import { formatDayTime, formatShortDate } from "../../utils/format";
@@ -284,17 +294,25 @@ index 000000000..bc52e5e32
 +const dateRange = ref({ from: "", to: "" });
 +const pageSize = ref<ListPageSize>(50);
 +
-+const total = computed(() =>
-+  state.value ? (counts.value?.[state.value] ?? 0) : Object.values(counts.value ?? {}).reduce((sum, n) => sum + n, 0),
-+);
++const countOf = (of: keyof DecisionCounts) => counts.value?.[of] ?? 0;
++const everyCount = computed(() => FOLLOW_UP_STATES.reduce((sum, each) => sum + countOf(each), 0));
++const total = computed(() => (state.value ? countOf(state.value) : everyCount.value));
 +const stateOptions = computed(() => [
 +  ...FOLLOW_UP_STATES.map((value) => ({
 +    value,
-+    label: t("followUp.stateCount", { state: followUpVisual(value).label, count: counts.value?.[value] ?? 0 }),
++    label: t(value === "done" && countOf("said") ? "followUp.doneCount" : "followUp.stateCount", {
++      state: followUpVisual(value).label,
++      count: countOf(value),
++      said: countOf("said"),
++    }),
 +    icon: followUpVisual(value).icon,
 +    tone: followUpVisual(value).tone,
 +  })),
-+  { value: "" as const, label: t("followUp.all") },
++  { value: "" as const, label: t("followUp.stateCount", { state: t("followUp.all"), count: everyCount.value }) },
++  {
++    value: "unmarked" as const,
++    label: t("followUp.stateCount", { state: t("session.sourceNotMarked"), count: countOf("unmarked") }),
++  },
 +]);
 +const reading = computed(() => decisions.value.find(({ id }) => id === readingId.value) ?? decisions.value[0]);
 +const place = computed(() =>
@@ -315,9 +333,7 @@ index 000000000..bc52e5e32
 +  truncated: false,
 +}));
 +
-+function stateOf({ followUp }: UserDecision): FollowUpState {
-+  return followUp?.state ?? "unknown";
-+}
++const visualOf = ({ followUp }: UserDecision) => (followUp ? decisionVisual(followUp) : followUpVisual("unknown"));
 +
 +function read(decision: UserDecision): void {
 +  readingId.value = decision.id;
@@ -364,10 +380,10 @@ index 000000000..bc52e5e32
 +          >
 +            <template #leading>
 +              <span
-+                :class="['user-decisions__state', `is-${stateOf(item)}`]"
++                :class="['user-decisions__state', `is-${visualOf(item).tone}`]"
 +                role="img"
-+                :aria-label="followUpVisual(stateOf(item)).label"
-+                ><component :is="followUpVisual(stateOf(item)).icon" :size="18" aria-hidden="true"
++                :aria-label="visualOf(item).label"
++                ><component :is="visualOf(item).icon" :size="18" aria-hidden="true"
 +              /></span>
 +            </template>
 +            <template #title
@@ -455,11 +471,11 @@ index 000000000..bc52e5e32
 +  color: var(--fg-muted);
 +}
 +
-+.user-decisions__state.is-open {
++.user-decisions__state.is-attention {
 +  color: var(--attention);
 +}
 +
-+.user-decisions__state.is-done {
++.user-decisions__state.is-success {
 +  color: var(--success);
 +}
 +
@@ -470,23 +486,25 @@ index 000000000..bc52e5e32
 +}
 +</style>
 diff --git a/apps/web/src/i18n/locales/en-US.json b/apps/web/src/i18n/locales/en-US.json
-index 2077b4395..e0eedf130 100644
+index 2077b4395..1db5cb276 100644
 --- a/apps/web/src/i18n/locales/en-US.json
 +++ b/apps/web/src/i18n/locales/en-US.json
-@@ -2870,5 +2870,33 @@
+@@ -2870,5 +2870,36 @@
        "review": "Review",
        "other": "Other content"
      }
 +  },
 +  "followUp": {
 +    "all": "All",
-+    "open": "Still open",
++    "open": "Not done yet",
 +    "unknown": "Can't tell",
 +    "done": "Done",
++    "saidDone": "Said to be done",
 +    "notNeeded": "No action needed",
 +    "rule": "Rule",
 +    "left": "{count} place left: {text}|{count} places left: {text}",
-+    "basis": "Based on: {title}",
++    "closedBy": "Later work did the last place: {title}",
++    "saidNote": "Only said when it was saved; no later work backs it up",
 +    "ruleNote": "Applies to all later work and is never finished",
 +    "why": {
 +      "unsaid": "Nothing was said when the work was saved",
@@ -497,34 +515,37 @@ index 2077b4395..e0eedf130 100644
 +    "parts": "Open items that are part of it",
 +    "recordedIn": "Recorded in",
 +    "stateCount": "{state} {count}",
++    "doneCount": "{state} {count} ({said} only said)",
 +    "none": "No decision like this",
 +    "list": "User decisions",
 +    "perPage": "Decisions per page",
 +    "show": "Show",
 +    "subject": "User decisions",
-+    "unknownNote": "Most were saved before this was asked. Nothing is guessed, and there is no need to fill them in.",
-+    "attentionTitle": "{count} user decision is still open|{count} user decisions are still open",
++    "unknownNote": "Mostly older records, from before this was asked. No need to fill them in.",
++    "attentionTitle": "{count} user decision is not done yet|{count} user decisions are not done yet",
 +    "attentionSub": "{count} more can't be told"
    }
  }
 diff --git a/apps/web/src/i18n/locales/zh-TW.json b/apps/web/src/i18n/locales/zh-TW.json
-index 9ef74731b..51367f62b 100644
+index 9ef74731b..06a458119 100644
 --- a/apps/web/src/i18n/locales/zh-TW.json
 +++ b/apps/web/src/i18n/locales/zh-TW.json
-@@ -2870,5 +2870,33 @@
+@@ -2870,5 +2870,36 @@
        "review": "審查",
        "other": "其他內容"
      }
 +  },
 +  "followUp": {
 +    "all": "全部",
-+    "open": "還開著",
++    "open": "還沒做完",
 +    "unknown": "分不出來",
 +    "done": "做完",
++    "saidDone": "自己說做完",
 +    "notNeeded": "不需要動手",
 +    "rule": "準則",
 +    "left": "還剩 {count} 處：{text}",
-+    "basis": "依據：{title}",
++    "closedBy": "後來的工作做完最後一處：{title}",
++    "saidNote": "只有存檔時這樣說，沒有後來的工作佐證",
 +    "ruleNote": "以後的工作都要照做，沒有做完的時候",
 +    "why": {
 +      "unsaid": "存檔時沒交代",
@@ -535,33 +556,34 @@ index 9ef74731b..51367f62b 100644
 +    "parts": "牽涉的未結項",
 +    "recordedIn": "記在哪件工作",
 +    "stateCount": "{state} {count}",
++    "doneCount": "{state} {count}（自己說的 {said}）",
 +    "none": "沒有這種決定",
 +    "list": "使用者決定",
 +    "perPage": "每頁決定數",
 +    "show": "顯示",
 +    "subject": "使用者決定",
-+    "unknownNote": "多半是這個功能之前存的，當時沒有問。不猜，也不用逐筆補。",
-+    "attentionTitle": "{count} 個使用者決定還開著",
++    "unknownNote": "多半是舊紀錄，當時還沒有問這一項，不用補。",
++    "attentionTitle": "{count} 個使用者決定還沒做完",
 +    "attentionSub": "另有 {count} 個分不出來"
    }
  }
 diff --git a/apps/web/src/stores/user-decisions.ts b/apps/web/src/stores/user-decisions.ts
 new file mode 100644
-index 000000000..e51860333
+index 000000000..db29be505
 --- /dev/null
 +++ b/apps/web/src/stores/user-decisions.ts
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,30 @@
 +import { defineStore } from "pinia";
 +import { computed, ref } from "vue";
 +import { useApi } from "../composables/useApi";
 +import { useQuery } from "../composables/useStoreQuery";
-+import type { FollowUpState, UserDecision } from "../utils/decision-follow-up";
++import type { DecisionCounts, FollowUpState, UserDecision } from "../utils/decision-follow-up";
 +import { queryKeys } from "./query-keys";
 +
 +/** The decisions the user asked for, by what became of them. */
 +export const useUserDecisionsStore = defineStore("user-decisions", () => {
 +  const active = ref(false);
-+  const state = ref<FollowUpState | "">("open");
++  const state = ref<FollowUpState | "" | "unmarked">("open");
 +
 +  const query = useQuery({
 +    key: () => [...queryKeys.sessionDecisions.list, "follow-up", state.value],
@@ -572,24 +594,38 @@ index 000000000..e51860333
 +  const all = computed(() =>
 +    query.data.value?.outcome === "session_decisions" ? (query.data.value.items as UserDecision[]) : [],
 +  );
-+  const counts = computed(() => (query.data.value as { counts?: Record<FollowUpState, number> } | undefined)?.counts);
-+  const decisions = computed(() => all.value.filter(({ followUp }) => !state.value || followUp?.state === state.value));
++  const counts = computed(() => (query.data.value as { counts?: DecisionCounts } | undefined)?.counts);
++  const decisions = computed(() => {
++    if (state.value === "unmarked") return all.value.filter(({ origin }) => origin === "unspecified");
++    const own = all.value.filter(({ origin }) => origin === "user_requested");
++    return state.value ? own.filter(({ followUp }) => followUp?.state === state.value) : own;
++  });
 +
 +  return { active, state, decisions, counts };
 +});
 diff --git a/apps/web/src/utils/decision-follow-up.ts b/apps/web/src/utils/decision-follow-up.ts
 new file mode 100644
-index 000000000..847d69a24
+index 000000000..8634a33cd
 --- /dev/null
 +++ b/apps/web/src/utils/decision-follow-up.ts
-@@ -0,0 +1,41 @@
-+import { PhCheckCircle, PhCircleDashed, PhCompass, PhMinusCircle, PhQuestion } from "@phosphor-icons/vue";
+@@ -0,0 +1,62 @@
++import {
++  PhChatCircleText,
++  PhCheckCircle,
++  PhCircleDashed,
++  PhCompass,
++  PhMinusCircle,
++  PhQuestion,
++} from "@phosphor-icons/vue";
 +import type { NextStepStatus, SessionDecisionRecord } from "@work-intelligence/core";
 +import { t, type MessageKey } from "../i18n";
 +import type { StatusVisual } from "./status";
 +
 +export const FOLLOW_UP_STATES = ["open", "unknown", "done", "not_needed", "rule"] as const;
 +export type FollowUpState = (typeof FOLLOW_UP_STATES)[number];
++
++/** `said` is the part of `done` that rests on its own work alone; `unmarked` decisions do not say who made them. */
++export type DecisionCounts = Record<FollowUpState | "said" | "unmarked", number>;
 +
 +/** What became of a decision the user asked for: computed from its next steps, never set by hand. */
 +export type DecisionFollowUp = {
@@ -598,7 +634,7 @@ index 000000000..847d69a24
 +  reason?: "unsaid" | "replaced" | "voided";
 +  /** The next steps that are part of it. */
 +  parts: { text: string; status: NextStepStatus }[];
-+  /** The Session the answer rests on. */
++  /** The later Session the answer rests on; a `done` without one is only said by its own work. */
 +  basis?: { sessionId: string; title: string };
 +};
 +
@@ -616,13 +652,24 @@ index 000000000..847d69a24
 +  return { ...visuals[state], label: t(visuals[state].label) };
 +}
 +
++/** Done, but by the word of its own work alone: told apart by its icon and its words, not only by a colour. */
++const isOnlySaid = ({ state, basis }: DecisionFollowUp): boolean => state === "done" && !basis;
++
++export function decisionVisual(followUp: DecisionFollowUp): StatusVisual {
++  return isOnlySaid(followUp)
++    ? { tone: "neutral", icon: PhChatCircleText, label: t("followUp.saidDone") }
++    : followUpVisual(followUp.state);
++}
++
 +/** What stands beside the state: what is left, what it rests on, or why it cannot be told. */
-+export function followUpNote({ state, reason = "unsaid", parts, basis }: DecisionFollowUp): string {
++export function followUpNote(followUp: DecisionFollowUp): string {
++  const { state, reason = "unsaid", parts, basis } = followUp;
 +  const left = parts.filter(({ status }) => status === "pending");
 +  if (state === "open") return t("followUp.left", { count: left.length, text: left[0]?.text ?? "" });
 +  if (state === "unknown") return t(`followUp.why.${reason}`, { title: basis?.title ?? "" });
 +  if (state === "rule") return t("followUp.ruleNote");
-+  return basis ? t("followUp.basis", { title: basis.title }) : "";
++  if (isOnlySaid(followUp)) return t("followUp.saidNote");
++  return basis ? t("followUp.closedBy", { title: basis.title }) : "";
 +}
 diff --git a/apps/web/src/views/SessionsView.vue b/apps/web/src/views/SessionsView.vue
 index a913f5131..0837fb0d4 100644

@@ -16,6 +16,11 @@ const COUPON_STEP = both("排一個每天清過期折價券的工作", "Add a da
 const BANNER = both("首頁橫幅在手機上也要看得到", "The home banner also shows on a phone");
 const BANNER_STEP = both("平板直向的橫幅還會被切掉", "The banner is still cut off on an upright tablet");
 
+const REFUND_STEP = both("退款金額還是小數", "Refund amounts are still decimals");
+const PAGE_SIZE = both("清單每頁固定五十筆", "Every list shows fifty rows a page");
+
+const STAY = both("運費的算法維持現狀", "Keep the way shipping is charged");
+
 const user = (text) => ({ text });
 
 export const SESSIONS = [
@@ -38,15 +43,19 @@ export const SESSIONS = [
     key: "cents",
     at: "2026-12-04T03:00:00.000Z",
     title: both("金額改成整數分", "Store amounts as whole cents"),
-    summary: both("訂單、退款、報表的金額都改成整數分。", "Orders, refunds and reports all store whole cents."),
+    summary: both(
+      "訂單和報表的金額改成整數分，退款還沒改。",
+      "Orders and reports store whole cents; refunds are still to do.",
+    ),
     decisions: [user(CENTS)],
+    nextSteps: [REFUND_STEP],
   },
   {
     key: "coupon",
     at: "2026-12-08T03:00:00.000Z",
     title: both("折價券過期規則", "Expiry rule for coupons"),
     summary: both("過期的折價券不再能結帳。", "An expired coupon no longer applies at checkout."),
-    decisions: [user(COUPON)],
+    decisions: [user(COUPON), user(STAY)],
     nextSteps: [COUPON_STEP],
   },
   {
@@ -75,13 +84,20 @@ export const SESSIONS = [
     decisions: [
       user(TOTALS),
       user(CENTS),
-      user(WORDING),
+      user(PAGE_SIZE),
       {
         text: both("計數查詢放在清單查詢後面跑", "Run the count after the list query"),
         origin: "agent_autonomous",
       },
     ],
     nextSteps: [API_HALF],
+  },
+  {
+    key: "refund",
+    at: "2026-12-22T03:00:00.000Z",
+    title: both("退款金額改成整數分", "Store refunds as whole cents"),
+    summary: both("退款也改成整數分，金額全部改完。", "Refunds store whole cents too, so every amount does."),
+    closes: [REFUND_STEP],
   },
 ];
 
@@ -93,13 +109,19 @@ export const DECISIONS = [
     session: "export",
     followUp: { state: "open", parts: [part(ORDER_EXPORT, "completed"), part(STOCK_EXPORT)] },
   },
-  { text: CENTS, session: "cents", followUp: { state: "done", basis: "cents" } },
+  {
+    text: CENTS,
+    session: "cents",
+    followUp: { state: "done", basis: "refund", parts: [part(REFUND_STEP, "completed")] },
+  },
+  { text: PAGE_SIZE, session: "web", followUp: { state: "done" } },
   { text: COUPON, session: "coupon", followUp: { state: "open", parts: [part(COUPON_STEP)] } },
   {
     text: BANNER,
     session: "banner",
     followUp: { state: "unknown", reason: "replaced", basis: "layout", parts: [part(BANNER_STEP, "superseded")] },
   },
+  { text: STAY, session: "coupon", followUp: { state: "not_needed" } },
   { text: WORDING, session: "wording", followUp: { state: "rule" } },
 ];
 
@@ -112,6 +134,15 @@ const OLD = [
   both("結帳頁不放推薦商品", "No suggested products on the checkout page"),
   both("後台登入要兩步驟驗證", "The back office needs two-step sign-in"),
   both("運費未滿一千元才收", "Charge shipping only under 1,000"),
+];
+/** Decisions whose record does not say who made them. */
+export const UNMARKED = [
+  {
+    text: both("商品頁的按鈕改成兩欄", "Put the product page buttons in two columns"),
+    session: "layout",
+    origin: "unspecified",
+  },
+  { text: both("匯出檔加上店名", "Put the shop name in the export"), session: "export", origin: "unspecified" },
 ];
 /** What decisions saved before the question existed look like. */
 export const LEGACY = Array.from({ length: 48 }, (_, at) => ({
