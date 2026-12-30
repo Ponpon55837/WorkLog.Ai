@@ -109,7 +109,7 @@ const CONTROLS = {
   "keys: the text of a statement": () =>
     keysSay(
       'export const read = (db: DatabaseSync) => db.prepare("SELECT 1 AS n").get();',
-      'export const read = (db: DatabaseSync) => db.prepare("SELECT 1 AS m").get();',
+      'export const read = (db: DatabaseSync) => db.prepare("SELECT 2 AS n").get();',
     ),
   "verify: a name": () => verifySays("export const x = 1;\n", "export const y = 1;\n"),
 };
@@ -150,6 +150,11 @@ const PLANTS = {
     keysSay(
       'const C = "n.title";\nexport const read = (db: DatabaseSync) => db.prepare(`SELECT ${C} FROM notes n`).get();',
       'const C = "n.body";\nexport const read = (db: DatabaseSync) => db.prepare(`SELECT ${C} FROM notes n`).get();',
+    ),
+  "keys: the values of an IN list": () =>
+    keysSay(
+      `export const read = (db: DatabaseSync) => db.prepare("SELECT 1 AS n WHERE 'a' IN ('a')").get();`,
+      `export const read = (db: DatabaseSync) => db.prepare("SELECT 1 AS n WHERE 'a' IN ('b')").get();`,
     ),
   "keys: what a statement is given": () =>
     keysSay(
