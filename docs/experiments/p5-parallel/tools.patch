@@ -1,0 +1,1697 @@
+diff --git a/scripts/move-modules.mjs b/scripts/move-modules.mjs
+new file mode 100644
+index 000000000..8ca4bd9e2
+--- /dev/null
++++ b/scripts/move-modules.mjs
+@@ -0,0 +1,487 @@
++#!/usr/bin/env node
++/**
++ * Moves source files of one package into folders and rewrites every reference to them (#659, phase 5).
++ *
++ *   node scripts/move-modules.mjs apply  --table <file> [--root <repo>] [--src <dir>]
++ *   node scripts/move-modules.mjs verify --base <git ref> [--root <repo>] [--src <dir>]
++ *
++ * The table holds one `<file name><TAB><folder>` row per line. `apply` is idempotent. `verify` shares no code with the
++ * rewrite: it finds references with a regular expression over the raw text and resolves them with TypeScript.
++ *
++ * One rule covers every relative spelling (import, export from, import(), vi.mock, new URL, import types):
++ *   new spelling = relative(dirname(new place of the importer), new place of the target)
++ */
++import { execFileSync } from "node:child_process";
++import console from "node:console";
++import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
++import { createRequire } from "node:module";
++import { dirname, join, posix, resolve } from "node:path";
++import process from "node:process";
++
++const require = createRequire(import.meta.url);
++const ts = require("typescript");
++
++const CODE = /\.(?:[cm]?ts|tsx|[cm]?js)$/;
++/** Markdown is a record of its day, and the lockfile names no source file. */
++const NOT_REWRITTEN = /\.(?:md|png|jpg|gif|ico|svg|db|gz|zip)$|(?:^|\/)pnpm-lock\.yaml$/;
++/** Code under here is a record too: only its relative paths follow the move (they are loads); names are listed. */
++const RECORDS = /^docs\//;
++
++class UsageError extends Error {}
++
++const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
++const tracked = (root) =>
++  git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
++    .split("\0")
++    .filter((file) => file && existsSync(join(root, file)));
++const isText = (file) => !NOT_REWRITTEN.test(file);
++
++// ---------------------------------------------------------------- the move table
++
++/** Files that stay where they are: the composition root, the barrel, and what the package exports by path. */
++function pinnedNames(root, src) {
++  const pinned = new Set(["index.ts", "store.ts"]);
++  const manifest = join(root, posix.dirname(src), "package.json");
++  if (!existsSync(manifest)) return pinned;
++  for (const entry of Object.values(JSON.parse(readFileSync(manifest, "utf8")).exports ?? {})) {
++    const target = typeof entry === "string" ? entry : entry.import;
++    if (target) pinned.add(posix.basename(target).replace(/\.js$/, ".ts"));
++  }
++  return pinned;
++}
++
++/** old repository path -> new repository path. A row already applied maps to nothing, so a second run is a no-op. */
++function readTable(root, src, tablePath, files) {
++  const pinned = pinnedNames(root, src);
++  const byName = new Map();
++  for (const file of files) {
++    if (!file.startsWith(`${src}/`) || !file.endsWith(".ts")) continue;
++    const name = posix.basename(file);
++    byName.set(name, [...(byName.get(name) ?? []), file]);
++  }
++  const rows = new Set();
++  const moves = new Map();
++  for (const line of readFileSync(tablePath, "utf8").split("\n")) {
++    if (!line.trim() || line.startsWith("#")) continue;
++    const [name, folder, extra] = line.trim().split("\t");
++    if (!folder || extra !== undefined || !/^[\w-]+\.ts$/.test(name) || !/^[\w-]+(\/[\w-]+)*$/.test(folder))
++      throw new UsageError(`Bad row (want "<name>.ts<TAB><folder>"): ${line}`);
++    if (rows.has(name)) throw new UsageError(`${name} is in the table twice`);
++    rows.add(name);
++    if (pinned.has(name)) throw new UsageError(`${name} is an entry file and stays in place`);
++    const found = byName.get(name) ?? [];
++    if (found.length === 0) throw new UsageError(`${name} is not under ${src}`);
++    if (found.length > 1) throw new UsageError(`${name} is not a unique file name: ${found.join(", ")}`);
++    const to = `${src}/${folder}/${name}`;
++    if (found[0] === to) continue;
++    moves.set(found[0], to);
++  }
++  return moves;
++}
++
++// ---------------------------------------------------------------- rewriting
++
++const dist = (src) => `${posix.dirname(src)}/dist`;
++
++/** What a relative spelling names, as the repository was before the move. */
++function targetOf(context, importer, spelling) {
++  const path = posix.join(posix.dirname(importer), spelling).replace(/\/$/, "");
++  if (context.files.has(path)) return { path, style: "exact" };
++  const asSource = path.replace(/\.js$/, ".ts");
++  if (asSource !== path && context.files.has(asSource)) return { path: asSource, style: "js" };
++  if (context.files.has(`${path}.ts`)) return { path: `${path}.ts`, style: "none" };
++  if (path.startsWith(`${dist(context.src)}/`)) {
++    const source = `${context.src}${asSource.slice(dist(context.src).length)}`;
++    if (context.files.has(source)) return { path: source, style: "dist" };
++  }
++  return context.directories.has(path) ? { path, style: "directory" } : undefined;
++}
++
++/** The new spelling of one relative path, or the old one when neither end moved. */
++function respell(context, importer, spelling, isUrl) {
++  if (!/^\.\.?(\/|$)/.test(spelling)) return spelling;
++  const target = targetOf(context, importer, spelling);
++  if (!target) return spelling;
++  const from = context.moves.get(importer) ?? importer;
++  const to = context.moves.get(target.path) ?? target.path;
++  if (from === importer && to === target.path) return spelling;
++  if (target.style === "directory" && !isUrl) {
++    // "./" may be data (a prefix test), not a path: only `new URL` says a folder is meant. A bare "." or ".." is noise.
++    if (!/^\.\.?\/?$/.test(spelling)) context.unsure.push(`${importer}\t${spelling}\ta folder named by a moved file`);
++    return spelling;
++  }
++  let path = to;
++  if (target.style === "js") path = to.replace(/\.ts$/, ".js");
++  if (target.style === "none") path = to.replace(/\.ts$/, "");
++  if (target.style === "dist") path = `${dist(context.src)}${to.slice(context.src.length).replace(/\.ts$/, ".js")}`;
++  let next = posix.relative(posix.dirname(from), path);
++  if (!next.startsWith("../")) next = next === ".." ? next : `./${next}`;
++  return spelling.endsWith("/") ? `${next}/` : next;
++}
++
++/** `packages/storage/src/x.ts` (or `dist/x.js`) wherever it stands in a text: a key of a list, not a load. */
++function respellRooted(context, text) {
++  return text.replace(context.rooted, (whole, output, path, extension) => {
++    const to = context.moves.get(`${context.src}/${path}.ts`);
++    if (!to) return whole;
++    const next = posix.relative(context.src, to).replace(/\.ts$/, "");
++    return `${posix.basename(posix.dirname(context.src))}/${output}/${next}.${extension}`;
++  });
++}
++
++/**
++ * A bare `x.ts` / `x.js`, read as relative to the source (or build) folder by a file that names that folder. An object
++ * key may carry more after the name (`"x.ts table column"`): it is a ledger keyed by file.
++ */
++function respellBare(context, text, isKey) {
++  const match = /^([\w-]+(?:\/[\w-]+)*)\.(ts|js)(?=$|[ #|])/.exec(text);
++  if (!match || (match[0] !== text && !isKey)) return text;
++  const to = context.moves.get(`${context.src}/${match[1]}.ts`);
++  return to ? `${posix.relative(context.src, to).replace(/\.ts$/, "")}${text.slice(match[1].length)}` : text;
++}
++
++/** Every string and template piece of a code file: its span without the delimiters. */
++function literalsOf(sourceFile) {
++  const found = [];
++  const visit = (node) => {
++    const kind = node.kind;
++    const plain = ts.isStringLiteralLike(node);
++    const piece =
++      kind === ts.SyntaxKind.TemplateHead ||
++      kind === ts.SyntaxKind.TemplateMiddle ||
++      kind === ts.SyntaxKind.TemplateTail;
++    if (plain || piece) {
++      const open = kind === ts.SyntaxKind.TemplateHead || kind === ts.SyntaxKind.TemplateMiddle;
++      const isUrl = ts.isNewExpression(node.parent) && node.parent.expression.getText(sourceFile) === "URL";
++      const isKey = ts.isPropertyAssignment(node.parent) && node.parent.name === node;
++      found.push({ start: node.getStart(sourceFile) + 1, end: node.end - (open ? 2 : 1), isUrl, isKey, whole: plain });
++    }
++    ts.forEachChild(node, visit);
++  };
++  visit(sourceFile);
++  return found.sort((a, b) => a.start - b.start);
++}
++
++/** The rewritten text of one file and the number of places that changed. */
++function rewrite(context, file, text) {
++  if (!CODE.test(file)) {
++    if (RECORDS.test(file)) return { text, count: 0 };
++    const next = respellRooted(context, text);
++    const old = text.split("\n");
++    return { text: next, count: next.split("\n").filter((line, index) => line !== old[index]).length };
++  }
++  const record = RECORDS.test(file);
++  const namesFolder =
++    !record && (file.startsWith(`${posix.dirname(context.src)}/`) || context.mentionsFolder.test(text));
++  const edits = [];
++  const literals = literalsOf(ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true));
++  for (const literal of literals) {
++    const old = text.slice(literal.start, literal.end);
++    let next = respell(context, file, old, literal.isUrl);
++    if (next === old && !record) next = respellRooted(context, old);
++    if (next === old && namesFolder && literal.whole) next = respellBare(context, old, literal.isKey);
++    if (next !== old) edits.push({ start: literal.start, end: literal.end, next });
++  }
++  // Type imports written in comments are loads for `checkJs`, and no literal of the tree.
++  for (const match of text.matchAll(/\bimport\(\s*(["'])(\.[^"'\n]*)\1/g)) {
++    const start = match.index + match[0].length - 1 - match[2].length;
++    if (literals.some((literal) => start >= literal.start && start < literal.end)) continue;
++    const next = respell(context, file, match[2], false);
++    if (next !== match[2]) edits.push({ start, end: start + match[2].length, next });
++  }
++  edits.sort((a, b) => b.start - a.start);
++  let result = text;
++  for (const edit of edits) result = result.slice(0, edit.start) + edit.next + result.slice(edit.end);
++  return { text: result, count: edits.length };
++}
++
++/** Strings that still name a moved file by an old spelling: nothing rewrote them, a person has to read them. */
++function leftovers(context, file, text) {
++  if (!context.names.length) return [];
++  const names = context.names.join("|");
++  const mention = new RegExp(`(?<![\\w-])(?:${names})\\.(?:ts|js)(?![\\w-])`);
++  const moved = [...context.moves.values()].map((path) => posix.relative(context.src, path).replace(/\.ts$/, ""));
++  const current = new RegExp(`(?<![\\w-])(?:${moved.join("|")})(?:\\.(?:ts|js))?(?![\\w-])`);
++  const lines = text.split("\n");
++  const found = [];
++  lines.forEach((line, index) => {
++    // A relative path is a load, and `verify` compares those; only the other mentions need a reader.
++    const bare = line.replace(/(["'`])\.\.?\/[^"'`]*\1/g, "").replace(new RegExp(current, "g"), "");
++    if (mention.test(bare)) found.push(`${file}:${index + 1}\t${line.trim().slice(0, 140)}`);
++  });
++  return found;
++}
++
++function format(root, files) {
++  let prettier;
++  try {
++    prettier = join(dirname(require.resolve("prettier/package.json")), "bin/prettier.cjs");
++  } catch {
++    return;
++  }
++  if (files.length)
++    execFileSync(process.execPath, [prettier, "--write", "--ignore-unknown", "--log-level=warn", ...files], {
++      cwd: root,
++      stdio: "inherit",
++    });
++}
++
++function apply(root, src, tablePath) {
++  const all = tracked(root);
++  const files = new Set(all);
++  const moves = readTable(root, src, tablePath, all);
++  const directories = new Set();
++  for (const file of all) for (let at = posix.dirname(file); at !== "."; at = posix.dirname(at)) directories.add(at);
++  const folder = `${posix.basename(posix.dirname(src))}/`;
++  const names = [...moves.keys()].map((path) => posix.basename(path, ".ts"));
++  const context = {
++    src,
++    files,
++    directories,
++    moves,
++    names,
++    unsure: [],
++    rooted: new RegExp(`(?<![\\w-])${folder}(src|dist)/([\\w-]+(?:/[\\w-]+)*)\\.(ts|js)(?![\\w-])`, "g"),
++    mentionsFolder: new RegExp(`${posix.basename(posix.dirname(src))}["'\`,\\s/]+(src|dist)\\b`),
++  };
++  const changed = [];
++  const texts = new Map();
++  let places = 0;
++  for (const file of all.filter(isText)) {
++    const old = readFileSync(join(root, file), "utf8");
++    const { text, count } = rewrite(context, file, old);
++    texts.set(file, text);
++    if (count === 0) continue;
++    places += count;
++    changed.push(file);
++  }
++  for (const [from, to] of moves) {
++    mkdirSync(join(root, posix.dirname(to)), { recursive: true });
++    git(root, "mv", from, to);
++  }
++  const written = changed.map((file) => moves.get(file) ?? file);
++  changed.forEach((file, index) => writeFileSync(join(root, written[index]), texts.get(file)));
++  format(root, written);
++  const unsure = [...context.unsure];
++  for (const [file, text] of texts) unsure.push(...leftovers(context, file, text));
++  console.log(`moved\t${moves.size}`);
++  console.log(`rewritten files\t${changed.length}`);
++  console.log(`rewritten places\t${places}`);
++  console.log(`not rewritten\t${unsure.length}`);
++  for (const line of unsure.sort()) console.log(`  ${line}`);
++}
++
++// ---------------------------------------------------------------- verification (shares nothing with the rewrite)
++
++/** Every folder above a file, nearest first. */
++function foldersOf(file) {
++  const found = [];
++  for (let at = posix.dirname(file); at !== "."; at = posix.dirname(at)) found.push(at);
++  return found;
++}
++
++/** The files of a tree as they are at a git ref, or in the working tree. */
++function snapshot(root, ref) {
++  if (ref === undefined) {
++    const files = tracked(root);
++    return { files, read: (file) => readFileSync(join(root, file), "utf8") };
++  }
++  const files = git(root, "ls-tree", "-r", "-z", "--name-only", ref).split("\0").filter(Boolean);
++  const wanted = files.filter(isText);
++  const output = execFileSync("git", ["cat-file", "--batch"], {
++    cwd: root,
++    input: wanted.map((file) => `${ref}:${file}\n`).join(""),
++    maxBuffer: 512 * 1024 * 1024,
++  });
++  const texts = new Map();
++  let at = 0;
++  for (const file of wanted) {
++    const end = output.indexOf(10, at);
++    const size = Number(output.toString("utf8", at, end).split(" ")[2]);
++    texts.set(file, output.toString("utf8", end + 1, end + 1 + size));
++    at = end + 2 + size;
++  }
++  return { files, read: (file) => texts.get(file) };
++}
++
++/**
++ * multiset of "importer path -> target path" over every relative or `packages/…` path, plus the misses. `moved` gives the
++ * place a file or folder of this tree has after the move, so two trees compare as one.
++ */
++function referencesOf(tree, src, moved) {
++  const base = "/repository/";
++  const files = new Set(tree.files);
++  const folders = new Set([...files].flatMap((file) => foldersOf(file)));
++  const host = {
++    fileExists: (path) => files.has(path.slice(base.length)),
++    readFile: (path) => (files.has(path.slice(base.length)) ? tree.read(path.slice(base.length)) : undefined),
++    directoryExists: (path) => path.length <= base.length || folders.has(path.slice(base.length).replace(/\/$/, "")),
++  };
++  const options = { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: true };
++  const built = (path) => path.replace(/^(packages\/[\w-]+)\/dist\//, "$1/src/").replace(/\.js$/, ".ts");
++  const locate = (from, spelling) => {
++    const path = posix.join(posix.dirname(from), spelling).replace(/\/$/, "");
++    if (files.has(path)) return path;
++    const module = ts.resolveModuleName(spelling, base + from, options, host).resolvedModule?.resolvedFileName;
++    if (module?.startsWith(base)) return module.slice(base.length);
++    if (/\/dist\//.test(path) && files.has(built(path))) return built(path);
++    return folders.has(path) ? `folder ${path}` : undefined;
++  };
++  const found = new Map();
++  let missing = 0;
++  const count = (key) => found.set(key, (found.get(key) ?? 0) + 1);
++  for (const file of tree.files.filter(isText)) {
++    const text = tree.read(file);
++    const refer = (target) =>
++      count(`${moved(file)} -> ${target.startsWith("folder ") ? `folder ${moved(target.slice(7))}` : moved(target)}`);
++    if (CODE.test(file))
++      for (const [, url, , spelling] of text.matchAll(/(new URL\(\s*)?(["'`])(\.\.?(?:\/[^"'`\n$*]*)?)\2/g)) {
++        // "." and "./" alone are data far more often than paths; `new URL` says which it is.
++        if (!url && /^\.\.?\/?$/.test(spelling)) continue;
++        const target = locate(file, spelling);
++        if (target) refer(target);
++        else missing += 1;
++      }
++    if (RECORDS.test(file)) continue;
++    // A comment line names a path for a reader; `apply` lists those and leaves them.
++    const loaded = CODE.test(file) ? text.replace(/^\s*(?:\*|\/\/|\/\*).*$/gm, "") : text;
++    // Lists also name files relative to the source folder ("x.ts", "dist" + "x.js"), in files that name that folder.
++    const nearSource = file.startsWith(`${posix.dirname(src)}/`) || /storage["'`,\s/]+(?:src|dist)\b/.test(text);
++    if (nearSource)
++      for (const [, , path] of loaded.matchAll(/(["'`])([\w-]+(?:\/[\w-]+)*\.(?:ts|js))\1/g)) {
++        const target = `${src}/${path.replace(/\.js$/, ".ts")}`;
++        if (files.has(target)) refer(target);
++      }
++    for (const [path] of loaded.matchAll(/(?<![\w-])packages\/[\w-]+\/(?:src|dist)\/[\w./-]*?\.(?:ts|js)(?![\w-])/g)) {
++      const target = files.has(path) ? path : files.has(built(path)) ? built(path) : undefined;
++      if (target) refer(target);
++      else missing += 1;
++    }
++  }
++  return { found, missing };
++}
++
++/** A code file without its string values: what is left must not change. Trailing commas are layout. */
++function skeleton(file, text) {
++  const blank = (value) => value.replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, "S").replace(/\s+/g, "");
++  if (file.endsWith(".json")) {
++    const strip = (value) => {
++      if (typeof value === "string") return "S";
++      if (Array.isArray(value)) return value.map(strip);
++      if (value === null || typeof value !== "object") return value;
++      return Object.values(value).map((entry) => ["S", strip(entry)]);
++    };
++    return JSON.stringify(strip(JSON.parse(text)));
++  }
++  if (!CODE.test(file)) return text.split("\n").map(blank).join("\n");
++  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true);
++  const tokens = [];
++  const comments = new Map();
++  const visit = (node) => {
++    for (const range of ts.getLeadingCommentRanges(text, node.pos) ?? [])
++      comments.set(range.pos, blank(text.slice(range.pos, range.end)));
++    for (const range of ts.getTrailingCommentRanges(text, node.end) ?? [])
++      comments.set(range.pos, blank(text.slice(range.pos, range.end)));
++    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
++    const children = node.getChildren(sourceFile);
++    if (ts.isStringLiteralLike(node)) tokens.push("S");
++    else if (children.length) children.forEach(visit);
++    else {
++      if (/^[)\]}>]$/.test(node.getText(sourceFile)) && tokens.at(-1) === ",") tokens.pop();
++      const template = node.kind >= ts.SyntaxKind.TemplateHead && node.kind <= ts.SyntaxKind.TemplateTail;
++      if (node.getText(sourceFile)) tokens.push(template ? "T" : node.getText(sourceFile));
++    }
++  };
++  visit(sourceFile);
++  return `${tokens.join(" ")}\n${[...comments.values()].join("\n")}`;
++}
++
++/**
++ * A move is a file that left one path and arrived at another under the same name. A name that left or arrived twice is
++ * reported, never paired by guess.
++ */
++function pairsOf(left, arrived, problems) {
++  const byName = (files) => Map.groupBy(files, (file) => posix.basename(file));
++  const [from, to] = [byName(left), byName(arrived)];
++  const pairs = new Map();
++  for (const name of new Set([...from.keys(), ...to.keys()])) {
++    const [was, is] = [from.get(name) ?? [], to.get(name) ?? []];
++    if (was.length === 1 && is.length === 1) pairs.set(was[0], is[0]);
++    else if (was.length && is.length)
++      problems.push(`difference\tmore than one file of this name\t${[...was, ...is].join(", ")}`);
++    else for (const file of [...was, ...is]) problems.push(`difference\t${was.length ? "D" : "A"}\t${file}`);
++  }
++  return pairs;
++}
++
++/** m: old path -> new path. A folder that is gone moved where all its files went, if they kept their places in it. */
++function movedBy(pairs, before, after) {
++  const there = new Set(after.files.flatMap((file) => foldersOf(file)));
++  return (path) => {
++    if (pairs.has(path)) return pairs.get(path);
++    if (there.has(path)) return path;
++    const folders = new Set(
++      before.files
++        .filter((file) => file.startsWith(`${path}/`))
++        .map((file) => {
++          const inside = file.slice(path.length);
++          const to = pairs.get(file) ?? file;
++          return to.endsWith(inside) ? to.slice(0, -inside.length) : undefined;
++        }),
++    );
++    const [folder] = folders;
++    return folders.size === 1 && folder !== undefined ? folder : path;
++  };
++}
++
++function verify(root, src, ref) {
++  const before = snapshot(root, ref);
++  git(root, "add", "--intent-to-add", "--all");
++  const status = git(root, "diff", "--name-status", "--no-renames", "-z", ref, "--").split("\0").filter(Boolean);
++  const after = snapshot(root);
++  const problems = [];
++  const changes = { A: [], D: [], M: [] };
++  for (let at = 0; at < status.length; at += 2) {
++    const [kind, file] = [status[at], status[at + 1]];
++    if (changes[kind]) changes[kind].push(file);
++    else problems.push(`difference\t${kind}\t${file}`);
++  }
++  const moves = pairsOf(changes.D, changes.A, problems);
++  const old = referencesOf(before, src, movedBy(moves, before, after));
++  const now = referencesOf(after, src, (path) => path);
++  for (const key of new Set([...old.found.keys(), ...now.found.keys()])) {
++    const [was, is] = [old.found.get(key) ?? 0, now.found.get(key) ?? 0];
++    if (was !== is) problems.push(`target\t${key}\t${was} -> ${is}`);
++  }
++  if (old.missing !== now.missing) problems.push(`unresolved\t${old.missing} -> ${now.missing}`);
++  for (const [from, to] of [...changes.M.map((file) => [file, file]), ...moves])
++    if (skeleton(from, before.read(from)) !== skeleton(to, after.read(to)))
++      problems.push(`difference\tmore than strings changed\t${to}`);
++  const total = [...now.found.values()].reduce((sum, value) => sum + value, 0);
++  console.log(`references\t${total}\tunresolved\t${now.missing}`);
++  console.log(`problems\t${problems.length}`);
++  for (const problem of problems.sort()) console.log(`  ${problem}`);
++  if (problems.length) process.exitCode = 1;
++}
++
++// ---------------------------------------------------------------- command line
++
++const [command, ...rest] = process.argv.slice(2);
++const option = (name, fallback) => {
++  const at = rest.indexOf(`--${name}`);
++  return at >= 0 ? rest[at + 1] : fallback;
++};
++try {
++  const root = resolve(option("root", process.cwd()));
++  const src = option("src", "packages/storage/src");
++  if (command === "apply" && option("table")) apply(root, src, option("table"));
++  else if (command === "verify" && option("base")) verify(root, src, option("base"));
++  else
++    throw new UsageError(
++      "Use: apply --table <file> [--src <dir>] | verify --base <ref>; both take --root <repo> and --src <dir>",
++    );
++} catch (error) {
++  if (!(error instanceof UsageError)) throw error;
++  console.error(error.message);
++  process.exitCode = 2;
++}
+diff --git a/scripts/storage-boundaries/check.mjs b/scripts/storage-boundaries/check.mjs
+new file mode 100644
+index 000000000..2d5adf540
+--- /dev/null
++++ b/scripts/storage-boundaries/check.mjs
+@@ -0,0 +1,86 @@
++#!/usr/bin/env node
++// Domain boundaries of packages/storage/src (not part of CI yet). Needs `pnpm build`: the schema is
++// a fresh database made by packages/storage/dist.
++//   node scripts/storage-boundaries/check.mjs --against <commit>   no entry the commit's own source does not have
++//   node scripts/storage-boundaries/check.mjs --report             the entries, files and their categories, counts, cost
++//   --root <dir>   judge that checkout's source (the schema still comes from this one)
++import console from "node:console";
++import { posix, resolve } from "node:path";
++import process from "node:process";
++import { parseArgs } from "node:util";
++import { sourceAt } from "./source-at.mjs";
++import { openSchema, scan } from "./scan.mjs";
++
++const SOURCE = "packages/storage/src";
++const repository = resolve(import.meta.dirname, "../..");
++const { values } = parseArgs({
++  options: { root: { type: "string" }, against: { type: "string" }, report: { type: "boolean" } },
++});
++const root = resolve(values.root ?? repository);
++
++const schema = await openSchema();
++const result = scan(resolve(root, SOURCE), schema);
++const before = values.against && sourceAt(root, values.against, SOURCE, (directory) => scan(directory, schema).keys);
++schema.close();
++
++const count = (items, key) => {
++  const found = new Map();
++  for (const item of items) found.set(key(item), (found.get(key(item)) ?? 0) + 1);
++  return [...found].sort(([a], [b]) => a.localeCompare(b));
++};
++const report = () => {
++  const { category, users, edges, reads, statements } = result;
++  console.log("## entries");
++  for (const key of [...result.keys].sort()) console.log(key);
++  console.log("## files (category, rule)");
++  for (const [file, { value, rule }] of category) console.log(`${file}\t${value}\t${rule}`);
++  console.log("## unclassified (imported by)");
++  for (const [file, { value }] of category)
++    if (value === "?")
++      console.log(`${file}\t${[...new Set(users.get(file).map((u) => category.get(u).value))].join(",")}`);
++  console.log("## categories");
++  for (const [name, n] of count(category.values(), (c) => c.value)) console.log(`${name}\t${n}`);
++  console.log("## entries by kind");
++  const kind = (key) => {
++    const [first, , third, fourth] = key.split(" ");
++    if (first !== "sql") return first;
++    return third === "write" ? "sql write" : `sql read ${fourth.endsWith(".*") ? "*" : "column"}`;
++  };
++  for (const [name, n] of count(result.keys, kind)) console.log(`${name}\t${n}`);
++  console.log("## cross-category imports (legal | illegal downward | illegal upward or sideways; value or type)");
++  const way = (e) => `${e.legal ? "legal" : e.down ? "down" : "up-or-side"} ${e.typeOnly ? "type" : "value"}`;
++  for (const [name, n] of count(edges, way)) console.log(`${name}\t${n}`);
++  console.log("## content reads: reader domain -> owner domain (entries)");
++  const unique = [...new Map(reads.map((r) => [r.key, r])).values()];
++  for (const [name, n] of count(unique, (r) => `${r.reader} -> ${r.owner}`)) console.log(`${name}\t${n}`);
++  console.log("## SQL of files that are not a domain's, on domain tables (not judged)");
++  for (const [name, files] of result.exempt) console.log(`${name}\t${files.size}\t${[...files].sort().join(" ")}`);
++  console.log("## cross-domain reads in a statement with a hole the source cannot follow");
++  for (const line of result.openReads) console.log(line);
++  console.log("## cost");
++  console.log(`files\t${category.size}`);
++  console.log(`statements\t${statements.length}`);
++  console.log(`compiled\t${statements.filter((s) => s.compiled).length}`);
++  console.log(`milliseconds\t${Math.round(result.milliseconds)}`);
++  console.log(`authorizer differences\t${result.differences.length}`);
++  console.log(
++    `assembly files\t${[...category.keys()]
++      .filter((f) => category.get(f).value === "assembly")
++      .map((f) => posix.basename(f))
++      .join(" ")}`,
++  );
++};
++
++if (values.report) report();
++// The entries only shrink, V(h) ⊆ V(a): both sides are measured from source by this one scanner, so there is no list to
++// keep, to merge or to regenerate.
++const grown = before ? [...result.keys].filter((key) => !before.has(key)).sort() : [];
++const problems = [
++  ...result.differences.map((line) => `authorizer sees a use the scan misses: ${line}`),
++  ...result.refused.map((line) => `table position is neither a name nor a hole: ${line}`),
++  ...grown.map((key) => `new ${key}`),
++];
++for (const problem of problems) console.error(`FAIL ${problem}`);
++if (problems.length > 0) process.exitCode = 1;
++else if (!values.report)
++  console.log(`Storage boundaries: ${result.keys.size} entries${before ? `, ${before.size} before` : ""}.`);
+diff --git a/scripts/storage-boundaries/scan.mjs b/scripts/storage-boundaries/scan.mjs
+new file mode 100644
+index 000000000..47b738a2e
+--- /dev/null
++++ b/scripts/storage-boundaries/scan.mjs
+@@ -0,0 +1,747 @@
++// The domain boundaries of packages/storage/src, measured from the source and a fresh database (#659, 模組邊界).
++//
++//   rank: base 0 | domains 1 (in the order of DOMAINS) | app 2, platform 2 | assembly 3
++//   import f -> g is legal  <=>  same category, or rank(g) < rank(f) and (g is base or its domain's queries/commands);
++//     app and platform never import each other; assembly (store.ts, index.ts) only assembles and may import anything
++//   public(T, c)  <=>  not (c ends in _json or is a BLOB) and (primary key | foreign key | number | CHECK list | *_at
++//     | id | *_id); a cross-domain read of any other column, of `*`, or of columns a hole hides is a ledger entry
++//   uses(statement) = SQLite's authorizer, for a literal with no hole that the real schema compiles; otherwise a
++//     superset: every table in a table position, and every column whose name stands in the text as a word.
++//
++// Cost: one TypeScript parse per file, one prepare per compilable statement, and per statement O(text x columns).
++import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join, posix, relative } from "node:path";
++import { performance } from "node:perf_hooks";
++import { DatabaseSync, constants } from "node:sqlite";
++import ts from "typescript";
++
++// ---------------------------------------------------------------- the rules (the only place a name is written by hand)
++const DOMAINS = ["work-record", "knowledge", "follow-up", "reporting", "insight"];
++const RANK = {
++  base: 0,
++  ...Object.fromEntries(DOMAINS.map((name, i) => [name, 1 + i / 10])),
++  app: 2,
++  platform: 2,
++  assembly: 3,
++};
++const ASSEMBLY = new Set(["store.ts", "index.ts"]);
++/** The categories whose SQL on another category's domain tables is a ledger entry. */
++const JUDGED = new Set(["base", ...DOMAINS, "app"]);
++/** A table's owner: the first match; a table no pattern reaches is "?" and its readers are not judged. */
++const TABLE_RULES = [
++  [
++    "projection",
++    /^(search_|related_work_|session_paths$|record_refs$|session_adjacency$|knowledge_applies$|knowledge_trust$|attention_items$|page_freshness$)/,
++  ],
++  [
++    "platform",
++    /^(schema_|database_|change_revisions$|project_data_|migration_|import_|page_anchors$|record_changes$|projection_|path_stats$|work_intelligence_|projects$|project_location_audit$)/,
++  ],
++  ["work-record", /^(sessions?($|_)|work_events$|raw_snapshots$|evidence$|void_audit$|metadata_backfill_requests$)/],
++  ["knowledge", /^knowledge($|_)/],
++  ["follow-up", /^(outstanding_|agent_review_|attention_)/],
++  ["reporting", /^report_/],
++  ["app", /^(agent_read_audit|project_deletion_audit$)/],
++];
++/** A file's domain by name: the word that starts earliest in the base name, the longest one on a tie. */
++const NAME_WORDS = {
++  "work-record": ["session", "evidence", "diagram", "decision", "void"],
++  knowledge: ["knowledge"],
++  "follow-up": ["outstanding", "cleanup", "agent-review", "attention"],
++  reporting: ["report"],
++  insight: ["graph", "hotspot", "timeline", "file-history"],
++  platform: [
++    "schema",
++    "migration",
++    "backup",
++    "project-data",
++    "database",
++    "search",
++    "restore",
++    "projector",
++    "projection",
++    "sqlite",
++    "upgrade",
++  ],
++};
++/** Older imports may hold a value outside the list a CHECK would name, so these are public by name, not by schema. */
++const PUBLIC_BY_NAME = new Set(["sessions.status", "evidence.kind", "sessions.agent_client", "knowledge_pages.slug"]);
++
++/** The domain whose published interface `file` is: SQL text a reader takes from there is the owner's own text. */
++const publisher = (file) => DOMAINS.find((domain) => new RegExp(`^${domain}/(queries|commands)\\b`).test(file));
++
++const tableDomain = (table) => TABLE_RULES.find(([, pattern]) => pattern.test(table))?.[0] ?? "?";
++
++// ---------------------------------------------------------------- the schema, from a fresh database
++/** The schema of a fresh database made by this checkout's built storage package. */
++export async function openSchema() {
++  const { WorkIntelligenceStore } = await import("../../packages/storage/dist/index.js");
++  const directory = mkdtempSync(join(tmpdir(), "wi-boundaries-"));
++  const path = join(directory, "schema.db");
++  new WorkIntelligenceStore(path).close();
++  // Foreign keys off: the checks and cascades SQLite adds to a write are not reads of the statement's author.
++  const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
++  const tables = new Map();
++  const listed = db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
++  for (const { name, sql } of listed.all()) {
++    const foreign = new Set(
++      db
++        .prepare(`PRAGMA foreign_key_list("${name}")`)
++        .all()
++        .map((row) => row.from),
++    );
++    const columns = new Map();
++    for (const column of db.prepare(`PRAGMA table_xinfo("${name}")`).all()) {
++      const isPublic =
++        !column.name.endsWith("_json") &&
++        column.type.toUpperCase() !== "BLOB" &&
++        (column.pk > 0 ||
++          foreign.has(column.name) ||
++          /^(INTEGER|REAL)$/i.test(column.type) ||
++          new RegExp(`CHECK\\s*\\(\\s*(${column.name}\\s+IS\\s+NULL\\s+OR\\s+)?${column.name}\\s+IN\\s*\\(`, "i").test(
++            sql ?? "",
++          ) ||
++          /_at$|(^|_)id$/.test(column.name) ||
++          PUBLIC_BY_NAME.has(`${name}.${column.name}`));
++      columns.set(column.name, isPublic);
++    }
++    tables.set(name, columns);
++  }
++  const indexes = new Map(
++    db
++      .prepare("SELECT name, tbl_name FROM sqlite_schema WHERE type = 'index'")
++      .all()
++      .map((row) => [row.name, row.tbl_name]),
++  );
++  return {
++    db,
++    tables,
++    indexes,
++    close: () => {
++      db.close();
++      rmSync(directory, { recursive: true, force: true });
++    },
++  };
++}
++
++// ---------------------------------------------------------------- the source
++const walk = (directory) =>
++  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
++    const path = join(directory, entry.name);
++    if (entry.isDirectory()) return walk(path);
++    return entry.name.endsWith(".ts") && !/\.(d|test)\.ts$/.test(entry.name) ? [path] : [];
++  });
++const each = (node, action) => {
++  action(node);
++  ts.forEachChild(node, (child) => each(child, action));
++};
++const isText = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
++const target = (file, specifier) => posix.join(posix.dirname(file), specifier).replace(/\.js$/, ".ts");
++
++function readSources(directory) {
++  const files = new Map();
++  for (const path of walk(directory).sort()) {
++    const file = relative(directory, path).replaceAll("\\", "/");
++    const tree = ts.createSourceFile(file, readFileSync(path, "utf8"), ts.ScriptTarget.ESNext, true);
++    const declarations = new Map();
++    const imports = new Map();
++    const loads = new Map();
++    for (const node of tree.statements) {
++      if (ts.isVariableStatement(node))
++        for (const d of node.declarationList.declarations) declarations.set(d.name.getText(tree), d);
++      else if (ts.isFunctionDeclaration(node) && node.name) declarations.set(node.name.text, node);
++      else if (ts.isImportDeclaration(node) && node.moduleSpecifier.text.startsWith(".")) {
++        const named = node.importClause?.namedBindings;
++        if (named && ts.isNamedImports(named))
++          for (const e of named.elements)
++            imports.set(e.name.text, [target(file, node.moduleSpecifier.text), (e.propertyName ?? e.name).text]);
++      }
++    }
++    files.set(file, { tree, declarations, imports, loads });
++  }
++  for (const [file, { tree, loads }] of files) {
++    const add = (specifier, typeOnly) => {
++      const to = specifier.startsWith(".") ? target(file, specifier) : "";
++      if (files.has(to)) loads.set(to, (loads.get(to) ?? true) && typeOnly);
++    };
++    each(tree, (node) => {
++      if (ts.isImportDeclaration(node)) {
++        const clause = node.importClause;
++        const named = clause?.namedBindings;
++        const allTypes =
++          !clause?.name && named && ts.isNamedImports(named) && named.elements.length > 0
++            ? named.elements.every((e) => e.isTypeOnly)
++            : false;
++        add(node.moduleSpecifier.text, Boolean(clause?.isTypeOnly) || allTypes);
++      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) add(node.moduleSpecifier.text, node.isTypeOnly);
++      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && isText(node.argument.literal))
++        add(node.argument.literal.text, true);
++      else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
++        if (node.arguments[0] && isText(node.arguments[0])) add(node.arguments[0].text, false);
++      } else if (ts.isNewExpression(node) && node.expression.getText(tree) === "URL") {
++        if (node.arguments?.[0] && isText(node.arguments[0])) add(node.arguments[0].text, false);
++      }
++    });
++  }
++  return files;
++}
++
++// ---------------------------------------------------------------- holes
++/** The declarations of `name` that enclose `node`: parameters, locals and what is later added to a local. */
++function localValues(node, name) {
++  for (let scope = node.parent; scope && !ts.isSourceFile(scope); scope = scope.parent) {
++    if (!ts.isFunctionLike(scope)) continue;
++    const values = [];
++    let found = false;
++    let parameter = false;
++    let scalar = false;
++    each(scope, (inner) => {
++      if (ts.isParameter(inner) && inner.name.getText() === name) {
++        parameter = found = true;
++        scalar ||= /^(number|boolean)$/.test(inner.type?.getText() ?? "");
++        scalar ||= /^(\d+|true|false)$/.test(inner.initializer?.getText() ?? "");
++      } else if (ts.isVariableDeclaration(inner) && bindingNames(inner.name).includes(name)) {
++        found = true;
++        const loop = inner.parent.parent;
++        if (inner.initializer) values.push(inner.initializer);
++        else if (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) values.push(loop.expression);
++      } else if (ts.isBinaryExpression(inner) && inner.left.getText() === name) {
++        if (inner.operatorToken.kind >= ts.SyntaxKind.FirstAssignment) values.push(inner.right);
++      } else if (ts.isCallExpression(inner) && ts.isPropertyAccessExpression(inner.expression)) {
++        const { expression, name: method } = inner.expression;
++        if (expression.getText() === name && /^(push|unshift)$/.test(method.text)) values.push(...inner.arguments);
++      }
++    });
++    if (found) return { values, parameter, scalar };
++  }
++  return undefined;
++}
++const bindingNames = (name) =>
++  ts.isIdentifier(name) ? [name.text] : name.elements.flatMap((e) => (e.name ? bindingNames(e.name) : []));
++
++/**
++ * Every string a hole can put into the SQL, as far as the source says: literals, constants and locals it names, and what
++ * the functions it calls return. `open` is set when a value comes from a parameter or cannot be followed.
++ */
++function expand(files, file, node, state) {
++  const { declarations, imports } = files.get(file);
++  if (state.seen.has(node)) return;
++  state.seen.add(node);
++  const follow = (inFile, name) => {
++    const source = files.get(inFile);
++    if (!source) return false;
++    const declared = source.declarations.get(name);
++    if (!declared) return false;
++    if (ts.isVariableDeclaration(declared) && declared.initializer && !ts.isFunctionLike(declared.initializer))
++      expand(files, inFile, declared.initializer, state);
++    else returns(files, inFile, ts.isVariableDeclaration(declared) ? declared.initializer : declared, state);
++    return true;
++  };
++  const visit = (inner) => {
++    if (ts.isTypeNode(inner)) return;
++    // Only what can end up in the text: not the test of `a ? b : c` or `a && b`, not the list behind `.map(() => "?")`.
++    if (ts.isConditionalExpression(inner)) return void [inner.whenTrue, inner.whenFalse].forEach(visit);
++    if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
++      return void visit(inner.right);
++    if (ts.isCallExpression(inner) && ts.isPropertyAccessExpression(inner.expression)) {
++      const [callback] = inner.arguments;
++      if (
++        inner.expression.name.text === "map" &&
++        callback &&
++        ts.isArrowFunction(callback) &&
++        !callback.parameters.length
++      )
++        return void visit(callback);
++    }
++    // A lookup with a key the source does not show would bring in every entry of the map (NAMED_READ_INDEXES[index]).
++    // In the statement's own hole every entry is possible; inside a helper the caller's arguments decide.
++    if (ts.isElementAccessExpression(inner) && !isText(inner.argumentExpression) && state.depth > 0) return;
++    if (isText(inner)) put(state, inner.text);
++    else if (ts.isTemplateExpression(inner)) {
++      put(state, inner.head.text);
++      for (const span of inner.templateSpans) {
++        visit(span.expression);
++        put(state, span.literal.text);
++      }
++    } else if (ts.isPropertyAccessExpression(inner)) {
++      const method = inner.expression.kind === ts.SyntaxKind.ThisKeyword && findMethod(inner, inner.name.text);
++      if (method) returns(files, file, method, state);
++      else visit(inner.expression);
++    } else if (ts.isCallExpression(inner)) {
++      // Alias pairs: helper("index or table", "alias") names which table `alias.*` means.
++      inner.arguments.forEach((argument, i) => {
++        const next = inner.arguments[i + 1];
++        if (isText(argument) && next && isText(next)) state.pairs.push([argument.text, next.text]);
++      });
++      visit(inner.expression);
++      inner.arguments.forEach(visit);
++    } else if (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner)) returns(files, file, inner, state);
++    else if (ts.isPropertyAssignment(inner)) visit(inner.initializer);
++    else if (ts.isIdentifier(inner)) {
++      const name = inner.text;
++      const local = localValues(inner, name);
++      if (local) {
++        // A parameter of a helper is filled by the caller's arguments, which are expanded at the call.
++        if (local.parameter && state.depth === 0 && !local.scalar) state.open.add(name);
++        for (const value of local.values) expand(files, file, value, state);
++      } else if (declarations.has(name)) follow(file, name);
++      else if (imports.has(name)) {
++        const outer = state.publisher;
++        state.publisher ??= publisher(imports.get(name)[0]);
++        if (!follow(...imports.get(name)) && state.depth === 0) state.open.add(name);
++        state.publisher = outer;
++      }
++    } else ts.forEachChild(inner, visit);
++  };
++  visit(node);
++}
++function returns(files, file, fn, state) {
++  if (!fn?.body || state.seen.has(fn)) return;
++  state.seen.add(fn);
++  state.depth += 1;
++  if (!ts.isBlock(fn.body)) expand(files, file, fn.body, state);
++  else
++    each(fn.body, (node) => {
++      if (ts.isReturnStatement(node) && node.expression) expand(files, file, node.expression, state);
++    });
++  state.depth -= 1;
++}
++function findMethod(node, name) {
++  let scope = node;
++  while (scope && !ts.isClassDeclaration(scope)) scope = scope.parent;
++  return scope?.members.find((m) => ts.isMethodDeclaration(m) && m.name.getText() === name);
++}
++const put = (state, text) => {
++  state.parts.push(text);
++  state.by.push(state.publisher);
++};
++const newState = () => ({
++  parts: [],
++  by: [],
++  publisher: undefined,
++  pairs: [],
++  open: new Set(),
++  seen: new Set(),
++  depth: 0,
++});
++
++// ---------------------------------------------------------------- statements
++const HOLE = /\uE000(\d+)\uE000/;
++const POSITION =
++  /\b(FROM|JOIN|INTO|UPDATE(?:\s+OR\s+\w+)?)\b[ \t\r\n]*((?:(?:main|temp)\.)?"?\uE000\d+\uE000|\(|(?:(?:main|temp)\.)?[A-Za-z_]\w*\(?|$|.)/g;
++
++/**
++ * The table names a text puts in a table position, the holes there, and what neither is (a quoted name, a comma join, a
++ * name joined on by `+`): those would hide a table, so they are refused rather than understood.
++ */
++function positions(text) {
++  const names = [];
++  const holes = [];
++  const refused = [];
++  for (const match of text.matchAll(POSITION)) {
++    const [whole, keyword, token] = match;
++    const before = text.slice(0, match.index);
++    if (keyword === "FROM" && /\bDISTINCT\s+$/.test(before)) continue;
++    // A backslash is a regular expression about SQL, not SQL.
++    if (token === "(" || token === "\\") continue;
++    // A word alone ("UPDATE") is not SQL; a literal that stops after the keyword is waiting for `+ name`.
++    if (token === "" && !/\s$/.test(whole)) continue;
++    const hole = HOLE.exec(token);
++    if (hole) holes.push(Number(hole[1]));
++    else if (/^[A-Za-z_]/.test(token)) {
++      if (token.endsWith("(")) {
++        if (keyword === "INTO") names.push(token.slice(0, -1));
++        continue;
++      }
++      // `UPDATE t [AS a] [INDEXED BY i] SET`: without SET it is a trigger's event or a sentence.
++      if (
++        keyword.startsWith("UPDATE") &&
++        !/^(\s+(AS\s+)?\w+)?(\s+INDEXED\s+BY\s+\w+)?\s+SET\b/.test(text.slice(match.index + whole.length))
++      )
++        continue;
++      names.push(token.replace(/^(main|temp)\./, ""));
++      const rest = text.slice(match.index + whole.length);
++      if (keyword === "FROM" && /^(\s+(AS\s+)?(?!(WHERE|ORDER|GROUP|LIMIT|UNION)\b)[a-z_]\w*)?\s*,\s*[a-z_]/.test(rest))
++        refused.push("comma join");
++    } else refused.push(`${keyword} ${token || "<end of literal>"}`);
++  }
++  return { names, holes, refused };
++}
++
++/** What SQLite says a literal reads and writes, or undefined when it does not compile on the schema. */
++function authorize(db, sql) {
++  if (!/^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|REPLACE)\b/.test(sql) || /;\s*\S/.test(sql)) return undefined;
++  const uses = [];
++  db.setAuthorizer((code, first, second, _database, trigger) => {
++    if (trigger || !first || first.startsWith("sqlite_")) return constants.SQLITE_OK;
++    if (code === constants.SQLITE_READ) uses.push(["read", first, second ?? ""]);
++    else if (code === constants.SQLITE_INSERT || code === constants.SQLITE_DELETE) uses.push(["write", first, ""]);
++    else if (code === constants.SQLITE_UPDATE) uses.push(["write", first, second ?? ""]);
++    return constants.SQLITE_OK;
++  });
++  try {
++    db.prepare(sql);
++    return uses;
++  } catch {
++    return undefined;
++  } finally {
++    db.setAuthorizer(null);
++  }
++}
++
++/** Every SQL literal of every file with its uses: { file, line, read: Map<table, Set<column>>, write, star, unknown }. */
++function statementsOf(files, schema) {
++  const { db, tables, indexes } = schema;
++  const statements = [];
++  const dynamic = new Set();
++  const refused = [];
++  const differences = [];
++  const declaredElsewhere = new Set();
++  for (const { tree } of files.values())
++    for (const match of tree.text.matchAll(/CREATE\s+(?:\w+\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:temp\.)?(\w+)/g))
++      declaredElsewhere.add(match[1]);
++  const tableOf = (name) => (tables.has(name) ? name : indexes.get(name));
++  const tablesIn = (parts) => {
++    const found = new Set();
++    for (const part of parts) {
++      const exact = tableOf(part);
++      if (exact) found.add(exact);
++      for (const name of positions(part).names) if (tables.has(name)) found.add(name);
++      for (const match of part.matchAll(/INDEXED BY (\w+)/g))
++        if (indexes.has(match[1])) found.add(indexes.get(match[1]));
++    }
++    return found;
++  };
++
++  for (const [file, { tree }] of files) {
++    const visit = (node) => {
++      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
++      if (!isText(node) && !ts.isTemplateExpression(node)) return ts.forEachChild(node, visit);
++      const spans = ts.isTemplateExpression(node) ? node.templateSpans : [];
++      const raw = (
++        isText(node) ? node.text : spans.reduce((t, s, i) => `${t}\uE000${i}\uE000${s.literal.text}`, node.head.text)
++      ).replace(/--[^\n]*/g, " ");
++      if (!/\b(SELECT|INSERT|UPDATE|DELETE|REPLACE|FROM|JOIN)\b/.test(raw)) {
++        for (const span of spans) visit(span.expression);
++        return;
++      }
++      for (const span of spans) visit(span.expression);
++      const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
++      const at = `${file}:${line}`;
++      const whole = newState();
++      const holes = spans.map((span) => {
++        const state = newState();
++        expand(files, file, span.expression, state);
++        whole.pairs.push(...state.pairs);
++        for (const name of state.open) whole.open.add(`${name}`);
++        return state;
++      });
++      const text = raw.replace(new RegExp(HOLE, "g"), (_, i) => ` ${holes[Number(i)].parts.join(" ")} `);
++      const place = positions(raw);
++      const commonTables = new Set(
++        Array.from(text.matchAll(/\b(\w+)\s*(?:\([^()]*\))?\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(/g), (m) => m[1]),
++      );
++      const used = new Set();
++      for (const name of positions(text).names) if (tables.has(name)) used.add(name);
++      // Only the statement's own text can introduce an unknown name; and an English sentence also says "from".
++      for (const name of place.names)
++        if (
++          /\b(SELECT|INSERT|UPDATE|DELETE)\b/.test(raw) &&
++          !tables.has(name) &&
++          !commonTables.has(name) &&
++          !declaredElsewhere.has(name) &&
++          !/^(sqlite_|json_|pragma_)|^dbstat$/.test(name)
++        )
++          dynamic.add(`dynamic ${posix.basename(file)} ${name}`);
++      for (const table of tablesIn(holes.flatMap((hole) => hole.parts))) used.add(table);
++      for (const index of place.holes) {
++        const found = tablesIn(holes[index].parts);
++        // A temp table, a table-valued function or a subquery is no table of the schema.
++        const known = /^temp\.\w+$|\bjson_(each|tree)\b|^\s*\(?\s*SELECT\b/;
++        if (found.size === 0 && !holes[index].parts.some((part) => known.test(part)))
++          dynamic.add(`dynamic ${posix.basename(file)} ${spans[index].expression.getText(tree).replace(/\s+/g, "")}`);
++      }
++      if (/\b(SELECT|INSERT|UPDATE|DELETE)\b/.test(raw)) refused.push(...place.refused.map((why) => `${at}: ${why}`));
++      if (used.size === 0) return;
++
++      // The superset reading. A table is judged by the statement's text without what the table's owner published.
++      const ownParts = (hole, owner) => hole.parts.filter((_, i) => hole.by[i] === undefined || hole.by[i] !== owner);
++      const ownTexts = new Map();
++      const own = (table) => {
++        const owner = tableDomain(table);
++        if (!ownTexts.has(owner)) {
++          const parts = holes.map((hole) => ownParts(hole, owner));
++          const ownText = raw.replace(new RegExp(HOLE, "g"), (_, i) => ` ${parts[Number(i)].join(" ")} `);
++          const named = new Set([
++            ...positions(ownText).names.filter((name) => tables.has(name)),
++            ...tablesIn(parts.flat()),
++          ]);
++          ownTexts.set(owner, { text: ownText, words: new Set(ownText.match(/[A-Za-z_]\w*/g)), named });
++        }
++        return ownTexts.get(owner);
++      };
++      const read = new Map();
++      const write = new Set();
++      for (const match of text.matchAll(
++        /\b(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\s+(?:main\.)?(\w+)/g,
++      ))
++        if (tables.has(match[2])) write.add(match[2]);
++      if (/\b(INSERT|UPDATE|DELETE|REPLACE)\b/.test(raw))
++        for (const index of place.holes) {
++          const lead = raw.slice(0, raw.indexOf(`\uE000${index}\uE000`));
++          if (/\b(INTO|UPDATE|DELETE\s+FROM)\s*$/.test(lead))
++            for (const t of tablesIn(holes[index].parts)) write.add(t);
++        }
++      for (const table of used)
++        read.set(table, new Set([...tables.get(table).keys()].filter((c) => own(table).words.has(c))));
++      const star = new Set();
++      // `SELECT *` out of a CTE or a subquery reads what that one selects, which is judged where it is written.
++      for (const match of text.matchAll(/(?:\bSELECT(?:\s+DISTINCT)?|,)\s*\*(?!\s*[\d?(])/g)) {
++        const [, from] = /\bFROM\s+(\(|\w+)/.exec(text.slice(match.index)) ?? [];
++        if (from !== "(" && !commonTables.has(from))
++          for (const table of used) if (own(table).text.includes(match[0])) star.add(table);
++      }
++      for (const [, alias] of text.matchAll(/\b([A-Za-z_]\w*)\.\*/g)) {
++        const named = new Set(whole.pairs.filter(([, a]) => a === alias).map(([name]) => tableOf(name)));
++        for (const match of text.matchAll(new RegExp(`\\b(\\w+)\\s+(?:AS\\s+)?${alias}\\b`, "g")))
++          if (tables.has(match[1])) named.add(match[1]);
++        if (tables.has(alias)) named.add(alias);
++        named.delete(undefined);
++        for (const table of named.size > 0 ? named : used)
++          if (new RegExp(`\\b${alias}\\.\\*`).test(own(table).text)) star.add(table);
++      }
++      for (const table of star) read.set(table, new Set(tables.get(table).keys()));
++
++      const truth = isText(node) ? authorize(db, node.text) : undefined;
++      if (!truth) {
++        const published = new Set([...used].filter((table) => !own(table).named.has(table)));
++        statements.push({ file, line, compiled: false, read, write, star, open: [...whole.open], published });
++        return;
++      }
++      const real = {
++        file,
++        line,
++        compiled: true,
++        read: new Map(),
++        write: new Set(),
++        star: new Set(),
++        open: [],
++        published: new Set(),
++      };
++      for (const [verb, table, column] of truth) {
++        if (!tables.has(table)) continue;
++        if (!used.has(table) || (verb === "read" && tables.get(table).has(column) && !read.get(table).has(column)))
++          differences.push(`${at} ${verb} ${table}.${column}`);
++        if (verb === "write") real.write.add(table);
++        else {
++          const columns = real.read.get(table) ?? new Set();
++          if (column) columns.add(column);
++          real.read.set(table, columns);
++        }
++      }
++      for (const table of star) if (real.read.has(table)) real.star.add(table);
++      statements.push(real);
++    };
++    visit(tree);
++  }
++  return { statements, dynamic, refused, differences: [...new Set(differences)] };
++}
++
++// ---------------------------------------------------------------- domains
++function nameDomain(file) {
++  const base = posix.basename(file, ".ts");
++  let best;
++  for (const [domain, words] of Object.entries(NAME_WORDS))
++    for (const word of words) {
++      const at = `-${base}`.search(new RegExp(`-${word}s?(ed)?(?=-|$)`));
++      if (at >= 0 && (!best || at < best.at || (at === best.at && word.length > best.word.length)))
++        best = { domain, at, word };
++    }
++  return best?.domain;
++}
++/**
++ * category(f) = assembly ?? folder ?? base ?? name ?? the one domain whose tables f writes ?? the one category that
++ * imports f (to a fixpoint) ?? "?". The base layer is the greatest set of files whose SQL names only platform tables
++ * (and no dynamic one) and that import only each other.
++ */
++function classify(files, statements, dynamic) {
++  const touched = new Map([...files.keys()].map((file) => [file, new Set()]));
++  const written = new Map([...files.keys()].map((file) => [file, new Set()]));
++  for (const statement of statements) {
++    for (const table of [...statement.read.keys(), ...statement.write]) touched.get(statement.file).add(table);
++    for (const table of statement.write) written.get(statement.file).add(table);
++  }
++  const hidden = new Set([...dynamic].map((key) => key.split(" ")[1]));
++  const base = new Set(
++    [...files.keys()].filter(
++      (file) =>
++        !ASSEMBLY.has(file) &&
++        !hidden.has(posix.basename(file)) &&
++        [...touched.get(file)].every((table) => tableDomain(table) === "platform"),
++    ),
++  );
++  for (let changed = true; changed;) {
++    changed = false;
++    for (const file of base)
++      if ([...files.get(file).loads.keys()].some((to) => !base.has(to))) changed = base.delete(file);
++  }
++  const category = new Map();
++  const set = (file, value, rule) => category.set(file, { value, rule });
++  for (const file of files.keys()) {
++    const folder = file.split("/")[0];
++    const owners = new Set([...written.get(file)].map(tableDomain).filter((d) => DOMAINS.includes(d)));
++    if (ASSEMBLY.has(file)) set(file, "assembly", "assembly");
++    else if (["base", ...DOMAINS, "app", "platform"].includes(folder)) set(file, folder, "folder");
++    else if (base.has(file)) set(file, "base", "base-layer");
++    else if (nameDomain(file)) set(file, nameDomain(file), "name");
++    else if (owners.size === 1) set(file, [...owners][0], "writes");
++  }
++  const users = new Map([...files.keys()].map((file) => [file, []]));
++  for (const [from, { loads }] of files) for (const to of loads.keys()) users.get(to).push(from);
++  for (let changed = true; changed;) {
++    changed = false;
++    for (const file of files.keys()) {
++      if (category.has(file)) continue;
++      const by = new Set(
++        users
++          .get(file)
++          .filter((u) => !ASSEMBLY.has(u))
++          .map((u) => category.get(u)?.value),
++      );
++      const [only] = by;
++      if (by.size === 1 && only) {
++        set(file, only, "only-user");
++        changed = true;
++      }
++    }
++  }
++  for (const file of files.keys()) if (!category.has(file)) set(file, "?", "none");
++  return { category, users };
++}
++
++const legal = (from, to, toFile) =>
++  from === to ||
++  from === "assembly" ||
++  (RANK[to] < RANK[from] && (to === "base" || new RegExp(`^${to}/(queries|commands)\\b`).test(toFile)));
++
++/** The services store.ts hands each other through callbacks: relations the import graph does not show. */
++function wiring(files) {
++  const store = files.get("store.ts");
++  if (!store) return [];
++  const { tree, imports } = store;
++  const type = new Map();
++  const methods = new Map();
++  const builds = new Map();
++  for (const node of tree.statements.filter(ts.isClassDeclaration))
++    for (const member of node.members) {
++      const name = member.name?.getText(tree);
++      const imported = member.type && imports.get(member.type.getText(tree));
++      if (ts.isPropertyDeclaration(member) && imported) type.set(name, imported[0]);
++      if (ts.isMethodDeclaration(member) && member.body) methods.set(name, member);
++      if (ts.isConstructorDeclaration(member))
++        each(member.body, (inner) => {
++          if (
++            ts.isBinaryExpression(inner) &&
++            ts.isPropertyAccessExpression(inner.left) &&
++            inner.left.expression.kind === ts.SyntaxKind.ThisKeyword &&
++            ts.isNewExpression(inner.right)
++          )
++            builds.set(inner.left.name.text, inner.right);
++        });
++    }
++  const mine = (node) => {
++    const names = [];
++    each(node, (inner) => {
++      if (ts.isPropertyAccessExpression(inner) && inner.expression.kind === ts.SyntaxKind.ThisKeyword)
++        names.push(inner.name.text);
++    });
++    return names;
++  };
++  const links = [];
++  for (const [field, node] of builds) {
++    const queue = mine(node);
++    const seen = new Set();
++    while (queue.length > 0) {
++      const name = queue.pop();
++      if (seen.has(name)) continue;
++      seen.add(name);
++      if (!type.has(name)) queue.push(...(methods.has(name) ? mine(methods.get(name)) : []));
++      else if (name !== field && type.has(field)) links.push([type.get(field), type.get(name)]);
++    }
++  }
++  return links;
++}
++
++// ---------------------------------------------------------------- the measurement
++/** @param {string} source the packages/storage/src to judge; `schema` from openSchema */
++export function scan(source, schema) {
++  const started = performance.now();
++  const files = readSources(source);
++  const names = new Map();
++  for (const file of files.keys()) names.set(posix.basename(file), [...(names.get(posix.basename(file)) ?? []), file]);
++  const duplicates = [...names.values()].filter((paths) => paths.length > 1);
++  if (duplicates.length > 0)
++    throw new Error(`Two files share a name, the ledger keys cannot tell them apart: ${duplicates}`);
++  const { statements, dynamic, refused, differences } = statementsOf(files, schema);
++  const { category, users } = classify(files, statements, dynamic);
++  const of = (file) => category.get(file).value;
++  const judged = (file) => of(file) !== "?";
++
++  const keys = new Set(dynamic);
++  const edges = [];
++  for (const [from, { loads }] of files)
++    for (const [to, typeOnly] of loads) {
++      if (!judged(from) || !judged(to) || of(from) === of(to)) continue;
++      const isLegal = legal(of(from), of(to), to);
++      edges.push({ from, to, typeOnly, legal: isLegal, down: RANK[of(to)] < RANK[of(from)] });
++      if (!isLegal) keys.add(`import ${posix.basename(from)} -> ${posix.basename(to)}`);
++    }
++  for (const [from, to] of wiring(files))
++    if (judged(from) && judged(to) && !legal(of(from), of(to), to))
++      keys.add(`wiring ${posix.basename(from)} -> ${posix.basename(to)}`);
++
++  const reads = [];
++  const exempt = new Map();
++  const openReads = [];
++  for (const statement of statements) {
++    const reader = of(statement.file);
++    const foreign = (table) => DOMAINS.includes(tableDomain(table)) && tableDomain(table) !== reader;
++    // Platform moves and rebuilds every table by its nature; every other reader is judged, or a folder would hide its SQL.
++    if (!JUDGED.has(reader)) {
++      const others = [...statement.read.keys(), ...statement.write].filter(foreign);
++      if (others.length > 0) exempt.set(reader, (exempt.get(reader) ?? new Set()).add(posix.basename(statement.file)));
++      continue;
++    }
++    const name = posix.basename(statement.file);
++    const add = (table, column) => {
++      keys.add(`sql ${name} read ${table}.${column}`);
++      reads.push({ reader, owner: tableDomain(table), key: `sql ${name} read ${table}.${column}` });
++    };
++    for (const table of statement.write) if (foreign(table)) keys.add(`sql ${name} write ${table}`);
++    for (const [table, columns] of statement.read) {
++      if (!foreign(table)) continue;
++      for (const column of columns) if (column !== "ROWID" && !schema.tables.get(table).get(column)) add(table, column);
++      if (statement.star.has(table)) add(table, "*");
++      // A hole the source cannot follow may name any column: the columns are not known.
++      if (statement.open.length > 0 && !statement.published.has(table)) {
++        add(table, "*");
++        openReads.push(`${statement.file}:${statement.line} ${table} ${statement.open}`);
++      }
++    }
++  }
++  return {
++    keys,
++    files,
++    category,
++    users,
++    edges,
++    reads,
++    exempt,
++    openReads,
++    statements,
++    differences,
++    refused,
++    milliseconds: performance.now() - started,
++  };
++}
+diff --git a/scripts/storage-boundaries/source-at.mjs b/scripts/storage-boundaries/source-at.mjs
+new file mode 100644
+index 000000000..631d9266a
+--- /dev/null
++++ b/scripts/storage-boundaries/source-at.mjs
+@@ -0,0 +1,18 @@
++import { execFileSync } from "node:child_process";
++import { mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++
++/** `read` of `path` as `commit` holds it, from a directory of its own that is gone afterwards. */
++export function sourceAt(repo, commit, path, read) {
++  const directory = mkdtempSync(join(tmpdir(), "wi-boundaries-"));
++  try {
++    const archive = execFileSync("git", ["-C", repo, "archive", "--format=tar", commit, "--", path], {
++      maxBuffer: 256 * 1024 * 1024,
++    });
++    execFileSync("tar", ["-xf", "-"], { cwd: directory, input: archive });
++    return read(join(directory, path));
++  } finally {
++    rmSync(directory, { recursive: true, force: true });
++  }
++}
+diff --git a/tests/scripts/move-modules.test.ts b/tests/scripts/move-modules.test.ts
+new file mode 100644
+index 000000000..d834b3ec4
+--- /dev/null
++++ b/tests/scripts/move-modules.test.ts
+@@ -0,0 +1,187 @@
++import { execFileSync, spawnSync } from "node:child_process";
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { dirname, join } from "node:path";
++import process from "node:process";
++import { fileURLToPath } from "node:url";
++import { afterEach, describe, expect, it } from "vitest";
++
++const SCRIPT = fileURLToPath(new URL("../../scripts/move-modules.mjs", import.meta.url));
++const SRC = "packages/storage/src";
++
++/** A repository with one spelling of every kind of reference the script rewrites. */
++const FIXTURE: Readonly<Record<string, string>> = {
++  "packages/storage/package.json": `{ "exports": { "./opened": { "import": "./dist/opened.js" } } }\n`,
++  [`${SRC}/index.ts`]: `export * from "./alpha.js";\nexport { beta } from "./beta.js";\n`,
++  [`${SRC}/store.ts`]: `export const store = 1;\n`,
++  [`${SRC}/opened.ts`]: `export const opened = 1;\n`,
++  [`${SRC}/query/scan.ts`]: `import { beta } from "../beta.js";\nexport const scan = beta;\n`,
++  [`${SRC}/alpha.ts`]: [
++    `import { beta } from "./beta.js";`,
++    `import { scan } from "./query/scan.js";`,
++    `export const alpha = [beta, scan, import("./beta.js"), new URL("./beta.js", import.meta.url), new URL("..", import.meta.url)];`,
++    "",
++  ].join("\n"),
++  [`${SRC}/beta.ts`]: `export const beta = 2;\n`,
++  [`${SRC}/gamma.ts`]: `export const beta = 3;\n`,
++  "packages/storage/bench/run.mjs": [
++    `/** @typedef {import("../src/beta.js").beta} Beta */`,
++    `export const load = (join) => [join("dist", "beta.js"), import("../dist/beta.js"), "packages/storage/src/beta.ts"];`,
++    "",
++  ].join("\n"),
++  "tests/storage/alpha.test.ts": [
++    `import { vi } from "vitest";`,
++    `import { beta } from "../../packages/storage/src/beta.js";`,
++    `vi.mock("../../packages/storage/src/beta.js");`,
++    `export type Alpha = typeof import("../../packages/storage/src/alpha.js");`,
++    `export const floors = { "alpha.ts": 1, "beta.ts table column": 2 };`,
++    `export const keys = ["packages/storage/src/beta.ts#beta", beta];`,
++    "",
++  ].join("\n"),
++  "lists.json": `["packages/storage/src/beta.ts#beta"]\n`,
++  "docs/record.md": `packages/storage/src/beta.ts\n`,
++};
++const TABLE = "alpha.ts\tone\nbeta.ts\ttwo/deep\n";
++
++const roots: string[] = [];
++afterEach(() => {
++  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
++});
++
++function write(root: string, path: string, text: string): void {
++  mkdirSync(dirname(join(root, path)), { recursive: true });
++  writeFileSync(join(root, path), text);
++}
++
++function repository(extra: Readonly<Record<string, string>> = {}): string {
++  const root = mkdtempSync(join(tmpdir(), "wi-move-"));
++  roots.push(root);
++  for (const [path, text] of Object.entries({ ...FIXTURE, ...extra })) write(root, path, text);
++  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
++  git("init", "-q");
++  git("config", "core.autocrlf", "false");
++  git("add", "-A");
++  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
++  return root;
++}
++
++function run(root: string, ...args: string[]) {
++  return spawnSync(process.execPath, [SCRIPT, ...args, "--root", root], { encoding: "utf8" });
++}
++
++function apply(root: string, table = TABLE) {
++  write(root, ".git/table.tsv", table);
++  return run(root, "apply", "--table", join(root, ".git/table.tsv"));
++}
++
++const verify = (root: string) => run(root, "verify", "--base", "HEAD");
++const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
++function edit(root: string, path: string, from: string, to: string): void {
++  const text = read(root, path);
++  expect(text).toContain(from);
++  write(root, path, text.replace(from, to));
++}
++
++describe("move-modules", () => {
++  it("rewrites every spelling, keeps the reference graph, and changes nothing the second time", () => {
++    const root = repository();
++    const result = apply(root);
++    expect(result.status, result.stderr).toBe(0);
++    const alpha = read(root, `${SRC}/one/alpha.ts`);
++    expect(alpha).toContain(`from "../two/deep/beta.js"`);
++    expect(alpha).toContain(`from "../query/scan.js"`);
++    expect(alpha).toContain(`import("../two/deep/beta.js")`);
++    expect(alpha).toContain(`new URL("../two/deep/beta.js", import.meta.url)`);
++    expect(alpha).toContain(`new URL("../..", import.meta.url)`);
++    expect(read(root, `${SRC}/query/scan.ts`)).toContain(`from "../two/deep/beta.js"`);
++    const bench = read(root, "packages/storage/bench/run.mjs");
++    expect(bench).toContain(`import("../src/two/deep/beta.js")`);
++    expect(bench).toContain(`join("dist", "two/deep/beta.js")`);
++    expect(bench).toContain(`import("../dist/two/deep/beta.js")`);
++    expect(bench).toContain(`"packages/storage/src/two/deep/beta.ts"`);
++    const test = read(root, "tests/storage/alpha.test.ts");
++    expect(test).toContain(`vi.mock("../../packages/storage/src/two/deep/beta.js")`);
++    expect(test).toContain(`typeof import("../../packages/storage/src/one/alpha.js")`);
++    expect(test).toContain(`"one/alpha.ts": 1, "two/deep/beta.ts table column": 2`);
++    expect(test).toContain(`"packages/storage/src/two/deep/beta.ts#beta"`);
++    expect(read(root, "lists.json")).toContain("src/two/deep/beta.ts#beta");
++    expect(read(root, "docs/record.md")).toBe(FIXTURE["docs/record.md"]);
++
++    const checked = verify(root);
++    expect(checked.status, checked.stdout).toBe(0);
++    execFileSync("git", ["add", "-A"], { cwd: root });
++    const again = apply(root);
++    expect(again.stdout).toContain("moved\t0");
++    expect(again.stdout).toContain("rewritten places\t0");
++    expect(execFileSync("git", ["diff", "--name-only"], { cwd: root, encoding: "utf8" })).toBe("");
++  });
++
++  // Each row is a rewrite that went wrong in one way; the verification, which shares no code with it, has to say so.
++  it.each([
++    [
++      "one spelling left as it was",
++      "tests/storage/alpha.test.ts",
++      `mock("../../packages/storage/src/two/deep/beta.js`,
++      `mock("../../packages/storage/src/beta.js`,
++    ],
++    ["one level too deep", `${SRC}/one/alpha.ts`, `from "../two/deep/beta.js"`, `from "../../two/deep/beta.js"`],
++    [
++      "an import repointed to a file with the same export",
++      "tests/storage/alpha.test.ts",
++      `src/two/deep/beta.js";`,
++      `src/gamma.js";`,
++    ],
++    ["a bare file name left as it was", "packages/storage/bench/run.mjs", `"two/deep/beta.js"`, `"beta.js"`],
++    ["a listed path that no longer exists", "lists.json", "src/two/deep/beta.ts", "src/two/beta.ts"],
++    ["a change that is not a path", `${SRC}/one/alpha.ts`, "export const alpha", "export let alpha"],
++  ])("fails the verification on %s", (_name, path, from, to) => {
++    const root = repository();
++    expect(apply(root).status).toBe(0);
++    expect(verify(root).status).toBe(0);
++    edit(root, path, from, to);
++    const checked = verify(root);
++    expect(checked.status, checked.stdout).toBe(1);
++  });
++
++  // Files of one name in two folders: only the whole path tells them apart.
++  it("fails the verification on an import repointed to a file of the same name in another folder", () => {
++    const root = repository({
++      [`${SRC}/query/index.ts`]: `export { scan as beta } from "./scan.js";\n`,
++      "tests/storage/barrel.test.ts": `export { beta } from "../../packages/storage/src/index.js";\n`,
++    });
++    expect(apply(root).status).toBe(0);
++    expect(verify(root).status).toBe(0);
++    edit(root, "tests/storage/barrel.test.ts", "src/index.js", "src/query/index.js");
++    const checked = verify(root);
++    expect(checked.status, checked.stdout).toBe(1);
++  });
++
++  it("reports two files of one name that left, instead of pairing the first", () => {
++    const root = repository({ [`${SRC}/query/beta.ts`]: `export const beta = 2;\n` });
++    write(root, `${SRC}/two/beta.ts`, read(root, `${SRC}/beta.ts`));
++    rmSync(join(root, `${SRC}/beta.ts`));
++    rmSync(join(root, `${SRC}/query/beta.ts`));
++    const checked = verify(root);
++    expect(checked.status).toBe(1);
++    expect(checked.stdout).toContain("more than one file of this name");
++  });
++
++  it.each([
++    [
++      "two files with one name",
++      "alpha.ts\tone\n",
++      { [`${SRC}/query/alpha.ts`]: "export {};\n" },
++      "not a unique file name",
++    ],
++    ["a name twice in the table", "alpha.ts\tone\nalpha.ts\ttwo\n", {}, "twice"],
++    ["an entry file", "opened.ts\tone\n", {}, "entry file"],
++    ["a name that is not there", "delta.ts\tone\n", {}, "is not under"],
++    ["a folder that leaves the source", "alpha.ts\t../out\n", {}, "Bad row"],
++  ])("refuses %s and moves nothing", (_name, table, extra, message) => {
++    const root = repository(extra);
++    const result = apply(root, table);
++    expect(result.status).toBe(2);
++    expect(result.stderr).toContain(message);
++    expect(execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" })).toBe("");
++  });
++});
+diff --git a/tests/scripts/storage-boundaries.test.ts b/tests/scripts/storage-boundaries.test.ts
+new file mode 100644
+index 000000000..59893b3d2
+--- /dev/null
++++ b/tests/scripts/storage-boundaries.test.ts
+@@ -0,0 +1,136 @@
++// The boundary check end to end (scripts/storage-boundaries/check.mjs) on a small storage source tree of its own, so
++// that no change to the product can turn it red: the tree's first commit has two entries, each planted violation turns the
++// check red, and taking the plant out turns it green again. Needs `pnpm build` (the schema comes from it).
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { dirname, join } from "node:path";
++import { fileURLToPath } from "node:url";
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
++import { commands } from "../helpers/process-limit.js";
++
++const script = fileURLToPath(new URL("../../scripts/storage-boundaries/check.mjs", import.meta.url));
++const FILE = "packages/storage/src/knowledge-plant.ts";
++const IMPORTED = 'import { OWN } from "./session-plant.js";';
++const SOURCES = {
++  [FILE]: `${IMPORTED}\nexport const READ = "SELECT title FROM sessions";\nexport const USED = OWN;\n`,
++  "packages/storage/src/session-plant.ts": 'export const OWN = "SELECT summary FROM sessions";\n',
++  "packages/storage/src/session-other.ts": 'export const OTHER = "SELECT id FROM sessions";\n',
++  "packages/storage/src/work-record/queries/plant-title.ts":
++    'export const TITLE = "(SELECT s.title FROM sessions s WHERE s.id = k.session_id)";\n',
++  "packages/storage/src/base/plant-reader.ts": 'export const BASE = "SELECT 1";\n',
++};
++
++let root = "";
++
++const git = (...args: string[]) =>
++  execBounded("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
++    stdio: ["ignore", "pipe", "pipe"],
++  });
++const check = (...args: string[]) =>
++  spawnBounded(process.execPath, [script, "--root", root, "--against", "main", ...args]);
++/** Runs the check with `edit` applied to some files, puts them back, and returns the FAIL lines. */
++function planted(edits: Record<string, (text: string) => string>) {
++  const before = new Map(Object.keys(edits).map((path) => [path, readFileSync(join(root, path), "utf8")]));
++  try {
++    for (const [path, edit] of Object.entries(edits)) writeFileSync(join(root, path), edit(before.get(path)!));
++    const run = check();
++    expect(run.status).toBe(1);
++    return run.stderr.trim().split("\n");
++  } finally {
++    for (const [path, text] of before) writeFileSync(join(root, path), text);
++  }
++}
++const append = (line: string) => (text: string) => `${text}\n${line}\n`;
++
++beforeAll(() => {
++  root = mkdtempSync(join(tmpdir(), "wi-boundaries-plant-"));
++  for (const [path, text] of Object.entries(SOURCES)) {
++    mkdirSync(dirname(join(root, path)), { recursive: true });
++    writeFileSync(join(root, path), text);
++  }
++  git("init", "-q", "-b", "main");
++  git("add", "-A");
++  git("commit", "-q", "-m", "base");
++});
++afterAll(() => rmSync(root, { recursive: true, force: true }));
++
++describe("storage boundary check", () => {
++  it("passes on the violations the commit has", commands(2), () => {
++    expect(check("--report").stdout.split("\n").slice(1, 3)).toEqual([
++      "import knowledge-plant.ts -> session-plant.ts",
++      "sql knowledge-plant.ts read sessions.title",
++    ]);
++    const run = check();
++    expect(run.stderr).toBe("");
++    expect(run.status).toBe(0);
++  });
++
++  const newImport = append('import "./session-other.js";');
++  const key = "import knowledge-plant.ts -> session-other.ts";
++
++  it("is red on a new import across domains", commands(2), () => {
++    expect(planted({ [FILE]: newImport })).toEqual([`FAIL new ${key}`]);
++    expect(check().status).toBe(0);
++  });
++
++  it("is red when an import the commit no longer has comes back", commands(4), () => {
++    const without = (text: string) => text.replace(IMPORTED, "const OWN = '';");
++    const text = readFileSync(join(root, FILE), "utf8");
++    writeFileSync(join(root, FILE), without(text));
++    try {
++      git("commit", "-qam", "one less");
++      expect(check().status).toBe(0);
++      expect(planted({ [FILE]: () => text })).toEqual(["FAIL new import knowledge-plant.ts -> session-plant.ts"]);
++    } finally {
++      git("reset", "-q", "--hard", "HEAD~1");
++    }
++  });
++
++  it("is red on a content column of a table the file already reads", commands(2), () => {
++    const read = 'export const PLANT = "SELECT summary FROM sessions";';
++    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new sql knowledge-plant.ts read sessions.summary"]);
++    expect(check().status).toBe(0);
++  });
++
++  it("is red on a table name it cannot follow", commands(2), () => {
++    const read = "export const plant = (anyTable: string) => `SELECT id FROM ${anyTable}`;";
++    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new dynamic knowledge-plant.ts anyTable"]);
++    expect(check().status).toBe(0);
++  });
++
++  it("leaves out the text the table's owner publishes, and nothing the reader writes beside it", commands(3), () => {
++    const imported = 'import { TITLE } from "./work-record/queries/plant-title.js";\n';
++    const reads = (own: string) => (text: string) =>
++      `${imported}${text}\nexport const PLANT = \`SELECT ${"${TITLE}"}${own} FROM knowledge k\`;\n`;
++    const before = readFileSync(join(root, FILE), "utf8");
++    try {
++      writeFileSync(join(root, FILE), reads("")(before));
++      expect(check().status).toBe(0);
++    } finally {
++      writeFileSync(join(root, FILE), before);
++    }
++    const beside = ", (SELECT x.summary FROM sessions x WHERE x.id = k.session_id)";
++    expect(planted({ [FILE]: reads(beside) })).toEqual(["FAIL new sql knowledge-plant.ts read sessions.summary"]);
++    expect(check().status).toBe(0);
++  });
++
++  it("is red on a domain's column read from the base folder", commands(2), () => {
++    const read = 'export const PLANT = "SELECT summary FROM sessions";';
++    expect(planted({ "packages/storage/src/base/plant-reader.ts": append(read) })).toEqual([
++      "FAIL new sql plant-reader.ts read sessions.summary",
++    ]);
++    expect(check().status).toBe(0);
++  });
++
++  it("refuses the forms that would hide a table name", commands(2), () => {
++    const forms = [
++      'export const A = "SELECT id FROM \\"sessions\\"";',
++      'export const B = "SELECT s.id FROM sessions s, knowledge k";',
++      'export const C = "SELECT id FROM " + "sessions";',
++    ];
++    const lines = planted({ [FILE]: append(forms.join("\n")) }).filter((line) => line.includes("table position"));
++    expect(lines).toHaveLength(forms.length);
++    expect(check().status).toBe(0);
++  });
++});

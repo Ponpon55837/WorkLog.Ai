@@ -1,0 +1,274 @@
+diff --git a/packages/storage/src/base/query/single-candidate.ts b/packages/storage/src/base/query/single-candidate.ts
+index b8f47d2aa6ee25d3f34c346493bdf82b3d56b228..64b512e4ddc65795c730989345e1a8cfa7657fe8 100644
+--- a/packages/storage/src/base/query/single-candidate.ts
++++ b/packages/storage/src/base/query/single-candidate.ts
+@@ -55,46 +55,6 @@ export const PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${through
+ export const TRACKED_PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
+   WHERE given_project.id = ? AND given_project.status = 'tracked')`;
+ 
+-/**
+- * A column of the row's Session, looked up by its key in a subquery of its own (as `PROJECT_NAME_SQL`). The key is
+- * named: `sessions` has two unique indexes led by the id, so the name leaves one.
+- */
+-export function SESSION_COLUMN_SQL(alias: string, column: string, key = "session_id"): string {
+-  return `(SELECT row_session.${column} FROM ${throughIndex("sqlite_autoindex_sessions_1", "row_session")}
+-    WHERE row_session.id = ${alias}.${key})`;
+-}
+-
+-/**
+- * A Session by its idempotency key (alias `s`), through the key's unique index. Read with its project as well, the
+- * planner chose between that index and the project's Session indexes.
+- */
+-export const SESSION_BY_KEY = throughIndex("sqlite_autoindex_sessions_2", "s");
+-
+-/** The title of the row's Session, as `SESSION_COLUMN_SQL`. */
+-export function SESSION_TITLE_SQL(alias: string): string {
+-  return SESSION_COLUMN_SQL(alias, "title");
+-}
+-
+-/**
+- * The row's Session is live, checked by its key in a scalar subquery of its own. Joined, or as an `EXISTS` that SQLite
+- * turns into a join, the Session is a loop whose place in the statement the planner chooses; as a subquery the
+- * statement's loop order stays the one it is written in.
+- */
+-export function LIVE_SESSION_SQL(alias: string, key = "session_id"): string {
+-  return `(SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "row_session")}
+-    WHERE row_session.id = ${alias}.${key} AND row_session.voided_at IS NULL) = 1`;
+-}
+-
+-/**
+- * The events of an id list of Sessions: each Session by its key (alias `s`), then its events through their Session
+- * index (alias `e`), for a read that keeps or checks something of the Session. Bound to `idListJson(sessionIds)`.
+- * The event seek's key is the Session's id as an expression (`+s.id`), not the column: two column equalities make
+- * SQLite derive `e.session_id = ids.value` as well, and the planner chose which of the two keyed the seek, the other
+- * then checked on every event.
+- */
+-export const SESSION_EVENTS_FROM = `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+-  CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id`;
+-
+ /**
+  * The ids of the tracked projects, read in id order. `projects` has two indexes that start with the status; the one that also
+  * holds the id answers without reading a row; the name leaves it the one candidate, where the planner could take the
+diff --git a/packages/storage/src/follow-up/outstanding-item-service.ts b/packages/storage/src/follow-up/outstanding-item-service.ts
+index b1bc29fed9b557e26a7101f5340ae9c8112ec913..9dce1521f6b2ac1323dd9e15c945fa422addf67c 100644
+--- a/packages/storage/src/follow-up/outstanding-item-service.ts
++++ b/packages/storage/src/follow-up/outstanding-item-service.ts
+@@ -61,10 +61,10 @@ import {
+   idListJson,
+   perTrackedProjectRow,
+   PROJECT_NAME_SQL,
+-  SESSION_COLUMN_SQL,
+   TRACKED_PROJECT_IDS_SQL,
+   TRACKED_PROJECT_SQL,
+ } from "../base/query/single-candidate.js";
++import { SESSION_COLUMN_SQL } from "../work-record/queries/session-columns.js";
+ import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "../base/query/keyset-specs.js";
+ import { admission, type Admission, UNDER_LOCK, writeAdmitted } from "../base/observation-stamp.js";
+ import { runReadTransaction } from "../base/sqlite-transaction.js";
+diff --git a/packages/storage/src/knowledge/knowledge-candidate-pages.ts b/packages/storage/src/knowledge/knowledge-candidate-pages.ts
+index 597d22a72c3acf940c4e1b20b28eff51fb05e43e..7acc694578de09a18c8734fdc40cb024c85f72ab 100644
+--- a/packages/storage/src/knowledge/knowledge-candidate-pages.ts
++++ b/packages/storage/src/knowledge/knowledge-candidate-pages.ts
+@@ -8,7 +8,8 @@ import {
+   type KeysetSpec,
+ } from "../base/query/keyset.js";
+ import type { CandidateRow } from "./knowledge-candidates.js";
+-import { PROJECT_NAME_SQL, SESSION_TITLE_SQL, TRACKED_PROJECT_IDS_SQL } from "../base/query/single-candidate.js";
++import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL } from "../base/query/single-candidate.js";
++import { SESSION_TITLE_SQL } from "../work-record/queries/session-columns.js";
+ import { throughIndex, type NamedReadIndex } from "../base/database-schema.js";
+ 
+ /** A list row carries the tail of its key. */
+diff --git a/packages/storage/src/knowledge/knowledge-history-pages.ts b/packages/storage/src/knowledge/knowledge-history-pages.ts
+index 7ffbb53b6ddfa00d4a507d20b865f70b443ea0eb..3d1fa6bf4192df805ca27789fb034020d74be9b7 100644
+--- a/packages/storage/src/knowledge/knowledge-history-pages.ts
++++ b/packages/storage/src/knowledge/knowledge-history-pages.ts
+@@ -16,7 +16,7 @@ import {
+   type ReportTotals,
+ } from "./commands/knowledge-feedback.js";
+ import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "../base/query/keyset.js";
+-import { SESSION_TITLE_SQL } from "../base/query/single-candidate.js";
++import { SESSION_TITLE_SQL } from "../work-record/queries/session-columns.js";
+ import { parseJson, toKnowledgeAudit, type KnowledgeAuditRow } from "../work-record/queries/session-record-codecs.js";
+ 
+ const HISTORY_PAGE_DEFAULT = 100;
+diff --git a/packages/storage/src/knowledge/knowledge-waiting.ts b/packages/storage/src/knowledge/knowledge-waiting.ts
+index c8640189cd1ebd70291c475523db25e8b3829710..7f5df70b5bb5fe06690b1542df9c6a6838a94662 100644
+--- a/packages/storage/src/knowledge/knowledge-waiting.ts
++++ b/packages/storage/src/knowledge/knowledge-waiting.ts
+@@ -25,7 +25,8 @@ import { compileAppliesTo, type AppliesToMatcher } from "../base/applies-to-matc
+ import { byRowid, throughIndex } from "../base/database-schema.js";
+ import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "./commands/knowledge-feedback.js";
+ import { rebound, type PrepareOnce } from "../base/prepared-statements.js";
+-import { idListJson, SESSION_COLUMN_SQL } from "../base/query/single-candidate.js";
++import { idListJson } from "../base/query/single-candidate.js";
++import { SESSION_COLUMN_SQL } from "../work-record/queries/session-columns.js";
+ import { normalizePath, prefixKey, type PathContext } from "../base/search-text.js";
+ import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../base/session-path-rows.js";
+ import { compareSqlText } from "../base/sql-text-order.js";
+diff --git a/packages/storage/src/knowledge/queries/knowledge-columns.ts b/packages/storage/src/knowledge/queries/knowledge-columns.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..34af9b8dd1751ec533f58043545decd72d79cd9c
+--- /dev/null
++++ b/packages/storage/src/knowledge/queries/knowledge-columns.ts
+@@ -0,0 +1,3 @@
++/** What another domain may name of Knowledge's content in its own statement, as `session-columns.ts` for a Session. */
++export const KNOWLEDGE_TITLE = (alias: string): string => `${alias}.title`;
++export const KNOWLEDGE_TAGS = (alias: string): string => `${alias}.tags_json`;
+diff --git a/packages/storage/src/platform/project-data-overwritten.ts b/packages/storage/src/platform/project-data-overwritten.ts
+index b8ef93ccad62f6d20c4631445d992f5c8a14e29c..0fb007b7a5466e41f6f6b09fa62162e89f85d0ef 100644
+--- a/packages/storage/src/platform/project-data-overwritten.ts
++++ b/packages/storage/src/platform/project-data-overwritten.ts
+@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
+ import { privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
+ import { importedForm } from "./project-data-stored-lists.js";
+ import { sessionNotInProgressSql } from "../base/query/session-index-sql.js";
+-import { byIdList, idListJson, SESSION_EVENTS_FROM } from "../base/query/single-candidate.js";
++import { byIdList, idListJson } from "../base/query/single-candidate.js";
++import { SESSION_EVENTS_FROM } from "../work-record/queries/session-columns.js";
+ import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "../base/secret-redaction.js";
+ import {
+   HISTORY_EVENT_SQL,
+diff --git a/packages/storage/src/reporting/report-source-evidence.ts b/packages/storage/src/reporting/report-source-evidence.ts
+index 3710292e0c24bb2167bbf6c283b229e69684e888..302cf724dd72181e1d5f1ea7a7f22cf16529c802 100644
+--- a/packages/storage/src/reporting/report-source-evidence.ts
++++ b/packages/storage/src/reporting/report-source-evidence.ts
+@@ -2,14 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
+ import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
+ import { REPORT_EVIDENCE_TEXT } from "./report-summary-text.js";
+ import type { ReportEventRow } from "./report-utils.js";
+-import {
+-  byIdList,
+-  idListJson,
+-  PROJECT_NAME_SQL,
+-  SESSION_EVENTS_FROM,
+-  SESSION_TITLE_SQL,
+-  TRACKED_PROJECT_SQL,
+-} from "../base/query/single-candidate.js";
++import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "../base/query/single-candidate.js";
++import { SESSION_EVENTS_FROM, SESSION_TITLE_SQL } from "../work-record/queries/session-columns.js";
+ 
+ type SnapshotRow = { session_id: string; source_path: string | null };
+ type EvidenceRow = {
+diff --git a/packages/storage/src/reporting/report-synthesis-service.ts b/packages/storage/src/reporting/report-synthesis-service.ts
+index 5f8f9fdcafd1459f722b303d6bf764b70955aedd..9b8d810bcb8270119abf902f02836baf1912bba9 100644
+--- a/packages/storage/src/reporting/report-synthesis-service.ts
++++ b/packages/storage/src/reporting/report-synthesis-service.ts
+@@ -84,13 +84,8 @@ import { redactFields } from "../base/secret-redaction.js";
+ import { parseJson } from "../base/stored-json.js";
+ import { reportBlockShapes } from "../base/stored-json-shapes.js";
+ import { SESSION_NOT_IN_PROGRESS_SQL, type SessionRepository } from "../work-record/queries/session-repository.js";
+-import {
+-  byIdList,
+-  idListJson,
+-  PROJECT_NAME_SQL,
+-  SESSION_TITLE_SQL,
+-  TRACKED_PROJECT_SQL,
+-} from "../base/query/single-candidate.js";
++import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "../base/query/single-candidate.js";
++import { SESSION_TITLE_SQL } from "../work-record/queries/session-columns.js";
+ import { readRequestPage, type RequestListScope } from "../base/request-lists.js";
+ import { keysetFilterOf } from "../base/query/keyset.js";
+ import { byRowid, throughIndex } from "../base/database-schema.js";
+diff --git a/packages/storage/src/work-record/queries/link-candidates.ts b/packages/storage/src/work-record/queries/link-candidates.ts
+index 972748c9eaefb346123e050d605e326d2f97dcf5..4eef1e96836f9df644917f43e5e9b1b57ef9cba8 100644
+--- a/packages/storage/src/work-record/queries/link-candidates.ts
++++ b/packages/storage/src/work-record/queries/link-candidates.ts
+@@ -5,7 +5,8 @@ import { prepared, rebound, rowsOf } from "../../base/prepared-statements.js";
+ import { mergedInKeyOrder } from "../../base/query/keyset.js";
+ import { PAGE_ANCHORS, type PageAnchors } from "../../base/query/page-anchors.js";
+ import { LIVE_LINK_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+-import { byIdList, idListJson, LIVE_SESSION_SQL, TRACKED_PROJECT_SQL } from "../../base/query/single-candidate.js";
++import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "../../base/query/single-candidate.js";
++import { LIVE_SESSION_SQL } from "./session-columns.js";
+ 
+ /**
+  * One live link of a Session as the index hands it over, with the other Session and its project as they are now.
+diff --git a/packages/storage/src/work-record/queries/session-columns.ts b/packages/storage/src/work-record/queries/session-columns.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..263696ace38a2ce8ee0114dfe319f26685bb3de4
+--- /dev/null
++++ b/packages/storage/src/work-record/queries/session-columns.ts
+@@ -0,0 +1,54 @@
++/**
++ * What another domain may name of a Session's content in its own statement (scripts/storage-boundaries): one function per
++ * column, of the row's alias. A column that is not here is read through a query of this folder.
++ */
++import { throughIndex } from "../../base/database-schema.js";
++import { byIdList } from "../../base/query/single-candidate.js";
++
++export const SESSION_TITLE = (alias: string): string => `${alias}.title`;
++export const SESSION_SUMMARY = (alias: string): string => `${alias}.summary`;
++export const SESSION_CHANGED_FILES = (alias: string): string => `${alias}.changed_files_json`;
++export const EVENT_SUMMARY = (alias: string): string => `${alias}.summary`;
++export const EVIDENCE_REFERENCE = (alias: string): string => `${alias}.reference`;
++export const EVIDENCE_SUMMARY = (alias: string): string => `${alias}.summary`;
++export const SNAPSHOT_SOURCE_PATH = (alias: string): string => `${alias}.source_path`;
++
++/**
++ * A column of the row's Session, looked up by its key in a subquery of its own (as `PROJECT_NAME_SQL`). The key is
++ * named: `sessions` has two unique indexes led by the id, so the name leaves one.
++ */
++export function SESSION_COLUMN_SQL(alias: string, column: string, key = "session_id"): string {
++  return `(SELECT row_session.${column} FROM ${throughIndex("sqlite_autoindex_sessions_1", "row_session")}
++    WHERE row_session.id = ${alias}.${key})`;
++}
++
++/**
++ * A Session by its idempotency key (alias `s`), through the key's unique index. Read with its project as well, the
++ * planner chose between that index and the project's Session indexes.
++ */
++export const SESSION_BY_KEY = throughIndex("sqlite_autoindex_sessions_2", "s");
++
++/** The title of the row's Session, as `SESSION_COLUMN_SQL`. */
++export function SESSION_TITLE_SQL(alias: string): string {
++  return SESSION_COLUMN_SQL(alias, "title");
++}
++
++/**
++ * The row's Session is live, checked by its key in a scalar subquery of its own. Joined, or as an `EXISTS` that SQLite
++ * turns into a join, the Session is a loop whose place in the statement the planner chooses; as a subquery the
++ * statement's loop order stays the one it is written in.
++ */
++export function LIVE_SESSION_SQL(alias: string, key = "session_id"): string {
++  return `(SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "row_session")}
++    WHERE row_session.id = ${alias}.${key} AND row_session.voided_at IS NULL) = 1`;
++}
++
++/**
++ * The events of an id list of Sessions: each Session by its key (alias `s`), then its events through their Session
++ * index (alias `e`), for a read that keeps or checks something of the Session. Bound to `idListJson(sessionIds)`.
++ * The event seek's key is the Session's id as an expression (`+s.id`), not the column: two column equalities make
++ * SQLite derive `e.session_id = ids.value` as well, and the planner chose which of the two keyed the seek, the other
++ * then checked on every event.
++ */
++export const SESSION_EVENTS_FROM = `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
++  CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id`;
+diff --git a/packages/storage/src/work-record/queries/session-repository.ts b/packages/storage/src/work-record/queries/session-repository.ts
+index 47e4562d9965473d1fd3f859530cd1b1728d6124..6f51d3969f649e1476c078d382e9878925d83198 100644
+--- a/packages/storage/src/work-record/queries/session-repository.ts
++++ b/packages/storage/src/work-record/queries/session-repository.ts
+@@ -56,9 +56,9 @@ import {
+   perTrackedProject,
+   PROJECT_COLUMN_SQL,
+   PROJECT_NAME_SQL,
+-  SESSION_BY_KEY,
+   TRACKED_PROJECT_SQL,
+ } from "../../base/query/single-candidate.js";
++import { SESSION_BY_KEY } from "./session-columns.js";
+ import { distinctAgentClients } from "./loose-index-scan.js";
+ import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "../../base/query/keyset-specs.js";
+ import {
+diff --git a/packages/storage/src/work-record/session-key.ts b/packages/storage/src/work-record/session-key.ts
+index ecb0df80fa7dde914844c6baa810f0acb0b00d00..04bf4ee0ce9c8f3fa4a504e883868ee9ef9589c1 100644
+--- a/packages/storage/src/work-record/session-key.ts
++++ b/packages/storage/src/work-record/session-key.ts
+@@ -8,7 +8,7 @@ import { throughIndex } from "../base/database-schema.js";
+ import { deletionsUnderKey, isDeletedSession } from "../platform/deletion-record.js";
+ import { readFinalizeCell } from "./finalize-log-entry.js";
+ import { prepared } from "../base/prepared-statements.js";
+-import { SESSION_BY_KEY } from "../base/query/single-candidate.js";
++import { SESSION_BY_KEY } from "./queries/session-columns.js";
+ import { SESSION_VERIFICATION_SQL } from "./queries/validity.js";
+ import { recordKeyOf, recordNamedBy } from "../base/record-key.js";
+ import { REASON_ZH } from "../base/result-reason-text.js";

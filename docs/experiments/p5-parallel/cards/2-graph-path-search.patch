@@ -1,0 +1,45 @@
+diff --git a/packages/storage/src/insight/graph-path-search.ts b/packages/storage/src/insight/graph-path-search.ts
+index fb8f2fc02477753b876a336602415ab6fe324692..4c548e8d8fe59b060f0d514e0e209c877b64592c 100644
+--- a/packages/storage/src/insight/graph-path-search.ts
++++ b/packages/storage/src/insight/graph-path-search.ts
+@@ -31,6 +31,13 @@ import {
+ } from "./graph-files.js";
+ import { EndWeight, weighsLess } from "../base/query/end-weight.js";
+ import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "../work-record/queries/link-candidates.js";
++import { KNOWLEDGE_TAGS, KNOWLEDGE_TITLE } from "../knowledge/queries/knowledge-columns.js";
++import {
++  EVIDENCE_REFERENCE,
++  EVIDENCE_SUMMARY,
++  SESSION_CHANGED_FILES,
++  SESSION_TITLE,
++} from "../work-record/queries/session-columns.js";
+ import { throughIndex } from "../base/database-schema.js";
+ import { PROJECT_COLUMN_SQL } from "../base/query/single-candidate.js";
+ import { refusal } from "../base/policy-helper.js";
+@@ -472,7 +479,7 @@ export class GraphPathSearch {
+       case "knowledge": {
+         const row = this.db
+           .prepare(
+-            `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json
++            `SELECT k.id, k.project_id, k.session_id, k.kind, ${KNOWLEDGE_TITLE("k")}, k.status, ${KNOWLEDGE_TAGS("k")}
+              FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.status = 'active'`,
+           )
+           .get(parsed.parts[0]!) as KnowledgeNodeRow | undefined;
+@@ -481,7 +488,7 @@ export class GraphPathSearch {
+       default: {
+         const row = this.db
+           .prepare(
+-            `SELECT e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary, e.captured_at,
++            `SELECT e.id, e.session_id, e.project_id, e.kind, ${EVIDENCE_REFERENCE("e")}, ${EVIDENCE_SUMMARY("e")}, e.captured_at,
+                     s.project_id AS session_project_id
+              FROM ${throughIndex("sqlite_autoindex_evidence_1", "e")}
+              CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = e.session_id
+@@ -535,7 +542,7 @@ export class GraphPathSearch {
+   private readSession(id: string): SessionNode | undefined {
+     const row = this.db
+       .prepare(
+-        `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json,
++        `SELECT s.id, s.project_id, ${SESSION_TITLE("s")}, s.completed_at, ${SESSION_CHANGED_FILES("s")},
+            ${SESSION_VERIFICATION_SQL("s")} AS verification
+          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.voided_at IS NULL`,
+       )

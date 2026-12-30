@@ -1,0 +1,106 @@
+diff --git a/packages/storage/src/app/inferred-task-paths.ts b/packages/storage/src/app/inferred-task-paths.ts
+index 1165fd493c0df5f11e6f2a26247f73a574bba075..67c8c2c82305a0e696c9a21bcc87a956dcf0c223 100644
+--- a/packages/storage/src/app/inferred-task-paths.ts
++++ b/packages/storage/src/app/inferred-task-paths.ts
+@@ -1,4 +1,4 @@
+-import { CHANGED_FILES_NORMAL } from "../platform/search-repository.js";
++import { CHANGED_FILES_NORMAL } from "../base/changed-files-normal.js";
+ 
+ export interface InferredPathSource {
+   id: string;
+diff --git a/packages/storage/src/base/changed-files-normal.ts b/packages/storage/src/base/changed-files-normal.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..36832bef6475c3e975857754a75b9e3e9935df7c
+--- /dev/null
++++ b/packages/storage/src/base/changed-files-normal.ts
+@@ -0,0 +1,2 @@
++// Sessions listing more changed files than this are likely polluted by unrelated dirty worktrees.
++export const CHANGED_FILES_NORMAL = 20;
+diff --git a/packages/storage/src/knowledge/knowledge-breadth.ts b/packages/storage/src/knowledge/knowledge-breadth.ts
+index 73fc4d6bac2e60245b5956970a3d6a2e0b6ff31f..fc083211a891687d8b4993887607e64c9f000b39 100644
+--- a/packages/storage/src/knowledge/knowledge-breadth.ts
++++ b/packages/storage/src/knowledge/knowledge-breadth.ts
+@@ -17,7 +17,7 @@ import { filesHolding, listedFiles, type ListedFiles } from "../base/listed-file
+ import { prepared } from "../base/prepared-statements.js";
+ import { subjectOf, type Subject } from "./knowledge-waiting.js";
+ import type { ReadScope } from "../base/read-scope.js";
+-import { CHANGED_FILES_NORMAL } from "../platform/search-repository.js";
++import { CHANGED_FILES_NORMAL } from "../base/changed-files-normal.js";
+ import { normalizePath, type PathContext } from "../base/search-text.js";
+ 
+ export interface AppliesToBreadthScan {
+diff --git a/packages/storage/src/knowledge/knowledge-review-hint.ts b/packages/storage/src/knowledge/knowledge-review-hint.ts
+index 55d7329e4c90ac7aed82f76897a440014dcf11ba..0c94e719ea87e965f912d8b9ef14611cbc67e1df 100644
+--- a/packages/storage/src/knowledge/knowledge-review-hint.ts
++++ b/packages/storage/src/knowledge/knowledge-review-hint.ts
+@@ -21,7 +21,7 @@ import {
+ import { rowsOf } from "../base/prepared-statements.js";
+ import { PROJECT_NUMBER_SQL } from "../base/query/single-candidate.js";
+ import { LIVE_FEEDBACK_SQL } from "../work-record/queries/validity.js";
+-import { CHANGED_FILES_NORMAL } from "../platform/search-repository.js";
++import { CHANGED_FILES_NORMAL } from "../base/changed-files-normal.js";
+ import { normalizePath, type PathContext } from "../base/search-text.js";
+ 
+ export interface KnowledgeReviewFocus {
+diff --git a/packages/storage/src/platform/search-documents.ts b/packages/storage/src/platform/search-documents.ts
+index a4cf4cafa1a829596e375ab5a79fae7016cd9d46..a0044c61236c3781012c672f25d9d1b0f65a9822 100644
+--- a/packages/storage/src/platform/search-documents.ts
++++ b/packages/storage/src/platform/search-documents.ts
+@@ -2,6 +2,7 @@
+  * What one Search document holds, read from the facts: nothing here writes or touches an index table. The search
+  * projection (`projector/search.ts`) indexes what these return, and a hit is shown from what they return.
+  */
++import { CHANGED_FILES_NORMAL } from "../base/changed-files-normal.js";
+ import type { DatabaseSync, StatementSync } from "node:sqlite";
+ import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
+ import type { RecallField } from "@work-intelligence/core";
+@@ -75,8 +76,6 @@ interface IndexedColumn {
+   /** The chunks of the column's stored values: one value of the document's own row, or one per row in their order. */
+   pieces(values: Array<string | null>): Iterable<Piece>;
+ }
+-// Sessions listing more changed files than this are likely polluted by unrelated dirty worktrees.
+-export const CHANGED_FILES_NORMAL = 20;
+ 
+ function orderedSource(table: string): TimeOrderedIndexSource {
+   const source = TIME_ORDERED_INDEX_SOURCES.find((entry) => entry.table === table);
+diff --git a/packages/storage/src/platform/search-repository.ts b/packages/storage/src/platform/search-repository.ts
+index 226c47a4cca989f778c14f0ac30d7b4f57659f12..73ed668dcec021bc43f95dc16b94c2685f0cfc79 100644
+--- a/packages/storage/src/platform/search-repository.ts
++++ b/packages/storage/src/platform/search-repository.ts
+@@ -57,7 +57,6 @@ import {
+   TRACKED_PROJECT_NUMBER_SQL,
+ } from "../base/query/single-candidate.js";
+ 
+-export { CHANGED_FILES_NORMAL } from "./search-documents.js";
+ 
+ /** The name and root of a Knowledge row's project, each by the project's primary key. */
+ const KNOWLEDGE_PROJECT_COLUMNS = "tracked_project.name AS name, tracked_project.root_path AS root_path";
+diff --git a/packages/storage/src/reporting/report-service.ts b/packages/storage/src/reporting/report-service.ts
+index eee68d0a7684fd461e05c012f27e76c5639bdca2..823b7976cb22461433c553860bd216c44e2fd374 100644
+--- a/packages/storage/src/reporting/report-service.ts
++++ b/packages/storage/src/reporting/report-service.ts
+@@ -50,7 +50,7 @@ import {
+ import { ReportBuilder } from "./report-builder.js";
+ import { periodRiskFacts, reportRisk, reportRiskFacts, type ReportRiskFact } from "./report-wording.js";
+ import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
+-import { CHANGED_FILES_NORMAL } from "../platform/search-repository.js";
++import { CHANGED_FILES_NORMAL } from "../base/changed-files-normal.js";
+ import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "../work-record/queries/session-repository.js";
+ import {
+   buildReportDays,
+diff --git a/tests/storage/search-columns.test.ts b/tests/storage/search-columns.test.ts
+index 2152989abb8d376332e50b831c745c85c4c63759..86caa5aee1d7d7d35ab49cbeb727e4ea7e364c1d 100644
+--- a/tests/storage/search-columns.test.ts
++++ b/tests/storage/search-columns.test.ts
+@@ -3,10 +3,10 @@ import { DatabaseSync } from "node:sqlite";
+ import { describe, expect, it } from "vitest";
+ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/platform/database-initialization.js";
+ import {
+-  CHANGED_FILES_NORMAL,
+   SEARCH_INDEXED_COLUMNS,
+   SEARCH_UNINDEXED_COLUMNS,
+ } from "../../packages/storage/src/platform/search-documents.js";
++import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/base/changed-files-normal.js";
+ import { tokenize } from "../../packages/storage/src/base/search-text.js";
+ 
+ /** The tables a Search document is read from, and Knowledge pages, whose text a reader could expect it to hold. */

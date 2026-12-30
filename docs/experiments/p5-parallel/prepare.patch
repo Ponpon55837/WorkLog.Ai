@@ -1,0 +1,459 @@
+diff --git a/packages/storage/bench/equivalence/child.mjs b/packages/storage/bench/equivalence/child.mjs
+index 96c0dc659..68827ec90 100644
+--- a/packages/storage/bench/equivalence/child.mjs
++++ b/packages/storage/bench/equivalence/child.mjs
+@@ -3,15 +3,14 @@ import { createHash } from "node:crypto";
+ import { performance } from "node:perf_hooks";
+ import console from "node:console";
+ import { readFileSync, writeFileSync } from "node:fs";
+-import { join } from "node:path";
+ import process from "node:process";
+-import { pathToFileURL } from "node:url";
+ import { DatabaseSync } from "node:sqlite";
+ import { columnsOf, DECODED, VOLATILE } from "./body.mjs";
+ import { isWriteCase, selectCases, settled, windowed } from "./cases.mjs";
+ import { endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
+ import { repositoryRoot } from "./prepare-base.mjs";
+ import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
++import { importBuiltStorage } from "../lib/built-storage.mjs";
+ import { projectionSettler } from "../lib/settle-projections.mjs";
+ 
+ const args = process.argv.slice(2);
+@@ -269,15 +268,6 @@ function timeFinalize(store, db) {
+   return { medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000), rows: 0, bytes: 0 };
+ }
+ 
+-/**
+- * The loaded build's module `name` under `root`, by its path in dist.
+- * @param {string} root
+- * @param {string} name
+- */
+-async function buildModule(root, name) {
+-  return import(pathToFileURL(join(root, "packages", "storage", "dist", name)).href);
+-}
+-
+ /**
+  * What a case's `prepare` made in the process before this one: the file is sealed by its SHA-256, which is checked here,
+  * so the read gets exactly the bytes that were sealed and this process makes no business read before the window.
+@@ -300,7 +290,7 @@ function sealedProduct(entry) {
+  */
+ async function openStore({ behind = false } = {}) {
+   if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
+-  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
++  const { WorkIntelligenceStore } = await importBuiltStorage(buildRoot, "index.js");
+   const store = new WorkIntelligenceStore(databasePath);
+   if (!behind) (await projectionSettler(buildRoot))(store);
+   return { store, db: store.databaseHandle ?? store.db };
+@@ -317,8 +307,8 @@ async function endpointMeasure() {
+     throw new Error("--endpoint=measure needs --role=base|branch, --build and exactly one case in --cases.");
+   const [entry] = selectCases(caseNames);
+   const read = entry[role];
+-  const { setAppliesToBudgetProbe } = await buildModule(buildRoot, "applies-to-match.js");
+-  const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
++  const { setAppliesToBudgetProbe } = await importBuiltStorage(buildRoot, "applies-to-match.js");
++  const { withProcessReadProbe } = await importBuiltStorage(repositoryRoot, "read-probe.js");
+   const { store, db } = await openStore({ behind: entry.leavesWork === true });
+   const output = { role, case: entry.name, totals: totalsOf(db) };
+   try {
+@@ -510,7 +500,7 @@ async function endpointPrepare() {
+ async function endpointUpgrade() {
+   if (role !== "branch" || buildRoot === undefined)
+     throw new Error("--endpoint=upgrade needs --role=branch and --build.");
+-  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
++  const { WorkIntelligenceStore } = await importBuiltStorage(buildRoot, "index.js");
+   const store = new WorkIntelligenceStore(databasePath);
+   const totals = totalsOf(store.databaseHandle ?? store.db);
+   store.close();
+diff --git a/packages/storage/bench/lib/built-storage.mjs b/packages/storage/bench/lib/built-storage.mjs
+new file mode 100644
+index 000000000..2eedf2f52
+--- /dev/null
++++ b/packages/storage/bench/lib/built-storage.mjs
+@@ -0,0 +1,20 @@
++import { readdirSync } from "node:fs";
++import { basename, join } from "node:path";
++import { pathToFileURL } from "node:url";
++
++/**
++ * A module of a storage build by its file name, whichever folder that build keeps it in: a measurement compares this
++ * checkout with an older one. A name that is not there exactly once is an error.
++ * @param {string} dist
++ * @param {string} name
++ */
++export function builtFile(dist, name) {
++  const found = readdirSync(dist, { recursive: true, encoding: "utf8" }).filter((path) => basename(path) === name);
++  if (found.length !== 1) throw new Error(`${name} occurs ${found.length} times in ${dist}`);
++  return join(dist, found[0]);
++}
++
++/** @param {string} buildRoot @param {string} name */
++export function importBuiltStorage(buildRoot, name) {
++  return import(pathToFileURL(builtFile(join(buildRoot, "packages", "storage", "dist"), name)).href);
++}
+diff --git a/packages/storage/bench/lib/call-sites.mjs b/packages/storage/bench/lib/call-sites.mjs
+index 9977db587..7bf8878fc 100644
+--- a/packages/storage/bench/lib/call-sites.mjs
++++ b/packages/storage/bench/lib/call-sites.mjs
+@@ -1,7 +1,7 @@
+ // Every place product code hands SQL to SQLite, found in the source (docs/testing.md, "每一句查詢都有情境").
+ import { createHash } from "node:crypto";
+ import { existsSync, readdirSync, statSync } from "node:fs";
+-import { join, relative } from "node:path";
++import { join, relative, sep } from "node:path";
+ import { fileURLToPath, URL } from "node:url";
+ import ts from "typescript";
+ 
+@@ -33,7 +33,7 @@ function sourcesUnder(directory) {
+ }
+ 
+ /** The read probe is run by tests and benches alone; its statements are its own. */
+-const PROBE = join("query", "read-probe.ts");
++const PROBE = `${sep}read-probe.ts`;
+ 
+ /** The TypeScript sources of every package and app that ships. @param {string} [root] @returns {string[]} */
+ export function productSources(root = repositoryRoot) {
+@@ -85,6 +85,27 @@ function holeName(/** @type {ts.Expression} */ node) {
+   return ts.isIdentifier(expression) ? expression.text : "…";
+ }
+ 
++/**
++ * What a hole adds to the text: `${name}`, or the column itself when a function publishes one column of the alias it is
++ * given (`queries/session-columns.ts`), so a statement keeps its key whichever of the two it says.
++ * @param {ts.TypeChecker} checker
++ * @param {ts.Expression} node
++ */
++function holeText(checker, node) {
++  const call = bare(node);
++  const [alias] = ts.isCallExpression(call) ? call.arguments : [];
++  if (ts.isCallExpression(call) && alias && ts.isStringLiteral(alias)) {
++    const value = initializerOf(checker, call.expression);
++    const body = value && ts.isArrowFunction(value) ? value.body : undefined;
++    const column =
++      body && ts.isTemplateExpression(body) && !body.head.text && body.templateSpans.length === 1
++        ? /^\.\w+$/.exec(body.templateSpans[0]?.literal.text ?? "")?.[0]
++        : undefined;
++    if (column) return alias.text + column;
++  }
++  return `\${${holeName(node)}}`;
++}
++
+ /**
+  * The text as written, each hole as `${name}`. A name that is the whole text is replaced by what it was declared with;
+  * a constant inside a longer text stays a hole, so widening a shared column list renames no site.
+@@ -98,7 +119,7 @@ function writtenText(checker, node) {
+   if (ts.isTemplateExpression(expression))
+     return (
+       expression.head.text +
+-      expression.templateSpans.map((span) => `\${${holeName(span.expression)}}${span.literal.text}`).join("")
++      expression.templateSpans.map((span) => holeText(checker, span.expression) + span.literal.text).join("")
+     );
+   if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken)
+     return writtenText(checker, expression.left) + writtenText(checker, expression.right);
+diff --git a/packages/storage/bench/lib/settle-projections.mjs b/packages/storage/bench/lib/settle-projections.mjs
+index cea5ef1ee..a4c7b6391 100644
+--- a/packages/storage/bench/lib/settle-projections.mjs
++++ b/packages/storage/bench/lib/settle-projections.mjs
+@@ -1,5 +1,4 @@
+-import { join } from "node:path";
+-import { pathToFileURL } from "node:url";
++import { importBuiltStorage } from "./built-storage.mjs";
+ 
+ /**
+  * What the sweep does in an app, at once, for a build's own store: a read of a projection answers from its tables, so a
+@@ -8,12 +7,9 @@ import { pathToFileURL } from "node:url";
+  * with no projections (an older base) gets a no-op.
+  */
+ export async function projectionSettler(buildRoot) {
+-  const dist = join(buildRoot, "packages", "storage", "dist");
+-  const { PROJECTIONS } = await import(pathToFileURL(join(dist, "index.js")).href);
++  const { PROJECTIONS } = await importBuiltStorage(buildRoot, "index.js");
+   if (!PROJECTIONS) return () => {};
+-  const { isProjectionCurrent, runProjectionSlice } = await import(
+-    pathToFileURL(join(dist, "projector", "projector.js")).href
+-  );
++  const { isProjectionCurrent, runProjectionSlice } = await importBuiltStorage(buildRoot, "projector.js");
+   return (store) => {
+     const db = store.databaseHandle;
+     for (const projection of PROJECTIONS) {
+diff --git a/packages/storage/bench/read-paths.bench.mjs b/packages/storage/bench/read-paths.bench.mjs
+index 4a8996090..b9931a71c 100644
+--- a/packages/storage/bench/read-paths.bench.mjs
++++ b/packages/storage/bench/read-paths.bench.mjs
+@@ -15,6 +15,7 @@ import { historyProblem } from "./lib/ledger-history.mjs";
+ import { workClock } from "./lib/work-gates.mjs";
+ import { observeCallSites } from "./lib/call-site-observer.mjs";
+ import { observationProblems, readCallSiteLists } from "./lib/call-site-lists.mjs";
++import { importBuiltStorage } from "./lib/built-storage.mjs";
+ import { projectionSettler } from "./lib/settle-projections.mjs";
+ import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
+ import {
+@@ -110,21 +111,19 @@ const [
+   { scanAppliesToBreadth },
+   { findUnreportedKnowledge },
+ ] = await Promise.all([
+-  import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href),
++  importBuiltStorage(repositoryRoot, "index.js"),
+   import(pathToFileURL(join(repositoryRoot, "apps", "mcp", "dist", "recall-evaluation.js")).href),
+   import(pathToFileURL(join(repositoryRoot, "packages", "shared", "dist", "mcp-runtime.js")).href),
+-  import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "applies-to-match.js")).href),
+-  import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "knowledge-candidate-overlap.js")).href),
+-  import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "knowledge-review-hint.js")).href),
+-  import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "knowledge-breadth.js")).href),
+-  import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "unreported-knowledge.js")).href),
++  importBuiltStorage(repositoryRoot, "applies-to-match.js"),
++  importBuiltStorage(repositoryRoot, "knowledge-candidate-overlap.js"),
++  importBuiltStorage(repositoryRoot, "knowledge-review-hint.js"),
++  importBuiltStorage(repositoryRoot, "knowledge-breadth.js"),
++  importBuiltStorage(repositoryRoot, "unreported-knowledge.js"),
+ ]);
+ // Before any store is opened: the cold check judges a connection new by the order of its first prepare (connectionMark).
+ // The probe comes from this checkout: WI_BACKUP_BENCH_BUILD_ROOT may point the store at another build (an older one has
+ // no VM steps), and the probe hooks node:sqlite for the whole process either way.
+-const { withProcessReadProbe, trackConnections, connectionMark } = await import(
+-  pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
+-);
++const { withProcessReadProbe, trackConnections, connectionMark } = await importBuiltStorage(benchRoot, "read-probe.js");
+ if (verifyCold) trackConnections();
+ const { AGENT_ANSWER_CHARACTERS, itemWeight, REPORT_LISTS } = await import(
+   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
+@@ -2675,12 +2674,8 @@ try {
+       console.error(`FAIL heavy database ${heavyBytes} bytes > ${heavyDatabaseBytesLimit}`);
+       process.exitCode = 1;
+     }
+-    const { CONNECTION_IDENTITY_SQL } = await import(
+-      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "data-revision-cache.js")).href
+-    );
+-    const { contextHash } = await import(
+-      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "projector", "knowledge-waiting.js")).href
+-    );
++    const { CONNECTION_IDENTITY_SQL } = await importBuiltStorage(benchRoot, "data-revision-cache.js");
++    const { contextHash } = await importBuiltStorage(benchRoot, "knowledge-waiting.js");
+     // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
+     // case runs under --case too, so the selected one measures what the full run measures (measureWork).
+     // What a result or the seed must not see: the fixture's root, whose name is random and whose padding follows the
+diff --git a/packages/storage/bench/scale.bench.mjs b/packages/storage/bench/scale.bench.mjs
+index 358d3df51..05775eb78 100644
+--- a/packages/storage/bench/scale.bench.mjs
++++ b/packages/storage/bench/scale.bench.mjs
+@@ -33,6 +33,7 @@ import {
+ } from "./lib/finalize-call.mjs";
+ import { derivedStorage, derivedStorageProblems, readRegisteredStorage } from "./lib/derived-storage.mjs";
+ import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
++import { importBuiltStorage } from "./lib/built-storage.mjs";
+ import { projectionSettler } from "./lib/settle-projections.mjs";
+ import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
+ import {
+@@ -71,9 +72,7 @@ if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
+ const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe, WorkIntelligenceStore } = await import(
+   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
+ );
+-const { DERIVED_TABLES } = await import(
+-  pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "projector", "derived-tables.js")).href
+-);
++const { DERIVED_TABLES } = await importBuiltStorage(repositoryRoot, "derived-tables.js");
+ const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLength } = await import(
+   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
+ );
+diff --git a/packages/storage/bench/upgrade-scale.bench.mjs b/packages/storage/bench/upgrade-scale.bench.mjs
+index 61f2878d0..d1100e422 100644
+--- a/packages/storage/bench/upgrade-scale.bench.mjs
++++ b/packages/storage/bench/upgrade-scale.bench.mjs
+@@ -19,6 +19,7 @@ import process from "node:process";
+ import { setTimeout } from "node:timers";
+ import { DatabaseSync, StatementSync } from "node:sqlite";
+ import { fileURLToPath, pathToFileURL, URL } from "node:url";
++import { importBuiltStorage } from "./lib/built-storage.mjs";
+ import { projectionSettler } from "./lib/settle-projections.mjs";
+ import {
+   FIXTURE_EPOCH_MS,
+@@ -60,7 +61,7 @@ const SCAN_STEP = /^SCAN (\S+)(?: AS (\S+))?(?: (USING (?:COVERING )?INDEX \S+|V
+ const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
+ 
+ function storageModule(file = "index.js") {
+-  return import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", file)).href);
++  return importBuiltStorage(repositoryRoot, file);
+ }
+ 
+ function coreModule() {
+@@ -352,16 +353,16 @@ async function runChild() {
+     .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
+     .get(LATEST_SCHEMA_VERSION);
+   // `search` is 1 while the search projection is not built and current: the upgrade leaves it to the sweep.
+-  const { isProjectionCurrent } = await storageModule(join("projector", "projector.js"));
+-  const { SEARCH: searchProjection } = await storageModule(join("projector", "search.js"));
++  const { isProjectionCurrent } = await storageModule("projector.js");
++  const { SEARCH: searchProjection } = await storageModule("search.js");
+   const dirty = { search: isProjectionCurrent(db, searchProjection) ? 0 : 1 };
+   let firstSearchMs;
+   let walAfterFirstWrite;
+   let digest;
+   if (mode === "digest") {
+     // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
+-    const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
+-    const { SEARCH } = await storageModule(join("projector", "search.js"));
++    const { rebuildProjectionOn } = await storageModule("maintenance.js");
++    const { SEARCH } = await storageModule("search.js");
+     const settle = await projectionSettler(repositoryRoot);
+     const writer = new DatabaseSync(databasePath);
+     writer.exec("PRAGMA busy_timeout = 60000");
+@@ -740,8 +741,8 @@ async function runDesktop(source, workspace, term) {
+     const opened = await next("database-opened");
+     const ready = await next("ready");
+     const projection = {
+-      ...(await storageModule(join("projector", "projector.js"))),
+-      ...(await storageModule(join("projector", "search.js"))),
++      ...(await storageModule("projector.js")),
++      ...(await storageModule("search.js")),
+     };
+     const dirtyAtReady = countDirty(databasePath, projection);
+     // A search before the sweep has built the index answers nothing: the wait for it is part of the whole wait.
+@@ -765,8 +766,8 @@ async function runDesktop(source, workspace, term) {
+ 
+     // The baseline: the same file with its whole search index rebuilt from the source rows, then the same search.
+     const { WorkIntelligenceStore } = await storageModule();
+-    const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
+-    const { SEARCH } = await storageModule(join("projector", "search.js"));
++    const { rebuildProjectionOn } = await storageModule("maintenance.js");
++    const { SEARCH } = await storageModule("search.js");
+     const rebuildStarted = performance.now();
+     const db = new DatabaseSync(databasePath);
+     rebuildProjectionOn(db, SEARCH);
+diff --git a/packages/storage/bench/vmsteps/timeline-links.mjs b/packages/storage/bench/vmsteps/timeline-links.mjs
+index 838bb30e9..d8a865fae 100644
+--- a/packages/storage/bench/vmsteps/timeline-links.mjs
++++ b/packages/storage/bench/vmsteps/timeline-links.mjs
+@@ -16,12 +16,13 @@ import { tmpdir } from "node:os";
+ import process from "node:process";
+ import { dirname, join, resolve } from "node:path";
+ import { fileURLToPath, pathToFileURL } from "node:url";
++import { builtFile } from "../lib/built-storage.mjs";
+ import { copier, templateRow } from "../lib/synthetic-scale.mjs";
+ 
+ const here = dirname(fileURLToPath(import.meta.url));
+ const dist = resolve(here, "..", "..", "dist");
+ const { WorkIntelligenceStore } = await import(pathToFileURL(join(dist, "index.js")).href);
+-const { withReadProbe } = await import(pathToFileURL(join(dist, "query", "read-probe.js")).href);
++const { withReadProbe } = await import(pathToFileURL(builtFile(dist, "read-probe.js")).href);
+ 
+ const LIMIT = 20;
+ const SIZES = [1_000, 20_000];
+diff --git a/packages/storage/src/missing-parents.ts b/packages/storage/src/missing-parents.ts
+index a08625d81..7c1d69297 100644
+--- a/packages/storage/src/missing-parents.ts
++++ b/packages/storage/src/missing-parents.ts
+@@ -30,7 +30,7 @@ function columnNames(db: DatabaseSync, table: string): string[] {
+ function projectReferences(db: DatabaseSync): ProjectReference[] {
+   return db
+     .prepare(
+-      `SELECT m.name AS "table", f."from" AS "column" FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
++      `SELECT m.name AS "table", f."from" AS "column" FROM sqlite_schema m JOIN pragma_foreign_key_list(m.name) f
+        WHERE m.type = 'table' AND m.sql NOT LIKE 'CREATE VIRTUAL%' AND f."table" = 'projects'
+          AND COALESCE(f."to", 'id') = 'id'`,
+     )
+diff --git a/scripts/path-search-mutants.mjs b/scripts/path-search-mutants.mjs
+index 93fd39637..f3c888ca6 100644
+--- a/scripts/path-search-mutants.mjs
++++ b/scripts/path-search-mutants.mjs
+@@ -21,9 +21,9 @@ const testFiles = [
+ const STORAGE_TESTS = ["--root", ".", "--config", "packages/storage/vitest.config.ts"];
+ const DIFFERENTIAL = "under small budgets is complete and equal to the reference, or partial with no path";
+ const SEARCH = "graph-path-search.ts";
+-const WEIGHT = join("query", "end-weight.ts");
+-const COUNTS = join("projector", "graph-file-counts.ts");
+-const FILES = join("query", "graph-files.ts");
++const WEIGHT = "query/end-weight.ts";
++const COUNTS = "projector/graph-file-counts.ts";
++const FILES = "query/graph-files.ts";
+ 
+ const MUTANTS = [
+   {
+diff --git a/tests/backup-identity/mutants.py b/tests/backup-identity/mutants.py
+index 0e828e88e..7a8a5d096 100644
+--- a/tests/backup-identity/mutants.py
++++ b/tests/backup-identity/mutants.py
+@@ -1,5 +1,6 @@
+ """Wrong versions: each is the built module with one rule broken. python3 mutants.py <dist> <out dir>"""
+ import shutil, sys, os
++from pathlib import Path
+ dist, out = sys.argv[1], sys.argv[2]
+ B, I, F = "backup.js", "database-initialization.js", "foreign-key-violations.js"
+ SAME = "if (!isSingleFileDatabase(fd) || sha256Of(fd) !== hash)"
+@@ -37,7 +38,7 @@ for name, edits in M.items():
+     target = os.path.join(out, "dist-" + name)
+     shutil.rmtree(target, ignore_errors=True); shutil.copytree(dist, target)
+     for file, old, new in edits:
+-        path = os.path.join(target, file); text = open(path).read()
++        path = next(Path(target).rglob(file)); text = open(path).read()
+         assert text.count(old) == 1, (name, file, text.count(old))
+         open(path, "w").write(text.replace(old, new))
+ print(" ".join(M))
+diff --git a/tests/helpers/load-declarations.ts b/tests/helpers/load-declarations.ts
+index 8e8332165..cc58a27ad 100644
+--- a/tests/helpers/load-declarations.ts
++++ b/tests/helpers/load-declarations.ts
+@@ -76,14 +76,9 @@ export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why
+     why: "loads the storage build of the checkout under test, a path given at run time",
+   },
+   {
+-    file: "packages/storage/bench/lib/settle-projections.mjs",
+-    argument: 'pathToFileURL(join(dist, "index.js")).href',
+-    why: "loads the storage build of the checkout under test, a path given at run time",
+-  },
+-  {
+-    file: "packages/storage/bench/lib/settle-projections.mjs",
+-    argument: 'pathToFileURL(join(dist, "projector", "projector.js")).href',
+-    why: "loads the storage build of the checkout under test, a path given at run time",
++    file: "packages/storage/bench/lib/built-storage.mjs",
++    argument: 'pathToFileURL(builtFile(join(buildRoot, "packages", "storage", "dist"), name)).href',
++    why: "loads one file of the storage build of the checkout under test, a path given at run time",
+   },
+   {
+     file: "packages/storage/bench/lib/synthetic-scale.mjs",
+diff --git a/tests/storage/call-sites.test.ts b/tests/storage/call-sites.test.ts
+index 09e4b6ae6..7fa1033c8 100644
+--- a/tests/storage/call-sites.test.ts
++++ b/tests/storage/call-sites.test.ts
+@@ -132,6 +132,16 @@ describe("the key of a call site", () => {
+     expect(after.filter((key) => !before.includes(key))).toHaveLength(1);
+   });
+ 
++  it("stays when a function publishes a column the statement named, and changes with the column", () => {
++    const reads = (column: string) =>
++      keysOf(`import type { DatabaseSync } from "node:sqlite";
++const TITLE = (alias: string) => \`\${alias}.title\`;
++const BODY = (alias: string) => \`\${alias}.body\`;
++export const read = (db: DatabaseSync) => [TITLE, BODY, db.prepare(\`SELECT ${column} FROM notes n\`).get()];`);
++    expect(reads('${TITLE("n")}')).toEqual(reads("n.title"));
++    expect(reads('${BODY("n")}')).not.toEqual(reads("n.title"));
++  });
++
+   it("tells two calls on one line apart, by the statement and, for one statement, by their order", () => {
+     const two = (first: string, second: string) =>
+       scanned(`import type { DatabaseSync } from "node:sqlite";
+diff --git a/tests/storage/project-data-fields.test.ts b/tests/storage/project-data-fields.test.ts
+index e6f5a274e..fbe85cd69 100644
+--- a/tests/storage/project-data-fields.test.ts
++++ b/tests/storage/project-data-fields.test.ts
+@@ -161,7 +161,8 @@ const ANSWERS: Partial<Record<ProjectDataCarriedTable, Record<string, Answer>>>
+ 
+ const STORAGE = join(import.meta.dirname, "../../packages/storage/src");
+ /** What a value put there by an import, a restore, the upgrade or a deletion is: no person's change. */
+-const NOT_A_CHANGE = /^(project-data-|schema-migrations|backup|session-deletion|project-deletion|stored-time-)/;
++const NOT_A_CHANGE =
++  /(?:^|[\\/])(project-data-|schema-migrations|backup|session-deletion|project-deletion|stored-time-)[^\\/]*$/;
+ 
+ /** Per table, the columns each UPDATE of the services writes together. */
+ function writtenTogether(): Map<string, string[][]> {
+diff --git a/tests/storage/result-reason-text.test.ts b/tests/storage/result-reason-text.test.ts
+index 6da4f51fe..1720bf53e 100644
+--- a/tests/storage/result-reason-text.test.ts
++++ b/tests/storage/result-reason-text.test.ts
+@@ -31,7 +31,7 @@ interface WordedReason {
+ 
+ /** Every `reason` of an object the services answer with, found in their source. */
+ function wordedReasons(): WordedReason[] {
+-  return readdirSync(SOURCE)
++  return readdirSync(SOURCE, { recursive: true, encoding: "utf8" })
+     .filter((file) => file.endsWith(".ts") && file !== "result-reason-text.ts")
+     .flatMap((file) => {
+       const source = ts.createSourceFile(file, readFileSync(join(SOURCE, file), "utf8"), ts.ScriptTarget.Latest, true);

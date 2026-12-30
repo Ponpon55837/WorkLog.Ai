@@ -1,0 +1,45 @@
+diff --git a/packages/storage/src/reporting/report-source-evidence.ts b/packages/storage/src/reporting/report-source-evidence.ts
+index 302cf724dd72181e1d5f1ea7a7f22cf16529c802..2006e2ad90f8a2f0dd81fd53eb56a039ad93f951 100644
+--- a/packages/storage/src/reporting/report-source-evidence.ts
++++ b/packages/storage/src/reporting/report-source-evidence.ts
+@@ -3,7 +3,14 @@ import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecor
+ import { REPORT_EVIDENCE_TEXT } from "./report-summary-text.js";
+ import type { ReportEventRow } from "./report-utils.js";
+ import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "../base/query/single-candidate.js";
+-import { SESSION_EVENTS_FROM, SESSION_TITLE_SQL } from "../work-record/queries/session-columns.js";
++import {
++  EVENT_SUMMARY,
++  EVIDENCE_REFERENCE,
++  EVIDENCE_SUMMARY,
++  SESSION_EVENTS_FROM,
++  SESSION_TITLE_SQL,
++  SNAPSHOT_SOURCE_PATH,
++} from "../work-record/queries/session-columns.js";
+ 
+ type SnapshotRow = { session_id: string; source_path: string | null };
+ type EvidenceRow = {
+@@ -32,21 +39,21 @@ export function readEvidenceRows(db: DatabaseSync, sessions: readonly WorkSessio
+   const ids = idListJson(sessionIds);
+   const snapshots = db
+     .prepare(
+-      `SELECT rs.session_id, rs.source_path FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
++      `SELECT rs.session_id, ${SNAPSHOT_SOURCE_PATH("rs")} FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+     WHERE ${TRACKED_PROJECT_SQL("rs")}
+     ORDER BY rs.captured_at ASC, rs.id ASC`,
+     )
+     .all(ids) as SnapshotRow[];
+   const events = db
+     .prepare(
+-      `SELECT e.id, e.session_id, e.type, e.summary, e.occurred_at FROM ${SESSION_EVENTS_FROM}
++      `SELECT e.id, e.session_id, e.type, ${EVENT_SUMMARY("e")}, e.occurred_at FROM ${SESSION_EVENTS_FROM}
+     WHERE ${TRACKED_PROJECT_SQL("s")} AND e.type IN ('verification', 'note', 'closing')
+     ORDER BY e.occurred_at ASC, e.id ASC`,
+     )
+     .all(ids) as unknown as ReportEventRow[];
+   const attached = db
+     .prepare(
+-      `SELECT e.id, e.session_id, e.kind, e.reference, e.summary, ${SESSION_TITLE_SQL("e")} AS session_title,
++      `SELECT e.id, e.session_id, e.kind, ${EVIDENCE_REFERENCE("e")}, ${EVIDENCE_SUMMARY("e")}, ${SESSION_TITLE_SQL("e")} AS session_title,
+       ${PROJECT_NAME_SQL("e")} AS project_name
+     FROM ${byIdList("idx_evidence_session_live", "e")} ON e.session_id = ids.value
+     WHERE e.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("e")}
