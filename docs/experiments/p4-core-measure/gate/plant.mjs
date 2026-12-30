@@ -23,12 +23,13 @@ for (const name of names) {
   appendFileSync(path, `\nexport function ${name}(store, upload) { ${body} }\n`);
 }
 
-const store = join(root, "packages/storage/dist/store.js");
+// The export the bench times runs in the backup worker, through its own store.
+const exporter = join(root, "packages/storage/dist/backup-export-store.js");
 const again =
   variant === "twice"
-    ? "once.apply(this, args); return once.apply(this, args);"
-    : "const begun = performance.now(); const answer = once.apply(this, args); const end = 2 * performance.now() - begun; while (performance.now() < end); return answer;";
+    ? "await once.call(this, args[0], `${args[1]}.first`, args[2]); return once.apply(this, args);"
+    : "const begun = performance.now(); const answer = await once.apply(this, args); const end = 2 * performance.now() - begun; while (performance.now() < end); return answer;";
 appendFileSync(
-  store,
-  `\n{ const once = WorkIntelligenceStore.prototype.writeProjectDataExport; WorkIntelligenceStore.prototype.writeProjectDataExport = function (...args) { ${again} }; }\n`,
+  exporter,
+  `\n{ const once = BackupExportStore.prototype.writeProjectData; BackupExportStore.prototype.writeProjectData = async function (...args) { ${again} }; }\n`,
 );
