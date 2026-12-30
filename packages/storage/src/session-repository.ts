@@ -195,10 +195,10 @@ export type SessionListQuery = Omit<SessionListOptions, "completedIn"> & {
 export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
 
 /**
- * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha`, and a second one for
- * upper-case shas stored by an older build or an import, then each Session by its primary key. Each step names its
- * index and the loop order is fixed (`CROSS JOIN`): as a filter (`s.rowid IN (...)`) the planner chose between the
- * rowid list and the table's other indexes.
+ * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha` (rather than LIKE,
+ * which would not seek it), and a second one for upper-case shas stored by an older build or an import, then each
+ * Session by its primary key. Each step names its index and the loop order is fixed (`CROSS JOIN`): as a filter
+ * (`s.rowid IN (...)`) the planner chose between the rowid list and the table's other indexes.
  * Its parameters come first in every statement that reads it (`buildFilter`).
  */
 function commitSource(commitSha: string): { from: string; parameters: string[] } {
@@ -305,8 +305,6 @@ function keyConditions(options: SessionListOptions, inScope: boolean, open: bool
 
   if (!inScope) clauses.push("0");
   if (open) return { clauses: [...clauses, OPEN_ITEMS_KEY_SQL("s")], parameters };
-
-  // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
 
   const voided = options.voided ?? "exclude";
   if (voided !== "include") {
