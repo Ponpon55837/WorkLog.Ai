@@ -19,7 +19,7 @@ import {
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
 import { formatRelative } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
-import { broadAppliesToNote, laterChangeNotes, trustCells } from "../../utils/knowledge-trust";
+import { broadAppliesToNote, laterChangeNotes, sourceStateNote, trustCells } from "../../utils/knowledge-trust";
 import { knowledgeConventionVisual, knowledgeStatusVisual, knowledgeTrustVisual } from "../../utils/status";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
@@ -92,6 +92,7 @@ const opened = computed(() => (openedKnowledge.value?.id === props.item.id ? ope
 const doubted = computed(() => Boolean(props.item.review || props.item.possiblyStale));
 const laterChanges = computed(() => (opened.value ? laterChangeNotes(opened.value) : []));
 const breadthNote = computed(() => broadAppliesToNote(props.item));
+const sourceNote = computed(() => sourceStateNote(props.item));
 const trustBar = computed(() =>
   props.item.evidence ? trustCells(props.item.evidence.confirmed, props.item.evidence.contradicted) : [],
 );
@@ -249,7 +250,14 @@ function onMenu(value: KnowledgeAction | "history"): void {
         <StatusLabel v-if="item.possiblyStale" :status="knowledgeTrustVisual.possiblyStale" />
       </div>
       <p v-if="item.review" class="knowledge-reader__reason">
-        {{ t("knowledge.aSessionReportedThatThis", { value: formatRelative(item.review.at) }) }}
+        {{
+          t(
+            item.review.reason === "source_voided"
+              ? "knowledge.sourceSessionVoided"
+              : "knowledge.aSessionReportedThatThis",
+            { value: formatRelative(item.review.at) },
+          )
+        }}
       </p>
       <p v-else-if="item.possiblyStale" class="knowledge-reader__reason">
         {{
@@ -288,6 +296,10 @@ function onMenu(value: KnowledgeAction | "history"): void {
           >{{ t("knowledge.conventionReconfirm") }}</UiButton
         >
       </p>
+    </div>
+    <div v-if="sourceNote" class="reader-caution" data-testid="knowledge-source-state">
+      <PhWarning :size="18" aria-hidden="true" />
+      <p>{{ sourceNote }}</p>
     </div>
     <div v-if="breadthNote" class="reader-caution">
       <PhWarning :size="18" aria-hidden="true" />

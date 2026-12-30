@@ -8,6 +8,7 @@ import {
   type OutstandingItem,
 } from "@work-intelligence/core";
 import { knowledgeRoute } from "./knowledge-route";
+import { sourceStateNote } from "./knowledge-trust";
 import { calendarDaysSince, formatPointerDay } from "./format";
 import { t, type MessageKey } from "../i18n";
 
@@ -60,10 +61,18 @@ export function outstandingSince(
 }
 
 /** Why a piece of knowledge is in doubt, naming the files where the record says which; no closing period. */
-export function knowledgeDoubt(knowledge: Pick<KnowledgeRecord, "review" | "possiblyStale">): string {
+export function knowledgeDoubt(knowledge: Pick<KnowledgeRecord, "review" | "possiblyStale" | "sourceState">): string {
   const sentences: string[] = [];
-  if (knowledge.review)
-    sentences.push(t("attention.detail.staleReported", { when: formatPointerDay(knowledge.review.at) }));
+  if (knowledge.review) {
+    const unsupported = knowledge.review.reason === "source_voided";
+    sentences.push(
+      t(unsupported ? "attention.detail.staleSourceVoided" : "attention.detail.staleReported", {
+        when: formatPointerDay(knowledge.review.at),
+      }),
+    );
+  }
+  const source = sourceStateNote(knowledge);
+  if (source) sentences.push(source);
   const stale = knowledge.possiblyStale;
   if (stale) {
     const { sessionCount = 1 } = stale;

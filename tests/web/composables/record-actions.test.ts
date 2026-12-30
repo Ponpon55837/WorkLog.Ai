@@ -130,6 +130,33 @@ describe("useRecordVoid", () => {
     await actions.deleteVoidedSession({ ...target, type: "session" });
     expect(showToast).toHaveBeenLastCalledWith("Busy.", "danger");
   });
+
+  it.each([
+    [{ items: [], total: 0 }, undefined],
+    [
+      { items: [{ id: "k-1", title: "One" }], total: 1 },
+      { count: 1, titles: "One" },
+    ],
+    [
+      { items: ["A", "B", "C", "D", "E", "F"].map((title) => ({ id: title, title })), total: 60 },
+      { count: 60, titles: `A、B、C、D、E、${t("session.deleteSessionKnowledgeMore")}` },
+    ],
+  ])("names before a permanent deletion the Knowledge that came from the Session: %j", async (knowledge, named) => {
+    harness.setResponder(() => ({ outcome: "session_deletion_impact", sessionId: "e-1", knowledge }));
+    confirmAction.mockResolvedValue(false);
+    await useRecordVoid().deleteVoidedSession({ ...target, type: "session" });
+    const [effect, note] = (confirmAction.mock.calls[0]![0] as { message: string }).message.split("\n");
+    expect(effect).toBe(t("session.deleteSessionPermanentlyMessage", { title: "Log" }));
+    expect(note).toBe(named && t("session.deleteSessionKnowledge", named));
+  });
+
+  it("still offers the deletion when that Knowledge cannot be read", async () => {
+    harness.setResponder(() => Promise.reject(new Error("Offline.")));
+    confirmAction.mockResolvedValue(false);
+    await useRecordVoid().deleteVoidedSession({ ...target, type: "session" });
+    const { message } = confirmAction.mock.calls[0]![0] as { message: string };
+    expect(message.endsWith(t("session.deleteSessionKnowledgeFailed"))).toBe(true);
+  });
 });
 
 describe("useSessionLinks", () => {

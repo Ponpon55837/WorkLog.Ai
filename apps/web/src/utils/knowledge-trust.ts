@@ -31,6 +31,12 @@ export function broadAppliesToNote({ possiblyStale }: Pick<KnowledgeRecord, "pos
   });
 }
 
+/** What is wrong with the Session a record came from, unless its review already says so; no closing period. */
+export function sourceStateNote({ sourceState, review }: Pick<KnowledgeRecord, "sourceState" | "review">): string {
+  if (!sourceState || review?.reason === "source_voided") return "";
+  return t(sourceState === "voided" ? "knowledge.sourceIsVoided" : "knowledge.sourceVerificationFailed");
+}
+
 /** How much later work changed what one opened record covers; a list only tells the newest change. */
 export function laterChangeNotes(record: Pick<KnowledgeRecord, "possiblyStale" | "broadChangesSince">): string[] {
   const { sessionCount, directSessions, areaSessions } = record.possiblyStale ?? {};

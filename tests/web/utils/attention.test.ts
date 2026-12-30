@@ -8,7 +8,8 @@ import {
   remindersIn,
   waitingInGroup,
 } from "../../../apps/web/src/utils/attention.js";
-import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
+import { formatPointerDay } from "../../../apps/web/src/utils/format.js";
+import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 function item(
   id: string,
@@ -48,6 +49,7 @@ describe("remindersIn", () => {
 describe("knowledgeDoubt", () => {
   const at = "2026-11-01T00:00:00Z";
   const review = { at } as KnowledgeRecord["review"];
+  const voided = { sourceState: "voided", review: { reason: "source_voided", at } } as const;
   const possiblyStale = { completedAt: at, paths: ["src/fictional.ts"] } as KnowledgeRecord["possiblyStale"];
 
   beforeAll(() => loadCatalog("en-US"));
@@ -63,9 +65,16 @@ describe("knowledgeDoubt", () => {
     expect(knowledgeDoubt({ review, possiblyStale })).toMatch(/不成立。\S/);
   });
 
+  it("says once that the source is voided, and beside another doubt what is wrong with the source", () => {
+    const reported = t("attention.detail.staleReported", { when: formatPointerDay(at) });
+    expect(knowledgeDoubt(voided)).toBe(t("attention.detail.staleSourceVoided", { when: formatPointerDay(at) }));
+    expect(knowledgeDoubt({ review, sourceState: "voided" })).toBe(`${reported}。${t("knowledge.sourceIsVoided")}`);
+    expect(knowledgeDoubt({ sourceState: "verification_failed" })).toBe(t("knowledge.sourceVerificationFailed"));
+  });
+
   it("ends without a period, whatever is known", () => {
     locale.value = "en-US";
-    for (const knowledge of [{}, { review }, { possiblyStale }, { review, possiblyStale }])
+    for (const knowledge of [{}, { review }, { possiblyStale }, { review, possiblyStale }, voided])
       expect(knowledgeDoubt(knowledge)).not.toMatch(/[.\s]$/);
   });
 });

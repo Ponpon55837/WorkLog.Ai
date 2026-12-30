@@ -13,6 +13,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  SessionDeletionImpactResult,
   SessionVoidImpactResult,
   SaveSessionEditsInput,
   SaveSessionEditsResult,
@@ -54,6 +55,7 @@ export interface SessionsApi {
   ): Promise<LinkSessionsResult>;
   unlinkSession(sessionId: string, relatedSessionId: string, signal?: AbortSignal): Promise<LinkSessionsResult>;
   getSessionVoidImpact(sessionId: string, signal?: AbortSignal): Promise<SessionVoidImpactResult>;
+  getSessionDeletionImpact(sessionId: string, signal?: AbortSignal): Promise<SessionDeletionImpactResult>;
   setSessionVoid(input: SetSessionVoidInput, signal?: AbortSignal): Promise<SetSessionVoidResult>;
   setEvidenceVoid(input: SetEvidenceVoidInput, signal?: AbortSignal): Promise<SetEvidenceVoidResult>;
   setDiagramVoid(input: SetDiagramVoidInput, signal?: AbortSignal): Promise<SetDiagramVoidResult>;
@@ -156,6 +158,11 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
 
     getSessionVoidImpact: (sessionId, signal) =>
       client.request<SessionVoidImpactResult>(`/api/sessions/${encodeURIComponent(sessionId)}/void-impact`, { signal }),
+
+    getSessionDeletionImpact: (sessionId, signal) =>
+      client.request<SessionDeletionImpactResult>(`/api/sessions/${encodeURIComponent(sessionId)}/deletion-impact`, {
+        signal,
+      }),
 
     setSessionVoid(input: SetSessionVoidInput, signal?: AbortSignal): Promise<SetSessionVoidResult> {
       const { sessionId, ...body } = input;
