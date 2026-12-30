@@ -604,7 +604,7 @@
     "workKnowledgeTabs": "Work knowledge tabs",
     "agentReviewTitle": "Agent review request",
     "askAgentToReview": "Ask an Agent to review",
-    "agentReviewIntro": "The Agent checks each item against its source Session and later changes, then confirms or overturns decisions, accepts or rejects candidates, and confirms, archives, or replaces Knowledge that may be out of date, giving a reason for each. Its decisions take effect right away, and you can overturn them later. After the review, the Agent goes on to update the Knowledge pages it affects.",
+    "agentReviewIntro": "The Agent checks each item against its source Session and later changes, then confirms or overturns decisions, decides on candidates, and confirms, archives, or replaces Knowledge that may be out of date, giving a reason for each. Its decisions take effect right away, and you can overturn them later. After the review, the Agent goes on to update the Knowledge pages it affects.",
     "agentReviewSnapshot": "Snapshot of {itemCount} (decisions {decisionCount}, candidates {candidateCount}, Knowledge {knowledgeCount})",
     "agentReviewTotals": "{applied} processed, {skipped} skipped, {open} still pending",
     "agentReviewUncheckedNotReady": "The index of later changes has not caught up, so Knowledge that may be stale is not in this review. To include it, open another request once the index has caught up and this project's request is finished or canceled.",

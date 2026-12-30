@@ -604,7 +604,7 @@
     "workKnowledgeTabs": "工作知識分頁",
     "agentReviewTitle": "Agent 審查請求",
     "askAgentToReview": "請 Agent 處理",
-    "agentReviewIntro": "Agent 會逐項核對來源 Session 與後續變更，直接確認或推翻決策、接受或拒絕候選，並確認、封存或取代可能過時的 Knowledge，附上理由。處理結果立即生效，你之後可以撤銷。審查完成後，Agent 會接著更新受影響的知識頁。",
+    "agentReviewIntro": "Agent 會逐項核對來源 Session 與後續變更，直接確認或推翻決策、處理候選，並確認、封存或取代可能過時的 Knowledge，附上理由。處理結果立即生效，你之後可以撤銷。審查完成後，Agent 會接著更新受影響的知識頁。",
     "agentReviewSnapshot": "快照 {itemCount} 筆（決策 {decisionCount}、候選 {candidateCount}、Knowledge {knowledgeCount}）",
     "agentReviewTotals": "已處理 {applied}、略過 {skipped}、仍待處理 {open}",
     "agentReviewUncheckedNotReady": "之後工作改動的索引還沒跟上，這次沒有納入「可能過時」的 Knowledge。等索引跟上，而且這個專案的請求全部處理完或取消後再開，才會納入。",
