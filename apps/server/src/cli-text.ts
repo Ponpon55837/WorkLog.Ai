@@ -621,9 +621,9 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (file: string) => `The data from before the import was backed up as ${file}.`,
   },
   importedPaused: {
-    "zh-TW": () => "新匯入的專案已暫停；確認專案路徑後，可在專案頁啟用記錄。",
+    "zh-TW": () => "新匯入的專案已暫停；確認專案路徑後，可在「管理」打開專案，把「要不要記錄」改成「記錄中」。",
     "en-US": () =>
-      "Newly imported projects are paused; after checking the project path, you can turn recording on from the Projects page.",
+      "Newly imported projects are paused; after checking the project path, open the project under Manage and switch it to Recording.",
   },
   importChangedNothing: {
     "zh-TW": () => "資料沒有變更，也沒有建立備份。",

@@ -93,7 +93,7 @@ describe("the basic report's Markdown follows the language", () => {
       - 報告類型：週報
       - 報告區間：2030-01-07 至 2030-01-13
       - 上一期：2029-12-31 至 2030-01-06
-      - 專案範圍：所有 tracked projects
+      - 專案範圍：所有記錄中的專案
       - 時區：UTC
 
       ## 期間摘要

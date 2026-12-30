@@ -192,7 +192,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <Workbench :reading="reading" :fullable="Boolean(report)">
+  <Workbench side-column :reading="reading" :fullable="Boolean(report)">
     <template #head>
       <PageHeader class="reports__header" :title="t('nav.reports')">
         <template #actions>

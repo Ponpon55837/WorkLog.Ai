@@ -30,6 +30,17 @@
   padding-top: 2px;
 }
 
+/* A row with no second line centers its title beside the icon, so the note is centered with it. */
+.workbench
+  .workbench__list
+  .ui-box-row:has(.ui-box-row__leading):has(
+    > .ui-box-row__main > :is(.ui-box-row__title, .ui-box-row__meta:empty):last-child
+  )
+  .ui-box-row__trailing {
+  align-self: center;
+  padding-top: 0;
+}
+
 /* A way on from the list, at its foot: a line of its own, not a record. */
 .list-entry {
   display: flex;
