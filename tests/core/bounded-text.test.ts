@@ -107,11 +107,18 @@ describe("boundedMessage", () => {
 describe("listedIds", () => {
   const ids = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`);
 
-  it("names at most twenty ids, and says how many there are when it leaves some out", () => {
-    expect(listedIds([])).toBe("");
-    expect(listedIds(ids(20))).toBe(ids(20).join("、"));
-    expect(listedIds(ids(21))).toBe(`${ids(20).join("、")}…（共 21 個）`);
-  });
+  it.each([
+    { language: undefined, separator: "、", total: "…（共 21 個）" },
+    { language: "zh-TW" as const, separator: "、", total: "…（共 21 個）" },
+    { language: "en-US" as const, separator: ", ", total: "… (21 in all)" },
+  ])(
+    "names at most twenty ids, and says how many there are when it leaves some out ($language)",
+    ({ language, separator, total }) => {
+      expect(listedIds([], language)).toBe("");
+      expect(listedIds(ids(20), language)).toBe(ids(20).join(separator));
+      expect(listedIds(ids(21), language)).toBe(`${ids(20).join(separator)}${total}`);
+    },
+  );
 
   it("bounds each id", () => {
     expect(listedIds(["x".repeat(500), "p"])).toBe(`${boundedText("x".repeat(500))}、p`);
