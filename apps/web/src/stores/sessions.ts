@@ -58,6 +58,10 @@ function resultScope(chosen: SessionResultFilter | ""): Pick<SessionListFilter, 
   return chosen === OPEN_NEXT_STEP ? { openItems: "only" } : { verification: chosen || undefined };
 }
 
+function chosenResult({ openItems, verification = "" }: SessionListFilter): SessionResultFilter | "" {
+  return openItems ? OPEN_NEXT_STEP : verification;
+}
+
 function updateFailureMessage(result: { outcome: string; reason?: string }): string {
   return result.outcome === "not_found"
     ? t("session.sessionNotFound")
@@ -626,7 +630,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       dateFrom.value = filter.from ?? "";
       dateTo.value = filter.to ?? "";
       voidedFilter.value = filter.voided ?? "exclude";
-      verificationFilter.value = filter.openItems ? OPEN_NEXT_STEP : (filter.verification ?? "");
+      verificationFilter.value = chosenResult(filter);
     }
     // A Session past the longest list stays out of it: the list is left at the length it has.
     const needed = Math.ceil(adjacent.position / LIST_BATCH) * LIST_BATCH;

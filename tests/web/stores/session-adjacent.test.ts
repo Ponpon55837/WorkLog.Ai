@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
-import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { OPEN_NEXT_STEP, useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({
   useToast: () => ({ showToast: vi.fn() }),
@@ -94,6 +94,21 @@ describe("previous and next of a listed Session", () => {
     await vi.waitFor(() => expect(store.sessionRows).toBe(100));
     expect(store.closedFromList).toBe("s51");
     expect(store.searchTerm).toBe("review");
+  });
+
+  it("goes through the work with an open next step alone, and closes on that list again", async () => {
+    const store = useSessionsStore();
+    store.verificationFilter = OPEN_NEXT_STEP;
+    store.setSessionsListActive(true);
+    await vi.waitFor(() => expect(store.sessions).toHaveLength(50));
+    await store.openListedSession("s50");
+    store.openAdjacentSession(1);
+    await vi.waitFor(() => expect(shown(store)).toBe("s51"));
+    for (const { url } of adjacentCalls()) expect(url.searchParams.get("openItems")).toBe("only");
+    store.verificationFilter = "failed";
+    store.closeSessionDetail();
+    await vi.waitFor(() => expect(store.closedFromList).toBe("s51"));
+    expect(store.verificationFilter).toBe(OPEN_NEXT_STEP);
   });
 
   it("moves one Session however fast the key repeats, and drops the answers that came too late", async () => {
