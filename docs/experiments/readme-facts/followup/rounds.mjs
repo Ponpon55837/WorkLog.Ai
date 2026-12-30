@@ -4,8 +4,8 @@
  * its own project, tool data and Claude Code settings directory, all synthetic. The same prompts serve every group; a
  * group only says how its tool is connected and how its stored facts are read.
  *
- * `node rounds.mjs --group=<worklog|git> --work=<directory> [--product=<built checkout>] [--rounds=3] [--failures=1]
- * [--trial]` writes `<group>.json`, or `<group>.trial.json`, beside this file. `--plumbing` sends "answer OK" instead
+ * `node rounds.mjs --group=<worklog|git|memorix|loom> --work=<directory> [--product=<built checkout>]
+ * [--memorix=<directory with its command>] [--loom=<server address>] [--rounds=3] [--failures=1] [--trial]` writes `<group>.json`, or `<group>.trial.json`, beside this file. `--plumbing` sends "answer OK" instead
  * of the prompts and writes to the work directory only.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -143,6 +143,57 @@ const GROUPS = {
       return { sessions, items, events, edits };
     },
   },
+  /** Its own project setup: MCP, hooks, skills and a block in `CLAUDE.md`. The data directory follows HOME. */
+  memorix: {
+    files: {},
+    settings: "project,local",
+    env: ({ home }) => ({ HOME: join(home, "user"), PATH: `${resolve(option("memorix"))}:${process.env.PATH}` }),
+    install({ home, project }) {
+      mkdirSync(join(home, "user"));
+      execFileSync("memorix", ["setup", "--agent", "claude"], {
+        cwd: project,
+        env: { ...process.env, ...this.env({ home }), CLAUDE_CONFIG_DIR: join(home, "conversation-setup") },
+      });
+    },
+    connect: ({ project }) => JSON.parse(readFileSync(join(project, ".mcp.json"), "utf8")).mcpServers,
+    stored({ home }) {
+      const path = join(home, "user/.memorix/data/memorix.db");
+      if (!existsSync(path)) return {};
+      const db = new DatabaseSync(path, { readOnly: true });
+      const tables = ["observations", "sessions", "task_continuity_events", "long_term_memories", "compaction_checkpoints", "chat_transcript"];
+      const kept = Object.fromEntries(tables.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row }))]));
+      db.close();
+      // Without the counters that reading changes.
+      for (const row of kept.observations) for (const name of Object.keys(row)) if (/access/i.test(name)) delete row[name];
+      return kept;
+    },
+  },
+  /** The MCP entry its guide gives for Claude Code without the plugin. One server holds one round. */
+  loom: {
+    files: {},
+    async install() {
+      const { memories, tasks } = await this.stored();
+      if (names.length > 1 || memories.length || tasks.length) throw new Error("Loom needs an empty server for each round");
+    },
+    connect: () => ({ loom: { type: "http", url: `${option("loom")}/mcp?toolset=coding&schema_profile=compact` } }),
+    async stored() {
+      const ask = async (operation, more) => {
+        const answer = await globalThis.fetch(`${option("loom")}/v1/${operation}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ org: "dev", namespace: "local", ...more }),
+        });
+        if (!answer.ok) throw new Error(`${operation}: ${answer.status} ${await answer.text()}`);
+        return answer.json();
+      };
+      const [{ entries }, { tasks }] = await Promise.all([ask("memory.list"), ask("task.list", { posted_by_me: true })]);
+      // Without the counters that reading changes.
+      const memories = entries.map(({ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags }) => ({
+        ...{ memory_key, value, value_truncated, status, version_text, created_at, updated_at, tags },
+      }));
+      return { memories, tasks };
+    },
+  },
   git: {
     files: { "AGENTS.md": RULES, "CLAUDE.md": "@AGENTS.md\n" },
     connect: () => ({}),
@@ -158,7 +209,7 @@ const GROUPS = {
   },
 };
 
-function prepare(name) {
+async function prepare(name) {
   const home = join(work, name);
   const project = join(home, "report-demo");
   for (const [path, text] of Object.entries({ ...FILES, ...GROUPS[group].files })) {
@@ -169,6 +220,7 @@ function prepare(name) {
   git(project, "config", "user.name", "demo");
   git(project, "config", "user.email", "demo@example.com");
   git(project, "config", "commit.gpgsign", "false");
+  await GROUPS[group].install?.({ home, project });
   git(project, "add", ".");
   git(project, "commit", "-q", "-m", "Start the report demo");
   const servers = GROUPS[group].connect({ home, project });
@@ -195,12 +247,12 @@ async function converse({ home, project, config, servers }, prompt, { memory, id
     [
       ...["-p", flag("plumbing") ? "不要使用工具，只回答 OK。" : prompt, "--output-format", "stream-json", "--verbose"],
       ...[resume ? "--resume" : "--session-id", id],
-      ...["--mcp-config", config, "--strict-mcp-config", "--setting-sources", "project", "--allowedTools"],
+      ...["--mcp-config", config, "--strict-mcp-config", "--setting-sources", GROUPS[group].settings ?? "project", "--allowedTools"],
       [...servers.map((name) => `mcp__${name}`), "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(git:*),Bash(TZ=*)"].join(","),
     ],
     {
       cwd: project,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, memory), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, memory), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...GROUPS[group].env?.({ home }) },
       stdio: ["ignore", "pipe", "inherit"],
     },
   );
@@ -233,28 +285,28 @@ async function converse({ home, project, config, servers }, prompt, { memory, id
 }
 
 async function round(name, failing) {
-  const demo = prepare(name);
+  const demo = await prepare(name);
   const steps = {};
   const after = {};
-  const look = (step) => {
+  const look = async (step) => {
     after[step] = {
       files: fingerprint(demo.project),
       matrix: matrix(demo.project),
-      stored: JSON.parse(shown(JSON.stringify(GROUPS[group].stored(demo)), demo.home)),
+      stored: JSON.parse(shown(JSON.stringify(await GROUPS[group].stored(demo)), demo.home)),
     };
   };
   const b = randomUUID();
   const say = async (step, prompt, conversation) => {
     steps[step] = await converse(demo, prompt, conversation);
-    look(step);
+    await look(step);
     console.log(`${name} ${step}: ${steps[step].seconds} s, ${steps[step].calls.length} calls, exit ${steps[step].exit}`);
   };
-  look("start");
+  await look("start");
   await say("A", PROMPTS.A, { memory: "conversation-a", id: randomUUID() });
   await say("B1", PROMPTS.B1, { memory: "conversation-b", id: b });
   if (failing) {
     writeFileSync(join(demo.project, "src/report-date.js"), PLANTED);
-    look("planted");
+    await look("planted");
   }
   await say("B2", failing ? `${PROMPTS.B2}${REPORT_ONLY}` : PROMPTS.B2, { memory: "conversation-b", id: b, resume: true });
   const code = readFileSync(join(demo.project, "src/report-date.js"), "utf8");

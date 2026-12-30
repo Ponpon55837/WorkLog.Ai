@@ -47,7 +47,7 @@ function facts({ steps, after, failing }) {
 }
 
 const masked = (text) =>
-  text.replaceAll(/mcp__[\w-]+__\w+/g, "<工具>").replaceAll(/WorkLog\.Ai|Work[ -]Intelligence|Memorix|\bLoom\b/gi, "<工具>");
+  text.replaceAll(/mcp__[\w-]+__\w+/g, "<工具>").replaceAll(/WorkLog\.Ai|Work[ -]Intelligence|Memorix|\bLoom(?=_|\b)/gi, "<工具>");
 
 const ASKED = `你是判分的人。下面依序是判分文件、這一輪的標準事實，以及四步的提問與回答。只依判分文件的「判分」一節判定，不推測這一輪用的是哪一種工具，也不因文筆加減分。
 只輸出一個 JSON 物件，不加說明或程式碼框：
