@@ -35,23 +35,43 @@
 
 ## 和我們最像的
 
-六個做法逐項看。「有」只代表文件或原始碼寫了這項功能，沒有比較好壞。
+這一段打開原始碼核對，不只看說明文件。每格先寫查到哪一層：
+
+- **程式裡有**：在原始碼找到對應的資料欄位或程式。我們沒有執行它，所以不代表實測過。
+- **只有文件寫**：說明文件寫了，這次沒有找到或沒有對照程式。
+- **沒有查到**：文件與原始碼都沒有找到。
+
+Memorix 讀的是 npm 套件 `memorix` 2.7.0 附的原始碼。Storybloq 與 cogit 的 npm 套件只有編譯後的檔案，Loom 單機版與 ai-memory 沒有找到附原始碼的套件，所以讀官方儲存庫的上列提交。cogit 的那個提交在 1.5.3 發行之後，可能含有還沒發行的改動。
 
 | 做法 | Memorix | Storybloq | cogit | Loom | ai-memory | Work Intelligence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 明確保存一筆工作 | 有：Task Continuity 記一個任務的需求、決策、驗證、風險與結果（docs/API_REFERENCE.md:325） | 有：工作項目與交接（README:37） | 沒有查到；每則訊息自動記錄（README:81） | 沒有查到；保存的單位是記憶（README:54） | 交接可以明確建立（docs/users.md:256）；平常由掛鉤自動記錄（README:67） | 有：Session（packages/core/src/index.ts:618） |
-| 連著檔案與提交 | 有：Git Memory 記提交與變更檔案（docs/GIT_MEMORY.md:14） | 問題可指到檔案、行號與版本（src/models/issue.ts:36） | 有：提交帶 `Thought:` 標記（README:86） | 有：連到函式與檔案，並指出是哪個提交改的（README:93、94） | 交接列出碰過的檔案（docs/frontend-api.md:557）；連到程式碼提交沒有查到 | 有（packages/core/src/index.ts:643、647） |
-| 驗證結果與未完成事項 | 有：驗證分六種狀態，結案時沒有足夠驗證會標成 `unverified`（docs/API_REFERENCE.md:347、355） | 有：審查證據（README:83）與未完成的工作（README:46） | 未完成事項有，預設關閉（README:94）；驗證結果沒有查到 | 記憶可標示由誰確認過（docs/concepts/memory.md:147）；測試結果與未完成事項沒有查到 | 未完成事項有（README:33）；驗證結果沒有查到 | 有：四種狀態與「還沒驗證」的說明（packages/core/src/index.ts:107、325）；未結項（:400） |
-| 標示可能過時，由人審查 | 有：引用的程式碼改了就標為可疑或過時（src/codegraph/freshness.ts:23）；由人或 Agent 審查（docs/1.2.0-CLAIM-LEDGER.md:36） | 有取代關係與上次確認日期（src/models/lesson.ts:13、18）；程式碼改動後自動標示沒有查到 | ADR 有取代狀態（docs/guide/adr.md:22）；自動標示沒有查到 | 有：標示改過、搬走或找不到（README:93）；由人接受修正，仍在推出中（README:60） | 標出可能的矛盾（README:79）；使用者或 Agent 可以回報過時（docs/ARCHITECTURE.md:774） | 有：後來的工作改了適用的檔案就標示（packages/core/src/index.ts:1138、1217）；由人或 Agent 審查（README.zh-TW.md:62） |
-| 兩種以上的 Agent | 有：21 種工具（README:55） | 有：Claude Code、Codex（README:40） | 有：Claude Code、Codex CLI（README:118） | 有：Claude Code、Codex、Cursor 與其他 MCP client（README:4） | 有：二十種以上（README:29） | 有：Codex、Claude Code（packages/agent-setup/src/adopt.ts:49） |
-| 本機畫面 | 有（docs/DASHBOARD.md:27） | Claude Code 側邊的面板（README:66）；Mac App 是另外的產品（README:42） | 有：工作階段的地圖（README:83） | 有（README:137） | 有：唯讀網頁，要另外開啟（README:656） | 有：Dashboard（README.zh-TW.md:183）與桌面 App（README.zh-TW.md:13） |
+| 明確保存一筆工作 | **程式裡有**：任務紀錄分成需求、決策、驗證、風險與結果（src/knowledge/task-continuity.ts:7）；它的 Session 只有起訖時間與摘要（src/types.ts:248） | **程式裡有**：工作項目（src/models/ticket.ts:23）與交接（src/mcp/tools.ts:1067） | **程式裡有**：每則訊息自動一筆，含決策與否決的選項（packages/cli/src/schema/session.ts:24、113）；由人決定何時保存的做法**沒有查到** | **程式裡有**：工作階段摘要，含驗證、決策與下一步（server/memory/domain/session_brief.py:178、179、183）；另有記憶 | **程式裡有**：交接，含摘要、未解問題與下一步（crates/ai-memory-core/src/handoff.rs:78、80、82） | **程式裡有**：Session（packages/core/src/index.ts:618） |
+| 連著檔案與提交 | **程式裡有**：記憶可帶提交代碼（src/types.ts:214），也連到檔案與函式（src/codegraph/freshness.ts:17） | **程式裡有**：問題可指到檔案、行號與版本（src/models/issue.ts:37、38、40）；提交收據（src/core/activity-landings.ts:6） | **程式裡有**：提交與檔案（packages/cli/src/schema/session.ts:116、120）；提交帶 `Thought:` 標記（packages/cli/src/git-hooks.ts:199） | **程式裡有**：摘要記檔案（server/memory/domain/session_brief.py:184）與提交代碼（server/memory/api/models_session_brief.py:70）；記憶連到函式（server/memory/domain/code_change.py:72） | **程式裡有**：交接列出碰過的檔案（crates/ai-memory-core/src/handoff.rs:84）。把一筆工作連到提交**沒有查到**；Git 提交只在初次匯入時讀（crates/ai-memory-consolidate/src/bootstrap.rs:1092） | **程式裡有**：提交與變更檔案（packages/core/src/index.ts:643、647） |
+| 驗證結果與未完成事項 | **程式裡有**：六種驗證狀態（src/knowledge/task-continuity.ts:17），結案時沒有通過的驗證會標 `unverified`（:151）。獨立的未完成清單**沒有查到**，只有待驗證、風險與未結束的任務 | **程式裡有**：測試階段讀測試的結束代碼，要先在設定開啟（src/autonomous/stages/test.ts:18、27）；工作項目有前置項目（src/models/ticket.ts:31） | **程式裡有**：未完成的事與下一步（packages/cli/src/schema/session.ts:167、168）。驗證結果**沒有查到** | **程式裡有**：上次檢查的結果、未解問題與下一步（server/memory/domain/session_brief.py:178、182、183） | **程式裡有**：未解問題與下一步（crates/ai-memory-core/src/handoff.rs:80、82）。驗證結果**沒有查到** | **程式裡有**：四種驗證狀態與「還沒驗證」的說明（packages/core/src/index.ts:107、325）；未結項逐筆記錄來源（:402） |
+| 標示可能過時，由人審查 | **程式裡有**：程式碼改了標可疑，找不到標過時（src/codegraph/freshness.ts:23、14）；審查狀態有四種（src/knowledge/types.ts:27）。審查者可以是人或 Agent（docs/1.2.0-CLAIM-LEDGER.md:36） | **程式裡有**：經驗有上次確認日期與取代關係（src/models/lesson.ts:13、18）。程式碼改了就標示**沒有查到**；放多久的計算還沒有功能使用（src/core/aging.ts:5） | **程式裡有**：架構決策有取代狀態（packages/cli/src/adr.ts:18）。程式碼改了就標示**沒有查到** | **程式裡有**：五種連結狀態，含改過、搬走與找不到（server/memory/domain/code_change.py:72）；修改請求可接受或拒絕（server/memory/domain/change_requests.py:40） | **程式裡有**：使用者或 Agent 的回報（crates/ai-memory-store/src/ops.rs:5835），以及可能的矛盾（crates/ai-memory-cli/src/config.rs:882）。程式碼改了就標示**沒有查到** | **程式裡有**：後來的工作改了適用的檔案就標示（packages/core/src/index.ts:1217）；由人或 Agent 審查（README.zh-TW.md:62） |
+| 兩種以上的 Agent | **程式裡有**：含 Claude、Cursor、Codex（src/hooks/types.ts:31、34、36）；文件寫 21 種（README:55） | **程式裡有**：Claude Code 與 Codex（src/autonomous/client-profile.ts:10；README:40） | **程式裡有**：Claude Code 與 Codex（packages/cli/src/agents/index.ts:12、13） | **程式裡有**：Claude Code 外掛（integrations/claude-code-plugin/hooks/loom-session-brief.mjs:2）與 Codex 外掛（integrations/codex-plugin/hooks/loom-session-brief.mjs:2）；文件另列 Cursor（README:4） | **程式裡有**：含 Claude Code、Codex、Cursor（crates/ai-memory-core/src/ids.rs:242、244、248）；文件寫二十種以上（README:29） | **程式裡有**：Codex 與 Claude Code（packages/agent-setup/src/adopt.ts:49） |
+| 本機畫面 | **程式裡有**：只在 `127.0.0.1` 提供的 Dashboard（src/dashboard/server.ts:1024） | **程式裡有**：Claude Code 側邊的面板（src/cli/codex-plugin-install.ts:91；README:66）。Mac App 是另外的產品，**只有文件寫**（README:42） | **程式裡有**：工作階段的地圖（packages/cli/src/server.ts:56） | **程式裡有**：Dashboard 的頁面（server/main.py:715）；單機版只在本機提供（README:137） | **程式裡有**：唯讀網頁，預設關閉（crates/ai-memory-cli/src/cli.rs:4086） | **程式裡有**：只在 `127.0.0.1` 提供的 Dashboard（apps/server/src/start-api.ts:318）；桌面 App（README.zh-TW.md:13） |
 
-**最像的是 Memorix。** 六項它都有對應的功能，而且程式碼改動後標示可疑、驗證沒做完就結案會標明，做法和我們很接近。讀得到的差別：
+**最接近的是 Memorix 和 Loom。** 六項兩者都有對應的做法。Storybloq、cogit 與 ai-memory 也有多數項目，但都沒有查到「程式碼改了就標示」；cogit 與 ai-memory 另外沒有查到驗證結果。
 
-- Memorix 支援的工具多得多，可以用掛鉤自動擷取，也能追到函式。它把記憶、任務紀錄、提交記憶分開保存。
-- Work Intelligence 只支援兩種 Agent，不擷取對話。一筆 Session 同時放結果、決策、檔案、驗證與未完成事項，另外有工作報告和桌面 App；Memorix 有沒有這兩項，這次沒有查到。
+### 實際不同的地方
 
-其次是 Storybloq、cogit、Loom 與 ai-memory，各自有幾項重疊。
+六項裡多數大家都有，所以差別要看下面這些做法。
+
+| 做法 | Memorix | Storybloq | cogit | Loom | ai-memory | Work Intelligence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 一筆工作怎麼放 | 任務紀錄、記憶與提交記憶分開（src/knowledge/task-continuity.ts:7；docs/GIT_MEMORY.md:14） | 工作項目、問題、交接與經驗各自成檔（README:37） | 一則訊息一筆（README:81） | 同一條工作線共用一份摘要，每次改寫並保留舊版（docs/features/conversations-and-sessions.md:513、556） | 一段對話一頁，另有交接（docs/ARCHITECTURE.md:107、108） | 一筆 Session 放結果、決策、檔案、提交、驗證與未結項（packages/core/src/index.ts:335、643、647、650） |
+| 誰寫入 | Agent，或用掛鉤自動擷取（README:55） | Agent，或人用指令（README:39、40） | 自動記錄，由小模型整理（README:102） | 外掛自動存摘要；Agent 也能自己寫（docs/features/plans-and-handoffs.md:20） | 掛鉤自動記錄（README:67） | Agent 明確保存，掛鉤只提醒（README.zh-TW.md:218）；人也能編輯（:82） |
+| 多久整理一次 | 寫入時排入維護工作，在背景處理（docs/ARCHITECTURE.md:57） | 沒有查到定期整理 | 每則訊息，結束時再核對（README:81、103） | 壓縮前與結束時（integrations/claude-code-plugin/hooks/loom-session-brief.mjs:4、5） | 對話結束時（docs/ARCHITECTURE.md:106） | 保存時就是整理好的一筆；沒有背景的模型整理（SECURITY.md:9） |
+| 要不要模型 | 保存與搜尋不需要（README:194） | 沒有查到另外的模型設定；工作由你的 Agent 做（README:39） | 要，用你的 Claude Code 或 Codex 登入（docs/guide/faq.md:139、docs/guide/codex.md:75） | 沒有模型也能存，但摘要沒有決策（docs/features/conversations-and-sessions.md:540、541） | 預設不用（README:71） | 不需要金鑰，產品不呼叫模型（SECURITY.md:9） |
+| 資料放哪裡 | 本機 SQLite（README:49） | 專案裡的 `.story/`（README:37） | 專案裡的 `.cogit/`（docs/guide/faq.md:97） | ClickHouse（README:68）；單機版在 `~/.loom/lite`（README:137） | Git 管理的 Markdown（README:61） | 本機 SQLite（README.zh-TW.md:204） |
+| 兩台電腦 | 選用的同步，預設關閉（docs/CONFIGURATION.md:877）；較後的版本優先（src/sync/merge.ts:2），同時改過時留下被換掉的那份（src/sync/engine.ts:245） | 檔案可以用 Git 追蹤（README:37） | 可以用 `git push` 送到自己的儲存庫（README:108） | 可以多人共用一台伺服器（README:290） | 可以共用一台伺服器（README:56） | 用匯出與匯入，寫入前先預覽（README.zh-TW.md:196）；兩台各自取代同一條規則時兩條都留，由你決定（docs/user-guide.md:366） |
+| 日到年的工作報告 | 沒有查到 | 沒有查到 | 沒有查到 | 沒有查到 | 沒有查到 | 有，也能自訂期間（packages/core/src/index.ts:1816） |
+| 桌面 App | 沒有查到 | Mac App，另外的產品（README:42） | 沒有查到 | 沒有查到 | 有安裝工具的原始碼，但沒有附在發行檔（companions/ai-memory-desktop/README.md:78） | Windows 11 x64 與 macOS（README.zh-TW.md:13） |
+
+- 和 Memorix 比：它支援的 Agent 多得多，能自動擷取、追到函式，也有選用的同步。我們只支援兩種 Agent、不自動擷取，但一筆工作放在一起，另有日到年的報告與桌面安裝檔。驗證、提交與過時標示兩邊都有，不算差別。
+- 和 Loom 比：它的摘要也有決策、驗證、檔案、提交與下一步，記憶還會跟著函式搬移，團隊可以共用。差別在它的摘要跟著一條工作線改寫並保留舊版，我們每次工作另存一筆；我們另有報告與桌面安裝檔。
+- 「日到年的工作報告」是在各專案的文件與原始碼搜尋 daily、weekly、monthly、quarterly 加 report、digest、summary、review，沒有找到對應功能；換個名稱的功能可能漏掉。Storybloq 有和上次快照比較的 `storybloq recap`（README 第 399 行）。
 
 ## 資料與寫入
 
@@ -74,7 +94,7 @@
 | Entire CLI | 專案的 Git 參照，預設跟程式碼一起推送（README:137） | 啟用後由掛鉤自動記錄（README:137） | 可以：提交帶 `Entire-Checkpoint` 標記，連到對話與檔案（README:137） |
 | cogit | 專案裡的 `.cogit/`，Git 會忽略（docs/guide/faq.md:97） | 自動記錄每則訊息，由小模型整理（README:81、102） | 可以：提交帶 `Thought:` 標記（README:86） |
 | Selvedge | 專案裡 `.selvedge/` 的 SQLite（README:31） | Agent 或人明確保存（README:76） | 記錄可帶提交代碼（docs/architecture.md:203） |
-| Loom | ClickHouse（README:68）；單機版在 `~/.loom/lite`（README:137） | Agent 保存，連到函式與檔案（README:54） | 可以：連到程式碼並指出改動的提交（README:93、94） |
+| Loom | ClickHouse（README:68）；單機版在 `~/.loom/lite`（README:137） | Agent 保存記憶，連到函式與檔案（README:54）；外掛在壓縮前與結束時自動存工作階段摘要（integrations/claude-code-plugin/hooks/loom-session-brief.mjs:4、5） | 可以：連到程式碼並指出改動的提交（README:93、94） |
 | Work Intelligence | 本機 SQLite（README.zh-TW.md:204） | Agent 明確保存，通常因為你要求；掛鉤只提醒（README.zh-TW.md:218）。人也能在 Dashboard 編輯（README.zh-TW.md:82） | 可以：Session 有檔案、提交與驗證（packages/core/src/index.ts:643、647、650）；未結項記錄來源 Session（:402） |
 
 ## 過時、雲端與支援範圍
@@ -100,6 +120,32 @@
 | Selvedge | 列出到了重新檢視時間，或條件已成立的決策（README:569） | 不需要（README:32） | Claude Code、Codex CLI、Cursor 等（README:320、321、322） |
 | Loom | 函式或檔案改了就標示，原文不變（README:93、95） | 單機版啟動不需要金鑰（README:122）；使用統計預設開啟，可關閉（docs/features/observability/telemetry.md:22、README:138） | Claude Code、Codex、Cursor 與其他 MCP client（README:4） |
 | Work Intelligence | 後來的 Session 改了適用的檔案就標示可能過時（packages/core/src/index.ts:1217），可用新的取代（:1132）；由人或 Agent 審查（README.zh-TW.md:62） | 不需要；產品程式不呼叫模型，不送出記錄（SECURITY.md:9） | Codex、Claude Code（packages/agent-setup/src/adopt.ts:49） |
+
+## 怎麼安裝
+
+「桌面安裝檔」指下載後可以直接安裝的 App。只列官方說明寫的主要方式。
+
+| 專案 | 桌面安裝檔 | 要先裝執行環境嗎 | 安裝方式 |
+| --- | --- | --- | --- |
+| Memorix | 沒有查到 | Node.js 22.19 以上（README:194） | `npm install -g memorix`（README:197） |
+| Basic Memory | 沒有查到 | Python，經由 uv（README:79）；雲端版不必安裝（README:201） | `uv tool install`（README:82） |
+| MemPalace | 沒有查到 | Python 3.10 以上（README:382） | `uv tool install` 或 `pip`（README:86、98） |
+| claude-mem | 沒有查到 | Node.js 20.19 以上的 20.x，或 22.12 以上（README:450） | `npx claude-mem install`（README:148） |
+| ai-memory | 有原始碼，還沒有附在發行檔（companions/ai-memory-desktop/README.md:78） | 不用：單一執行檔（README:94） | 安裝腳本、Scoop 或 Homebrew（README:226、279、304） |
+| Claude Code | 有：macOS、Windows、Linux（官方文件 [Setup](https://code.claude.com/docs/en/setup)） | 不用；改用 npm 安裝時才要 Node.js（同一頁） | 安裝腳本、Homebrew 或 WinGet（同一頁） |
+| Codex | 有桌面 App（README:7）；支援哪些系統這次沒有查到 | 用 npm 安裝時要 Node.js（README:42）；安裝腳本與 Homebrew 沒有寫需要 | 安裝腳本、npm 或 Homebrew（README:19、42、47） |
+| beads | 沒有查到 | 用 npm 安裝時要 Node.js（README:115）；其他方式沒有寫需要 | Homebrew、npm 或安裝腳本（README:114、115、116） |
+| Storybloq | 另外的 Mac App，在 App Store（README:42） | Node.js 20 以上（README:62） | `npm install -g`（README:58） |
+| Backlog.md | 沒有查到 | 用 npm 或 Bun 安裝時要有對應的環境（README:152、153）；也可用 Homebrew（README:154） | npm、Bun、Homebrew 或 Nix（README:152、153、154、155） |
+| agentsview | 有：macOS、Windows（README:83） | 桌面 App 與安裝腳本沒有寫需要；用 PyPI 時要 Python（README:107） | 桌面 App、安裝腳本、Homebrew 或 Docker（README:83、74、85、95） |
+| Omnilogue | 有：macOS、Windows、Linux（README:18） | 沒有寫需要 | 下載安裝檔，或用 Homebrew（README:18、23） |
+| mem0 | 沒有：是函式庫或自架服務（README:110） | Python 或 Node.js（README:123、136） | `pip install` 或 `npm install`（README:123、136） |
+| Graphiti | 沒有：是函式庫（README:81） | Python 3.11 以上，加上圖資料庫（README:164、165） | `pip install`（README:187） |
+| Entire CLI | 沒有查到 | Git 2.29 以上（README:47） | Homebrew 或安裝腳本（README:31、32、33） |
+| cogit | 沒有查到 | Node.js 22.13 以上（README:118） | `npm install -g @cogit/cli`（README:121） |
+| Selvedge | 沒有查到 | uv 與 Python，建議 3.11 到 3.14（README:55、56） | `uv tool install`（README:51） |
+| Loom | 沒有查到 | 單機版套件還沒上架，目前要用 Docker（README:123、125）；上架後要 Node.js 或 Python（README:129、132） | 目前用 Docker（README:125） |
+| Work Intelligence | 有：Windows 11 x64、macOS（README.zh-TW.md:13）。沒有 Linux 桌面安裝檔（README.zh-TW.md:232）；安裝檔沒有發行者簽章（README.zh-TW.md:21） | 桌面 App 不用，已內含 Node.js（docs/standalone.md:3）；命令列的獨立套件要 Node.js（README.zh-TW.md:232） | 建議下載桌面 App（README.zh-TW.md:13）；開發者也能從原始碼啟動（README.zh-TW.md:240） |
 
 ## 帶走、刪除與畫面
 
@@ -148,7 +194,7 @@
 | Entire CLI | 每個提交自動連到完整對話 | 想從提交回看整段對話，也接受推到 Git 遠端 |
 | cogit | 從一行程式碼找回理由；自動記下否決的選項 | 想逐行追問「為什麼」，不想手動保存 |
 | Selvedge | 決策可寫明何時該重新檢視 | 只想明確保存決策與否決的做法 |
-| Loom | 記憶跟著函式搬移與改名；可給團隊自架 | 程式碼常重構，或要團隊共用 |
+| Loom | 記憶跟著函式搬移與改名；自動存工作階段摘要；可給團隊自架 | 程式碼常重構，或要團隊共用 |
 | Work Intelligence | 一筆工作連著檔案、提交、驗證與未完成事項；有報告與桌面 App；不需要模型金鑰 | 用 Codex 或 Claude Code，想在自己的電腦查「做過什麼、為什麼、還剩什麼」 |
 
 ## 不是同類，但常拿來做這件事的工具
@@ -181,7 +227,7 @@ Work Intelligence 這邊的依據：複製成 Markdown 在 `apps/web/src/compone
 
 - 希望完全自動記錄。Agent 沒有保存，就不會有那一筆工作；掛鉤只提醒，不會代為保存（README.zh-TW.md:218）。
 - 需要團隊共用或跨裝置同步。API 只在本機 `127.0.0.1` 提供（apps/server/src/start-api.ts:318），沒有同步服務。
-- 主要使用 Codex 與 Claude Code 以外的 Agent。
+- 主要使用 Codex 與 Claude Code 以外的 Agent。目前只支援這兩種；Memorix、claude-mem 與 ai-memory 支援的比較多。
 - 需要靜態加密。JSON 匯出沒有加密，資料庫與備份也應視為含私人記錄（docs/user-guide.md:390）。
 - 需要 Linux 桌面安裝檔，或有發行者簽章的安裝檔（README.zh-TW.md:21、232）。
 - 只需要幾條規則。CLAUDE.md 或 AGENTS.md 就夠了。

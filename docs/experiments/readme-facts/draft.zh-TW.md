@@ -19,17 +19,19 @@ WorkLog.Ai 把 Codex 和 Claude Code 做過的工作存在你的電腦裡：改�
 
 ## 怎麼開始
 
-Work Intelligence 桌面 App 支援 Windows 11（x64）與 macOS，可以從 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載。
+建議安裝 Work Intelligence 桌面 App。它支援 Windows 11（x64）與 macOS，可以從 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載，不必另外安裝 Node.js。
 
 > 截圖：App 第一次開啟的設定畫面
 
-1. **選專案。** 開啟 App，按「使用預設設定開始」。Dashboard 開啟後，到「專案 → 加入專案」選擇資料夾，把狀態設為「記錄中」。
+1. **選專案。** 開啟 App，按「使用預設設定開始」。Dashboard 開啟後，到「管理 → 專案」按「加入專案」選擇資料夾，再把「要不要記錄」設為「記錄中」。
 2. **連接 Agent。** 在 App 的「Agent」分頁選 Codex 或 Claude Code，按「預覽變更」，核對後按「套用變更」，再按「測試連線」。然後在這個專案開一個新的 Agent 對話。
 3. **保存第一筆工作。** 做完一件事後告訴 Agent：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」
 
-到 Dashboard 的「工作歷程」就能看到這筆工作的成果、決策、驗證結果和未結項。
+到 Dashboard 的「歷程」就能看到這筆工作的成果、決策、驗證結果和未結項。
 
-> 截圖：「工作歷程」裡的第一筆工作
+> 截圖：「歷程」裡的第一筆工作
+
+> **給開發者**：也可以從原始碼啟動。在專案目錄執行 `pnpm bootstrap`，完成後執行 `pnpm start`。
 
 ## 記了什麼、怎麼查
 
@@ -95,26 +97,37 @@ node docs/experiments/readme-facts/report.mjs --work=../run --tier=S
 
 ## 和同類專案比較
 
-很多專案也替編碼 Agent 保存記憶或工作。WorkLog.Ai 以「一筆工作」為單位：結果、決策、變更檔案、提交、驗證和未結項放在同一筆 Session。它不擷取對話，要由 Agent 明確保存，而且只支援 Codex 和 Claude Code。和我們很接近的是 [Memorix](https://github.com/AVIDS2/memorix)：它也記下任務的決策與驗證、連到 Git 提交，並在程式碼改動後標示可疑的內容；它支援 21 種工具，也能自動擷取。
+WorkLog.Ai 是給人和 Agent 一起看的工作紀錄：Agent 保存做過的工作，你在 Dashboard 查看和修改，下一個 Agent 從同一份紀錄接手。
+
+- 一筆工作放在一起：結果、決策、變更檔案、提交、驗證和未結項都在同一筆 Session。
+- 報告可以選日、週、月、季、年或自訂期間，從已保存的工作產生。
+- 未結項有自己的清單，可以逐筆回看來源工作，再標記完成。
+- 兩台電腦各自用新規則取代同一條舊規則時，匯入後兩條都保留，由你決定留下哪些。其他資料預設以較新的為準，寫入前先給你看預覽。
+- Windows 11（x64）和 macOS 有桌面 App。
+
+[Memorix](https://github.com/AVIDS2/memorix) 和我們很接近：它也記下任務的決策與驗證、連到 Git 提交，並在程式碼改動後標示可疑的內容。它支援 21 種工具，能自動擷取，也有選用的多機同步。WorkLog.Ai 只支援 Codex 和 Claude Code，不擷取對話，要由 Agent 明確保存。Memorix 把任務紀錄、記憶和提交記憶分開放，我們放在同一筆；日到年的工作報告和桌面安裝檔，這次在 Memorix 沒有查到。[Loom](https://github.com/ClickHouse/loom) 也很接近：它的工作階段摘要有決策、驗證、檔案和下一步，記憶還會跟著函式搬移。
 
 下表每一類列一到三個代表，不是排名。內容取自各專案的官方儲存庫或文件，查證日期是 2026-12-30。「沒有查到」表示這次讀的檔案裡沒有，不表示它沒有這項功能。
 
 | 類別與代表 | 保存什麼 | 怎麼寫入 | 內容舊了或矛盾時 |
 | --- | --- | --- | --- |
-| 本機記憶：[Memorix](https://github.com/AVIDS2/memorix)、[Basic Memory](https://github.com/basicmachines-co/basic-memory)、[MemPalace](https://github.com/MemPalace/mempalace) | Memorix：記憶、任務紀錄與 Git 提交。Basic Memory：Markdown 筆記。MemPalace：對話原文 | 三者都能由 Agent 寫入，也都有掛鉤可以自動保存 | Memorix：引用的程式碼改了就標示可疑。Basic Memory：有整理矛盾與過時內容的技能。MemPalace：可以把事實標為已結束 |
-| 自動擷取：[claude-mem](https://github.com/thedotmack/claude-mem)、[ai-memory](https://github.com/akitaonrails/ai-memory) | 從 Agent 的動作整理出的筆記；ai-memory 另有交接 | 掛鉤自動記錄。claude-mem 由另一個 Agent 整理；ai-memory 預設不用模型 | claude-mem：沒有查到。ai-memory：記憶隨時間淡出，並標出可能的矛盾 |
-| Agent 內建：[Claude Code](https://code.claude.com/docs/en/memory)、[Codex](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) | Claude Code：CLAUDE.md 的規則與自動記憶。Codex：從以前對話整理出的記憶 | Claude Code：人寫規則，Claude 寫自動記憶。Codex：開啟後由模型在背景整理，預設關閉 | Claude Code：指示矛盾時可能任選其一，有指令可以檢查。Codex：由模型在整理時處理 |
+| 本機記憶：[Memorix](https://github.com/AVIDS2/memorix)、[Basic Memory](https://github.com/basicmachines-co/basic-memory)、[MemPalace](https://github.com/MemPalace/mempalace) | 記憶、任務紀錄與 Git 提交（Memorix），Markdown 筆記（Basic Memory），對話原文（MemPalace） | 三者都能由 Agent 寫入，也都有掛鉤可以自動保存 | Memorix 在引用的程式碼改了時標示可疑。Basic Memory 有整理用的技能，MemPalace 可以把事實標為已結束 |
+| 自動擷取：[claude-mem](https://github.com/thedotmack/claude-mem)、[ai-memory](https://github.com/akitaonrails/ai-memory) | 從 Agent 的動作整理出的筆記；ai-memory 另有交接 | 掛鉤自動記錄。claude-mem 由另一個 Agent 整理，ai-memory 預設不用模型 | claude-mem：沒有查到。ai-memory：記憶隨時間淡出，並標出可能的矛盾 |
+| Agent 內建：[Claude Code](https://code.claude.com/docs/en/memory)、[Codex](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) | Claude Code：CLAUDE.md 的規則與自動記憶。Codex：從以前對話整理出的記憶 | Claude Code：人寫規則，Claude 寫自動記憶。Codex：開啟後由模型在背景整理 | Claude Code：可能任選其一，有指令可以檢查。Codex：由模型在整理時處理 |
 | 任務與交接：[beads](https://github.com/gastownhall/beads)、[Storybloq](https://github.com/Storybloq/storybloq)、[Backlog.md](https://github.com/MrLesk/Backlog.md) | 任務與相依關係；Storybloq 另有交接與經驗，Backlog.md 另有決策與文件 | Agent 或人用指令建立；Storybloq 也能由 Agent 經 MCP 寫入 | 都能標示被哪一筆取代：beads 的任務、Storybloq 的經驗、Backlog.md 的決策 |
 | 對話檢視：[agentsview](https://github.com/kenn-io/agentsview)、[Omnilogue](https://github.com/jhlee0409/omnilogue) | 不另外寫紀錄；讀取 Agent 已經存在電腦上的對話 | 自動讀取對話檔 | agentsview：抽取出的知識可以核准或封存（實驗功能）。Omnilogue：沒有查到 |
 | 記憶函式庫：[mem0](https://github.com/mem0ai/mem0)、[Graphiti](https://github.com/getzep/graphiti) | mem0：從訊息抽取出的記憶。Graphiti：有時間的事實與關係 | 你的程式呼叫，由模型抽取 | mem0：只新增、不覆寫，可設到期日。Graphiti：舊的事實標為失效，不刪除 |
-| 決策與來由：[Entire CLI](https://github.com/entireio/cli)、[cogit](https://github.com/erensrtky/cogit)、[Selvedge](https://github.com/masondelan/selvedge) | Entire CLI：每個提交背後的對話。cogit：每則訊息的決策與否決的選項。Selvedge：決策、理由與否決的做法 | Entire CLI 與 cogit：自動記錄。Selvedge：由你或 Agent 明確保存 | Entire CLI：沒有查到。cogit：決策文件可以標為已被取代。Selvedge：列出該重新檢視的決策 |
-| 連到程式碼：[Loom](https://github.com/ClickHouse/loom) | 連到函式與檔案的經驗 | 由 Agent 保存 | 函式或檔案改了就標示，並指出是哪個提交 |
+| 決策與來由：[Entire CLI](https://github.com/entireio/cli)、[cogit](https://github.com/erensrtky/cogit)、[Selvedge](https://github.com/masondelan/selvedge) | 提交背後的對話（Entire CLI），或決策、理由與否決的選項（cogit、Selvedge） | Entire CLI 與 cogit 自動記錄。Selvedge 由你或 Agent 明確保存 | cogit 的決策文件可以標為已被取代，Selvedge 列出該重新檢視的決策。Entire CLI：沒有查到 |
+| 連到程式碼：[Loom](https://github.com/ClickHouse/loom) | 連到函式與檔案的記憶，以及工作階段摘要 | Agent 保存記憶。外掛在對話壓縮前與結束時自動存摘要 | 函式或檔案改了就標示，並指出是哪個提交 |
 | WorkLog.Ai | 一筆工作：結果、決策、變更檔案、提交、驗證與未結項；另有可重複使用的 Knowledge | Agent 依你的要求保存；你也可以在 Dashboard 編輯 | Knowledge 適用的檔案後來改了，就標示可能過時，由你或 Agent 審查 |
 
-每個專案的授權、資料位置、金鑰、支援的 Agent、匯出和畫面在[完整的事實表](peers.md)，全部名單和選法在[盤點](peers-inventory.md)。
+安裝方式各不相同，有幾個要先裝 Node.js 或 Python；WorkLog.Ai 建議用桌面 App，不必另外裝執行環境，但沒有 Linux 桌面安裝檔，安裝檔也沒有發行者簽章。
+
+每個專案的安裝方式、授權、資料位置、金鑰、支援的 Agent、匯出和畫面在[完整的事實表](peers.md)，全部名單和選法在[盤點](peers-inventory.md)。
 
 ### 什麼情況選別的比較合適
 
+- 主要用 Codex 和 Claude Code 以外的 Agent：選別的工具，例如 Memorix、claude-mem 或 ai-memory。WorkLog.Ai 目前只支援 Codex 和 Claude Code。
 - 常換用很多種 Agent，或想自動擷取，又想把記憶留在本機：Memorix。想把筆記留成自己能編輯的檔案，或要跨裝置使用：Basic Memory。想找回一字不差的對話：MemPalace。
 - 不想每次提醒 Agent 保存：claude-mem 或 ai-memory。兩者都會自動記錄，支援的 Agent 也比較多；ai-memory 還能讓團隊共用。
 - 只用 Claude Code 或只用 Codex，需要的是規則和少量偏好：它們內建的記憶。不必另外安裝；Codex 的要先開啟。

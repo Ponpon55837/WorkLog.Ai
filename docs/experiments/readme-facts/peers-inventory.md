@@ -303,3 +303,18 @@ Agent 本身的記憶功能，或給它讀的規則檔與範本。共 7 個。
 | [hoangsonww/Claude-Code-Agent-Monitor](https://github.com/hoangsonww/Claude-Code-Agent-Monitor) | 1,288 | 2026-12-28 | MIT | 不入選：重點是執行或監看 Agent，不是保存紀錄（R3） |
 | [SethGammon/Citadel](https://github.com/SethGammon/Citadel) | 947 | 2026-12-27 | MIT | 不入選：重點是執行或監看 Agent，不是保存紀錄（R3） |
 | [dspv/caprock](https://github.com/dspv/caprock)† | 73 | 2026-12-30 | Apache-2.0 | 不入選：重點是執行或監看 Agent，不是保存紀錄（R3） |
+
+## 不是同類，但常拿來做這件事的工具
+
+這些工具用途更廣，不是專門替 Agent 保存工作，所以不算進上面的 203 個，也不套用 R1 到 R4。列入的條件只有一個：有官方外掛、範本或 MCP 連接，或有公開專案真的這樣用。多了什麼、少了什麼與怎麼搭配寫在 [peers.md](peers.md#不是同類但常拿來做這件事的工具)，每項的來源與行號也在那裡。
+
+| 工具 | 類別 | 有人這樣用的證據 | 結果 |
+| --- | --- | --- | --- |
+| Obsidian | 筆記 | 官方給 Agent 的技能 [obsidian-skills](https://github.com/obsidianmd/obsidian-skills) | **列入** |
+| Notion | 筆記 | 官方 [MCP 伺服器](https://github.com/makenotion/notion-mcp-server) | **列入** |
+| Logseq | 筆記 | [官方程式](https://github.com/logseq/logseq)內有 MCP 伺服器的程式碼；使用說明讀不到 | 不列入 README：用法查不到 |
+| GitHub Issues | 議題追蹤 | 官方 [MCP 伺服器](https://github.com/github/github-mcp-server)；[ccpm](https://github.com/automazeio/ccpm) 用 issue 當 Agent 工作的依據 | **列入** |
+| Jira | 議題追蹤 | 官方 [MCP 伺服器](https://github.com/atlassian/atlassian-mcp-server) | **列入** |
+| Linear | 議題追蹤 | GitHub 官方的[整合說明](https://docs.github.com/en/copilot/how-tos/copilot-integrations/integrate-cloud-agent-with-linear)；Linear 自己的網站讀不到 | **列入**，只寫這份說明有的事 |
+| Git 歷史加 ADR | 專案內的紀錄 | 官方範本 [MADR](https://github.com/adr/madr) | **列入** |
+| CLAUDE.md、AGENTS.md 與計畫檔 | 專案內的紀錄 | [Claude Code 官方文件](https://code.claude.com/docs/en/memory)、[AGENTS.md](https://github.com/agentsmd/agents.md)、[planning-with-files](https://github.com/OthmanAdi/planning-with-files) | **列入** |
