@@ -17,16 +17,32 @@ const allowlist = JSON.parse(
 const sources = storageSources(repositoryRoot);
 const found = scanStoredReads(sources);
 
+/*
+ * The allowlist is keyed by file and function. After a file moves or splits, its entries show as a fall under the old
+ * path and a rise under the new one with the same function name and count: move each entry to the new path, reason and
+ * all. A rise with no matching fall is a new read.
+ */
 /** Not readers: one-time migration SQL, the index's definitions, and the projection that writes the index. */
 const NOT_READERS: Record<ReadKind, RegExp | undefined> = {
   parse: undefined,
   sql: /\/schema-migrations\.ts$/,
   searchPaths: /\/(schema-migrations|database-schema)\.ts$|\/projector\//,
 };
-/** Inside `projector/`, stored JSON is read by these parsers only. */
+/**
+ * Inside `projector/`, stored JSON is read in these functions only: each projection reads what it derives from, the
+ * projector its own queue of owed work.
+ */
 const PROJECTOR_PARSERS = [
+  "packages/storage/src/projector/graph-file-counts.ts listedNames",
+  "packages/storage/src/projector/knowledge-applies.ts storedEntries",
+  "packages/storage/src/projector/knowledge-page-state.ts derivePage",
+  "packages/storage/src/projector/knowledge-page-state.ts needsSourceCheck",
+  "packages/storage/src/projector/knowledge-page-state.ts passedSessions",
+  "packages/storage/src/projector/knowledge-waiting.ts store",
+  "packages/storage/src/projector/knowledge-waiting.ts store.valueOf",
+  "packages/storage/src/projector/knowledge-waiting.ts toSubject",
+  "packages/storage/src/projector/projector.ts doWork",
   "packages/storage/src/projector/session-paths.ts readList",
-  "packages/storage/src/projector/session-paths.ts verificationStatus",
 ];
 
 function readers(kind: ReadKind): ReadCounts {

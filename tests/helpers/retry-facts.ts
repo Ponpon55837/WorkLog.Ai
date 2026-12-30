@@ -30,7 +30,9 @@ export function factsWithoutIdsAndTimes(store: WorkIntelligenceStore): Record<st
       store.databaseHandle
         .prepare(`SELECT * FROM "${table}"`)
         .all()
-        .map((row) => JSON.stringify(row).replace(RECORD_ID, "<id>").replace(INSTANT, "<time>").replace(EPOCH_MS, "<ms>"))
+        .map((row) =>
+          JSON.stringify(row).replace(RECORD_ID, "<id>").replace(INSTANT, "<time>").replace(EPOCH_MS, "<ms>"),
+        )
         .sort(),
     ]),
   );

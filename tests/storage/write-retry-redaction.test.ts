@@ -66,8 +66,7 @@ function readAt<T>(path: string, read: (db: DatabaseSync) => T): T {
 }
 
 /** The facts in `path`: what is derived from them is dropped by the cleanup and built again. */
-const factsAt = (path: string) =>
-  readAt(path, (db) => fingerprintConnection(db, { excludeTables: DERIVED_TABLES }));
+const factsAt = (path: string) => readAt(path, (db) => fingerprintConnection(db, { excludeTables: DERIVED_TABLES }));
 
 /** The revisions of `path`; `database_id` is left out, each file having its template's. */
 const revisionsAt = (path: string) =>
