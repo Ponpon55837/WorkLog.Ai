@@ -1,0 +1,74 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { WorkSummaryDecisionInput } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
+
+/** What a write says is left of a decision: the places in its `nextSteps` of what is still to do. */
+export interface LeftSaid {
+  steps: number[];
+  rule?: true;
+}
+
+/**
+ * `left_json`: the IDs of the Session's outstanding items the decision left, whatever became of them since, and
+ * whether it governs later work too. A `null` among the items stands for a part nobody spoke for; a decision with no
+ * value at all was never spoken for.
+ */
+interface DecisionLeft {
+  items: Array<string | null>;
+  rule?: true;
+}
+
+/** The answer of one sent decision. A rule beside no list of places, or an empty list alone, does not say what is left. */
+export function leftSaid({ places, rule }: WorkSummaryDecisionInput): LeftSaid | undefined {
+  if (!places || (places.length === 0 && !rule)) return undefined;
+  const steps = new Set(places.flatMap(({ nextStep }) => (nextStep === undefined ? [] : [nextStep])));
+  return { steps: [...steps], ...(rule ? { rule } : {}) };
+}
+
+/** Who made a decision, with what is left of it where that was said: one nobody spoke for reads as it always did. */
+export function originAndLeft(origin: unknown, left: unknown): unknown {
+  return left ? [origin, left] : origin;
+}
+
+/**
+ * Stores what a write says is left of its decisions, once their rows and the Session's items are written: `decisions`
+ * are the live rows by position, and a step is the live item at that place. A decision the write says nothing about
+ * keeps its value; where the write also added an item, that item may belong to it, so a part nobody spoke for joins.
+ */
+export function storeDecisionsLeft(
+  db: DatabaseSync,
+  sessionId: string,
+  itemsAdded: boolean,
+  decisions: readonly { left?: LeftSaid }[] = [],
+): void {
+  const said = decisions.flatMap(({ left }, position) => (left ? [{ position, left }] : []));
+  if (itemsAdded) {
+    prepared(
+      db,
+      `UPDATE session_decisions SET left_json = json_insert(left_json, '$.items[#]', NULL)
+       WHERE session_id = ? AND left_json IS NOT NULL
+         AND NOT (retired_at IS NULL AND position IN (SELECT value FROM json_each(?)))
+         AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.value IS NULL)`,
+    ).run(sessionId, JSON.stringify(said.map(({ position }) => position)));
+  }
+  if (said.length === 0) return;
+  const items = prepared(
+    db,
+    `SELECT i.position, i.id FROM ${throughIndex("idx_outstanding_items_session", "i")}
+     WHERE i.source_session_id = ? AND i.retired_at IS NULL`,
+  ).all(sessionId) as Array<{ position: number; id: string }>;
+  const itemAt = new Map(items.map(({ position, id }) => [position, id]));
+  const store = prepared(
+    db,
+    `UPDATE session_decisions SET left_json = @left
+     WHERE session_id = @sessionId AND position = @position AND retired_at IS NULL AND left_json IS NOT @left`,
+  );
+  for (const { position, left } of said) {
+    const stored: DecisionLeft = {
+      items: left.steps.map((step) => itemAt.get(step) ?? null),
+      ...(left.rule ? { rule: left.rule } : {}),
+    };
+    store.run({ sessionId, position, left: JSON.stringify(stored) });
+  }
+}

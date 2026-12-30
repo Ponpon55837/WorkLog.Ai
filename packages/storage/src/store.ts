@@ -349,6 +349,7 @@ import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
+import { storeDecisionsLeft } from "./decision-left.js";
 import { deletionsUnderKey } from "./deletion-record.js";
 import { keyQuestionAnswer, meaningOfKey, recordToWrite, sessionsUnderKey } from "./session-key.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
@@ -3322,7 +3323,7 @@ export class AgentStore {
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
       const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
-      this.outstandingItems.syncForSessionInTransaction(
+      const { created: itemsAdded } = this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
         sanitizedNextSteps,
@@ -3331,6 +3332,7 @@ export class AgentStore {
         completedAt,
         asSent?.nextSteps,
       );
+      storeDecisionsLeft(this.db, sessionId, itemsAdded > 0, normalizedDecisionInputs);
       const notNeeded = this.outstandingItems.notNeededByActorSession(sessionId);
 
       const startedAtEvents =

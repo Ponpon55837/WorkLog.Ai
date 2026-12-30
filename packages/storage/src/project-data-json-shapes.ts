@@ -14,6 +14,7 @@ import {
   importedChangedFilesProvenanceSchema,
   importedChangedFilesSchema,
   importedConventionWithdrawalSchema,
+  importedDecisionLeftSchema,
   importedKnowledgePageSectionsSchema,
   importedKnowledgeReviewSchema,
   importedKnowledgeSnapshotSchema,
@@ -131,6 +132,16 @@ export const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
     },
     verification_json: VERIFICATION,
   },
+  session_decisions: {
+    left_json: {
+      schema: importedDecisionLeftSchema,
+      expected: {
+        "zh-TW": "不是有效的決策未結項：必須是物件，items 是清單，每筆是文字或 null，rule 若有就是 true。",
+        "en-US":
+          "is not what a decision left: it must be an object whose items is a list of texts or nulls; rule, where present, is true.",
+      },
+    },
+  },
   // No reader looks for more than a field of it, and a value without one has none.
   work_events: { details_json: "any JSON" },
   session_verification_updates: { previous_json: VERIFICATION, resulting_json: VERIFICATION },
@@ -201,6 +212,7 @@ export const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
 const NULL_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   sessions: ["verification_json"],
   work_events: ["details_json"],
+  session_decisions: ["left_json"],
   session_verification_updates: ["previous_json"],
   knowledge: ["review_json", "convention_withdrawal_json"],
   knowledge_audit: ["before_json"],

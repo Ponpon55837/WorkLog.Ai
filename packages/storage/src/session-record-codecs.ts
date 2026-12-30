@@ -32,6 +32,7 @@ import type {
 } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
+import { leftSaid, type LeftSaid } from "./decision-left.js";
 import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
 import {
@@ -218,13 +219,20 @@ export type KnowledgeAuditRow = {
   occurred_at: string;
 };
 
-export function normalizeWorkSummaryDecisions(
-  value: WorkSummaryDecisionEntry[] | undefined,
-): Array<{ text: string; origin: WorkSummaryDecisionOrigin | "unspecified" }> {
-  return (value ?? []).flatMap((item) => {
-    const text = wellFormed(typeof item === "string" ? item.trim() : item.text.trim());
+export interface SentDecision {
+  text: string;
+  origin: WorkSummaryDecisionOrigin | "unspecified";
+  /** Only where the request says it: a request that does not has the print it always had. */
+  left?: LeftSaid;
+}
+
+export function normalizeWorkSummaryDecisions(value: WorkSummaryDecisionEntry[] | undefined): SentDecision[] {
+  return (value ?? []).flatMap((item): SentDecision[] => {
+    const sent = typeof item === "string" ? { text: item, origin: "unspecified" as const } : item;
+    const text = wellFormed(sent.text.trim());
     if (!text) return [];
-    return [{ text, origin: typeof item === "string" ? "unspecified" : item.origin }];
+    const left = typeof item === "string" ? undefined : leftSaid(item);
+    return [{ text, origin: sent.origin, ...(left ? { left } : {}) }];
   });
 }
 

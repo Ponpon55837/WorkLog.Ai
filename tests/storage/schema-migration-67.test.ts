@@ -72,7 +72,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
     (93, 'first-idempotency-key', 'fixture'),
     -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
-    (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture')`);
+    (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture'),
+    -- Migration 97 adds a column to \`session_decisions\`, whose triggers it makes over the ones of 96.
+    (97, 'decision-left', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture'),

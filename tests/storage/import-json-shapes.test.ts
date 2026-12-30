@@ -123,6 +123,12 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
       taken: ["null", '{"at":"2026-01-01T00:00:00.000Z","by":"retired_actor","reason":"retired_reason"}'],
     },
   },
+  session_decisions: {
+    left_json: {
+      refused: ["5", "[]", "{}", '{"items":null}', '{"items":["a",5]}', '{"items":[],"rule":false}'],
+      taken: ["null", '{"items":[]}', '{"items":["a",null],"rule":true,"retired":5}'],
+    },
+  },
   knowledge_pages: { sections_json: PAGE_SECTIONS },
   knowledge_page_versions: { sections_json: PAGE_SECTIONS },
   knowledge_audit: {

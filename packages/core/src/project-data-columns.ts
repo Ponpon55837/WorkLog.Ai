@@ -99,6 +99,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "review_reason",
     "review_request_id",
     "retired_at",
+    "left_json",
     "vv",
   ],
   knowledge_pages: [

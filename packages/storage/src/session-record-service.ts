@@ -134,6 +134,7 @@ import {
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
+import { originAndLeft, storeDecisionsLeft } from "./decision-left.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
@@ -1329,6 +1330,7 @@ export class SessionRecordService {
       createdAt,
       asSent.nextSteps,
     );
+    storeDecisionsLeft(this.db, sessionId, outstandingSummary.created > 0, decisionInputs);
     this.touchSession(sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
@@ -1409,8 +1411,8 @@ export class SessionRecordService {
       ...(decisionInputs
         ? {
             decisions: decisionInputs.map((entry, position) => ({
+              ...entry,
               text: masked.decisions?.[position] ?? entry.text,
-              origin: entry.origin,
             })),
           }
         : {}),
@@ -1611,7 +1613,7 @@ export class SessionRecordService {
     const fingerprint = requestFingerprint([
       "save",
       printedParts.map((part) => part?.value ?? null),
-      decisionInputs?.map((entry) => entry.origin) ?? null,
+      decisionInputs?.map(({ origin, left }) => originAndLeft(origin, left)) ?? null,
       input.baseVersion,
       printedSelection(selection),
     ]);

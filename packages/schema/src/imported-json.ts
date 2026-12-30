@@ -64,6 +64,12 @@ export const importedAppliesToSchema = z
 /** Only `reportsOfColumns` reads the file's value, to make the usage reports the stored one is computed from. */
 export const importedKnowledgeReviewSchema = z.looseObject({ at: text.nullish(), sessionId: text.nullish() });
 
+/** `session_decisions.left_json`: a null item is a part of the decision nobody spoke for. */
+export const importedDecisionLeftSchema = z.looseObject({
+  items: z.array(text.nullable()),
+  rule: z.literal(true).optional(),
+});
+
 /** The sentence of `KnowledgeRow.vue` names all three, and shows `at` as a time. */
 export const importedConventionWithdrawalSchema = z.looseObject({
   at: text.refine((value) => readInstant(value).kind === "instant"),

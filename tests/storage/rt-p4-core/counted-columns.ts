@@ -129,6 +129,7 @@ export const COUNTED_COLUMNS: Readonly<Record<VersionedTable, Readonly<Record<st
     review_reason: SHOWN,
     review_request_id: REQUEST,
     retired_at: LISTED,
+    left_json: SHOWN,
     vv: VECTOR,
   },
   knowledge_pages: {

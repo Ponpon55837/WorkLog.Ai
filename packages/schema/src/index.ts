@@ -434,6 +434,18 @@ const workSummaryDecisionInputSchema = z.union([
     .object({
       text: z.string().trim().min(1).max(4_000),
       origin: z.enum(WORK_SUMMARY_DECISION_ORIGINS),
+      places: z
+        .array(
+          z
+            .object({
+              place: z.string().trim().min(1).max(200),
+              nextStep: z.number().int().min(0).max(19).optional(),
+            })
+            .strict(),
+        )
+        .max(20)
+        .optional(),
+      rule: z.literal(true).optional(),
     })
     .strict(),
 ]);
@@ -2749,6 +2761,7 @@ export const projectDataColumnDefaults: Partial<
     review_reason: null,
     review_request_id: null,
     retired_at: null,
+    left_json: null,
   },
   session_links: { ...NOT_COUNTED, removed_at: null, changed_at: null },
   knowledge_feedback: { reversed_at: null, seen_json: null },

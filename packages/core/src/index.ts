@@ -352,9 +352,19 @@ export const SESSION_DECISION_REVIEW_STATUSES = ["pending", "confirmed", "reject
 export type SessionDecisionOrigin = WorkSummaryDecisionOrigin | "unspecified";
 export type SessionDecisionReviewStatus = "pending" | "confirmed" | "rejected" | "promoted";
 
+/** A place in the project a decision covers. `nextStep` is the index of the `nextSteps` entry of one still to do. */
+export interface WorkSummaryDecisionPlace {
+  place: string;
+  nextStep?: number;
+}
+
 export interface WorkSummaryDecisionInput {
   text: string;
   origin: WorkSummaryDecisionOrigin;
+  /** Every place the decision covers. The names are asked for so that none is missed, and are not stored. */
+  places?: WorkSummaryDecisionPlace[];
+  /** The decision also governs later work. */
+  rule?: true;
 }
 
 export type WorkSummaryDecisionEntry = string | WorkSummaryDecisionInput;

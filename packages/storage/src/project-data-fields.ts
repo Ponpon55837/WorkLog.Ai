@@ -171,6 +171,7 @@ export const PROJECT_DATA_FIELDS = {
     knowledge_id: { kind: "choice", target: "knowledge" },
     review_request_id: { kind: "ref", target: "agent_review_requests" },
     origin: "content",
+    left_json: "content",
     review_status: "content",
     reviewed_by: "content",
     review_reason: "content",
