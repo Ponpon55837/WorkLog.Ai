@@ -176,6 +176,8 @@ test("expands each work and reaches its sources with the keyboard", async ({ pag
 
 test("shows the rest of the other work in place with the keyboard", async ({ page, request }) => {
   const { works: facts } = await presentationOf(request);
+  // Any write of another test beside this one is announced here, and the page rightly reads the report again.
+  await page.route("**/api/events", (route) => route.abort());
   const others = (await openReport(page, works)).getByTestId("report-others");
   const rows = others.locator("[data-source]").filter({ visible: true });
   const rest = others.getByTestId("report-others-rest");
