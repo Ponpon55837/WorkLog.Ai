@@ -75,6 +75,11 @@ describe.each(IMPORT_PATHS)("the conflict of evidence this computer still holds 
 
   const reasons = (result: ReturnType<typeof send>) =>
     result.conflictDetails.filter((conflict) => conflict.table === "evidence").map((conflict) => conflict.reason);
+  /** Evidence changed on both computers apart is asked about, and shows both sides. */
+  const questions = (result: ReturnType<typeof send>) =>
+    result.asked
+      .filter(({ table, origin }) => table === "evidence" && origin === "both_changed")
+      .map(({ fields }) => fields);
 
   it("says that the history holds a correction", () => {
     const { a, b, request, voidedAt } = voidedOnBoth();
@@ -99,9 +104,14 @@ describe.each(IMPORT_PATHS)("the conflict of evidence this computer still holds 
     b.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Wrong again." });
     tick();
     a.store.setEvidenceVoid({ evidenceId: id, voided: false });
-    const [reason] = reasons(send(a, b, path, "merge"));
-    expect(reason).toBeDefined();
-    expect(reason).not.toContain(CORRECTED);
+    const result = send(a, b, path, "merge");
+    expect(reasons(result)).toEqual([]);
+    expect(questions(result)).toEqual([
+      [
+        { field: "summary", local: "2 failed", file: "12 passed" },
+        { field: "void_state", local: "voided\nWrong again.", file: null },
+      ],
+    ]);
   });
 
   it("does not say so when this computer took the correction and voided it again", () => {
@@ -114,9 +124,9 @@ describe.each(IMPORT_PATHS)("the conflict of evidence this computer still holds 
     tick();
     a.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Once more." });
     a.store.setEvidenceVoid({ evidenceId: id, voided: false });
-    const [reason] = reasons(send(a, b, path, "merge"));
-    expect(reason).toBeDefined();
-    expect(reason).not.toContain(CORRECTED);
+    const result = send(a, b, path, "merge");
+    expect(reasons(result)).toEqual([]);
+    expect(questions(result)).toEqual([[{ field: "void_state", local: "voided\nWrong again.", file: null }]]);
   });
 
   it("does not say so when the file has it voided again", () => {
@@ -133,8 +143,8 @@ describe.each(IMPORT_PATHS)("the conflict of evidence this computer still holds 
     const { a, b, request, id, voidedAt } = voidedOnBoth();
     a.store.attachEvidence({ ...request, summary: "2 failed", correctsVoidedAt: voidedAt });
     b.store.setEvidenceVoid({ evidenceId: id, voided: false });
-    const [reason] = reasons(send(a, b, path, "merge"));
-    expect(reason).toBeDefined();
-    expect(reason).not.toContain(CORRECTED);
+    const result = send(a, b, path, "merge");
+    expect(reasons(result)).toEqual([]);
+    expect(questions(result)).toEqual([[{ field: "summary", local: "12 passed", file: "2 failed" }]]);
   });
 });
