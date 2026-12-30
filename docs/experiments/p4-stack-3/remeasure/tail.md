@@ -47,6 +47,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | knowledge.history | 整份摘要 | 預期。可能過時的依據改指最新的 Session，並附最後確認時間與是否完整 |
 | candidates.pending、candidates.rejected | 整份摘要；elsewhereRequests | 預期。新增欄位（這份資料裡是空的）與真正總數 |
 | report、(week)、(month) | risks 的 sourceSessionCount；年報 risks 的 detail | 預期。風險數改算整段期間，年報 200→1,118 |
+| report、(week)、(month) | periodSummary 的文字 | 預期。「檔案變更 metadata」改寫為「檔案變更」，數字不變（#724，5a05a5647） |
 | getKnowledgePageContext、(review only) | notListed、completeness 取代 truncated | 預期。寫明沒列出幾筆 |
 
 核准後要寫進兩份帳本的是上面兩張表的項目；目前都沒寫。
@@ -57,10 +58,9 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | tests/storage/fixtures/query-contract-allowlist.json | 新增 query/thread-starts.ts 的 LIMIT 2 | 只判斷是否至少有兩個相連 Session，不是給人看的清單 — 放寬 |
 | 同上（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-requests.ts 的 REQUESTS_SHOWN（10） | 一次讀頁最多給 10 筆等待中的請求，存檔也只結清給過的；另附真正總數，其餘下次再給 — 放寬 |
 | tests/storage/query-contract-inventory.test.ts 的 SESSION_LINK_FILES（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-import.ts | 只從匯入檔的列裡挑出連結，不查資料表；匯入分支 c69eb4e8c 上就漏列了 — 必要 |
-| 同上 | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
+| tests/storage/fixtures/query-contract-allowlist.json | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
 | tests/storage/fixtures/not-read-window-constants.json | 新增 REPORT_SPANNING_LIMIT、REPORT_PENDING_DECISION_LIMIT（display-cap-with-count） | 顯示上限，附真正總數 — 放寬 |
-| tests/scripts/interface-language.test.ts | 新檢查，列 42 檔待翻譯；project-data-transfer.ts 由 34 降為 33 | 沒有雙語的文字只能變少 — 必要 |
-| 同上（**等 #724，測試目前是紅的**） | 匯入核心帶進 schema/src/index.ts 16→17、project-data-differences.ts 2、project-data-row-verdict.ts 2；project-data-transfer.ts 33→28 | 前三項要由 #724 補英文，不放寬；最後一項是變少 — 不登記，等翻譯 |
+| tests/scripts/interface-language.test.ts 的 LEFT | 新檢查，列 34 檔還有單語文字；#724 後匯入的三個檔已不在名單，schema/src/index.ts 剩 6 | 沒有雙語的文字只能變少；每檔都寫明誰看得到 — 必要 |
 | tests/mcp/mcp-language.test.ts | 雜湊 d2229dec…→23162b05… | 知識頁合約文字改寫 — 必要 |
 | tests/server/__golden__/cli-language-zh-TW-catalog.txt | 對基準 +23／−10 行 | 命令列新訊息與改寫 — 必要 |
 | report-agent-bytes 的 paged、context 雜湊 | 換新 | 多了建立位置；450 個 Session 時第一個來源少放 2 筆證據並寫明 — 必要 |
