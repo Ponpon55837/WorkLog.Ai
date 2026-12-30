@@ -140,6 +140,15 @@ Open **Knowledge pages**, select a page, and follow a section's citation to its 
 </details>
 
 <details>
+<summary>Connections · Follow a thread and see often changed files</summary>
+
+In **Threads**, pick a thread to see the Sessions that continue one another, what is still owed and the decisions made. Switch to **Often changed files** to see which files the most Sessions changed.
+
+![Follow a thread of Sessions, then open the often changed files](docs/images/en-US/walkthroughs/graph.gif)
+
+</details>
+
+<details>
 <summary>Manage · Check tracking and find backups</summary>
 
 Select a project to see whether it is recorded, then open **Backup and restore** to find backup, export, and import options.

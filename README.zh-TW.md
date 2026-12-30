@@ -140,6 +140,15 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 </details>
 
 <details>
+<summary>關聯 · 查看工作脈絡與常改的檔案</summary>
+
+在「脈絡」選一條，看接續起來的工作、還欠幾件與做過的決定；切到「常改的檔案」，看哪些檔案被最多工作修改過。
+
+![查看工作脈絡，再看常改的檔案](docs/images/zh-TW/walkthroughs/graph.gif)
+
+</details>
+
+<details>
 <summary>管理 · 查看記錄狀態與備份</summary>
 
 選一個專案查看記錄狀態，再開啟「備份與還原」找到備份、匯出與匯入。
