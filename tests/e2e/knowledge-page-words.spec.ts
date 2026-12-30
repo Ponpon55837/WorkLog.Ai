@@ -7,6 +7,7 @@ import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-s
 import { textIn } from "./helpers/i18n.js";
 
 const STORED_TITLE = "架構與慣例";
+const OWN_TITLE = "果園的陷阱";
 const roots: string[] = [];
 test.afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -27,7 +28,7 @@ test("a default page is read in English and saved under the title it had", async
       saveKnowledgePageAfterReading(store, { projectRoot: root, slug, idempotencyKey: `${tag}-${slug}`, sections });
     });
   write("architecture");
-  write("pitfalls", "果園的陷阱");
+  write("pitfalls", OWN_TITLE);
 
   await page.addInitScript(() => localStorage.setItem("work-intelligence:locale", "en-US"));
   await page.goto(`/knowledge/pages?project=${project.id}`);
@@ -35,7 +36,7 @@ test("a default page is read in English and saved under the title it had", async
   const name = textIn("en-US", "knowledge.defaultPages.architecture");
   await expect(rows.filter({ hasText: name })).toHaveCount(1);
   await expect(rows.filter({ hasText: textIn("en-US", "knowledge.defaultPages.inProgress") })).toHaveCount(1);
-  await expect(rows.filter({ hasText: "果園的陷阱" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: OWN_TITLE })).toHaveCount(1);
 
   await rows.filter({ hasText: name }).getByRole("button").click();
   const reader = page.getByTestId("knowledge-page-reader");
