@@ -21,7 +21,8 @@
 **scale-known-violations.json**
 | 案例 | 舊→新 | 原因 — 分類 |
 |---|---|---|
-| session.detail，M 級 | 位元組 17,063→17,097 | 每列多讀版本欄 vv，這個畫面用不到 — 放寬。另一個做法是把 `SELECT *` 改成列出欄位，就不必登記；先前加 walk_seq（每列 +8）時也是登記 |
+| session.detail，M 級 | 位元組 17,063→17,055 | 明列欄位，不再讀畫面用不到的 vv 與 walk_seq — 變好；檢查要求把登記降到新值 |
+| session.detail，L 級 | 位元組 112,245→112,237 | 同上 — 變好 |
 
 ## 6. packages/storage/bench/equivalence/
 S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 20 個。下面把 20 個案例逐項核對，**全部是「預期」，沒有「要修」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對。
@@ -47,6 +48,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | knowledge.history | 整份摘要 | 預期。可能過時的依據改指最新的 Session，並附最後確認時間與是否完整 |
 | candidates.pending、candidates.rejected | 整份摘要；elsewhereRequests | 預期。新增欄位（這份資料裡是空的）與真正總數 |
 | report、(week)、(month) | risks 的 sourceSessionCount；年報 risks 的 detail | 預期。風險數改算整段期間，年報 200→1,118 |
+| report、(week)、(month) | periodSummary 的文字 | 預期。「檔案變更 metadata」改寫為「檔案變更」，數字不變（#724，5a05a5647） |
 | getKnowledgePageContext、(review only) | notListed、completeness 取代 truncated | 預期。寫明沒列出幾筆 |
 
 核准後要寫進兩份帳本的是上面兩張表的項目；目前都沒寫。
@@ -57,19 +59,24 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | tests/storage/fixtures/query-contract-allowlist.json | 新增 query/thread-starts.ts 的 LIMIT 2 | 只判斷是否至少有兩個相連 Session，不是給人看的清單 — 放寬 |
 | 同上（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-requests.ts 的 REQUESTS_SHOWN（10） | 一次讀頁最多給 10 筆等待中的請求，存檔也只結清給過的；另附真正總數，其餘下次再給 — 放寬 |
 | tests/storage/query-contract-inventory.test.ts 的 SESSION_LINK_FILES（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-import.ts | 只從匯入檔的列裡挑出連結，不查資料表；匯入分支 c69eb4e8c 上就漏列了 — 必要 |
-| 同上 | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
+| tests/storage/fixtures/query-contract-allowlist.json | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
 | tests/storage/fixtures/not-read-window-constants.json | 新增 REPORT_SPANNING_LIMIT、REPORT_PENDING_DECISION_LIMIT（display-cap-with-count） | 顯示上限，附真正總數 — 放寬 |
-| tests/scripts/interface-language.test.ts | 新檢查，列 42 檔待翻譯；project-data-transfer.ts 由 34 降為 33 | 沒有雙語的文字只能變少 — 必要 |
-| 同上（**等 #724，測試目前是紅的**） | 匯入核心帶進 schema/src/index.ts 16→17、project-data-differences.ts 2、project-data-row-verdict.ts 2；project-data-transfer.ts 33→28 | 前三項要由 #724 補英文，不放寬；最後一項是變少 — 不登記，等翻譯 |
+| tests/scripts/interface-language.test.ts 的 LEFT | 新檢查，列 34 檔還有單語文字；#724 後匯入的三個檔已不在名單，schema/src/index.ts 剩 6 | 沒有雙語的文字只能變少；每檔都寫明誰看得到 — 必要 |
 | tests/mcp/mcp-language.test.ts | 雜湊 d2229dec…→23162b05… | 知識頁合約文字改寫 — 必要 |
 | tests/server/__golden__/cli-language-zh-TW-catalog.txt | 對基準 +23／−10 行 | 命令列新訊息與改寫 — 必要 |
 | report-agent-bytes 的 paged、context 雜湊 | 換新 | 多了建立位置；450 個 Session 時第一個來源少放 2 筆證據並寫明 — 必要 |
+| report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記，共 10 個） | 換新 | 期間摘要「檔案變更 metadata」改成「檔案變更」（#724）；把舊字放回去，10 個都和舊值相同 — 必要 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
-## 8. 時間上限（暫不改）
-| 案例 | 上限 | 量到 | 處理 |
-|---|---|---|---|
-| importProjectData（全部已存在） | 1,500 毫秒 | GitHub 1,524 | core 併入後改成工作量加同輪比例 |
+## 8. 匯入的時間上限（倍數 17，待核准）
+毫秒上限會隨機器忙閒變動，同一份程式就會忽紅忽綠（GitHub 量到 1,524，上限 1,500）。改成同一輪「匯入時間 ÷ 固定工作時間」的倍數，取 10 輪的中位數；固定工作和產品程式無關。健康檢查仍是 1,500 毫秒。
+
+| 案例 | 原上限 | 新上限 | 本機量到（併入後，Node 26） | 分支上量到 |
+|---|---|---|---|---|
+| previewProjectDataImport（全部專案） | 1,500 毫秒 | 倍數 17 | 9.48 | 10.3–11.2 |
+| importProjectData（全部已存在） | 1,500 毫秒 | 倍數 17 | 10.59 | 11.9–12.6 |
+
+分支上故意讓匯入跑兩次或多花一倍時間，倍數是 19.4–22.0，會紅。GitHub 上的倍數還沒量，等下一輪；機器型號不同，倍數可能不同。
 
 ## 9. MCP 啟動載入
 上限 4,450,000 位元組不變；4,496,157→@BYTES@，餘 @ROOM@ — 變好。

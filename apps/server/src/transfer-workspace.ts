@@ -22,7 +22,6 @@ export const TRANSFER_DISK_FULL_TEXT: Record<DisplayLanguage, string> = {
   "zh-TW": "磁碟空間不足，無法暫存匯入檔；請先釋出空間再試。",
   "en-US": "There is not enough disk space for the import file. Free up some space, then try again.",
 };
-export const TRANSFER_DISK_FULL_MESSAGE = TRANSFER_DISK_FULL_TEXT["zh-TW"];
 
 /** @internal test-only */
 export const TRANSFER_ROOT_NAME = ".work-intelligence-transfer";

@@ -24,6 +24,7 @@ import {
   databaseBackupList,
   deleteDatabaseBackup,
   initializeWorkIntelligenceDatabase,
+  conflictsInLanguage,
   ProjectDataImportSyntaxError,
   ProjectDataTransferError,
   readProjectDataImportFile,
@@ -302,9 +303,9 @@ function readPortableImport(source: string, directory: string, language: Display
     return readProjectDataImportFile(source, { envelope: "bundle", spillPath: join(directory, "import.spill") });
   } catch (error) {
     if (error instanceof ProjectDataImportSyntaxError) {
-      fail(error.kind === "invalid_json" ? CLI_TEXT.invalidJson[language]() : error.message);
+      fail(error.kind === "invalid_json" ? CLI_TEXT.invalidJson[language]() : error.describe(language));
     }
-    if (error instanceof ProjectDataTransferError) fail(error.message);
+    if (error instanceof ProjectDataTransferError) fail(error.describe(language));
     throw error;
   }
 }
@@ -468,7 +469,7 @@ function printImportPreview(
     log(CLI_TEXT.knowledgeSessionCleared[language](preview.knowledgeSessionCleared));
   }
   for (const remap of preview.autoRemaps) log(CLI_TEXT.autoRemap[language](remap.from, remap.to, remap.snapshots));
-  for (const group of preview.conflictGroups) {
+  for (const group of conflictsInLanguage(preview, language).conflictGroups) {
     const category = CLI_TEXT.conflictCategory[language](group.category);
     log(CLI_TEXT.conflictGroup[language](category, group.table, group.count, group.reason, group.sampleIds));
   }
@@ -873,7 +874,7 @@ export async function runDatabaseCli(
               return validatedInput.withOptions(options);
             } catch (error) {
               if (!(error instanceof ProjectDataTransferError)) throw error;
-              fail(error.message);
+              fail(error.describe(language));
             }
           };
           validatedInput = withOptions(importOptions(choices, validatedInput.input.bundle, language));

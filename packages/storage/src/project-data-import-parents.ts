@@ -1,13 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, ProjectDataTable, ProjectDataValue } from "@work-intelligence/core";
+import { IMPORT_REASON_ZH } from "./import-reason-text.js";
 import {
   parentTableOf,
   PROJECT_DATA_REFERENCES,
   referencesOf,
   type ProjectDataReference,
 } from "./project-data-references.js";
-
-const OTHER_PROJECT_REASON = "上層資料屬於另一個專案。";
 
 const REFERENCED_TABLES: ReadonlySet<ProjectDataTable> = new Set(PROJECT_DATA_REFERENCES.map(({ parent }) => parent));
 
@@ -17,12 +16,12 @@ const PARENT_COLUMNS = new Map(
 
 /** What a row says wrong by itself, whatever its parents are. */
 const OWN_ROW_RULES: Partial<Record<ProjectDataTable, (row: ProjectDataRow) => string | undefined>> = {
-  session_links: (row) => (row.session_id === row.related_session_id ? "Session 不可與自己建立關聯。" : undefined),
+  session_links: (row) => (row.session_id === row.related_session_id ? IMPORT_REASON_ZH.linkToItself : undefined),
   outstanding_item_events: (row) => {
     const cited = [row.cleanup_request_id, row.cleanup_proposal_id].filter((id) => typeof id === "string").length;
-    if (cited === 1) return "清理稽核事件必須同時引用請求與提案。";
+    if (cited === 1) return IMPORT_REASON_ZH.cleanupEventHalf;
     return cited === 2 && row.source !== "web" && row.source !== "agent"
-      ? "清理稽核事件必須對應已接受且狀態一致的提案。"
+      ? IMPORT_REASON_ZH.cleanupEventStatus
       : undefined;
   },
 };
@@ -125,7 +124,7 @@ function ownerIssue(reference: ProjectDataReference, id: string, parents: Import
   const declared = parents.fileRow(reference.parent, id);
   return declared && declared.project_id === (parents.find(reference.parent, id) ?? declared).project_id
     ? undefined
-    : OTHER_PROJECT_REASON;
+    : IMPORT_REASON_ZH.otherProject;
 }
 
 function disagreement(

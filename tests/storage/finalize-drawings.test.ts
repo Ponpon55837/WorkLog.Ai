@@ -2,7 +2,7 @@
 // an import takes them, void or not, with the Session that wins (#659).
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ProjectDataImportPreview } from "../../packages/core/src/index.js";
 import { redactDatabase, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { importChoosing, toldBy } from "../helpers/import-choices.js";
@@ -71,11 +71,13 @@ function exchange(path: ImportPath, a: Computer, b: Computer): string[][] {
   return asked;
 }
 
-/** The fixture closes the store it made: that one is given back closed, so its second close is none. */
+/**
+ * The fixture closes the store it made, which is closed already, and then deletes its folder. So that close is made to
+ * close the new store: `onTestFinished` runs after the fixture's `afterEach`, and Windows deletes no open database.
+ */
 function reopen(on: Computer, databasePath: string): void {
-  on.f.store.close = () => {};
   const store = new WorkIntelligenceStore(databasePath, { backup: { directory: `${databasePath}-kept` } });
-  onTestFinished(() => store.close());
+  on.f.store.close = () => store.close();
   on.f = { ...on.f, store, db: store.databaseHandle };
 }
 
@@ -333,7 +335,7 @@ it("every writer of the diagrams says whether it may change what a Session was f
         ...readFileSync(join(STORAGE, file), "utf8").matchAll(
           /\b(INSERT|UPDATE|DELETE)(?: OR \w+)?(?: INTO| FROM)? (?:session_diagrams\b|(?:main\.)?"?\$\{[^}]+\})/g,
         ),
-      ].map(([, verb]) => `${file}: ${verb}`),
+      ].map(([, verb]) => `${file.replaceAll("\\", "/")}: ${verb}`),
     );
   expect([...new Set(found)].sort()).toEqual(Object.keys(WRITERS).sort());
 });

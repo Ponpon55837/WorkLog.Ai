@@ -6,7 +6,6 @@ import type {
   DiagramContentInput,
   PolicyDecision,
   RedactionSummary,
-  SessionDiagramKind,
   SessionDiagramRecord,
   SetDiagramVoidInput,
   SetDiagramVoidResult,
@@ -19,6 +18,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { finalizeDiagramKeys, holdDrawings } from "./finalize-drawings.js";
 import { type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
+import { diagramColumns, type DiagramRow } from "./session-record-codecs.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
 import { holdSessionContent } from "./session-content-time.js";
@@ -27,20 +27,6 @@ import { advancedAtSql } from "./version-rank.js";
 export interface DiagramDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   touchSession(sessionId: string, at: string): void;
-}
-
-interface DiagramRow {
-  id: string;
-  session_id: string;
-  project_id: string;
-  idempotency_key: string;
-  title: string;
-  kind: SessionDiagramKind;
-  format_version: number;
-  source: string;
-  created_at: string;
-  voided_at: string | null;
-  void_reason: string | null;
 }
 
 function toDiagram(row: DiagramRow): SessionDiagramRecord {
@@ -218,8 +204,9 @@ export class DiagramService {
   }
 
   public setVoid(input: SetDiagramVoidInput): SetDiagramVoidResult {
-    const row = this.db.prepare("SELECT * FROM session_diagrams WHERE id = ?").get(input.diagramId) as
-      DiagramRow | undefined;
+    const row = this.db
+      .prepare(`SELECT ${diagramColumns("g")} FROM session_diagrams g WHERE g.id = ?`)
+      .get(input.diagramId) as DiagramRow | undefined;
     if (!row) {
       return { outcome: "not_found", diagramId: input.diagramId };
     }
@@ -230,8 +217,9 @@ export class DiagramService {
     const reason = input.voided ? redactText(input.reason?.trim() ?? "").value : null;
     // Another void or restore, or a permanent deletion, may have run since the read above.
     const admit = (): Admission<DiagramRow, SetDiagramVoidResult> => {
-      const current = this.db.prepare("SELECT * FROM session_diagrams WHERE id = ?").get(row.id) as
-        DiagramRow | undefined;
+      const current = this.db
+        .prepare(`SELECT ${diagramColumns("g")} FROM session_diagrams g WHERE g.id = ?`)
+        .get(row.id) as DiagramRow | undefined;
       if (!current) return { refused: { outcome: "not_found", diagramId: input.diagramId } };
       const allowedNow = this.dependencies.checkProjectById(current.project_id);
       return allowedNow.allowed ? { found: current } : { refused: skipped(allowedNow) };
@@ -248,7 +236,7 @@ export class DiagramService {
         .prepare(
           `UPDATE session_diagrams SET voided_at = CASE WHEN @voided THEN ${changedAt} END, void_reason = @reason,
              state_changed_at = ${changedAt}
-           WHERE id = @id RETURNING *`,
+           WHERE id = @id RETURNING ${diagramColumns("session_diagrams")}`,
         )
         .get({ now, voided: input.voided ? 1 : 0, reason, id: current.id }) as unknown as DiagramRow;
       countDrawings();
@@ -274,7 +262,7 @@ export class DiagramService {
   private storedDiagram(sessionId: string, idempotencyKey: string, sent: MaskedDiagram): WrittenDiagram | undefined {
     const existing = prepared(
       this.db,
-      "SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?",
+      `SELECT ${diagramColumns("g")} FROM session_diagrams g WHERE g.session_id = ? AND g.idempotency_key = ?`,
     ).get(sessionId, idempotencyKey) as DiagramRow | undefined;
     if (!existing) return undefined;
     const same =
@@ -297,7 +285,6 @@ export class DiagramService {
       id: randomUUID(),
       session_id: sessionId,
       project_id: projectId,
-      idempotency_key: idempotencyKey,
       title,
       kind,
       format_version: formatVersion,
@@ -314,7 +301,7 @@ export class DiagramService {
       row.id,
       sessionId,
       projectId,
-      row.idempotency_key,
+      idempotencyKey,
       row.title,
       row.kind,
       row.format_version,

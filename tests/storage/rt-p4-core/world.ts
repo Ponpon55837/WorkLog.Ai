@@ -48,7 +48,6 @@ export function reopened(from: Pc, name: string): Pc {
   pc.store.updateProject(pc.projectId, { status: "tracked" });
   return pc;
 }
-
 /** Windows removes no open file. */
 export function cleanup(): void {
   for (const store of opened.splice(0)) if (store.databaseHandle.isOpen) store.close();

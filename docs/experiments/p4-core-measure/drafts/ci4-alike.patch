@@ -1,0 +1,43 @@
+diff --git a/packages/storage/dist/project-data-transfer.js b/packages/storage/dist/project-data-transfer.js
+index c0419b3..4efcf25 100644
+--- a/packages/storage/dist/project-data-transfer.js
++++ b/packages/storage/dist/project-data-transfer.js
+@@ -1158,13 +1158,16 @@ const sameContent = (table, current, full, citations) => sameStates(table, curre
+     sameChoices(table, current, full) &&
+     equalRows(table, current, full, [...uncomparedColumns(table), ...citations]);
+ /** Whether an import that settles two copies of a row makes a choice between them that no count tells yet. */
++const KNOWN_ALIKE = new WeakSet();
+ function countsChoice(table, here, row) {
+     // A drawing goes with its Session, whose counts tell the choice.
+     if (!isVersionedTable(table) || table === "session_diagrams")
+         return false;
+-    const standing = standingOf(row.vv, here.vv);
++    const standing = row.vv === here.vv ? "same" : standingOf(row.vv, here.vv);
+     if (standing === "newer" || standing === "older")
+         return false;
++    if (KNOWN_ALIKE.has(row))
++        return false;
+     if (table === "session_links")
+         return !sameLink(linkRowOf(here), linkRowOf(row));
+     return !sameContent(table, here, hydrateRow(row), []);
+@@ -1176,6 +1179,11 @@ function takeStatus(from, to) {
+ }
+ /** Two copies that say the same are no question, whatever was counted: the row here takes the later times. */
+ function planSameContent(table, current, row, { strategy, followsSession, citations, originAsked, addPlan }) {
++    if (strategy !== "newer-wins" && row.vv === current.vv && citations.length === 0 && !followsSession) {
++        KNOWN_ALIKE.add(current);
++        addPlan(table, current, "skip");
++        return;
++    }
+     const next = joinedAlike(table, current, row);
+     // To join the counts is to have seen the other copy, and nobody has chosen between the makers of a decision yet.
+     if (originAsked)
+@@ -1186,6 +1194,8 @@ function planSameContent(table, current, row, { strategy, followsSession, citati
+     for (const column of [...citations, ...(followsSession ? PLACE_COLUMNS : [])])
+         next[column] = row[column] ?? null;
+     const differs = Object.keys(next).some((column) => column !== VERSION_COLUMN && !citations.includes(column) && next[column] !== current[column]);
++    if (citations.length === 0)
++        KNOWN_ALIKE.add(next);
+     addPlan(table, next, differs && strategy === "newer-wins" ? "update" : "skip");
+ }
+ /** A row that several computers change stands by its counts alone (`verdictOf`), whatever its times say. */

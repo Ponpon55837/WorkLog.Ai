@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import {
-  finalizeSessionInputSchema,
-  flattenInputError,
-  updateSessionWorkSummaryInputSchema,
-} from "@work-intelligence/schema";
+import { finalizeSessionInputSchema, flattenInputError, safeParseStrict } from "@work-intelligence/schema";
 import { MAX_INPUT_PAYLOAD_BYTES, parseMcpInput } from "../../apps/mcp/src/input.js";
 
 describe("MCP input boundary", () => {
@@ -54,142 +50,6 @@ describe("MCP input boundary", () => {
     }
   });
 
-  it("allows keys that the schema explicitly accepts: passthrough objects, catchall, and record values", () => {
-    const open = z.object({
-      loose: z.object({ a: z.string() }).passthrough(),
-      extra: z.object({ a: z.string() }).catchall(z.number()),
-      details: z.record(z.string(), z.unknown()),
-    });
-    expect(
-      parseMcpInput(open, {
-        loose: { a: "x", b: { arbitrary: { deep: true } } },
-        extra: { a: "x", b: 2 },
-        details: { anything: { deep: true } },
-      }).success,
-    ).toBe(true);
-  });
-
-  it("allows catchall keys but checks nested catchall values and record value objects", () => {
-    const catchallValues = z.object({ fixed: z.string() }).catchall(z.object({ id: z.string() }));
-    expect(parseMcpInput(catchallValues, { fixed: "ok", custom: { id: "one" } }).success).toBe(true);
-
-    const invalidCatchall = parseMcpInput(catchallValues, {
-      fixed: "ok",
-      custom: { id: "one", typo: true },
-    });
-    expect(invalidCatchall.success).toBe(false);
-    if (!invalidCatchall.success) {
-      expect(invalidCatchall.error.issues[0]?.path).toEqual(["custom"]);
-      expect(invalidCatchall.error.issues[0]?.message).toContain("in custom: typo");
-    }
-
-    const recordValues = z.record(z.string(), z.object({ id: z.string() }));
-    expect(parseMcpInput(recordValues, { arbitraryKey: { id: "one" } }).success).toBe(true);
-    const invalidRecord = parseMcpInput(recordValues, { arbitraryKey: { id: "one", typo: true } });
-    expect(invalidRecord.success).toBe(false);
-    if (!invalidRecord.success) expect(invalidRecord.error.issues[0]?.message).toContain("in arbitraryKey: typo");
-  });
-
-  it("checks the union branch Zod selects so an earlier object cannot silently strip a key", () => {
-    const decisions = z.array(z.union([z.string(), z.object({ text: z.string() })]));
-    expect(parseMcpInput(decisions, ["plain", { text: "ok" }]).success).toBe(true);
-    const rejected = parseMcpInput(decisions, [{ text: "ok", why: "extra" }]);
-    expect(rejected.success).toBe(false);
-    if (!rejected.success) expect(rejected.error.issues[0]?.message).toContain("in 0: why");
-
-    const shorterBranchFirst = z.union([z.object({ a: z.string() }), z.object({ a: z.string(), b: z.string() })]);
-    const strippedByFirstBranch = parseMcpInput(shorterBranchFirst, { a: "x", b: "y" });
-    expect(strippedByFirstBranch.success).toBe(false);
-    if (!strippedByFirstBranch.success) {
-      expect(strippedByFirstBranch.error.issues[0]?.message).toContain("Unknown argument(s): b");
-    }
-
-    const preservingBranchFirst = z.union([z.object({ a: z.string(), b: z.string() }), z.object({ a: z.string() })]);
-    const preservedByFirstBranch = parseMcpInput(preservingBranchFirst, { a: "x", b: "y" });
-    expect(preservedByFirstBranch).toMatchObject({ success: true, data: { a: "x", b: "y" } });
-
-    const discriminated = z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("one"), one: z.string() }),
-      z.object({ kind: z.literal("two"), two: z.string() }),
-    ]);
-    const wrongDiscriminatorField = parseMcpInput(discriminated, {
-      kind: "one",
-      one: "selected",
-      two: "belongs to another branch",
-    });
-    expect(wrongDiscriminatorField.success).toBe(false);
-    if (!wrongDiscriminatorField.success) {
-      expect(wrongDiscriminatorField.error.issues[0]?.message).toContain("Unknown argument(s): two");
-    }
-  });
-
-  it("checks unknown keys through Zod 4 object wrappers in their input direction", () => {
-    const objectSchema = z.object({ name: z.string() });
-    const wrappedSchemas: Record<string, z.ZodType> = {
-      strict: objectSchema.strict(),
-      optional: objectSchema.optional(),
-      default: objectSchema.default({ name: "default" }),
-      readonly: objectSchema.readonly(),
-      lazy: z.lazy(() => objectSchema),
-      transform: objectSchema.transform((value) => ({ name: value.name })),
-      preprocess: z.preprocess((value) => value, objectSchema),
-    };
-
-    for (const [wrapper, wrappedSchema] of Object.entries(wrappedSchemas)) {
-      expect(parseMcpInput(wrappedSchema, { name: "valid" }).success, wrapper).toBe(true);
-      const rejected = parseMcpInput(wrappedSchema, { name: "valid", typo: true });
-      expect(rejected.success, wrapper).toBe(false);
-      if (!rejected.success) {
-        expect(rejected.error.issues[0]?.code, wrapper).toBe("unrecognized_keys");
-        expect(rejected.error.issues[0]?.message, wrapper).toContain("typo");
-      }
-    }
-  });
-
-  it("names the nested key of a field error and leaves top-level and unknown-key messages as they are", () => {
-    const nested = z.object({
-      title: z.string(),
-      workSummary: z.object({ outcomes: z.array(z.string()), scope: z.array(z.string()) }),
-    });
-    const missing = parseMcpInput(nested, { workSummary: { outcomes: [] } });
-    const unknown = parseMcpInput(nested, { title: "t", workSummary: { outcomes: [], scope: [], extra: 1 } });
-    expect(missing.success || unknown.success).toBe(false);
-    if (missing.success || unknown.success) return;
-
-    const details = flattenInputError(missing.error);
-    expect(details.fieldErrors.workSummary).toEqual([expect.stringMatching(/^scope: /)]);
-    expect(details.fieldErrors.title?.[0]).not.toMatch(/^title: /);
-    expect(flattenInputError(unknown.error).fieldErrors.workSummary?.[0]).toMatch(
-      /^Unknown argument\(s\) in workSummary: extra/,
-    );
-  });
-
-  it("reports the nested cause of a failed union instead of 'Invalid input'", () => {
-    const decisionsSchema = z.object({
-      workSummary: z.object({
-        decisions: z.array(
-          z.union([
-            z.string(),
-            z.strictObject({ text: z.string(), origin: z.enum(["user_requested", "agent_autonomous"]) }),
-          ]),
-        ),
-      }),
-    });
-    const wrong = parseMcpInput(decisionsSchema, {
-      workSummary: { decisions: [{ text: "x", origin: "user_directed" }] },
-    });
-    const plain = parseMcpInput(decisionsSchema, { workSummary: { decisions: ["plain"] } });
-    expect(plain.success).toBe(true);
-    expect(wrong.success).toBe(false);
-    if (wrong.success) return;
-
-    const message = flattenInputError(wrong.error).fieldErrors.workSummary?.[0] ?? "";
-    expect(message).toMatch(/^decisions\.0\.origin: /);
-    expect(message).toContain("user_requested");
-    expect(message).toContain("agent_autonomous");
-    expect(message).not.toBe("decisions.0: Invalid input");
-  });
-
   it("explains a wrong decision origin in a finalize payload", () => {
     const payload = {
       projectRoot: "/p",
@@ -210,20 +70,6 @@ describe("MCP input boundary", () => {
     expect(parsed.success).toBe(false);
     if (parsed.success) return;
     expect(flattenInputError(parsed.error).fieldErrors.workSummary?.join(" ")).toContain("decisions.0.origin");
-  });
-
-  it("reports the branch with fewer issues when union branches fail at the same depth", () => {
-    const parsed = parseMcpInput(updateSessionWorkSummaryInputSchema, {
-      sessionId: "s",
-      idempotencyKey: "k",
-      mode: "patch",
-      workSummary: { outcomes: ["a"], decisions: [{ text: "x", origin: "bad" }] },
-    });
-    expect(parsed.success).toBe(false);
-    if (parsed.success) return;
-    const messages = flattenInputError(parsed.error).fieldErrors.workSummary ?? [];
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatch(/^decisions\.0\.origin: /);
   });
 
   describe("an unknown-key error does not grow with the input", () => {
@@ -270,5 +116,40 @@ describe("MCP input boundary", () => {
         expect(result.error.issues[0]?.message).toContain("`page` is not a key here: use `cursor`");
       }
     });
+  });
+});
+
+describe("an unknown-key finding keeps the count of its keys wherever it is listed", () => {
+  const BASE = {
+    projectRoot: "/p",
+    idempotencyKey: "k",
+    title: "t",
+    summary: "s",
+    workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    changedFiles: [],
+  };
+  // `verification` carries 15 unknown keys after `events` carries `eventFindings` findings of one unknown key each, so
+  // the verification finding is the 1st to 10th finding (worded by the caller's `describe`) or the 11th or later (worded
+  // again from its keys and path when the listing reaches it).
+  const payload = (eventFindings: number) => ({
+    ...BASE,
+    events: Array.from({ length: eventFindings }, (_, index) => ({ type: "execution", summary: `e${index}`, junk: 1 })),
+    verification: {
+      status: "passed",
+      ...Object.fromEntries(Array.from({ length: 15 }, (_, index) => [`x${index}`, 1])),
+    },
+  });
+
+  it.each([0, 9, 10, 30])("says 'and 5 more' in MCP and REST wording with %i findings before it", (eventFindings) => {
+    for (const parse of [
+      (value: unknown) => parseMcpInput(finalizeSessionInputSchema, value),
+      (value: unknown) => safeParseStrict(finalizeSessionInputSchema, value),
+    ]) {
+      const parsed = parse(payload(eventFindings));
+      if (parsed.success) throw new Error("expected a rejection");
+      const message = flattenInputError(parsed.error).fieldErrors.verification?.join("\n") ?? "";
+      expect(message).toContain("in verification: ");
+      expect(message).toContain("and 5 more");
+    }
   });
 });

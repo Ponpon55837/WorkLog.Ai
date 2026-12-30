@@ -90,7 +90,6 @@ import {
   isVersionedTable,
   parseVersionVector,
   VERSION_COLUMN,
-  listedIds,
   type ProjectDataCarriedTable,
   type ProjectDataFileScope,
   type ProjectDataTable,
@@ -112,6 +111,14 @@ export * from "./imported-json.js";
 import { cursorSchema } from "./cursor.js";
 import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
 export { COMMIT_PREFIX_SOURCE, isCommitPrefix, isFullOid, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
+import {
+  PROJECT_DATA_ISSUE_TEXT,
+  projectDataIssueWords,
+  projectDataValueTooDeep,
+  projectDataValueTooLong,
+  type ProjectDataIssueWords,
+} from "./project-data-issue-text.js";
+export { projectDataValueTooDeep, projectDataValueTooLong, type ProjectDataIssueWords };
 import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,
@@ -2362,23 +2369,10 @@ export const outstandingCleanupProposalQuerySchema = z.object({
 });
 export const projectDataExportTableColumns = PROJECT_DATA_EXPORT_COLUMNS;
 
-/**
- * Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. The
- * column is a key of the uploaded row, so it enters the message only through `boundedText` (the table too: this takes
- * any path, and the cost of bounding it is 13 units).
- */
-export function projectDataValueTooLongMessage(path: readonly PropertyKey[]): string {
-  const at = path.indexOf("tables");
-  const [table, index, column] = at >= 0 ? path.slice(at + 1) : [undefined, undefined, path.at(-1)];
-  const name =
-    table === undefined
-      ? boundedText(String(column))
-      : `tables.${boundedText(String(table))}[${String(index)}].${boundedText(String(column))}`;
-  return `${name} 超過每個值 ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} 字元的大小上限。`;
-}
-
 const projectDataValueSchema = z.union([
-  z.string().max(MAX_PROJECT_DATA_VALUE_LENGTH, { error: (issue) => projectDataValueTooLongMessage(issue.path ?? []) }),
+  z
+    .string()
+    .max(MAX_PROJECT_DATA_VALUE_LENGTH, { error: (issue) => projectDataValueTooLong(issue.path ?? []).message }),
   z.number().finite(),
   z.null(),
 ]);
@@ -2768,15 +2762,21 @@ const validVersionVector = (value: string | number | null | undefined): boolean 
 
 /** Columns whose text must hold more than JSON. */
 const STORED_VALUE_CHECKS: Partial<
-  Record<ProjectDataTable, ReadonlyArray<{ column: string; valid: typeof validStoredSeen; message: string }>>
+  Record<
+    ProjectDataTable,
+    ReadonlyArray<{ column: string; valid: typeof validStoredSeen; says: typeof PROJECT_DATA_ISSUE_TEXT.json }>
+  >
 > = {
-  knowledge_feedback: [{ column: "seen_json", valid: validStoredSeen, message: "必須是 Session ID 的 JSON 陣列。" }],
-  knowledge_candidates: [{ column: "overlaps_json", valid: validStoredOverlaps, message: "不是有效的重複提示。" }],
+  knowledge_feedback: [{ column: "seen_json", valid: validStoredSeen, says: PROJECT_DATA_ISSUE_TEXT.sessionIdList }],
+  knowledge_candidates: [
+    { column: "overlaps_json", valid: validStoredOverlaps, says: PROJECT_DATA_ISSUE_TEXT.overlaps },
+  ],
 };
 
-export interface ProjectDataBundleIssue {
+/** `english` is given where `message` is in zh-TW. */
+export interface ProjectDataBundleIssue extends Omit<ProjectDataIssueWords, "english"> {
+  english?: string;
   path: (string | number)[];
-  message: string;
 }
 
 export type ProjectDataBundleIssueSink = (issue: ProjectDataBundleIssue) => void;
@@ -2896,7 +2896,7 @@ export function createProjectDataRowChecker(
   const valueChecks = [
     ...(STORED_VALUE_CHECKS[table] ?? []),
     ...(isVersionedTable(table)
-      ? [{ column: VERSION_COLUMN, valid: validVersionVector, message: "不是有效的版本。" }]
+      ? [{ column: VERSION_COLUMN, valid: validVersionVector, says: PROJECT_DATA_ISSUE_TEXT.version }]
       : []),
   ];
   const ids = new Set<string>();
@@ -2908,7 +2908,7 @@ export function createProjectDataRowChecker(
     if (tooDeep) {
       addIssue({
         path: ["tables", table, index, tooDeep[0]],
-        message: `tables.${table}[${index}].${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
+        ...projectDataValueTooDeep(table, index, tooDeep[0]),
       });
       return;
     }
@@ -2922,9 +2922,12 @@ export function createProjectDataRowChecker(
         message: "Invalid diagram version or architecture source.",
       });
     }
-    for (const { column, valid, message } of valueChecks) {
+    for (const { column, valid, says } of valueChecks) {
       if (valid(row[column])) continue;
-      addIssue({ path: ["tables", table, index, column], message: `tables.${table}[${index}].${column} ${message}` });
+      addIssue({
+        path: ["tables", table, index, column],
+        ...projectDataIssueWords(says, `tables.${table}[${index}].${column}`),
+      });
     }
     const keys = Object.keys(row);
     const missingRequired = projectDataExportTableColumns[table].some(
@@ -2955,13 +2958,13 @@ export function createProjectDataRowChecker(
         ) {
           addIssue({
             path: ["tables", table, index, column],
-            message: `${table}.${column} 必須是有效的整數。`,
+            ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.integer, `${table}.${column}`),
           });
         }
       } else if (required.has(column) ? typeof value !== "string" : value !== null && typeof value !== "string") {
         addIssue({
           path: ["tables", table, index, column],
-          message: `tables.${table}[${index}].${column} 必須是文字或允許的空值。`,
+          ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.textOrNull, `tables.${table}[${index}].${column}`),
         });
       }
       const timeColumn = typeof value === "string" ? timeColumns.get(column) : undefined;
@@ -2977,7 +2980,7 @@ export function createProjectDataRowChecker(
         } catch {
           addIssue({
             path: ["tables", table, index, column],
-            message: `tables.${table}[${index}].${column} 必須包含有效的 JSON。`,
+            ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.json, `tables.${table}[${index}].${column}`),
           });
         }
       }
@@ -2989,7 +2992,7 @@ export function createProjectDataRowChecker(
     ) {
       addIssue({
         path: ["tables", table, index, "root_path"],
-        message: "專案根路徑必須是絕對路徑。",
+        ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.absoluteRoot),
       });
     }
     for (const [column, allowed] of Object.entries(projectDataImportStatusValues[table] ?? {})) {
@@ -3024,10 +3027,10 @@ export function checkProjectDataBundleSummary(
   const absent = [...namedIds].filter((id) => !summary.projectIds.has(id));
   const unnamed = [...summary.projectIds].filter((id) => !namedIds.has(id));
   if (absent.length > 0) {
-    addIssue({ path: ["scope"], message: `檔頭列出的專案不在檔案內：${listedIds(absent)}。` });
+    addIssue({ path: ["scope"], ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.projectsAbsent, absent) });
   }
   if (unnamed.length > 0) {
-    addIssue({ path: ["scope"], message: `檔案內的專案沒有列在檔頭：${listedIds(unnamed)}。` });
+    addIssue({ path: ["scope"], ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.projectsUnnamed, unnamed) });
   }
 }
 

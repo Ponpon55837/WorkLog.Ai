@@ -45,8 +45,14 @@ export function boundedMessage(text: string): string {
 
 const LISTED_IDS = 20;
 
+const LISTED_IDS_TEXT = {
+  "zh-TW": { separator: "、", total: (count: number) => `…（共 ${count} 個）` },
+  "en-US": { separator: ", ", total: (count: number) => `… (${count} in all)` },
+};
+
 /** Ids named in one message: the first 20, and how many there are when there are more. */
-export function listedIds(ids: readonly string[]): string {
-  const shown = ids.slice(0, LISTED_IDS).map(boundedText).join("、");
-  return ids.length > LISTED_IDS ? `${shown}…（共 ${ids.length} 個）` : shown;
+export function listedIds(ids: readonly string[], language: keyof typeof LISTED_IDS_TEXT = "zh-TW"): string {
+  const { separator, total } = LISTED_IDS_TEXT[language];
+  const shown = ids.slice(0, LISTED_IDS).map(boundedText).join(separator);
+  return ids.length > LISTED_IDS ? `${shown}${total(ids.length)}` : shown;
 }

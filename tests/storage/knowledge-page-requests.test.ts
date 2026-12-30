@@ -314,6 +314,62 @@ describe.each(IMPORT_PATHS)("update requests of two computers, %s", (path) => {
     },
   );
 
+  /** Takes one file three times: `waiting` stays what the first import left, and the two after it write nothing. */
+  function takeThrice(to: PageComputer, from: PageComputer, waiting: string[]): void {
+    const file = from.file();
+    const held = () => [
+      to.rows(),
+      to.store.databaseHandle.prepare("SELECT * FROM knowledge_pages").all(),
+      to.store.databaseHandle.prepare("SELECT id, version FROM knowledge_page_versions ORDER BY id").all(),
+      to.store.databaseHandle.prepare("SELECT data_revision FROM change_revisions").get(),
+    ];
+    to.take(file, "newer-wins", path);
+    expect(to.pending()).toEqual(waiting);
+    expect((to.page().updateRequests ?? []).map(({ id }) => id)).toEqual(waiting);
+    const state = held();
+    for (const time of ["second", "third"]) {
+      const again = to.take(file, "newer-wins", path);
+      const written = [again.additions, again.updates, again.conflicts].flatMap((counts) => Object.values(counts));
+      expect([again.changed, ...written.filter((count) => count !== 0)], time).toEqual([false]);
+      expect(held(), time).toEqual(state);
+    }
+  }
+
+  // The time a page held was cleared by the first import of these files and written back by the second.
+  it("keep a request a later web save had not seen, however often its file comes in", () => {
+    a.request();
+    const b = a.twin();
+    tick();
+    a.webSave(a.page());
+    tick();
+    const id = a.request();
+    tick();
+    b.webSave(b.page());
+    tick();
+    takeThrice(b, a, [id]);
+    takeThrice(a, b, [id]);
+  });
+
+  it("do not bring back a request a web save answered, from a computer that never wrote the page", () => {
+    a.request();
+    const b = a.twin();
+    tick();
+    b.webSave(b.page());
+    tick();
+    takeThrice(b, a, []);
+    takeThrice(a, b, []);
+  });
+
+  it("do not bring back a request a web save answered, from a computer that wrote the page before", () => {
+    a.writePage().request();
+    const b = a.twin();
+    tick();
+    b.webSave(b.page());
+    tick();
+    takeThrice(b, a, []);
+    takeThrice(a, b, []);
+  });
+
   it("leaves out the request of a page that is not here, and refuses another request under a held id", () => {
     a.writePage();
     a.request();

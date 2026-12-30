@@ -1,0 +1,153 @@
+diff --git a/packages/storage/src/project-data-decision-sets.ts b/packages/storage/src/project-data-decision-sets.ts
+index 32c67eb1f..90e2a12fd 100644
+--- a/packages/storage/src/project-data-decision-sets.ts
++++ b/packages/storage/src/project-data-decision-sets.ts
+@@ -174,6 +174,22 @@ function standsAlike(theirs: PlacedRow, ours: PlacedRow | undefined): boolean {
+   );
+ }
+ 
++/** DRAFT: every row of the file is byte for byte a row this Session has, so there is nothing to place. */
++function unchanged(sessionId: string, file: readonly ProjectDataRow[], local: readonly LocalDecision[] = []): boolean {
++  const here = new Map(local.map((row) => [row.id, row]));
++  return file.every((entry) => {
++    const row = hydrateRow(entry);
++    const ours = here.get(String(row.id));
++    return (
++      ours !== undefined &&
++      row.session_id === sessionId &&
++      ours.position === row.position &&
++      ours.retiredAt === (row.retired_at ?? null) &&
++      ours.text === row.text
++    );
++  });
++}
++
+ /** The k-th deleted row of some words, in place order, gives way to the k-th row of those words the file adds. */
+ function repoint(plan: DecisionSetPlan, deleted: readonly LocalDecision[], added: readonly SideRow[]): void {
+   const gone = grouped(deleted, (row) => row.text);
+@@ -262,9 +278,12 @@ export function planDecisionSets(
+     ).map((row) => [row.id, row.session_id]),
+   );
+ 
++  const skipUnchanged = (process.env.MEASURE_DRAFT ?? "").split(",").includes("decisions");
+   for (const [sessionId, { row, fileWins, decided }] of candidates) {
+     const here = localSessions.get(sessionId);
+     if (!here) continue;
++    if (skipUnchanged && !fileWins && unchanged(sessionId, fileRows.get(sessionId) ?? [], localBySession.get(sessionId)))
++      continue;
+     const fromFile = hydrateRow(row);
+     const fileList = decisionsOf(fromFile) ?? [];
+     // A row the import refuses takes no place. The rest take the words the import gives the file's summary.
+diff --git a/packages/storage/src/project-data-export.ts b/packages/storage/src/project-data-export.ts
+index dba902a9a..90482e104 100644
+--- a/packages/storage/src/project-data-export.ts
++++ b/packages/storage/src/project-data-export.ts
+@@ -385,6 +385,18 @@ export function rowsByIds(
+   return [...exportRows(db, source, columnsSql(table, STORED_COLUMN_SQL))];
+ }
+ 
++/** DRAFT: rows by id for a map, so no order and no pass to check it. */
++export function rowsByIdsUnordered(
++  db: DatabaseSync,
++  table: ProjectDataTable,
++  column: string,
++  ids: readonly string[],
++): ProjectDataRow[] {
++  return db
++    .prepare(`SELECT ${columnsSql(table, STORED_COLUMN_SQL)} FROM ${table} WHERE ${column} IN ${JSON_IDS}`)
++    .all(JSON.stringify(ids)) as unknown as ProjectDataRow[];
++}
++
+ /**
+  * The rows of one table as a file carries them: emptied references with the value they had, a Knowledge page with its
+  * position stopped (`exportedPageRow`), a stalled request as failed, a Session's key as `FILE_COLUMN_SQL` has it.
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index 529ee89e8..0cb919de8 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -51,6 +51,7 @@ import {
+   redactableFields,
+   SessionRedactionTally,
+   rowsByIds,
++  rowsByIdsUnordered,
+   runReadTransaction,
+   type ProjectDataTransferErrorCode,
+ } from "./project-data-export.js";
+@@ -613,13 +614,18 @@ function getRows(db: DatabaseSync, table: ProjectDataTable): Set<string> {
+ }
+ 
+ /** The stored rows of a table by id, their emptied references with the value they had. */
++/* DRAFT switches, for measuring only. */
++const draft = (name: string) => (process.env.MEASURE_DRAFT ?? "").split(",").includes(name);
++const carriesVersion = (table: ProjectDataTable) => draft("vv") && (VERSIONED_TABLES as readonly string[]).includes(table);
++
+ function storedRowsById(
+   db: DatabaseSync,
+   table: ProjectDataTable,
+   entries: readonly ProjectDataRow[],
+ ): Map<string, ProjectDataRow> {
+   const ids = entries.map(({ id }) => String(id));
+-  const stored = withClearedReferences(db, table, rowsByIds(db, table, "id", ids));
++  const read = draft("rows") ? rowsByIdsUnordered : rowsByIds;
++  const stored = withClearedReferences(db, table, read(db, table, "id", ids));
+   return new Map([...stored].map((row) => [String(row.id), row]));
+ }
+ 
+@@ -2837,7 +2843,10 @@ function insertedColumns(table: ProjectDataTable): readonly string[] {
+ }
+ 
+ function insertRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {
+-  statement.run(...rowValues(table, hydrateRow(row), insertedColumns(table)));
++  statement.run(
++    ...rowValues(table, hydrateRow(row), insertedColumns(table)),
++    ...(carriesVersion(table) ? [(row.vv as string | undefined) ?? "{}"] : []),
++  );
+ }
+ 
+ function updatableColumns(table: ProjectDataTable): string[] {
+@@ -2905,6 +2914,7 @@ function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: Inse
+     ...rowValues(table, full, updatableColumns(table)),
+     ...checkoutGuards,
+     ...revisionValues,
++    ...(carriesVersion(table) ? [(row.vv as string | undefined) ?? null] : []),
+     String(row.id),
+   );
+ }
+@@ -2943,8 +2953,8 @@ function insertStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
+   const placeholders = columns.map(() => "?");
+   const local = LOCAL_RECEIPT_COLUMNS[table];
+   return db.prepare(
+-    `INSERT INTO ${table} (${[...columns, ...(local ? [local.column] : [])].join(", ")})
+-     VALUES (${[...placeholders, ...(local ? [local.value] : [])].join(", ")})`,
++    `INSERT INTO ${table} (${[...columns, ...(local ? [local.column] : []), ...(carriesVersion(table) ? ["vv"] : [])].join(", ")})
++     VALUES (${[...placeholders, ...(local ? [local.value] : []), ...(carriesVersion(table) ? ["?"] : [])].join(", ")})`,
+   );
+ }
+ 
+@@ -2954,6 +2964,7 @@ function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
+     ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT, IMPORTED_REVISION_ASSIGNMENT] : []),
+     // The file's status is the item's own; the tail then says what is shown over it.
+     ...(table === "knowledge" ? ["status_overridden = 0"] : []),
++    ...(carriesVersion(table) ? ["vv = COALESCE(?, vv)"] : []),
+   ];
+   return db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
+ }
+@@ -2965,7 +2976,7 @@ function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertState
+ function writeVersions(db: DatabaseSync, { rows, joinedVersions }: TransferPlan): void {
+   for (const table of VERSIONED_TABLES) {
+     const write = db.prepare(
+-      `UPDATE ${table} SET vv = given.value FROM json_each(?) AS given WHERE ${table}.id = given.key`,
++      `UPDATE ${table} SET vv = given.value FROM json_each(?) AS given WHERE ${table}.id = given.key${draft("vv") ? " AND vv IS NOT given.value" : ""}`,
+     );
+     let batch: Array<readonly [string, string]> = [];
+     const flush = () => {
+@@ -3067,7 +3078,9 @@ export class ProjectDataTransferService {
+       applyDecisionSets(this.db, plan.decisionSets);
+       applyDiagramSets(this.db, plan.diagramSets);
+       applyItemSets(this.db, plan.itemSets);
++      if (draft("vv")) this.db.prepare("UPDATE change_revisions SET importing = 1").run();
+       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);
++      if (draft("vv")) this.db.prepare("UPDATE change_revisions SET importing = 0").run();
+       const written = (table: ProjectDataTable) =>
+         plan.rows[table].filter((entry) => entry.disposition === "add" || entry.disposition === "update");
+       hideInTitleHistory(this.db, [

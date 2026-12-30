@@ -11,6 +11,8 @@ import type {
   ProjectDataTable,
   VersionedTable,
 } from "@work-intelligence/core";
+import { inEachLanguage } from "@work-intelligence/shared/language-error";
+import { TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
 import { ProjectDataTransferError } from "./project-data-export.js";
 import { versionRank } from "./version-rank.js";
 
@@ -101,13 +103,19 @@ export function sidesTaken(differences: readonly ImportDifference[], choices: Im
     const rule = rules.get(cellKey(projectId, table));
     const side = picks.get(key) ?? (rule && sideOf(rule, newer));
     if (side === undefined) {
-      throw new ProjectDataTransferError("invalid_input", `choices.rules 沒有涵蓋專案 ${projectId} 的 ${table}。`);
+      throw new ProjectDataTransferError(
+        "invalid_input",
+        inEachLanguage((language) => TRANSFER_REFUSAL_OF.ruleMissing[language](projectId, table)),
+      );
     }
     sides.set(key, side);
   }
   const unlisted = [...picks.keys()].find((key) => !sides.has(key));
   if (unlisted !== undefined) {
-    throw new ProjectDataTransferError("invalid_input", `choices.picks 的 ${unlisted} 不在內容不同的紀錄裡。`);
+    throw new ProjectDataTransferError(
+      "invalid_input",
+      inEachLanguage((language) => TRANSFER_REFUSAL_OF.pickNotListed[language](unlisted)),
+    );
   }
   return sides;
 }
