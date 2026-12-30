@@ -261,6 +261,35 @@ function sessionKeys(options: SessionListOptions, inScope: boolean): SessionKeys
   };
 }
 
+/** The same equalities as conditions, for a statement that takes the whole WHERE. */
+function keyConditions(options: SessionListOptions, inScope: boolean) {
+  const clauses: string[] = [];
+  const parameters: Array<string | number | null> = [];
+  if (options.projectId) {
+    clauses.push("s.project_id = ?");
+    parameters.push(options.projectId);
+  }
+
+  if (options.agentClient) {
+    const clients = storedCallerNames(options.agentClient);
+    clauses.push(`s.agent_client IN (${clients.map(() => "?").join(", ")})`);
+    parameters.push(...clients);
+  }
+
+  if (!inScope) clauses.push("0");
+
+  // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
+
+  const voided = options.voided ?? "exclude";
+  if (voided !== "include") {
+    const live = voided === "exclude";
+    // By Agent, live or voided is a key of the Agent index, spelled as the index holds it.
+    if (options.agentClient) clauses.push(`${SESSION_LIVE_KEY_SQL} = ${live ? 1 : 0}`);
+    else clauses.push(live ? "s.voided_at IS NULL" : "s.voided_at IS NOT NULL");
+  }
+  return { clauses, parameters };
+}
+
 /** A Session's place in a list: its completion and its `walk_seq`. */
 export type SessionKey = readonly [string, number];
 
@@ -1078,36 +1107,12 @@ export class SessionRepository {
     options: SessionListOptions,
     { tracked = "row", names = new Map() }: { tracked?: TrackedCheck; names?: Map<string, string | null> } = {},
   ): SessionFilter {
-    const keys = { clauses: [] as string[], parameters: [] as Array<string | number | null> };
     const rowTests = rowTestConditions(options);
-
-    if (options.projectId) {
-      keys.clauses.push("s.project_id = ?");
-      keys.parameters.push(options.projectId);
-    }
-
-    if (options.agentClient) {
-      const clients = storedCallerNames(options.agentClient);
-      keys.clauses.push(`s.agent_client IN (${clients.map(() => "?").join(", ")})`);
-      keys.parameters.push(...clients);
-    }
-
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
     // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
     // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
     const inScope = !options.projectId || !options.trackedOnly || this.isTracked(options.projectId, names);
-    if (!inScope) keys.clauses.push("0");
-
-    // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
-
-    const voided = options.voided ?? "exclude";
-    if (voided !== "include") {
-      const live = voided === "exclude";
-      // By Agent, live or voided is a key of the Agent index, spelled as the index holds it.
-      if (options.agentClient) keys.clauses.push(`${SESSION_LIVE_KEY_SQL} = ${live ? 1 : 0}`);
-      else keys.clauses.push(live ? "s.voided_at IS NULL" : "s.voided_at IS NOT NULL");
-    }
-
+    const keys = keyConditions(options, inScope);
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
     const completed = intersectInstants({ from: options.completedIn?.start, before: options.completedIn?.end });
     const range = instantClauses("s.completed_at", completed);
